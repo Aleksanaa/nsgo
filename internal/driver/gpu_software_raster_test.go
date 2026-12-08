@@ -390,6 +390,8 @@ func TestGPUSoftwareRasterPoolReuseAndWorkerChanges(t *testing.T) {
 	setup := func(workers int) (*GPUSoftwareDevice, GPUFrame) {
 		dev := NewGPUSoftwareDevice(160, 120, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm, DepthFormat: GPUFormatDepth24Plus})
 		dev.rasterWorkers = workers
+		// Vertex shading shares the pool; shading serially keeps its size down to the raster workers this test counts.
+		dev.vertexWorkers = 1
 		_, err := dev.Submit(GPUFrame{
 			Ops: []GPUResourceOp{
 				{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(gridData)), Usage: GPUBufferVertex, Data: gridData}},

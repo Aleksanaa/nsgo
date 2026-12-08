@@ -244,6 +244,8 @@ type GPUSoftwareDevice struct {
 	rasterPool    *rasterPool
 	rasterCleanup runtime.Cleanup
 	drawScratch   softDrawScratch
+	// vertexWorkers is how many goroutines shade a draw's vertices, each a contiguous share of every chunk; zero means GOMAXPROCS. Tests set it to compare a parallel render with a serial one.
+	vertexWorkers int
 }
 
 // NewGPUSoftwareDevice creates a software GPU device for a surface of width x height pixels.
@@ -1471,15 +1473,6 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 		} else {
 			s.varyings = s.varyings[:nv]
 		}
-		if cap(s.v0.varyings) < nv {
-			s.v0.varyings = make([]irVal, nv)
-			s.v1.varyings = make([]irVal, nv)
-			s.v2.varyings = make([]irVal, nv)
-		} else {
-			s.v0.varyings = s.v0.varyings[:nv]
-			s.v1.varyings = s.v1.varyings[:nv]
-			s.v2.varyings = s.v2.varyings[:nv]
-		}
 		s.clipA = ensureClipVertexBuf(s.clipA, nv)
 		s.clipB = ensureClipVertexBuf(s.clipB, nv)
 		na := len(prog.Attributes)
@@ -1562,81 +1555,52 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			return uint32(int32(binary.LittleEndian.Uint32(idxBuf.data[off:off+4])) + baseVertex), nil
 		}
 
-		fetchAttrs := func(vertIdx, instOffset uint32) []irVal {
-			for i, at := range prog.Attributes {
-				s.attrs[i] = zeroIRVal(at)
+		vc := &s.vertex
+		chunkVerts := vc.begin(d, ctx, uint64(count)*uint64(instances), vbufs, firstInst, nb, na, nv, vLocalN)
+		// shadeChunk shades the assembled vertices, sharing them out among the vertex workers when there are enough, then clips and rasterizes their triangles in submission order, so the result does not depend on how they were shared out.
+		shadeChunk := func() {
+			n := len(vc.jobs)
+			workers := min(len(vc.workers)+1, n/vertexParallelMinVerts)
+			if workers <= 1 {
+				vc.shade(ctx, s.attrs, 0, n)
+			} else {
+				d.rasterPool.shadeVertices(vc, ctx, s.attrs, workers, n)
 			}
-			for _, am := range pipe.attrs {
-				vb, ok := vbufs[am.slotIdx]
-				if !ok || vb.buf == nil {
-					continue
-				}
-				elemIdx := vertIdx
-				if am.stepMode == GPUStepInstance {
-					sr := am.stepRate
-					if sr == 0 {
-						sr = 1
-					}
-					elemIdx = firstInst + instOffset/sr
-				}
-				off := vb.offset + uint64(elemIdx)*am.stride + am.offset
-				if off+am.format.ByteSize() > uint64(len(vb.buf.data)) {
-					continue
-				}
-				s.attrs[am.irIdx] = decodeVertexAttr(vb.buf.data[off:], am.format)
+			for t := 0; t+2 < n; t += 3 {
+				raster(vc.out[t], vc.out[t+1], vc.out[t+2])
 			}
-			return s.attrs
+			vc.jobs = vc.jobs[:0]
 		}
-
+		strip := pipe.desc.Primitive.Topology == GPUTopologyTriangleStrip
+		step := uint32(3)
+		if strip {
+			step = 1
+		}
 		for inst := range instances {
-			instID := firstInst + inst
-			switch pipe.desc.Primitive.Topology {
-			case GPUTopologyTriangleStrip:
-				if count < 3 {
-					continue
+			for t := uint32(0); t+2 < count; t += step {
+				i0, err := fetchIndex(t)
+				var i1, i2 uint32
+				if err == nil {
+					i1, err = fetchIndex(t + 1)
 				}
-				for t := uint32(0); t+2 < count; t++ {
-					i0, err := fetchIndex(t)
-					if err != nil {
-						return err
-					}
-					i1, err := fetchIndex(t + 1)
-					if err != nil {
-						return err
-					}
-					i2, err := fetchIndex(t + 2)
-					if err != nil {
-						return err
-					}
-					if t%2 == 1 {
-						i1, i2 = i2, i1
-					}
-					ctx.runVertexInto(&s.v0, fetchAttrs(i0, inst), i0, instID)
-					ctx.runVertexInto(&s.v1, fetchAttrs(i1, inst), i1, instID)
-					ctx.runVertexInto(&s.v2, fetchAttrs(i2, inst), i2, instID)
-					raster(s.v0, s.v1, s.v2)
+				if err == nil {
+					i2, err = fetchIndex(t + 2)
 				}
-			default: // TriangleList
-				for t := uint32(0); t+2 < count; t += 3 {
-					i0, err := fetchIndex(t)
-					if err != nil {
-						return err
-					}
-					i1, err := fetchIndex(t + 1)
-					if err != nil {
-						return err
-					}
-					i2, err := fetchIndex(t + 2)
-					if err != nil {
-						return err
-					}
-					ctx.runVertexInto(&s.v0, fetchAttrs(i0, inst), i0, instID)
-					ctx.runVertexInto(&s.v1, fetchAttrs(i1, inst), i1, instID)
-					ctx.runVertexInto(&s.v2, fetchAttrs(i2, inst), i2, instID)
-					raster(s.v0, s.v1, s.v2)
+				if err != nil {
+					// The triangles before the bad index are drawn, as a draw that shades as it goes would have drawn them.
+					shadeChunk()
+					return err
+				}
+				if strip && t%2 == 1 {
+					i1, i2 = i2, i1
+				}
+				vc.jobs = append(vc.jobs, vertexJob{i0, inst}, vertexJob{i1, inst}, vertexJob{i2, inst})
+				if len(vc.jobs) >= chunkVerts {
+					shadeChunk()
 				}
 			}
 		}
+		shadeChunk()
 		return nil
 	}
 
@@ -1767,12 +1731,7 @@ func (d *GPUSoftwareDevice) beginRasterDraw(ctx *softDrawCtx, nb, nv, fLocalN in
 	if workers <= 1 {
 		return 1
 	}
-	pool := d.rasterPool
-	if pool == nil {
-		pool = &rasterPool{}
-		d.rasterPool = pool
-		d.rasterCleanup = runtime.AddCleanup(d, (*rasterPool).stop, pool)
-	}
+	pool := d.ensureRasterPool()
 	pool.ensureWorkers(workers)
 	pool.batch.nv = nv
 	pool.batch.reset()
@@ -1782,6 +1741,15 @@ func (d *GPUSoftwareDevice) beginRasterDraw(ctx *softDrawCtx, nb, nv, fLocalN in
 		pool.workers[k].prepare(ctx, workers, k, nb, nv, fLocalN)
 	}
 	return workers
+}
+
+// ensureRasterPool returns the device's worker pool, starting it, with no workers yet, on first use.
+func (d *GPUSoftwareDevice) ensureRasterPool() *rasterPool {
+	if d.rasterPool == nil {
+		d.rasterPool = &rasterPool{}
+		d.rasterCleanup = runtime.AddCleanup(d, (*rasterPool).stop, d.rasterPool)
+	}
+	return d.rasterPool
 }
 
 // finishRasterDraw flushes any remaining batched triangles, clears per-draw references from active workers, and returns the draw's call stack to the device's scratch storage.
@@ -1814,9 +1782,9 @@ type softDrawScratch struct {
 	bindVal      []irVal
 	bindHit      []bool
 	callStack    []irVal
-	v0, v1, v2   shadedVertex
 	clipA        []shadedVertex
 	clipB        []shadedVertex
+	vertex       vertexChunk
 }
 
 func (s *softDrawScratch) resetPass() {
@@ -1826,11 +1794,21 @@ func (s *softDrawScratch) resetPass() {
 	s.colorTargets = s.colorTargets[:0]
 	clear(s.bindVal)
 	s.ctx = softDrawCtx{}
+	s.vertex.clearDrawRefs()
 }
 
 type rasterWorker struct {
 	wake chan bool
 	ctx  softDrawCtx
+	// vertex is the share of a chunk's vertices the worker shades when woken, instead of rasterizing the batch; it is set only while the chunk is shaded.
+	vertex vertexShare
+}
+
+// vertexShare is a pool worker's share of a chunk's vertices: jobs lo to hi of vc, shaded with w's context and attributes.
+type vertexShare struct {
+	vc     *vertexChunk
+	w      *vertexWorker
+	lo, hi int
 }
 
 func (w *rasterWorker) prepare(base *softDrawCtx, workers, band, nb, nv, fLocalN int) {
@@ -1915,12 +1893,31 @@ func (p *rasterPool) ensureWorkers(n int) {
 func (p *rasterPool) workerLoop(w *rasterWorker) {
 	defer p.exitWG.Done()
 	for <-w.wake {
-		b := &p.batch
-		for i := range b.tris {
-			v0, v1, v2 := b.triangle(i)
-			w.ctx.rasterClippedTriangle(v0, v1, v2)
+		if v := w.vertex; v.vc != nil {
+			v.vc.shade(&v.w.ctx, v.w.attrs, v.lo, v.hi)
+		} else {
+			b := &p.batch
+			for i := range b.tris {
+				v0, v1, v2 := b.triangle(i)
+				w.ctx.rasterClippedTriangle(v0, v1, v2)
+			}
 		}
 		p.wg.Done()
+	}
+}
+
+// shadeVertices shades vc's n jobs on the draw's goroutine and workers-1 pool workers, each a contiguous share with a vertex worker's context of its own, and returns once all are shaded. The pool's goroutines are reused, so a parallel chunk starts no goroutine and allocates nothing.
+func (p *rasterPool) shadeVertices(vc *vertexChunk, ctx *softDrawCtx, attrs []irVal, workers, n int) {
+	p.wg.Add(workers - 1)
+	for k := 1; k < workers; k++ {
+		w := p.workers[k]
+		w.vertex = vertexShare{vc: vc, w: &vc.workers[k-1], lo: k * n / workers, hi: (k + 1) * n / workers}
+		w.wake <- true
+	}
+	vc.shade(ctx, attrs, 0, n/workers)
+	p.wg.Wait()
+	for k := 1; k < workers; k++ {
+		p.workers[k].vertex = vertexShare{}
 	}
 }
 
@@ -1968,6 +1965,120 @@ func (p *rasterPool) stop() {
 		p.exitWG.Wait()
 		p.stopped.Store(true)
 	})
+}
+
+// vertexChunkTris is how many triangles a draw with vertex workers assembles before shading their vertices, then clipping and rasterizing them in order.
+const vertexChunkTris = 256
+
+// vertexParallelMinVerts is the fewest vertices worth a vertex worker: a draw, or the chunk that ends one, with fewer per worker starts fewer workers, as starting one costs more than shading them.
+const vertexParallelMinVerts = 64
+
+// vertexJob is an assembled vertex waiting to be shaded: its index and the draw's instance it belongs to.
+type vertexJob struct{ index, inst uint32 }
+
+// vertexChunk holds a draw's assembled vertices while they are shaded, each into its own slot of out, and the vertex workers that shade beside the draw's goroutine; the device keeps it across draws and passes.
+type vertexChunk struct {
+	jobs     []vertexJob
+	out      []shadedVertex
+	varyings []irVal
+	workers  []vertexWorker
+	// vbufs and firstInst are the draw's vertex buffers and first instance, which attribute fetches read.
+	vbufs     map[uint32]softVBSlot
+	firstInst uint32
+}
+
+// vertexWorker is the state a vertex worker shades with: a copy of the draw's context with locals, a binding cache and a call stack of its own, and its own decoded attributes.
+type vertexWorker struct {
+	ctx   softDrawCtx
+	attrs []irVal
+}
+
+// begin readies vc for a draw of verts vertices on ctx and returns how many vertices to assemble before shading them. A draw shades serially, a triangle at a time as it always has, with one worker, with too few vertices to share, or when its shaders write storage, whose order across invocations is observable.
+func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint64, vbufs map[uint32]softVBSlot, firstInst uint32, nb, na, nv, vLocalN int) int {
+	workers := d.vertexWorkers
+	if workers <= 0 {
+		workers = runtime.GOMAXPROCS(0)
+	}
+	if ctx.sp.writes {
+		workers = 1
+	}
+	workers = int(min(uint64(workers), max(verts/vertexParallelMinVerts, 1)))
+	chunkTris := 1
+	if workers > 1 {
+		chunkTris = vertexChunkTris
+		// The pool's workers 1 to workers-1 shade beside the draw's goroutine.
+		d.ensureRasterPool().ensureWorkers(workers)
+	}
+	vc.vbufs, vc.firstInst = vbufs, firstInst
+	n := 3 * chunkTris
+	vc.jobs = slices.Grow(vc.jobs[:0], n)
+	vc.out = slices.Grow(vc.out[:0], n)[:n]
+	vc.varyings = slices.Grow(vc.varyings[:0], n*nv)[:n*nv]
+	for j := range vc.out {
+		vc.out[j].varyings = vc.varyings[j*nv : (j+1)*nv : (j+1)*nv]
+	}
+	vc.workers = slices.Grow(vc.workers[:0], workers-1)[:workers-1]
+	for k := range vc.workers {
+		w := &vc.workers[k]
+		vertLocals, bindVal, bindHit, callStack := w.ctx.vertLocals, w.ctx.bindingCache, w.ctx.bindingCached, w.ctx.callStack
+		w.ctx = *ctx
+		w.ctx.vertLocals = slices.Grow(vertLocals[:0], vLocalN)[:vLocalN]
+		w.ctx.bindingCache = slices.Grow(bindVal[:0], nb)[:nb]
+		w.ctx.bindingCached = slices.Grow(bindHit[:0], nb)[:nb]
+		clear(w.ctx.bindingCached)
+		w.ctx.callStack = callStack[:0]
+		// A vertex worker only shades vertices; clipping, batching and rasterizing stay on the draw's goroutine.
+		w.ctx.fragLocals, w.ctx.interpVaryings, w.ctx.clipBufA, w.ctx.clipBufB, w.ctx.batch = nil, nil, nil, nil, nil
+		w.attrs = slices.Grow(w.attrs[:0], na)[:na]
+	}
+	return n
+}
+
+// shade runs the vertex shader for jobs lo to hi on c, decoding attributes into attrs; it only reads the draw's state, so vertex workers shade their shares at once, each with a context and attrs of its own.
+func (vc *vertexChunk) shade(c *softDrawCtx, attrs []irVal, lo, hi int) {
+	for j := lo; j < hi; j++ {
+		job := vc.jobs[j]
+		c.runVertexInto(&vc.out[j], vc.fetchAttrs(c, attrs, job.index, job.inst), job.index, vc.firstInst+job.inst)
+	}
+}
+
+// fetchAttrs decodes a vertex's attributes for c's pipeline into attrs.
+func (vc *vertexChunk) fetchAttrs(c *softDrawCtx, attrs []irVal, vertIdx, instOffset uint32) []irVal {
+	for i, at := range c.prog.Attributes {
+		attrs[i] = zeroIRVal(at)
+	}
+	for _, am := range c.pipe.attrs {
+		vb, ok := vc.vbufs[am.slotIdx]
+		if !ok || vb.buf == nil {
+			continue
+		}
+		elemIdx := vertIdx
+		if am.stepMode == GPUStepInstance {
+			sr := am.stepRate
+			if sr == 0 {
+				sr = 1
+			}
+			elemIdx = vc.firstInst + instOffset/sr
+		}
+		off := vb.offset + uint64(elemIdx)*am.stride + am.offset
+		if off+am.format.ByteSize() > uint64(len(vb.buf.data)) {
+			continue
+		}
+		attrs[am.irIdx] = decodeVertexAttr(vb.buf.data[off:], am.format)
+	}
+	return attrs
+}
+
+// clearDrawRefs drops the shaded varyings and the vertex workers' copies of the draw's context, keeping their scratch slices, so the device's idle scratch does not retain the pass's textures, buffers, pipelines and bind groups.
+func (vc *vertexChunk) clearDrawRefs() {
+	clear(vc.varyings)
+	vc.vbufs = nil
+	workers := vc.workers[:cap(vc.workers)]
+	for k := range workers {
+		w := &workers[k]
+		clear(w.ctx.bindingCache)
+		w.ctx = softDrawCtx{vertLocals: w.ctx.vertLocals, bindingCache: w.ctx.bindingCache, bindingCached: w.ctx.bindingCached, callStack: w.ctx.callStack}
+	}
 }
 
 func (d *GPUSoftwareDevice) flushSwapchain() {
