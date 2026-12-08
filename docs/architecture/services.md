@@ -745,7 +745,7 @@ The registered-scheme fixture in `internal/platform/authscheme` ran the producti
 | iOS / tvOS | `UIApplicationDidReceiveMemoryWarningNotification` | `Critical` |
 | macOS | `DISPATCH_SOURCE_TYPE_MEMORYPRESSURE` (`WARN \| CRITICAL`) | `WARN` → `Warning`, `CRITICAL` → `Critical` |
 | Android | `ComponentCallbacks2.onTrimMemory` / `onLowMemory` (`NsgoEngine`, `msgMemoryPressure`) | `RUNNING_LOW`, `UI_HIDDEN`, `BACKGROUND`, `MODERATE` → `Warning`; `RUNNING_CRITICAL`, `COMPLETE`, `onLowMemory` → `Critical` |
-| HarmonyOS | `EnvironmentCallback.onMemoryLevel` (`EntryAbility.ets` → `Index.ets` → `nsgoMemoryPressure`) | `MEMORY_LEVEL_MODERATE`, `MEMORY_LEVEL_LOW` → `Warning`; `MEMORY_LEVEL_CRITICAL` → `Critical` |
+| HarmonyOS | `EnvironmentCallback.onMemoryLevel` (pending API 26 SDK host rebuild; Go/WASM `nsgoMemoryPressure` hook ready) | `MEMORY_LEVEL_MODERATE`, `MEMORY_LEVEL_LOW` → `Warning`; `MEMORY_LEVEL_CRITICAL` → `Critical` ([roadmap](../roadmap.md#harmonyos)) |
 | Windows | `CreateMemoryResourceNotification(LowMemoryResourceNotification)` + `GlobalMemoryStatusEx` | `Warning` (`Critical` when memory load ≥ 95%), with recovery/cooldown gating |
 | Linux | `/proc/pressure/memory` (PSI) when readable | `some avg10 ≥ 20` or `full avg10 ≥ 5` → `Warning`; `some avg10 ≥ 60` or `full avg10 ≥ 25` → `Critical`, with transition/cooldown gating |
 | Web | None | — |

@@ -757,18 +757,14 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			if fn, ok := andNowPlayingCmd.Get(); ok {
 				fn(s, &r)
 			}
-<<<<<<< HEAD
 		case msgAgeSignalsReply:
 			if fn, ok := andAgeSignalsReply.Get(); ok {
 				fn(s, payload)
 			}
-||||||| parent of d1e530632 (feat(core): add OnMemoryPressure event and platform cache trimming)
-=======
 		case msgMemoryPressure:
 			if level, ok := readMemoryPressure(&r); ok {
 				s.dispatchTo(0, driver.Event{Kind: driver.EventMemoryPressure, Index: int(level)})
 			}
->>>>>>> d1e530632 (feat(core): add OnMemoryPressure event and platform cache trimming)
 		case msgDNS:
 			servers := make([]string, r.u32())
 			for i := range servers {
