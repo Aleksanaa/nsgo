@@ -129,6 +129,8 @@ type view struct {
 	// keyframeStart is when the keyframe animation of style began.
 	keyframeStart time.Time
 	scrolling     *scrollbar.OffsetAnimation
+	// wheeling is a mouse wheel's eased movement of a scroll view (wheelEase).
+	wheeling *scrollbar.OffsetAnimation
 	// animated holds the values the animator binds over the style, nil
 	// while none are bound.
 	animated *driver.AnimatedValues

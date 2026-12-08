@@ -262,7 +262,18 @@ func (w *window) step(v *view, now time.Time) bool {
 			keep = true
 		}
 	}
-	if velocity, ok := v.wheel.Settled(now); ok {
+	if m := v.wheeling; m != nil {
+		at, done := scrollbar.WheelOffset(m, now)
+		if v.scroll.Behavior.NoScroll || done {
+			v.wheeling = nil
+		}
+		if !v.scroll.Behavior.NoScroll {
+			w.scrollTo(v, at)
+		}
+	}
+	if v.wheeling != nil {
+		keep = true // the wheel settles once its eased movement ends
+	} else if velocity, ok := v.wheel.Settled(now); ok {
 		w.settle(v, velocity)
 	} else if v.wheel.Turning() && v.scrolling == nil {
 		keep = true

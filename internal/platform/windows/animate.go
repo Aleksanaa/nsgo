@@ -573,7 +573,7 @@ func (w *window) tick(now time.Time, frame frameTick) {
 			}
 		}
 		if sc := v.wheeling; sc != nil && !v.deleted {
-			at, done := wheelScrollOffset(sc, now)
+			at, done := scrollbar.WheelOffset(sc, now)
 			if v.scroll.Behavior.NoScroll {
 				w.interruptScroll(v)
 			} else {

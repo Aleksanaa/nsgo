@@ -1863,7 +1863,7 @@ func TestWheelScrollsContentAndClipsIt(t *testing.T) {
 	w := startTestWindow(t, app, Options{Title: title, Width: 360, Height: 240})
 	waitForTitle(t, w, title+"|0")
 	waitPixels(t, w, "red content at the top", func(p pixels) bool { return p.at(20, 10)[2] == 0xff })
-	w.onLoop(t, func() { w.wheel(driver.Point{X: 20, Y: 20}, 0, 60) })
+	w.onLoop(t, func() { w.wheel(driver.Point{X: 20, Y: 20}, 0, 60, false) })
 	waitForTitle(t, w, title+"|60")
 	waitPixels(t, w, "blue content scrolled up, white below the scroll view", func(p pixels) bool {
 		in, below := p.at(20, 10), p.at(20, 52)
@@ -1891,7 +1891,7 @@ func TestTouchpadGlides(t *testing.T) {
 	waitForTitle(t, w, title+"|0|0")
 	glide := func(stop bool) {
 		w.onLoop(t, func() {
-			w.wheel(driver.Point{X: 20, Y: 20}, 0, 10)
+			w.wheel(driver.Point{X: 20, Y: 20}, 0, 10, false)
 			w.wheelGlide(0, 2)
 			if stop {
 				w.stopWheelGlide()
@@ -1993,7 +1993,7 @@ func TestWheelSettlesOnPagesWithinInsets(t *testing.T) {
 	}
 	w := startTestWindow(t, app, Options{Title: title, Width: 360, Height: 240})
 	waitForTitle(t, w, title+"|-10|0")
-	w.onLoop(t, func() { w.wheel(driver.Point{X: 20, Y: 20}, 0, 30) })
+	w.onLoop(t, func() { w.wheel(driver.Point{X: 20, Y: 20}, 0, 30, false) })
 	waitForTitle(t, w, title+"|100|1")
 }
 
@@ -2191,7 +2191,7 @@ func TestStickyListRowsStayPinned(t *testing.T) {
 	}
 	w := startTestWindow(t, app, Options{Title: title, Width: 360, Height: 240})
 	waitForTitle(t, w, title+"|0")
-	w.onLoop(t, func() { w.wheel(driver.Point{X: 20, Y: 20}, 0, 60) })
+	w.onLoop(t, func() { w.wheel(driver.Point{X: 20, Y: 20}, 0, 60, false) })
 	waitForTitle(t, w, title+"|60")
 	waitPixels(t, w, "the sticky row at the top over blue rows", func(p pixels) bool {
 		top, below := p.at(20, 12), p.at(20, 40)

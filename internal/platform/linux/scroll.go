@@ -12,7 +12,8 @@ import (
 
 // Scroll behavior: content insets widen the offsets, NoScroll keeps the
 // wheel and the bar out, and snapping views settle on a snap point once
-// the wheel rests or the bar is let go, as NSH's desktops do. A touchpad
+// the wheel rests or the bar is let go, as NSH's desktops do. A mouse
+// wheel's turns ease to where they add up (wheelEase). A touchpad
 // glides on as its fingers lift (wheelGlide), as a finger's drag does
 // (touchscroll.go). Zooming scroll views (MaxZoomScale > MinZoomScale) scale their content around the origin, respond to ItemZoomTo, Ctrl+wheel and two-finger pinches, and pan along both axes.
 
@@ -159,7 +160,7 @@ func (w *window) scrollEvent(v *view, kind driver.EventKind) {
 func (w *window) interruptScroll(v *view) {
 	host := scrollbar.InterruptHost{
 		Momentum:       v.scrolling != nil && v.scrolling.Momentum,
-		ClearAnimation: func() { v.scrolling, v.zooming = nil, nil },
+		ClearAnimation: func() { v.scrolling, v.zooming, v.wheeling = nil, nil, nil },
 		Gliding:        v.glide != nil,
 		Event:          func(kind driver.EventKind) { w.scrollEvent(v, kind) },
 		ClearGlide: func() {
@@ -172,8 +173,45 @@ func (w *window) interruptScroll(v *view) {
 	host.Interrupt()
 }
 
+// wheelEase moves the innermost of under that can move by a mouse wheel's
+// (dx, dy) points there over a moment. Turns while it moves add to where
+// it is going, so fast turns keep their distance and pass on to an outer
+// view once that destination reaches an edge; a reversed turn moves on
+// from where the view shows, and a reversed view the turn does not move
+// stops there and settles as the wheel rests.
+func (w *window) wheelEase(under []*view, dx, dy float64) {
+	delta := driver.Point{X: driver.Points(dx), Y: driver.Points(dy)}
+	for _, v := range slices.Backward(under) {
+		if v.scroll.Behavior.NoScroll {
+			continue
+		}
+		base, reversed := scrollbar.WheelBase(&v.scroll, v.frame.Size, v.size, v.zoomScale(), v.offset, v.wheeling, delta, false)
+		if reversed {
+			v.wheeling = nil
+		}
+		to := base
+		switch {
+		case v.scroll.Zooms():
+			to.X += delta.X
+			to.Y += delta.Y
+		case v.scroll.Horizontal:
+			to.X += delta.X
+		default:
+			to.Y += delta.Y
+		}
+		if to = v.clampOffset(to, false); to == base {
+			continue
+		}
+		w.interruptScroll(v) // the wheel takes over
+		v.wheeling = &scrollbar.OffsetAnimation{From: v.offset, To: to, Start: time.Now()}
+		w.wheeled = v
+		w.wheelTurned(v, to.X-base.X+to.Y-base.Y)
+		return
+	}
+}
+
 // wheelTurned follows a wheel turn that moved snapping view v by d; the
-// frame clock settles it once the wheel rests.
+// frame clock settles it once the wheel rests and its eased movement ends.
 func (w *window) wheelTurned(v *view, d driver.Points) {
 	v.wheel.Turn(time.Now(), d)
 	w.animate(v)
@@ -251,12 +289,15 @@ func (w *window) releaseBar() {
 }
 
 // scrollBy moves v's offset by d unclamped, carrying a finger's drag, a
-// glide, a snap or a bar drag in flight along: the core keeps the visible
+// glide, a snap, the wheel's eased movement or a bar drag in flight along: the core keeps the visible
 // content in place as rows above it change size.
 func (w *window) scrollBy(v *view, d driver.Point) {
 	var drag *scrollbar.Drag
 	if b := w.barDrag; b != nil && b.v == v {
 		drag = &b.drag
+	}
+	if v.wheeling != nil {
+		scrollbar.RebaseOffset(&v.scroll, v.offset, d, v.wheeling, nil)
 	}
 	by := scrollbar.Along(&v.scroll, d)
 	w.touching.Shift(v, by)

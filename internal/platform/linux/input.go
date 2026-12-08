@@ -735,7 +735,7 @@ func (w *window) wheelEventKnown(state uint32, at driver.Point, dx, dy float64, 
 	if units {
 		dx, dy = dx*notch, dy*notch
 	}
-	w.wheel(at, dx, dy)
+	w.wheel(at, dx, dy, units)
 }
 
 func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data uintptr) int32 {

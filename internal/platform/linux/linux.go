@@ -2276,8 +2276,10 @@ func (w *window) moveOffset(v *view, offset driver.Point) {
 }
 
 // wheel scrolls the innermost scroll view under at that can move in the
-// wheel's direction. dx and dy are GTK's scroll deltas in points.
-func (w *window) wheel(at driver.Point, dx, dy float64) {
+// wheel's direction. dx and dy are GTK's scroll deltas in points. A
+// mouse wheel's turns ease there (wheelEase) unless the user turned
+// animation effects off; a touchpad's follow the fingers.
+func (w *window) wheel(at driver.Point, dx, dy float64, eased bool) {
 	root := w.view(w.root)
 	if root == nil {
 		return
@@ -2294,6 +2296,10 @@ func (w *window) wheel(at driver.Point, dx, dy float64) {
 		}
 	}
 	under := scrollsAt(root, at, nil)
+	if eased && !w.motionReduced() {
+		w.wheelEase(under, dx, dy)
+		return
+	}
 	for _, v := range slices.Backward(under) {
 		if v.scroll.Behavior.NoScroll {
 			continue

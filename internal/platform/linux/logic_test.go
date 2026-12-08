@@ -1851,6 +1851,78 @@ func TestScrollByCarriesAFingerDrag(t *testing.T) {
 	}
 }
 
+// TestWheelEasesNotchesAndCarriesScrollBy turns a mouse wheel over a
+// scroll view: the notches ease to where they add up, rows landing above
+// carry that movement along, a reversed notch moves on from the shown
+// offset, and a touchpad's scroll takes over at once.
+func TestWheelEasesNotchesAndCarriesScrollBy(t *testing.T) {
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+	t.Cleanup(eng.Close)
+	w, scroll := scrollByWindow(eng)
+	scroll.offset.Y = 1000
+	at := driver.Point{X: 150, Y: 200}
+
+	w.wheel(at, 0, 48, true)
+	w.wheel(at, 0, 48, true)
+	m := scroll.wheeling
+	if m == nil || scroll.offset.Y != 1000 || m.From.Y != 1000 || m.To.Y != 1096 {
+		t.Fatalf("two notches: offset %v, motion %+v; want 1000 easing to 1096", scroll.offset.Y, m)
+	}
+	w.step(scroll, m.Start.Add(100*time.Millisecond))
+	if y := scroll.offset.Y; y <= 1000 || y >= 1096 {
+		t.Fatalf("mid-ease offset = %v, want between 1000 and 1096", y)
+	}
+	scroll.size.Height += 960
+	w.scrollBy(scroll, driver.Point{Y: 960})
+	if !w.step(scroll, m.Start.Add(200*time.Millisecond)) {
+		t.Fatal("the ease ended early")
+	}
+	w.step(scroll, m.Start.Add(scrollbar.Animation))
+	if scroll.wheeling != nil || scroll.offset.Y != 2056 {
+		t.Fatalf("after rows landed above, the ease ended at %v (motion %+v), want 2056", scroll.offset.Y, scroll.wheeling)
+	}
+
+	w.wheel(at, 0, 48, true)
+	w.step(scroll, scroll.wheeling.Start.Add(50*time.Millisecond))
+	shown := scroll.offset.Y
+	w.wheel(at, 0, -48, true)
+	if m := scroll.wheeling; m == nil || m.From.Y != shown || m.To.Y != shown-48 {
+		t.Fatalf("reversed notch = %+v, want %v easing to %v", m, shown, shown-48)
+	}
+
+	w.wheel(at, 0, 10, false)
+	if scroll.wheeling != nil || scroll.offset.Y != shown+10 {
+		t.Fatalf("touchpad scroll: offset %v, motion %+v; want %v at once", scroll.offset.Y, scroll.wheeling, shown+10)
+	}
+}
+
+// TestWheelNotchesPassOnAtThePendingEdge turns the wheel over an inner
+// scroll view easing to its end: the next notch scrolls the outer view.
+func TestWheelNotchesPassOnAtThePendingEdge(t *testing.T) {
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+	t.Cleanup(eng.Close)
+	w, outer := scrollByWindow(eng)
+	visible := driver.ViewStyle{Opacity: 1}
+	inner := &view{
+		id: 3, kind: driver.KindScroll, style: visible, parent: outer,
+		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 100}},
+		size:  driver.Size{Width: 300, Height: 150},
+	}
+	outer.children = []*view{inner}
+	w.views = append(w.views, inner)
+	at := driver.Point{X: 150, Y: 50}
+
+	w.wheel(at, 0, 48, true)
+	w.wheel(at, 0, 48, true)
+	if inner.wheeling == nil || inner.wheeling.To.Y != 50 || outer.wheeling != nil {
+		t.Fatalf("inner motion %+v, outer motion %+v; want only the inner easing to its end at 50", inner.wheeling, outer.wheeling)
+	}
+	w.wheel(at, 0, 48, true)
+	if outer.wheeling == nil || outer.wheeling.To.Y != 48 || inner.wheeling == nil {
+		t.Fatalf("outer motion %+v, inner motion %+v; want the outer easing to 48 while the inner goes on", outer.wheeling, inner.wheeling)
+	}
+}
+
 // scrollByWindow is a window showing a 400-point scroll view of 6000
 // points of content.
 func scrollByWindow(eng *engine.Engine) (*window, *view) {
