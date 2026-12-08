@@ -24,6 +24,7 @@ macos:
   # entitlements: { com.apple.security.files.downloads.read-write: true }  # beyond the network, the files the user picks and what apple.info explains
 windows:
   store:                               # as Partner Center's Product identity lists them
+    app_id: 9NBLGGH4R315               # Partner Center Store ID for nsgo publish -store microsoft
     identity: 12345Example.Hello
     publisher: CN=00000000-0000-0000-0000-000000000000
     publisher_name: Example
@@ -42,7 +43,23 @@ sign:
 - Google Play requires API 36, the default.
 - Sign the Mac package with `sign.macos_profile`. With widgets, add a macOS `sign.widgets_profile` sharing `apple.app_group`.
 - `-target macos` writes one universal `.pkg`; `-target android_arm64,android_x64` one universal `.aab`.
-- Upload the `.msix` in Partner Center and the `.aab` in Play Console, or publish as below. Submit `flatpak/<id>.yml` to Flathub.
+- Publish the `.msix` to the Microsoft Store, the `.aab` to Google Play, and the `.ipa`/`.pkg` to App Store Connect as below. Submit `flatpak/<id>.yml` to Flathub.
+
+## Publish to the Microsoft Store
+
+Associate an Azure AD app in Partner Center, set `windows.store.app_id` (or `NSGO_MICROSOFT_APP_ID`), and pass `NSGO_MICROSOFT_TENANT_ID`, `NSGO_MICROSOFT_CLIENT_ID` and `NSGO_MICROSOFT_CLIENT_SECRET`:
+
+```sh
+nsgo build -target windows -channel store
+nsgo publish -store microsoft -dry-run                  # print the submission diff without committing
+nsgo publish -store microsoft                           # clone, upload MSIX and listings, commit and poll certification
+nsgo publish -store microsoft -flight beta -rollout 0.25
+```
+
+- Pass a project directory to upload the built `.msix` files in `dist/releases/`, or pass an explicit `.msix` or `.msixbundle` file.
+- `-flight <name>` submits to a Partner Center package flight by friendly name or flight ID.
+- `-rollout <fraction>` sets a gradual rollout percentage (`0.1` for 10%); omit it for 100%.
+- App submissions also update Microsoft Store listings from `store/` (or `-listings DIR`) when present. Repeated runs with the same package and metadata make no changes.
 
 ## Publish to Google Play
 

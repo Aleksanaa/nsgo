@@ -38,8 +38,8 @@
 //	                                                      upload a signed IPA or PKG to App Store Connect
 //	nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
 //	                                                      validate and sync Game Center and Google Play Games achievements and leaderboards from YAML
-//	nsgo publish -store appstore|play|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [dir]
-//	                                                      validate and upload store listings from YAML and Markdown files
+//	nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [dir | package.msix]
+//	                                                      validate and upload store listings, or submit an MSIX/MSIXBundle to the Microsoft Store
 //	nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
 //	                                                      write SteamPipe VDFs and upload built Steam depots through steamcmd
 //	nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [dir | bundle.aab]
@@ -336,22 +336,24 @@ func main() {
 		fs := flag.NewFlagSet("publish", flag.ExitOnError)
 		var o publishOptions
 		target := fs.String("target", "", "publish an Android App Bundle to Google Play with `android`, or comma-separated desktop targets with -store steam")
-		fs.StringVar(&o.store, "store", "", "upload store listings to comma-separated `stores` (appstore, play, all), or upload Steam depots with steam")
+		fs.StringVar(&o.store, "store", "", "upload store listings or packages to comma-separated `stores` (appstore, play, microsoft, all), or upload Steam depots with steam")
 		fs.StringVar(&o.listings, "listings", "", "the store listings `directory` holding listing.yaml and locale subdirectories (default: nsgo.yaml's store.dir, else store)")
-		fs.BoolVar(&o.dryRun, "dry-run", false, "validate store listings or write SteamPipe VDFs and print the steamcmd command without uploading")
+		fs.BoolVar(&o.dryRun, "dry-run", false, "validate listings, print the Microsoft Store submission diff, or write SteamPipe VDFs without uploading or committing")
 		fs.StringVar(&o.platform, "platform", "", "the App Store Connect `platform`: ios, macos, tvos or visionos (default: listing.yaml's app_store.platform, else ios)")
 		fs.StringVar(&o.version, "version", "", "the app `version` string for App Store Connect or Steam depots (default: listing.yaml's app_store.version, else nsgo.yaml's version)")
+		fs.StringVar(&o.flight, "flight", "", "the Microsoft Store package `flight` friendly name or ID (with -store microsoft)")
 		fs.StringVar(&o.steam.branch, "branch", "", "Steam `branch` to set live with -store steam -live (non-default branches only, such as beta)")
 		fs.BoolVar(&o.steam.live, "live", false, "set the uploaded Steam build live on -branch (requires -store steam and a non-default -branch)")
 		fs.BoolVar(&o.steam.preview, "preview", false, "run SteamPipe in preview mode (Preview 1) to validate without uploading (requires -store steam)")
 		fs.StringVar(&o.steam.output, "output", "", "the build's output `directory` for Steam depots (default: nsgo.yaml's build.output)")
 		fs.StringVar(&o.steam.desc, "desc", "", "Steam build `description` (default: \"<name> <version>\")")
 		var play playPublishOptions
+		var rollout *float64
 		fs.StringVar(&o.track, "track", "", "the Google Play `track`: with -target android, the track to publish to or manage; with -store, the track to update release notes on (default: listing.yaml's google_play.track)")
-		fs.Func("rollout", "staged rollout `fraction`, strictly between 0 and 1 (e.g. 0.1); required for rollout increase", func(s string) error {
+		fs.Func("rollout", "staged rollout `fraction`, strictly between 0 and 1 (e.g. 0.1 for 10%); for -target android or -store microsoft", func(s string) error {
 			f, err := strconv.ParseFloat(s, 64)
 			if err == nil {
-				play.fraction = &f
+				rollout = &f
 			}
 			return err
 		})
@@ -394,14 +396,16 @@ func main() {
 				err = errors.New("publish: -target android takes -track, Google Play release flags and an App Bundle or project directory")
 				break
 			}
+			play.fraction = rollout
 			play.track, play.listings = o.track, o.listings
 			play.changesNotSentForReview = o.playRelease.changesNotSentForReview
 			err = publishPlay(ctx, play, fs.Arg(0))
 		case "":
 			if play != (playPublishOptions{}) {
-				err = errors.New("publish: -rollout, -rollout-action, -release-name and -in-app-update-priority require -target android")
+				err = errors.New("publish: -rollout-action, -release-name and -in-app-update-priority require -target android")
 				break
 			}
+			o.rollout = rollout
 			err = publishWithContext(ctx, o, fs.Arg(0))
 		default:
 			err = fmt.Errorf("publish: unknown target %q", *target)
@@ -448,7 +452,7 @@ func usage() {
   nsgo keygen
   nsgo publish itch -target web,macos_arm64 [dir]
   nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
-  nsgo publish -store appstore|play|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [dir]
+  nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [dir | package.msix]
   nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
   nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
   nsgo publish ios|macos <file>

@@ -21,9 +21,10 @@ const (
 	storeListingSchemaVersion = 1
 	defaultStoreListingsDir   = "store"
 
-	storeTargetAppStore = "appstore"
-	storeTargetPlay     = "play"
-	storeTargetSteam    = "steam"
+	storeTargetAppStore  = "appstore"
+	storeTargetPlay      = "play"
+	storeTargetMicrosoft = "microsoft"
+	storeTargetSteam     = "steam"
 
 	// Official App Store Connect character and media limits.
 	appStoreTitleMax           = 30
@@ -41,14 +42,31 @@ const (
 	googlePlayDescriptionMax      = 4000
 	googlePlayReleaseNotesMax     = 500
 	googlePlayMaxScreenshots      = 8
+
+	// Official Microsoft Store character and media limits.
+	microsoftStoreTitleMax            = 200
+	microsoftStoreShortTitleMax       = 40
+	microsoftStoreShortDescriptionMax = 1000
+	microsoftStoreDescriptionMax      = 10000
+	microsoftStoreReleaseNotesMax     = 1500
+	microsoftStoreMaxKeywords         = 7
+	microsoftStoreKeywordMax          = 30
+	microsoftStoreMaxFeatures         = 20
+	microsoftStoreFeatureMax          = 200
+	microsoftStoreMaxScreenshots      = 10
 )
 
 // storeManifest is the top-level store/listing.yaml file.
 type storeManifest struct {
-	Version       int                      `yaml:"version"`
-	DefaultLocale string                   `yaml:"default_locale"`
-	AppStore      appStoreManifestConfig   `yaml:"app_store"`
-	GooglePlay    googlePlayManifestConfig `yaml:"google_play"`
+	Version        int                          `yaml:"version"`
+	DefaultLocale  string                       `yaml:"default_locale"`
+	AppStore       appStoreManifestConfig       `yaml:"app_store"`
+	GooglePlay     googlePlayManifestConfig     `yaml:"google_play"`
+	MicrosoftStore microsoftStoreManifestConfig `yaml:"microsoft_store"`
+}
+
+type microsoftStoreManifestConfig struct {
+	AppID string `yaml:"app_id"`
 }
 
 type appStoreManifestConfig struct {
@@ -109,20 +127,36 @@ func (k *storeKeywords) UnmarshalYAML(node *yaml.Node) error {
 
 // localeListingFile is a per-language store/<locale>/listing.yaml file.
 type localeListingFile struct {
-	Version          int                      `yaml:"version"`
-	Title            string                   `yaml:"title"`
-	Subtitle         string                   `yaml:"subtitle"`
-	ShortDescription string                   `yaml:"short_description"`
-	Description      string                   `yaml:"description"`
-	Keywords         storeKeywords            `yaml:"keywords"`
-	ReleaseNotes     string                   `yaml:"release_notes"`
-	PromotionalText  string                   `yaml:"promotional_text"`
-	SupportURL       string                   `yaml:"support_url"`
-	MarketingURL     string                   `yaml:"marketing_url"`
-	PrivacyPolicyURL string                   `yaml:"privacy_policy_url"`
-	VideoURL         string                   `yaml:"video_url"`
-	AppStore         appStoreLocaleOverride   `yaml:"app_store"`
-	GooglePlay       googlePlayLocaleOverride `yaml:"google_play"`
+	Version          int                          `yaml:"version"`
+	Title            string                       `yaml:"title"`
+	Subtitle         string                       `yaml:"subtitle"`
+	ShortDescription string                       `yaml:"short_description"`
+	Description      string                       `yaml:"description"`
+	Keywords         storeKeywords                `yaml:"keywords"`
+	ReleaseNotes     string                       `yaml:"release_notes"`
+	PromotionalText  string                       `yaml:"promotional_text"`
+	SupportURL       string                       `yaml:"support_url"`
+	MarketingURL     string                       `yaml:"marketing_url"`
+	PrivacyPolicyURL string                       `yaml:"privacy_policy_url"`
+	VideoURL         string                       `yaml:"video_url"`
+	AppStore         appStoreLocaleOverride       `yaml:"app_store"`
+	GooglePlay       googlePlayLocaleOverride     `yaml:"google_play"`
+	MicrosoftStore   microsoftStoreLocaleOverride `yaml:"microsoft_store"`
+}
+
+type microsoftStoreLocaleOverride struct {
+	Locale           string              `yaml:"locale"`
+	Title            string              `yaml:"title"`
+	ShortTitle       string              `yaml:"short_title"`
+	ShortDescription string              `yaml:"short_description"`
+	Description      string              `yaml:"description"`
+	ReleaseNotes     string              `yaml:"release_notes"`
+	Keywords         storeKeywords       `yaml:"keywords"`
+	Features         []string            `yaml:"features"`
+	Copyright        string              `yaml:"copyright"`
+	LicenseTerms     string              `yaml:"license_terms"`
+	SupportContact   string              `yaml:"support_contact"`
+	Screenshots      map[string][]string `yaml:"screenshots"`
 }
 
 type appStoreLocaleOverride struct {
@@ -160,10 +194,26 @@ type storeListings struct {
 }
 
 type resolvedLocaleListing struct {
-	Locale     string // Directory name (e.g. "en-US", "zh-Hans")
-	Dir        string
-	AppStore   appStoreLocaleData
-	GooglePlay googlePlayLocaleData
+	Locale         string // Directory name (e.g. "en-US", "zh-Hans")
+	Dir            string
+	AppStore       appStoreLocaleData
+	GooglePlay     googlePlayLocaleData
+	MicrosoftStore microsoftStoreLocaleData
+}
+
+type microsoftStoreLocaleData struct {
+	Locale           string
+	Title            string
+	ShortTitle       string
+	ShortDescription string
+	Description      string
+	ReleaseNotes     string
+	Keywords         []string
+	Features         []string
+	Copyright        string
+	LicenseTerms     string
+	SupportContact   string
+	Screenshots      map[string][]string // imageType -> absolute file paths
 }
 
 type appStoreLocaleData struct {
@@ -193,7 +243,7 @@ type googlePlayLocaleData struct {
 	Icon             string              // absolute file path
 }
 
-// publishOptions are nsgo publish's store listing and Steam flags.
+// publishOptions are nsgo publish's store listing, Microsoft Store and Steam flags.
 type publishOptions struct {
 	store       string
 	listings    string
@@ -202,19 +252,23 @@ type publishOptions struct {
 	version     string
 	track       string
 	target      string
+	flight      string
+	rollout     *float64
 	playRelease playListingReleaseOptions
 	steam       steamPublishFlags
 
-	// Injectable API clients for testing store uploads.
+	// Injectable API clients and output writer for testing store uploads.
 	appStoreClient   *appStoreClient
 	googlePlayClient *googlePlayClient
+	microsoftClient  *microsoftStoreClient
+	output           io.Writer
 }
 
-// publishWithContext validates and uploads store listings to App Store Connect
-// and Google Play, or Steam depots when -store steam is selected.
+// publishWithContext validates and uploads store listings, Microsoft Store
+// packages, or Steam depots for the app (or MSIX package) at path.
 func publishWithContext(ctx context.Context, o publishOptions, path string) error {
 	if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
-		if o.listings != "" || o.platform != "" || o.track != "" || o.playRelease != (playListingReleaseOptions{}) {
+		if o.listings != "" || o.platform != "" || o.track != "" || o.flight != "" || o.rollout != nil || o.playRelease != (playListingReleaseOptions{}) {
 			return errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run")
 		}
 		return publishSteam(ctx, steamPublishOptions{
@@ -227,24 +281,64 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 	if o.steam != (steamPublishFlags{}) {
 		return errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam")
 	}
-	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.track == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, -store steam for Steam depots, -target android for an App Bundle, or games, ios, macos, itch or miniprogram")
+	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.track == "" && o.flight == "" && o.rollout == nil && o.playRelease == (playListingReleaseOptions{}) {
+		return errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings or Microsoft Store, -store steam for Steam depots, -target android for an App Bundle, or games, ios, macos, itch or miniprogram")
 	}
 	targets, err := parseStoreTargets(o.store)
 	if err != nil {
 		return err
 	}
-	return publishStoreListings(ctx, storePublishOptions{
-		stores:           targets,
-		listingsDir:      o.listings,
-		dryRun:           o.dryRun,
-		platform:         o.platform,
-		version:          o.version,
-		track:            o.track,
-		playRelease:      o.playRelease,
-		appStoreClient:   o.appStoreClient,
-		googlePlayClient: o.googlePlayClient,
-	}, path)
+	var listingTargets []string
+	var wantMicrosoft bool
+	for _, t := range targets {
+		if t == storeTargetMicrosoft {
+			wantMicrosoft = true
+		} else {
+			listingTargets = append(listingTargets, t)
+		}
+	}
+	if !wantMicrosoft {
+		if o.flight != "" {
+			return errors.New("publish: -flight requires -store microsoft")
+		}
+		if o.rollout != nil {
+			return errors.New("publish: -rollout requires -target android or -store microsoft")
+		}
+	}
+	if len(listingTargets) > 0 {
+		if err := publishStoreListings(ctx, storePublishOptions{
+			stores:           listingTargets,
+			listingsDir:      o.listings,
+			dryRun:           o.dryRun,
+			platform:         o.platform,
+			version:          o.version,
+			track:            o.track,
+			playRelease:      o.playRelease,
+			appStoreClient:   o.appStoreClient,
+			googlePlayClient: o.googlePlayClient,
+		}, path); err != nil {
+			return err
+		}
+	}
+	if wantMicrosoft {
+		if len(listingTargets) == 0 {
+			if o.playRelease != (playListingReleaseOptions{}) {
+				return errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play")
+			}
+			if o.platform != "" || o.version != "" || o.track != "" {
+				return errors.New("publish: -platform, -version and -track do not apply to -store microsoft")
+			}
+		}
+		return publishMicrosoftStore(ctx, microsoftPublishOptions{
+			listingsDir: o.listings,
+			flight:      o.flight,
+			rollout:     o.rollout,
+			dryRun:      o.dryRun,
+			client:      o.microsoftClient,
+			output:      o.output,
+		}, path)
+	}
+	return nil
 }
 
 // storePublishOptions configures a store listing publish run.
@@ -357,7 +451,7 @@ func resolveStoreListingsDir(dir, baseDir string, p *project) string {
 	return filepath.Join(baseDir, defaultStoreListingsDir)
 }
 
-// parseStoreTargets parses -store ("appstore", "play", "all", or comma-separated).
+// parseStoreTargets parses -store ("appstore", "play", "microsoft", "all", or comma-separated).
 func parseStoreTargets(raw string) ([]string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return []string{storeTargetAppStore, storeTargetPlay}, nil
@@ -385,13 +479,18 @@ func parseStoreTargets(raw string) ([]string, error) {
 				out = append(out, storeTargetPlay)
 			}
 		case storeTargetSteam:
-			return nil, errors.New("publish: -store steam uploads Steam depots separately from App Store and Google Play listings")
+			return nil, errors.New("publish: -store steam uploads Steam depots separately from App Store, Google Play and Microsoft Store")
+		case storeTargetMicrosoft, "msstore", "microsoft-store", "windows":
+			if !seen[storeTargetMicrosoft] {
+				seen[storeTargetMicrosoft] = true
+				out = append(out, storeTargetMicrosoft)
+			}
 		default:
-			return nil, fmt.Errorf("publish: unknown -store %q; use appstore, play, all or steam", part)
+			return nil, fmt.Errorf("publish: unknown -store %q; use appstore, play, microsoft, all or steam", part)
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("publish: -store must name appstore, play, all or steam")
+		return nil, errors.New("publish: -store must name appstore, play, microsoft, all or steam")
 	}
 	return out, nil
 }
@@ -428,6 +527,9 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 		}
 		if manifest.GooglePlay.PackageName == "" {
 			manifest.GooglePlay.PackageName = p.ID
+		}
+		if manifest.MicrosoftStore.AppID == "" {
+			manifest.MicrosoftStore.AppID = p.Windows.Store.AppID
 		}
 	}
 	if manifest.AppStore.Platform == "" {
@@ -475,10 +577,23 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 
 		ascLocale := strings.TrimSpace(firstNonEmpty(lf.AppStore.Locale, mapToAppStoreLocale(locale)))
 		playLocale := strings.TrimSpace(firstNonEmpty(lf.GooglePlay.Locale, mapToGooglePlayLocale(locale)))
+		msLocale := strings.ToLower(strings.TrimSpace(firstNonEmpty(lf.MicrosoftStore.Locale, mapToMicrosoftStoreLocale(locale))))
 
 		ascKeywords := lf.Keywords.Value
 		if lf.AppStore.Keywords.Set {
 			ascKeywords = lf.AppStore.Keywords.Value
+		}
+		msKeywordsRaw := lf.Keywords.Value
+		if lf.MicrosoftStore.Keywords.Set {
+			msKeywordsRaw = lf.MicrosoftStore.Keywords.Value
+		}
+		msKeywords := splitMicrosoftKeywords(msKeywordsRaw)
+		var msFeatures []string
+		if len(lf.MicrosoftStore.Features) > 0 {
+			msFeatures = make([]string, len(lf.MicrosoftStore.Features))
+			for i, f := range lf.MicrosoftStore.Features {
+				msFeatures[i] = normalizeListingText(f)
+			}
 		}
 
 		ascScreenshots, err := resolveMediaMap(absDir, localeDir, lf.AppStore.Screenshots)
@@ -500,6 +615,10 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 		playIcon, err := resolveOptionalMediaPath(absDir, localeDir, lf.GooglePlay.Icon)
 		if err != nil {
 			return nil, fmt.Errorf("%s/listing.yaml: google_play.icon: %w", locale, err)
+		}
+		msScreenshots, err := resolveMediaMap(absDir, localeDir, lf.MicrosoftStore.Screenshots)
+		if err != nil {
+			return nil, fmt.Errorf("%s/listing.yaml: microsoft_store.screenshots: %w", locale, err)
 		}
 
 		locales = append(locales, resolvedLocaleListing{
@@ -529,6 +648,20 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 				Screenshots:      playScreenshots,
 				FeatureGraphic:   featureGraphic,
 				Icon:             playIcon,
+			},
+			MicrosoftStore: microsoftStoreLocaleData{
+				Locale:           msLocale,
+				Title:            normalizeListingText(firstNonEmpty(lf.MicrosoftStore.Title, lf.Title)),
+				ShortTitle:       normalizeListingText(lf.MicrosoftStore.ShortTitle),
+				ShortDescription: normalizeListingText(firstNonEmpty(lf.MicrosoftStore.ShortDescription, lf.ShortDescription)),
+				Description:      normalizeListingText(firstNonEmpty(lf.MicrosoftStore.Description, desc)),
+				ReleaseNotes:     normalizeListingText(firstNonEmpty(lf.MicrosoftStore.ReleaseNotes, notes)),
+				Keywords:         msKeywords,
+				Features:         msFeatures,
+				Copyright:        normalizeListingText(lf.MicrosoftStore.Copyright),
+				LicenseTerms:     normalizeListingText(lf.MicrosoftStore.LicenseTerms),
+				SupportContact:   strings.TrimSpace(firstNonEmpty(lf.MicrosoftStore.SupportContact, lf.SupportURL)),
+				Screenshots:      msScreenshots,
 			},
 		})
 	}
@@ -709,6 +842,60 @@ func (l *storeListings) validate(targets []string) error {
 			if g.Icon != "" {
 				if err := validateMediaFile(g.Icon, []string{".png"}); err != nil {
 					addErr("%s: google_play icon: %v", prefix, err)
+				}
+			}
+		}
+	}
+
+	if slices.Contains(targets, storeTargetMicrosoft) {
+		seenMSLocales := map[string]string{}
+		for _, loc := range l.Locales {
+			m := loc.MicrosoftStore
+			prefix := loc.Locale + "/listing.yaml"
+			if !validMicrosoftStoreLocale(m.Locale) {
+				addErr("%s: invalid Microsoft Store locale %q", prefix, m.Locale)
+			} else if prev, dup := seenMSLocales[m.Locale]; dup {
+				addErr("%s: Microsoft Store locale %q duplicates %s", prefix, m.Locale, prev)
+			} else {
+				seenMSLocales[m.Locale] = loc.Locale
+			}
+
+			validateOptionalLen(&errs, prefix, "microsoft_store title", m.Title, microsoftStoreTitleMax)
+			validateOptionalLen(&errs, prefix, "microsoft_store short_title", m.ShortTitle, microsoftStoreShortTitleMax)
+			validateOptionalLen(&errs, prefix, "microsoft_store short_description", m.ShortDescription, microsoftStoreShortDescriptionMax)
+			validateRequiredLen(&errs, prefix, "microsoft_store description", m.Description, microsoftStoreDescriptionMax)
+			validateOptionalLen(&errs, prefix, "microsoft_store release_notes", m.ReleaseNotes, microsoftStoreReleaseNotesMax)
+
+			if len(m.Keywords) > microsoftStoreMaxKeywords {
+				addErr("%s: microsoft_store keywords has %d terms (max %d)", prefix, len(m.Keywords), microsoftStoreMaxKeywords)
+			}
+			for i, kw := range m.Keywords {
+				if n := utf8.RuneCountInString(kw); n > microsoftStoreKeywordMax {
+					addErr("%s: microsoft_store keywords[%d] is %d characters (max %d)", prefix, i, n, microsoftStoreKeywordMax)
+				}
+			}
+			if len(m.Features) > microsoftStoreMaxFeatures {
+				addErr("%s: microsoft_store features has %d items (max %d)", prefix, len(m.Features), microsoftStoreMaxFeatures)
+			}
+			for i, feat := range m.Features {
+				if feat == "" {
+					addErr("%s: microsoft_store features[%d] must not be empty", prefix, i)
+				} else if n := utf8.RuneCountInString(feat); n > microsoftStoreFeatureMax {
+					addErr("%s: microsoft_store features[%d] is %d characters (max %d)", prefix, i, n, microsoftStoreFeatureMax)
+				}
+			}
+			for _, imgType := range sortedMapKeys(m.Screenshots) {
+				files := m.Screenshots[imgType]
+				if !validMicrosoftStoreImageTypes[imgType] {
+					addErr("%s: unsupported Microsoft Store image type %q", prefix, imgType)
+				}
+				if len(files) > microsoftStoreMaxScreenshots {
+					addErr("%s: microsoft_store screenshots[%s] has %d files (max %d)", prefix, imgType, len(files), microsoftStoreMaxScreenshots)
+				}
+				for _, f := range files {
+					if err := validateMediaFile(f, []string{".png", ".jpg", ".jpeg"}); err != nil {
+						addErr("%s: microsoft_store screenshots[%s]: %v", prefix, imgType, err)
+					}
 				}
 			}
 		}
@@ -1063,4 +1250,114 @@ var validGooglePlayScreenshotTypes = map[string]bool{
 	"tenInchScreenshots":   true,
 	"tvScreenshots":        true,
 	"wearScreenshots":      true,
+}
+
+// mapToMicrosoftStoreLocale maps common BCP-47 / App Store / Google Play locale
+// codes to lowercase Partner Center listing locale codes.
+func mapToMicrosoftStoreLocale(locale string) string {
+	switch locale {
+	case "zh-Hans", "zh-Hans-CN", "zh-CN":
+		return "zh-cn"
+	case "zh-Hant", "zh-Hant-TW", "zh-TW":
+		return "zh-tw"
+	case "zh-Hant-HK", "zh-HK":
+		return "zh-hk"
+	case "iw-IL", "he", "he-IL":
+		return "he-il"
+	case "ja":
+		return "ja-jp"
+	case "ko":
+		return "ko-kr"
+	case "it":
+		return "it-it"
+	case "da":
+		return "da-dk"
+	case "fi":
+		return "fi-fi"
+	case "no":
+		return "nb-no"
+	case "cs":
+		return "cs-cz"
+	case "el":
+		return "el-gr"
+	case "hu":
+		return "hu-hu"
+	case "pl":
+		return "pl-pl"
+	case "ru":
+		return "ru-ru"
+	case "sv":
+		return "sv-se"
+	case "tr":
+		return "tr-tr"
+	case "uk":
+		return "uk-ua"
+	case "vi":
+		return "vi-vn"
+	case "th":
+		return "th-th"
+	case "id":
+		return "id-id"
+	case "ms":
+		return "ms-my"
+	default:
+		return strings.ToLower(locale)
+	}
+}
+
+func validMicrosoftStoreLocale(locale string) bool {
+	if locale == "" || strings.HasPrefix(locale, "-") || strings.HasSuffix(locale, "-") || strings.Contains(locale, "--") {
+		return false
+	}
+	parts := strings.Split(locale, "-")
+	if len(parts) > 3 || len(parts[0]) < 2 || len(parts[0]) > 3 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" {
+			return false
+		}
+		for i := 0; i < len(part); i++ {
+			c := part[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func splitMicrosoftKeywords(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// Official Microsoft Store Submission API listing imageType values.
+var validMicrosoftStoreImageTypes = map[string]bool{
+	"DesktopScreenshot":         true,
+	"MobileScreenshot":          true,
+	"XboxScreenshot":            true,
+	"HoloLensScreenshot":        true,
+	"SurfaceHubScreenshot":      true,
+	"StoreLogo9x16":             true,
+	"StoreLogo300x300":          true,
+	"PosterArt":                 true,
+	"BoxArt":                    true,
+	"TitledHeroArt":             true,
+	"FeaturedPromotionalArt":    true,
+	"SquareIcon358X358":         true,
+	"BackgroundImage1000X800":   true,
+	"PromotionalArtwork414X180": true,
 }

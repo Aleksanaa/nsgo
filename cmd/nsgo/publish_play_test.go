@@ -1085,7 +1085,7 @@ func TestPlayPublishCommand(t *testing.T) {
 		{[]string{"-target", "android", "-track", "production", "-rollout-action", "complete", "-rollout", "0.5"}, "only rollout increase takes -rollout"},
 		{[]string{"-target", "android", "-track", "production", "-rollout-action", "resume", "-release-name", "Next"}, "apply only to bundle uploads"},
 		{[]string{"-target", "android", "-track", "production", "-in-app-update-priority", "6", "missing.aab"}, "priority must be between 0 and 5"},
-		{[]string{"-store", "play", "-track", "production", "-rollout", "0.1"}, "require -target android"},
+		{[]string{"-store", "play", "-track", "production", "-rollout", "0.1"}, "requires -target android or -store microsoft"},
 		{[]string{"-store", "play", "-version-code", "0"}, "version code must be a positive integer"},
 		{[]string{"-store", "appstore", "-changes-not-sent-for-review"}, "require Google Play"},
 		{[]string{"-target", "ios", "-track", "internal"}, "unknown target"},

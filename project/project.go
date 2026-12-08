@@ -618,8 +618,9 @@ type WindowsConfig struct {
 	Store              WindowsStoreConfig `yaml:"store"`
 }
 
-// WindowsStoreConfig is the Microsoft Store package identity in windows.store.
+// WindowsStoreConfig is the Microsoft Store identity and Partner Center ID in windows.store.
 type WindowsStoreConfig struct {
+	AppID         string `yaml:"app_id"`
 	Identity      string `yaml:"identity"`
 	Publisher     string `yaml:"publisher"`
 	PublisherName string `yaml:"publisher_name"`

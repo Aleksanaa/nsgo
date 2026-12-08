@@ -163,6 +163,12 @@ itch:
     web: html5
 store:
   dir: metadata/store
+windows:
+  store:
+    app_id: 9NBLGGH4R315
+    identity: 12345Acme.Orbit
+    publisher: CN=00000000-0000-0000-0000-000000000000
+    publisher_name: Acme
 linux:
   share: packaging/share
   categories: [ActionGame]
@@ -213,6 +219,9 @@ sign:
 	}
 	if want := filepath.Join(dir, "metadata", "store"); cfg.Store.Dir != want {
 		t.Errorf("Store.Dir = %q, want %q", cfg.Store.Dir, want)
+	}
+	if cfg.Windows.Store.AppID != "9NBLGGH4R315" || cfg.Windows.Store.Identity != "12345Acme.Orbit" {
+		t.Errorf("Windows.Store = %+v", cfg.Windows.Store)
 	}
 	if want := filepath.Join(dir, "packaging", "share"); cfg.Linux.Share != want {
 		t.Errorf("Linux.Share = %q, want %q", cfg.Linux.Share, want)
