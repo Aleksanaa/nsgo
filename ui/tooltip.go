@@ -24,5 +24,6 @@ type Tooltip struct {
 // Render implements core.Node.
 func (p Tooltip) Render(cx *core.Scope) core.Node {
 	return base.Tooltip{Open: p.Open, OnOpenChange: p.OnOpenChange, Placement: p.Placement, Style: p.Style, Trigger: p.Trigger,
+		PopupStyle: core.Style{Transition: tooltipFade}, StartingStyle: tooltipStart, EndingStyle: tooltipEnd,
 		Children: []core.Node{tooltipBubble(cx, p.Text, p.TextFunc)}, TestID: p.TestID}
 }

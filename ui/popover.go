@@ -41,10 +41,11 @@ func (p Popover) Render(cx *core.Scope) core.Node {
 	return base.Popover{Open: p.Open, OnOpenChange: p.OnOpenChange, Disabled: p.Trigger.Disabled, OnPress: p.OnPress,
 		Placement: p.Placement, Align: p.Align, Offset: 4, Margin: 8,
 		Style: style, StyleFunc: focus, Trigger: face,
-		PopupStyle: core.Style{Padding: core.All(12), Gap: 8, MinWidth: core.Pt(200), MaxWidth: core.Pt(360)},
+		PopupStyle: core.Style{Padding: core.All(12), Gap: 8, MinWidth: core.Pt(200), MaxWidth: core.Pt(360), Transition: popupPop},
 		PopupStyleFunc: func() core.Style {
 			return FinOf(cx).Menu().Over(core.Style{CornerRadius: RadiusCard, BorderWidth: 1, Color: ColorsOf(cx).Text()}).Merge(p.Style)
 		},
+		StartingStyle: popupStarting, EndingStyle: popupEnding,
 		Children: p.Children, Label: label, LabelFunc: labelFunc, TestID: p.TestID}
 }
 

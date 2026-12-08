@@ -50,7 +50,12 @@ type Combobox struct {
 	PopupClass     string
 	PopupStyle     core.Style
 	PopupStyleFunc func() core.Style
-	BackdropClass  string
+	// StartingStyle and EndingStyle are the popup's, as Popover's.
+	StartingClass string
+	StartingStyle core.Style
+	EndingClass   string
+	EndingStyle   core.Style
+	BackdropClass string
 	BackdropStyle  core.Style
 	ListClass      string
 	ListStyle      core.Style
@@ -242,6 +247,8 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	list := listParts{
 		frame: dropdownFrame{presentation: c.Presentation, placement: c.Placement, align: cmpAlign(c.Align), offset: c.Offset, margin: c.Margin,
 			popup:    parts.Of(c.PopupClass, c.PopupStyle, c.PopupStyleFunc),
+			starting: parts.Part{Class: c.StartingClass, Style: c.StartingStyle},
+			ending:   parts.Part{Class: c.EndingClass, Style: c.EndingStyle},
 			backdrop: parts.Part{Class: c.BackdropClass, Style: c.BackdropStyle}},
 		list: part{Class: c.ListClass, Style: c.ListStyle}, item: parts.Of(c.ItemClass, c.ItemStyle, c.ItemStyleFunc),
 		group: parts.Of(c.GroupClass, c.GroupStyle, c.GroupStyleFunc), renderItem: c.RenderItem, renderGroup: c.RenderGroup, empty: c.Empty,

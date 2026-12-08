@@ -52,7 +52,12 @@ type DatePicker struct {
 	PopupClass     string
 	PopupStyle     core.Style
 	PopupStyleFunc func() core.Style
-	BackdropClass  string
+	// StartingStyle and EndingStyle are the popup's, as Popover's.
+	StartingClass string
+	StartingStyle core.Style
+	EndingClass   string
+	EndingStyle   core.Style
+	BackdropClass string
 	BackdropStyle  core.Style
 	ContentClass   string
 	ContentStyle   core.Style
@@ -194,6 +199,8 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 	popup := dropdown{anchor: anchor, onContent: true, width: width, fit: true,
 		frame: dropdownFrame{presentation: d.Presentation, placement: d.Placement, align: cmpAlign(d.Align), offset: d.Offset, margin: d.Margin,
 			popup:    parts.Of(d.PopupClass, d.PopupStyle, d.PopupStyleFunc),
+			starting: parts.Part{Class: d.StartingClass, Style: d.StartingStyle},
+			ending:   parts.Part{Class: d.EndingClass, Style: d.EndingStyle},
 			backdrop: parts.Part{Class: d.BackdropClass, Style: d.BackdropStyle}},
 		open: st.open, content: content,
 		dismiss: func(r Reason) {

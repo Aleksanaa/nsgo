@@ -40,6 +40,10 @@ func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
 	row, look := listRowStyle(cx, present)
 	group, groupLook := listGroupStyle(cx)
 	popup, backdrop := pickerSurface(cx, present)
+	var start, end core.Style
+	if present != base.PresentSheet {
+		start, end = popupStarting, popupEnding
+	}
 	indexes := core.NewMemoFunc(cx, func() []string {
 		var out []string
 		if c.Value != nil {
@@ -76,7 +80,7 @@ func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
 		TriggerButton: Icon(lucide.ChevronDown, iconSize-2, ColorsOf(cx).Muted),
 		TriggerButtonStyle: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(0), Width: core.Pt(28),
 			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		PopupStyleFunc: popup, BackdropStyle: backdrop, ListStyle: core.Style{MaxHeight: core.Pt(320)}, Empty: emptyList(cx, empty),
+		PopupStyleFunc: popup, BackdropStyle: backdrop, StartingStyle: start, EndingStyle: end, ListStyle: core.Style{MaxHeight: core.Pt(320)}, Empty: emptyList(cx, empty),
 		ItemStyle: row, ItemStyleFunc: look, GroupStyle: group, GroupStyleFunc: groupLook,
 		RenderItem: func(e base.SelectEntry) core.Node {
 			return optionRow(cx, c.Options[e.Index], c.Options[e.Index].TestID)

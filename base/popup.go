@@ -335,11 +335,12 @@ func modalLayer(st *popup, motion *popupMotion, m core.Modal, d Dialog) core.Nod
 // dropdownFrame is where a dropdown goes and the parts of its frame:
 // Select's, Combobox's and DatePicker's.
 type dropdownFrame struct {
-	placement       core.Placement
-	align           core.Align
-	offset, margin  core.Points
-	popup, backdrop part
-	presentation    Presentation
+	placement        core.Placement
+	align            core.Align
+	offset, margin   core.Points
+	popup, backdrop  part
+	starting, ending part
+	presentation     Presentation
 }
 
 // dropdownCover is a view inside a dropdown laid over its trigger, a
@@ -412,8 +413,9 @@ func (d dropdown) node(cx *core.Scope) core.Node {
 	})
 	// It waits for the trigger's first layout, to be placed against it.
 	there := func() bool { return d.open() && d.width.Get() >= 0 }
-	report(there)
-	return core.Show{When: there, Then: func(cx *core.Scope) core.Node {
+	m := newPopupMotion(cx, there, d.frame.starting, d.frame.ending)
+	report(m.shown.Get)
+	return core.Show{When: m.shown.Get, Then: func(cx *core.Scope) core.Node {
 		// Each opening lays its own cover view out again.
 		if d.cover != nil {
 			d.cover.shown.Set(false)
@@ -437,18 +439,18 @@ func (d dropdown) node(cx *core.Scope) core.Node {
 			return s
 		}
 		popup := d.frame.popup
-		o := core.Overlay{Anchor: d.anchor, AnchorContent: d.onContent, Placement: d.frame.placement, Align: d.frame.align, Offset: d.frame.offset, Margin: d.frame.margin,
-			Class: popup.Class, Children: d.lazyContent(false),
-			StyleFunc: func() core.Style {
-				s := size().Merge(popup.Style)
-				if popup.Fn != nil {
-					s = s.Merge(popup.Fn())
-				}
-				return s
-			},
+		combined := part{Class: popup.Class, Fn: func() core.Style {
+			s := size().Merge(popup.Style)
+			if popup.Fn != nil {
+				s = s.Merge(popup.Fn())
+			}
+			return s
+		}}
+		o := m.overlay(core.Overlay{Anchor: d.anchor, AnchorContent: d.onContent, Placement: d.frame.placement, Align: d.frame.align, Offset: d.frame.offset, Margin: d.frame.margin,
+			Children:       d.lazyContent(false),
 			OnPosition:     func(p core.OverlayPosition) { room.Set(p.Available.Height) },
 			OnPressOutside: func(core.Point) { d.dismiss(ReasonPressOutside) },
-			OnCancel:       func() { d.dismiss(ReasonCancel) }}
+			OnCancel:       func() { d.dismiss(ReasonCancel) }}, combined)
 		if d.cover != nil {
 			o.Cover, o.CoverShown = d.cover.view, d.cover.shown.Get
 		}

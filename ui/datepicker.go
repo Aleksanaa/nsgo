@@ -79,6 +79,10 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 	box, look, segment, segmentLook := timeBox(cx)
 	present := presentation(compact)
 	popup, backdrop := pickerSurface(cx, present)
+	var start, end core.Style
+	if present != base.PresentSheet {
+		start, end = popupStarting, popupEnding
+	}
 	label := d.Label
 	if label == "" {
 		label = d.Placeholder
@@ -104,7 +108,7 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 		Style: core.Style{Group: "button", CornerRadius: RadiusControl}, StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
 		Trigger:        pickerField(cx, field, nil, pickerText(cx, field, text, d.Placeholder, nil), lucide.Calendar, open),
 		PopupStyle:     core.Style{Padding: core.All(12), Gap: 8},
-		PopupStyleFunc: popup, BackdropStyle: backdrop, ContentStyle: core.Style{Direction: core.Row, Gap: 12},
+		PopupStyleFunc: popup, BackdropStyle: backdrop, StartingStyle: start, EndingStyle: end, ContentStyle: core.Style{Direction: core.Row, Gap: 12},
 		PresetsStyle: core.Style{Gap: 2, MinWidth: core.Pt(96)},
 		PresetStyle:  TypeBody.Merge(core.Style{Padding: core.Symmetric(6, 8), CornerRadius: RadiusControl - 2}),
 		PresetStyleFunc: func() core.Style {

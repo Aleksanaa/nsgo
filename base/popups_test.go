@@ -910,3 +910,59 @@ func TestKeyedSubmenuStaysOpenWhenItsRowRendersAgain(t *testing.T) {
 		})
 	}
 }
+
+// A desktop dropdown (Select, Combobox, DatePicker) goes through its
+// StartingStyle and EndingStyle via popupMotion, and skips both under
+// ReduceMotion.
+func TestDesktopDropdownGoesThroughItsMotion(t *testing.T) {
+	var log []string
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return base.Select{Items: fruit, Label: "Fruit", Trigger: core.Text{Content: "Trigger"},
+			OnOpen:        func() { log = append(log, "open") },
+			OnClose:       func() { log = append(log, "close") },
+			PopupClass:    "transition-opacity duration-200",
+			StartingStyle: core.Style{Opacity: core.Alpha(0)},
+			EndingStyle:   core.Style{Opacity: core.Alpha(0)}}
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS}), nsgotest.ManualFrames())
+	overlay := func() *nsgotest.View {
+		for v := app.Find("text:Apple"); v != nil; v = v.Parent {
+			if v.Style.Transition.Duration > 0 {
+				return v
+			}
+		}
+		t.Fatal("dropdown overlay with transition not found")
+		return nil
+	}
+	app.Press("label:Fruit")
+	if got := overlay().Style.Opacity; got != 0 {
+		t.Errorf("dropdown starts at opacity %v, want 0", got)
+	}
+	app.Advance(60 * time.Millisecond)
+	if got := overlay().Style.Opacity; got != 1 || !slices.Equal(log, []string{"open"}) {
+		t.Errorf("past first frame: opacity %v, log %q", got, log)
+	}
+	app.Key("escape")
+	if got := overlay().Style.Opacity; got != 0 || len(log) != 1 {
+		t.Errorf("closing: opacity %v, log %q", got, log)
+	}
+	app.Advance(199 * time.Millisecond)
+	if !app.Exists("text:Apple") {
+		t.Fatal("dropdown left before its exit transition ended")
+	}
+	app.Advance(time.Millisecond)
+	if app.Exists("text:Apple") || !slices.Equal(log, []string{"open", "close"}) {
+		t.Errorf("after transition: exists=%v, log=%q", app.Exists("text:Apple"), log)
+	}
+
+	still := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return base.Select{Items: fruit, Label: "Fruit", Trigger: core.Text{Content: "Trigger"},
+			PopupClass:    "transition-opacity duration-200",
+			StartingStyle: core.Style{Opacity: core.Alpha(0)},
+			EndingStyle:   core.Style{Opacity: core.Alpha(0)}}
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS, ReduceMotion: true}))
+	still.Press("label:Fruit")
+	still.Key("escape")
+	if still.Exists("text:Apple") {
+		t.Error("dropdown stayed mounted under ReduceMotion")
+	}
+}

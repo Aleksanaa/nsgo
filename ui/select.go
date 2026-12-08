@@ -128,6 +128,10 @@ func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 	group, groupLook := listGroupStyle(cx)
 	popup, backdrop := pickerSurface(cx, present)
 	label, labelFunc := textBinding(s.Label, s.LabelFunc, s.Placeholder, s.PlaceholderFunc)
+	var start, end core.Style
+	if present != base.PresentSheet {
+		start, end = popupStarting, popupEnding
+	}
 	b := base.Select{Items: optionItemsFunc(options), Disabled: s.Disabled, Presentation: present, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		Value: func() *string {
 			if i := chosen.Get(); i >= 0 {
@@ -154,7 +158,7 @@ func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 		Offset: 4, Margin: 8, RootStyle: root,
 		Style:     core.Style{Group: "button", CornerRadius: RadiusControl},
 		StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
-		Trigger:   face, PopupStyleFunc: popup, BackdropStyle: backdrop, ListStyle: core.Style{MaxHeight: core.Pt(320)},
+		Trigger:   face, PopupStyleFunc: popup, BackdropStyle: backdrop, StartingStyle: start, EndingStyle: end, ListStyle: core.Style{MaxHeight: core.Pt(320)},
 		ItemStyle: row, ItemStyleFunc: look, GroupStyle: group, GroupStyleFunc: groupLook, Ref: s.Ref, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Label: label, LabelFunc: labelFunc, TestID: s.TestID,
 		RenderItem: func(e base.SelectEntry) core.Node {
 			options := options()

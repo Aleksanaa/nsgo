@@ -54,6 +54,11 @@ type Select struct {
 	PopupClass     string
 	PopupStyle     core.Style
 	PopupStyleFunc func() core.Style
+	// StartingStyle and EndingStyle are the popup's, as Popover's.
+	StartingClass string
+	StartingStyle core.Style
+	EndingClass   string
+	EndingStyle   core.Style
 	// BackdropClass and BackdropStyle are the sheet's.
 	BackdropClass string
 	BackdropStyle core.Style
@@ -261,6 +266,8 @@ func (s Select) Render(cx *core.Scope) core.Node {
 	list := listParts{
 		frame: dropdownFrame{presentation: s.Presentation, placement: s.Placement, align: cmpAlign(s.Align), offset: s.Offset, margin: s.Margin,
 			popup:    parts.Of(s.PopupClass, s.PopupStyle, s.PopupStyleFunc),
+			starting: parts.Part{Class: s.StartingClass, Style: s.StartingStyle},
+			ending:   parts.Part{Class: s.EndingClass, Style: s.EndingStyle},
 			backdrop: parts.Part{Class: s.BackdropClass, Style: s.BackdropStyle}},
 		list:   part{Class: s.ListClass, Style: s.ListStyle},
 		item:   parts.Of(s.ItemClass, s.ItemStyle, s.ItemStyleFunc),
