@@ -200,6 +200,19 @@ func Maximized(cx *core.Scope) bool { return cx.Env().Maximized() }
 // FullScreen reports whether the window is in full screen.
 func FullScreen(cx *core.Scope) bool { return cx.Env().FullScreen() }
 
+// CanFullScreen reports whether SetFullScreen and ToggleFullScreen can put the surface in full screen: true for a desktop window of the app's own on macOS, Windows and Linux, and on the web where the browser allows full screen (document.fullscreenEnabled). It is false on phones, in a browser or iframe that forbids full screen, and for an embedded desktop view, a panel, a tray icon or the app's own hidden scope.
+func CanFullScreen(cx *core.Scope) bool { return cx.Env().CanFullScreen() }
+
+var (
+	// ErrFullScreenNotAllowed reports that the platform or browser refused a full-screen request, such as without user activation or inside an iframe without allow="fullscreen".
+	ErrFullScreenNotAllowed = core.ErrFullScreenNotAllowed
+	// ErrFullScreenUnsupported reports that full screen is unavailable on this platform or browser. It wraps errors.ErrUnsupported.
+	ErrFullScreenUnsupported = core.ErrFullScreenUnsupported
+)
+
+// OnFullScreenError runs fn, under cx, when a SetFullScreen or ToggleFullScreen request fails on this surface, such as a browser refusing entry without user activation or inside an iframe without allow="fullscreen" (ErrFullScreenNotAllowed) or lacking the Fullscreen API (ErrFullScreenUnsupported).
+func OnFullScreenError(cx *core.Scope, fn func(error)) { cx.OnFullScreenError(fn) }
+
 // Minimized reports whether the window is minimized, so an app can stop work the user cannot see and resume it once the window is restored. It is always false on phones and the web, and on Wayland, which reports no minimized state.
 func Minimized(cx *core.Scope) bool { return cx.Env().Minimized() }
 
@@ -238,13 +251,16 @@ func ToggleMaximize(cx *core.Scope) { cx.ToggleMaximize() }
 func SetMaximized(cx *core.Scope, on bool) { cx.SetMaximized(on) }
 
 // ToggleFullScreen enters or leaves full screen.
-// On the web, call it from a press handler. Browser refusals go to the log.
+// On the web, call it from a press handler; check CanFullScreen beforehand and
+// use OnFullScreenError to observe refusals or unsupported browsers.
 func ToggleFullScreen(cx *core.Scope) { cx.ToggleFullScreen() }
 
 // SetFullScreen enters or leaves full screen. A display ID from Env.Displays
 // selects a desktop display. An omitted ID uses the window's current display.
-// On the web, call it from a press or another user gesture. The browser chooses
-// the display and Env.FullScreen follows changes, including leaving with Esc.
+// On the web, call it from a press or another user gesture; check CanFullScreen
+// beforehand and use OnFullScreenError to observe refusals or unsupported
+// browsers. The browser chooses the display and Env.FullScreen follows changes,
+// including leaving with Esc.
 func SetFullScreen(cx *core.Scope, on bool, displayID ...string) { cx.SetFullScreen(on, displayID...) }
 
 // CloseWindow closes the window as its close button does: the window's

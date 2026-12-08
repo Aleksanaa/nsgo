@@ -20,6 +20,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -503,6 +504,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			size, g, env := readResize(&r)
 			if env != nil {
 				env.Battery = readBattery()
+				fillDeviceHints(env)
 			}
 			s.envMu.Lock()
 			if env == nil || env.Equal(s.env) {
@@ -632,6 +634,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				_ = s.sendExtended(extBulk, func(*writer) {})
 			}
 			env.Battery = readBattery()
+			fillDeviceHints(&env)
 			s.envMu.Lock()
 			if !env.Equal(s.env) {
 				s.env = env
@@ -2532,3 +2535,31 @@ func writeHeaderFont(w *writer, f driver.Font) {
 	w.u16(uint16(f.Weight))
 	w.flags(f.Italic)
 }
+
+func fillDeviceHints(env *driver.Environment) {
+	env.HardwareConcurrency = runtime.NumCPU()
+	env.DeviceMemoryGB = physicalMemoryGB()
+}
+
+var physicalMemoryGB = sync.OnceValue(func() float32 {
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	for line := range strings.Lines(string(data)) {
+		rest, ok := strings.CutPrefix(line, "MemTotal:")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			return 0
+		}
+		kb, err := strconv.ParseUint(fields[0], 10, 64)
+		if err != nil || kb == 0 {
+			return 0
+		}
+		return float32(float64(kb) / (1024 * 1024))
+	}
+	return 0
+})

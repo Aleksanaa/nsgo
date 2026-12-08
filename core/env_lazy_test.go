@@ -31,6 +31,8 @@ func TestEnvLazyProbesOnFirstReadAndUpdatesReactively(t *testing.T) {
 		case driver.EnvLazyDevice:
 			env.DeviceName = "Ada's Mac"
 			env.DeviceModel = "Mac16,1"
+			env.HardwareConcurrency = 12
+			env.DeviceMemoryGB = 32
 		case driver.EnvLazyStore:
 			env.Purchases = true
 			env.CanRequestReview = true
@@ -143,8 +145,8 @@ func TestEnvLazyProbesOnFirstReadAndUpdatesReactively(t *testing.T) {
 	if !env.SupportsGPU() || !env.CanPurchase() || !env.CanRequestReview() || !env.CanUseGameServices() || !env.CanQuickLook() {
 		t.Fatal("lazy GPU/Store/QuickLook did not resolve")
 	}
-	if env.DeviceName() != "Ada's Mac" || env.DeviceModel() != "Mac16,1" {
-		t.Fatalf("lazy device = (%q, %q)", env.DeviceName(), env.DeviceModel())
+	if env.DeviceName() != "Ada's Mac" || env.DeviceModel() != "Mac16,1" || env.HardwareConcurrency() != 12 || env.DeviceMemoryGB() != 32 {
+		t.Fatalf("lazy device = (%q, %q, %d, %v)", env.DeviceName(), env.DeviceModel(), env.HardwareConcurrency(), env.DeviceMemoryGB())
 	}
 	if front := root.FrontmostApp(); front.ID != "com.example.app" || front.PID != 42 {
 		t.Fatalf("lazy frontmost = %+v", front)

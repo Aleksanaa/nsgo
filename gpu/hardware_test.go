@@ -220,6 +220,9 @@ func TestHardwareRendererSurfaceImage(t *testing.T) {
 	if w, h := dev.SurfaceSize(); w != 8 || h != 4 {
 		t.Fatalf("SurfaceSize = %dx%d, want 8x4", w, h)
 	}
+	if adapter := dev.Capabilities().Adapter; adapter.Description == "" || dev.Adapter() != adapter {
+		t.Errorf("hardware renderer Adapter = %+v (dev=%+v), want non-empty Description", adapter, dev.Adapter())
+	}
 	enc := dev.BeginEncoder()
 	p := enc.BeginRenderPass(gpu.RenderPassDesc{})
 	p.ClearColor(core.RGB(0x336699))

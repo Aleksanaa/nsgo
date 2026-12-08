@@ -3,10 +3,25 @@
 package apple
 
 import (
+	"sync"
+
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
+
+// PhysicalMemoryGB returns the device's physical RAM in gigabytes (GiB), or 0 when unavailable.
+var PhysicalMemoryGB = sync.OnceValue(func() float32 {
+	info := objc.ID(Class("NSProcessInfo")).Send(sel("processInfo"))
+	if info == 0 {
+		return 0
+	}
+	bytes := objc.Send[uint64](info, sel("physicalMemory"))
+	if bytes == 0 {
+		return 0
+	}
+	return float32(float64(bytes) / (1024 * 1024 * 1024))
+})
 
 // ProcessPower reads Foundation's current thermal state and Low Power Mode.
 func ProcessPower() (driver.ThermalState, driver.LowPowerMode) {

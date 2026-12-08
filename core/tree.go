@@ -113,6 +113,8 @@ type Tree struct {
 	fastTextsOverflow bool
 	pageHead          pageHeads
 	orientations      orientationRequests
+	fullScreenErrors  []*screenErrorHandler
+	orientationErrors []*screenErrorHandler
 	anim              animations
 	layoutAnim        *LayoutAnimation
 	fontScale         float32
@@ -1234,6 +1236,9 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.DiscoverServices = env.DiscoverServices
 	previous.DeviceName = env.DeviceName
 	previous.DeviceModel = env.DeviceModel
+	previous.HardwareConcurrency = env.HardwareConcurrency
+	previous.DeviceMemoryGB = env.DeviceMemoryGB
+	previous.CanFullScreen = env.CanFullScreen
 	previous.FrontmostApp = env.FrontmostApp
 	previous.Lazy = env.Lazy
 	previous.PageURL, previous.PageBaseURL = env.PageURL, env.PageBaseURL

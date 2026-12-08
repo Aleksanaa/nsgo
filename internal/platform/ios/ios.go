@@ -980,10 +980,12 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	}
 
 	env := driver.Environment{
-		DeviceName:  deviceName,
-		DeviceModel: deviceModel,
-		Displays:    displays,
-		DisplayID:   displayID,
+		DeviceName:          deviceName,
+		DeviceModel:         deviceModel,
+		HardwareConcurrency: runtime.NumCPU(),
+		DeviceMemoryGB:      apple.PhysicalMemoryGB(),
+		Displays:            displays,
+		DisplayID:           displayID,
 		SafeArea: driver.Edges{Top: driver.Points(in.Top), Right: driver.Points(in.Right),
 			Bottom: driver.Points(in.Bottom), Left: driver.Points(in.Left)},
 		KeyboardHeight:    s.keyboard,

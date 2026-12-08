@@ -178,7 +178,7 @@ func New(gl js.Value, ctrl *Controller, emit func(*driver.GPUEvent), opts Option
 
 // MarkReady makes the view ready on the backend's context, returning the event that says so, nil once the view is destroyed.
 func (b *Backend) MarkReady() *driver.GPUEvent {
-	return b.ctrl.MarkReady(BackendWebGL2, driver.GPUFormatRGBA8Unorm, b.readLimits(), b.features())
+	return b.ctrl.MarkReady(BackendWebGL2, driver.GPUFormatRGBA8Unorm, b.readLimits(), b.features(), b.readAdapterInfo())
 }
 
 // ContextLost forgets the objects of a lost context and returns the event that the view lost its device, nil when that was said already.
@@ -258,6 +258,36 @@ func (b *Backend) features() driver.GPUFeatures {
 		Anisotropy:     b.anisoExt.Truthy(),
 		Texture3D:      true,
 	}
+}
+
+func (b *Backend) readAdapterInfo() driver.GPUAdapterInfo {
+	const (
+		glVendor   = 0x1F00
+		glRenderer = 0x1F01
+	)
+	var info driver.GPUAdapterInfo
+	strParam := func(param int) string {
+		v := b.gl.Call("getParameter", param)
+		if v.Type() == js.TypeString {
+			return v.String()
+		}
+		return ""
+	}
+	if ext := b.gl.Call("getExtension", "WEBGL_debug_renderer_info"); ext.Truthy() {
+		if p := ext.Get("UNMASKED_VENDOR_WEBGL"); p.Type() == js.TypeNumber {
+			info.Vendor = strParam(p.Int())
+		}
+		if p := ext.Get("UNMASKED_RENDERER_WEBGL"); p.Type() == js.TypeNumber {
+			info.Description = strParam(p.Int())
+		}
+	}
+	if info.Vendor == "" {
+		info.Vendor = strParam(glVendor)
+	}
+	if info.Description == "" {
+		info.Description = strParam(glRenderer)
+	}
+	return info
 }
 
 // Resize sizes the swapchain the backend draws, in pixels.

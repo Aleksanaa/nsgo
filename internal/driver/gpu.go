@@ -1343,6 +1343,14 @@ const (
 	GPUEventFrameComplete
 )
 
+// GPUAdapterInfo identifies the active GPU adapter where the platform exposes it.
+// Fields not reported by the backend remain empty.
+type GPUAdapterInfo struct {
+	Vendor       string
+	Architecture string
+	Description  string
+}
+
 // GPUEvent is the payload carried in Event.Data for EventGPU.
 type GPUEvent struct {
 	Kind              GPUEventKind
@@ -1354,6 +1362,7 @@ type GPUEvent struct {
 	FramesInFlight    int
 	Limits            GPULimits
 	Features          GPUFeatures
+	Adapter           GPUAdapterInfo
 	LostReason        GPUDeviceLostReason
 	ErrorCode         GPUErrorCode
 	Message           string

@@ -353,6 +353,30 @@ func d3d11Features() driver.GPUFeatures {
 	}
 }
 
+// dxgiVendorName maps a PCI vendor ID from DXGI_ADAPTER_DESC to a vendor name.
+func dxgiVendorName(vendorID uint32) string {
+	switch vendorID {
+	case 0:
+		return ""
+	case 0x10DE:
+		return "NVIDIA"
+	case 0x1002, 0x1022:
+		return "AMD"
+	case 0x8086:
+		return "Intel"
+	case 0x1414:
+		return "Microsoft"
+	case 0x5143, 0x4D4F:
+		return "Qualcomm"
+	case 0x13B5:
+		return "ARM"
+	case 0x106B:
+		return "Apple"
+	default:
+		return fmt.Sprintf("0x%04x", vendorID)
+	}
+}
+
 // d3dExternalViewFormat returns the SRV format that samples plane of a shared texture in DXGI format texFmt as the plane format want, or dxgiFmtUnknown if the texture has no such plane.
 func d3dExternalViewFormat(texFmt uint32, plane uint32, want driver.GPUTextureFormat) uint32 {
 	var view uint32
@@ -1356,6 +1380,10 @@ func (c *d3dGPUController) MountOrResize(pw, ph uint32) bool {
 				surfCS = cs
 			}
 		}
+		var adapter driver.GPUAdapterInfo
+		if p, ok := c.ops.(interface{ AdapterInfo() driver.GPUAdapterInfo }); ok {
+			adapter = p.AdapterInfo()
+		}
 		c.emitEvent(&driver.GPUEvent{
 			Kind:              driver.GPUEventDeviceReady,
 			Generation:        c.generation,
@@ -1365,6 +1393,7 @@ func (c *d3dGPUController) MountOrResize(pw, ph uint32) bool {
 			SurfaceColorSpace: surfCS,
 			Limits:            d3d11Limits(),
 			Features:          d3d11Features(),
+			Adapter:           adapter,
 		})
 	} else if sizeChanged {
 		c.emitEvent(&driver.GPUEvent{

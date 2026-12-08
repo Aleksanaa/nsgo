@@ -30,7 +30,7 @@ func liveScopeCleanups(t *testing.T) *atomic.Int64 {
 
 // A frame that creates and closes bind groups must not grow the device for its lifetime: a closed group and its layout leave the lists a restore walks.
 func TestClosedBindGroupsLeaveTheRestoreLists(t *testing.T) {
-	d := newDevice(nil, nil, 1, 64, 64, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil)
+	d := newDevice(nil, nil, 1, 64, 64, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
 	layouts, groups := len(d.retainedLayouts), len(d.retainedBindGroups)
 	for range 16 {
 		l, err := d.CreateBindGroupLayout(nil, nil)
@@ -58,7 +58,7 @@ func TestClosedBindGroupsLeaveTheRestoreLists(t *testing.T) {
 
 // A restore rebuilds every open bind group and layout and none that a close removed.
 func TestRestoreKeepsOnlyOpenBindGroups(t *testing.T) {
-	d := newDevice(nil, nil, 1, 64, 64, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil)
+	d := newDevice(nil, nil, 1, 64, 64, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
 	d.retainResources = true
 	openLayout, err := d.CreateBindGroupLayout(nil, nil)
 	if err != nil {
@@ -83,7 +83,7 @@ func TestRestoreKeepsOnlyOpenBindGroups(t *testing.T) {
 		t.Fatalf("BindGroupLayout.Close = %v", err)
 	}
 
-	restored := newDevice(nil, nil, 2, 64, 64, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil)
+	restored := newDevice(nil, nil, 2, 64, 64, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
 	restored.retainResources = true
 	restored.restoreRetainedFrom(d)
 
@@ -107,7 +107,7 @@ func TestClosedResourcesLeaveScopeAndRetainedLists(t *testing.T) {
 	d := newDevice(nil, cx, 1, 64, 64, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{MaxBindGroups: 4}, Features{
 		TimestampQueries: true,
 		Compute:          true,
-	}, nil)
+	}, nil, AdapterInfo{})
 	d.retainResources = true
 
 	const vertWGSL = `
@@ -218,7 +218,7 @@ func TestScopeDisposalClosesRemainingResources(t *testing.T) {
 	defer root.Dispose()
 	child := root.Child()
 
-	d := newDevice(nil, root, 1, 64, 64, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil)
+	d := newDevice(nil, root, 1, 64, 64, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
 
 	closedEarly, err := d.CreateBuffer(child, BufferDesc{Size: 16, Usage: UsageVertex, Retained: true})
 	if err != nil {

@@ -17,11 +17,14 @@ type Env struct {
 	lazy, probed            driver.EnvLazy
 	network                 *networkState
 	deviceName, deviceModel *Signal[string]
+	hardwareConcurrency     *Signal[int]
+	deviceMemoryGB          *Signal[float32]
 	window                  *Signal[Size]
 	safe, titleBar          *Signal[Edges]
 	menuButton              *Signal[Bounds]
 	maximized               *Signal[bool]
 	fullScreen              *Signal[bool]
+	canFullScreen           *Signal[bool]
 	minimized               *Signal[bool]
 	windowFrame             *Signal[WindowFrame]
 	nativeWindow            *Signal[NativeHandle]
@@ -132,6 +135,8 @@ func newEnv(cx *Scope, app *Env) *Env {
 		owner:               cx,
 		deviceName:          NewSignal(cx, ""),
 		deviceModel:         NewSignal(cx, ""),
+		hardwareConcurrency: NewSignal(cx, 0),
+		deviceMemoryGB:      NewSignal(cx, float32(0)),
 		window:              NewSignal(cx, Size{}),
 		geometry:            NewSignalFunc(cx, driver.Divide(Size{}, nil), Geometry.Equal),
 		verticalBar:         NewSignal(cx, VerticalBarUnspecified),
@@ -140,6 +145,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		menuButton:          NewSignal(cx, Bounds{}),
 		maximized:           f(),
 		fullScreen:          f(),
+		canFullScreen:       f(),
 		minimized:           f(),
 		windowFrame:         NewSignal(cx, WindowFrame{}),
 		nativeWindow:        NewSignal(cx, NativeHandle{}),
@@ -300,6 +306,7 @@ func (e *Env) set(v Environment) {
 	e.menuButton.Set(v.MenuButton)
 	e.maximized.Set(v.Maximized)
 	e.fullScreen.Set(v.FullScreen)
+	e.canFullScreen.Set(v.CanFullScreen)
 	e.minimized.Set(v.Minimized)
 	e.windowFrame.Set(v.WindowFrame)
 	e.nativeWindow.Set(v.NativeWindow)
@@ -408,9 +415,13 @@ func (e *Env) applyGroup(group driver.EnvLazy, v Environment, seed bool) {
 		if seed {
 			e.deviceName.seed(v.DeviceName)
 			e.deviceModel.seed(v.DeviceModel)
+			e.hardwareConcurrency.seed(v.HardwareConcurrency)
+			e.deviceMemoryGB.seed(v.DeviceMemoryGB)
 		} else {
 			e.deviceName.Set(v.DeviceName)
 			e.deviceModel.Set(v.DeviceModel)
+			e.hardwareConcurrency.Set(v.HardwareConcurrency)
+			e.deviceMemoryGB.Set(v.DeviceMemoryGB)
 		}
 	}
 	if group&driver.EnvLazyScreenColor != 0 {
@@ -490,6 +501,18 @@ func (e *Env) DeviceModel() string {
 	return e.deviceModel.Get()
 }
 
+// HardwareConcurrency returns the number of logical CPU cores available to the device: runtime.NumCPU on native targets and navigator.hardwareConcurrency on the web, or 0 when unavailable.
+func (e *Env) HardwareConcurrency() int {
+	e.resolve(driver.EnvLazyDevice)
+	return e.hardwareConcurrency.Get()
+}
+
+// DeviceMemoryGB returns the device's approximate physical memory in gigabytes: physical RAM in GiB on native targets and navigator.deviceMemory on the web, or 0 when unavailable.
+func (e *Env) DeviceMemoryGB() float32 {
+	e.resolve(driver.EnvLazyDevice)
+	return e.deviceMemoryGB.Get()
+}
+
 // ThermalState returns the system's thermal pressure, or ThermalUnknown when the system does not report it.
 func (e *Env) ThermalState() ThermalState { return e.thermal.Get() }
 
@@ -549,6 +572,9 @@ func (e *Env) Maximized() bool { return e.maximized.Get() }
 // FullScreen reports whether the window is in full screen: the core's
 // part of desktop.FullScreen, which apps use.
 func (e *Env) FullScreen() bool { return e.fullScreen.Get() }
+
+// CanFullScreen reports whether SetFullScreen and ToggleFullScreen can put the surface in full screen: the core's part of desktop.CanFullScreen, which apps use.
+func (e *Env) CanFullScreen() bool { return e.canFullScreen.Get() }
 
 // Minimized reports whether the window is minimized: the core's part of desktop.Minimized, which apps use.
 func (e *Env) Minimized() bool { return e.minimized.Get() }

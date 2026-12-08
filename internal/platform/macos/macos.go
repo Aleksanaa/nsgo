@@ -1406,6 +1406,8 @@ func (macEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 		}
 		if group&driver.EnvLazyDevice != 0 {
 			env.DeviceName, env.DeviceModel = deviceIdentity()
+			env.HardwareConcurrency = runtime.NumCPU()
+			env.DeviceMemoryGB = apple.PhysicalMemoryGB()
 			macProbed.Or(uint32(driver.EnvLazyDevice))
 		}
 	})
@@ -1433,10 +1435,14 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	var lazyMask driver.EnvLazy
 
 	var deviceName, deviceModel string
+	var hardwareConcurrency int
+	var deviceMemoryGB float32
 	if lazy && probed&driver.EnvLazyDevice == 0 {
 		lazyMask |= driver.EnvLazyDevice
 	} else {
 		deviceName, deviceModel = deviceIdentity()
+		hardwareConcurrency = runtime.NumCPU()
+		deviceMemoryGB = apple.PhysicalMemoryGB()
 	}
 
 	var hasCamera bool
@@ -1499,14 +1505,16 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	}
 
 	return driver.Environment{
-		DeviceName:       deviceName,
-		DeviceModel:      deviceModel,
-		Dark:             strings.Contains(appearance, "Dark"),
-		FontScale:        1,
-		ReduceMotion:     objc.Send[bool](ws, sel("accessibilityDisplayShouldReduceMotion")),
-		IncreaseContrast: objc.Send[bool](ws, sel("accessibilityDisplayShouldIncreaseContrast")),
-		ScreenReader:     objc.Send[bool](ws, sel("isVoiceOverEnabled")),
-		ScreenColor:      true,
+		DeviceName:          deviceName,
+		DeviceModel:         deviceModel,
+		HardwareConcurrency: hardwareConcurrency,
+		DeviceMemoryGB:      deviceMemoryGB,
+		Dark:                strings.Contains(appearance, "Dark"),
+		FontScale:           1,
+		ReduceMotion:        objc.Send[bool](ws, sel("accessibilityDisplayShouldReduceMotion")),
+		IncreaseContrast:    objc.Send[bool](ws, sel("accessibilityDisplayShouldIncreaseContrast")),
+		ScreenReader:        objc.Send[bool](ws, sel("isVoiceOverEnabled")),
+		ScreenColor:         true,
 
 		DiscoverServices:   true,
 		ScanCode:           hasCamera,
@@ -1543,6 +1551,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		WindowMaterial:     s.material,
 		Maximized:          !s.embedded && objc.Send[bool](s.window, sel("isZoomed")),
 		FullScreen:         !s.embedded && s.window != 0 && !s.fullScreenEntering && objc.Send[uint](s.window, selStyleMask)&maskFullScreen != 0,
+		CanFullScreen:      s.ownWindow(),
 		Minimized:          s.window != 0 && objc.Send[bool](s.window, sel("isMiniaturized")),
 		WindowFrame:        s.windowFrame(),
 		NativeWindow:       s.nativeWindow(),

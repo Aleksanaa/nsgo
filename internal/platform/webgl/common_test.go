@@ -238,8 +238,9 @@ func TestGPUViewControllerLifecycle(t *testing.T) {
 	}
 
 	// Mark Ready on WebGPU -> generation 1.
-	readyEv := c.MarkReady(BackendWebGPU, driver.GPUFormatBGRA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{StorageBuffers: true, Depth32Float: true})
-	if readyEv == nil || readyEv.Kind != driver.GPUEventDeviceReady || readyEv.Generation != 1 || readyEv.Width != 400 || readyEv.Height != 200 || readyEv.SurfaceFormat != driver.GPUFormatBGRA8Unorm {
+	wantAdapter := driver.GPUAdapterInfo{Vendor: "apple", Architecture: "metal-3", Description: "Apple M3"}
+	readyEv := c.MarkReady(BackendWebGPU, driver.GPUFormatBGRA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{StorageBuffers: true, Depth32Float: true}, wantAdapter)
+	if readyEv == nil || readyEv.Kind != driver.GPUEventDeviceReady || readyEv.Generation != 1 || readyEv.Width != 400 || readyEv.Height != 200 || readyEv.SurfaceFormat != driver.GPUFormatBGRA8Unorm || readyEv.Adapter != wantAdapter {
 		t.Fatalf("unexpected ready event: %+v", readyEv)
 	}
 
@@ -307,8 +308,9 @@ func TestGPUViewControllerLifecycle(t *testing.T) {
 	}
 
 	// Restore (e.g. fallback to WebGL 2) bumps generation to 2.
-	restoredEv := c.MarkReady(BackendWebGL2, driver.GPUFormatRGBA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{Depth32Float: true})
-	if restoredEv == nil || restoredEv.Generation != 2 || restoredEv.SurfaceFormat != driver.GPUFormatRGBA8Unorm {
+	glAdapter := driver.GPUAdapterInfo{Vendor: "Google Inc.", Description: "ANGLE (Apple, Apple M3)"}
+	restoredEv := c.MarkReady(BackendWebGL2, driver.GPUFormatRGBA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{Depth32Float: true}, glAdapter)
+	if restoredEv == nil || restoredEv.Generation != 2 || restoredEv.SurfaceFormat != driver.GPUFormatRGBA8Unorm || restoredEv.Adapter != glAdapter {
 		t.Fatalf("unexpected restored ready event: %+v", restoredEv)
 	}
 	if c.AcceptFrame(driver.GPUFrame{ViewID: 42, Generation: 1}) {
@@ -323,7 +325,7 @@ func TestGPUViewControllerLifecycle(t *testing.T) {
 	if cnt := c.ResourceCounts(); cnt != (ResourceCounts{}) {
 		t.Fatalf("destroy must clear tracked resources, got %+v", cnt)
 	}
-	if c.MarkReady(BackendWebGPU, driver.GPUFormatRGBA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{}) != nil {
+	if c.MarkReady(BackendWebGPU, driver.GPUFormatRGBA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{}, driver.GPUAdapterInfo{}) != nil {
 		t.Fatal("late markReady after destroy must return nil")
 	}
 	if c.MarkLost(driver.GPULostDestroyed, "late") != nil {

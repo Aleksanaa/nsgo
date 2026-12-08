@@ -4,8 +4,11 @@ package macos
 
 import (
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
 // TestDeviceIdentity reads the Mac's own name and model as scutil and sysctl print them: the computer name Sharing shows, and the model identifier.
@@ -22,5 +25,11 @@ func TestDeviceIdentity(t *testing.T) {
 	}
 	if want := strings.TrimSpace(string(out)); model != want || model == "" {
 		t.Errorf("device model %q, sysctl's %q", model, want)
+	}
+	if cores := runtime.NumCPU(); cores <= 0 {
+		t.Errorf("runtime.NumCPU() = %d, want > 0", cores)
+	}
+	if memGB := apple.PhysicalMemoryGB(); memGB <= 0 {
+		t.Errorf("apple.PhysicalMemoryGB() = %v, want > 0", memGB)
 	}
 }

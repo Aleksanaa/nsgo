@@ -343,6 +343,17 @@ const (
 	EventOverlayPlaced
 	// EventAgeRange answers ItemAgeRange Count with Data, an *AgeRangeAnswer. It has no EventMask bit.
 	EventAgeRange
+	// EventFullScreenError reports that a WindowSetFullScreen or WindowToggleFullScreen request failed: Index is ScreenErrorFailed, ScreenErrorNotAllowed or ScreenErrorUnsupported, and Text explains the platform reason. It has no EventMask bit.
+	EventFullScreenError
+	// EventOrientationError reports that an ItemOrientation lock request failed: Index is ScreenErrorFailed, ScreenErrorNotAllowed or ScreenErrorUnsupported, and Text explains the platform reason. It has no EventMask bit.
+	EventOrientationError
+)
+
+// EventFullScreenError and EventOrientationError Index values.
+const (
+	ScreenErrorFailed = iota
+	ScreenErrorNotAllowed
+	ScreenErrorUnsupported
 )
 
 // EventOverlayArea's Index.

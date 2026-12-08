@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -90,6 +91,71 @@ func TestWindowCommands(t *testing.T) {
 	}
 	if p := h.find("bar").props; p.WindowDrag != WindowDragOn {
 		t.Fatalf("props = %+v", p)
+	}
+}
+
+func TestFullScreenAvailabilityAndScreenErrors(t *testing.T) {
+	var (
+		rootScope *Scope
+		fsErrs    []error
+		oriErrs   []error
+		childErrs []error
+	)
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		rootScope = cx
+		cx.OnFullScreenError(func(err error) { fsErrs = append(fsErrs, err) })
+		cx.OnOrientationError(func(err error) { oriErrs = append(oriErrs, err) })
+		return View{}
+	})
+	h.commit()
+
+	if rootScope.Env().CanFullScreen() {
+		t.Fatal("CanFullScreen() = true in zero env, want false")
+	}
+	h.tree.SetEnvironment(Environment{OS: OSWeb, CanFullScreen: true, HardwareConcurrency: 8, DeviceMemoryGB: 8})
+	if !rootScope.Env().CanFullScreen() {
+		t.Fatal("CanFullScreen() = false after SetEnvironment, want true")
+	}
+	if rootScope.Env().HardwareConcurrency() != 8 || rootScope.Env().DeviceMemoryGB() != 8 {
+		t.Fatalf("device hints = (%d, %v), want (8, 8)", rootScope.Env().HardwareConcurrency(), rootScope.Env().DeviceMemoryGB())
+	}
+
+	child := rootScope.Child()
+	child.Run(func() {
+		child.OnFullScreenError(func(err error) { childErrs = append(childErrs, err) })
+	})
+
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFullScreenError, Index: driver.ScreenErrorNotAllowed, Text: "permissions policy"})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFullScreenError, Index: driver.ScreenErrorUnsupported, Text: "no fullscreen API"})
+	child.Dispose()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFullScreenError, Index: driver.ScreenErrorFailed, Text: "aborted"})
+
+	if len(fsErrs) != 3 {
+		t.Fatalf("fsErrs = %v, want 3", fsErrs)
+	}
+	if !errors.Is(fsErrs[0], ErrFullScreenNotAllowed) || ErrorCode(fsErrs[0]) != CodeDenied {
+		t.Errorf("fsErrs[0] = %v (code %q), want ErrFullScreenNotAllowed / CodeDenied", fsErrs[0], ErrorCode(fsErrs[0]))
+	}
+	if !errors.Is(fsErrs[1], ErrFullScreenUnsupported) || !errors.Is(fsErrs[1], errors.ErrUnsupported) || ErrorCode(fsErrs[1]) != CodeUnavailable {
+		t.Errorf("fsErrs[1] = %v (code %q), want ErrFullScreenUnsupported / ErrUnsupported / CodeUnavailable", fsErrs[1], ErrorCode(fsErrs[1]))
+	}
+	if fsErrs[2].Error() != "aborted" {
+		t.Errorf("fsErrs[2] = %q, want aborted", fsErrs[2])
+	}
+	if len(childErrs) != 2 {
+		t.Fatalf("childErrs = %d, want 2 (disposed scope must stop receiving errors)", len(childErrs))
+	}
+
+	h.tree.Dispatch(driver.Event{Kind: driver.EventOrientationError, Index: driver.ScreenErrorNotAllowed, Text: "requires fullscreen"})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventOrientationError, Index: driver.ScreenErrorUnsupported, Text: "unsupported"})
+	if len(oriErrs) != 2 {
+		t.Fatalf("oriErrs = %v, want 2", oriErrs)
+	}
+	if !errors.Is(oriErrs[0], ErrOrientationNotAllowed) || ErrorCode(oriErrs[0]) != CodeDenied {
+		t.Errorf("oriErrs[0] = %v (code %q), want ErrOrientationNotAllowed / CodeDenied", oriErrs[0], ErrorCode(oriErrs[0]))
+	}
+	if !errors.Is(oriErrs[1], ErrOrientationUnsupported) || !errors.Is(oriErrs[1], errors.ErrUnsupported) || ErrorCode(oriErrs[1]) != CodeUnavailable {
+		t.Errorf("oriErrs[1] = %v (code %q), want ErrOrientationUnsupported / ErrUnsupported / CodeUnavailable", oriErrs[1], ErrorCode(oriErrs[1]))
 	}
 }
 

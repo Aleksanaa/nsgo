@@ -1083,6 +1083,24 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 				t.within(h.owner, func() { h.fn(err) })
 			}
 		}
+	case driver.EventFullScreenError:
+		err := screenRequestError(ev.Index, ev.Text, ErrFullScreenNotAllowed, ErrFullScreenUnsupported)
+		for _, h := range slices.Clone(t.fullScreenErrors) {
+			if !h.owner.Disposed() {
+				t.within(h.owner, func() { h.fn(err) })
+			}
+		}
+	case driver.EventOrientationError:
+		err := screenRequestError(ev.Index, ev.Text, ErrOrientationNotAllowed, ErrOrientationUnsupported)
+		target := t
+		if rt != nil && rt.tree != nil {
+			target = rt.tree
+		}
+		for _, h := range slices.Clone(target.orientationErrors) {
+			if !h.owner.Disposed() {
+				target.within(h.owner, func() { h.fn(err) })
+			}
+		}
 	case driver.EventWindowEnded:
 		if w := t.window; w != nil && !w.closed {
 			w.end(OverlayEnd(ev.Index))

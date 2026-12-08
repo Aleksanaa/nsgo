@@ -130,6 +130,7 @@ func (a *App) syncGPUViews(configured []*View, resized []*View) {
 					FramesInFlight:    driver.NormalizeFramesInFlight(st.cfg.FramesInFlight),
 					Limits:            driver.DefaultSoftwareGPULimits(),
 					Features:          a.gpuFeatures(),
+					Adapter:           driver.GPUAdapterInfo{Vendor: "nsgo", Architecture: "software", Description: "NSGo Software Renderer"},
 				},
 			})
 		}
@@ -391,6 +392,7 @@ func (a *App) RestoreGPUDevice(selector string) {
 			FramesInFlight:    driver.NormalizeFramesInFlight(st.cfg.FramesInFlight),
 			Limits:            driver.DefaultSoftwareGPULimits(),
 			Features:          a.gpuFeatures(),
+			Adapter:           driver.GPUAdapterInfo{Vendor: "nsgo", Architecture: "software", Description: "NSGo Software Renderer"},
 		},
 	})
 	a.Settle()

@@ -110,7 +110,7 @@ func (g *gpuView) initWebGPU() {
 				g.initWebGL2()
 				return
 			}
-			g.finishWebGPUInit(navGPU, device, ctx)
+			g.finishWebGPUInit(navGPU, adapter, device, ctx)
 		}, func(js.Value) {
 			if g.ctrl.State == webgl.StateDestroyed {
 				return
@@ -125,7 +125,7 @@ func (g *gpuView) initWebGPU() {
 	})
 }
 
-func (g *gpuView) finishWebGPUInit(navGPU, device, ctx js.Value) {
+func (g *gpuView) finishWebGPUInit(navGPU, adapter, device, ctx js.Value) {
 	prefStr := "bgra8unorm"
 	if fn := navGPU.Get("getPreferredCanvasFormat"); fn.Type() == js.TypeFunction {
 		if s := navGPU.Call("getPreferredCanvasFormat").String(); s != "" {
@@ -234,8 +234,34 @@ func (g *gpuView) finishWebGPUInit(navGPU, device, ctx js.Value) {
 		Anisotropy:     true,
 		Texture3D:      true,
 	}
-	if ev := g.ctrl.MarkReady(webgl.BackendWebGPU, surfFmt, limits, features); ev != nil {
+	adapterInfo := readWebGPUAdapterInfo(adapter)
+	if ev := g.ctrl.MarkReady(webgl.BackendWebGPU, surfFmt, limits, features, adapterInfo); ev != nil {
 		g.emitEvent(ev)
+	}
+}
+
+func readWebGPUAdapterInfo(adapter js.Value) driver.GPUAdapterInfo {
+	if !adapter.Truthy() {
+		return driver.GPUAdapterInfo{}
+	}
+	info := adapter.Get("info")
+	if !info.Truthy() {
+		return driver.GPUAdapterInfo{}
+	}
+	str := func(key string) string {
+		if v := info.Get(key); v.Type() == js.TypeString {
+			return v.String()
+		}
+		return ""
+	}
+	desc := str("description")
+	if desc == "" {
+		desc = str("device")
+	}
+	return driver.GPUAdapterInfo{
+		Vendor:       str("vendor"),
+		Architecture: str("architecture"),
+		Description:  desc,
 	}
 }
 

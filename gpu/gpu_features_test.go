@@ -121,6 +121,9 @@ func TestCompressedFormatMetadataAndCapabilities(t *testing.T) {
 	if !caps.TimestampQueries {
 		t.Fatalf("expected SoftwareRenderer Capabilities().TimestampQueries == true")
 	}
+	if caps.Adapter.Description == "" || dev.Adapter() != caps.Adapter {
+		t.Fatalf("SoftwareRenderer Adapter = %+v (dev=%+v), want populated description", caps.Adapter, dev.Adapter())
+	}
 	for _, fm := range allCompressed {
 		if !fm.IsCompressed() {
 			t.Errorf("%s.IsCompressed() = false, want true", fm)

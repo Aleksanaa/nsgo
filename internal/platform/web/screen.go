@@ -23,6 +23,59 @@ func (s *surface) browserFullscreen() bool {
 	return s.doc.Get("fullscreenElement").Truthy() || s.doc.Get("webkitFullscreenElement").Truthy()
 }
 
+// browserFullscreenEnabled reads document.fullscreenEnabled (or its WebKit prefix) when the browser exposes it as a boolean.
+func (s *surface) browserFullscreenEnabled() (enabled, known bool) {
+	if !s.doc.Truthy() {
+		return false, false
+	}
+	if v := s.doc.Get("fullscreenEnabled"); v.Type() == js.TypeBoolean {
+		return v.Bool(), true
+	}
+	if v := s.doc.Get("webkitFullscreenEnabled"); v.Type() == js.TypeBoolean {
+		return v.Bool(), true
+	}
+	return false, false
+}
+
+// browserCanFullscreen reports whether the page's document allows entering full screen and exposes a request method.
+func (s *surface) browserCanFullscreen() bool {
+	if !s.doc.Truthy() {
+		return false
+	}
+	if enabled, known := s.browserFullscreenEnabled(); known && !enabled {
+		return false
+	}
+	el := s.doc.Get("documentElement")
+	return el.Truthy() && (el.Get("requestFullscreen").Type() == js.TypeFunction || el.Get("webkitRequestFullscreen").Type() == js.TypeFunction)
+}
+
+func (s *surface) reportFullScreenError(kind int, msg string) {
+	if s.engine != nil {
+		s.engine.Dispatch(driver.Event{Kind: driver.EventFullScreenError, Index: kind, Text: msg})
+	}
+}
+
+func (s *surface) reportOrientationError(kind int, msg string) {
+	if s.engine != nil {
+		s.engine.Dispatch(driver.Event{Kind: driver.EventOrientationError, Index: kind, Text: msg})
+	}
+}
+
+func jsErrorNameMessage(e js.Value) (name, msg string) {
+	if e.Type() == js.TypeObject {
+		if n := e.Get("name"); n.Type() == js.TypeString {
+			name = n.String()
+		}
+		if m := e.Get("message"); m.Type() == js.TypeString {
+			msg = m.String()
+		}
+	}
+	if msg == "" {
+		msg = jsError(e).Error()
+	}
+	return name, msg
+}
+
 // toggleBrowserFullscreen calls the browser during the triggering press's
 // commit. The browser can consume that press's activation here.
 func (s *surface) toggleBrowserFullscreen() { s.setBrowserFullscreen(!s.browserFullscreen()) }
@@ -40,16 +93,25 @@ func (s *surface) setBrowserFullscreen(enter bool) {
 	if enter {
 		target, method, legacy, action = s.doc.Get("documentElement"), "requestFullscreen", "webkitRequestFullscreen", "enter full screen"
 	}
-	if target.Get(method).Type() != js.TypeFunction {
+	if !target.Truthy() || target.Get(method).Type() != js.TypeFunction {
 		method = legacy
-		if target.Get(method).Type() != js.TypeFunction {
+		if !target.Truthy() || target.Get(method).Type() != js.TypeFunction {
 			log.Printf("nsgo: %s: unavailable in this browser", action)
+			s.reportFullScreenError(driver.ScreenErrorUnsupported, "unavailable in this browser")
+			return
+		}
+	}
+	if enter {
+		if enabled, known := s.browserFullscreenEnabled(); known && !enabled {
+			log.Printf("nsgo: %s: the browser refused the request", action)
+			s.reportFullScreenError(driver.ScreenErrorNotAllowed, "full screen is not allowed in this document")
 			return
 		}
 	}
 	promise, ok := tryCall(target, method)
 	if !ok {
 		log.Printf("nsgo: %s: the browser refused the request", action)
+		s.reportFullScreenError(driver.ScreenErrorNotAllowed, "the browser refused the request")
 		return
 	}
 	s.screen.entering = enter
@@ -66,7 +128,9 @@ func (s *surface) setBrowserFullscreen(enter bool) {
 		if enter {
 			s.screen.entering, s.screen.leave = false, false
 		}
+		name, msg := jsErrorNameMessage(err)
 		log.Printf("nsgo: %s: %v", action, jsError(err))
+		s.reportFullScreenError(classifyFullscreenError(name, msg), msg)
 	})
 }
 
@@ -100,6 +164,7 @@ func (s *surface) screenFailed(js.Value) {
 	if s.screen.legacy {
 		log.Print("nsgo: enter full screen: the browser refused the request")
 		s.screen.entering, s.screen.legacy, s.screen.leave = false, false, false
+		s.reportFullScreenError(driver.ScreenErrorNotAllowed, "the browser refused the request")
 	}
 }
 
@@ -120,12 +185,14 @@ func (s *surface) lockOrientation() {
 	orientation := js.Global().Get("screen").Get("orientation")
 	if !orientation.Truthy() || orientation.Get("lock").Type() != js.TypeFunction {
 		log.Print("nsgo: lock screen orientation: unavailable in this browser")
+		s.reportOrientationError(driver.ScreenErrorUnsupported, "unavailable in this browser")
 		return
 	}
 	want := browserOrientation(mask, orientation.Get("type").String())
 	promise, ok := tryCall(orientation, "lock", want)
 	if !ok {
 		log.Print("nsgo: lock screen orientation: the browser refused the request")
+		s.reportOrientationError(driver.ScreenErrorNotAllowed, "the browser refused the request")
 		return
 	}
 	s.screen.lockID++
@@ -133,7 +200,9 @@ func (s *surface) lockOrientation() {
 	id := s.screen.lockID
 	then(promise, func(js.Value) {}, func(err js.Value) {
 		if s.screen.lockID == id {
+			name, msg := jsErrorNameMessage(err)
 			log.Printf("nsgo: lock screen orientation: %v", jsError(err))
+			s.reportOrientationError(classifyOrientationError(name, msg), msg)
 		}
 	})
 }

@@ -119,6 +119,7 @@ cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 - `desktop.FrontmostApp` says which app is in front, for desktop pets and time trackers.
 - `cx.Env().DeviceName()` and `DeviceModel()` identify the device.
 - `cx.Env().DisplayServer()` reports `"x11"` or `"wayland"` from GDK's display on Linux, and is empty elsewhere.
+- `cx.Env().HardwareConcurrency()` and `DeviceMemoryGB()` report logical CPU cores and approximate RAM in GiB (from `navigator` on the web, 0 when absent, and native equivalents elsewhere).
 - `cx.Env().ThermalState()` and `LowPowerMode()` help an app ease its work.
 
 ## Battery
@@ -139,7 +140,7 @@ cx.OnBatteryChange(func(b core.Battery) { log.Printf("battery %v %v", b.Level, b
 
 ## Interface orientation
 
-`cx.RequestOrientation(core.OrientationLandscape)` asks for landscape, such as for a full-screen player, until its scope ends. In a browser, enter full screen first with `desktop.ToggleFullScreen(cx)` from a press.
+`cx.RequestOrientation(core.OrientationLandscape)` asks for landscape, such as for a full-screen player, until its scope ends. In a browser, enter full screen first with `desktop.ToggleFullScreen(cx)` from a press; `cx.OnOrientationError` reports browser refusals (`core.ErrOrientationNotAllowed`) and unsupported browsers (`core.ErrOrientationUnsupported`).
 
 ## System edge gestures
 

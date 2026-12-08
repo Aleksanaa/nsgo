@@ -57,8 +57,6 @@ const (
 	eglContextMinorVersion     = 0x30FB
 	eglContextOpenGLProfile    = 0x30FD
 	eglContextOpenGLCoreBit    = 0x0001
-
-	gpuGLRenderer = 0x1F01
 )
 
 var (
@@ -73,7 +71,6 @@ var (
 	eglDestroyContext        func(dpy, ctx uintptr) uint32
 	eglDestroySurface        func(dpy, surface uintptr) uint32
 	eglHeadlessError         func() int32
-	glGetString              func(name uint32) uintptr
 	glFinish                 func()
 )
 
@@ -114,7 +111,6 @@ func loadEGLHeadless() bool {
 			pointer(&eglDestroyContext, "eglDestroyContext", true)
 			pointer(&eglDestroySurface, "eglDestroySurface", true)
 			pointer(&eglHeadlessError, "eglGetError", true)
-			pointer(&glGetString, "glGetString", true)
 			pointer(&glFinish, "glFinish", true)
 			return ok
 		}()
@@ -229,6 +225,7 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 		SurfaceColorSpace: driver.GPUColorSpaceSRGB,
 		Limits:            lim,
 		Features:          feat,
+		Adapter:           driver.GPUAdapterInfo{Vendor: goString(glGetString(gpuGLVendor)), Description: renderer},
 	}
 	return nil
 }

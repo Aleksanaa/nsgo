@@ -344,19 +344,22 @@ func (s *surface) environment() driver.Environment {
 		}
 		return driver.Points(f)
 	}
+	nav := g.Get("navigator")
 	env := driver.Environment{
-		KeyCodeNames: s.keyCodeNames,
-		ScreenColor:  js.Global().Get("EyeDropper").Truthy(),
-		Speech:       speechAvailable(),
-		Speak:        speakAvailable(),
-		Gamepads:     g.Get("navigator").Get("getGamepads").Type() == js.TypeFunction,
-		Audio:        webAudioAvailable(),
+		HardwareConcurrency: webHardwareConcurrency(nav),
+		DeviceMemoryGB:      webDeviceMemoryGB(nav),
+		KeyCodeNames:        s.keyCodeNames,
+		ScreenColor:         js.Global().Get("EyeDropper").Truthy(),
+		Speech:              speechAvailable(),
+		Speak:               speakAvailable(),
+		Gamepads:            nav.Get("getGamepads").Type() == js.TypeFunction,
+		Audio:               webAudioAvailable(),
 		// AudioBufferSourceNode.start(when) schedules on the output context's clock.
 		AudioSchedule:         webAudioAvailable(),
 		CanLockPointer:        webCanLockPointer(s.doc),
 		CanRenderDrawings:     true,
 		AudioPlaybackControls: webAudioAvailable(),
-		HapticPatterns:        hapticPatternsAvailable(g.Get("navigator")),
+		HapticPatterns:        hapticPatternsAvailable(nav),
 		GPU:                   webGPUAvailable(),
 		// Scheduled notifications are kept in memory while the page runs where Notification is available.
 		ScheduledNotifications: g.Get("Notification").Truthy(),
@@ -379,6 +382,7 @@ func (s *surface) environment() driver.Environment {
 		AppleKeyboard:    apple,
 		Idiom:            driver.IdiomPhone,
 		FullScreen:       s.browserFullscreen(),
+		CanFullScreen:    s.browserCanFullscreen(),
 		Battery:          webBattery(w.batteryLevel, w.batteryCharge, w.batteryKnown),
 	}
 	if s.whole {
@@ -422,6 +426,38 @@ func (s *surface) environment() driver.Environment {
 		env.KeyboardHeight = driver.Points(math.Max(0, math.Round(h)))
 	}
 	return env
+}
+
+// webHardwareConcurrency reads navigator.hardwareConcurrency, returning 0 when absent or invalid.
+func webHardwareConcurrency(nav js.Value) int {
+	if !nav.Truthy() {
+		return 0
+	}
+	v := nav.Get("hardwareConcurrency")
+	if v.Type() != js.TypeNumber {
+		return 0
+	}
+	f := v.Float()
+	if math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
+		return 0
+	}
+	return int(f)
+}
+
+// webDeviceMemoryGB reads navigator.deviceMemory in gigabytes, returning 0 when absent or invalid.
+func webDeviceMemoryGB(nav js.Value) float32 {
+	if !nav.Truthy() {
+		return 0
+	}
+	v := nav.Get("deviceMemory")
+	if v.Type() != js.TypeNumber {
+		return 0
+	}
+	f := v.Float()
+	if math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
+		return 0
+	}
+	return float32(f)
 }
 
 // simulate has env report os (Options.OS) as the platform it runs on, its idiom a phone for iOS and Android and a desktop otherwise. The web, or none, leaves env the browser's.

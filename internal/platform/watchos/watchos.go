@@ -246,6 +246,8 @@ func (s *surface) environment(scale float64, safe driver.Edges, flags uint32) dr
 	thermal, lowPower := apple.ProcessPower()
 	env := buildEnvironment(scale, safe, flags, locale, rtl, apple.LocaleSettings(), osVersion(), s.env.Lifecycle)
 	env.DeviceModel = apple.ModelIdentifier()
+	env.HardwareConcurrency = runtime.NumCPU()
+	env.DeviceMemoryGB = apple.PhysicalMemoryGB()
 	env.ThermalState = thermal
 	env.LowPowerMode = lowPower
 	env.Battery = apple.ProcessBattery()

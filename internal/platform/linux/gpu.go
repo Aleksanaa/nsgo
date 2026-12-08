@@ -91,6 +91,7 @@ var (
 	glDrawArraysIndirect              func(mode uint32, offset uintptr)
 	glDrawElementsIndirect            func(mode uint32, typ uint32, offset uintptr)
 	glGetIntegerv                     func(pname uint32, data *int32)
+	glGetString                       func(name uint32) uintptr
 	glGetError                        func() uint32
 
 	gtkGLAreaSetHasDepthBuffer   func(uintptr, int32)
@@ -201,6 +202,7 @@ func loadGPUFuncs() bool {
 			fn(&glDrawElements, "glDrawElements")
 			fn(&glDrawElementsInstanced, "glDrawElementsInstanced")
 			fn(&glGetIntegerv, "glGetIntegerv")
+			fn(&glGetString, "glGetString")
 			fn(&glGetError, "glGetError")
 
 			// API-specific depth range / base-vertex entry points.
@@ -707,10 +709,26 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 				SurfaceColorSpace: surfCS,
 				Limits:            lim,
 				Features:          feat,
+				Adapter:           glAdapterInfo(),
 			},
 		})
 	}
 	return true
+}
+
+const (
+	gpuGLVendor   = 0x1F00
+	gpuGLRenderer = 0x1F01
+)
+
+func glAdapterInfo() driver.GPUAdapterInfo {
+	if glGetString == nil {
+		return driver.GPUAdapterInfo{}
+	}
+	return driver.GPUAdapterInfo{
+		Vendor:      goString(glGetString(gpuGLVendor)),
+		Description: goString(glGetString(gpuGLRenderer)),
+	}
 }
 
 func (g *glGPUView) releaseHDRTarget() {

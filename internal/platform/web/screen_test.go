@@ -3,6 +3,7 @@
 package web
 
 import (
+	"errors"
 	"log"
 	"strings"
 	"syscall/js"
@@ -59,8 +60,22 @@ func TestBrowserFullscreenAndOrientationFromPress(t *testing.T) {
 	defer lock.Release()
 	defer orientation.Delete("lock")
 
+	fsErrs := make(chan error, 4)
+	oriErrs := make(chan error, 4)
 	s := open(func(cx *core.Scope) core.Node {
 		playing := core.NewSignal(cx, false)
+		cx.OnFullScreenError(func(err error) {
+			select {
+			case fsErrs <- err:
+			default:
+			}
+		})
+		cx.OnOrientationError(func(err error) {
+			select {
+			case oriErrs <- err:
+			default:
+			}
+		})
 		// Neither operation is allowed before the trusted press opens full screen.
 		cx.RequestOrientation(core.OrientationPortrait)
 		cx.AfterFunc(time.Millisecond, cx.ToggleFullScreen)
@@ -95,6 +110,22 @@ func TestBrowserFullscreenAndOrientationFromPress(t *testing.T) {
 		}
 	}
 	wantLogs("enter full screen", "lock screen orientation")
+	select {
+	case err := <-fsErrs:
+		if !errors.Is(err, core.ErrFullScreenNotAllowed) {
+			t.Fatalf("fullscreen error without user gesture = %v, want ErrFullScreenNotAllowed", err)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("OnFullScreenError did not fire for unactivated ToggleFullScreen")
+	}
+	select {
+	case err := <-oriErrs:
+		if !errors.Is(err, core.ErrOrientationNotAllowed) && !errors.Is(err, core.ErrOrientationUnsupported) {
+			t.Fatalf("orientation error = %v, want ErrOrientationNotAllowed or ErrOrientationUnsupported", err)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("OnOrientationError did not fire for refused orientation lock")
+	}
 	if s.browserFullscreen() {
 		t.Fatal("entered full screen without a trusted press")
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -84,6 +85,8 @@ func (winEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 	}
 	if group&driver.EnvLazyDevice != 0 {
 		env.DeviceName, env.DeviceModel = deviceIdentity()
+		env.HardwareConcurrency = runtime.NumCPU()
+		env.DeviceMemoryGB = physicalMemoryGB()
 		winProbed.Or(uint32(driver.EnvLazyDevice))
 	}
 }
@@ -104,6 +107,7 @@ var (
 	systemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
 	getUserDefaultLocaleName = kernel32.NewProc("GetUserDefaultLocaleName")
 	getLocaleInfoEx          = kernel32.NewProc("GetLocaleInfoEx")
+	globalMemoryStatusEx     = kernel32.NewProc("GlobalMemoryStatusEx")
 	dwmSetWindowAttribute    = dwmapi.NewProc("DwmSetWindowAttribute")
 	enumDisplayMonitors      = user32.NewProc("EnumDisplayMonitors")
 	getDpiForMonitor         = shcore.NewProc("GetDpiForMonitor")
@@ -166,10 +170,14 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	var lazyMask driver.EnvLazy
 
 	var deviceName, deviceModel string
+	var hardwareConcurrency int
+	var deviceMemoryGB float32
 	if lazy && probed&driver.EnvLazyDevice == 0 {
 		lazyMask |= driver.EnvLazyDevice
 	} else {
 		deviceName, deviceModel = deviceIdentity()
+		hardwareConcurrency = runtime.NumCPU()
+		deviceMemoryGB = physicalMemoryGB()
 	}
 
 	var speechOK, speakOK bool
@@ -223,6 +231,8 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		LaunchedAtLogin:       w.opts.LaunchedAtLogin,
 		DeviceName:            deviceName,
 		DeviceModel:           deviceModel,
+		HardwareConcurrency:   hardwareConcurrency,
+		DeviceMemoryGB:        deviceMemoryGB,
 		Dark:                  regDWORD(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, "AppsUseLightTheme", 1) == 0,
 		FontScale:             float32(regDWORD(`Software\Microsoft\Accessibility`, "TextScaleFactor", 100)) / 100,
 		ReduceMotion:          !systemFlag(spiGetClientAreaAnimation, true),
@@ -248,6 +258,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		WindowMaterial:        w.material,
 		Maximized:             w.zoomed() || w.maximizeFirst && !w.chrome.fullScreen,
 		FullScreen:            w.chrome.fullScreen,
+		CanFullScreen:         w.kind == driver.SurfaceWindow && !w.embedded && !(w.primary && w.opts.Hidden),
 		Minimized:             w.minimized(),
 		WindowFrame:           w.windowFrame(),
 		NativeWindow:          w.nativeWindow(),
@@ -303,6 +314,27 @@ func deviceIdentity() (name, model string) {
 	name, _ = os.Hostname()
 	return name, hardwareModel()
 }
+
+type memoryStatusEx struct {
+	Length               uint32
+	MemoryLoad           uint32
+	TotalPhys            uint64
+	AvailPhys            uint64
+	TotalPageFile        uint64
+	AvailPageFile        uint64
+	TotalVirtual         uint64
+	AvailVirtual         uint64
+	AvailExtendedVirtual uint64
+}
+
+var physicalMemoryGB = sync.OnceValue(func() float32 {
+	var st memoryStatusEx
+	st.Length = uint32(unsafe.Sizeof(st))
+	if r, _, _ := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&st))); r == 0 || st.TotalPhys == 0 {
+		return 0
+	}
+	return float32(float64(st.TotalPhys) / (1024 * 1024 * 1024))
+})
 
 // hardwareModel is the firmware's product name, empty when the board maker left a placeholder there. It never changes while the app runs.
 var (

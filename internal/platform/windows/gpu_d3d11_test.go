@@ -914,3 +914,45 @@ func TestD3DGPUCopyPassInterleavedOrder(t *testing.T) {
 		t.Fatalf("leak: alive = %d", ops.alive)
 	}
 }
+
+type fakeD3D11OpsWithAdapter struct {
+	*fakeD3D11Ops
+	adapter driver.GPUAdapterInfo
+}
+
+func (f *fakeD3D11OpsWithAdapter) AdapterInfo() driver.GPUAdapterInfo { return f.adapter }
+
+func TestDXGIVendorNameAndAdapterPropagation(t *testing.T) {
+	for _, tc := range []struct {
+		id   uint32
+		want string
+	}{
+		{0, ""},
+		{0x10DE, "NVIDIA"},
+		{0x1002, "AMD"},
+		{0x8086, "Intel"},
+		{0x1414, "Microsoft"},
+		{0x5143, "Qualcomm"},
+		{0x1234, "0x1234"},
+	} {
+		if got := dxgiVendorName(tc.id); got != tc.want {
+			t.Errorf("dxgiVendorName(0x%04x) = %q, want %q", tc.id, got, tc.want)
+		}
+	}
+
+	want := driver.GPUAdapterInfo{Vendor: "NVIDIA", Description: "NVIDIA GeForce RTX 4090"}
+	ops := &fakeD3D11OpsWithAdapter{fakeD3D11Ops: &fakeD3D11Ops{}, adapter: want}
+	var ready *driver.GPUEvent
+	ctrl := newD3DGPUController(ops, func(ev *driver.GPUEvent) {
+		if ev.Kind == driver.GPUEventDeviceReady {
+			ready = ev
+		}
+	})
+	if !ctrl.MountOrResize(64, 64) {
+		t.Fatal("MountOrResize failed")
+	}
+	if ready == nil || ready.Adapter != want {
+		t.Fatalf("ready Adapter = %+v, want %+v", ready, want)
+	}
+	ctrl.Release()
+}

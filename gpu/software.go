@@ -65,6 +65,7 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 		limitsFromDriver(driver.DefaultSoftwareGPULimits()),
 		features,
 		compressedFormatsFromFeatures(features),
+		AdapterInfo{Vendor: "nsgo", Architecture: "software", Description: "NSGo Software Renderer"},
 	)
 	dev.directMapped = true
 	dev.surfaceSamples = sampleCount

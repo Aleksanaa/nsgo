@@ -235,6 +235,7 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 					limitsFromDriver(ev.Limits),
 					featuresFromDriver(ev.Features),
 					compressedFormatsFromDriver(ev.Features),
+					adapterFromDriver(ev.Adapter),
 				)
 				dev.retainResources = props.RetainResources
 				dev.surfaceSamples = max(props.SampleCount, 1)

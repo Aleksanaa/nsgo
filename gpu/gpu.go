@@ -941,10 +941,27 @@ type Features struct {
 	Texture3D bool
 }
 
-// DeviceCapabilities summarizes the active GPU device's limits, optional features, timing query support, and supported compressed texture formats. Targets without native compute support (WebGL 2, OpenGL ES 3.0) report Features.Compute false; check Device.SupportsCompute and use a CPU or render-pass fallback there.
+// AdapterInfo identifies the active GPU adapter where the platform exposes it.
+// Fields not reported by the backend remain empty.
+type AdapterInfo struct {
+	Vendor       string
+	Architecture string
+	Description  string
+}
+
+func adapterFromDriver(a driver.GPUAdapterInfo) AdapterInfo {
+	return AdapterInfo{
+		Vendor:       a.Vendor,
+		Architecture: a.Architecture,
+		Description:  a.Description,
+	}
+}
+
+// DeviceCapabilities summarizes the active GPU device's limits, optional features, adapter identity, timing query support, and supported compressed texture formats. Targets without native compute support (WebGL 2, OpenGL ES 3.0) report Features.Compute false; check Device.SupportsCompute and use a CPU or render-pass fallback there.
 type DeviceCapabilities struct {
 	Limits            Limits
 	Features          Features
+	Adapter           AdapterInfo
 	TimestampQueries  bool
 	CompressedFormats []TextureFormat
 }

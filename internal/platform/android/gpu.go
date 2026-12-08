@@ -594,6 +594,10 @@ func readGPUEvent(r *reader) (uint32, driver.Event) {
 		} else if ge.Features.Texture3D {
 			ge.Limits.MaxTextureDimension3D = 256
 		}
+		if len(r.buf) > 0 {
+			ge.Adapter.Vendor = r.str()
+			ge.Adapter.Description = r.str()
+		}
 	case driver.GPUEventResize:
 		ge.Width = int(r.u32())
 		ge.Height = int(r.u32())

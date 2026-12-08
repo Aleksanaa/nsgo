@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -332,6 +333,55 @@ func (n *d3d11NativeOps) DeviceRemovedReason() uint32 {
 		return uint32(hr)
 	}
 	return 0
+}
+
+// dxgiAdapterGetDesc is IDXGIAdapter::GetDesc (vtable index 8 in dxgi.h).
+const dxgiAdapterGetDesc = 8
+
+// dxgiAdapterDesc matches DXGI_ADAPTER_DESC (dxgi.h).
+type dxgiAdapterDesc struct {
+	description           [128]uint16
+	vendorID              uint32
+	deviceID              uint32
+	subSysID              uint32
+	revision              uint32
+	dedicatedVideoMemory  uintptr
+	dedicatedSystemMemory uintptr
+	sharedSystemMemory    uintptr
+	adapterLuidLow        uint32
+	adapterLuidHigh       int32
+}
+
+func d3d11AdapterInfo(d3d *comObject) driver.GPUAdapterInfo {
+	if d3d == nil {
+		return driver.GPUAdapterInfo{}
+	}
+	dxgiDev := d3d.query(&iidDXGIDevice)
+	if dxgiDev == nil {
+		return driver.GPUAdapterInfo{}
+	}
+	defer dxgiDev.release()
+	var adapter *comObject
+	if failed(dxgiDev.call(dxgiDeviceGetAdapter, uintptr(unsafe.Pointer(&adapter)))) || adapter == nil {
+		return driver.GPUAdapterInfo{}
+	}
+	defer adapter.release()
+	var desc dxgiAdapterDesc
+	if failed(adapter.call(dxgiAdapterGetDesc, uintptr(unsafe.Pointer(&desc)))) {
+		return driver.GPUAdapterInfo{}
+	}
+	return driver.GPUAdapterInfo{
+		Vendor:      dxgiVendorName(desc.vendorID),
+		Description: syscall.UTF16ToString(desc.description[:]),
+	}
+}
+
+func (n *d3d11NativeOps) AdapterInfo() driver.GPUAdapterInfo {
+	g, err := n.devices()
+	if err != nil || g == nil || g.d3d == nil {
+		return driver.GPUAdapterInfo{}
+	}
+	return d3d11AdapterInfo(g.d3d)
 }
 
 func (n *d3d11NativeOps) CreateSwapTargets(pw, ph uint32, cfg driver.GPUViewConfig) (d3dReleaser, uint32, error) {

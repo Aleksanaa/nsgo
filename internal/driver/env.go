@@ -18,6 +18,10 @@ type Environment struct {
 	DeviceName string
 	// DeviceModel is the device's hardware model, empty where it names none (core.Env.DeviceModel).
 	DeviceModel string
+	// HardwareConcurrency is the number of logical CPU cores available to the device: runtime.NumCPU on native targets and navigator.hardwareConcurrency on the web, 0 when unavailable (core.Env.HardwareConcurrency).
+	HardwareConcurrency int
+	// DeviceMemoryGB is the device's approximate physical memory in gigabytes: physical RAM in GiB on native targets and navigator.deviceMemory on the web, 0 when unavailable (core.Env.DeviceMemoryGB).
+	DeviceMemoryGB float32
 	// Displays are the displays the platform reports, in screen coordinates.
 	Displays []DisplayInfo
 	// DisplayID names the surface's current display in Displays.
@@ -39,6 +43,8 @@ type Environment struct {
 	Maximized bool
 	// FullScreen is whether the window fills its screen in full screen.
 	FullScreen bool
+	// CanFullScreen says WindowSetFullScreen and WindowToggleFullScreen can put the surface in full screen: true for an own desktop window on macOS, Windows and Linux, and on the web where the browser allows full screen (document.fullscreenEnabled).
+	CanFullScreen bool
 	// Minimized is whether the surface's window is minimized, an embedded surface's host window; false without desktop windows and where the compositor reports no minimized state.
 	Minimized bool
 	// WindowFrame is where the window is and how large, as WindowSetFrame
@@ -218,7 +224,7 @@ const (
 	EnvLazyScreenColor                       // ScreenColor
 	EnvLazyDiscovery                         // DiscoverServices
 	EnvLazyBattery                           // Battery
-	EnvLazyDevice                            // DeviceName, DeviceModel
+	EnvLazyDevice                            // DeviceName, DeviceModel, HardwareConcurrency, DeviceMemoryGB
 	EnvLazyFrontmost                         // FrontmostApp
 )
 
@@ -285,6 +291,8 @@ func (e *Environment) MergeLazy(group EnvLazy, src Environment) {
 	if group&EnvLazyDevice != 0 {
 		e.DeviceName = src.DeviceName
 		e.DeviceModel = src.DeviceModel
+		e.HardwareConcurrency = src.HardwareConcurrency
+		e.DeviceMemoryGB = src.DeviceMemoryGB
 	}
 	if group&EnvLazyFrontmost != 0 {
 		e.FrontmostApp = src.FrontmostApp
@@ -370,6 +378,8 @@ func (e Environment) Equal(other Environment) bool {
 		sameNetwork(e.Network, other.Network) &&
 		e.DeviceName == other.DeviceName &&
 		e.DeviceModel == other.DeviceModel &&
+		e.HardwareConcurrency == other.HardwareConcurrency &&
+		e.DeviceMemoryGB == other.DeviceMemoryGB &&
 		slices.Equal(e.Displays, other.Displays) &&
 		e.DisplayID == other.DisplayID &&
 		e.SafeArea == other.SafeArea &&
@@ -379,6 +389,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.WindowTransparent == other.WindowTransparent &&
 		e.Maximized == other.Maximized &&
 		e.FullScreen == other.FullScreen &&
+		e.CanFullScreen == other.CanFullScreen &&
 		e.Minimized == other.Minimized &&
 		e.WindowFrame == other.WindowFrame &&
 		e.NativeWindow == other.NativeWindow &&

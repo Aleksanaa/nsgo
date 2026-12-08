@@ -87,3 +87,8 @@ web:
 ```
 
 Serve over HTTPS. A new release takes over once the old one's tabs close.
+
+## Full screen and device hints
+
+- Check `desktop.CanFullScreen(cx)` (which reads `document.fullscreenEnabled`) before showing a full-screen toggle, and register `desktop.OnFullScreenError(cx, fn)` to hear `desktop.ErrFullScreenNotAllowed` (missing user activation or an iframe without `allow="fullscreen"`) or `desktop.ErrFullScreenUnsupported`. `cx.OnOrientationError` reports `core.ErrOrientationNotAllowed` and `core.ErrOrientationUnsupported` for `RequestOrientation`.
+- Read `cx.Env().HardwareConcurrency()` (`navigator.hardwareConcurrency`), `cx.Env().DeviceMemoryGB()` (`navigator.deviceMemory`, 0 when absent) and `gpu.Device.Capabilities().Adapter` (`GPUAdapter.info` on WebGPU, `WEBGL_debug_renderer_info` on WebGL 2) to tune quality presets and worker counts.

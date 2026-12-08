@@ -1,12 +1,46 @@
 package core
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
+
+var (
+	// ErrFullScreenNotAllowed reports that the platform or browser refused a full-screen request, such as without user activation or inside an iframe without allow="fullscreen". It is the core's part of desktop.ErrFullScreenNotAllowed.
+	ErrFullScreenNotAllowed = errors.New("full screen: not allowed")
+	// ErrFullScreenUnsupported reports that full screen is unavailable on this platform or browser. It wraps errors.ErrUnsupported. It is the core's part of desktop.ErrFullScreenUnsupported.
+	ErrFullScreenUnsupported = fmt.Errorf("full screen: %w", errors.ErrUnsupported)
+)
+
+type screenErrorHandler struct {
+	owner *Scope
+	fn    func(error)
+}
+
+func screenRequestError(kind int, detail string, notAllowed, unsupported error) error {
+	switch kind {
+	case driver.ScreenErrorNotAllowed:
+		if detail == "" {
+			detail = notAllowed.Error()
+		}
+		return &Error{Code: CodeDenied, Message: detail, Err: notAllowed}
+	case driver.ScreenErrorUnsupported:
+		if detail == "" {
+			detail = unsupported.Error()
+		}
+		return &Error{Code: CodeUnavailable, Message: detail, Err: unsupported}
+	default:
+		if detail == "" {
+			detail = "request failed"
+		}
+		return errors.New(detail)
+	}
+}
 
 // Desktop windows with the platform's native chrome and their menus: the
 // core's part of package desktop, which apps use. Platforms without
@@ -109,6 +143,23 @@ func (cx *Scope) SetFullScreen(on bool, displayID ...string) {
 		c.DisplayID = displayID[0]
 	}
 	cx.window(c)
+}
+
+// OnFullScreenError is the core's part of desktop.OnFullScreenError, which apps use.
+func (cx *Scope) OnFullScreenError(fn func(error)) {
+	if fn == nil {
+		return
+	}
+	t := cx.tree()
+	owner := cx.current()
+	if t == nil || owner.Disposed() {
+		return
+	}
+	h := &screenErrorHandler{owner: owner, fn: fn}
+	t.fullScreenErrors = append(t.fullScreenErrors, h)
+	owner.addCleanup(func() {
+		t.fullScreenErrors = slices.DeleteFunc(t.fullScreenErrors, func(o *screenErrorHandler) bool { return o == h })
+	})
 }
 
 // CloseWindow is the core's part of desktop.CloseWindow, which apps use.

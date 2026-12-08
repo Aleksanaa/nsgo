@@ -103,6 +103,9 @@ func TestMetalGPUFrames(t *testing.T) {
 	if ready.Kind != driver.GPUEventDeviceReady || ready.Width != 8 || ready.Height != 8 || ready.SurfaceFormat != driver.GPUFormatBGRA8Unorm {
 		t.Fatalf("first event = %+v, want an 8x8 BGRA8 device", ready)
 	}
+	if ready.Adapter.Description == "" {
+		t.Errorf("Metal ready event Adapter.Description is empty: %+v", ready.Adapter)
+	}
 	gen := ready.Generation
 
 	const (
@@ -789,5 +792,24 @@ fn fs_main(in: Out) -> @location(0) vec4<f32> {
 	}
 	if got := [4]byte(ev.Pixels[right : right+4]); got != [4]byte{0, 255, 0, 255} {
 		t.Errorf("Metal DrawIndexedIndirect right pixel = %v, want green", got)
+	}
+}
+
+func TestMetalAdapterInfo(t *testing.T) {
+	cases := []struct {
+		name, arch string
+		wantVendor string
+	}{
+		{"Apple M3 Max", "applegpu_g15s", "Apple"},
+		{"AMD Radeon Pro 5500M", "", "AMD"},
+		{"Intel(R) Iris(TM) Plus Graphics", "", "Intel"},
+		{"NVIDIA GeForce GT 750M", "", "NVIDIA"},
+		{"Custom Virtual GPU", "virt", ""},
+	}
+	for _, tc := range cases {
+		got := metalAdapterInfo(tc.name, tc.arch)
+		if got.Vendor != tc.wantVendor || got.Architecture != tc.arch || got.Description != tc.name {
+			t.Errorf("metalAdapterInfo(%q, %q) = %+v", tc.name, tc.arch, got)
+		}
 	}
 }

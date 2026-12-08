@@ -541,6 +541,7 @@ type Controller struct {
 	surfaceFormat driver.GPUTextureFormat
 	limits        driver.GPULimits
 	features      driver.GPUFeatures
+	adapter       driver.GPUAdapterInfo
 	Width         int
 	Height        int
 	cssWidth      driver.Points
@@ -625,7 +626,7 @@ func (c *Controller) BeginInit() bool {
 }
 
 // MarkReady transitions to Ready, bumps the device generation, and returns the GPUEventDeviceReady payload (nil if already destroyed).
-func (c *Controller) MarkReady(backend BackendKind, surfaceFmt driver.GPUTextureFormat, limits driver.GPULimits, features driver.GPUFeatures) *driver.GPUEvent {
+func (c *Controller) MarkReady(backend BackendKind, surfaceFmt driver.GPUTextureFormat, limits driver.GPULimits, features driver.GPUFeatures, adapter driver.GPUAdapterInfo) *driver.GPUEvent {
 	if c.State == StateDestroyed {
 		return nil
 	}
@@ -639,6 +640,7 @@ func (c *Controller) MarkReady(backend BackendKind, surfaceFmt driver.GPUTexture
 	c.surfaceFormat = surfaceFmt
 	c.limits = limits
 	c.features = features
+	c.adapter = adapter
 	return &driver.GPUEvent{
 		Kind:          driver.GPUEventDeviceReady,
 		Generation:    c.Generation,
@@ -647,6 +649,7 @@ func (c *Controller) MarkReady(backend BackendKind, surfaceFmt driver.GPUTexture
 		SurfaceFormat: c.surfaceFormat,
 		Limits:        c.limits,
 		Features:      c.features,
+		Adapter:       c.adapter,
 	}
 }
 

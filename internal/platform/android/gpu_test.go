@@ -705,8 +705,18 @@ func TestGPUEventDecoding(t *testing.T) {
 			ge.SurfaceFormat != driver.GPUFormatRGBA8Unorm || ge.Limits.MaxTextureDimension2D != 8192 ||
 			ge.Limits.MaxTextureDimension3D != 2048 ||
 			ge.Limits.MaxUniformBufferSize != 65536 || ge.Limits.MinUniformBufferAlignment != 256 ||
-			ge.Features.StorageBuffers || ge.Features.Compute || !ge.Features.MSAA4x || !ge.Features.Depth32Float || !ge.Features.Anisotropy || !ge.Features.Texture3D {
+			ge.Features.StorageBuffers || ge.Features.Compute || !ge.Features.MSAA4x || !ge.Features.Depth32Float || !ge.Features.Anisotropy || !ge.Features.Texture3D ||
+			ge.Adapter != (driver.GPUAdapterInfo{}) {
 			t.Fatalf("DeviceReady payload mismatch: %+v", ge)
+		}
+
+		// With trailing GL_VENDOR and GL_RENDERER adapter identity.
+		w.str("Qualcomm")
+		w.str("Adreno (TM) 740")
+		_, evWithAdapter := readGPUEvent(&reader{buf: w.buf})
+		geWithAdapter := evWithAdapter.Data.(*driver.GPUEvent)
+		if want := (driver.GPUAdapterInfo{Vendor: "Qualcomm", Description: "Adreno (TM) 740"}); geWithAdapter.Adapter != want {
+			t.Fatalf("DeviceReady Adapter = %+v, want %+v", geWithAdapter.Adapter, want)
 		}
 	}
 

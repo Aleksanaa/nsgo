@@ -5,6 +5,7 @@ package linux
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -38,6 +39,8 @@ type linuxEnvProbe struct {
 func (p linuxEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environment) {
 	if group&driver.EnvLazyDevice != 0 {
 		env.DeviceName, env.DeviceModel = deviceIdentity()
+		env.HardwareConcurrency = runtime.NumCPU()
+		env.DeviceMemoryGB = physicalMemoryGB()
 		linuxProbed.Or(uint32(driver.EnvLazyDevice))
 	}
 	if group&driver.EnvLazyScreenColor != 0 {
@@ -134,10 +137,14 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	var lazyMask driver.EnvLazy
 
 	var deviceName, deviceModel string
+	var hardwareConcurrency int
+	var deviceMemoryGB float32
 	if lazy && probed&driver.EnvLazyDevice == 0 {
 		lazyMask |= driver.EnvLazyDevice
 	} else {
 		deviceName, deviceModel = deviceIdentity()
+		hardwareConcurrency = runtime.NumCPU()
+		deviceMemoryGB = physicalMemoryGB()
 	}
 
 	var screenColorOK bool
@@ -202,50 +209,53 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	front, followed := frontmostApp()
 	native := w.nativeWindow()
 	return driver.Environment{
-		LaunchedAtLogin:   w.opts.LaunchedAtLogin,
-		DeviceName:        deviceName,
-		DeviceModel:       deviceModel,
-		Dark:              dark,
-		FontScale:         fontScale,
-		ReduceMotion:      reduce,
-		IncreaseContrast:  contrast,
-		ScreenColor:       screenColorOK,
-		RTL:               systemDirection() == gtkTextDirRTL || rightToLeft(locale),
-		PixelRatio:        float32(scale),
-		Locale:            locale,
-		KeyCodeNames:      w.keyboardCodeNames(),
-		LocaleSettings:    localeSettings(),
-		Displays:          displays(),
-		DisplayID:         w.currentDisplayID(),
-		OS:                driver.OSLinux,
-		DisplayServer:     displayServer(),
-		CanLockPointer:    w.canLockPointer(),
-		CanRenderDrawings: true,
-		HasWebView:        true,
-		CanSendInput:      w.canSendWebInput(),
-		WebInputFeatures:  driver.WebInputFeaturesAll,
-		OSVersion:         osVersion(),
-		Idiom:             driver.IdiomDesktop,
-		TitleBar:          w.titleBarArea(),
-		Maximized:         w.win != 0 && gtkWindowIsMaximized(w.win) != 0,
-		FullScreen:        w.chrome.fullScreen,
-		Minimized:         minimized,
-		WindowFrame:       frame,
-		NativeWindow:      native,
-		PortalParent:      w.portalParent(native),
-		CanDockPanels:     w.canDockPanels(),
-		Lifecycle:         w.lifecycle(),
-		LowPowerMode:      lowPowerMode(),
-		Battery:           battery(),
-		Speak:             speakOK,
-		ScanCode:          camOK,
-		Camera:            camOK,
-		Gamepads:          true,
-		ClipboardFiles:    true,
-		Audio:             soundOK,
-		DiscoverServices:  true,
-		AudioSchedule:     soundOK,
-		GPU:               gpuOK,
+		LaunchedAtLogin:     w.opts.LaunchedAtLogin,
+		DeviceName:          deviceName,
+		DeviceModel:         deviceModel,
+		HardwareConcurrency: hardwareConcurrency,
+		DeviceMemoryGB:      deviceMemoryGB,
+		Dark:                dark,
+		FontScale:           fontScale,
+		ReduceMotion:        reduce,
+		IncreaseContrast:    contrast,
+		ScreenColor:         screenColorOK,
+		RTL:                 systemDirection() == gtkTextDirRTL || rightToLeft(locale),
+		PixelRatio:          float32(scale),
+		Locale:              locale,
+		KeyCodeNames:        w.keyboardCodeNames(),
+		LocaleSettings:      localeSettings(),
+		Displays:            displays(),
+		DisplayID:           w.currentDisplayID(),
+		OS:                  driver.OSLinux,
+		DisplayServer:       displayServer(),
+		CanLockPointer:      w.canLockPointer(),
+		CanRenderDrawings:   true,
+		HasWebView:          true,
+		CanSendInput:        w.canSendWebInput(),
+		WebInputFeatures:    driver.WebInputFeaturesAll,
+		OSVersion:           osVersion(),
+		Idiom:               driver.IdiomDesktop,
+		TitleBar:            w.titleBarArea(),
+		Maximized:           w.win != 0 && gtkWindowIsMaximized(w.win) != 0,
+		FullScreen:          w.chrome.fullScreen,
+		CanFullScreen:       w.ownWindow(),
+		Minimized:           minimized,
+		WindowFrame:         frame,
+		NativeWindow:        native,
+		PortalParent:        w.portalParent(native),
+		CanDockPanels:       w.canDockPanels(),
+		Lifecycle:           w.lifecycle(),
+		LowPowerMode:        lowPowerMode(),
+		Battery:             battery(),
+		Speak:               speakOK,
+		ScanCode:            camOK,
+		Camera:              camOK,
+		Gamepads:            true,
+		ClipboardFiles:      true,
+		Audio:               soundOK,
+		DiscoverServices:    true,
+		AudioSchedule:       soundOK,
+		GPU:                 gpuOK,
 
 		AudioPlaybackControls: soundOK,
 		CanQuickLook:          w.canQuickLook(),
@@ -312,6 +322,14 @@ func deviceIdentity() (name, model string) {
 	}
 	return name, hardwareModel()
 }
+
+var physicalMemoryGB = sync.OnceValue(func() float32 {
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	return parseMemInfoGB(string(data))
+})
 
 // prettyHostname reads PRETTY_HOSTNAME from machine-info, an environment-like file whose values may be quoted as a shell quotes them.
 func prettyHostname(machineInfo string) string {

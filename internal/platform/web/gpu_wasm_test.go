@@ -358,7 +358,10 @@ func TestWebGPUPrimaryOrAutoFallbackReadback(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatalf("timed out waiting for GPUEventDeviceReady (state=%v)", g.ctrl.State)
 	}
-	t.Logf("initialized web GPU backend=%s format=%d limits=%+v", g.ctrl.Backend, readyEv.SurfaceFormat, readyEv.Limits)
+	t.Logf("initialized web GPU backend=%s format=%d limits=%+v adapter=%+v", g.ctrl.Backend, readyEv.SurfaceFormat, readyEv.Limits, readyEv.Adapter)
+	if readyEv.Adapter.Vendor == "" && readyEv.Adapter.Architecture == "" && readyEv.Adapter.Description == "" {
+		t.Errorf("web GPU backend=%s reported empty Adapter: %+v", g.ctrl.Backend, readyEv.Adapter)
+	}
 
 	s.SubmitGPU(driver.GPUFrame{
 		ViewID:     v.id,

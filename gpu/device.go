@@ -35,6 +35,7 @@ type Device struct {
 
 	limits            Limits
 	features          Features
+	adapter           AdapterInfo
 	compressedFormats []TextureFormat
 	surfaceFormat     TextureFormat
 	surfaceColorSpace ColorSpace
@@ -110,7 +111,7 @@ func (d *Device) reportRefusals(refusals []pipelineRefusal, passOffset int) {
 	}
 }
 
-func newDevice(surf *core.GPUSurface, scope *core.Scope, gen uint32, w, h int, fmt TextureFormat, colorSpace ColorSpace, framesInFlight int, lim Limits, feat Features, compressed []TextureFormat) *Device {
+func newDevice(surf *core.GPUSurface, scope *core.Scope, gen uint32, w, h int, fmt TextureFormat, colorSpace ColorSpace, framesInFlight int, lim Limits, feat Features, compressed []TextureFormat, adapter AdapterInfo) *Device {
 	if fmt == FormatUndefined {
 		fmt = FormatRGBA8Unorm
 	}
@@ -133,6 +134,7 @@ func newDevice(surf *core.GPUSurface, scope *core.Scope, gen uint32, w, h int, f
 		generation:        gen,
 		limits:            lim,
 		features:          feat,
+		adapter:           adapter,
 		compressedFormats: compressed,
 		surfaceFormat:     fmt,
 		surfaceColorSpace: colorSpace,
@@ -401,11 +403,15 @@ func (d *Device) Limits() Limits { return d.limits }
 // Features returns optional features supported by the device.
 func (d *Device) Features() Features { return d.features }
 
-// Capabilities returns the device's limits, optional features, GPU timestamp query support, and supported compressed texture formats.
+// Adapter returns the active GPU adapter's identity where the platform exposes it.
+func (d *Device) Adapter() AdapterInfo { return d.adapter }
+
+// Capabilities returns the device's limits, optional features, adapter identity, GPU timestamp query support, and supported compressed texture formats.
 func (d *Device) Capabilities() DeviceCapabilities {
 	return DeviceCapabilities{
 		Limits:            d.limits,
 		Features:          d.features,
+		Adapter:           d.adapter,
 		TimestampQueries:  d.features.TimestampQueries,
 		CompressedFormats: slices.Clone(d.compressedFormats),
 	}

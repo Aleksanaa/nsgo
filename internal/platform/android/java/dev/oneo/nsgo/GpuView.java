@@ -536,9 +536,12 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             maxAnisotropy = Math.max(1f, aniso[0]);
         }
         boolean msaa4x = maxSamples >= 4;
+        String glVendor = GLES30.glGetString(GLES30.GL_VENDOR);
+        String glRenderer = GLES30.glGetString(GLES30.GL_RENDERER);
         emitDeviceReady(generation, width, height, FORMAT_RGBA8_UNORM,
                 maxTex, max3D, 256L << 20, maxUbo, 4, 8, maxAttribs, uboAlign,
-                false, false, msaa4x, true, anisotropySupported, true);
+                false, false, msaa4x, true, anisotropySupported, true,
+                glVendor, glRenderer);
     }
 
     @Override
@@ -1909,7 +1912,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
 
     private void emitDeviceReady(int gen, int w, int h, int surfaceFmt,
             int maxTex, int max3D, long maxBuf, long maxUbo, int maxBindGroups, int maxVBs, int maxAttrs, int uboAlign,
-            boolean storageBuffers, boolean compute, boolean msaa4x, boolean depth32f, boolean aniso, boolean texture3D) {
+            boolean storageBuffers, boolean compute, boolean msaa4x, boolean depth32f, boolean aniso, boolean texture3D,
+            String vendor, String renderer) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream d = new DataOutputStream(bytes);
         try {
@@ -1931,6 +1935,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                     | (depth32f ? 8 : 0) | (aniso ? 16 : 0) | (texture3D ? 32 : 0);
             d.writeByte(feats);
             d.writeInt(max3D);
+            Protocol.writeString(d, vendor == null ? "" : vendor);
+            Protocol.writeString(d, renderer == null ? "" : renderer);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

@@ -7,6 +7,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"strings"
 	"structs"
 	"sync"
 	"sync/atomic"
@@ -214,7 +215,43 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	ev.Limits.MaxTextureDimension2D = 8192
 	ev.Limits.MaxTextureDimension3D = 2048
 	ev.Features = driver.GPUFeatures{StorageBuffers: true, MSAA4x: true, Depth32Float: true, Anisotropy: true, Texture3D: true, ImportIOSurface: true}
+	ev.Adapter = metalAdapter()
 	return ev
+}
+
+func metalAdapter() driver.GPUAdapterInfo {
+	if mtlDevice == 0 {
+		return driver.GPUAdapterInfo{}
+	}
+	name := GoString(mtlDevice.Send(sel("name")))
+	arch := ""
+	selArch := sel("architecture")
+	if MsgBool(mtlDevice, sel("respondsToSelector:"), uintptr(selArch)) {
+		if a := mtlDevice.Send(selArch); a != 0 {
+			arch = GoString(a.Send(sel("name")))
+		}
+	}
+	return metalAdapterInfo(name, arch)
+}
+
+func metalAdapterInfo(name, arch string) driver.GPUAdapterInfo {
+	vendor := ""
+	lower := strings.ToLower(name)
+	switch {
+	case strings.HasPrefix(lower, "apple"):
+		vendor = "Apple"
+	case strings.HasPrefix(lower, "amd"):
+		vendor = "AMD"
+	case strings.HasPrefix(lower, "intel"):
+		vendor = "Intel"
+	case strings.HasPrefix(lower, "nvidia"):
+		vendor = "NVIDIA"
+	}
+	return driver.GPUAdapterInfo{
+		Vendor:       vendor,
+		Architecture: arch,
+		Description:  name,
+	}
 }
 
 // Submit queues frame for the render goroutine, from any goroutine. A frame recorded for another device is dropped.
