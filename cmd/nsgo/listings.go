@@ -421,8 +421,10 @@ type storePublishOptions struct {
 	playRelease   playListingReleaseOptions
 
 	// Injectable API clients for testing.
-	appStoreClient   *appStoreClient
-	googlePlayClient *googlePlayClient
+	appStoreClient      *appStoreClient
+	googlePlayClient    *googlePlayClient
+	webAgreements       *appleWebAgreementsClient
+	webAgreementsStrict bool
 }
 
 // publishStoreListings loads, validates, and uploads text-based store listings
@@ -558,6 +560,19 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 	for _, store := range o.stores {
 		switch store {
 		case storeTargetAppStore:
+			webClient := o.webAgreements
+			strict := o.webAgreementsStrict
+			if webClient == nil && o.appStoreClient == nil {
+				var webErr error
+				webClient, strict, webErr = loadOptionalAppleWebAgreementsClient("")
+				if webErr != nil {
+					return out, webErr
+				}
+			}
+			requirePaid := p != nil && p.Apple.Purchases
+			if err := checkAppleAgreementsPreflight(ctx, webClient, requirePaid, strict); err != nil {
+				return out, err
+			}
 			ascRes, err := uploadAppStoreListingsResult(ctx, listings, o.appStoreClient)
 			if err != nil {
 				return out, err

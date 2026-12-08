@@ -250,12 +250,7 @@ func parseAppStoreError(method, path string, status int, raw []byte) error {
 		Body:       strings.TrimSpace(string(raw)),
 	}
 	var payload struct {
-		Errors []struct {
-			Status string `json:"status"`
-			Code   string `json:"code"`
-			Title  string `json:"title"`
-			Detail string `json:"detail"`
-		} `json:"errors"`
+		Errors []appStoreAPIErrorItem `json:"errors"`
 	}
 	if err := json.Unmarshal(raw, &payload); err == nil && len(payload.Errors) > 0 {
 		e.Code = payload.Errors[0].Code
@@ -270,6 +265,9 @@ func parseAppStoreError(method, path string, status int, raw []byte) error {
 			}
 		}
 		e.Parts = parts
+		if agreementErr := classifyAppStoreAgreementError(method, path, status, payload.Errors, strings.Join(parts, "; ")); agreementErr != nil {
+			return agreementErr
+		}
 	}
 	return e
 }

@@ -30,6 +30,8 @@ func publishApple(ctx context.Context, target string, args []string) error {
 func publishAppleResult(ctx context.Context, target string, args []string) (out *publishOutput, jsonOutput bool, help bool, err error) {
 	flags := flag.NewFlagSet("publish "+target, flag.ContinueOnError)
 	flags.BoolVar(&jsonOutput, "json", false, "write a machine-readable JSON result object to stdout; progress stays on stderr")
+	sessionPath := flags.String("session", "", "path to cached Apple web session JSON `file` for agreement preflight (default: NSGO_APPLE_WEB_SESSION or user cache)")
+	paid := flags.Bool("paid", false, "warn when the Paid Applications Agreement is not active")
 	ext := ".ipa"
 	if target == "macos" {
 		ext = ".pkg"
@@ -62,6 +64,18 @@ func publishAppleResult(ctx context.Context, target string, args []string) (out 
 		return nil, jsonOutput, false, err
 	}
 	defer uploader.close()
+	webClient, strict, err := loadOptionalAppleWebAgreementsClient(*sessionPath)
+	if err != nil {
+		return nil, jsonOutput, false, err
+	}
+	uploader.webAgreements = webClient
+	uploader.webAgreementsStrict = strict
+	uploader.paidApp = *paid
+	if !uploader.paidApp {
+		if p, loadErr := load("."); loadErr == nil && p.Apple.Purchases {
+			uploader.paidApp = true
+		}
+	}
 	res, warnings, err := uploader.publishResult(ctx, file, build)
 	if err != nil {
 		return nil, jsonOutput, false, err

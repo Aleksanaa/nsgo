@@ -100,6 +100,8 @@ nsgo publish promote -from internal -to production -rollout 0.1 -dry-run
 
 Promotion copies the source track's active release (its version codes, release notes, name and in-app update priority) to the target track, or substitutes localized notes from `-listings`. It refuses before committing when the source track has no active release, when the target already holds that version code, or when the target holds a staged rollout without `-replace-staged`.
 
+Google Play has no API to check developer agreements or payment setup: review the Developer Distribution Agreement under **Account details** and **Policy status** in Play Console, and check the merchant account for paid apps and in-app purchases under **Setup > Payments profile** in Play Console (and the Google Payments Center).
+
 ### Track testers and closed tracks
 
 Declare Google Groups per track under `google_play.testers` in `store/listing.yaml`:
@@ -199,7 +201,6 @@ nsgo publish -store xiaomi path/to/app-xiaomi.apk
 | `oppo` | `NSGO_OPPO_CLIENT_ID`, `NSGO_OPPO_CLIENT_SECRET` | Uploads APK and submits update for review |
 | `vivo` | `NSGO_VIVO_ACCESS_KEY`, `NSGO_VIVO_ACCESS_SECRET` | Uploads APK and submits update for review |
 | `taptap` | None | Reports manual upload with the signed APK path |
-
 ## Store listings
 
 Keep titles, descriptions, release notes and screenshots in the repository, under `store/`:
@@ -310,6 +311,21 @@ nsgo publish appstore phased-release disable              # remove an unstarted 
 
 Each command resolves the bundle ID, platform and version from `nsgo.yaml` and optional `store/listing.yaml` (override with `-platform`, `-version`, `-bundle-id`, `-app-id` or `-listings`), and refuses actions in states App Store Connect would reject before writing.
 
+### Apple agreements
+
+App Store Connect blocks uploads and API writes when the Apple Developer Program License Agreement is pending or expired, and paid apps or in-app purchases cannot be sold without an active Paid Applications Agreement (including tax and banking forms).
+
+- `nsgo publish ios`, `nsgo publish macos` and `nsgo publish -store appstore` detect App Store Connect's missing or expired agreement API errors before uploading and tell you which agreement the Account Holder must accept.
+- When a cached Apple web session exists (`NSGO_APPLE_WEB_SESSION`, `-session FILE`, or `apple-web-session.json` in the user's cache directory under `nsgo/`), publishing runs a read-only check against App Store Connect's agreement alert banner and Developer Portal agreement history before uploading, and warns when `apple.purchases: true` or `-paid` is set without an active Paid Applications Agreement. It never accepts agreements automatically.
+- Inspect, download, or explicitly accept pending Developer Portal agreements as the Account Holder:
+
+```sh
+nsgo publish agreements status [-team ID] [-paid] [dir]
+nsgo publish agreements download -id AGREEMENT_ID -out agreement.pdf
+nsgo publish agreements accept -id AGREEMENT_ID -confirm
+```
+
+These commands use App Store Connect and Developer Portal web-session endpoints (separate from API keys), which are private to Apple and require a cached Apple Account web session.
 Good to know:
 
 - Every Apple bundle carries a privacy manifest; `apple.privacy` adds your app's declarations.

@@ -15,10 +15,13 @@ import (
 
 // appleUploader checks a build against App Store Connect and delivers it with Xcode's altool, which takes the API key as a .p8 file.
 type appleUploader struct {
-	store          *appStoreClient
-	keyID, issuer  string
-	keyFile        string
-	removeKeyFiles func()
+	store               *appStoreClient
+	webAgreements       *appleWebAgreementsClient
+	webAgreementsStrict bool
+	paidApp             bool
+	keyID, issuer       string
+	keyFile             string
+	removeKeyFiles      func()
 }
 
 // newAppleUploader reads the App Store Connect key that store listings read, NSGO_APP_STORE_KEY or else the notarization key. A key given as PEM text is written to a private temporary file for altool; close removes it.
@@ -70,6 +73,9 @@ func (u appleUploader) publish(ctx context.Context, file string, build appleUplo
 }
 
 func (u appleUploader) publishResult(ctx context.Context, file string, build appleUpload) (applePublishResult, []string, error) {
+	if err := checkAppleAgreementsPreflight(ctx, u.webAgreements, u.paidApp, u.webAgreementsStrict); err != nil {
+		return applePublishResult{}, nil, err
+	}
 	appID, err := u.checkBuild(ctx, build)
 	if err != nil {
 		return applePublishResult{}, nil, err
