@@ -27,12 +27,12 @@ func (m ContextMenu) render(cx *core.Scope, compact bool) core.Node {
 	present := presentation(compact)
 	sheet := present == base.PresentSheet
 	popup, backdrop := menuSurface(cx, sheet)
-	var start, end core.Style
+	var end core.Style
 	if !sheet {
-		start, end = popupStarting, popupEnding
+		end = popupFaded
 	}
 	return base.ContextMenu{Open: m.Open, OnOpenChange: m.OnOpenChange, Disabled: m.Disabled, Presentation: present,
 		Offset: 2, Margin: 8,
-		Style: m.Style, PopupStyleFunc: popup, BackdropStyle: backdrop, StartingStyle: start, EndingStyle: end,
+		Style: m.Style, PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end,
 		Trigger: m.Trigger, Children: m.Children, TestID: m.TestID}
 }

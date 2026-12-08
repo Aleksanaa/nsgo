@@ -56,11 +56,11 @@ type Combobox struct {
 	EndingClass   string
 	EndingStyle   core.Style
 	BackdropClass string
-	BackdropStyle  core.Style
-	ListClass      string
-	ListStyle      core.Style
-	ItemClass      string
-	ItemStyle      core.Style
+	BackdropStyle core.Style
+	ListClass     string
+	ListStyle     core.Style
+	ItemClass     string
+	ItemStyle     core.Style
 	// ItemStyleFunc is each row's style following what it reads.
 	ItemStyleFunc  func() core.Style
 	GroupClass     string

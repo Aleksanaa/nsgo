@@ -57,14 +57,13 @@ func (m Menu) render(cx *core.Scope, compact bool) core.Node {
 		surface := popup
 		popup = func() core.Style { s := surface(); s.MaxHeight = core.Pt(m.MaxHeight); return s }
 	}
-	var start, end core.Style
+	var end core.Style
 	if !sheet {
-		start, end = popupStarting, popupEnding
+		end = popupFaded
 	}
 	return base.Menu{Open: m.Open, OnOpenChange: m.OnOpenChange, Presentation: present, Placement: m.Placement, Align: m.Align,
 		Offset: 4, Margin: 8,
-		Style: style, StyleFunc: focus, Trigger: face, PopupStyleFunc: popup, BackdropStyle: backdrop,
-		StartingStyle: start, EndingStyle: end,
+		Style: style, StyleFunc: focus, Trigger: face, PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end,
 		Children: children, Label: label, LabelFunc: labelFunc, TestID: m.TestID}
 }
 
@@ -182,7 +181,7 @@ func menuRow(cx *core.Scope, sheet bool) (core.Style, func() core.Style) {
 	colors := ColorsOf(cx)
 	s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Disabled: Dimmed()}
 	if !sheet {
-		s.MinHeight, s.Padding, s.Gap, s.CornerRadius, s.Transition = core.Pt(menuRowHeight), core.Symmetric(0, 8), 6, RadiusControl-2, quick
+		s.MinHeight, s.Padding, s.Gap, s.CornerRadius = core.Pt(menuRowHeight), core.Symmetric(0, 8), 6, RadiusControl-2
 		return s, func() core.Style {
 			return core.Style{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 		}

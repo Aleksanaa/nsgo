@@ -58,13 +58,13 @@ type DatePicker struct {
 	EndingClass   string
 	EndingStyle   core.Style
 	BackdropClass string
-	BackdropStyle  core.Style
-	ContentClass   string
-	ContentStyle   core.Style
-	PresetsClass   string
-	PresetsStyle   core.Style
-	PresetClass    string
-	PresetStyle    core.Style
+	BackdropStyle core.Style
+	ContentClass  string
+	ContentStyle  core.Style
+	PresetsClass  string
+	PresetsStyle  core.Style
+	PresetClass   string
+	PresetStyle   core.Style
 	// PresetStyleFunc is each preset's style following what it reads.
 	PresetStyleFunc func() core.Style
 	CalendarClass   string

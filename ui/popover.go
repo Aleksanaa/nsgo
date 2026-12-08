@@ -45,7 +45,7 @@ func (p Popover) Render(cx *core.Scope) core.Node {
 		PopupStyleFunc: func() core.Style {
 			return FinOf(cx).Menu().Over(core.Style{CornerRadius: RadiusCard, BorderWidth: 1, Color: ColorsOf(cx).Text()}).Merge(p.Style)
 		},
-		StartingStyle: popupStarting, EndingStyle: popupEnding,
+		StartingStyle: popoverStarting, EndingStyle: popupFaded,
 		Children: p.Children, Label: label, LabelFunc: labelFunc, TestID: p.TestID}
 }
 

@@ -66,16 +66,17 @@ func ReduceMotion(cx *core.Scope) bool { return core.Untracked(cx, cx.Env().Redu
 var quick = core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut,
 	Properties: core.TransitionBackground | core.TransitionBorder}
 
-// Floating popups (Popover, Menu, ContextMenu, Select) pop in subtly and
-// fade out; Tooltips fade with a lighter scale. Under reduced motion
-// base's popupMotion skips both phases.
+// The motion of popups, as macOS's: a menu or a dropdown (Menu,
+// ContextMenu, Select, Combobox, DatePicker) shows at once and fades out,
+// a Popover grows in from slightly smaller, and a Tooltip fades. Under
+// reduced motion base's popupMotion skips both phases.
 var (
-	popupPop      = core.Transition{Duration: 140 * time.Millisecond, Easing: core.EaseOut, Properties: core.TransitionOpacity | core.TransitionTransform}
-	popupStarting = core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.96, TranslateY: -4}}
-	popupEnding   = core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.98}}
-	tooltipFade   = core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut, Properties: core.TransitionOpacity | core.TransitionTransform}
-	tooltipStart  = core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.96}}
-	tooltipEnd    = core.Style{Opacity: core.Alpha(0)}
+	popupPop        = core.Transition{Duration: 140 * time.Millisecond, Easing: core.EaseOut, Properties: core.TransitionOpacity | core.TransitionTransform}
+	popupFaded      = core.Style{Opacity: core.Alpha(0)}
+	popoverStarting = core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.96}}
+	tooltipFade     = core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut, Properties: core.TransitionOpacity | core.TransitionTransform}
+	tooltipStart    = core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.96}}
+	tooltipEnd      = core.Style{Opacity: core.Alpha(0)}
 )
 
 // The type the components set text in, by role: small print, running
