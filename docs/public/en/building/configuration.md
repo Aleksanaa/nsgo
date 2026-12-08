@@ -146,7 +146,7 @@ build:
 # linux: { depends: { deb: [gstreamer1.0-plugins-good], arch: [gst-plugins-good] }, recommends: { deb: [gstreamer1.0-libav], arch: ["gst-libav: H.264 and AAC video"] } }  # packages the .deb and Arch package also depend on and recommend, after GTK 4 and WebKitGTK 6, each as dpkg or pacman writes it
 # release: { github: me/hello }  # the GitHub repository the install scripts and updates install from, else the Git remote origin's; tag_prefix: v by default
 # updates: { key: <public key> }  # how the app updates, by platform and channel: see Updates
-# store: { dir: store }           # store listings directory (YAML and Markdown per language)
+# store: { dir: store, data_safety: store/data_safety.csv }  # store listings directory and optional Google Play Data safety CSV
 # steam: { app_id: 480, depots: { macos_universal: 481, windows_x64: 482, linux_x64: 483 } }  # Steamworks App ID (for native dev) and target-to-depot IDs for nsgo publish -store steam
 # registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # custom registries for nsgo add @name/item
 # plugins: { github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx: { limits: default } }  # tools go.mod declares that join build, dev, check and test, with their settings: see Plugins

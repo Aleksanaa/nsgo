@@ -168,6 +168,7 @@ Keep titles, descriptions, release notes and screenshots in the repository, unde
 ```text
 store/
   listing.yaml              # version: 1, default_locale, app_store and google_play settings
+  data_safety.csv           # Google Play Data safety CSV export (optional)
   en-US/
     listing.yaml            # version: 1, title, subtitle, short_description, keywords, URLs, media
     description.md          # full description (optional file in place of YAML description)
@@ -182,12 +183,17 @@ store/
 ```
 
 ```sh
-nsgo publish -store all -dry-run                  # validate lengths, locales and media without uploading
+nsgo publish -store all -dry-run                  # validate lengths, locales, media and Data safety CSV without uploading
 nsgo publish -store appstore,play                 # validate and upload to App Store Connect and Google Play
 nsgo publish -store play -track production -version-code 10400
+nsgo publish -data-safety store/data_safety.csv   # validate and upload only Google Play's Data safety CSV
 ```
 
-`-dry-run` checks lengths, locales and media without uploading. App Store Connect uses `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER`, or the notarization key.
+`-dry-run` checks lengths, locales, media and Google Play's Data safety CSV without uploading. App Store Connect uses `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER`, or the notarization key.
+
+### Google Play Data safety
+
+Export your Data safety answers as CSV from Play Console and keep the file at `store/data_safety.csv`, set `google_play.data_safety` in `store/listing.yaml` or `store.data_safety` in `nsgo.yaml`, or pass `-data-safety FILE`. `nsgo publish -target android`, `nsgo publish -store play` and `nsgo publish -data-safety FILE` validate the CSV before any request, post `safetyLabels` to Google Play's `applications.dataSafety` endpoint, and skip re-uploading an unchanged file. Once the current file has been uploaded, store builds stop emitting the `compliance.google_play.data_safety` reminder.
 
 ### Game Center and Play Games
 

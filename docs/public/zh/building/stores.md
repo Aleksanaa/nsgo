@@ -78,6 +78,7 @@ nsgo publish -target android -track production -rollout-action complete
 ```text
 store/
   listing.yaml              # version: 1、default_locale、app_store 与 google_play 设置
+  data_safety.csv           # Google Play 数据安全 CSV 导出文件（可选）
   en-US/
     listing.yaml            # version: 1、title、subtitle、short_description、keywords、URL 与媒体路径
     description.md          # 完整描述（可选文件，代替 YAML 中的 description）
@@ -92,12 +93,17 @@ store/
 ```
 
 ```sh
-nsgo publish -store all -dry-run                  # 仅校验字数限制、语言与媒体文件，不上传
+nsgo publish -store all -dry-run                  # 仅校验字数限制、语言、媒体与数据安全 CSV，不上传
 nsgo publish -store appstore,play                 # 校验并上传至 App Store Connect 与 Google Play
 nsgo publish -store play -track production -version-code 10400
+nsgo publish -data-safety store/data_safety.csv   # 仅校验并上传 Google Play 数据安全 CSV
 ```
 
-`-dry-run` 检查长度、语言和媒体文件，不上传。App Store Connect 使用 `NSGO_APP_STORE_KEY`、`NSGO_APP_STORE_KEY_ID` 和 `NSGO_APP_STORE_ISSUER`，或公证用的密钥。
+`-dry-run` 检查长度、语言、媒体文件和 Google Play 数据安全 CSV，不上传。App Store Connect 使用 `NSGO_APP_STORE_KEY`、`NSGO_APP_STORE_KEY_ID` 和 `NSGO_APP_STORE_ISSUER`，或公证用的密钥。
+
+### Google Play 数据安全
+
+从 Play Console 导出数据安全问卷 CSV，放在 `store/data_safety.csv`，或在 `store/listing.yaml` 中设置 `google_play.data_safety`、在 `nsgo.yaml` 中设置 `store.data_safety`，或通过 `-data-safety FILE` 指定。`nsgo publish -target android`、`nsgo publish -store play` 和 `nsgo publish -data-safety FILE` 会在发出任何请求前校验 CSV，通过 Google Play 的 `applications.dataSafety` 接口上传 `safetyLabels`，并在文件未改动时跳过重复上传。当前文件上传后，商店构建不再提示 `compliance.google_play.data_safety`。
 
 ### 商店合规
 

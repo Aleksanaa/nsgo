@@ -19,11 +19,11 @@ import (
 )
 
 type playPublishOptions struct {
-	track, listings, name, action string
-	fraction                      *float64
-	priority                      *int
-	changesNotSentForReview       bool
-	client                        *googlePlayClient
+	track, listings, name, action, dataSafety string
+	fraction                                  *float64
+	priority                                  *int
+	changesNotSentForReview                   bool
+	client                                    *googlePlayClient
 }
 
 func validPlayFraction(f float64) bool { return f > 0 && f < 1 }
@@ -49,8 +49,8 @@ func (o playPublishOptions) validate() error {
 	default:
 		return fmt.Errorf("publish: unknown -rollout-action %q; use increase, halt, resume or complete", o.action)
 	}
-	if o.listings != "" || o.name != "" || o.priority != nil {
-		return errors.New("publish: -listings, -release-name and -in-app-update-priority apply only to bundle uploads")
+	if o.listings != "" || o.name != "" || o.priority != nil || o.dataSafety != "" {
+		return errors.New("publish: -listings, -release-name, -in-app-update-priority and -data-safety apply only to bundle uploads")
 	}
 	return nil
 }
@@ -105,7 +105,11 @@ func publishPlay(ctx context.Context, o playPublishOptions, path string) error {
 	if err := runPlayUploadPreflight(bundle, info.Size(), rel(path), project); err != nil {
 		return err
 	}
-	notes, err := loadPlayBundleNotes(o.listings, project, identity.Package)
+	notes, listingsDir, manifestDataSafety, err := loadPlayBundleListings(o.listings, project, identity.Package)
+	if err != nil {
+		return err
+	}
+	dataSafety, err := resolveAndLoadPlayDataSafety(o.dataSafety, manifestDataSafety, listingsDir, "", project)
 	if err != nil {
 		return err
 	}
@@ -124,6 +128,11 @@ func publishPlay(ctx context.Context, o playPublishOptions, path string) error {
 		result = " (full rollout, 100%)"
 	}
 	done("committed %s version code %d to Google Play track %s%s", identity.Package, identity.VersionCode, o.track, result)
+	if dataSafety != nil {
+		if _, err := syncGooglePlayDataSafety(ctx, client, identity.Package, dataSafety, project); err != nil {
+			return err
+		}
+	}
 	reportPlayReview(o.changesNotSentForReview)
 	return nil
 }
@@ -189,9 +198,9 @@ func playBundlePath(path string) (string, *project, error) {
 	return found, p, nil
 }
 
-func loadPlayBundleNotes(dir string, p *project, pkg string) ([]playReleaseNote, error) {
+func loadPlayBundleListings(dir string, p *project, pkg string) ([]playReleaseNote, string, string, error) {
 	if dir == "" && p == nil {
-		return nil, nil // An explicit AAB has no associated project or listings directory.
+		return nil, "", "", nil // An explicit AAB has no associated project or listings directory.
 	}
 	optional := dir == "" && p.Store.Dir == ""
 	dir = resolveStoreListingsDir(dir, ".", p)
@@ -200,31 +209,31 @@ func loadPlayBundleNotes(dir string, p *project, pkg string) ([]playReleaseNote,
 		if optional && errors.Is(err, os.ErrNotExist) {
 			var pathErr *os.PathError
 			if errors.As(err, &pathErr) && pathErr.Path == filepath.Join(dir, "listing.yaml") {
-				return nil, nil
+				return nil, dir, "", nil
 			}
 		}
-		return nil, err
+		return nil, "", "", err
 	}
 	if id := listings.Manifest.GooglePlay.PackageName; id != "" && id != pkg {
-		return nil, fmt.Errorf("Google Play listings package %q differs from the App Bundle package %q", id, pkg)
+		return nil, "", "", fmt.Errorf("Google Play listings package %q differs from the App Bundle package %q", id, pkg)
 	}
 	notes := listings.playReleaseNotes()
 	seen := make(map[string]bool, len(notes))
 	var errs []string
 	for _, note := range notes {
 		if !validGooglePlayLocales[note.Language] {
-			return nil, fmt.Errorf("unsupported Google Play release notes locale %q", note.Language)
+			return nil, "", "", fmt.Errorf("unsupported Google Play release notes locale %q", note.Language)
 		}
 		if seen[note.Language] {
-			return nil, fmt.Errorf("duplicate Google Play release notes locale %q", note.Language)
+			return nil, "", "", fmt.Errorf("duplicate Google Play release notes locale %q", note.Language)
 		}
 		seen[note.Language] = true
 		validateOptionalLen(&errs, note.Language+"/listing.yaml", "google_play release_notes", note.Text, googlePlayReleaseNotesMax)
 	}
 	if len(errs) > 0 {
-		return nil, errors.New(strings.Join(errs, "\n"))
+		return nil, "", "", errors.New(strings.Join(errs, "\n"))
 	}
-	return notes, nil
+	return notes, listings.Dir, listings.DataSafety, nil
 }
 
 type playTrack struct {

@@ -693,6 +693,10 @@ type StoreConfig struct {
 	// Dir is the directory holding listing.yaml and per-locale directories,
 	// relative to nsgo.yaml (default: "store" in publish commands).
 	Dir string `yaml:"dir"`
+	// DataSafety is the optional path to Google Play's Data safety CSV export,
+	// relative to nsgo.yaml. When unset, publish uses data_safety.csv inside
+	// the store listings directory when present.
+	DataSafety string `yaml:"data_safety"`
 }
 
 // ItchConfig is nsgo.yaml's itch section.
@@ -938,6 +942,13 @@ func (c *Config) Validate() error {
 	c.I18n.Dir = c.Resolve(c.I18n.Dir)
 	if c.Store.Dir != "" {
 		c.Store.Dir = c.Resolve(c.Store.Dir)
+	}
+	if c.Store.DataSafety != "" {
+		trimmed := strings.TrimSpace(c.Store.DataSafety)
+		if trimmed == "" {
+			return fmt.Errorf("nsgo.yaml: store.data_safety must not be blank")
+		}
+		c.Store.DataSafety = c.Resolve(trimmed)
 	}
 	if c.I18n.Source == "" {
 		c.I18n.Source = "en"

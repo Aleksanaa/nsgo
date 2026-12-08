@@ -163,6 +163,7 @@ itch:
     web: html5
 store:
   dir: metadata/store
+  data_safety: metadata/play/data_safety.csv
 windows:
   store:
     app_id: 9NBLGGH4R315
@@ -219,6 +220,9 @@ sign:
 	}
 	if want := filepath.Join(dir, "metadata", "store"); cfg.Store.Dir != want {
 		t.Errorf("Store.Dir = %q, want %q", cfg.Store.Dir, want)
+	}
+	if want := filepath.Join(dir, "metadata", "play", "data_safety.csv"); cfg.Store.DataSafety != want {
+		t.Errorf("Store.DataSafety = %q, want %q", cfg.Store.DataSafety, want)
 	}
 	if cfg.Windows.Store.AppID != "9NBLGGH4R315" || cfg.Windows.Store.Identity != "12345Acme.Orbit" {
 		t.Errorf("Windows.Store = %+v", cfg.Windows.Store)
@@ -487,6 +491,7 @@ func TestLoadValidationErrors(t *testing.T) {
 		{"missing launch screen image", "name: App\nlaunch_screen: {image: assets/Launch.png}\n", "launch_screen.image"},
 		{"bad web orientation", "name: App\nweb: {orientation: diagonal}\n", "web.orientation"},
 		{"bad appimage update", "name: App\nlinux: {appimage_update: ftp://example.com}\n", "linux.appimage_update"},
+		{"blank store data safety", "name: App\nstore: {data_safety: \"   \"}\n", "store.data_safety"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
