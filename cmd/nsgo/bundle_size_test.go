@@ -2,8 +2,11 @@ package main
 
 import (
 	"archive/zip"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -84,6 +87,102 @@ func TestListedPackagesCoreFeatures(t *testing.T) {
 	}
 	if got != want {
 		t.Fatalf("feature app = %+v, want %+v", got, want)
+	}
+}
+
+func TestListedPackagesCoreFeaturesEffortPicker(t *testing.T) {
+	chatDir, err := filepath.Abs(filepath.Join("..", "..", "ui", "chat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatPkg := licensePackage{
+		ImportPath: nsgoModule + "/ui/chat",
+		Dir:        chatDir,
+		GoFiles:    []string{"effort.go"},
+		Imports:    []string{corePath},
+		DepOnly:    true,
+	}
+
+	// Importing ui/chat without referencing EffortPicker must not force shaders
+	// to be linked just because ui/chat/effort.go compiles shaders internally.
+	withoutDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(withoutDir, "app.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/ui/chat\"\nvar _ = chat.Chip{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := listedPackagesCoreFeatures([]licensePackage{
+		{
+			ImportPath: "example.com/app",
+			Dir:        withoutDir,
+			GoFiles:    []string{"app.go"},
+			Imports:    []string{nsgoModule + "/ui/chat"},
+		},
+		chatPkg,
+	}, nil)
+	if got.shaders {
+		t.Fatalf("app importing ui/chat without EffortPicker set shaders=true (%+v)", got)
+	}
+
+	// Referencing chat.EffortPicker without any direct core shader API must keep
+	// shaders linked so release builds do not add -tags=nsgo_noshader.
+	withDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(withDir, "app.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/ui/chat\"\nvar _ = chat.EffortPicker{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = listedPackagesCoreFeatures([]licensePackage{
+		{
+			ImportPath: "example.com/app",
+			Dir:        withDir,
+			GoFiles:    []string{"app.go"},
+			Imports:    []string{nsgoModule + "/ui/chat"},
+		},
+		chatPkg,
+	}, nil)
+	if !got.shaders {
+		t.Fatalf("app using chat.EffortPicker had shaders=false (%+v)", got)
+	}
+}
+
+// TestFrameworkShaderComponentsTracked guards listedPackagesCoreFeatures's
+// shaderNeedles against new framework components that compile shaders
+// internally: since framework packages are skipped when scanning for shader
+// usage, any new file under base/, ui/, desktop/, mobile/, icons/ or updater/
+// calling core's shader compilers must have its component name added to
+// shaderNeedles in build.go and recorded here.
+func TestFrameworkShaderComponentsTracked(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, root := range []string{"base", "ui", "desktop", "mobile", "icons", "updater"} {
+		dir := filepath.Join(repoRoot, root)
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			continue
+		}
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
+				return nil
+			}
+			if compilesShader(path) != "" {
+				rel, err := filepath.Rel(repoRoot, path)
+				if err != nil {
+					return err
+				}
+				got = append(got, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	slices.Sort(got)
+	want := []string{"ui/chat/effort.go"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("framework files compiling shaders = %v, want %v; add any new component's name to shaderNeedles in cmd/nsgo/build.go", got, want)
 	}
 }
 

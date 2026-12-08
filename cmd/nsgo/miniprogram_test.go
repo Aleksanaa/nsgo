@@ -833,6 +833,7 @@ func TestMiniProgramBuildTagUnsupportedChecks(t *testing.T) {
 		args []string
 	}{
 		{"shaders_nsgo_noshader", []string{"test", "-tags=nsgo_noshader", "-run", "^TestShadersReportErrUnsupported$", "./core"}},
+		{"chat_effort_nsgo_noshader", []string{"test", "-tags=nsgo_noshader", "-run", "^TestEffort", "./ui/chat"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), "go", tc.args...)

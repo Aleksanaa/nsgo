@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"errors"
 	"math"
 	"sync"
 	"time"
@@ -27,10 +28,23 @@ const (
 )
 
 // The motion's programs, compiled when an effort picker first shows.
+// Builds tagged nsgo_noshader omit the shader compilers; compileEffortShader
+// returns nil on errors.ErrUnsupported so EffortPicker degrades cleanly.
 var (
-	chatEffortPanel = sync.OnceValue(func() *core.ShaderProgram { return core.MustCompileShader(chatEffortPanelSource) })
-	chatEffortIcon  = sync.OnceValue(func() *core.ShaderProgram { return core.MustCompileShader(chatEffortIconSource) })
+	chatEffortPanel = sync.OnceValue(func() *core.ShaderProgram { return compileEffortShader(chatEffortPanelSource) })
+	chatEffortIcon  = sync.OnceValue(func() *core.ShaderProgram { return compileEffortShader(chatEffortIconSource) })
 )
+
+func compileEffortShader(src string) *core.ShaderProgram {
+	p, err := core.CompileShader(src)
+	if err != nil {
+		if errors.Is(err, errors.ErrUnsupported) {
+			return nil
+		}
+		panic(err)
+	}
+	return p
+}
 
 // EffortPicker is a chip with an icon, the selected level's name and a
 // caret, for the composer's Accessory, that opens a panel with the name
@@ -86,7 +100,11 @@ func (p EffortPicker) Render(cx *core.Scope) core.Node {
 	}
 	off := func() bool { return p.Off && selected() == 0 }
 	level := func() string { return p.Levels[selected()].Label }
-	motion := newChatEffortMotion(cx, func() float64 { return chatEffortStrength(selected(), n, p.Off) }, off, selected, open.Get)
+	iconProg := chatEffortIcon()
+	var motion *chatEffortMotion
+	if iconProg != nil {
+		motion = newChatEffortMotion(cx, func() float64 { return chatEffortStrength(selected(), n, p.Off) }, off, selected, open.Get)
+	}
 	ink := func() core.Color {
 		s := float32(chatEffortStrength(selected(), n, p.Off))
 		c := ui.Mix(colors.Muted(), chatEffortInk(cx, s), min(1, s*1.5))
@@ -96,11 +114,15 @@ func (p EffortPicker) Render(cx *core.Scope) core.Node {
 		return c
 	}
 	chip := Chip{TextFunc: level, Caret: true, Active: open.Get, Leading: func(cx *core.Scope, size core.Points) core.Node {
-		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{
-			core.Shader{Program: chatEffortIcon(), Style: core.Style{Position: core.Absolute, Top: core.Pt(-8), Left: core.Pt(-8), Width: core.Pt(30), Height: core.Pt(30)},
-				Uniforms: core.Uniforms{"Strength": motion.strength, "Clock": core.Sub(motion.clock, core.Mod(motion.clock, core.Constant(chatEffortFrame))), "Lively": motion.lively()}},
-			ui.Icon(p.Icon, 12, ink),
-		}}
+		children := []core.Node{ui.Icon(p.Icon, 12, ink)}
+		if iconProg != nil {
+			children = []core.Node{
+				core.Shader{Program: iconProg, Style: core.Style{Position: core.Absolute, Top: core.Pt(-8), Left: core.Pt(-8), Width: core.Pt(30), Height: core.Pt(30)},
+					Uniforms: core.Uniforms{"Strength": motion.strength, "Clock": core.Sub(motion.clock, core.Mod(motion.clock, core.Constant(chatEffortFrame))), "Lively": motion.lively()}},
+				children[0],
+			}
+		}
+		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: children}
 	}}
 	style, states := chip.shape(cx)
 	trigger := base.Popover{Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, Placement: core.PlaceTop, Align: core.AlignStart, Offset: 4, Margin: 8,
@@ -150,20 +172,24 @@ func (p EffortPicker) panel(cx *core.Scope, motion *chatEffortMotion, selected f
 	if p.Off {
 		ends[0] = 0
 	}
-	index := core.NewAnimatedValue(cx, float64(core.Untracked(cx, selected)))
-	cx.Effect(func() {
-		to := selected()
-		cx.StartAnimation(core.Timing(index, float64(to), core.TimingConfig{Duration: chatEffortTransition * 2 / 3, Easing: ui.EaseOutCubic}), nil)
-	})
-	fill := core.Interpolate(index, core.Interpolation{Input: stops, Output: ends})
-	bar := core.NewSignal(cx, core.Bounds{})
+	panelProg := chatEffortPanel()
+	var fill core.AnimatedNode
+	var bar *core.Signal[core.Bounds]
+	if panelProg != nil && motion != nil {
+		index := core.NewAnimatedValue(cx, float64(core.Untracked(cx, selected)))
+		cx.Effect(func() {
+			to := selected()
+			cx.StartAnimation(core.Timing(index, float64(to), core.TimingConfig{Duration: chatEffortTransition * 2 / 3, Easing: ui.EaseOutCubic}), nil)
+		})
+		fill = core.Interpolate(index, core.Interpolation{Input: stops, Output: ends})
+		bar = core.NewSignal(cx, core.Bounds{})
+	}
 	hovered := core.NewSignal(cx, false)
 	choose := func(i int) {
 		if i >= 0 && i < n && i != core.Untracked(cx, selected) && p.OnChange != nil {
 			p.OnChange(p.Levels[i].ID)
 		}
 	}
-	rtl := core.Untracked(cx, cx.Env().RTL)
 	names := make([]core.Node, n)
 	for i, o := range p.Levels {
 		align := core.TextAlignCenter
@@ -197,11 +223,38 @@ func (p EffortPicker) panel(cx *core.Scope, motion *chatEffortMotion, selected f
 		ThumbStyle: core.Style{Width: core.Pt(1), Height: core.Pt(chatEffortBar)},
 		Marks: []core.Node{core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
 			Children: names}}}
-	control := core.View{OnLayout: bar.Set,
+	control := core.View{
 		OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) },
 		OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },
 		Style:        core.Style{Width: core.Pt(inner), Height: core.Pt(chatEffortBar + chatEffortNameGap + chatEffortName), CornerRadius: chatEffortBar / 2},
 		Children:     []core.Node{slider}}
+	if bar != nil {
+		control.OnLayout = bar.Set
+	} else {
+		// Without shaders (nsgo_noshader), draw a static pill track and fill
+		// behind the slider so the bar stays visible and interactive.
+		fallback := core.View{
+			Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(chatEffortBar), Direction: core.Row, CornerRadius: chatEffortBar / 2, Overflow: core.Hidden},
+			StyleFunc: func() core.Style {
+				alpha := float32(0.08)
+				if hovered.Get() {
+					alpha = 0.12
+				}
+				return core.Style{Background: ui.Alpha(colors.Text(), alpha)}
+			},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{Height: core.Pct(100), CornerRadius: chatEffortBar / 2},
+					StyleFunc: func() core.Style {
+						i := selected()
+						s := float32(chatEffortStrength(i, n, p.Off))
+						return core.Style{Width: core.Pct(float32(ends[i] * 100)), Background: chatEffortInk(cx, s)}
+					},
+				},
+			},
+		}
+		control.Children = []core.Node{fallback, slider}
+	}
 	label := ui.Text(p.Label, 12.5, ui.Regular, colors.Text)
 	label.MaxLines = 1
 	label.Style.FlexGrow, label.Style.FlexShrink, label.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
@@ -213,23 +266,29 @@ func (p EffortPicker) panel(cx *core.Scope, motion *chatEffortMotion, selected f
 		return chatEffortInk(cx, s)
 	})
 	value.Style.FlexShrink = core.NoShrink
+	header := core.View{Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{label, value}}
+	children := []core.Node{header, control}
+	if panelProg != nil && motion != nil {
+		rtl := core.Untracked(cx, cx.Env().RTL)
+		children = []core.Node{
+			core.Shader{Program: panelProg, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0)},
+				Uniforms: core.Uniforms{"Fill": fill, "Strength": motion.strength, "Clock": motion.clock, "Lively": motion.lively(), "Rtl": chatFlag(rtl), "Radius": float64(ui.RadiusCard)},
+				UniformsFunc: func() core.Uniforms {
+					b := bar.Get()
+					rest := ui.Alpha(colors.Text(), 0.08)
+					if hovered.Get() {
+						rest = ui.Alpha(colors.Text(), 0.12)
+					}
+					return core.Uniforms{"Bar": []any{float64(b.Origin.X), float64(b.Origin.Y), float64(inner), float64(chatEffortBar)},
+						"Rest": rest, "Dark": chatFlag(cx.Dark())}
+				}},
+			header,
+			control,
+		}
+	}
 	// The panel covers the popup's border, so the turning border meets the
 	// glass's edge.
-	return core.View{Style: core.Style{Width: core.Pt(width), Margin: core.All(-1), Padding: core.All(chatEffortPadding), Gap: 10, CornerRadius: ui.RadiusCard, Overflow: core.Hidden}, Children: []core.Node{
-		core.Shader{Program: chatEffortPanel(), Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0)},
-			Uniforms: core.Uniforms{"Fill": fill, "Strength": motion.strength, "Clock": motion.clock, "Lively": motion.lively(), "Rtl": chatFlag(rtl), "Radius": float64(ui.RadiusCard)},
-			UniformsFunc: func() core.Uniforms {
-				b := bar.Get()
-				rest := ui.Alpha(colors.Text(), 0.08)
-				if hovered.Get() {
-					rest = ui.Alpha(colors.Text(), 0.12)
-				}
-				return core.Uniforms{"Bar": []any{float64(b.Origin.X), float64(b.Origin.Y), float64(inner), float64(chatEffortBar)},
-					"Rest": rest, "Dark": chatFlag(cx.Dark())}
-			}},
-		core.View{Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{label, value}},
-		control,
-	}}
+	return core.View{Style: core.Style{Width: core.Pt(width), Margin: core.All(-1), Padding: core.All(chatEffortPadding), Gap: 10, CornerRadius: ui.RadiusCard, Overflow: core.Hidden}, Children: children}
 }
 
 func (p EffortPicker) testID(suffix string) string {

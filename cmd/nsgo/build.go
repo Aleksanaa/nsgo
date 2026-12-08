@@ -1127,6 +1127,7 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		[]byte("ScreenEffect"),
 		[]byte("ShaderPaint"),
 		[]byte("Shader"),
+		[]byte("EffortPicker"),
 	}
 	gridNeedles := [][]byte{
 		[]byte("DisplayGrid"),
