@@ -1844,15 +1844,15 @@ func readMessageInto(r *bufio.Reader, scratch *[]byte) (byte, []byte, error) {
 	return head[0], payload, nil
 }
 
-// defaults are a new view's style and props as writeViewStyle and
-// writeViewProps write them, which a surface's first batch carries:
-// NsgoView starts each view it creates in them, with no events, so the
-// core sends neither for a view that keeps them.
 var (
 	defaultsOnce sync.Once
 	defaultsVal  []byte
 )
 
+// defaults are a new view's style and props as writeViewStyle and
+// writeViewProps write them, which a surface's first batch carries:
+// NsgoView starts each view it creates in them, with no events, so the
+// core sends neither for a view that keeps them.
 func defaults() []byte {
 	defaultsOnce.Do(func() {
 		defaultsVal = func() []byte {
