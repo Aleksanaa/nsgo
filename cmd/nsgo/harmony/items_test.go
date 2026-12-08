@@ -59,15 +59,15 @@ var unsupportedItems = map[string]string{
 
 // unsupportedEvents are the events no HarmonyOS code reads or dispatches.
 var unsupportedEvents = map[string]string{
-	"pointers, gestures and drops": `EventMouseEnter EventMouseLeave EventMouseMove EventMouseUp
+	"pointers, gestures and drops": `EventMouseDown EventMouseEnter EventMouseLeave EventMouseMove EventMouseUp
 		EventPan EventPinch EventRotation EventWheel EventPressOutside
-		EventContextMenu EventFileDragEnter EventFileDragLeave EventFileDrop
+		EventContextMenu EventFileDragEnter EventFileDragLeave EventFileDrop EventDragFilesEnd
 		EventPointerDelta EventPointerUnlocked`,
 	"keyboard, text and selection": `EventKeyPress EventCompositionChange
 		EventCaretMove EventAccessibilityAction EventTextCommand
 		EventSelectionAction`,
 	"loading, media and animation": `EventLoadEnd
-		EventAnimation EventBuffer`,
+		EventAnimation EventBuffer EventVideoPause EventVideoPlay`,
 	"overlays, navigation and windows": `EventRequestClose EventModalSize
 		EventScreenHeader EventOverlayArea EventOverlayPlaced
 		EventMenu EventMenuClosed
@@ -116,7 +116,12 @@ func TestItemCoverage(t *testing.T) {
 
 func TestEventCoverage(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	all := driverNames(t, filepath.Join(root, "internal", "driver", "events.go"), "EventPress", itemNameOf("Event"))
+	eventsPath := filepath.Join(root, "internal", "driver", "events.go")
+	re := itemNameOf("Event")
+	all := driverNames(t, eventsPath, "EventPress", re)
+	for n := range driverNames(t, eventsPath, "EventBack", re) {
+		all[n] = true
+	}
 	used := map[string]bool{}
 	dir := filepath.Join(root, "internal", "platform", "harmonyos")
 	entries, err := os.ReadDir(dir)
