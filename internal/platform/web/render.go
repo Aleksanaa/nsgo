@@ -59,6 +59,25 @@ func (s *surface) renderDrawing(count uint32, req *driver.RenderDrawingRequest) 
 		answer(nil, errors.New(msg))
 	}
 	for key, src := range sources {
+		if comp, cerr := resolveCompressed(src); comp != nil || cerr != nil {
+			if cerr != nil {
+				fail("web: render compressed image: " + cerr.Error())
+				return
+			}
+			el, rgba, ok := decodeCompressedCanvas(s.doc, comp)
+			if !ok {
+				fail("web: render compressed image decode failed")
+				return
+			}
+			r.images[key] = &renderWebImage{img: el, rgba: rgba, density: float64(src.Density()), loaded: true}
+			pending--
+			if pending == 0 {
+				done = true
+				finish()
+				return
+			}
+			continue
+		}
 		url, object := imageURL(src)
 		if url == "" {
 			fail("web: render image has no source")
@@ -100,6 +119,7 @@ func (s *surface) renderDrawing(count uint32, req *driver.RenderDrawingRequest) 
 
 type renderWebImage struct {
 	img     js.Value
+	rgba    *stdimage.RGBA
 	url     string
 	object  bool
 	density float64
@@ -294,6 +314,9 @@ func (r *webDrawingRenderer) resolveImage(src driver.ImageSource) (js.Value, flo
 func (r *webDrawingRenderer) resolveTexture(src driver.ImageSource) canvasmesh.Texture {
 	if src.Pixels != nil {
 		return canvasmesh.RGBA(src.Pixels, src.Size)
+	}
+	if im := r.images[src.Key()]; im != nil && im.rgba != nil {
+		return canvasmesh.RGBA(im.rgba, src.Size)
 	}
 	img, density, ok := r.resolveImage(src)
 	if !ok || !img.Truthy() {

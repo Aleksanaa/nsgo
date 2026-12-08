@@ -210,11 +210,16 @@ func (p *player) shadeImage(src driver.ImageSource) *shadeImage {
 	} else if load, ok := canvasImageLoader.Get(); ok {
 		im = load(src, p.host)
 	}
-	if im == nil || im.image == 0 {
+	if !im.ready() {
 		p.waited = p.waited || im == nil || !im.failed
 		return nil
 	}
-	w, h := int(cgImageGetWidth(im.image)), int(cgImageGetHeight(im.image))
+	var w, h int
+	if im.image != 0 {
+		w, h = int(cgImageGetWidth(im.image)), int(cgImageGetHeight(im.image))
+	} else {
+		w, h = int(im.width), int(im.height)
+	}
 	if im.metal == 0 {
 		im.metal = textureOf(im.image, w, h)
 		if im.metal == 0 {

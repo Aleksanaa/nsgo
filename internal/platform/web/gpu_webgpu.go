@@ -107,12 +107,24 @@ func (g *gpuView) initWebGPU() {
 			g.initWebGL2()
 			return
 		}
+		var compFeatures []any
+		if af := adapter.Get("features"); af.Truthy() {
+			for _, name := range []string{"texture-compression-bc", "texture-compression-etc2", "texture-compression-astc"} {
+				if af.Call("has", name).Bool() {
+					compFeatures = append(compFeatures, name)
+				}
+			}
+		}
 		var requestDev func(withTimestamps bool)
 		requestDev = func(withTimestamps bool) {
-			var devicePromise js.Value
+			reqFeatures := append([]any(nil), compFeatures...)
 			if withTimestamps {
+				reqFeatures = append(reqFeatures, "timestamp-query")
+			}
+			var devicePromise js.Value
+			if len(reqFeatures) > 0 {
 				devicePromise = adapter.Call("requestDevice", map[string]any{
-					"requiredFeatures": []any{"timestamp-query"},
+					"requiredFeatures": reqFeatures,
 				})
 			} else {
 				devicePromise = adapter.Call("requestDevice")
@@ -270,6 +282,11 @@ func (g *gpuView) finishWebGPUInit(navGPU, adapter, device, ctx js.Value) {
 		Anisotropy:       true,
 		TimestampQueries: b.timestampQueries,
 		Texture3D:        true,
+	}
+	if df := device.Get("features"); df.Truthy() {
+		features.TextureCompressionBC = df.Call("has", "texture-compression-bc").Bool()
+		features.TextureCompressionETC2 = df.Call("has", "texture-compression-etc2").Bool()
+		features.TextureCompressionASTC = df.Call("has", "texture-compression-astc").Bool()
 	}
 	adapterInfo := readWebGPUAdapterInfo(adapter)
 	if ev := g.ctrl.MarkReady(webgl.BackendWebGPU, surfFmt, limits, features, adapterInfo); ev != nil {
@@ -614,10 +631,6 @@ func (b *webgpuBackend) execOp(op driver.GPUResourceOp) {
 		if !ok || len(op.Data) == 0 {
 			return
 		}
-		bpp := tex.desc.Format.BytesPerPixel()
-		if bpp == 0 {
-			bpp = 4
-		}
 		off := int(op.DataLayout.Offset)
 		if off >= len(op.Data) {
 			return
@@ -625,6 +638,56 @@ func (b *webgpuBackend) execOp(op driver.GPUResourceOp) {
 		src := op.Data[off:]
 		mipW := webgl.MipDim(tex.desc.Width, op.TextureDst.MipLevel)
 		mipH := webgl.MipDim(tex.desc.Height, op.TextureDst.MipLevel)
+		if tex.desc.Format.IsCompressed() {
+			bw, bh := tex.desc.Format.BlockSize()
+			bpb := tex.desc.Format.BytesPerBlock()
+			if bw == 0 || bh == 0 || bpb == 0 {
+				return
+			}
+			w := mipW - min(op.TextureDst.OriginX, mipW)
+			h := mipH - min(op.TextureDst.OriginY, mipH)
+			if op.DataLayout.RowsPerImage > 0 && op.DataLayout.RowsPerImage*bh < h {
+				h = op.DataLayout.RowsPerImage * bh
+			}
+			blocksX := (w + bw - 1) / bw
+			bpr := op.DataLayout.BytesPerRow
+			if bpr == 0 {
+				bpr = blocksX * bpb
+			} else if bpr < blocksX*bpb {
+				blocksX = bpr / bpb
+				w = min(blocksX*bw, w)
+			}
+			minRow := blocksX * bpb
+			if blocksX == 0 || uint64(len(src)) < uint64(minRow) {
+				return
+			}
+			maxBlocksY := (h + bh - 1) / bh
+			availBlocksY := min(uint32((uint64(len(src))-uint64(minRow))/uint64(bpr))+1, maxBlocksY)
+			if availBlocksY == 0 {
+				return
+			}
+			// WebGPU requires compressed writeTexture copySize to be a multiple of block dimensions (physical size).
+			copyW := blocksX * bw
+			copyH := availBlocksY * bh
+			arr := js.Global().Get("Uint8Array").New(len(src))
+			js.CopyBytesToJS(arr, src)
+			dstObj := map[string]any{
+				"texture":  tex.gpuTex,
+				"mipLevel": int(op.TextureDst.MipLevel),
+				"origin":   []any{int(op.TextureDst.OriginX), int(op.TextureDst.OriginY), int(op.TextureDst.ArrayLayer)},
+			}
+			layoutObj := map[string]any{
+				"offset":       0,
+				"bytesPerRow":  int(bpr),
+				"rowsPerImage": int(availBlocksY),
+			}
+			b.queue.Call("writeTexture", dstObj, arr, layoutObj, []any{int(copyW), int(copyH), 1})
+			return
+		}
+		bpp := tex.desc.Format.BytesPerPixel()
+		if bpp == 0 {
+			bpp = 4
+		}
 		bpr := op.DataLayout.BytesPerRow
 		if bpr == 0 {
 			bpr = mipW * bpp

@@ -203,7 +203,15 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 	if max3D := api.GetIntegerv(gpuGLMax3DTextureSize); max3D > 0 {
 		lim.MaxTextureDimension3D = uint32(max3D)
 	}
-	feat := driver.GPUFeatures{Depth32Float: true, Texture3D: true}
+	bc, etc2, astc, compFormats := probeGLCompressionFeatures(api, es)
+	feat := driver.GPUFeatures{
+		Depth32Float:           true,
+		Texture3D:              true,
+		TextureCompressionBC:   bc,
+		TextureCompressionETC2: etc2,
+		TextureCompressionASTC: astc,
+		CompressedFormats:      compFormats,
+	}
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil
 	h.gl = newGLGPUContext(api, es, 1, lim, feat)

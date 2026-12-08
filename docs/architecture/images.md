@@ -48,6 +48,17 @@ On a Pixel 3 XL running Android 12, a 960 × 540 image view rewrote 2,073,600 by
 
 `Scope.ImageSize` answers a pixel source at once with its buffer's size, `PrefetchImage` with success, and `KeepImage` with a no-op release, without asking the platform.
 
+## GPU-compressed textures
+
+`ImageSource.Compressed` (`*driver.CompressedImage`) carries block-compressed texture data (`BC1`, `BC3`, `BC7`, `ETC2` RGB8/RGBA8 linear and sRGB, and `ASTC` 4×4 linear and sRGB) with optional mip levels, and `ImageSource.Data` / `URI` recognize Khronos KTX 2.0 (`.ktx2`) containers (`driver.ParseKTX2`, supporting uncompressed and zlib-supercompressed payloads and DFD premultiplied alpha). `Scope.ImageSize` answers a `Compressed` source immediately and `Scope.KeepImage` pins its key in the backend image caches.
+
+| Target | Supported GPU format | Unsupported format / fallback |
+| --- | --- | --- |
+| Apple (`internal/platform/apple/compressed.go`) | Uploaded directly as a compressed `MTLTexture` (no full RGBA copy in memory) and drawn by a tight-bounds Metal quad/atlas/mesh blitter for `DrawImage*`, `DrawAtlas` and `DrawVertices`, and bound directly in `core.Shader` / `canvasshade` | Decoded once on CPU via `driver.DecodeCompressedImageToRGBA` into a cached `CGImage` |
+| Android (`internal/platform/android/compressed.go`, `CompressedCanvasBlitter.java`) | Packed in the compact `NSGC` envelope when the runtime advertises `capCompressedETC2` / `capCompressedASTC`, uploaded with `glCompressedTexImage2D` on the shared GL thread, and blitted through a tight-bounds FBO in `CanvasNode` or bound directly in `ShaderNode` | Decoded once on Go side to PNG when unsupported (e.g. BCn) or on older runtimes |
+| Web (`internal/platform/web/compressed.go`) | Uploaded directly via `compressedTexImage2D` in WebGL 2 `core.Shader` and shaded canvas paths when the browser exposes the matching compressed texture extension | Decoded once on CPU into a cached `<canvas>` for 2D canvas, `core.Image` and `RenderDrawing` |
+| Windows, Linux, HarmonyOS, mini programs | One-time CPU decode via `imagedecode.FromCompressed` / `driver.DecodeCompressedImageToRGBA`, cached under `src.Key()` | Same |
+
 ## Capturing a surface
 
 `Scope.Capture` asks the backend for one PNG of its surface or the visible part of that surface within a mounted `Ref`'s bounds, in device pixels. `ItemCapture` carries the node ID or zero for the surface. The backend answers through `EventFiles`, and the engine runs the callback once under the same ownership rules as other service requests. A scope held to `Access` or confined to an embedded view cannot capture the host's pixels. `ImageSource.Data` accepts the PNG directly, and a file written with those bytes can go to `Scope.Share`.

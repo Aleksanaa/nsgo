@@ -86,10 +86,18 @@ func preloadDrawingPictures(ctx context.Context, d *driver.Drawing) (map[string]
 			if pics[key] != nil || errs[key] != nil {
 				continue
 			}
-			data, err := imageload.Load(ctx, *imgSrc, nil)
-			var pic *picture
-			if err == nil {
-				pic, err = decode(ctx, data)
+			var (
+				pic *picture
+				err error
+			)
+			if imgSrc.Compressed != nil {
+				pic, err = decodeCompressedPicture(imgSrc.Compressed)
+			} else {
+				var data []byte
+				data, err = imageload.Load(ctx, *imgSrc, nil)
+				if err == nil {
+					pic, err = decode(ctx, data)
+				}
 			}
 			if err != nil {
 				errs[key] = fmt.Errorf("linux: render image: %w", err)
@@ -244,9 +252,15 @@ func (r *drawingRenderer) image(src driver.ImageSource) *imageSlot {
 			r.err = err
 			return nil
 		}
-		data, err := imageload.Load(r.ctx, src, nil)
-		if err == nil {
-			pic, err = decode(r.ctx, data)
+		var err error
+		if src.Compressed != nil {
+			pic, err = decodeCompressedPicture(src.Compressed)
+		} else {
+			var data []byte
+			data, err = imageload.Load(r.ctx, src, nil)
+			if err == nil {
+				pic, err = decode(r.ctx, data)
+			}
 		}
 		if err != nil {
 			r.err = fmt.Errorf("linux: render image: %w", err)

@@ -419,7 +419,15 @@ func (l *ShaderLayer) loadImage(i int, src driver.ImageSource) {
 			return
 		}
 		img := load(src, CanvasHost{Ratio: l.scale, Redraw: try, Owner: l})
-		if img == nil || img.image == 0 {
+		if !img.ready() {
+			return
+		}
+		if img.image == 0 && img.metal != 0 {
+			img.metal.Send(sel("retain"))
+			l.textures[i], l.sizes[i] = img.metal, [2]float64{img.width, img.height}
+			if l.Ready != nil {
+				l.Ready()
+			}
 			return
 		}
 		w, h := int(cgImageGetWidth(img.image)), int(cgImageGetHeight(img.image))

@@ -112,7 +112,16 @@ func (s *imageSlot) reset(src driver.ImageSource) {
 
 func sameSource(a, b driver.ImageSource) bool {
 	return a.URI == b.URI && a.Size == b.Size && len(a.Data) == len(b.Data) &&
-		(len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) && a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
+		(len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) && a.Compressed.Same(b.Compressed) &&
+		a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
+}
+
+func decodeCompressedPicture(c *driver.CompressedImage) (*picture, error) {
+	img, err := imagedecode.FromCompressed(c, imagedecode.BGRA)
+	if err != nil {
+		return nil, err
+	}
+	return &picture{width: img.Width, height: img.Height, pix: img.Frames[0].Pix, size: img.Size}, nil
 }
 
 // setImage applies an image view's configuration and reports whether a
@@ -168,10 +177,16 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 	}
 	src := s.src
 	go func() {
-		data, err := imageload.Load(ctx, src, progress)
 		var pic *picture
-		if err == nil {
-			pic, err = decode(ctx, data)
+		var err error
+		if src.Compressed != nil {
+			pic, err = decodeCompressedPicture(src.Compressed)
+		} else {
+			var data []byte
+			data, err = imageload.Load(ctx, src, progress)
+			if err == nil {
+				pic, err = decode(ctx, data)
+			}
 		}
 		if ctx.Err() != nil {
 			return

@@ -18,6 +18,23 @@ const (
 	ImageSamplingNearest = driver.ImageSamplingNearest
 )
 
+// Block-compressed texture formats accepted by CompressedImage.
+const (
+	CompressedUndefined          = driver.CompressedUndefined
+	CompressedBC1RGBAUnorm       = driver.CompressedBC1RGBAUnorm
+	CompressedBC1RGBAUnormSRGB   = driver.CompressedBC1RGBAUnormSRGB
+	CompressedBC3RGBAUnorm       = driver.CompressedBC3RGBAUnorm
+	CompressedBC3RGBAUnormSRGB   = driver.CompressedBC3RGBAUnormSRGB
+	CompressedBC7RGBAUnorm       = driver.CompressedBC7RGBAUnorm
+	CompressedBC7RGBAUnormSRGB   = driver.CompressedBC7RGBAUnormSRGB
+	CompressedETC2RGB8Unorm      = driver.CompressedETC2RGB8Unorm
+	CompressedETC2RGB8UnormSRGB  = driver.CompressedETC2RGB8UnormSRGB
+	CompressedETC2RGBA8Unorm     = driver.CompressedETC2RGBA8Unorm
+	CompressedETC2RGBA8UnormSRGB = driver.CompressedETC2RGBA8UnormSRGB
+	CompressedASTC4x4Unorm       = driver.CompressedASTC4x4Unorm
+	CompressedASTC4x4UnormSRGB   = driver.CompressedASTC4x4UnormSRGB
+)
+
 type imageNode struct {
 	config driver.ImageConfig
 	sent   driver.ImageConfig // as resolved for the pixel ratio
@@ -88,10 +105,13 @@ func alphaThreshold(value float32) float32 {
 // naturalSize is what an image measures without a style size.
 func (im *imageNode) naturalSize() Size { return naturalOf(im.config.Source) }
 
-// naturalOf is the size src declares, its offscreen size, or its pixels in points.
+// naturalOf is the size src declares, its offscreen size, its compressed size, or its pixels in points.
 func naturalOf(src ImageSource) Size {
 	if src.Size == (Size{}) && src.Offscreen != nil {
 		return src.Offscreen.Size
+	}
+	if src.Size == (Size{}) && src.Compressed != nil && src.Compressed.Width > 0 && src.Compressed.Height > 0 {
+		return Size{Width: Points(src.Compressed.Width), Height: Points(src.Compressed.Height)}
 	}
 	if src.Size == (Size{}) && src.Pixels != nil {
 		b := src.Pixels.Rect
@@ -126,8 +146,16 @@ func (cx *Scope) ImageSize(src ImageSource, done func(pixels Size, err error)) {
 		done(Size{Width: Points(p.Rect.Dx()), Height: Points(p.Rect.Dy())}, nil)
 		return
 	}
+	if c := src.Compressed; c != nil {
+		if !c.Format.Valid() || c.Width == 0 || c.Height == 0 || c.LevelCount() == 0 {
+			done(Size{}, errors.New("core: invalid compressed image source"))
+			return
+		}
+		done(Size{Width: Points(c.Width), Height: Points(c.Height)}, nil)
+		return
+	}
 	src = t.pickScale(src)
-	if len(src.Data) == 0 {
+	if len(src.Data) == 0 && src.Compressed == nil {
 		if err := cx.gate(serviceImage, src.URI); err != nil {
 			done(Size{}, err)
 			return
@@ -197,7 +225,7 @@ func (cx *Scope) KeepImage(src ImageSource) (release func()) {
 		return func() {}
 	}
 	src = t.pickScale(src)
-	if len(src.Data) == 0 {
+	if len(src.Data) == 0 && src.Compressed == nil {
 		if err := cx.gate(serviceImage, src.URI); err != nil {
 			return func() {}
 		}

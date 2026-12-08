@@ -44,6 +44,12 @@ const (
 	dxgiFmtR16Uint            uint32 = 57
 	dxgiFmtR8Unorm            uint32 = 61
 	dxgiFmtB8G8R8A8Unorm      uint32 = 87
+	dxgiFmtBC1Unorm           uint32 = 71
+	dxgiFmtBC1UnormSRGB       uint32 = 72
+	dxgiFmtBC3Unorm           uint32 = 77
+	dxgiFmtBC3UnormSRGB       uint32 = 78
+	dxgiFmtBC7Unorm           uint32 = 98
+	dxgiFmtBC7UnormSRGB       uint32 = 99
 	dxgiFmtNV12               uint32 = 103
 	dxgiFmtP010               uint32 = 104
 
@@ -350,8 +356,9 @@ func d3d11Features() driver.GPUFeatures {
 		Depth32Float:   true,
 		Anisotropy:     true,
 		// ID3D11Device1::OpenSharedResource1, which every Windows 10 device has.
-		ImportD3D11Shared: true,
-		Texture3D:         true,
+		ImportD3D11Shared:    true,
+		Texture3D:            true,
+		TextureCompressionBC: true,
 	}
 }
 
@@ -546,6 +553,18 @@ func d3dTextureFormats(f driver.GPUTextureFormat, sampled bool) (texFmt, srvFmt,
 		return dxgiFmtR16G16B16A16Float, dxgiFmtR16G16B16A16Float, dxgiFmtR16G16B16A16Float, dxgiFmtUnknown
 	case driver.GPUFormatRGB10A2Unorm:
 		return dxgiFmtR10G10B10A2Unorm, dxgiFmtR10G10B10A2Unorm, dxgiFmtR10G10B10A2Unorm, dxgiFmtUnknown
+	case driver.GPUFormatBC1RGBAUnorm:
+		return dxgiFmtBC1Unorm, dxgiFmtBC1Unorm, dxgiFmtUnknown, dxgiFmtUnknown
+	case driver.GPUFormatBC1RGBAUnormSRGB:
+		return dxgiFmtBC1UnormSRGB, dxgiFmtBC1UnormSRGB, dxgiFmtUnknown, dxgiFmtUnknown
+	case driver.GPUFormatBC3RGBAUnorm:
+		return dxgiFmtBC3Unorm, dxgiFmtBC3Unorm, dxgiFmtUnknown, dxgiFmtUnknown
+	case driver.GPUFormatBC3RGBAUnormSRGB:
+		return dxgiFmtBC3UnormSRGB, dxgiFmtBC3UnormSRGB, dxgiFmtUnknown, dxgiFmtUnknown
+	case driver.GPUFormatBC7RGBAUnorm:
+		return dxgiFmtBC7Unorm, dxgiFmtBC7Unorm, dxgiFmtUnknown, dxgiFmtUnknown
+	case driver.GPUFormatBC7RGBAUnormSRGB:
+		return dxgiFmtBC7UnormSRGB, dxgiFmtBC7UnormSRGB, dxgiFmtUnknown, dxgiFmtUnknown
 	case driver.GPUFormatDepth32Float, driver.GPUFormatDepth24Plus:
 		if sampled {
 			return dxgiFmtR32Typeless, dxgiFmtR32Float, dxgiFmtUnknown, dxgiFmtD32Float

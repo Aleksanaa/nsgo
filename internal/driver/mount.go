@@ -1593,10 +1593,12 @@ const (
 	SelectableOff
 )
 
-// ImageSource is where an image comes from: a URI (https, file path, file:, data:), bytes, such as a file embedded with go:embed, pixels the app draws, or a retained offscreen canvas drawing.
+// ImageSource is where an image comes from: a URI (https, file path, file:, data:), bytes, such as a file embedded with go:embed (including KTX2), a GPU block-compressed texture (Compressed), pixels the app draws (Pixels), or a retained offscreen canvas drawing (Offscreen).
 type ImageSource struct {
 	URI  string
 	Data []byte
+	// Compressed, when set, holds a GPU block-compressed 2D texture (BC1/BC3/BC7, ETC2, or ASTC 4x4). Backends that draw images on the GPU upload it natively when the device supports Format; other backends and devices without Format decode level 0 to premultiplied RGBA once and cache it.
+	Compressed *CompressedImage
 	// Pixels, when set, is the image itself, premultiplied as image.RGBA is: nothing loads or decodes, and the view fires no load events and fades nothing in. The core copies it when the commit that carries a new Pixels or Version runs, so the app may write the next frame into the same buffer from then on, from its next RequestAnimationFrame callback for one. Without Size it measures its pixels in points. An Image's Source, a canvas's images and a Shader's Images take pixels; a Placeholder, which shows while a source loads, ignores them.
 	Pixels *image.RGBA
 	// Offscreen, when set, is a recorded 2D drawing that platforms render once into a retained offscreen surface keyed by (ID, Version) and reuse across frames without re-executing its drawing operations. Like Pixels, it loads nothing and fires no load events.
@@ -1650,7 +1652,7 @@ func (s ImageSource) Density() float32 {
 	return float32(d)
 }
 
-// Key returns a string naming the image s loads, for caches: its URI, a digest of its bytes, an offscreen canvas's ID and version, or where its pixels are and their version. Bytes are named by what they hold, not where: a collected buffer's address can come back in a new buffer of the same length, which must not be handed the image cached for the old one (#738).
+// Key returns a string naming the image s loads, for caches: its URI, a digest of its bytes or compressed blocks, an offscreen canvas's ID and version, or where its pixels are and their version. Bytes are named by what they hold, not where: a collected buffer's address can come back in a new buffer of the same length, which must not be handed the image cached for the old one (#738).
 func (s ImageSource) Key() string {
 	if s.svgKey != "" {
 		return s.svgKey
@@ -1661,22 +1663,26 @@ func (s ImageSource) Key() string {
 	if s.Pixels != nil {
 		return fmt.Sprintf("pixels:%p:%d", s.Pixels, s.Version)
 	}
+	if s.Compressed != nil {
+		return s.Compressed.Key()
+	}
 	if len(s.Data) > 0 {
 		return fmt.Sprintf("data:%x", Sum256(s.Data))
 	}
 	return s.URI
 }
 
-// Same reports whether s and o load the same image: inline data must be the same bytes, not equal ones, pixels the same buffer at the same Version, and offscreen canvases the same ID and Version.
+// Same reports whether s and o load the same image: inline data must be the same bytes, not equal ones, compressed images the same descriptor and backing slices, pixels the same buffer at the same Version, and offscreen canvases the same ID and Version.
 func (s ImageSource) Same(o ImageSource) bool {
 	return s.URI == o.URI && s.Size == o.Size && s.Scales == o.Scales && len(s.Data) == len(o.Data) &&
-		(len(s.Data) == 0 || &s.Data[0] == &o.Data[0]) && s.Pixels == o.Pixels && s.Offscreen.Same(o.Offscreen) && s.Version == o.Version &&
+		(len(s.Data) == 0 || &s.Data[0] == &o.Data[0]) && s.Compressed.Same(o.Compressed) &&
+		s.Pixels == o.Pixels && s.Offscreen.Same(o.Offscreen) && s.Version == o.Version &&
 		(s.sourceCheck != nil) == (o.sourceCheck != nil) && s.svgKey == o.svgKey
 }
 
 // Empty reports whether s names no image.
 func (s ImageSource) Empty() bool {
-	return s.URI == "" && len(s.Data) == 0 && s.Pixels == nil && s.Offscreen == nil
+	return s.URI == "" && len(s.Data) == 0 && s.Compressed == nil && s.Pixels == nil && s.Offscreen == nil
 }
 
 // CopyPixels returns a copy of img's pixels in a buffer of its own, at the origin with rows of 4 bytes a pixel, as the core hands them to a platform; nil for nil.

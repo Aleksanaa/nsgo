@@ -138,6 +138,18 @@ const (
 	glRGBA8                 uint32 = 0x8058
 	glSRGB8Alpha8           uint32 = 0x8C43
 	glRGBA16F               uint32 = 0x881A
+	glCompressedRGBADXT1    uint32 = 0x83F1
+	glCompressedSRGBADXT1   uint32 = 0x8C4D
+	glCompressedRGBADXT5    uint32 = 0x83F3
+	glCompressedSRGBADXT5   uint32 = 0x8C4F
+	glCompressedRGBABPTC    uint32 = 0x8E8C
+	glCompressedSRGBABPTC   uint32 = 0x8E8D
+	glCompressedRGB8ETC2    uint32 = 0x9274
+	glCompressedSRGB8ETC2   uint32 = 0x9275
+	glCompressedRGBA8ETC2   uint32 = 0x9278
+	glCompressedSRGB8A8ETC2 uint32 = 0x9279
+	glCompressedASTC4x4     uint32 = 0x93B0
+	glCompressedSRGBAASTC4  uint32 = 0x93D0
 	glDepthComponent24      uint32 = 0x81A6
 	glDepth24Stencil8       uint32 = 0x88F0
 	glDepthComponent32F     uint32 = 0x8CAC
@@ -163,27 +175,52 @@ type glTextureFormatInfo struct {
 	BytesPerPixel  uint32
 	IsDepth        bool
 	HasStencil     bool
+	IsCompressed   bool
 }
 
 func glFormatInfo(f driver.GPUTextureFormat) glTextureFormatInfo {
 	switch f {
 	case driver.GPUFormatRGBA8UnormSRGB:
-		return glTextureFormatInfo{glSRGB8Alpha8, glRGBA, glUnsignedByte, 4, false, false}
+		return glTextureFormatInfo{glSRGB8Alpha8, glRGBA, glUnsignedByte, 4, false, false, false}
 	case driver.GPUFormatRG8Unorm:
-		return glTextureFormatInfo{glRG8, glRG, glUnsignedByte, 2, false, false}
+		return glTextureFormatInfo{glRG8, glRG, glUnsignedByte, 2, false, false, false}
 	case driver.GPUFormatR8Unorm:
-		return glTextureFormatInfo{glR8, glRed, glUnsignedByte, 1, false, false}
+		return glTextureFormatInfo{glR8, glRed, glUnsignedByte, 1, false, false, false}
 	case driver.GPUFormatRGBA16Float:
-		return glTextureFormatInfo{glRGBA16F, glRGBA, glHalfFloat, 8, false, false}
+		return glTextureFormatInfo{glRGBA16F, glRGBA, glHalfFloat, 8, false, false, false}
+	case driver.GPUFormatBC1RGBAUnorm:
+		return glTextureFormatInfo{glCompressedRGBADXT1, 0, 0, 0, false, false, true}
+	case driver.GPUFormatBC1RGBAUnormSRGB:
+		return glTextureFormatInfo{glCompressedSRGBADXT1, 0, 0, 0, false, false, true}
+	case driver.GPUFormatBC3RGBAUnorm:
+		return glTextureFormatInfo{glCompressedRGBADXT5, 0, 0, 0, false, false, true}
+	case driver.GPUFormatBC3RGBAUnormSRGB:
+		return glTextureFormatInfo{glCompressedSRGBADXT5, 0, 0, 0, false, false, true}
+	case driver.GPUFormatBC7RGBAUnorm:
+		return glTextureFormatInfo{glCompressedRGBABPTC, 0, 0, 0, false, false, true}
+	case driver.GPUFormatBC7RGBAUnormSRGB:
+		return glTextureFormatInfo{glCompressedSRGBABPTC, 0, 0, 0, false, false, true}
+	case driver.GPUFormatETC2RGB8Unorm:
+		return glTextureFormatInfo{glCompressedRGB8ETC2, 0, 0, 0, false, false, true}
+	case driver.GPUFormatETC2RGB8UnormSRGB:
+		return glTextureFormatInfo{glCompressedSRGB8ETC2, 0, 0, 0, false, false, true}
+	case driver.GPUFormatETC2RGBA8Unorm:
+		return glTextureFormatInfo{glCompressedRGBA8ETC2, 0, 0, 0, false, false, true}
+	case driver.GPUFormatETC2RGBA8UnormSRGB:
+		return glTextureFormatInfo{glCompressedSRGB8A8ETC2, 0, 0, 0, false, false, true}
+	case driver.GPUFormatASTC4x4Unorm:
+		return glTextureFormatInfo{glCompressedASTC4x4, 0, 0, 0, false, false, true}
+	case driver.GPUFormatASTC4x4UnormSRGB:
+		return glTextureFormatInfo{glCompressedSRGBAASTC4, 0, 0, 0, false, false, true}
 	case driver.GPUFormatDepth24Plus:
-		return glTextureFormatInfo{glDepthComponent24, glDepthComponent, glUnsignedInt, 4, true, false}
+		return glTextureFormatInfo{glDepthComponent24, glDepthComponent, glUnsignedInt, 4, true, false, false}
 	case driver.GPUFormatDepth24PlusStencil8:
-		return glTextureFormatInfo{glDepth24Stencil8, glDepthStencilEnum, glUnsignedInt248, 4, true, true}
+		return glTextureFormatInfo{glDepth24Stencil8, glDepthStencilEnum, glUnsignedInt248, 4, true, true, false}
 	case driver.GPUFormatDepth32Float:
-		return glTextureFormatInfo{glDepthComponent32F, glDepthComponent, glFloat, 4, true, false}
+		return glTextureFormatInfo{glDepthComponent32F, glDepthComponent, glFloat, 4, true, false, false}
 	default:
 		// RGBA8Unorm and BGRA8Unorm both map to RGBA8 in WebGL 2.
-		return glTextureFormatInfo{glRGBA8, glRGBA, glUnsignedByte, 4, false, false}
+		return glTextureFormatInfo{glRGBA8, glRGBA, glUnsignedByte, 4, false, false, false}
 	}
 }
 

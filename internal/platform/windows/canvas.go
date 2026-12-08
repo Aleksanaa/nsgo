@@ -1198,10 +1198,19 @@ func (w *window) canvasImage(src driver.ImageSource) *imageSlot {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.load = &imageLoad{cancel: cancel}
 	go func() {
-		data, err := imageload.Load(ctx, src, nil)
 		var pic *picture
-		if err == nil {
-			pic, err = decode(ctx, data)
+		var nbytes int64
+		var err error
+		if src.Compressed != nil {
+			pic, err = decodeCompressedPicture(src.Compressed)
+			nbytes = src.Compressed.ByteSize()
+		} else {
+			var data []byte
+			data, err = imageload.Load(ctx, src, nil)
+			if err == nil {
+				pic, err = decode(ctx, data)
+				nbytes = int64(len(data))
+			}
 		}
 		if ctx.Err() != nil {
 			return
@@ -1217,7 +1226,7 @@ func (w *window) canvasImage(src driver.ImageSource) *imageSlot {
 				return
 			}
 			s.pic = pic
-			s.bytes = int64(len(data))
+			s.bytes = nbytes
 			// Shaders and canvases that may draw it draw again.
 			for _, v := range w.views {
 				if v != nil && v.shaderView != nil {

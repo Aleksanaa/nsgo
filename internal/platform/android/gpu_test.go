@@ -852,6 +852,12 @@ func TestJavaGPUConstantsMatchDriver(t *testing.T) {
 		"FORMAT_RG8_UNORM": int(driver.GPUFormatRG8Unorm), "FORMAT_R8_UNORM": int(driver.GPUFormatR8Unorm),
 		"FORMAT_RGBA16_FLOAT": int(driver.GPUFormatRGBA16Float), "FORMAT_DEPTH24_PLUS": int(driver.GPUFormatDepth24Plus),
 		"FORMAT_DEPTH24_PLUS_STENCIL8": int(driver.GPUFormatDepth24PlusStencil8), "FORMAT_DEPTH32_FLOAT": int(driver.GPUFormatDepth32Float),
+		"FORMAT_BC1_RGBA_UNORM": int(driver.GPUFormatBC1RGBAUnorm), "FORMAT_BC1_RGBA_UNORM_SRGB": int(driver.GPUFormatBC1RGBAUnormSRGB),
+		"FORMAT_BC3_RGBA_UNORM": int(driver.GPUFormatBC3RGBAUnorm), "FORMAT_BC3_RGBA_UNORM_SRGB": int(driver.GPUFormatBC3RGBAUnormSRGB),
+		"FORMAT_BC7_RGBA_UNORM": int(driver.GPUFormatBC7RGBAUnorm), "FORMAT_BC7_RGBA_UNORM_SRGB": int(driver.GPUFormatBC7RGBAUnormSRGB),
+		"FORMAT_ETC2_RGB8_UNORM": int(driver.GPUFormatETC2RGB8Unorm), "FORMAT_ETC2_RGB8_UNORM_SRGB": int(driver.GPUFormatETC2RGB8UnormSRGB),
+		"FORMAT_ETC2_RGBA8_UNORM": int(driver.GPUFormatETC2RGBA8Unorm), "FORMAT_ETC2_RGBA8_UNORM_SRGB": int(driver.GPUFormatETC2RGBA8UnormSRGB),
+		"FORMAT_ASTC_4X4_UNORM": int(driver.GPUFormatASTC4x4Unorm), "FORMAT_ASTC_4X4_UNORM_SRGB": int(driver.GPUFormatASTC4x4UnormSRGB),
 		"DIM_2D": int(driver.GPUDim2D), "DIM_CUBE": int(driver.GPUDimCube), "DIM_2D_ARRAY": int(driver.GPUDim2DArray), "DIM_3D": int(driver.GPUDim3D),
 		"BUF_VERTEX": int(driver.GPUBufferVertex), "BUF_INDEX": int(driver.GPUBufferIndex),
 		"BUF_UNIFORM": int(driver.GPUBufferUniform), "BUF_COPY_DST": int(driver.GPUBufferCopyDst),
@@ -918,6 +924,91 @@ func TestJavaGPUConstantsMatchDriver(t *testing.T) {
 		got, ok := values[name]
 		if !ok || got != expected {
 			t.Errorf("GpuView.java %s = %d (found %v), driver = %d", name, got, ok, expected)
+		}
+	}
+}
+
+func TestGPUEventCompressedFeatureBitsAndCanvasEnvelope(t *testing.T) {
+	// DeviceReady with ETC2 (bit 6), ASTC (bit 7) in feats and BC (bit 0) in trailing feats2 byte.
+	var w writer
+	w.u32(1)
+	w.u32(7)
+	w.byte(byte(driver.GPUEventDeviceReady))
+	w.u32(1)
+	w.u32(640)
+	w.u32(480)
+	w.byte(byte(driver.GPUFormatRGBA8Unorm))
+	w.u32(4096)
+	w.u64(128 << 20)
+	w.u64(65536)
+	w.u32(4)
+	w.u32(8)
+	w.u32(16)
+	w.u32(256)
+	w.byte((1 << 2) | (1 << 5) | (1 << 6) | (1 << 7)) // MSAA4x + Texture3D + ETC2 + ASTC
+	w.u32(2048)                                       // MaxTextureDimension3D
+	w.byte(1 << 0)                                    // feats2: TextureCompressionBC
+	_, ev := readGPUEvent(&reader{buf: w.buf})
+	ge := ev.Data.(*driver.GPUEvent)
+	if !ge.Features.TextureCompressionETC2 || !ge.Features.TextureCompressionASTC || !ge.Features.TextureCompressionBC {
+		t.Fatalf("expected ETC2+ASTC+BC features, got %+v", ge.Features)
+	}
+	if !ge.Features.SupportsCompressedFormat(driver.GPUFormatETC2RGB8UnormSRGB) || !ge.Features.SupportsCompressedFormat(driver.GPUFormatETC2RGBA8UnormSRGB) {
+		t.Fatalf("expected sRGB ETC2 supported when TextureCompressionETC2 is true")
+	}
+
+	// NSGC envelope round-trip & capability gate.
+	blk := make([]byte, 16)
+	blk[0], blk[1] = 0xFC, 0xFD
+	for i := 2; i < 8; i++ {
+		blk[i] = 0xFF
+	}
+	comp := &driver.CompressedImage{
+		Format:        driver.CompressedASTC4x4UnormSRGB,
+		Width:         4,
+		Height:        4,
+		Data:          blk,
+		Premultiplied: true,
+	}
+	env, err := encodeCompressedCanvasPayload(comp)
+	if err != nil {
+		t.Fatalf("encodeCompressedCanvasPayload: %v", err)
+	}
+	if len(env) != compressedEnvelopeHeaderSize+16 || string(env[0:4]) != "NSGC" || env[4] != byte(driver.GPUFormatASTC4x4UnormSRGB) || env[5] != 1 {
+		t.Fatalf("unexpected NSGC envelope header: %x", env[:compressedEnvelopeHeaderSize])
+	}
+	pngData, err := decodeCompressedToPNG(comp)
+	if err != nil || len(pngData) < 8 || string(pngData[1:4]) != "PNG" {
+		t.Fatalf("decodeCompressedToPNG failed: len=%d err=%v", len(pngData), err)
+	}
+
+	if !supportsCompressedCanvasFormat(driver.CompressedETC2RGBA8UnormSRGB, true, false) {
+		t.Error("expected ETC2 sRGB supported when etc2=true")
+	}
+	if supportsCompressedCanvasFormat(driver.CompressedETC2RGBA8UnormSRGB, false, true) {
+		t.Error("expected ETC2 sRGB unsupported when etc2=false")
+	}
+	if !supportsCompressedCanvasFormat(driver.CompressedASTC4x4UnormSRGB, false, true) {
+		t.Error("expected ASTC sRGB supported when astc=true")
+	}
+	if supportsCompressedCanvasFormat(driver.CompressedBC7RGBAUnormSRGB, true, true) {
+		t.Error("expected BC7 unsupported on Android canvas GLES path")
+	}
+
+	// Verify Protocol.java capability bit values match Go.
+	testhost.RequireSource(t)
+	proto, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "Protocol.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{
+		"CAP_COMPRESSED_ETC2": capCompressedETC2,
+		"CAP_COMPRESSED_ASTC": capCompressedASTC,
+	} {
+		re := regexp.MustCompile(`static final int ` + name + ` = (\d+);`)
+		m := re.FindSubmatch(proto)
+		if m == nil || string(m[1]) != strconv.Itoa(want) {
+			t.Errorf("Protocol.java %s = %q, want %d", name, m, want)
 		}
 	}
 }

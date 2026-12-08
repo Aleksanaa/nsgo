@@ -1289,10 +1289,78 @@ func (d *Device) CreateTexture(cx *core.Scope, desc TextureDesc) (*Texture, erro
 	return tex, nil
 }
 
-// CreateTextureFromImage allocates a 2D texture from an ImageSource with Pixels and uploads its RGBA pixels.
+// CreateTextureFromImage allocates a 2D texture from an ImageSource with Pixels, Compressed, or KTX2 Data and uploads its contents.
+// For Compressed (or KTX2 Data), if desc.Format is FormatUndefined and the device supports the compressed format, all mip levels are uploaded directly; if desc.Format is uncompressed or the device lacks the compressed format, level 0 is decoded to RGBA once.
 func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, desc TextureDesc) (*Texture, error) {
+	comp := src.Compressed
+	if comp == nil && driver.IsKTX2(src.Data) {
+		parsed, err := driver.ParseKTX2(src.Data)
+		if err != nil {
+			return nil, Error{Code: ErrInvalidDescriptor, Message: err.Error()}
+		}
+		comp = parsed
+	}
+	if comp != nil {
+		compFmt := TextureFormat(driver.CompressedGPUFormat(comp.Format))
+		if !compFmt.IsCompressed() || comp.Width == 0 || comp.Height == 0 || comp.LevelCount() == 0 {
+			return nil, Error{Code: ErrInvalidDescriptor, Message: "CreateTextureFromImage: invalid CompressedImage"}
+		}
+		if desc.Width == 0 {
+			desc.Width = comp.Width
+		}
+		if desc.Height == 0 {
+			desc.Height = comp.Height
+		}
+		if desc.Usage == 0 {
+			desc.Usage = TextureSampled | TextureCopyDst
+		}
+		useCompressed := false
+		if desc.Format == FormatUndefined {
+			if d.SupportsCompressedFormat(compFmt) {
+				desc.Format = compFmt
+				useCompressed = true
+			} else if compFmt.IsSRGB() {
+				desc.Format = FormatRGBA8UnormSRGB
+			} else {
+				desc.Format = FormatRGBA8Unorm
+			}
+		} else if desc.Format.IsCompressed() {
+			if desc.Format != compFmt {
+				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("CreateTextureFromImage: descriptor format %s does not match compressed image format %s", desc.Format, compFmt)}
+			}
+			useCompressed = true
+		}
+		if useCompressed {
+			if desc.MipLevels == 0 {
+				desc.MipLevels = uint32(comp.LevelCount())
+			}
+			tex, err := d.CreateTexture(cx, desc)
+			if err != nil {
+				return nil, err
+			}
+			n := min(int(desc.MipLevels), comp.LevelCount())
+			for i := range n {
+				lv, ok := comp.Level(i)
+				if !ok {
+					break
+				}
+				d.WriteTexture(tex, TextureCopy{Texture: tex, MipLevel: uint32(i)}, lv.Data, DataLayout{BytesPerRow: lv.BytesPerRow})
+			}
+			return tex, nil
+		}
+		rgba, err := driver.DecodeCompressedImageToRGBA(comp)
+		if err != nil {
+			return nil, Error{Code: ErrInvalidDescriptor, Message: err.Error()}
+		}
+		tex, err := d.CreateTexture(cx, desc)
+		if err != nil {
+			return nil, err
+		}
+		d.WriteTextureRGBA(tex, 0, 0, rgba)
+		return tex, nil
+	}
 	if src.Pixels == nil {
-		return nil, Error{Code: ErrInvalidDescriptor, Message: "CreateTextureFromImage requires ImageSource.Pixels"}
+		return nil, Error{Code: ErrInvalidDescriptor, Message: "CreateTextureFromImage requires ImageSource.Pixels or ImageSource.Compressed"}
 	}
 	if desc.Format.IsCompressed() {
 		return nil, Error{Code: ErrInvalidDescriptor, Message: "CreateTextureFromImage requires an uncompressed format"}

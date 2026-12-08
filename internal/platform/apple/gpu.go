@@ -220,20 +220,56 @@ func (l *GPULayer) Resize(w, h, scale float64) {
 	r.emit(ev)
 }
 
+// metalCompressionFeatures queries the Metal device's block-compressed texture support.
+func metalCompressionFeatures() (bc, etc2, astc bool) {
+	if mtlDevice == 0 {
+		return false, false, false
+	}
+	if objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("supportsBCTextureCompression")) {
+		bc = objc.Send[bool](mtlDevice, sel("supportsBCTextureCompression"))
+	} else if objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("supportsFamily:")) {
+		bc = objc.Send[bool](mtlDevice, sel("supportsFamily:"), int(mtlGPUFamilyMac2))
+	}
+	if objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("supportsFamily:")) {
+		// MTLGPUFamilyApple2 (1002) and later guarantee ETC2 and ASTC LDR support (iOS, tvOS, Apple Silicon).
+		apple2 := objc.Send[bool](mtlDevice, sel("supportsFamily:"), int(mtlGPUFamilyApple2))
+		etc2 = apple2
+		astc = apple2
+	}
+	return bc, etc2, astc
+}
+
+// appleSupportsCompressedFormat reports whether the system Metal device can sample f natively.
+func appleSupportsCompressedFormat(f driver.GPUTextureFormat) bool {
+	if !f.IsCompressed() || !loadMetal() {
+		return false
+	}
+	bc, etc2, astc := metalCompressionFeatures()
+	return (driver.GPUFeatures{
+		TextureCompressionBC:   bc,
+		TextureCompressionETC2: etc2,
+		TextureCompressionASTC: astc,
+	}).SupportsCompressedFormat(f)
+}
+
 // readyEvent is the device's GPUEventDeviceReady for a surface of width by height pixels.
 func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	ev := &driver.GPUEvent{Kind: driver.GPUEventDeviceReady, Generation: r.generation, Width: width, Height: height, SurfaceFormat: r.format, SurfaceColorSpace: r.colorSpace}
 	ev.Limits = driver.DefaultGPULimits()
 	ev.Limits.MaxTextureDimension2D = 8192
 	ev.Limits.MaxTextureDimension3D = 2048
+	bc, etc2, astc := metalCompressionFeatures()
 	ev.Features = driver.GPUFeatures{
-		StorageBuffers:   true,
-		MSAA4x:           true,
-		Depth32Float:     true,
-		Anisotropy:       true,
-		TimestampQueries: r.timestampCounterSet != 0,
-		Texture3D:        true,
-		ImportIOSurface:  true,
+		StorageBuffers:         true,
+		MSAA4x:                 true,
+		Depth32Float:           true,
+		Anisotropy:             true,
+		TimestampQueries:       r.timestampCounterSet != 0,
+		Texture3D:              true,
+		ImportIOSurface:        true,
+		TextureCompressionBC:   bc,
+		TextureCompressionETC2: etc2,
+		TextureCompressionASTC: astc,
 	}
 	ev.Adapter = metalAdapter()
 	return ev
@@ -417,8 +453,23 @@ const (
 	mtlPixelFormatRG8Unorm            = 30
 	mtlPixelFormatR8Unorm             = 10
 	mtlPixelFormatRGBA16Float         = 115
+	mtlPixelFormatBC1RGBA             = 130
+	mtlPixelFormatBC1RGBASRGB         = 131
+	mtlPixelFormatBC3RGBA             = 134
+	mtlPixelFormatBC3RGBASRGB         = 135
+	mtlPixelFormatBC7RGBAUnorm        = 152
+	mtlPixelFormatBC7RGBAUnormSRGB    = 153
+	mtlPixelFormatEACRGBA8            = 178
+	mtlPixelFormatEACRGBA8SRGB        = 179
+	mtlPixelFormatETC2RGB8            = 180
+	mtlPixelFormatETC2RGB8SRGB        = 181
+	mtlPixelFormatASTC4x4SRGB         = 186
+	mtlPixelFormatASTC4x4LDR          = 204
 	mtlPixelFormatDepth32Float        = 252
 	mtlPixelFormatDepth32FloatStencil = 260
+
+	mtlGPUFamilyApple2 = 1002
+	mtlGPUFamilyMac2   = 2002
 
 	mtlTextureType2D            = 2
 	mtlTextureType2DArray       = 3
@@ -463,6 +514,30 @@ func gpuPixelFormat(f driver.GPUTextureFormat) uint {
 		return mtlPixelFormatRGBA16Float
 	case driver.GPUFormatRGB10A2Unorm:
 		return mtlPixelFormatRGB10A2Unorm
+	case driver.GPUFormatBC1RGBAUnorm:
+		return mtlPixelFormatBC1RGBA
+	case driver.GPUFormatBC1RGBAUnormSRGB:
+		return mtlPixelFormatBC1RGBASRGB
+	case driver.GPUFormatBC3RGBAUnorm:
+		return mtlPixelFormatBC3RGBA
+	case driver.GPUFormatBC3RGBAUnormSRGB:
+		return mtlPixelFormatBC3RGBASRGB
+	case driver.GPUFormatBC7RGBAUnorm:
+		return mtlPixelFormatBC7RGBAUnorm
+	case driver.GPUFormatBC7RGBAUnormSRGB:
+		return mtlPixelFormatBC7RGBAUnormSRGB
+	case driver.GPUFormatETC2RGB8Unorm:
+		return mtlPixelFormatETC2RGB8
+	case driver.GPUFormatETC2RGB8UnormSRGB:
+		return mtlPixelFormatETC2RGB8SRGB
+	case driver.GPUFormatETC2RGBA8Unorm:
+		return mtlPixelFormatEACRGBA8
+	case driver.GPUFormatETC2RGBA8UnormSRGB:
+		return mtlPixelFormatEACRGBA8SRGB
+	case driver.GPUFormatASTC4x4Unorm:
+		return mtlPixelFormatASTC4x4LDR
+	case driver.GPUFormatASTC4x4UnormSRGB:
+		return mtlPixelFormatASTC4x4SRGB
 	case driver.GPUFormatDepth24Plus, driver.GPUFormatDepth32Float:
 		// Apple GPUs have no 24-bit depth; WebGPU lets Depth24Plus be wider.
 		return mtlPixelFormatDepth32Float
@@ -973,6 +1048,10 @@ func (r *gpuRender) writeTexture(f *frameRun, op *driver.GPUResourceOp) {
 	if t == nil || t.external {
 		return
 	}
+	if t.desc.Format.IsCompressed() {
+		r.writeCompressedTexture(f, t, op)
+		return
+	}
 	bpp := t.desc.Format.BytesPerPixel()
 	data := op.Data
 	if op.DataLayout.Offset >= uint64(len(data)) || bpp == 0 {
@@ -1035,6 +1114,53 @@ func (r *gpuRender) writeTexture(f *frameRun, op *driver.GPUResourceOp) {
 	}
 	f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
 		s, uint(0), uint(stride), uint(stride*rows), gpuOrigin{X: uint(width), Y: uint(rows), Z: 1},
+		t.object, uint(op.TextureDst.ArrayLayer), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy)})
+}
+
+func (r *gpuRender) writeCompressedTexture(f *frameRun, t *gpuTexture, op *driver.GPUResourceOp) {
+	data := op.Data
+	if op.DataLayout.Offset >= uint64(len(data)) {
+		return
+	}
+	data = data[op.DataLayout.Offset:]
+	w, h := mipSize(t.desc, op.TextureDst.MipLevel)
+	ox, oy := op.TextureDst.OriginX, op.TextureDst.OriginY
+	if ox >= w || oy >= h {
+		return
+	}
+	bw, bh := t.desc.Format.BlockSize()
+	bpb := t.desc.Format.BytesPerBlock()
+	if bw == 0 || bh == 0 || bpb == 0 || ox%bw != 0 || oy%bh != 0 {
+		return
+	}
+	regionW, regionH := w-ox, h-oy
+	if op.DataLayout.RowsPerImage > 0 && op.DataLayout.RowsPerImage*bh < regionH {
+		regionH = op.DataLayout.RowsPerImage * bh
+	}
+	blocksX := (regionW + bw - 1) / bw
+	stride := op.DataLayout.BytesPerRow
+	if stride == 0 {
+		stride = blocksX * bpb
+	} else if stride < blocksX*bpb {
+		blocksX = stride / bpb
+		regionW = min(blocksX*bw, regionW)
+	}
+	minRow := blocksX * bpb
+	if blocksX == 0 || uint64(len(data)) < uint64(minRow) {
+		return
+	}
+	maxBlocksY := (regionH + bh - 1) / bh
+	availBlocksY := min(uint32((uint64(len(data))-uint64(minRow))/uint64(stride))+1, maxBlocksY)
+	if availBlocksY == 0 {
+		return
+	}
+	copyH := min(availBlocksY*bh, regionH)
+	s := f.staging(data)
+	if s == 0 {
+		return
+	}
+	f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
+		s, uint(0), uint(stride), uint(stride*availBlocksY), gpuOrigin{X: uint(regionW), Y: uint(copyH), Z: 1},
 		t.object, uint(op.TextureDst.ArrayLayer), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy)})
 }
 
@@ -1109,10 +1235,22 @@ func (r *gpuRender) copyOp(f *frameRun, cp *driver.GPUCopyOp) {
 			return
 		}
 		stride := uint(cp.SrcLayout.BytesPerRow)
-		if stride == 0 {
-			stride = uint(cp.Width * dst.desc.Format.BytesPerPixel())
+		var image uint
+		if dst.desc.Format.IsCompressed() {
+			bw, bh := dst.desc.Format.BlockSize()
+			bpb := dst.desc.Format.BytesPerBlock()
+			blocksX := (cp.Width + bw - 1) / bw
+			blocksY := (cp.Height + bh - 1) / bh
+			if stride == 0 {
+				stride = uint(blocksX * bpb)
+			}
+			image = stride * uint(max(cp.SrcLayout.RowsPerImage, blocksY))
+		} else {
+			if stride == 0 {
+				stride = uint(cp.Width * dst.desc.Format.BytesPerPixel())
+			}
+			image = stride * uint(max(cp.SrcLayout.RowsPerImage, cp.Height))
 		}
-		image := stride * uint(max(cp.SrcLayout.RowsPerImage, cp.Height))
 		if dst.desc.Dimension == driver.GPUDim3D {
 			f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
 				src, uint(cp.SrcLayout.Offset), stride, image, gpuOrigin{X: uint(cp.Width), Y: uint(cp.Height), Z: uint(max(cp.Layers, 1))},

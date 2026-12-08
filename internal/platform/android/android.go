@@ -273,7 +273,10 @@ type surface struct {
 	attestCap atomic.Bool
 	// trimMemoryCap is set once the runtime's environment says it reads extTrimMemory (capTrimMemory).
 	trimMemoryCap atomic.Bool
-	nowPlaying    nowPlayingState
+	// compressedETC2 and compressedASTC are set when the runtime supports native GLES 3.0 NSGC canvas textures.
+	compressedETC2 atomic.Bool
+	compressedASTC atomic.Bool
+	nowPlaying     nowPlayingState
 	// perf measures the surface when an app or test asks (-fps).
 	perf *performance
 
@@ -642,6 +645,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			env.InterfaceOrientation = readInterfaceOrientation(&r)
 			readAccessibilityFlags(&r, &env)
 			env.OtherAudioPlaying = readAudioEnvironmentTail(&r)
+			sixth := readSixthCapabilities(&r)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
 			s.webSnapshots.Store(fifth&capWebSnapshot != 0)
 			s.audioEvents.Store(fifth&capAudioEvents != 0 && third&capExtendedMessages != 0)
@@ -665,6 +669,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.attestCap.Store(attestOK)
 			driver.SetAttestAvailable(attestOK)
 			s.trimMemoryCap.Store(trimMemorySupported(third, fifth))
+			s.compressedETC2.Store(sixth&capCompressedETC2 != 0)
+			s.compressedASTC.Store(sixth&capCompressedASTC != 0)
 			// The bulk hello waits for the first environment, which says whether the runtime reads extended messages: one that does not keeps both sides on complete messages (errNoExtendedMessages).
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
 				_ = s.sendExtended(extBulk, func(*writer) {})
@@ -1651,7 +1657,7 @@ func (s *surface) trackImages(tv *treeView, b *driver.MountBatch, frames *[]pixe
 
 func sameSource(a, b driver.ImageSource) bool {
 	return a.URI == b.URI && len(a.Data) == len(b.Data) && (len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) &&
-		a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
+		a.Compressed.Same(b.Compressed) && a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
 }
 
 func withoutOffscreenReleases(b *driver.MountBatch) *driver.MountBatch {
@@ -1664,7 +1670,9 @@ func withoutOffscreenReleases(b *driver.MountBatch) *driver.MountBatch {
 	return &out
 }
 
-func isEmpty(src driver.ImageSource) bool { return src.URI == "" && len(src.Data) == 0 }
+func isEmpty(src driver.ImageSource) bool {
+	return src.URI == "" && len(src.Data) == 0 && src.Compressed == nil
+}
 
 // load fetches l's placeholder and source side by side and hands their
 // bytes to Java, which decodes them and reports EventLoad, or EventError
@@ -1672,6 +1680,12 @@ func isEmpty(src driver.ImageSource) bool { return src.URI == "" && len(src.Data
 func (s *surface) load(l imageLoad) {
 	if !isEmpty(l.placeholder) {
 		go func() {
+			if l.placeholder.Compressed != nil {
+				if pngBytes, err := decodeCompressedToPNG(l.placeholder.Compressed); err == nil && l.ctx.Err() == nil {
+					s.sendImage(l, imagePlaceholder, decodedImage{data: pngBytes, scale: 1})
+				}
+				return
+			}
 			if data, err := imageload.Load(l.ctx, l.placeholder, nil); err == nil && l.ctx.Err() == nil {
 				if img, err := s.prepareImage(l.ctx, data, l.placeholder.URI, l.size); err == nil {
 					s.sendImage(l, imagePlaceholder, img)
@@ -1683,6 +1697,22 @@ func (s *surface) load(l imageLoad) {
 		return
 	}
 	s.report(l, driver.Event{Kind: driver.EventLoadStart})
+	if l.source.Compressed != nil {
+		pngBytes, err := decodeCompressedToPNG(l.source.Compressed)
+		if l.ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			s.report(l, driver.Event{Kind: driver.EventError, Text: err.Error()})
+			s.report(l, driver.Event{Kind: driver.EventLoadEnd})
+			return
+		}
+		if err := s.sendImage(l, imageSource, decodedImage{data: pngBytes, scale: 1}); err != nil {
+			s.report(l, driver.Event{Kind: driver.EventError, Text: err.Error()})
+			s.report(l, driver.Event{Kind: driver.EventLoadEnd})
+		}
+		return
+	}
 	var last time.Time
 	data, err := imageload.Load(l.ctx, l.source, func(loaded, total int64) {
 		if now := time.Now(); l.ctx.Err() == nil && now.Sub(last) >= 100*time.Millisecond {
@@ -2433,10 +2463,38 @@ func (s *surface) canvasRequest(r *reader) {
 		return
 	}
 	go func() {
-		data, err := imageload.Load(ctx, src, nil)
 		var img decodedImage
-		if err == nil {
-			img, err = s.prepareImage(ctx, data, src.URI, driver.Size{})
+		var err error
+		if src.Compressed != nil {
+			var payload []byte
+			if s.supportsCompressedCanvas(src.Compressed.Format) {
+				payload, err = encodeCompressedCanvasPayload(src.Compressed)
+			} else {
+				payload, err = decodeCompressedToPNG(src.Compressed)
+			}
+			if err == nil {
+				img = decodedImage{data: payload, scale: 1}
+			}
+		} else {
+			var data []byte
+			data, err = imageload.Load(ctx, src, nil)
+			if err == nil && driver.IsKTX2(data) {
+				var comp *driver.CompressedImage
+				comp, err = driver.ParseKTX2(data)
+				if err == nil {
+					var payload []byte
+					if s.supportsCompressedCanvas(comp.Format) {
+						payload, err = encodeCompressedCanvasPayload(comp)
+					} else {
+						payload, err = decodeCompressedToPNG(comp)
+					}
+					if err == nil {
+						img = decodedImage{data: payload, scale: imageScale(src.URI)}
+					}
+				}
+			} else if err == nil {
+				img, err = s.prepareImage(ctx, data, src.URI, driver.Size{})
+			}
 		}
 		if !s.canvasRequests.finish(surface, key, load) {
 			return
@@ -2618,3 +2676,7 @@ var physicalMemoryGB = sync.OnceValue(func() float32 {
 	}
 	return 0
 })
+
+func (s *surface) supportsCompressedCanvas(format driver.CompressedFormat) bool {
+	return supportsCompressedCanvasFormat(format, s.compressedETC2.Load(), s.compressedASTC.Load())
+}

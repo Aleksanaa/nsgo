@@ -46,14 +46,30 @@ import java.util.Map;
  * they change. Named parts are virtual views for assistive technology.
  */
 class CanvasNode extends View {
-    /** An image canvases draw, decoded once, with its pixels a point. */
+    /** An image canvases draw, decoded once as a Bitmap or uploaded as a GPU-compressed texture, with its pixels a point. */
     static final class Picture {
         final Bitmap bitmap;
+        final CompressedCanvasBlitter.Texture compressed;
         final float scale;
 
         Picture(Bitmap bitmap, float scale) {
             this.bitmap = bitmap;
+            this.compressed = null;
             this.scale = scale > 0 ? scale : 1;
+        }
+
+        Picture(CompressedCanvasBlitter.Texture compressed, float scale) {
+            this.bitmap = null;
+            this.compressed = compressed;
+            this.scale = scale > 0 ? scale : 1;
+        }
+
+        int width() { return bitmap != null ? bitmap.getWidth() : (compressed != null ? compressed.width : 0); }
+        int height() { return bitmap != null ? bitmap.getHeight() : (compressed != null ? compressed.height : 0); }
+
+        void dispose() {
+            if (bitmap != null) bitmap.recycle();
+            if (compressed != null) compressed.release();
         }
     }
 
@@ -382,7 +398,7 @@ class CanvasNode extends View {
         releaseBacking();
         int layer = canvas.saveLayer(0, 0, w, h, null);
         canvas.scale(density, density);
-        new Player(canvas, w / density, h / density, pictures, pixels).play(ByteBuffer.wrap(ops));
+        new Player(canvas, w / density, h / density, density, density, pictures, pixels).play(ByteBuffer.wrap(ops));
         canvas.restoreToCount(layer);
     }
 
@@ -418,12 +434,12 @@ class CanvasNode extends View {
             bmCanvas.clipRect(clip.left, clip.top, clip.right, clip.bottom);
             bmCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
             bmCanvas.scale(sx, sy);
-            new Player(bmCanvas, w / density, h / density, pictures, pixels).play(ByteBuffer.wrap(ops));
+            new Player(bmCanvas, w / density, h / density, sx, sy, pictures, pixels).play(ByteBuffer.wrap(ops));
             bmCanvas.restoreToCount(save);
         } else {
             backing.eraseColor(Color.TRANSPARENT);
             bmCanvas.scale(sx, sy);
-            new Player(bmCanvas, w / density, h / density, pictures, pixels).play(ByteBuffer.wrap(ops));
+            new Player(bmCanvas, w / density, h / density, sx, sy, pictures, pixels).play(ByteBuffer.wrap(ops));
         }
         snapshotDrawnOps();
         backingDirty = false;
@@ -792,6 +808,7 @@ class CanvasNode extends View {
     private static final class Player {
         private final Canvas canvas;
         private final float width, height;
+        private final float scaleX, scaleY;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final ArrayDeque<State> saved = new ArrayDeque<>();
         private final float[] pt = new float[6];
@@ -805,11 +822,18 @@ class CanvasNode extends View {
         private final Map<String, Picture> pixels;
 
         Player(Canvas canvas, float width, float height, CanvasImages<Picture> pictures, Map<String, Picture> pixels) {
+            this(canvas, width, height, 1f, 1f, pictures, pixels);
+        }
+
+        Player(Canvas canvas, float width, float height, float scaleX, float scaleY,
+                CanvasImages<Picture> pictures, Map<String, Picture> pixels) {
             this.pictures = pictures;
             this.pixels = pixels;
             this.canvas = canvas;
             this.width = width;
             this.height = height;
+            this.scaleX = scaleX > 0f ? scaleX : 1f;
+            this.scaleY = scaleY > 0f ? scaleY : 1f;
         }
 
         void play(ByteBuffer b) {
@@ -1292,6 +1316,15 @@ class CanvasNode extends View {
 
         private void image(Picture p, float x, float y, float w, float h, float sx, float sy, float sw, float sh,
                 boolean nearest, boolean tinted, int tint) {
+            if (p.compressed != null) {
+                final float fw = w, fh = h;
+                paint.reset();
+                paint.setAntiAlias(true);
+                paint.setFilterBitmap(!nearest);
+                draw(() -> CompressedCanvasBlitter.drawImage(canvas, scaleX, scaleY, width, height, state.ctm, p,
+                        x, y, fw, fh, sx, sy, sw, sh, state.alpha, nearest, tinted, tint, paint), false);
+                return;
+            }
             if (w == 0 && h == 0) {
                 w = p.bitmap.getWidth() / p.scale;
                 h = p.bitmap.getHeight() / p.scale;
@@ -1336,6 +1369,13 @@ class CanvasNode extends View {
         }
 
         private void vertices(ByteBuffer b, int count, Picture picture, boolean nearest) {
+            if (picture.compressed != null) {
+                paint.reset();
+                paint.setFilterBitmap(!nearest);
+                draw(() -> CompressedCanvasBlitter.drawVertices(canvas, scaleX, scaleY, width, height, state.ctm,
+                        picture, b, count, state.alpha, nearest, paint), false);
+                return;
+            }
             float[] verts = new float[count * 2], tex = new float[count * 2];
             int[] colors = new int[count];
             for (int i = 0; i < count; i++) {
@@ -1375,6 +1415,14 @@ class CanvasNode extends View {
         }
 
         private void atlas(Picture p, ByteBuffer sprites, int count, boolean nearest) {
+            if (p.compressed != null) {
+                paint.reset();
+                paint.setAntiAlias(true);
+                paint.setFilterBitmap(!nearest);
+                draw(() -> CompressedCanvasBlitter.drawAtlas(canvas, scaleX, scaleY, width, height, state.ctm, p,
+                        sprites, count, state.alpha, nearest, paint), false);
+                return;
+            }
             canvas.save();
             canvas.concat(state.ctm);
             boolean simple = state.composite == SOURCE_OVER && Color.alpha(state.shadowColor) == 0;

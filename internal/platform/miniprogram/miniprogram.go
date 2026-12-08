@@ -502,6 +502,13 @@ func (s *surface) canvasImageResolver(id driver.NodeID, waiting *bool) func(driv
 			canvas := s.canvasPixelFrame(src.Pixels)
 			return canvas, 1, canvas.Truthy()
 		}
+		if comp := compressedOf(src); comp != nil {
+			if rgba, err := driver.DecodeCompressedImageToRGBA(comp); err == nil {
+				canvas := s.canvasPixelFrame(rgba)
+				return canvas, float64(src.Density()), canvas.Truthy()
+			}
+			return js.Undefined(), 1, false
+		}
 		if src.Offscreen != nil {
 			// Mini programs draw no offscreen drawings yet.
 			return js.Undefined(), 1, false
@@ -515,11 +522,30 @@ func (s *surface) canvasImageResolver(id driver.NodeID, waiting *bool) func(driv
 	}
 }
 
+func compressedOf(src driver.ImageSource) *driver.CompressedImage {
+	if src.Compressed != nil {
+		return src.Compressed
+	}
+	if driver.IsKTX2(src.Data) {
+		if comp, err := driver.ParseKTX2(src.Data); err == nil {
+			return comp
+		}
+	}
+	return nil
+}
+
 func (s *surface) canvasTextureResolver(id driver.NodeID, waiting *bool) func(driver.ImageSource) canvasmesh.Texture {
 	return func(src driver.ImageSource) canvasmesh.Texture {
 		switch {
 		case src.Pixels != nil:
 			return canvasmesh.RGBA(src.Pixels, src.Size)
+		case src.Compressed != nil || driver.IsKTX2(src.Data):
+			if comp := compressedOf(src); comp != nil {
+				if rgba, err := driver.DecodeCompressedImageToRGBA(comp); err == nil {
+					return canvasmesh.RGBA(rgba, src.Size)
+				}
+			}
+			return canvasmesh.Texture{}
 		case src.Offscreen != nil:
 			return canvasmesh.Texture{}
 		}

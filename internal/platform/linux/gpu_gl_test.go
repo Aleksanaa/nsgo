@@ -332,6 +332,22 @@ func (m *mockGL) TexSubImage3DOffset(target uint32, level, x, y, z, width, heigh
 		pboOff: offset, isPBO: true,
 	})
 }
+func (m *mockGL) CompressedTexImage2D(target uint32, level int32, internalFormat uint32, width, height, border, imageSize int32, data []byte) {
+}
+func (m *mockGL) CompressedTexSubImage2D(target uint32, level, x, y, width, height int32, format uint32, imageSize int32, data []byte) {
+	m.texUploads = append(m.texUploads, mockTexUpload{
+		target: target, level: level, x: x, y: y, w: width, h: height,
+		data: append([]byte(nil), data...),
+	})
+}
+func (m *mockGL) CompressedTexImage3D(target uint32, level int32, internalFormat uint32, width, height, depth, border, imageSize int32, data []byte) {
+}
+func (m *mockGL) CompressedTexSubImage3D(target uint32, level, x, y, z, width, height, depth int32, format uint32, imageSize int32, data []byte) {
+	m.texUploads = append(m.texUploads, mockTexUpload{
+		target: target, level: level, x: x, y: y, z: z, w: width, h: height, d: depth,
+		data: append([]byte(nil), data...),
+	})
+}
 func (m *mockGL) TexParameteri(target, pname uint32, param int32) {}
 func (m *mockGL) EGLImageTargetTexture2D(target uint32, image uintptr) {
 	m.eglImageTargets = append(m.eglImageTargets, image)
@@ -1405,5 +1421,53 @@ func TestGLGPUTimestampQueries(t *testing.T) {
 	ctx.destroyAll()
 	if len(gl.liveQuery) != 0 {
 		t.Fatalf("destroyAll leaked %d GL queries", len(gl.liveQuery))
+	}
+}
+
+func TestGLGPUCompressedTextureFormatsAndUpload(t *testing.T) {
+	gl := newMockGL()
+	ctx := newGLGPUContext(gl, true, 1, driver.DefaultGPULimits(), driver.GPUFeatures{
+		TextureCompressionBC:   true,
+		TextureCompressionETC2: true,
+		TextureCompressionASTC: true,
+	})
+	for _, tc := range []struct {
+		fm   driver.GPUTextureFormat
+		want uint32
+	}{
+		{driver.GPUFormatBC1RGBAUnorm, gpuGLCompressedDXT1},
+		{driver.GPUFormatBC1RGBAUnormSRGB, gpuGLCompressedSDXT1},
+		{driver.GPUFormatBC3RGBAUnorm, gpuGLCompressedDXT5},
+		{driver.GPUFormatBC3RGBAUnormSRGB, gpuGLCompressedSDXT5},
+		{driver.GPUFormatBC7RGBAUnorm, gpuGLCompressedBPTC},
+		{driver.GPUFormatBC7RGBAUnormSRGB, gpuGLCompressedSBPTC},
+		{driver.GPUFormatETC2RGB8Unorm, gpuGLCompressedETC2RGB},
+		{driver.GPUFormatETC2RGB8UnormSRGB, gpuGLCompressedSETC2R},
+		{driver.GPUFormatETC2RGBA8Unorm, gpuGLCompressedETC2A},
+		{driver.GPUFormatETC2RGBA8UnormSRGB, gpuGLCompressedSETC2A},
+		{driver.GPUFormatASTC4x4Unorm, gpuGLCompressedASTC4},
+		{driver.GPUFormatASTC4x4UnormSRGB, gpuGLCompressedSASTC4},
+	} {
+		internalFmt, _, _, _, ok := glTextureFormatInfo(tc.fm)
+		if !ok || uint32(internalFmt) != tc.want {
+			t.Errorf("glTextureFormatInfo(%s) = (0x%x, %v), want (0x%x, true)", tc.fm, internalFmt, ok, tc.want)
+		}
+	}
+
+	blocks := make([]byte, 32) // 8x4 ETC2 RGBA8 sRGB = 2 blocks * 16 bytes
+	frame := driver.GPUFrame{
+		Ops: []driver.GPUResourceOp{
+			{Kind: driver.GPUOpCreateTexture, ID: 1, Texture: &driver.GPUTextureDesc{
+				Width: 8, Height: 4, Format: driver.GPUFormatETC2RGBA8UnormSRGB, Usage: driver.GPUTextureSampled | driver.GPUTextureCopyDst,
+			}},
+			{Kind: driver.GPUOpWriteTexture, ID: 1, TextureDst: driver.GPUTextureCopy{Texture: 1}, Data: blocks},
+		},
+	}
+	_, errs := ctx.executeFrame(frame, 1, 16, 16)
+	if len(errs) != 0 {
+		t.Fatalf("compressed upload errs: %+v", errs)
+	}
+	if len(gl.texUploads) != 1 || len(gl.texUploads[0].data) != 32 {
+		t.Fatalf("expected 1 compressed texUpload of 32 bytes, got %+v", gl.texUploads)
 	}
 }

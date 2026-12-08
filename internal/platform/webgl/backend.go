@@ -129,6 +129,11 @@ type Backend struct {
 	hasStencil      bool
 	anisoExt        js.Value
 	maxAniso        float64
+	compETC         bool
+	compASTC        bool
+	compS3TC        bool
+	compS3TCSRGB    bool
+	compBPTC        bool
 	timerExt        js.Value
 	hasTimerQueries bool
 	timeElapsedEnum int
@@ -271,6 +276,11 @@ func (b *Backend) probeExtensions() {
 		}
 		b.hasTimerQueries = true
 	}
+	b.compETC = b.gl.Call("getExtension", "WEBGL_compressed_texture_etc").Truthy()
+	b.compASTC = b.gl.Call("getExtension", "WEBGL_compressed_texture_astc").Truthy()
+	b.compS3TC = b.gl.Call("getExtension", "WEBGL_compressed_texture_s3tc").Truthy()
+	b.compS3TCSRGB = b.gl.Call("getExtension", "WEBGL_compressed_texture_s3tc_srgb").Truthy()
+	b.compBPTC = b.gl.Call("getExtension", "EXT_texture_compression_bptc").Truthy()
 }
 
 func (b *Backend) readLimits() driver.GPULimits {
@@ -296,15 +306,43 @@ func (b *Backend) readLimits() driver.GPULimits {
 }
 
 func (b *Backend) features() driver.GPUFeatures {
-	return driver.GPUFeatures{
-		StorageBuffers:   false,
-		Compute:          false,
-		MSAA4x:           true,
-		Depth32Float:     true,
-		Anisotropy:       b.anisoExt.Truthy(),
-		TimestampQueries: b.hasTimerQueries,
-		Texture3D:        true,
+	bcAll := b.compS3TC && b.compS3TCSRGB && b.compBPTC
+	f := driver.GPUFeatures{
+		StorageBuffers:         false,
+		Compute:                false,
+		MSAA4x:                 true,
+		Depth32Float:           true,
+		Anisotropy:             b.anisoExt.Truthy(),
+		TimestampQueries:       b.hasTimerQueries,
+		Texture3D:              true,
+		TextureCompressionBC:   bcAll,
+		TextureCompressionETC2: b.compETC,
+		TextureCompressionASTC: b.compASTC,
 	}
+	// If only a subset of BC extensions is present (for instance S3TC without BPTC), enumerate the exact supported compressed formats.
+	if !bcAll && (b.compS3TC || b.compS3TCSRGB || b.compBPTC) {
+		var formats []driver.GPUTextureFormat
+		if b.compS3TC {
+			formats = append(formats, driver.GPUFormatBC1RGBAUnorm, driver.GPUFormatBC3RGBAUnorm)
+		}
+		if b.compS3TCSRGB {
+			formats = append(formats, driver.GPUFormatBC1RGBAUnormSRGB, driver.GPUFormatBC3RGBAUnormSRGB)
+		}
+		if b.compBPTC {
+			formats = append(formats, driver.GPUFormatBC7RGBAUnorm, driver.GPUFormatBC7RGBAUnormSRGB)
+		}
+		if b.compETC {
+			formats = append(formats,
+				driver.GPUFormatETC2RGB8Unorm, driver.GPUFormatETC2RGB8UnormSRGB,
+				driver.GPUFormatETC2RGBA8Unorm, driver.GPUFormatETC2RGBA8UnormSRGB,
+			)
+		}
+		if b.compASTC {
+			formats = append(formats, driver.GPUFormatASTC4x4Unorm, driver.GPUFormatASTC4x4UnormSRGB)
+		}
+		f.CompressedFormats = formats
+	}
+	return f
 }
 
 func (b *Backend) readAdapterInfo() driver.GPUAdapterInfo {
@@ -635,12 +673,66 @@ func (b *Backend) execOp(op driver.GPUResourceOp) {
 			return
 		}
 		src := op.Data[off:]
+		mipW := MipDim(tex.desc.Width, op.TextureDst.MipLevel)
+		mipH := MipDim(tex.desc.Height, op.TextureDst.MipLevel)
+		if tex.info.IsCompressed {
+			bw, bh := tex.desc.Format.BlockSize()
+			bpb := tex.desc.Format.BytesPerBlock()
+			if bw == 0 || bh == 0 || bpb == 0 {
+				return
+			}
+			w := mipW - min(op.TextureDst.OriginX, mipW)
+			h := mipH - min(op.TextureDst.OriginY, mipH)
+			if op.DataLayout.RowsPerImage > 0 && op.DataLayout.RowsPerImage*bh < h {
+				h = op.DataLayout.RowsPerImage * bh
+			}
+			blocksX := (w + bw - 1) / bw
+			bpr := op.DataLayout.BytesPerRow
+			if bpr == 0 {
+				bpr = blocksX * bpb
+			} else if bpr < blocksX*bpb {
+				blocksX = bpr / bpb
+				w = min(blocksX*bw, w)
+			}
+			minRow := blocksX * bpb
+			if blocksX == 0 || uint64(len(src)) < uint64(minRow) {
+				return
+			}
+			maxBlocksY := (h + bh - 1) / bh
+			availBlocksY := min(uint32((uint64(len(src))-uint64(minRow))/uint64(bpr))+1, maxBlocksY)
+			if availBlocksY == 0 {
+				return
+			}
+			h = min(availBlocksY*bh, h)
+			packed, err := driver.PackCompressedBlocks(tex.desc.Format, w, h, driver.GPUDataLayout{BytesPerRow: bpr}, src)
+			if err != nil || len(packed) == 0 {
+				return
+			}
+			arr := js.Global().Get("Uint8Array").New(len(packed))
+			js.CopyBytesToJS(arr, packed)
+			gl.Call("bindTexture", int(tex.target), tex.glTex)
+			switch tex.desc.Dimension {
+			case driver.GPUDimCube:
+				face := glTextureCubeMapPosX + op.TextureDst.ArrayLayer
+				gl.Call("compressedTexSubImage2D", int(face), int(op.TextureDst.MipLevel),
+					int(op.TextureDst.OriginX), int(op.TextureDst.OriginY), int(w), int(h),
+					int(tex.info.InternalFormat), arr)
+			case driver.GPUDim2DArray:
+				gl.Call("compressedTexSubImage3D", int(glTexture2DArray), int(op.TextureDst.MipLevel),
+					int(op.TextureDst.OriginX), int(op.TextureDst.OriginY), int(op.TextureDst.ArrayLayer),
+					int(w), int(h), 1, int(tex.info.InternalFormat), arr)
+			default:
+				gl.Call("compressedTexSubImage2D", int(glTexture2D), int(op.TextureDst.MipLevel),
+					int(op.TextureDst.OriginX), int(op.TextureDst.OriginY), int(w), int(h),
+					int(tex.info.InternalFormat), arr)
+			}
+			gl.Call("bindTexture", int(tex.target), js.Null())
+			return
+		}
 		bpp := tex.info.BytesPerPixel
 		if bpp == 0 {
 			bpp = 4
 		}
-		mipW := MipDim(tex.desc.Width, op.TextureDst.MipLevel)
-		mipH := MipDim(tex.desc.Height, op.TextureDst.MipLevel)
 		bpr := op.DataLayout.BytesPerRow
 		if bpr == 0 {
 			bpr = mipW * bpp

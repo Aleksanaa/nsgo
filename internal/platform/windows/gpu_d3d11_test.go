@@ -1132,3 +1132,28 @@ func TestD3D11ControllerTimestampQueries(t *testing.T) {
 		t.Fatalf("leaks after Release: aliveQuery=%d alive=%d", ops.aliveQuery, ops.alive)
 	}
 }
+
+func TestD3D11CompressedTextureFormatsAndFeatures(t *testing.T) {
+	if !d3d11Features().TextureCompressionBC {
+		t.Fatal("d3d11Features().TextureCompressionBC = false, want true")
+	}
+	cases := []struct {
+		fm   driver.GPUTextureFormat
+		want uint32
+	}{
+		{driver.GPUFormatBC1RGBAUnorm, dxgiFmtBC1Unorm},
+		{driver.GPUFormatBC1RGBAUnormSRGB, dxgiFmtBC1UnormSRGB},
+		{driver.GPUFormatBC3RGBAUnorm, dxgiFmtBC3Unorm},
+		{driver.GPUFormatBC3RGBAUnormSRGB, dxgiFmtBC3UnormSRGB},
+		{driver.GPUFormatBC7RGBAUnorm, dxgiFmtBC7Unorm},
+		{driver.GPUFormatBC7RGBAUnormSRGB, dxgiFmtBC7UnormSRGB},
+	}
+	for _, tc := range cases {
+		td, srv, rtv, dsv := d3dTexture2DDescriptor(driver.GPUTextureDesc{
+			Width: 8, Height: 4, Format: tc.fm, Usage: driver.GPUTextureSampled | driver.GPUTextureCopyDst,
+		})
+		if td.format != tc.want || srv.format != tc.want || rtv.format != 0 || dsv.format != 0 {
+			t.Errorf("%s: td=%d srv=%d rtv=%d dsv=%d, want %d", tc.fm, td.format, srv.format, rtv.format, dsv.format, tc.want)
+		}
+	}
+}

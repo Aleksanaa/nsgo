@@ -295,6 +295,9 @@ final class Protocol {
     static final int CAP_HARDWARE_KEYBOARD = 64;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_AUDIO_OBSERVE and reports audio events (capAudioEvents in protocol.go). */
     static final int CAP_AUDIO_EVENTS = 128;
+    /** The environment's sixth capability byte's bits for a runtime that uploads NSGC ETC2/ASTC compressed canvas textures natively on GLES 3.0 (capCompressedETC2, capCompressedASTC in protocol.go). */
+    static final int CAP_COMPRESSED_ETC2 = 1;
+    static final int CAP_COMPRESSED_ASTC = 2;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;

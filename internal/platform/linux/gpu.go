@@ -51,6 +51,11 @@ var (
 	glTexImage3D                      func(target uint32, level, internal, w, h, d, border int32, format, typ uint32, data unsafe.Pointer)
 	glTexSubImage3D                   func(target uint32, level, x, y, z, w, h, d int32, format, typ uint32, data unsafe.Pointer)
 	glTexSubImage3DOffset             func(target uint32, level, x, y, z, w, h, d int32, format, typ uint32, offset uintptr)
+	glCompressedTexImage2D            func(target uint32, level int32, internalFormat uint32, w, h, border, imageSize int32, data unsafe.Pointer)
+	glCompressedTexSubImage2D         func(target uint32, level, x, y, w, h int32, format uint32, imageSize int32, data unsafe.Pointer)
+	glCompressedTexImage3D            func(target uint32, level int32, internalFormat uint32, w, h, d, border, imageSize int32, data unsafe.Pointer)
+	glCompressedTexSubImage3D         func(target uint32, level, x, y, z, w, h, d int32, format uint32, imageSize int32, data unsafe.Pointer)
+	glGetStringi                      func(name, index uint32) uintptr
 	glGenSamplers                     func(n int32, out *uint32)
 	glDeleteSamplers                  func(n int32, ids *uint32)
 	glBindSampler                     func(unit, sampler uint32)
@@ -179,6 +184,11 @@ func loadGPUFuncs() bool {
 			fn(&glTexImage3D, "glTexImage3D")
 			fn(&glTexSubImage3D, "glTexSubImage3D")
 			fn(&glTexSubImage3DOffset, "glTexSubImage3D")
+			opt(&glCompressedTexImage2D, "glCompressedTexImage2D")
+			opt(&glCompressedTexSubImage2D, "glCompressedTexSubImage2D")
+			opt(&glCompressedTexImage3D, "glCompressedTexImage3D")
+			opt(&glCompressedTexSubImage3D, "glCompressedTexSubImage3D")
+			opt(&glGetStringi, "glGetStringi")
 			fn(&glGenSamplers, "glGenSamplers")
 			fn(&glDeleteSamplers, "glDeleteSamplers")
 			fn(&glBindSampler, "glBindSampler")
@@ -387,6 +397,80 @@ func (e epoxyGL) TexSubImage3D(target uint32, level, x, y, z, width, height, dep
 }
 func (e epoxyGL) TexSubImage3DOffset(target uint32, level, x, y, z, width, height, depth int32, format, typ uint32, offset uintptr) {
 	glTexSubImage3DOffset(target, level, x, y, z, width, height, depth, format, typ, offset)
+}
+func (e epoxyGL) CompressedTexImage2D(target uint32, level int32, internalFormat uint32, width, height, border, imageSize int32, data []byte) {
+	if glCompressedTexImage2D != nil {
+		glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, slicePtr(data))
+		runtime.KeepAlive(data)
+	}
+}
+func (e epoxyGL) CompressedTexSubImage2D(target uint32, level, x, y, width, height int32, format uint32, imageSize int32, data []byte) {
+	if glCompressedTexSubImage2D != nil {
+		glCompressedTexSubImage2D(target, level, x, y, width, height, format, imageSize, slicePtr(data))
+		runtime.KeepAlive(data)
+	}
+}
+func (e epoxyGL) CompressedTexImage3D(target uint32, level int32, internalFormat uint32, width, height, depth, border, imageSize int32, data []byte) {
+	if glCompressedTexImage3D != nil {
+		glCompressedTexImage3D(target, level, internalFormat, width, height, depth, border, imageSize, slicePtr(data))
+		runtime.KeepAlive(data)
+	}
+}
+func (e epoxyGL) CompressedTexSubImage3D(target uint32, level, x, y, z, width, height, depth int32, format uint32, imageSize int32, data []byte) {
+	if glCompressedTexSubImage3D != nil {
+		glCompressedTexSubImage3D(target, level, x, y, z, width, height, depth, format, imageSize, slicePtr(data))
+		runtime.KeepAlive(data)
+	}
+}
+
+// probeGLCompressionFeatures queries the active OpenGL / GLES context for BC, ETC2 and ASTC texture compression support.
+func probeGLCompressionFeatures(api epoxyGL, es bool) (bc, etc2, astc bool, formats []driver.GPUTextureFormat) {
+	if glCompressedTexImage2D == nil || glCompressedTexSubImage2D == nil {
+		return false, false, false, nil
+	}
+	exts := map[string]bool{}
+	if glGetStringi != nil {
+		n := api.GetIntegerv(gpuGLNumExtensions)
+		for i := range n {
+			if p := glGetStringi(gpuGLExtensions, uint32(i)); p != 0 {
+				exts[goString(p)] = true
+			}
+		}
+	}
+	major := api.GetIntegerv(gpuGLMajorVersion)
+	minor := api.GetIntegerv(gpuGLMinorVersion)
+	if es {
+		etc2 = true // Core in GLES 3.0.
+		astc = (major > 3 || (major == 3 && minor >= 2)) || exts["GL_KHR_texture_compression_astc_ldr"]
+	} else {
+		etc2 = (major > 4 || (major == 4 && minor >= 3)) || exts["GL_ARB_ES3_compatibility"]
+		astc = exts["GL_KHR_texture_compression_astc_ldr"]
+	}
+	hasS3TC := exts["GL_EXT_texture_compression_s3tc"]
+	hasS3TCSRGB := exts["GL_EXT_texture_compression_s3tc_srgb"] || exts["GL_EXT_texture_sRGB"]
+	hasBPTC := (!es && (major > 4 || (major == 4 && minor >= 2))) || exts["GL_ARB_texture_compression_bptc"] || exts["GL_EXT_texture_compression_bptc"]
+	bc = hasS3TC && hasS3TCSRGB && hasBPTC
+	if !bc && (hasS3TC || hasBPTC) {
+		if hasS3TC {
+			formats = append(formats, driver.GPUFormatBC1RGBAUnorm, driver.GPUFormatBC3RGBAUnorm)
+			if hasS3TCSRGB {
+				formats = append(formats, driver.GPUFormatBC1RGBAUnormSRGB, driver.GPUFormatBC3RGBAUnormSRGB)
+			}
+		}
+		if hasBPTC {
+			formats = append(formats, driver.GPUFormatBC7RGBAUnorm, driver.GPUFormatBC7RGBAUnormSRGB)
+		}
+		if etc2 {
+			formats = append(formats,
+				driver.GPUFormatETC2RGB8Unorm, driver.GPUFormatETC2RGB8UnormSRGB,
+				driver.GPUFormatETC2RGBA8Unorm, driver.GPUFormatETC2RGBA8UnormSRGB,
+			)
+		}
+		if astc {
+			formats = append(formats, driver.GPUFormatASTC4x4Unorm, driver.GPUFormatASTC4x4UnormSRGB)
+		}
+	}
+	return bc, etc2, astc, formats
 }
 func (e epoxyGL) TexParameteri(target, pname uint32, param int32) {
 	glTexParameteri(target, pname, param)
@@ -741,9 +825,14 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	if max3D := api.GetIntegerv(gpuGLMax3DTextureSize); max3D > 0 {
 		lim.MaxTextureDimension3D = uint32(max3D)
 	}
+	bc, etc2, astc, compFormats := probeGLCompressionFeatures(api, es)
 	feat := driver.GPUFeatures{
-		Depth32Float: true,
-		Texture3D:    true,
+		Depth32Float:           true,
+		Texture3D:              true,
+		TextureCompressionBC:   bc,
+		TextureCompressionETC2: etc2,
+		TextureCompressionASTC: astc,
+		CompressedFormats:      compFormats,
 	}
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil

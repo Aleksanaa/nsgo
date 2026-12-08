@@ -154,6 +154,30 @@ func wgslTextureFormat(f driver.GPUTextureFormat) string {
 		return "r8unorm"
 	case driver.GPUFormatRGBA16Float:
 		return "rgba16float"
+	case driver.GPUFormatBC1RGBAUnorm:
+		return "bc1-rgba-unorm"
+	case driver.GPUFormatBC1RGBAUnormSRGB:
+		return "bc1-rgba-unorm-srgb"
+	case driver.GPUFormatBC3RGBAUnorm:
+		return "bc3-rgba-unorm"
+	case driver.GPUFormatBC3RGBAUnormSRGB:
+		return "bc3-rgba-unorm-srgb"
+	case driver.GPUFormatBC7RGBAUnorm:
+		return "bc7-rgba-unorm"
+	case driver.GPUFormatBC7RGBAUnormSRGB:
+		return "bc7-rgba-unorm-srgb"
+	case driver.GPUFormatETC2RGB8Unorm:
+		return "etc2-rgb8unorm"
+	case driver.GPUFormatETC2RGB8UnormSRGB:
+		return "etc2-rgb8unorm-srgb"
+	case driver.GPUFormatETC2RGBA8Unorm:
+		return "etc2-rgba8unorm"
+	case driver.GPUFormatETC2RGBA8UnormSRGB:
+		return "etc2-rgba8unorm-srgb"
+	case driver.GPUFormatASTC4x4Unorm:
+		return "astc-4x4-unorm"
+	case driver.GPUFormatASTC4x4UnormSRGB:
+		return "astc-4x4-unorm-srgb"
 	case driver.GPUFormatDepth24Plus:
 		return "depth24plus"
 	case driver.GPUFormatDepth24PlusStencil8:
@@ -177,6 +201,30 @@ func driverFormatFromWebGPU(s string) driver.GPUTextureFormat {
 		return driver.GPUFormatRG8Unorm
 	case "r8unorm":
 		return driver.GPUFormatR8Unorm
+	case "bc1-rgba-unorm":
+		return driver.GPUFormatBC1RGBAUnorm
+	case "bc1-rgba-unorm-srgb":
+		return driver.GPUFormatBC1RGBAUnormSRGB
+	case "bc3-rgba-unorm":
+		return driver.GPUFormatBC3RGBAUnorm
+	case "bc3-rgba-unorm-srgb":
+		return driver.GPUFormatBC3RGBAUnormSRGB
+	case "bc7-rgba-unorm":
+		return driver.GPUFormatBC7RGBAUnorm
+	case "bc7-rgba-unorm-srgb":
+		return driver.GPUFormatBC7RGBAUnormSRGB
+	case "etc2-rgb8unorm":
+		return driver.GPUFormatETC2RGB8Unorm
+	case "etc2-rgb8unorm-srgb":
+		return driver.GPUFormatETC2RGB8UnormSRGB
+	case "etc2-rgba8unorm":
+		return driver.GPUFormatETC2RGBA8Unorm
+	case "etc2-rgba8unorm-srgb":
+		return driver.GPUFormatETC2RGBA8UnormSRGB
+	case "astc-4x4-unorm":
+		return driver.GPUFormatASTC4x4Unorm
+	case "astc-4x4-unorm-srgb":
+		return driver.GPUFormatASTC4x4UnormSRGB
 	case "depth24plus":
 		return driver.GPUFormatDepth24Plus
 	case "depth24plus-stencil8":

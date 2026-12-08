@@ -61,7 +61,7 @@ func bucketPixels(points, ratio float64) int {
 }
 
 func makeDecodedKey(src driver.ImageSource, r request) (decodedCacheKey, bool) {
-	if src.URI == "" || src.Pixels != nil || src.Offscreen != nil || len(src.Data) > 0 || driver.ImageSourceCheck(src) != nil {
+	if src.URI == "" || src.Compressed != nil || src.Pixels != nil || src.Offscreen != nil || len(src.Data) > 0 || driver.ImageSourceCheck(src) != nil {
 		return decodedCacheKey{}, false
 	}
 	if r.blur > 0 {

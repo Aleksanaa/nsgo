@@ -544,3 +544,54 @@ func TestPickImageScaleNamesTheMountedFile(t *testing.T) {
 		t.Errorf("query: %+v, want the URI unchanged", got)
 	}
 }
+
+func TestCompressedImageSourceMeasuresSizeAndKeeps(t *testing.T) {
+	comp := &CompressedImage{
+		Format: CompressedASTC4x4UnormSRGB,
+		Width:  64,
+		Height: 32,
+		Data:   make([]byte, CompressedASTC4x4UnormSRGB.ByteSize(64, 32)),
+	}
+	src := ImageSource{Compressed: comp}
+	if src.Empty() || src.Key() == "" {
+		t.Fatalf("compressed source empty or unkeyed: %+v", src)
+	}
+
+	var root *Scope
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		root = cx
+		return View{Class: "items-start", Children: []Node{
+			Image{TestID: "comp", Source: src},
+		}}
+	})
+	h.commit()
+	if got := h.find("comp").frame.Size; got != (Size{Width: 64, Height: 32}) {
+		t.Fatalf("compressed image layout size = %v, want 64x32", got)
+	}
+
+	// ImageSize answers immediately without sending ItemImageInfo.
+	var gotSize Size
+	var gotErr error
+	root.ImageSize(src, func(px Size, err error) {
+		gotSize, gotErr = px, err
+	})
+	if gotErr != nil || gotSize != (Size{Width: 64, Height: 32}) {
+		t.Fatalf("ImageSize = %v, %v; want 64x32, nil", gotSize, gotErr)
+	}
+	for _, it := range h.commit().Items {
+		if it.Kind == driver.ItemImageInfo {
+			t.Fatalf("asked the platform for compressed ImageSize: %+v", it)
+		}
+	}
+
+	// KeepImage emits ItemKeepImage and ItemReleaseImage with the compressed key.
+	release := root.KeepImage(src)
+	if it := command(h.commit(), driver.ItemKeepImage); it == nil || it.Value != src.Key() {
+		t.Fatalf("keep = %+v, want %q", it, src.Key())
+	}
+	release()
+	h.drain()
+	if it := command(h.commit(), driver.ItemReleaseImage); it == nil || it.Value != src.Key() {
+		t.Fatalf("release = %+v, want %q", it, src.Key())
+	}
+}

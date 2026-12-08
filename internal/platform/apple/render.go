@@ -118,7 +118,27 @@ func (r *drawingRenderer) image(src driver.ImageSource, ratio float64) *loadedIm
 		if base == nil {
 			return nil
 		}
-		img := &loadedImage{image: Retain(base.image), width: base.width, height: base.height, points: key.size}
+		img := &loadedImage{
+			image:            Retain(base.image),
+			width:            base.width,
+			height:           base.height,
+			points:           key.size,
+			compressedFormat: base.compressedFormat,
+			premultiplied:    base.premultiplied,
+		}
+		if base.metal != 0 {
+			base.metal.Send(sel("retain"))
+			img.metal = base.metal
+		}
+		r.images[key] = img
+		return img
+	}
+	if src.Compressed != nil {
+		img := &loadedImage{}
+		if err := loadCompressedCanvas(img, src.Compressed, 1, src.Size); err != nil {
+			r.err = fmt.Errorf("apple: render compressed image: %w", err)
+			return nil
+		}
 		r.images[key] = img
 		return img
 	}
@@ -141,6 +161,20 @@ func (r *drawingRenderer) image(src driver.ImageSource, ratio float64) *loadedIm
 		d = pixelsImage(src, request{})
 	} else {
 		data, err := imageload.Load(r.ctx, src, nil)
+		if err == nil && driver.IsKTX2(data) {
+			comp, cerr := driver.ParseKTX2(data)
+			if cerr != nil {
+				r.err = fmt.Errorf("apple: render image: %w", cerr)
+				return nil
+			}
+			img := &loadedImage{}
+			if lerr := loadCompressedCanvas(img, comp, uriScale(src.URI), src.Size); lerr != nil {
+				r.err = fmt.Errorf("apple: render image: %w", lerr)
+				return nil
+			}
+			r.images[key] = img
+			return img
+		}
 		if err == nil {
 			d, err = decode(r.ctx, data, request{mode: driver.Stretch, ratio: key.ratio, scale: uriScale(src.URI)})
 		}

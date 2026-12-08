@@ -582,12 +582,14 @@ func readGPUEvent(r *reader) (uint32, driver.Event) {
 		}
 		feats := r.byte()
 		ge.Features = driver.GPUFeatures{
-			StorageBuffers: feats&1 != 0,
-			Compute:        feats&2 != 0,
-			MSAA4x:         feats&4 != 0,
-			Depth32Float:   feats&8 != 0,
-			Anisotropy:     feats&16 != 0,
-			Texture3D:      feats&32 != 0,
+			StorageBuffers:         feats&1 != 0,
+			Compute:                feats&2 != 0,
+			MSAA4x:                 feats&4 != 0,
+			Depth32Float:           feats&8 != 0,
+			Anisotropy:             feats&16 != 0,
+			Texture3D:              feats&32 != 0,
+			TextureCompressionETC2: feats&64 != 0,
+			TextureCompressionASTC: feats&128 != 0,
 		}
 		if len(r.buf) >= 4 {
 			ge.Limits.MaxTextureDimension3D = r.u32()
@@ -597,6 +599,10 @@ func readGPUEvent(r *reader) (uint32, driver.Event) {
 		if len(r.buf) > 0 {
 			ge.Adapter.Vendor = r.str()
 			ge.Adapter.Description = r.str()
+		}
+		if len(r.buf) >= 1 {
+			feats2 := r.byte()
+			ge.Features.TextureCompressionBC = feats2&1 != 0
 		}
 	case driver.GPUEventResize:
 		ge.Width = int(r.u32())

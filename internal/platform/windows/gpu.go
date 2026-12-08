@@ -661,6 +661,62 @@ func (n *d3d11NativeOps) WriteTexture(tex *d3dTrackedTexture, dst driver.GPUText
 	if !ok || h == nil || h.tex == nil {
 		return 0, errors.New("d3d11: invalid texture handle")
 	}
+	if tex.desc.Format.IsCompressed() {
+		if layout.Offset >= uint64(len(data)) || dst.MipLevel >= tex.texDesc.mipLevels || dst.ArrayLayer >= tex.texDesc.arraySize {
+			return 0, nil
+		}
+		bw, bh := tex.desc.Format.BlockSize()
+		bpb := tex.desc.Format.BytesPerBlock()
+		if bw == 0 || bh == 0 || bpb == 0 {
+			return 0, errors.New("d3d11: unsupported compressed texture format")
+		}
+		src := data[layout.Offset:]
+		mipW := max(tex.texDesc.width>>dst.MipLevel, 1)
+		mipH := max(tex.texDesc.height>>dst.MipLevel, 1)
+		if dst.OriginX >= mipW || dst.OriginY >= mipH {
+			return 0, nil
+		}
+		writeW := mipW - dst.OriginX
+		writeH := mipH - dst.OriginY
+		if layout.RowsPerImage > 0 && layout.RowsPerImage*bh < writeH {
+			writeH = layout.RowsPerImage * bh
+		}
+		blocksX := (writeW + bw - 1) / bw
+		rowPitch := layout.BytesPerRow
+		if rowPitch == 0 {
+			rowPitch = blocksX * bpb
+		} else if rowPitch < blocksX*bpb {
+			blocksX = rowPitch / bpb
+			writeW = min(blocksX*bw, writeW)
+		}
+		minRow := blocksX * bpb
+		if blocksX == 0 || uint64(len(src)) < uint64(minRow) {
+			return 0, nil
+		}
+		maxBlocksY := (writeH + bh - 1) / bh
+		availBlocksY := min(uint32((uint64(len(src))-uint64(minRow))/uint64(rowPitch))+1, maxBlocksY)
+		if availBlocksY == 0 {
+			return 0, nil
+		}
+		writeH = min(availBlocksY*bh, writeH)
+		sub := d3dCalcSubresource(dst.MipLevel, dst.ArrayLayer, tex.texDesc.mipLevels)
+		var boxPtr uintptr
+		var box d3d11Box
+		if dst.OriginX != 0 || dst.OriginY != 0 || writeW != mipW || writeH != mipH {
+			// D3D11 requires BC subresource box coordinates to be multiples of 4 (or rounded up to block size).
+			box = d3d11Box{
+				left:   dst.OriginX,
+				top:    dst.OriginY,
+				front:  0,
+				right:  dst.OriginX + blocksX*bw,
+				bottom: dst.OriginY + availBlocksY*bh,
+				back:   1,
+			}
+			boxPtr = uintptr(unsafe.Pointer(&box))
+		}
+		ctx.call(ctxUpdateSubresource, h.tex.ptr(), uintptr(sub), boxPtr, uintptr(unsafe.Pointer(&src[0])), uintptr(rowPitch), 0)
+		return 0, nil
+	}
 	bpp := tex.desc.Format.BytesPerPixel()
 	if bpp == 0 {
 		return 0, errors.New("d3d11: WriteTexture requires a color texture format")
@@ -947,17 +1003,36 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 		if sh == nil || dh == nil || dh.tex == nil {
 			return 0, nil
 		}
-		bpp := dt.desc.Format.BytesPerPixel()
-		if bpp == 0 {
-			return 0, nil
-		}
-		rowPitch := cp.SrcLayout.BytesPerRow
-		if rowPitch == 0 {
-			rowPitch = cp.Width * bpp
-		}
-		rowsPerImage := cp.SrcLayout.RowsPerImage
-		if rowsPerImage == 0 {
-			rowsPerImage = cp.Height
+		var rowPitch, rowsPerImage uint32
+		if dt.desc.Format.IsCompressed() {
+			bw, bh := dt.desc.Format.BlockSize()
+			bpb := dt.desc.Format.BytesPerBlock()
+			if bw == 0 || bh == 0 || bpb == 0 {
+				return 0, nil
+			}
+			blocksX := (cp.Width + bw - 1) / bw
+			blocksY := (cp.Height + bh - 1) / bh
+			rowPitch = cp.SrcLayout.BytesPerRow
+			if rowPitch == 0 {
+				rowPitch = blocksX * bpb
+			}
+			rowsPerImage = cp.SrcLayout.RowsPerImage
+			if rowsPerImage == 0 {
+				rowsPerImage = blocksY
+			}
+		} else {
+			bpp := dt.desc.Format.BytesPerPixel()
+			if bpp == 0 {
+				return 0, nil
+			}
+			rowPitch = cp.SrcLayout.BytesPerRow
+			if rowPitch == 0 {
+				rowPitch = cp.Width * bpp
+			}
+			rowsPerImage = cp.SrcLayout.RowsPerImage
+			if rowsPerImage == 0 {
+				rowsPerImage = cp.Height
+			}
 		}
 		layers := max(cp.Layers, 1)
 		sliceBytes := rowPitch * rowsPerImage

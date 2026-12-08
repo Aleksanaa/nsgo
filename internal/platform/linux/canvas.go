@@ -853,10 +853,19 @@ func (w *window) canvasImage(src driver.ImageSource, v *view) *imageSlot {
 	ld := &imageLoad{cancel: cancel}
 	s.load = ld
 	go func() {
-		data, err := imageload.Load(ctx, src, nil)
 		var pic *picture
-		if err == nil {
-			pic, err = decode(ctx, data)
+		var nbytes int64
+		var err error
+		if src.Compressed != nil {
+			pic, err = decodeCompressedPicture(src.Compressed)
+			nbytes = src.Compressed.ByteSize()
+		} else {
+			var data []byte
+			data, err = imageload.Load(ctx, src, nil)
+			if err == nil {
+				pic, err = decode(ctx, data)
+				nbytes = int64(len(data))
+			}
 		}
 		if ctx.Err() != nil {
 			return
@@ -874,7 +883,7 @@ func (w *window) canvasImage(src driver.ImageSource, v *view) *imageSlot {
 				return
 			}
 			s.pic = pic
-			s.bytes = int64(len(data))
+			s.bytes = nbytes
 			w.redrawWaiting(waiting)
 			if _, unkeptBytes := w.unkeptCanvasStats(); unkeptBytes > w.canvasImageBytesLimit() {
 				w.evictCanvasImages(0)

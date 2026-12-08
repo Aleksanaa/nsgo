@@ -46,6 +46,9 @@ const (
 	GPUFormatRG16Unorm
 	// GPUFormatRGB10A2Unorm is a 10-bit-per-channel RGB + 2-bit alpha normalized format used for HDR10 (PQ/HLG) swapchains and render targets.
 	GPUFormatRGB10A2Unorm
+	// sRGB ETC2 compressed formats, appended after existing wire values.
+	GPUFormatETC2RGB8UnormSRGB
+	GPUFormatETC2RGBA8UnormSRGB
 )
 
 // GPUColorSpace selects the color space and transfer function of a GPU view's swapchain.
@@ -133,7 +136,8 @@ func (f GPUTextureFormat) IsCompressed() bool {
 	case GPUFormatBC1RGBAUnorm, GPUFormatBC1RGBAUnormSRGB,
 		GPUFormatBC3RGBAUnorm, GPUFormatBC3RGBAUnormSRGB,
 		GPUFormatBC7RGBAUnorm, GPUFormatBC7RGBAUnormSRGB,
-		GPUFormatETC2RGB8Unorm, GPUFormatETC2RGBA8Unorm,
+		GPUFormatETC2RGB8Unorm, GPUFormatETC2RGB8UnormSRGB,
+		GPUFormatETC2RGBA8Unorm, GPUFormatETC2RGBA8UnormSRGB,
 		GPUFormatASTC4x4Unorm, GPUFormatASTC4x4UnormSRGB:
 		return true
 	default:
@@ -148,6 +152,8 @@ func (f GPUTextureFormat) IsSRGB() bool {
 		GPUFormatBC1RGBAUnormSRGB,
 		GPUFormatBC3RGBAUnormSRGB,
 		GPUFormatBC7RGBAUnormSRGB,
+		GPUFormatETC2RGB8UnormSRGB,
+		GPUFormatETC2RGBA8UnormSRGB,
 		GPUFormatASTC4x4UnormSRGB:
 		return true
 	default:
@@ -161,7 +167,8 @@ func (f GPUTextureFormat) BlockSize() (width, height uint32) {
 	case GPUFormatBC1RGBAUnorm, GPUFormatBC1RGBAUnormSRGB,
 		GPUFormatBC3RGBAUnorm, GPUFormatBC3RGBAUnormSRGB,
 		GPUFormatBC7RGBAUnorm, GPUFormatBC7RGBAUnormSRGB,
-		GPUFormatETC2RGB8Unorm, GPUFormatETC2RGBA8Unorm,
+		GPUFormatETC2RGB8Unorm, GPUFormatETC2RGB8UnormSRGB,
+		GPUFormatETC2RGBA8Unorm, GPUFormatETC2RGBA8UnormSRGB,
 		GPUFormatASTC4x4Unorm, GPUFormatASTC4x4UnormSRGB:
 		return 4, 4
 	case GPUFormatRGBA8Unorm, GPUFormatRGBA8UnormSRGB, GPUFormatBGRA8Unorm,
@@ -178,11 +185,12 @@ func (f GPUTextureFormat) BlockSize() (width, height uint32) {
 // BytesPerBlock returns the encoded byte size of one texel block. For uncompressed color formats it equals BytesPerPixel; for depth, stencil, or undefined formats it is 0.
 func (f GPUTextureFormat) BytesPerBlock() uint32 {
 	switch f {
-	case GPUFormatBC1RGBAUnorm, GPUFormatBC1RGBAUnormSRGB, GPUFormatETC2RGB8Unorm:
+	case GPUFormatBC1RGBAUnorm, GPUFormatBC1RGBAUnormSRGB,
+		GPUFormatETC2RGB8Unorm, GPUFormatETC2RGB8UnormSRGB:
 		return 8
 	case GPUFormatBC3RGBAUnorm, GPUFormatBC3RGBAUnormSRGB,
 		GPUFormatBC7RGBAUnorm, GPUFormatBC7RGBAUnormSRGB,
-		GPUFormatETC2RGBA8Unorm,
+		GPUFormatETC2RGBA8Unorm, GPUFormatETC2RGBA8UnormSRGB,
 		GPUFormatASTC4x4Unorm, GPUFormatASTC4x4UnormSRGB:
 		return 16
 	default:
@@ -280,8 +288,12 @@ func (f GPUTextureFormat) String() string {
 		return "BC7RGBAUnormSRGB"
 	case GPUFormatETC2RGB8Unorm:
 		return "ETC2RGB8Unorm"
+	case GPUFormatETC2RGB8UnormSRGB:
+		return "ETC2RGB8UnormSRGB"
 	case GPUFormatETC2RGBA8Unorm:
 		return "ETC2RGBA8Unorm"
+	case GPUFormatETC2RGBA8UnormSRGB:
+		return "ETC2RGBA8UnormSRGB"
 	case GPUFormatASTC4x4Unorm:
 		return "ASTC4x4Unorm"
 	case GPUFormatASTC4x4UnormSRGB:
@@ -829,7 +841,9 @@ func (f GPUFeatures) SupportedCompressedFormats() []GPUTextureFormat {
 	if f.TextureCompressionETC2 {
 		out = append(out,
 			GPUFormatETC2RGB8Unorm,
+			GPUFormatETC2RGB8UnormSRGB,
 			GPUFormatETC2RGBA8Unorm,
+			GPUFormatETC2RGBA8UnormSRGB,
 		)
 	}
 	if f.TextureCompressionASTC {
@@ -854,7 +868,8 @@ func (f GPUFeatures) SupportsCompressedFormat(fm GPUTextureFormat) bool {
 		GPUFormatBC3RGBAUnorm, GPUFormatBC3RGBAUnormSRGB,
 		GPUFormatBC7RGBAUnorm, GPUFormatBC7RGBAUnormSRGB:
 		return f.TextureCompressionBC
-	case GPUFormatETC2RGB8Unorm, GPUFormatETC2RGBA8Unorm:
+	case GPUFormatETC2RGB8Unorm, GPUFormatETC2RGB8UnormSRGB,
+		GPUFormatETC2RGBA8Unorm, GPUFormatETC2RGBA8UnormSRGB:
 		return f.TextureCompressionETC2
 	case GPUFormatASTC4x4Unorm, GPUFormatASTC4x4UnormSRGB:
 		return f.TextureCompressionASTC

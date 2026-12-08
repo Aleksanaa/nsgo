@@ -244,6 +244,17 @@ type decodedImage struct {
 // in points, when it is known, else oversampled. An SVG reports its
 // intrinsic size in whole points.
 func (s *surface) prepareImage(ctx context.Context, data []byte, uri string, view driver.Size) (decodedImage, error) {
+	if driver.IsKTX2(data) {
+		comp, err := driver.ParseKTX2(data)
+		if err != nil {
+			return decodedImage{}, err
+		}
+		pngBytes, err := decodeCompressedToPNG(comp)
+		if err != nil {
+			return decodedImage{}, err
+		}
+		return decodedImage{data: pngBytes, scale: imageScale(uri)}, nil
+	}
 	if !svgdecode.Sniff(data) {
 		return decodedImage{data: data, scale: imageScale(uri)}, nil
 	}

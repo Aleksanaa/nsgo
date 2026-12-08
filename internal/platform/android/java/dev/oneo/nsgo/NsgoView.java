@@ -161,7 +161,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private NowPlaying nowPlaying;
     /** The surface this view shows, 0 for the first view's, else an overlay's (driver.SurfaceOverlay). */
     private final int surface;
-    final CanvasImages<CanvasNode.Picture> canvasImages = new CanvasImages<>(this::requestCanvasImage, p -> p.bitmap.recycle(), ui::post);
+    final CanvasImages<CanvasNode.Picture> canvasImages = new CanvasImages<>(this::requestCanvasImage, CanvasNode.Picture::dispose, ui::post);
     /** The first view's overlays over other apps, null on an overlay's view. */
     private final Overlays overlays;
     /** Canvas decodes can be removed from the queue when their cache entry is evicted. */
@@ -1885,6 +1885,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | (switchControl ? Protocol.A11Y_SWITCH_CONTROL : 0));
             // Optional trailing audio state byte: whether another app's music is active (AudioManager.isMusicActive).
             d.writeByte(Audio.otherAudioPlaying(getContext()) ? 1 : 0);
+            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2 and Protocol.CAP_COMPRESSED_ASTC.
+            d.writeByte((GpuView.available(getContext()) ? Protocol.CAP_COMPRESSED_ETC2 : 0)
+                    | (CompressedCanvasBlitter.supportsASTC(getContext()) ? Protocol.CAP_COMPRESSED_ASTC : 0));
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -2488,16 +2491,22 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (!canvasImages.wants(key, generation) || canvasDecodes.containsKey(generation)) return;
         FutureTask<Void> task = new FutureTask<>(() -> {
             if (!canvasImages.wants(key, generation)) return null;
-            android.graphics.Bitmap bitmap = null;
+            CanvasNode.Picture picture = null;
             try {
-                if (data.length != 0) bitmap = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length);
+                if (CompressedCanvasBlitter.isEnvelope(data)) {
+                    CompressedCanvasBlitter.Texture tex = CompressedCanvasBlitter.upload(data);
+                    if (tex != null) picture = new CanvasNode.Picture(tex, scale);
+                } else if (data.length != 0) {
+                    android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length);
+                    if (bitmap != null) picture = new CanvasNode.Picture(bitmap, scale);
+                }
             } catch (RuntimeException | OutOfMemoryError e) {
                 Log.w(TAG, "canvas: image " + key + ": " + e);
             }
-            CanvasNode.Picture picture = bitmap == null ? null : new CanvasNode.Picture(bitmap, scale);
+            final CanvasNode.Picture ready = picture;
             ui.post(() -> {
                 canvasDecodes.remove(generation);
-                if (canvasImages.complete(key, generation, picture)) redrawCanvases();
+                if (canvasImages.complete(key, generation, ready)) redrawCanvases();
             });
             return null;
         });

@@ -22,6 +22,28 @@ func TestDescriptorMappingsAndPixelHelpers(t *testing.T) {
 	if fi := glFormatInfo(driver.GPUFormatRGBA16Float); fi.IsDepth || fi.InternalFormat != glRGBA16F || fi.Type != glHalfFloat {
 		t.Errorf("glFormatInfo(RGBA16Float) = %+v", fi)
 	}
+	for _, tc := range []struct {
+		fm   driver.GPUTextureFormat
+		want uint32
+	}{
+		{driver.GPUFormatBC1RGBAUnorm, glCompressedRGBADXT1},
+		{driver.GPUFormatBC1RGBAUnormSRGB, glCompressedSRGBADXT1},
+		{driver.GPUFormatBC3RGBAUnorm, glCompressedRGBADXT5},
+		{driver.GPUFormatBC3RGBAUnormSRGB, glCompressedSRGBADXT5},
+		{driver.GPUFormatBC7RGBAUnorm, glCompressedRGBABPTC},
+		{driver.GPUFormatBC7RGBAUnormSRGB, glCompressedSRGBABPTC},
+		{driver.GPUFormatETC2RGB8Unorm, glCompressedRGB8ETC2},
+		{driver.GPUFormatETC2RGB8UnormSRGB, glCompressedSRGB8ETC2},
+		{driver.GPUFormatETC2RGBA8Unorm, glCompressedRGBA8ETC2},
+		{driver.GPUFormatETC2RGBA8UnormSRGB, glCompressedSRGB8A8ETC2},
+		{driver.GPUFormatASTC4x4Unorm, glCompressedASTC4x4},
+		{driver.GPUFormatASTC4x4UnormSRGB, glCompressedSRGBAASTC4},
+	} {
+		fi := glFormatInfo(tc.fm)
+		if !fi.IsCompressed || fi.InternalFormat != tc.want {
+			t.Errorf("glFormatInfo(%s) = %+v, want compressed internal=0x%x", tc.fm, fi, tc.want)
+		}
+	}
 	if got := glTextureTarget(driver.GPUDimCube); got != glTextureCubeMap {
 		t.Errorf("glTextureTarget(Cube) = 0x%x", got)
 	}

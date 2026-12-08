@@ -81,6 +81,7 @@ const (
 	GIF
 	WebP
 	SVG
+	KTX2
 )
 
 func (f Format) String() string {
@@ -95,6 +96,8 @@ func (f Format) String() string {
 		return "WebP"
 	case SVG:
 		return "SVG"
+	case KTX2:
+		return "KTX2"
 	}
 	return "unknown"
 }
@@ -166,6 +169,8 @@ func Sniff(data []byte) Format {
 		return GIF
 	case len(data) >= 12 && bytes.HasPrefix(data, []byte("RIFF")) && string(data[8:12]) == "WEBP":
 		return WebP
+	case driver.IsKTX2(data):
+		return KTX2
 	case sniffSVG(data):
 		return SVG
 	}
@@ -187,6 +192,12 @@ func Decode(data []byte, opts Options) (img *Image, err error) {
 		img, err = decodeGIF(data)
 	case WebP:
 		img, err = decodeWebP(data)
+	case KTX2:
+		var comp *driver.CompressedImage
+		comp, err = driver.ParseKTX2(data)
+		if err == nil {
+			img, err = FromCompressed(comp, RGBA)
+		}
 	case SVG:
 		img, err = decodeSVG(data, opts)
 	default:
@@ -223,6 +234,8 @@ func Size(data []byte) (size driver.Size, err error) {
 		cfg, err = gif.DecodeConfig(bytes.NewReader(data))
 	case WebP:
 		cfg, err = webp.DecodeConfig(bytes.NewReader(data))
+	case KTX2:
+		return driver.KTX2Size(data)
 	case SVG:
 		s, err := SVGSize(data)
 		if err != nil {

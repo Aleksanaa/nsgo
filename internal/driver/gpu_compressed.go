@@ -62,6 +62,34 @@ func ValidateCompressedTextureUpload(format GPUTextureFormat, width, height, ori
 	return nil
 }
 
+// PackCompressedBlocks extracts tightly-packed block bytes for a compressed width x height region from src[layout.Offset:] with optional layout.BytesPerRow padding. When src is already tightly packed, it returns a subslice without allocating.
+func PackCompressedBlocks(format GPUTextureFormat, width, height uint32, layout GPUDataLayout, src []byte) ([]byte, error) {
+	if err := ValidateCompressedTextureUpload(format, width, height, 0, 0, layout, len(src)); err != nil {
+		return nil, err
+	}
+	bw, bh := format.BlockSize()
+	bpb := format.BytesPerBlock()
+	blocksX := (width + bw - 1) / bw
+	blocksY := (height + bh - 1) / bh
+	minRowBytes := blocksX * bpb
+	rowBytes := layout.BytesPerRow
+	if rowBytes == 0 {
+		rowBytes = minRowBytes
+	}
+	data := src[layout.Offset:]
+	total := uint64(blocksY) * uint64(minRowBytes)
+	if rowBytes == minRowBytes {
+		return data[:total], nil
+	}
+	out := make([]byte, total)
+	for by := range blocksY {
+		sOff := uint64(by) * uint64(rowBytes)
+		dOff := uint64(by) * uint64(minRowBytes)
+		copy(out[dOff:dOff+uint64(minRowBytes)], data[sOff:sOff+uint64(minRowBytes)])
+	}
+	return out, nil
+}
+
 // decodeCompressedToRGBA validates and decodes compressed blocks in src into dstRGBA (texW x texH RGBA8) at (originX, originY) covering regionW x regionH.
 func decodeCompressedToRGBA(format GPUTextureFormat, dstRGBA []byte, texW, texH, originX, originY, regionW, regionH uint32, layout GPUDataLayout, src []byte) error {
 	if err := ValidateCompressedTextureUpload(format, regionW, regionH, originX, originY, layout, len(src)); err != nil {
@@ -119,9 +147,9 @@ func decodeCompressedBlock(format GPUTextureFormat, block []byte, out *[64]byte)
 		decodeBC3Block(block, out)
 	case GPUFormatBC7RGBAUnorm, GPUFormatBC7RGBAUnormSRGB:
 		decodeBC7Block(block, out)
-	case GPUFormatETC2RGB8Unorm:
+	case GPUFormatETC2RGB8Unorm, GPUFormatETC2RGB8UnormSRGB:
 		decodeETC2RGB8Block(block, out)
-	case GPUFormatETC2RGBA8Unorm:
+	case GPUFormatETC2RGBA8Unorm, GPUFormatETC2RGBA8UnormSRGB:
 		decodeETC2RGBA8Block(block, out)
 	case GPUFormatASTC4x4Unorm:
 		decodeASTC4x4Block(block, out)

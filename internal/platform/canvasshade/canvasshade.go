@@ -115,7 +115,24 @@ func Plan(d *driver.Drawing, op *driver.DrawOp, m Affine, clip image.Rectangle, 
 	if !Shades(d, op) {
 		return Pass{}, false
 	}
-	p := Pass{Shader: driver.PaintShader(op.Shader)}
+	return plan(d, op, m, clip, img, driver.PaintShader(op.Shader))
+}
+
+// PlanImage lays out a DrawImage, DrawAtlas, or DrawVertices op under m within clip for direct GPU textured rendering (such as GPU-compressed textures) without requiring an active ShaderPaint.
+func PlanImage(d *driver.Drawing, op *driver.DrawOp, m Affine, clip image.Rectangle, img Image) (Pass, bool) {
+	switch op.Kind {
+	case driver.DrawImage, driver.DrawAtlas, driver.DrawVertices:
+		if d.Image(op) == nil {
+			return Pass{}, false
+		}
+		return plan(d, op, m, clip, img, nil)
+	default:
+		return Pass{}, false
+	}
+}
+
+func plan(d *driver.Drawing, op *driver.DrawOp, m Affine, clip image.Rectangle, img Image, shader *driver.Shader) (Pass, bool) {
+	p := Pass{Shader: shader}
 	n := 6
 	switch {
 	case op.Kind == driver.DrawAtlas:
@@ -150,7 +167,11 @@ func Plan(d *driver.Drawing, op *driver.DrawOp, m Affine, clip image.Rectangle, 
 		if src == nil || img.W <= 0 || img.H <= 0 || img.PixelsW <= 0 || img.PixelsH <= 0 {
 			return Pass{}, false
 		}
-		p.Images = append([]driver.ImageSource{*src}, p.Shader.Images...)
+		if p.Shader != nil {
+			p.Images = append([]driver.ImageSource{*src}, p.Shader.Images...)
+		} else {
+			p.Images = []driver.ImageSource{*src}
+		}
 		p.Size, p.Scale = [2]float64{img.W, img.H}, img.PixelsW/img.W
 		kx, ky := img.PixelsW/img.W, img.PixelsH/img.H
 		pos := func(u, v float64) (float64, float64) { return u, v }

@@ -50,6 +50,32 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     static final int FORMAT_DEPTH24_PLUS = 7;
     static final int FORMAT_DEPTH24_PLUS_STENCIL8 = 8;
     static final int FORMAT_DEPTH32_FLOAT = 9;
+    static final int FORMAT_BC1_RGBA_UNORM = 10;
+    static final int FORMAT_BC1_RGBA_UNORM_SRGB = 11;
+    static final int FORMAT_BC3_RGBA_UNORM = 12;
+    static final int FORMAT_BC3_RGBA_UNORM_SRGB = 13;
+    static final int FORMAT_BC7_RGBA_UNORM = 14;
+    static final int FORMAT_BC7_RGBA_UNORM_SRGB = 15;
+    static final int FORMAT_ETC2_RGB8_UNORM = 16;
+    static final int FORMAT_ETC2_RGBA8_UNORM = 17;
+    static final int FORMAT_ASTC_4X4_UNORM = 18;
+    static final int FORMAT_ASTC_4X4_UNORM_SRGB = 19;
+    static final int FORMAT_ETC2_RGB8_UNORM_SRGB = 28;
+    static final int FORMAT_ETC2_RGBA8_UNORM_SRGB = 29;
+
+    // OpenGL ES compressed texture internal formats.
+    static final int GL_COMPRESSED_RGBA_S3TC_DXT1_EXT = 0x83F1;
+    static final int GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT = 0x8C4D;
+    static final int GL_COMPRESSED_RGBA_S3TC_DXT5_EXT = 0x83F3;
+    static final int GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT = 0x8C4F;
+    static final int GL_COMPRESSED_RGBA_BPTC_UNORM_EXT = 0x8E8C;
+    static final int GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT = 0x8E8D;
+    static final int GL_COMPRESSED_RGB8_ETC2 = 0x9274;
+    static final int GL_COMPRESSED_SRGB8_ETC2 = 0x9275;
+    static final int GL_COMPRESSED_RGBA8_ETC2_EAC = 0x9278;
+    static final int GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC = 0x9279;
+    static final int GL_COMPRESSED_RGBA_ASTC_4x4_KHR = 0x93B0;
+    static final int GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR = 0x93D0;
 
     // driver.GPUTextureDimension
     static final int DIM_2D = 0;
@@ -255,11 +281,12 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         final int format;
         final int internalFormat, pixelFormat, pixelType, bpp;
         final boolean isDepth;
+        final boolean isCompressed;
         final boolean isRenderbuffer;
 
         TextureObj(int glId, int target, int width, int height, int layers, int mipLevels, int sampleCount,
                 int format, int internalFormat, int pixelFormat, int pixelType, int bpp,
-                boolean isDepth, boolean isRenderbuffer) {
+                boolean isDepth, boolean isCompressed, boolean isRenderbuffer) {
             this.glId = glId;
             this.target = target;
             this.width = width;
@@ -273,6 +300,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             this.pixelType = pixelType;
             this.bpp = bpp;
             this.isDepth = isDepth;
+            this.isCompressed = isCompressed;
             this.isRenderbuffer = isRenderbuffer;
         }
     }
@@ -538,10 +566,17 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         boolean msaa4x = maxSamples >= 4;
         String glVendor = GLES30.glGetString(GLES30.GL_VENDOR);
         String glRenderer = GLES30.glGetString(GLES30.GL_RENDERER);
+        boolean compETC2 = true; // Core in OpenGL ES 3.0.
+        boolean compASTC = (glMajor > 3 || (glMajor == 3 && glMinor >= 2))
+                || (exts != null && exts.contains("GL_KHR_texture_compression_astc_ldr"));
+        boolean compBC = exts != null
+                && exts.contains("GL_EXT_texture_compression_s3tc")
+                && exts.contains("GL_EXT_texture_compression_s3tc_srgb")
+                && exts.contains("GL_EXT_texture_compression_bptc");
         emitDeviceReady(generation, width, height, FORMAT_RGBA8_UNORM,
                 maxTex, max3D, 256L << 20, maxUbo, 4, 8, maxAttribs, uboAlign,
                 false, false, msaa4x, true, anisotropySupported, true,
-                glVendor, glRenderer);
+                glVendor, glRenderer, compETC2, compASTC, compBC);
     }
 
     @Override
@@ -807,9 +842,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 int[] fmt = mapTextureFormat(format);
                 int internalFmt = fmt[0], pixFmt = fmt[1], pixType = fmt[2], bpp = fmt[3];
                 boolean isDepth = fmt[4] != 0;
+                boolean isCompressed = fmt[5] != 0;
 
                 TextureObj created;
-                if (sampleCount > 1 && dim == DIM_2D && maxSamples > 1) {
+                if (sampleCount > 1 && dim == DIM_2D && maxSamples > 1 && !isCompressed) {
                     int samples = Math.min(sampleCount, maxSamples);
                     int[] ids = new int[1];
                     GLES30.glGenRenderbuffers(1, ids, 0);
@@ -818,7 +854,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                     GLES30.glRenderbufferStorageMultisample(GLES30.GL_RENDERBUFFER, samples, internalFmt, w, h);
                     GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, 0);
                     created = new TextureObj(glId, GLES30.GL_RENDERBUFFER, w, h, 1, 1, samples,
-                            format, internalFmt, pixFmt, pixType, bpp, isDepth, true);
+                            format, internalFmt, pixFmt, pixType, bpp, isDepth, false, true);
                 } else {
                     int target = dim == DIM_CUBE ? GLES30.GL_TEXTURE_CUBE_MAP
                             : (dim == DIM_2D_ARRAY ? GLES30.GL_TEXTURE_2D_ARRAY
@@ -842,7 +878,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                     }
                     GLES30.glBindTexture(target, 0);
                     created = new TextureObj(glId, target, w, h, layers, mipLevels, 1,
-                            format, internalFmt, pixFmt, pixType, bpp, isDepth, false);
+                            format, internalFmt, pixFmt, pixType, bpp, isDepth, isCompressed, false);
                 }
 
                 TextureObj prev = textures.put(id, created);
@@ -860,6 +896,59 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 byte[] data = Protocol.readBytes(in);
 
                 TextureObj tex = textures.get(id);
+                if (tex != null && !tex.isRenderbuffer && !tex.isDepth && tex.isCompressed && tex.bpp > 0 && data.length > dataOffset) {
+                    int mipW = Math.max(1, tex.width >> mipLevel);
+                    int mipH = Math.max(1, tex.height >> mipLevel);
+                    int availW = Math.max(0, mipW - originX);
+                    int availH = Math.max(0, mipH - originY);
+                    if (rowsPerImage > 0 && rowsPerImage * 4 < availH) {
+                        availH = rowsPerImage * 4;
+                    }
+                    int bpb = tex.bpp; // bytes per 4x4 block
+                    int blocksX = (availW + 3) / 4;
+                    int off = (int) dataOffset;
+                    int rem = data.length - off;
+                    int rowStride = bytesPerRow > 0 ? bytesPerRow : blocksX * bpb;
+                    if (rowStride < blocksX * bpb) {
+                        blocksX = rowStride / bpb;
+                        availW = Math.min(blocksX * 4, availW);
+                    }
+                    int minRow = blocksX * bpb;
+                    if (blocksX > 0 && rem >= minRow) {
+                        int maxBlocksY = (availH + 3) / 4;
+                        int blocksY = Math.min((rem - minRow) / rowStride + 1, maxBlocksY);
+                        int uploadH = Math.min(blocksY * 4, availH);
+                        if (blocksY > 0 && availW > 0 && uploadH > 0) {
+                            byte[] packed;
+                            int packedOff;
+                            int imageSize = blocksX * blocksY * bpb;
+                            if (rowStride == minRow) {
+                                packed = data;
+                                packedOff = off;
+                            } else {
+                                packed = new byte[imageSize];
+                                packedOff = 0;
+                                for (int by = 0; by < blocksY; by++) {
+                                    System.arraycopy(data, off + by * rowStride, packed, by * minRow, minRow);
+                                }
+                            }
+                            ByteBuffer buf = ByteBuffer.wrap(packed, packedOff, imageSize).slice();
+                            GLES30.glBindTexture(tex.target, tex.glId);
+                            if (tex.target == GLES30.GL_TEXTURE_2D_ARRAY) {
+                                GLES30.glCompressedTexSubImage3D(tex.target, mipLevel, originX, originY, arrayLayer,
+                                        availW, uploadH, 1, tex.internalFormat, imageSize, buf);
+                            } else if (tex.target == GLES30.GL_TEXTURE_CUBE_MAP) {
+                                GLES30.glCompressedTexSubImage2D(GLES30.GL_TEXTURE_CUBE_MAP_POSITIVE_X + Math.min(arrayLayer, 5),
+                                        mipLevel, originX, originY, availW, uploadH, tex.internalFormat, imageSize, buf);
+                            } else {
+                                GLES30.glCompressedTexSubImage2D(GLES30.GL_TEXTURE_2D, mipLevel, originX, originY,
+                                        availW, uploadH, tex.internalFormat, imageSize, buf);
+                            }
+                            GLES30.glBindTexture(tex.target, 0);
+                        }
+                    }
+                    break;
+                }
                 if (tex != null && !tex.isRenderbuffer && !tex.isDepth && tex.bpp > 0 && data.length > dataOffset) {
                     int mipW = Math.max(1, tex.width >> mipLevel);
                     int mipH = Math.max(1, tex.height >> mipLevel);
@@ -1913,7 +2002,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private void emitDeviceReady(int gen, int w, int h, int surfaceFmt,
             int maxTex, int max3D, long maxBuf, long maxUbo, int maxBindGroups, int maxVBs, int maxAttrs, int uboAlign,
             boolean storageBuffers, boolean compute, boolean msaa4x, boolean depth32f, boolean aniso, boolean texture3D,
-            String vendor, String renderer) {
+            String vendor, String renderer, boolean compETC2, boolean compASTC, boolean compBC) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream d = new DataOutputStream(bytes);
         try {
@@ -1932,11 +2021,13 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             d.writeInt(maxAttrs);
             d.writeInt(uboAlign);
             int feats = (storageBuffers ? 1 : 0) | (compute ? 2 : 0) | (msaa4x ? 4 : 0)
-                    | (depth32f ? 8 : 0) | (aniso ? 16 : 0) | (texture3D ? 32 : 0);
+                    | (depth32f ? 8 : 0) | (aniso ? 16 : 0) | (texture3D ? 32 : 0)
+                    | (compETC2 ? 64 : 0) | (compASTC ? 128 : 0);
             d.writeByte(feats);
             d.writeInt(max3D);
             Protocol.writeString(d, vendor == null ? "" : vendor);
             Protocol.writeString(d, renderer == null ? "" : renderer);
+            d.writeByte(compBC ? 1 : 0);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -2064,27 +2155,51 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         return GLES30.GL_ARRAY_BUFFER;
     }
 
-    private static int[] mapTextureFormat(int fmt) {
-        // {internalFormat, pixelFormat, pixelType, bytesPerPixel, isDepth}
+    static int[] mapTextureFormat(int fmt) {
+        // {internalFormat, pixelFormat, pixelType, bytesPerPixelOrBlock, isDepth, isCompressed}
         switch (fmt) {
             case FORMAT_RGBA8_UNORM_SRGB:
-                return new int[] {GLES30.GL_SRGB8_ALPHA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, 4, 0};
+                return new int[] {GLES30.GL_SRGB8_ALPHA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, 4, 0, 0};
             case FORMAT_RG8_UNORM:
-                return new int[] {GLES30.GL_RG8, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, 2, 0};
+                return new int[] {GLES30.GL_RG8, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, 2, 0, 0};
             case FORMAT_R8_UNORM:
-                return new int[] {GLES30.GL_R8, GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, 1, 0};
+                return new int[] {GLES30.GL_R8, GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, 1, 0, 0};
             case FORMAT_RGBA16_FLOAT:
-                return new int[] {GLES30.GL_RGBA16F, GLES30.GL_RGBA, GLES30.GL_HALF_FLOAT, 8, 0};
+                return new int[] {GLES30.GL_RGBA16F, GLES30.GL_RGBA, GLES30.GL_HALF_FLOAT, 8, 0, 0};
+            case FORMAT_BC1_RGBA_UNORM:
+                return new int[] {GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, 0, 0, 8, 0, 1};
+            case FORMAT_BC1_RGBA_UNORM_SRGB:
+                return new int[] {GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT, 0, 0, 8, 0, 1};
+            case FORMAT_BC3_RGBA_UNORM:
+                return new int[] {GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 0, 0, 16, 0, 1};
+            case FORMAT_BC3_RGBA_UNORM_SRGB:
+                return new int[] {GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT, 0, 0, 16, 0, 1};
+            case FORMAT_BC7_RGBA_UNORM:
+                return new int[] {GL_COMPRESSED_RGBA_BPTC_UNORM_EXT, 0, 0, 16, 0, 1};
+            case FORMAT_BC7_RGBA_UNORM_SRGB:
+                return new int[] {GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT, 0, 0, 16, 0, 1};
+            case FORMAT_ETC2_RGB8_UNORM:
+                return new int[] {GL_COMPRESSED_RGB8_ETC2, 0, 0, 8, 0, 1};
+            case FORMAT_ETC2_RGB8_UNORM_SRGB:
+                return new int[] {GL_COMPRESSED_SRGB8_ETC2, 0, 0, 8, 0, 1};
+            case FORMAT_ETC2_RGBA8_UNORM:
+                return new int[] {GL_COMPRESSED_RGBA8_ETC2_EAC, 0, 0, 16, 0, 1};
+            case FORMAT_ETC2_RGBA8_UNORM_SRGB:
+                return new int[] {GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC, 0, 0, 16, 0, 1};
+            case FORMAT_ASTC_4X4_UNORM:
+                return new int[] {GL_COMPRESSED_RGBA_ASTC_4x4_KHR, 0, 0, 16, 0, 1};
+            case FORMAT_ASTC_4X4_UNORM_SRGB:
+                return new int[] {GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR, 0, 0, 16, 0, 1};
             case FORMAT_DEPTH24_PLUS:
-                return new int[] {GLES30.GL_DEPTH_COMPONENT24, GLES30.GL_DEPTH_COMPONENT, GLES30.GL_UNSIGNED_INT, 0, 1};
+                return new int[] {GLES30.GL_DEPTH_COMPONENT24, GLES30.GL_DEPTH_COMPONENT, GLES30.GL_UNSIGNED_INT, 0, 1, 0};
             case FORMAT_DEPTH24_PLUS_STENCIL8:
-                return new int[] {GLES30.GL_DEPTH24_STENCIL8, GLES30.GL_DEPTH_STENCIL, GLES30.GL_UNSIGNED_INT_24_8, 0, 1};
+                return new int[] {GLES30.GL_DEPTH24_STENCIL8, GLES30.GL_DEPTH_STENCIL, GLES30.GL_UNSIGNED_INT_24_8, 0, 1, 0};
             case FORMAT_DEPTH32_FLOAT:
-                return new int[] {GLES30.GL_DEPTH_COMPONENT32F, GLES30.GL_DEPTH_COMPONENT, GLES30.GL_FLOAT, 0, 1};
+                return new int[] {GLES30.GL_DEPTH_COMPONENT32F, GLES30.GL_DEPTH_COMPONENT, GLES30.GL_FLOAT, 0, 1, 0};
             case FORMAT_RGBA8_UNORM:
             case FORMAT_BGRA8_UNORM:
             default:
-                return new int[] {GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, 4, 0};
+                return new int[] {GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, 4, 0, 0};
         }
     }
 

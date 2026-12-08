@@ -247,6 +247,25 @@ func (s *surface) canvasTexture(g *canvasGL, v *view, src driver.ImageSource) (g
 		g.pixels[px] = &shadePixels{glTexture: t, used: g.pass}
 		return t, density, true
 	}
+	if comp, cerr := resolveCompressed(src); comp != nil || cerr != nil {
+		if cerr != nil {
+			return glTexture{}, 0, false
+		}
+		key := src.Key()
+		density := float64(src.Density())
+		if src.Size.Width > 0 {
+			density = float64(comp.Width) / float64(src.Size.Width)
+		}
+		if t, ok := g.textures.get(key); ok {
+			return t, density, true
+		}
+		t, bytes, ok := uploadCompressedGL(gl, comp)
+		if !ok {
+			return glTexture{}, 0, false
+		}
+		g.textures.put(key, t, bytes)
+		return t, density, true
+	}
 	im := s.loadImage(src, v)
 	if !im.loaded {
 		return glTexture{}, 0, false

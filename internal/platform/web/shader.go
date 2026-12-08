@@ -110,6 +110,17 @@ func (s *surface) texture(g *glShader, v *view, src driver.ImageSource) (glTextu
 	if t, ok := g.textures.get(key); ok {
 		return t, true
 	}
+	if comp, cerr := resolveCompressed(src); comp != nil || cerr != nil {
+		if cerr != nil {
+			return glTexture{}, false
+		}
+		t, bytes, ok := uploadCompressedGL(g.gl, comp)
+		if !ok {
+			return glTexture{}, false
+		}
+		g.textures.put(key, t, bytes)
+		return t, true
+	}
 	im := s.loadImage(src, v)
 	if !im.loaded {
 		return glTexture{}, false

@@ -711,3 +711,45 @@ func TestAsPNGKeepsAlpha(t *testing.T) {
 		t.Fatalf("a URI source became %+v", same)
 	}
 }
+
+func TestKTX2AndFromCompressed(t *testing.T) {
+	// Void-extent ASTC 4x4 block: (255, 0, 0, 128) straight -> ~(128, 0, 0, 128) premultiplied.
+	blk := make([]byte, 16)
+	blk[0], blk[1] = 0xFC, 0xFD
+	for i := 2; i < 8; i++ {
+		blk[i] = 0xFF
+	}
+	binary.LittleEndian.PutUint16(blk[8:10], 0xFFFF)
+	binary.LittleEndian.PutUint16(blk[14:16], 0x8080)
+
+	comp := &driver.CompressedImage{
+		Format: driver.CompressedASTC4x4UnormSRGB,
+		Width:  4,
+		Height: 4,
+		Data:   blk,
+	}
+	ktx, err := driver.EncodeKTX2(comp)
+	if err != nil {
+		t.Fatalf("EncodeKTX2: %v", err)
+	}
+	if got := Sniff(ktx); got != KTX2 {
+		t.Fatalf("Sniff(ktx) = %v, want KTX2", got)
+	}
+	if sz, err := Size(ktx); err != nil || sz != (driver.Size{Width: 4, Height: 4}) {
+		t.Fatalf("Size(ktx) = %v, %v; want 4x4", sz, err)
+	}
+	img := decode(t, ktx, Options{Layout: RGBA})
+	if img.Format != KTX2 || img.Width != 4 || img.Height != 4 || len(img.Frames) != 1 {
+		t.Fatalf("Decode(ktx) = %v %dx%d (%d frames)", img.Format, img.Width, img.Height, len(img.Frames))
+	}
+	if got := px(img, 0, 2, 2); !near(got, [4]byte{128, 0, 0, 128}, 2) {
+		t.Errorf("KTX2 RGBA pixel = %v, want ~[128 0 0 128]", got)
+	}
+	bgra, err := FromCompressed(comp, BGRA)
+	if err != nil {
+		t.Fatalf("FromCompressed(BGRA): %v", err)
+	}
+	if got := bgra.Frames[0].Pix[:4]; got[0] != 0 || got[1] != 0 || got[2] < 126 || got[2] > 130 || got[3] != 128 {
+		t.Errorf("FromCompressed(BGRA) pixel 0 = %v, want ~[0 0 128 128]", got)
+	}
+}

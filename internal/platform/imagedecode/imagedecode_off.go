@@ -37,6 +37,7 @@ const (
 	GIF
 	WebP
 	SVG
+	KTX2
 )
 
 type Layout uint8
@@ -65,13 +66,14 @@ type Frame struct {
 	Delay time.Duration
 }
 
-func Sniff([]byte) Format                             { return Unknown }
-func Decode([]byte, Options) (*Image, error)          { return nil, ErrFormat }
-func Size([]byte) (driver.Size, error)                { return driver.Size{}, ErrFormat }
-func SVGSize([]byte) (driver.Size, error)             { return driver.Size{}, ErrFormat }
-func Wait(context.Context) (func(), error)            { return func() {}, nil }
-func FromPixels(*image.RGBA, Layout) *Image           { return nil }
-func AsPNG(src driver.ImageSource) driver.ImageSource { return src }
+func Sniff([]byte) Format                                            { return Unknown }
+func Decode([]byte, Options) (*Image, error)                         { return nil, ErrFormat }
+func Size([]byte) (driver.Size, error)                               { return driver.Size{}, ErrFormat }
+func SVGSize([]byte) (driver.Size, error)                            { return driver.Size{}, ErrFormat }
+func Wait(context.Context) (func(), error)                           { return func() {}, nil }
+func FromPixels(*image.RGBA, Layout) *Image                          { return nil }
+func FromCompressed(*driver.CompressedImage, Layout) (*Image, error) { return nil, ErrFormat }
+func AsPNG(src driver.ImageSource) driver.ImageSource                { return src }
 func RasterizeSVG(*driver.SVG, int, int, driver.Color, Layout) (*Image, error) {
 	return nil, ErrFormat
 }

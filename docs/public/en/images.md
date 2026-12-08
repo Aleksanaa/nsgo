@@ -63,6 +63,25 @@ core.Image{ResizeMode: core.Contain, SourceFunc: func() core.ImageSource {
 
 `core.Canvas` and `core.Shader` take pixels the same way.
 
+## Compressed textures
+
+`core.ImageSource.Compressed` carries a block-compressed texture (`BC1`, `BC3`, `BC7`, `ETC2` RGB8/RGBA8 linear and sRGB, or `ASTC` 4×4 linear and sRGB) with optional mip levels, and `ImageSource.Data` or `URI` also recognizes Khronos KTX 2.0 (`.ktx2`) containers with uncompressed or zlib-compressed payloads:
+
+```go
+atlas := core.ImageSource{
+	Compressed: &core.CompressedImage{
+		Format: core.CompressedASTC4x4UnormSRGB,
+		Width:  2048,
+		Height: 2048,
+		Data:   astcBlocks,
+	},
+}
+```
+
+- `core.Image`, `core.Canvas` (`DrawImage*`, `DrawTintedImage*`, `DrawAtlas`, `DrawVertices`), `core.Shader` and `gpu.Device.CreateTextureFromImage` accept compressed sources like any other image.
+- Backends whose GPU supports the format upload the blocks natively (Metal on Apple targets, OpenGL ES 3.0 on Android, WebGL 2 for shaders and shaded canvas ops on the web), avoiding a full RGBA expansion in memory; unsupported formats and CPU-drawn backends decode level 0 to RGBA once and cache it.
+- `cx.ImageSize` answers a `Compressed` source immediately from its dimensions, and `cx.KeepImage` pins it in the backend's image caches.
+
 ## Capture a view
 
 `cx.Capture(&ref, done)` gives PNG bytes of a mounted view, or of the whole window with `nil`. It includes canvases, shaders and native views, on every platform but mini programs, HarmonyOS and watchOS. To share it, write it to a file in the cache folder and pass it to `core.ShareOptions.Files`.

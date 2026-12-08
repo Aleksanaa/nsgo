@@ -697,6 +697,28 @@ func (s *surface) loadCanvasImage(src driver.ImageSource, v *view, readable bool
 		cache.onEvict = func(im *canvasImage) { im.release() }
 	}
 	key := src.Key()
+	if comp, cerr := resolveCompressed(src); comp != nil || cerr != nil {
+		if im, ok := s.canvasImages.get(key); ok {
+			return im
+		}
+		im := &canvasImage{density: float64(src.Density())}
+		var bytes int64
+		if cerr == nil {
+			bytes = comp.ByteSize()
+			if el, rgba, ok := decodeCompressedCanvas(s.doc, comp); ok {
+				im.img = el
+				im.loaded = true
+				im.texture = canvasmesh.RGBA(rgba, src.Size)
+				im.readTexture = true
+			} else {
+				im.failed = true
+			}
+		} else {
+			im.failed = true
+		}
+		s.canvasImages.put(key, im, bytes)
+		return im
+	}
 	// A cross-origin image can draw without CORS. Tinting needs access to its pixels, so the anonymous request has a separate cache entry.
 	cors := readable && len(src.Data) == 0 && (strings.HasPrefix(src.URI, "https:") ||
 		strings.HasPrefix(src.URI, "http:") || strings.HasPrefix(src.URI, "//"))

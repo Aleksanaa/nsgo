@@ -919,7 +919,11 @@ func (p *player) image(op *driver.DrawOp) {
 	var loaded *loadedImage
 	if p.host.image != nil {
 		img := p.host.image(*imgSrc, p.host.Ratio)
-		if img == nil || img.image == 0 {
+		if !img.ready() {
+			return
+		}
+		if img.image == 0 && img.metal != 0 {
+			p.drawCompressedMetal(op, img)
 			return
 		}
 		cgImg, imgWidth, points, loaded = img.image, img.width, img.points, img
@@ -933,8 +937,12 @@ func (p *player) image(op *driver.DrawOp) {
 		defer Release(cgImg)
 	} else {
 		img := canvasImage(*imgSrc, p.host)
-		if img == nil || img.image == 0 {
+		if !img.ready() {
 			p.waited = p.waited || img == nil || !img.failed
+			return
+		}
+		if img.image == 0 && img.metal != 0 {
+			p.drawCompressedMetal(op, img)
 			return
 		}
 		cgImg, imgWidth, points, loaded = img.image, img.width, img.points, img
@@ -1021,10 +1029,16 @@ type loadedImage struct {
 	waiting       map[any]func()
 	crops         map[cropKey]uintptr // parts of the image drawn by DrawImageFrom and DrawAtlas
 	cropPixels    int
-	// metal is the image's Metal texture, made once a shaded op reads it.
-	metal  objc.ID
-	used   uint64
-	cancel context.CancelFunc
+	// metal is the image's Metal texture, made once a shaded op reads it or directly uploaded for a compressed image.
+	metal            objc.ID
+	compressedFormat driver.GPUTextureFormat
+	premultiplied    bool
+	used             uint64
+	cancel           context.CancelFunc
+}
+
+func (im *loadedImage) ready() bool {
+	return im != nil && (im.image != 0 || im.metal != 0)
 }
 
 type imageTint struct {
@@ -1267,7 +1281,7 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 	useCanvasImage()
 	if im := canvasImages[key]; im != nil {
 		im.used = canvasImageUse
-		if im.image == 0 && !im.failed && host.Redraw != nil {
+		if !im.ready() && !im.failed && host.Redraw != nil {
 			im.waiting[host.Owner] = host.Redraw
 		}
 		return im
@@ -1277,6 +1291,18 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 		reserve = 1
 	}
 	evictCanvasImages(reserve)
+	if src.Compressed != nil {
+		im := &loadedImage{used: canvasImageUse}
+		if err := loadCompressedCanvas(im, src.Compressed, 1, src.Size); err != nil {
+			im.failed = true
+			log.Printf("nsgo: canvas: compressed image %s: %v", key, err)
+		}
+		canvasImages[key] = im
+		if _, unkeptBytes := unkeptCanvasStats(); unkeptBytes > canvasImageBytesLimit {
+			evictCanvasImages(0)
+		}
+		return im
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	im := &loadedImage{used: canvasImageUse, waiting: map[any]func(){}, cancel: cancel}
 	if host.Redraw != nil {
@@ -1286,17 +1312,43 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 	go func() {
 		data, err := imageload.Load(ctx, src, nil)
 		var d decoded
-		if err == nil {
+		var comp *driver.CompressedImage
+		if err == nil && driver.IsKTX2(data) {
+			comp, err = driver.ParseKTX2(data)
+		}
+		var compLoaded *loadedImage
+		if err == nil && comp != nil {
+			compLoaded = &loadedImage{}
+			err = loadCompressedCanvas(compLoaded, comp, uriScale(src.URI), src.Size)
+		} else if err == nil {
 			d, err = decode(ctx, data, request{mode: driver.Stretch, ratio: max(host.Ratio, 1), scale: uriScale(src.URI)})
 		}
 		OnMain(func() {
 			cancel()
 			if canvasImages[key] != im {
 				d.release()
+				if compLoaded != nil {
+					compLoaded.release()
+				}
 				return
 			}
 			im.cancel = nil
-			if err != nil || d.image == 0 {
+			if compLoaded != nil {
+				if err != nil || !compLoaded.ready() {
+					compLoaded.release()
+					im.failed = true
+					log.Printf("nsgo: canvas: image %s: %v", key, err)
+				} else {
+					im.image = compLoaded.image
+					im.metal = compLoaded.metal
+					im.width = compLoaded.width
+					im.height = compLoaded.height
+					im.points = compLoaded.points
+					im.bytes = int64(len(data))
+					im.compressedFormat = compLoaded.compressedFormat
+					im.premultiplied = compLoaded.premultiplied
+				}
+			} else if err != nil || d.image == 0 {
 				d.release()
 				im.failed = true
 				log.Printf("nsgo: canvas: image %s: %v", key, err)

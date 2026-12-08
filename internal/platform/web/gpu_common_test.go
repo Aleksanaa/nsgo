@@ -86,6 +86,18 @@ func TestWebGPUDescriptorMappings(t *testing.T) {
 		{driver.GPUFormatDepth24Plus, "depth24plus"},
 		{driver.GPUFormatDepth24PlusStencil8, "depth24plus-stencil8"},
 		{driver.GPUFormatDepth32Float, "depth32float"},
+		{driver.GPUFormatBC1RGBAUnorm, "bc1-rgba-unorm"},
+		{driver.GPUFormatBC1RGBAUnormSRGB, "bc1-rgba-unorm-srgb"},
+		{driver.GPUFormatBC3RGBAUnorm, "bc3-rgba-unorm"},
+		{driver.GPUFormatBC3RGBAUnormSRGB, "bc3-rgba-unorm-srgb"},
+		{driver.GPUFormatBC7RGBAUnorm, "bc7-rgba-unorm"},
+		{driver.GPUFormatBC7RGBAUnormSRGB, "bc7-rgba-unorm-srgb"},
+		{driver.GPUFormatETC2RGB8Unorm, "etc2-rgb8unorm"},
+		{driver.GPUFormatETC2RGB8UnormSRGB, "etc2-rgb8unorm-srgb"},
+		{driver.GPUFormatETC2RGBA8Unorm, "etc2-rgba8unorm"},
+		{driver.GPUFormatETC2RGBA8UnormSRGB, "etc2-rgba8unorm-srgb"},
+		{driver.GPUFormatASTC4x4Unorm, "astc-4x4-unorm"},
+		{driver.GPUFormatASTC4x4UnormSRGB, "astc-4x4-unorm-srgb"},
 	}
 	for _, tc := range formats {
 		if got := wgslTextureFormat(tc.f); got != tc.s {

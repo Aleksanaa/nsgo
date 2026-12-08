@@ -282,6 +282,13 @@ func decode(ctx context.Context, data []byte, r request) (decoded, error) {
 	if svgdecode.Sniff(data) {
 		return decodeSVG(data, r)
 	}
+	if driver.IsKTX2(data) {
+		comp, err := driver.ParseKTX2(data)
+		if err != nil {
+			return decoded{}, err
+		}
+		return decodeCompressed(comp, r)
+	}
 	ensureImageIO()
 	cfData := cfDataCreate(0, &data[0], len(data))
 	defer Release(cfData)
@@ -355,6 +362,12 @@ func LoadStillImage(ctx context.Context, src driver.ImageSource) (uintptr, CGSiz
 	var img decoded
 	if src.Pixels != nil {
 		img = pixelsImage(src, r)
+	} else if src.Compressed != nil {
+		var err error
+		img, err = decodeCompressed(src.Compressed, r)
+		if err != nil {
+			return 0, CGSize{}
+		}
 	} else {
 		data, err := imageload.Load(ctx, src, nil)
 		if err != nil || ctx.Err() != nil {
@@ -517,6 +530,9 @@ func imageSize(data []byte) (driver.Size, error) {
 	if svgdecode.Sniff(data) {
 		return svgdecode.Size(data)
 	}
+	if driver.IsKTX2(data) {
+		return driver.KTX2Size(data)
+	}
 	return cgImageSize(data)
 }
 
@@ -597,7 +613,7 @@ func hasSource(s driver.ImageSource) bool { return !s.Empty() }
 
 func sameSource(a, b driver.ImageSource) bool {
 	return a.URI == b.URI && len(a.Data) == len(b.Data) && (len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) &&
-		a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
+		a.Compressed.Same(b.Compressed) && a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
 }
 
 // ImageView shows an image view's source, and its placeholder until the
@@ -718,7 +734,7 @@ func (iv *ImageView) Layout(size CGSize) {
 	// A frame the app draws shows at its own size, so only a decoded
 	// source shrinks.
 	src := iv.config.Source
-	if redecode(iv.reduced, src.Pixels == nil && src.Offscreen == nil, r.maxPixels(w, h), have) {
+	if redecode(iv.reduced, src.Pixels == nil && src.Offscreen == nil && src.Compressed == nil, r.maxPixels(w, h), have) {
 		iv.pending, iv.quiet = true, true
 	}
 }
@@ -771,6 +787,26 @@ func (iv *ImageView) Start(ratio float64) {
 		iv.cancel = nil
 		if fn := decodeOffscreen.Load(); fn != nil {
 			iv.show((*fn)(src, iv.request(ratio)), true, 0)
+		}
+		return
+	}
+	if src := iv.config.Source; src.Compressed != nil {
+		iv.cancel = nil
+		img, err := decodeCompressed(src.Compressed, iv.request(ratio))
+		if err != nil {
+			if iv.Dispatch != nil {
+				iv.Dispatch(driver.Event{Kind: driver.EventError, Text: err.Error()})
+				iv.Dispatch(driver.Event{Kind: driver.EventLoadEnd})
+			}
+			return
+		}
+		if iv.testsAlpha() {
+			img.prepareAlpha()
+		}
+		iv.show(img, true, 0)
+		if iv.Dispatch != nil {
+			iv.Dispatch(driver.Event{Kind: driver.EventLoad, Size: driver.Size{Width: driver.Points(img.width), Height: driver.Points(img.height)}})
+			iv.Dispatch(driver.Event{Kind: driver.EventLoadEnd})
 		}
 		return
 	}

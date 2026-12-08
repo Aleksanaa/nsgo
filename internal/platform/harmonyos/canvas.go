@@ -92,11 +92,29 @@ func (c *canvasOp) image(src *driver.ImageSource, sampling driver.ImageSampling,
 			c.Pixels = base64.StdEncoding.EncodeToString(px.Pix)
 			c.PW, c.PH = px.Rect.Dx(), px.Rect.Dy()
 		}
+	} else if comp := compressedOf(src); comp != nil {
+		c.ImgKey = src.Key()
+		if rgba, err := driver.DecodeCompressedImageToRGBA(comp); err == nil {
+			c.Pixels = base64.StdEncoding.EncodeToString(rgba.Pix)
+			c.PW, c.PH = rgba.Rect.Dx(), rgba.Rect.Dy()
+		}
 	} else if len(src.Data) > 0 {
 		c.ImgKey = src.Key()
 		c.ImgData = base64.StdEncoding.EncodeToString(src.Data)
 	}
 	c.Nearest = sampling == driver.ImageSamplingNearest
+}
+
+func compressedOf(src *driver.ImageSource) *driver.CompressedImage {
+	if src.Compressed != nil {
+		return src.Compressed
+	}
+	if driver.IsKTX2(src.Data) {
+		if comp, err := driver.ParseKTX2(src.Data); err == nil {
+			return comp
+		}
+	}
+	return nil
 }
 
 // canvasPixelKeys names the pixel copies canvases draw. Only the engine goroutine, which mounts, uses it.

@@ -219,7 +219,13 @@ type (
 	// ImageScales is a set of ImageScaleValues: the variants an image asset
 	// ships in.
 	ImageScales = driver.ImageScales
-	// ImageSource is where an image comes from: a URI (https, file path, file:, data:), bytes, such as a file embedded with go:embed, pixels the app draws (Pixels and Version), or a retained offscreen canvas drawing (Offscreen).
+	// CompressedFormat identifies the block-compressed layout of a CompressedImage.
+	CompressedFormat = driver.CompressedFormat
+	// CompressedLevel holds one mipmap level of a CompressedImage.
+	CompressedLevel = driver.CompressedLevel
+	// CompressedImage holds a GPU block-compressed 2D texture (BC1/BC3/BC7, ETC2, or ASTC 4x4) for ImageSource.Compressed.
+	CompressedImage = driver.CompressedImage
+	// ImageSource is where an image comes from: a URI (https, file path, file:, data:), bytes, such as a file embedded with go:embed (including KTX2), a GPU block-compressed texture (Compressed), pixels the app draws (Pixels and Version), or a retained offscreen canvas drawing (Offscreen).
 	ImageSource = driver.ImageSource
 	// OffscreenCanvas is a recorded 2D drawing snapshot attached to an ImageSource by OffscreenImage.Source.
 	OffscreenCanvas = driver.OffscreenCanvas

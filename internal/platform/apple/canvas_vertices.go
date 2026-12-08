@@ -32,9 +32,21 @@ func (p *player) vertices(op *driver.DrawOp) {
 		defer Release(img)
 		texture = offscreenMeshTexture(src.Offscreen.ID, img, int(width), int(height), points)
 	default:
-		im := canvasImage(src, p.host)
-		if im == nil || im.image == 0 {
-			p.waited = p.waited || im == nil || !im.failed
+		var im *loadedImage
+		if p.host.image != nil {
+			im = p.host.image(src, p.host.Ratio)
+			if !im.ready() {
+				return
+			}
+		} else {
+			im = canvasImage(src, p.host)
+			if !im.ready() {
+				p.waited = p.waited || im == nil || !im.failed
+				return
+			}
+		}
+		if im.image == 0 && im.metal != 0 {
+			p.drawCompressedMetal(op, im)
 			return
 		}
 		texture = im.meshTexture()

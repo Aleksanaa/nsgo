@@ -564,7 +564,7 @@ func (t *Tree) refuseImage(n *node, src *ImageSource, refused *string, report fu
 }
 
 func (t *Tree) refuseImageImpl(n *node, src *ImageSource, refused *string, report func(error)) {
-	if len(src.Data) > 0 || src.Pixels != nil || src.Offscreen != nil {
+	if len(src.Data) > 0 || src.Compressed != nil || src.Pixels != nil || src.Offscreen != nil {
 		return
 	}
 	t.refuseSource(n, AccessNetwork, &src.URI, refused, report)
@@ -594,7 +594,7 @@ func (t *Tree) refuseImageOwner(owner *Scope, src *ImageSource) {
 }
 
 func (t *Tree) refuseImageOwnerImpl(owner *Scope, src *ImageSource) {
-	if len(src.Data) > 0 || src.Pixels != nil || src.Offscreen != nil {
+	if len(src.Data) > 0 || src.Compressed != nil || src.Pixels != nil || src.Offscreen != nil {
 		return
 	}
 	a := accessOf(owner)

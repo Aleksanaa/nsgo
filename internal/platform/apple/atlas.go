@@ -107,15 +107,19 @@ func (p *player) atlas(op *driver.DrawOp) {
 	var im *loadedImage
 	if p.host.image != nil {
 		im = p.host.image(*imgSrc, p.host.Ratio)
-		if im == nil || im.image == 0 {
+		if !im.ready() {
 			return
 		}
 	} else {
 		im = canvasImage(*imgSrc, p.host)
-		if im == nil || im.image == 0 {
+		if !im.ready() {
 			p.waited = p.waited || im == nil || !im.failed
 			return
 		}
+	}
+	if im.image == 0 && im.metal != 0 {
+		p.drawCompressedMetal(op, im)
+		return
 	}
 	if p.atlasFast(op, imgSrc, sprites, im) {
 		return

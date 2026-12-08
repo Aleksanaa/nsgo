@@ -201,7 +201,9 @@ const (
 	FormatBC7RGBAUnorm        TextureFormat = TextureFormat(driver.GPUFormatBC7RGBAUnorm)
 	FormatBC7RGBAUnormSRGB    TextureFormat = TextureFormat(driver.GPUFormatBC7RGBAUnormSRGB)
 	FormatETC2RGB8Unorm       TextureFormat = TextureFormat(driver.GPUFormatETC2RGB8Unorm)
+	FormatETC2RGB8UnormSRGB   TextureFormat = TextureFormat(driver.GPUFormatETC2RGB8UnormSRGB)
 	FormatETC2RGBA8Unorm      TextureFormat = TextureFormat(driver.GPUFormatETC2RGBA8Unorm)
+	FormatETC2RGBA8UnormSRGB  TextureFormat = TextureFormat(driver.GPUFormatETC2RGBA8UnormSRGB)
 	FormatASTC4x4Unorm        TextureFormat = TextureFormat(driver.GPUFormatASTC4x4Unorm)
 	FormatASTC4x4UnormSRGB    TextureFormat = TextureFormat(driver.GPUFormatASTC4x4UnormSRGB)
 

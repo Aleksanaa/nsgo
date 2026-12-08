@@ -182,9 +182,15 @@ func (r *drawingRenderer) image(src driver.ImageSource) *imageSlot {
 	}
 	pic := r.pics[srcKey]
 	if pic == nil {
-		data, err := imageload.Load(r.ctx, src, nil)
-		if err == nil {
-			pic, err = decode(r.ctx, data)
+		var err error
+		if src.Compressed != nil {
+			pic, err = decodeCompressedPicture(src.Compressed)
+		} else {
+			var data []byte
+			data, err = imageload.Load(r.ctx, src, nil)
+			if err == nil {
+				pic, err = decode(r.ctx, data)
+			}
 		}
 		if err != nil {
 			r.err = fmt.Errorf("windows: render image: %w", err)

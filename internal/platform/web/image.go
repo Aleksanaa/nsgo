@@ -4,6 +4,7 @@ package web
 
 import (
 	"bytes"
+	goimage "image"
 	"os"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ type picture struct {
 	css       *cssBox
 	bitmap    *pixelCanvas
 	bitmapCSS *cssBox
+	decoded   *goimage.RGBA
 	src       driver.ImageSource
 	url       string
 	object    bool // url is an object URL the picture revokes
@@ -132,7 +134,7 @@ func (p *picture) load(s *surface, v *view, src driver.ImageSource) bool {
 	if sameSource(p.src, src) {
 		return false
 	}
-	p.src, p.loaded = src, src.Pixels != nil
+	p.src, p.loaded, p.decoded = src, src.Pixels != nil, nil
 	if src.Pixels != nil {
 		b := src.Pixels.Rect
 		p.pixels = driver.Size{Width: driver.Points(b.Dx()), Height: driver.Points(b.Dy())}
@@ -144,6 +146,31 @@ func (p *picture) load(s *surface, v *view, src driver.ImageSource) bool {
 			p.layer.Call("appendChild", el)
 			p.bitmap = newPixelCanvas(el)
 			p.bitmapCSS = newCSSBox(el)
+		}
+		return false
+	}
+	if comp, cerr := resolveCompressed(src); comp != nil || cerr != nil {
+		var rgba *goimage.RGBA
+		if cerr == nil {
+			rgba, cerr = driver.DecodeCompressedImageToRGBA(comp)
+		}
+		if cerr == nil && rgba != nil {
+			p.decoded = rgba
+			p.loaded = true
+			b := rgba.Rect
+			p.pixels = driver.Size{Width: driver.Points(b.Dx()), Height: driver.Points(b.Dy())}
+			if p.bitmap == nil {
+				p.release()
+				el := p.layer.Get("ownerDocument").Call("createElement", "canvas")
+				el.Set("className", "nsgo-el")
+				el.Call("setAttribute", "aria-hidden", "true")
+				p.layer.Call("appendChild", el)
+				p.bitmap = newPixelCanvas(el)
+				p.bitmapCSS = newCSSBox(el)
+			}
+		} else if p.bitmap != nil {
+			p.bitmap.el.Call("remove")
+			p.bitmap, p.bitmapCSS = nil, nil
 		}
 		return false
 	}
@@ -170,7 +197,7 @@ func (p *picture) load(s *surface, v *view, src driver.ImageSource) bool {
 
 func sameSource(a, b driver.ImageSource) bool {
 	return a.URI == b.URI && len(a.Data) == len(b.Data) && (len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) &&
-		a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
+		a.Compressed.Same(b.Compressed) && a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
 }
 
 // imageURL returns where the browser loads encoded src from: an object URL
@@ -302,7 +329,11 @@ func (p *picture) draw(im *image, box driver.Size) {
 		x, y := webstyle.Px(b.Origin.X), webstyle.Px(b.Origin.Y)
 		switch {
 		case p.bitmap != nil:
-			p.bitmap.put(p.src.Pixels, im.tint)
+			px := p.src.Pixels
+			if px == nil {
+				px = p.decoded
+			}
+			p.bitmap.put(px, im.tint)
 			p.bitmapCSS.set1("width", w)
 			p.bitmapCSS.set1("height", h)
 			p.bitmapCSS.set1("left", x)
@@ -339,7 +370,7 @@ func (p *picture) natural() driver.Size {
 	if s := p.src.Size; s.Width > 0 && s.Height > 0 {
 		return s
 	}
-	if p.src.Pixels != nil {
+	if p.src.Pixels != nil || p.decoded != nil {
 		return p.pixels
 	}
 	d := driver.Points(density(p.src.URI))
@@ -354,6 +385,15 @@ func (s *surface) imageInfo(it *driver.MountItem) {
 	var src driver.ImageSource
 	if it.Image() != nil {
 		src = it.Image().Source
+	}
+	if driver.IsKTX2(src.Data) {
+		size, err := driver.KTX2Size(src.Data)
+		ev := driver.Event{Kind: driver.EventImageInfo, Count: id, Size: size}
+		if err != nil {
+			ev.Text = err.Error()
+		}
+		s.engine.Dispatch(ev)
+		return
 	}
 	url, object := imageURL(src)
 	answer := func(ev driver.Event) {

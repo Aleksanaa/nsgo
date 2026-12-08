@@ -91,6 +91,18 @@ const (
 	gpuGLRGB10A2           = 0x8059
 	gpuGLSRGB8Alpha8       = 0x8C43
 	gpuGLRGBA16F           = 0x881A
+	gpuGLCompressedDXT1    = 0x83F1
+	gpuGLCompressedSDXT1   = 0x8C4D
+	gpuGLCompressedDXT5    = 0x83F3
+	gpuGLCompressedSDXT5   = 0x8C4F
+	gpuGLCompressedBPTC    = 0x8E8C
+	gpuGLCompressedSBPTC   = 0x8E8D
+	gpuGLCompressedETC2RGB = 0x9274
+	gpuGLCompressedSETC2R  = 0x9275
+	gpuGLCompressedETC2A   = 0x9278
+	gpuGLCompressedSETC2A  = 0x9279
+	gpuGLCompressedASTC4   = 0x93B0
+	gpuGLCompressedSASTC4  = 0x93D0
 	gpuGLDepthComponent24  = 0x81A6
 	gpuGLDepth24Stencil8   = 0x88F0
 	gpuGLDepthComponent32F = 0x8CAC
@@ -228,6 +240,10 @@ type glAPI interface {
 	TexImage3D(target uint32, level, internalFormat, width, height, depth, border int32, format, typ uint32, data []byte)
 	TexSubImage3D(target uint32, level, x, y, z, width, height, depth int32, format, typ uint32, data []byte)
 	TexSubImage3DOffset(target uint32, level, x, y, z, width, height, depth int32, format, typ uint32, offset uintptr)
+	CompressedTexImage2D(target uint32, level int32, internalFormat uint32, width, height, border, imageSize int32, data []byte)
+	CompressedTexSubImage2D(target uint32, level, x, y, width, height int32, format uint32, imageSize int32, data []byte)
+	CompressedTexImage3D(target uint32, level int32, internalFormat uint32, width, height, depth, border, imageSize int32, data []byte)
+	CompressedTexSubImage3D(target uint32, level, x, y, z, width, height, depth int32, format uint32, imageSize int32, data []byte)
 	TexParameteri(target, pname uint32, param int32)
 	// EGLImageTargetTexture2D is glEGLImageTargetTexture2DOES, binding an EGLImage to the bound texture (gpu_gl_external.go).
 	EGLImageTargetTexture2D(target uint32, image uintptr)
@@ -864,6 +880,30 @@ func glTextureFormatInfo(f driver.GPUTextureFormat) (internalFmt int32, pixelFmt
 		return gpuGLRGBA16F, gpuGLRGBA, gpuGLHalfFloat, false, true
 	case driver.GPUFormatRGB10A2Unorm:
 		return gpuGLRGB10A2, gpuGLRGBA, gpuGLUnsignedInt2101010R, false, true
+	case driver.GPUFormatBC1RGBAUnorm:
+		return gpuGLCompressedDXT1, 0, 0, false, true
+	case driver.GPUFormatBC1RGBAUnormSRGB:
+		return gpuGLCompressedSDXT1, 0, 0, false, true
+	case driver.GPUFormatBC3RGBAUnorm:
+		return gpuGLCompressedDXT5, 0, 0, false, true
+	case driver.GPUFormatBC3RGBAUnormSRGB:
+		return gpuGLCompressedSDXT5, 0, 0, false, true
+	case driver.GPUFormatBC7RGBAUnorm:
+		return gpuGLCompressedBPTC, 0, 0, false, true
+	case driver.GPUFormatBC7RGBAUnormSRGB:
+		return gpuGLCompressedSBPTC, 0, 0, false, true
+	case driver.GPUFormatETC2RGB8Unorm:
+		return gpuGLCompressedETC2RGB, 0, 0, false, true
+	case driver.GPUFormatETC2RGB8UnormSRGB:
+		return gpuGLCompressedSETC2R, 0, 0, false, true
+	case driver.GPUFormatETC2RGBA8Unorm:
+		return gpuGLCompressedETC2A, 0, 0, false, true
+	case driver.GPUFormatETC2RGBA8UnormSRGB:
+		return gpuGLCompressedSETC2A, 0, 0, false, true
+	case driver.GPUFormatASTC4x4Unorm:
+		return gpuGLCompressedASTC4, 0, 0, false, true
+	case driver.GPUFormatASTC4x4UnormSRGB:
+		return gpuGLCompressedSASTC4, 0, 0, false, true
 	case driver.GPUFormatDepth24Plus:
 		return gpuGLDepthComponent24, gpuGLDepthComponent, gpuGLUnsignedInt, false, true
 	case driver.GPUFormatDepth24PlusStencil8:
@@ -908,9 +948,24 @@ func (c *glGPUContext) createTexture(id driver.GPUID, desc *driver.GPUTextureDes
 	if desc.Dimension == driver.GPUDimCube || desc.Dimension == driver.GPUDim3D {
 		c.gl.TexParameteri(target, gpuGLTextureWrapR, gpuGLClampToEdge)
 	}
+	compressed := desc.Format.IsCompressed()
 	for level := range mipLevels {
 		w := max(desc.Width>>level, 1)
 		h := max(desc.Height>>level, 1)
+		if compressed {
+			lvlSize := int32(desc.Format.ByteSize(w, h))
+			switch desc.Dimension {
+			case driver.GPUDimCube:
+				for face := range uint32(6) {
+					c.gl.CompressedTexImage2D(gpuGLTextureCubeMapPosX+face, int32(level), uint32(internalFmt), int32(w), int32(h), 0, lvlSize, nil)
+				}
+			case driver.GPUDim2DArray:
+				c.gl.CompressedTexImage3D(gpuGLTexture2DArray, int32(level), uint32(internalFmt), int32(w), int32(h), int32(layers), 0, lvlSize*int32(layers), nil)
+			default:
+				c.gl.CompressedTexImage2D(gpuGLTexture2D, int32(level), uint32(internalFmt), int32(w), int32(h), 0, lvlSize, nil)
+			}
+			continue
+		}
 		switch desc.Dimension {
 		case driver.GPUDimCube:
 			for face := range uint32(6) {
@@ -1028,13 +1083,64 @@ func (c *glGPUContext) writeTexture(id driver.GPUID, dst driver.GPUTextureCopy, 
 	if t.eglImage != 0 {
 		return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: fmt.Sprintf("texture %d is imported and cannot be written", id)}
 	}
-	_, pixelFmt, pixelType, _, ok := glTextureFormatInfo(t.format)
+	internalFmt, pixelFmt, pixelType, _, ok := glTextureFormatInfo(t.format)
 	if !ok {
 		return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: fmt.Sprintf("unsupported texture format %d", t.format)}
 	}
 	mipW := max(t.width>>dst.MipLevel, 1)
 	mipH := max(t.height>>dst.MipLevel, 1)
 	if dst.OriginX >= mipW || dst.OriginY >= mipH {
+		return nil
+	}
+	if t.format.IsCompressed() {
+		if layout.Offset >= uint64(len(data)) {
+			return nil
+		}
+		src := data[layout.Offset:]
+		bw, bh := t.format.BlockSize()
+		bpb := t.format.BytesPerBlock()
+		if bw == 0 || bh == 0 || bpb == 0 {
+			return nil
+		}
+		uploadW := mipW - dst.OriginX
+		uploadH := mipH - dst.OriginY
+		if layout.RowsPerImage > 0 && layout.RowsPerImage*bh < uploadH {
+			uploadH = layout.RowsPerImage * bh
+		}
+		blocksX := (uploadW + bw - 1) / bw
+		bpr := layout.BytesPerRow
+		if bpr == 0 {
+			bpr = blocksX * bpb
+		} else if bpr < blocksX*bpb {
+			blocksX = bpr / bpb
+			uploadW = min(blocksX*bw, uploadW)
+		}
+		minRow := blocksX * bpb
+		if blocksX == 0 || uint64(len(src)) < uint64(minRow) {
+			return nil
+		}
+		maxBlocksY := (uploadH + bh - 1) / bh
+		availBlocksY := min(uint32((uint64(len(src))-uint64(minRow))/uint64(bpr))+1, maxBlocksY)
+		if availBlocksY == 0 {
+			return nil
+		}
+		uploadH = min(availBlocksY*bh, uploadH)
+		packed, err := driver.PackCompressedBlocks(t.format, uploadW, uploadH, driver.GPUDataLayout{BytesPerRow: bpr}, src)
+		if err != nil || len(packed) == 0 {
+			return nil
+		}
+		c.gl.BindTexture(t.target, t.glID)
+		switch t.dim {
+		case driver.GPUDimCube:
+			face := gpuGLTextureCubeMapPosX + min(dst.ArrayLayer, 5)
+			c.gl.CompressedTexSubImage2D(face, int32(dst.MipLevel), int32(dst.OriginX), int32(dst.OriginY), int32(uploadW), int32(uploadH), uint32(internalFmt), int32(len(packed)), packed)
+		case driver.GPUDim2DArray:
+			c.gl.CompressedTexSubImage3D(gpuGLTexture2DArray, int32(dst.MipLevel), int32(dst.OriginX), int32(dst.OriginY), int32(dst.ArrayLayer), int32(uploadW), int32(uploadH), 1, uint32(internalFmt), int32(len(packed)), packed)
+		default:
+			c.gl.CompressedTexSubImage2D(gpuGLTexture2D, int32(dst.MipLevel), int32(dst.OriginX), int32(dst.OriginY), int32(uploadW), int32(uploadH), uint32(internalFmt), int32(len(packed)), packed)
+		}
+		c.gl.BindTexture(t.target, 0)
+		t.rendered = false
 		return nil
 	}
 	uploadW := mipW - dst.OriginX

@@ -590,6 +590,7 @@ func readEnvironment(r *reader) driver.Environment {
 	env.InterfaceOrientation = readInterfaceOrientation(r)
 	readAccessibilityFlags(r, &env)
 	env.OtherAudioPlaying = readAudioEnvironmentTail(r)
+	_ = readSixthCapabilities(r)
 	return env
 }
 
@@ -664,6 +665,20 @@ func readAudioEnvironmentTail(r *reader) bool {
 		return r.byte() != 0
 	}
 	return false
+}
+
+// capCompressedETC2 and capCompressedASTC are the sixth capability byte's bits for a runtime that uploads NSGC compressed canvas textures natively on OpenGL ES 3.0 (Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC); older runtimes receive CPU-decoded PNGs instead.
+const (
+	capCompressedETC2 = 1
+	capCompressedASTC = 2
+)
+
+// readSixthCapabilities reads the sixth capability byte after the trailing audio state byte; older runtimes leave it absent and read as 0.
+func readSixthCapabilities(r *reader) byte {
+	if len(r.buf) > 0 {
+		return r.byte()
+	}
+	return 0
 }
 // nowPlayingSupported reports whether a runtime with these third and fifth capability bytes publishes Now Playing: it reads extNowPlaying, an extended message, only when it also reads extended messages.
 func nowPlayingSupported(third, fifth byte) bool {
