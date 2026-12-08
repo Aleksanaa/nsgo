@@ -217,6 +217,13 @@ type PointerLockSurface interface {
 	PointerDelta(dx, dy float64)
 }
 
+// TraySurface clicks a tray icon on a desktop target through the platform's
+// native tray click path. button is MouseButtonLeft for a primary click or
+// MouseButtonRight for a secondary click.
+type TraySurface interface {
+	ClickTray(id uint32, button driver.MouseButton) error
+}
+
 // ScreenshotResult is a surface screenshot with metadata about how the host captured it.
 type ScreenshotResult struct {
 	PNG      []byte
@@ -233,6 +240,10 @@ var host Host
 // ErrNoMenu is a platform's answer to a menu step where it shows no
 // native menus: a phone's, or the web's.
 var ErrNoMenu = errors.New("the platform shows no native menus")
+
+// ErrNoTray is a tray step's answer where the machine has no tray host
+// available for the test, such as Linux without a D-Bus session bus.
+var ErrNoTray = errors.New("no tray host is available on this machine")
 
 // ErrNoInputMethod is a composition step's answer where the machine has no
 // input method to compose with, as Windows without an IME.

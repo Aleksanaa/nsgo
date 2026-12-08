@@ -876,12 +876,62 @@ func (t *testSurface) ChooseDockMenu(id uint32) error {
 	return err
 }
 
+var _ testhost.TraySurface = (*testSurface)(nil)
+
+// ClickTray implements testhost.TraySurface through the StatusNotifierItem
+// activation path on the GTK loop.
+func (t *testSurface) ClickTray(id uint32, button driver.MouseButton) error {
+	var index int
+	switch button {
+	case driver.MouseButtonLeft:
+		index = 0
+	case driver.MouseButtonRight:
+		index = 1
+	default:
+		return fmt.Errorf("unsupported tray click button %s", button)
+	}
+	var err error
+	t.onLoop(func() {
+		root := t.w.launcherRoot()
+		tr := root.trays[id]
+		if tr == nil {
+			trayBind()
+			if sessionBus() == 0 {
+				err = testhost.ErrNoTray
+				return
+			}
+			err = fmt.Errorf("no tray icon %d", id)
+			return
+		}
+		root.clickTray(tr, index)
+	})
+	return err
+}
+
 // ChoosePopup implements testhost.Surface: the context menu's item's action is activated and the popover pops down, as a click on the item does.
 func (t *testSurface) ChoosePopup(id uint32) error {
 	var err error
 	t.onLoop(func() {
 		w := t.w
 		if w.popover == 0 {
+			root := w.launcherRoot()
+			for _, tr := range root.trays {
+				if tr.popupID == 0 {
+					continue
+				}
+				if id == 0 {
+					root.trayMenuEvent(tr, 0, "closed")
+					return
+				}
+				for nativeID, item := range tr.menu.items {
+					if item.entry.ID == id {
+						root.trayMenuEvent(tr, nativeID, "clicked")
+						return
+					}
+				}
+				err = fmt.Errorf("the tray menu has no item %d", id)
+				return
+			}
 			if id != 0 {
 				err = fmt.Errorf("no context menu shows")
 			}

@@ -2,11 +2,16 @@ package nsgotest
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestClickTrayByIndexAndTitle(t *testing.T) {
@@ -274,4 +279,134 @@ func TestTraySelectorDiagnostics(t *testing.T) {
 	if !strings.Contains(msg, "invalid tray selector") {
 		t.Fatalf("invalid selector reported %q", msg)
 	}
+}
+
+type trayClickCall struct {
+	id     uint32
+	button driver.MouseButton
+}
+
+type trayRecordingSurface struct {
+	recordingSurface
+	clicks []trayClickCall
+	err    error
+}
+
+func (s *trayRecordingSurface) ClickTray(id uint32, button driver.MouseButton) error {
+	s.clicks = append(s.clicks, trayClickCall{id: id, button: button})
+	return s.err
+}
+
+type traySkipTB struct {
+	testing.TB
+	skipped string
+}
+
+func (s *traySkipTB) Helper() {}
+func (s *traySkipTB) Skip(args ...any) {
+	s.skipped = strings.TrimSpace(fmt.Sprint(args...))
+	runtime.Goexit()
+}
+func (s *traySkipTB) Skipf(format string, args ...any) {
+	s.skipped = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+func TestTargetClickTray(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks target routing with fake surfaces")
+	}
+
+	t.Run("routes left and right clicks to root source", func(t *testing.T) {
+		app := StartApp(t, func(cx *core.Scope) {
+			desktop.NewTray(cx, desktop.TrayOptions{Title: "status"})
+			desktop.NewTray(cx, desktop.TrayOptions{Title: "tools"})
+			cx.SetMainView(func(*core.Scope) core.Node { return core.Text{Content: "main"} })
+		}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+		source := &trayRecordingSurface{}
+		mainWindow := &recordingSurface{}
+		app.target = &target{a: app, source: source, surface: mainWindow}
+		defer func() { app.target = nil }()
+
+		wantBounds := core.Bounds{Origin: core.Point{X: 10, Y: 20}, Size: core.Size{Width: 30, Height: 22}}
+		app.ClickTrayIndex(0, core.MouseButtonLeft)
+		app.ClickTrayTitle("tools", core.MouseButtonRight, wantBounds)
+
+		if len(source.clicks) != 2 {
+			t.Fatalf("recorded %d tray clicks, want 2: %+v", len(source.clicks), source.clicks)
+		}
+		if source.clicks[0] != (trayClickCall{id: 1, button: driver.MouseButtonLeft}) {
+			t.Fatalf("first click = %+v, want {id:1 button:left}", source.clicks[0])
+		}
+		if source.clicks[1] != (trayClickCall{id: 2, button: driver.MouseButtonRight}) {
+			t.Fatalf("second click = %+v, want {id:2 button:right}", source.clicks[1])
+		}
+	})
+
+	t.Run("unsupported target skips before selector lookup", func(t *testing.T) {
+		app := StartApp(t, func(cx *core.Scope) {
+			cx.SetMainView(func(*core.Scope) core.Node { return core.Text{Content: "main"} })
+		}, Environment(core.Environment{OS: core.OSIOS}))
+
+		capTB := &traySkipTB{TB: t}
+		app.t = capTB
+		app.target = &target{a: app, surface: &recordingSurface{}}
+		defer func() { app.target = nil; app.t = t }()
+
+		reached := false
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			app.ClickTray("index:0", core.MouseButtonLeft)
+			reached = true
+		}()
+		<-done
+		if reached {
+			t.Fatal("ClickTray continued on a non-TraySurface host")
+		}
+		if !strings.Contains(capTB.skipped, "desktop targets") {
+			t.Fatalf("skip reason = %q, want desktop targets hint", capTB.skipped)
+		}
+	})
+
+	t.Run("ErrNoTray skips cleanly", func(t *testing.T) {
+		app := StartApp(t, func(cx *core.Scope) {
+			desktop.NewTray(cx, desktop.TrayOptions{Title: "status"})
+		}, Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+
+		capTB := &traySkipTB{TB: t}
+		app.t = capTB
+		app.target = &target{a: app, surface: &trayRecordingSurface{err: testhost.ErrNoTray}}
+		defer func() { app.target = nil; app.t = t }()
+
+		reached := false
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			app.ClickTray("title:status", core.MouseButtonLeft)
+			reached = true
+		}()
+		<-done
+		if reached {
+			t.Fatal("ClickTray continued after ErrNoTray")
+		}
+		if !strings.Contains(capTB.skipped, testhost.ErrNoTray.Error()) {
+			t.Fatalf("skip reason = %q, want %q", capTB.skipped, testhost.ErrNoTray.Error())
+		}
+	})
+
+	t.Run("surface error fails the step", func(t *testing.T) {
+		msg := fails(t, func(tb testing.TB) {
+			app := StartApp(tb, func(cx *core.Scope) {
+				desktop.NewTray(cx, desktop.TrayOptions{Title: "status"})
+			}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+			app.target = &target{a: app, surface: &trayRecordingSurface{err: errors.New("no tray icon 1")}}
+			defer func() { app.target = nil }()
+			app.ClickTray("title:status", core.MouseButtonLeft)
+		})
+		if !strings.Contains(msg, "no tray icon 1") {
+			t.Fatalf("failure = %q, want backend error", msg)
+		}
+	})
 }

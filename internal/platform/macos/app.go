@@ -339,12 +339,18 @@ func panelOrigin(anchor uint32, at driver.Bounds, side driver.WindowPlacement, s
 	frame := apple.CGRect{Size: size}
 	var screen objc.ID
 	if tr := trays[anchor]; tr != nil && tr.item != 0 {
-		bar := tr.item.Send(sel("button")).Send(selWindow)
-		icon := objc.Send[apple.CGRect](bar, sel("frame"))
-		screen = bar.Send(sel("screen"))
-		frame.Origin.X = icon.Origin.X + icon.Size.Width/2 - frame.Size.Width/2
-		frame.Origin.Y = icon.Origin.Y - frame.Size.Height - 6
-	} else {
+		if bar := tr.item.Send(sel("button")).Send(selWindow); bar != 0 {
+			icon := objc.Send[apple.CGRect](bar, sel("frame"))
+			if icon.Size.Width > 0 && icon.Size.Height > 0 {
+				screen = bar.Send(sel("screen"))
+			}
+			if screen != 0 {
+				frame.Origin.X = icon.Origin.X + icon.Size.Width/2 - frame.Size.Width/2
+				frame.Origin.Y = icon.Origin.Y - frame.Size.Height - 6
+			}
+		}
+	}
+	if screen == 0 {
 		mouse := objc.Send[apple.CGPoint](objc.ID(apple.Class("NSEvent")), sel("mouseLocation"))
 		screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
 		for i := range objc.Send[int](screens, sel("count")) {

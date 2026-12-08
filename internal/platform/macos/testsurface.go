@@ -1548,6 +1548,45 @@ func (t *testSurface) ChooseDockMenu(id uint32) error {
 	return err
 }
 
+var _ testhost.TraySurface = (*testSurface)(nil)
+
+// ClickTray implements testhost.TraySurface: the status item's button performs
+// its action on the main thread, as a primary or secondary click does.
+func (t *testSurface) ClickTray(id uint32, button driver.MouseButton) error {
+	var click int
+	switch button {
+	case driver.MouseButtonLeft:
+		click = 1
+	case driver.MouseButtonRight:
+		click = 2
+	default:
+		return fmt.Errorf("unsupported tray click button %s", button)
+	}
+	var err error
+	onMainSync(func() {
+		tr := trays[id]
+		if tr == nil || tr.item == 0 || (t.own != nil && tr.owner != t.own) {
+			err = fmt.Errorf("no tray icon %d", id)
+			return
+		}
+		buttonView := tr.item.Send(sel("button"))
+		if buttonView == 0 {
+			err = fmt.Errorf("tray icon %d has no status bar button", id)
+			return
+		}
+		action := objc.Send[objc.SEL](buttonView, sel("action"))
+		target := buttonView.Send(sel("target"))
+		if action == 0 || target == 0 {
+			err = fmt.Errorf("tray icon %d has no click action", id)
+			return
+		}
+		trayClickButton = click
+		defer func() { trayClickButton = 0 }()
+		buttonView.Send(sel("sendAction:to:"), action, target)
+	})
+	return err
+}
+
 // ChoosePopup implements testhost.Surface: the tracking context menu's item sends its action and the menu closes, as a click on it does. For 0 the menu showing or about to show is cancelled, and it returns once AppKit's tracking loop has ended, so the next input reaches a window; with none showing it does nothing.
 func (t *testSurface) ChoosePopup(id uint32) error {
 	t.follow()
@@ -1556,10 +1595,16 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 		onMainSync(func() {
 			t.s.closePopup()
 			tracking = t.s.tracking
+			if t.own != nil && t.own != t.s {
+				t.own.closePopup()
+				tracking = tracking || t.own.tracking
+			}
 		})
 		for deadline := time.Now().Add(3 * time.Second); tracking && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
-			onMainSync(func() { tracking = t.s.tracking })
+			onMainSync(func() {
+				tracking = t.s.tracking || (t.own != nil && t.own != t.s && t.own.tracking)
+			})
 		}
 		if tracking {
 			return errors.New("the context menu kept tracking after it was cancelled")
@@ -1572,6 +1617,9 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 		shown := false
 		onMainSync(func() {
 			s := t.s
+			if !(s.popup != 0 && s.tracking) && t.own != nil && t.own != s && t.own.popup != 0 && t.own.tracking {
+				s = t.own
+			}
 			if shown = s.popup != 0 && s.tracking; !shown {
 				return
 			}

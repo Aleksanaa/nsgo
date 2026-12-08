@@ -3,6 +3,7 @@ package nsgotest
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -348,7 +349,7 @@ func (a *App) setTrayVisibleRecord(id uint32, visible bool) {
 	}
 }
 
-// ClickTray reports a primary or secondary click on a tray icon. selector is index:N in the order icons were opened, or title:Title for a tray's title. Headless clicks have no icon bounds unless bounds supplies one rectangle. The click's menu, when any, can be chosen with ChoosePopup.
+// ClickTray reports a primary or secondary click on a tray icon, headless and on macOS, Windows and Linux targets. selector is index:N in the order icons were opened, or title:Title for a tray's title. Headless clicks have no icon bounds unless bounds supplies one rectangle; desktop targets invoke the native tray action and report the platform's icon bounds when available. The click's menu, when any, can be chosen with ChoosePopup.
 func (a *App) ClickTray(selector string, button core.MouseButton, bounds ...core.Bounds) {
 	a.t.Helper()
 	if len(bounds) > 1 {
@@ -358,7 +359,20 @@ func (a *App) ClickTray(selector string, button core.MouseButton, bounds ...core
 		a.t.Fatalf("nsgotest: ClickTray button must be left or right")
 	}
 	if a.target != nil {
-		a.t.Skip("nsgotest: ClickTray runs headless only until a tray test-host surface is available")
+		a.Settle()
+		a.step("clickTray(%s, %s)", selector, button)
+		s, ok := a.target.traySurface()
+		if !ok {
+			a.t.Skip("nsgotest: ClickTray runs headless and on desktop targets")
+		}
+		id := a.trayID(selector)
+		if err := s.ClickTray(id, button); errors.Is(err, testhost.ErrNoTray) {
+			a.t.Skipf("nsgotest: %s: %v", a.stepName, err)
+		} else {
+			a.target.check(err)
+		}
+		a.done()
+		return
 	}
 	a.Settle()
 	id := a.trayID(selector)

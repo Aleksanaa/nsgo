@@ -76,6 +76,7 @@ var (
 	_ testhost.PinchSurface   = (*testSurface)(nil)
 	_ testhost.WindowSurfaces = (*testSurface)(nil)
 	_ testhost.CloseWindow    = (*testSurface)(nil)
+	_ testhost.TraySurface    = (*testSurface)(nil)
 )
 
 var (
@@ -838,26 +839,63 @@ func (t *testSurface) ChooseDockMenu(id uint32) error {
 	return err
 }
 
+// ClickTray implements testhost.TraySurface: sends the shell's version-4 tray
+// callback message to the root window owning icon id.
+func (t *testSurface) ClickTray(id uint32, button driver.MouseButton) error {
+	var msg uint32
+	switch button {
+	case driver.MouseButtonLeft:
+		msg = ninSelect
+	case driver.MouseButtonRight:
+		msg = wmContextMenu
+	default:
+		return fmt.Errorf("unsupported tray click button %s", button)
+	}
+	var err error
+	t.onMain(func() {
+		root := t.w
+		if root.hostWindow != nil {
+			root = root.hostWindow
+		}
+		tr := root.trays[id]
+		if tr == nil {
+			err = fmt.Errorf("no tray icon %d", id)
+			return
+		}
+		tr.blurred = time.Time{}
+		lParam := uintptr(id)<<16 | uintptr(msg)
+		hostSendMessage.Call(root.hwnd, trayCallbackMessage, 0, lParam)
+	})
+	return err
+}
+
 // ChoosePopup implements testhost.Surface: the context menu tracking ends, and its item id is carried out after, as a click on it would. For 0 the menu tracking and those queued to show are cancelled, and it returns once the tracking has ended, so the next input reaches a window; with none showing it does nothing.
 func (t *testSurface) ChoosePopup(id uint32) error {
+	cancelWindow := func(w *window) bool {
+		// Queued menus would track once the one tracking returns; they close unshown, as one replaced before it showed does.
+		for _, p := range w.popups {
+			w.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: p.id})
+		}
+		w.popups = nil
+		if w.popupTracking {
+			w.popupChoice = &id
+			endMenu.Call()
+		}
+		return w.popupTracking
+	}
 	if id == 0 {
 		tracking := true
 		t.onMain(func() {
-			w := t.w
-			// Queued menus would track once the one tracking returns; they close unshown, as one replaced before it showed does.
-			for _, p := range w.popups {
-				w.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: p.id})
+			tracking = cancelWindow(t.w)
+			if h := t.w.hostWindow; h != nil && h != t.w {
+				tracking = cancelWindow(h) || tracking
 			}
-			w.popups = nil
-			if w.popupTracking {
-				w.popupChoice = &id
-				endMenu.Call()
-			}
-			tracking = w.popupTracking
 		})
 		for deadline := time.Now().Add(3 * time.Second); tracking && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
-			t.onMain(func() { tracking = t.w.popupTracking })
+			t.onMain(func() {
+				tracking = t.w.popupTracking || (t.w.hostWindow != nil && t.w.hostWindow != t.w && t.w.hostWindow.popupTracking)
+			})
 		}
 		if tracking {
 			return errors.New("the context menu kept tracking after it was cancelled")
@@ -868,8 +906,12 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 	for {
 		tracking := false
 		t.onMain(func() {
-			if tracking = t.w.popupTracking; tracking {
-				t.w.popupChoice = &id
+			w := t.w
+			if !w.popupTracking && w.hostWindow != nil && w.hostWindow != w && w.hostWindow.popupTracking {
+				w = w.hostWindow
+			}
+			if tracking = w.popupTracking; tracking {
+				w.popupChoice = &id
 				endMenu.Call()
 			}
 		})

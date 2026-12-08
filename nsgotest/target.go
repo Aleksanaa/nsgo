@@ -127,6 +127,19 @@ func (t *target) root() *target {
 	return t
 }
 
+// traySurface returns the native surface that drives tray clicks for this app,
+// preferring the app's root surface where desktop backends host tray icons.
+func (t *target) traySurface() (testhost.TraySurface, bool) {
+	root := t.root()
+	if s, ok := root.source.(testhost.TraySurface); ok {
+		return s, true
+	}
+	if s, ok := root.surface.(testhost.TraySurface); ok {
+		return s, true
+	}
+	return nil, false
+}
+
 // syncAnswers reads from the model which permissions the test answers in the platform's place (App.Permissions), for take, on the test's goroutine.
 func (t *target) syncAnswers() {
 	a := t.a

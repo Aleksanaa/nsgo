@@ -39,6 +39,9 @@ var (
 	classTray   objc.Class
 	trayTarget  objc.ID
 	selTray     = sel("nsgoTrayClicked:")
+	// trayClickButton overrides NSApp.currentEvent during a scripted ClickTray
+	// performClick: on the main thread: 1 for primary, 2 for secondary.
+	trayClickButton int
 )
 
 // applyTray adds, changes or removes the tray icon cfg describes.
@@ -198,14 +201,20 @@ func trayClicked(_ objc.ID, _ objc.SEL, button objc.ID) {
 	if tr == nil || tr.owner.engine == nil || tr.owner.closed {
 		return
 	}
-	event := nsApp().Send(sel("currentEvent"))
-	const rightUp, control = 4, 1 << 18
 	index := 0
-	if event != 0 && (objc.Send[uint](event, sel("type")) == rightUp ||
-		objc.Send[uint](event, sel("modifierFlags"))&control != 0) {
-		index = 1
+	if trayClickButton != 0 {
+		if trayClickButton == 2 {
+			index = 1
+		}
+	} else {
+		event := nsApp().Send(sel("currentEvent"))
+		const rightUp, control = 4, 1 << 18
+		if event != 0 && (objc.Send[uint](event, sel("type")) == rightUp ||
+			objc.Send[uint](event, sel("modifierFlags"))&control != 0) {
+			index = 1
+		}
 	}
-	if tr.suppressClick(index) {
+	if trayClickButton == 0 && tr.suppressClick(index) {
 		return
 	}
 	var bounds any
@@ -226,13 +235,20 @@ func (s *surface) trayMenu(id uint32, entries []driver.MenuEntry, popup uint32) 
 	s.ensureMenuTarget()
 	menu := s.submenu("", entries)
 	s.directMenu(menu)
+	s.closePopup()
+	s.popup = menu
 	apple.OnMain(func() {
 		// The status item tracks its own menu, under its button, which
 		// returns once it closed.
-		if tr.item != 0 && !finished {
+		if s.popup == menu && tr.item != 0 && !finished {
+			s.tracking = true
 			tr.item.Send(sel("setMenu:"), menu)
 			tr.item.Send(sel("button")).Send(sel("performClick:"), objc.ID(0))
 			tr.item.Send(sel("setMenu:"), objc.ID(0))
+			s.tracking = false
+		}
+		if s.popup == menu {
+			s.popup = 0
 		}
 		menu.Send(selRelease)
 		s.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: popup})
