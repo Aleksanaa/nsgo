@@ -865,12 +865,16 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemHotKeys:
 			// As the desktop platforms do, a combination the app registered already is taken.
 			held := map[string]bool{}
+			a.hotKeys = map[string]hotKeyRecord{}
 			for _, key := range it.Keys() {
 				state := core.HotKeyRegistered
 				if configured, ok := a.hotKeyStates[key.Key]; ok {
 					state = configured
 				} else if held[key.Key] {
 					state = core.HotKeyTaken
+				}
+				if !held[key.Key] {
+					a.hotKeys[key.Key] = hotKeyRecord{id: key.ID, state: state}
 				}
 				held[key.Key] = true
 				a.post(driver.Event{Kind: driver.EventHotKeyState, Count: key.ID, Index: int(state)})

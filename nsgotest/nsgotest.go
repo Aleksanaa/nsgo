@@ -660,6 +660,8 @@ type App struct {
 	noCaretMoves bool
 	// hotKeyStates are the headless platform's configured registration answers.
 	hotKeyStates map[string]core.HotKeyState
+	// hotKeys are the live global shortcuts from the latest ItemHotKeys, keyed by normalized key.
+	hotKeys map[string]hotKeyRecord
 	// lastInput is when the user last made an input, which SetIdleTime sets; idleTimeSet says it did.
 	lastInput   time.Time
 	idleTimeSet bool
@@ -678,6 +680,11 @@ type App struct {
 	gpuFrames    []GPUFrameRecord
 	// presenting holds modals currently playing their entrance animation before EventModalShown is dispatched.
 	presenting map[driver.NodeID]*modalWait
+}
+
+type hotKeyRecord struct {
+	id    uint32
+	state core.HotKeyState
 }
 
 type trayRecord struct {

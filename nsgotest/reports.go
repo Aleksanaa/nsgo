@@ -439,6 +439,43 @@ func (a *App) ClickTrayTitle(title string, button core.MouseButton, bounds ...co
 	a.ClickTray("title:"+title, button, bounds...)
 }
 
+// HotKey presses the registered global shortcut key (desktop.RegisterHotKey), in core.Scope.OnKey's form such as "mod+shift+6", running its callback and settling the app. It fails the test if no live registration matches key, or if the registration is taken or unsupported. It runs headless only.
+func (a *App) HotKey(key string) {
+	a.t.Helper()
+	if a.owner != nil {
+		a = a.owner
+	}
+	if a.target != nil {
+		a.t.Skip("nsgotest: HotKey runs headless only")
+	}
+	a.step("hotKey(%s)", key)
+	a.Settle()
+	rec, ok := a.lookupHotKey(key)
+	if !ok {
+		a.t.Fatalf("nsgotest: %s: no live global shortcut is registered for %q", a.stepName, key)
+	}
+	if rec.state != core.HotKeyRegistered {
+		a.t.Fatalf("nsgotest: %s: global shortcut %q is %s, not registered", a.stepName, key, rec.state)
+	}
+	a.dispatchOn(a.appTree, driver.Event{Kind: driver.EventHotKey, Count: rec.id})
+	a.done()
+}
+
+func (a *App) lookupHotKey(key string) (hotKeyRecord, bool) {
+	k := driver.NormalizeKey(key)
+	if rec, ok := a.hotKeys[k]; ok {
+		return rec, true
+	}
+	for _, alt := range a.keyNames(k) {
+		if alt != k {
+			if rec, ok := a.hotKeys[alt]; ok {
+				return rec, true
+			}
+		}
+	}
+	return hotKeyRecord{}, false
+}
+
 // OpenLinks asks the app to open links, as the system does with a link of one of its URL schemes (url_schemes), or one a second launch on Windows and Linux names. The first registered desktop.OnOpenLinks or mobile.OnOpenLinks handler takes any waiting links. Runs headless and on iOS and Android targets.
 func (a *App) OpenLinks(links ...string) {
 	a.t.Helper()
