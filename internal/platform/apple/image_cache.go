@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
 const decodedCacheMaxEntries = 256
@@ -166,4 +167,11 @@ func (c *decodedImageCache) clear() {
 	clear(c.entries)
 	c.order.Init()
 	c.bytes = 0
+}
+
+// TrimImageCache drops unkept entries from imageload's encoded byte cache and
+// clears Apple's decoded CGImage view cache without changing their budgets.
+func TrimImageCache() {
+	imageload.Trim()
+	decodedCache.clear()
 }

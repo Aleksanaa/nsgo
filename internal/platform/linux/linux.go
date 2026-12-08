@@ -144,12 +144,13 @@ type window struct {
 	// primary is the backend's own surface. Opened surfaces share the GTK main loop, but closing one must not end the app.
 	primary bool
 	// opener is the app's own window for a surface the app opened, which goes when that window stops (stop).
-	opener     *window
-	session    *sessionMonitor
-	login      *portalLogin
-	kind       driver.SurfaceKind
-	hideOnBlur bool
-	visible    bool
+	opener          *window
+	memPressureStop func()
+	session         *sessionMonitor
+	login           *portalLogin
+	kind            driver.SurfaceKind
+	hideOnBlur      bool
+	visible         bool
 	// trayID is the tray icon a SurfaceTrayIcon draws (traydraw.go); trayDrawPending coalesces its redraws, and trayWalk is set while it walks the views to draw them.
 	trayID          uint32
 	trayDrawPending bool
@@ -614,6 +615,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 	}
 	w.engine = engine.Start(w, app, eopts)
 	w.reportFrameWindow(w.env)
+	w.watchMemoryPressure()
 }
 
 // openSurface creates a window on GTK's existing main loop and attaches its tree to the root engine. Panels use a borderless GTK window and can hide on blur; one that never takes the focus is an unmanaged X11 window on X11 (panel.go), and tray anchoring remains separate work.
@@ -899,6 +901,7 @@ func (w *window) closeEngine(forced bool) {
 // stop ends the engine, destroys the native components still showing
 // and releases window resources after run returns.
 func (w *window) stop() {
+	w.stopMemoryPressure()
 	w.restoreMenuFocus()
 	w.devFrame.close()
 	if !w.closing {
@@ -1231,6 +1234,7 @@ func (w *window) requestDestroy() {
 
 // releaseSurface releases a stopped surface's tree, process-wide registrations and native references. An embedded surface leaves its parent widget and the host's window to the host.
 func (w *window) releaseSurface() {
+	w.stopMemoryPressure()
 	// The views still leaving are in w.layouts alone, and the tick that would bury them stopped with the surface.
 	for _, v := range w.layouts {
 		if v.dying {
@@ -1562,6 +1566,12 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemImageCacheLimit:
 			if fn, ok := linuxCanvasLimit.Get(); ok {
 				fn(w, it.Bytes)
+			}
+			continue
+		case driver.ItemTrimMemory:
+			imageload.Trim()
+			if fn, ok := linuxCanvasTrim.Get(); ok {
+				fn(w)
 			}
 			continue
 		case driver.ItemKeymap:

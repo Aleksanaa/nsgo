@@ -486,13 +486,14 @@ type window struct {
 	root     driver.NodeID
 	// effects are the views with an effect, a transition or a navigation
 	// shader (effect.go).
-	effects       map[*view]bool
-	customCursors *customCursorCache
-	colorPicker   *winColorPicker
-	env           driver.Environment // the last reported
-	envPin        func(driver.Environment) driver.Environment
-	alerts        []driver.AlertConfig
-	alerting      bool
+	effects         map[*view]bool
+	customCursors   *customCursorCache
+	colorPicker     *winColorPicker
+	memPressureStop func()
+	env             driver.Environment // the last reported
+	envPin          func(driver.Environment) driver.Environment
+	alerts          []driver.AlertConfig
+	alerting        bool
 	// alertShown is the alert showing, for a test host to answer; alert
 	// is how it is drawn, and alertRestore the field it took the focus
 	// from (alert.go).
@@ -885,6 +886,7 @@ func (w *window) serveMessages() {
 				fn(w)
 			}
 			w.closeAudio()
+			w.stopMemoryPressure()
 			unwatchFrontmost()
 			stopWinSparkle()
 			if fn, ok := winNotifyStop.Get(); ok {
@@ -1090,6 +1092,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 	}
 	w.reportFrameWindow()
 	w.watchPower()
+	w.watchMemoryPressure()
 }
 
 // panelExStyle is the extended style a SurfacePanel opens with: it floats
@@ -1784,6 +1787,12 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemImageCacheLimit:
 			if fn, ok := winCanvasLimit.Get(); ok {
 				fn(w, it.Bytes)
+			}
+			continue
+		case driver.ItemTrimMemory:
+			imageload.Trim()
+			if fn, ok := winCanvasTrim.Get(); ok {
+				fn(w)
 			}
 			continue
 		case driver.ItemKeymap:
@@ -3533,6 +3542,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			fn(w)
 		}
 		w.stopPower()
+		w.stopMemoryPressure()
 		if fn, ok := winPointerRelease.Get(); ok {
 			fn(w, false)
 		}

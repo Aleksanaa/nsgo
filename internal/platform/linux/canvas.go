@@ -931,6 +931,24 @@ func (w *window) setCanvasImageCacheLimit(maxBytes int64) {
 	}
 }
 
+func (w *window) trimCanvasImages() {
+	w.canvasPass = w.canvasImageUse
+	for key, slot := range w.canvasImages {
+		if w.canvasKept[key] == 0 && slot.load == nil {
+			slot.reset(driver.ImageSource{})
+			delete(w.canvasImages, key)
+		}
+	}
+	for _, v := range w.views {
+		if v != nil && v.shader != nil {
+			v.shader.trimAllUnkeptTextures(w)
+		}
+		if v != nil && v.fx != nil && v.fx.gl != nil {
+			v.fx.gl.trimAllUnkeptTextures(w)
+		}
+	}
+}
+
 func (w *window) keepCanvasImage(key string) {
 	imageload.Keep(w, key)
 	if w.canvasClosed || key == "" {

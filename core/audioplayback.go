@@ -71,6 +71,9 @@ func (p *Playback) set(volume, rate, pan float32) {
 	}
 	p.volume, p.rate, p.pan = volume, rate, pan
 	b := p.sound
+	if b.reloading {
+		return
+	}
 	b.key.tree.sendAudio(b.id, driver.AudioRequest{
 		Command: driver.AudioPlaybackSet, Playback: p.id, Volume: volume, Rate: rate, Pan: pan,
 	})
@@ -82,7 +85,9 @@ func (p *Playback) Stop() {
 		return
 	}
 	b := p.sound
-	b.key.tree.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioPlaybackStop, Playback: p.id})
+	if !b.reloading {
+		b.key.tree.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioPlaybackStop, Playback: p.id})
+	}
 	p.finish()
 }
 

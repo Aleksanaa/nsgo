@@ -654,6 +654,18 @@ func (s *surface) setImageCacheLimit(maxBytes int64) {
 	}
 }
 
+func (s *surface) trimImageCaches() {
+	s.canvasImages.trimAllUnkept()
+	for _, v := range s.views {
+		if v != nil && v.gl != nil {
+			v.gl.textures.trimAllUnkept()
+		}
+		if v != nil && v.fx != nil && v.fx.gl != nil {
+			v.fx.gl.textures.trimAllUnkept()
+		}
+	}
+}
+
 // loadImage returns src's image, loading it the first time, and has v
 // draw again once it loads: a canvas plays again, a shader draws.
 func (s *surface) loadImage(src driver.ImageSource, v *view) *canvasImage {

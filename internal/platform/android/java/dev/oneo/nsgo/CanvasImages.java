@@ -1,6 +1,7 @@
 package dev.oneo.nsgo;
 
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -171,6 +172,20 @@ final class CanvasImages<T> {
     synchronized void clear() {
         for (Map.Entry<String, Entry> item : entries.entrySet()) retire(item.getKey(), item.getValue());
         entries.clear();
+    }
+
+    /** Drops every unkept, non-pending entry under memory pressure. */
+    synchronized void trim() {
+        if (closed) return;
+        pass = use;
+        Iterator<Map.Entry<String, Entry>> it = entries.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Entry> item = it.next();
+            if (!kept.containsKey(item.getKey()) && !item.getValue().pending) {
+                it.remove();
+                retire(item.getKey(), item.getValue());
+            }
+        }
     }
 
     synchronized int size() { return entries.size(); }

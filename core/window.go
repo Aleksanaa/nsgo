@@ -1229,6 +1229,11 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 		t.setOverlayRoom(ev)
 	case driver.EventOverlayPlaced:
 		t.overlayPlaced(ev)
+	case driver.EventMemoryPressure:
+		level := MemoryPressure(ev.Index)
+		if level == MemoryPressureWarning || level == MemoryPressureCritical {
+			t.within(t.root, func() { rt.memoryPressure(level) })
+		}
 	default:
 		return false
 	}

@@ -1689,6 +1689,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 // The command's JSON follows the kind byte.
                 Attestation.handle(getContext(), Arrays.copyOfRange(payload, 1, payload.length), report -> write(Protocol.ATTEST_REPORT, report));
                 break;
+            case Protocol.EXT_TRIM_MEMORY:
+                ui.post(() -> {
+                    if (hostStopped) return;
+                    canvasImages.trim();
+                });
+                break;
             default:
                 Log.w(TAG, "unknown extended message " + kind);
         }
@@ -1850,8 +1856,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             Protocol.writeString(d, first.openedURL);
             // The third capability byte's bits are all taken: a fourth ends the environment, where readEnvironment reads it only if a runtime wrote it. Its bits: Protocol.CAP_EXTENDED_SENSORS, Protocol.CAP_AUTH_SESSION, Protocol.CAP_VIDEO_PIP, Protocol.CAP_CAPTURE, Protocol.CAP_FOLDER_HANDLES, Protocol.CAP_FOLDER_PERSIST, Protocol.CAP_FETCH_NO_REDIRECT and Protocol.CAP_DATA_SYNC.
             d.writeByte(Protocol.CAP_EXTENDED_SENSORS | Protocol.CAP_AUTH_SESSION | Protocol.CAP_VIDEO_PIP | Protocol.CAP_CAPTURE | Protocol.CAP_FOLDER_HANDLES | Protocol.CAP_FOLDER_PERSIST | Protocol.CAP_FETCH_NO_REDIRECT | Protocol.CAP_DATA_SYNC);
-            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES, Protocol.CAP_NOW_PLAYING, Protocol.CAP_AGE_SIGNALS and Protocol.CAP_ATTEST.
-            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING
+            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES, Protocol.CAP_NOW_PLAYING, Protocol.CAP_AGE_SIGNALS, Protocol.CAP_ATTEST and Protocol.CAP_TRIM_MEMORY.
+            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING | Protocol.CAP_TRIM_MEMORY
                     | (AgeSignals.isSdkPresent() ? Protocol.CAP_AGE_SIGNALS : 0)
                     | (Attestation.isAvailable(getContext()) ? Protocol.CAP_ATTEST : 0));
             // Current interface orientation (one bit of Protocol.ORIENTATION_*, or 0 on TV / without a display).

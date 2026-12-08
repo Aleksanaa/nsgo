@@ -1764,6 +1764,11 @@ func (s *surface) mount(b *driver.MountBatch) {
 				fn(s, it.Bytes)
 			}
 			continue
+		case driver.ItemTrimMemory:
+			if fn, ok := webImageTrim.Get(); ok {
+				fn(s)
+			}
+			continue
 		case driver.ItemAnnounce:
 			s.announce(it.Value)
 			continue

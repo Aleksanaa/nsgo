@@ -460,6 +460,15 @@ func (g *glShaderView) trimTextures(w *window, setLimit bool, maxBytes int64) {
 	}
 }
 
+func (g *glShaderView) trimAllUnkeptTextures(w *window) {
+	if g.prog == 0 || g.area == 0 || gtkGLAreaGetError(g.area) != 0 {
+		return
+	}
+	g.initTextures(w)
+	gtkGLAreaMakeCurrent(g.area)
+	g.textures.trimAllUnkept(w.isCanvasImageKept)
+}
+
 // shaderTexture returns image src's texture in g's context, loading the
 // image the first time; a zero texture, which reads transparent, until
 // it loads and the area draws again.

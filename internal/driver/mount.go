@@ -441,6 +441,8 @@ const (
 	ItemAgeRange
 	// ItemWatchPointer starts (On) or stops observing global pointer events outside the app's windows; the platform reports them with EventPointerWatch. Sent only where Environment.CanWatchPointer is set.
 	ItemWatchPointer
+	// ItemTrimMemory asks the platform to drop its rebuildable unkept caches (encoded/decoded image caches and canvas images) after memory pressure handlers return. Count carries the MemoryPressure level.
+	ItemTrimMemory
 )
 
 // EditAction is an editing action of an input's touch edit menu (ItemEditMenu, EventEditAction).

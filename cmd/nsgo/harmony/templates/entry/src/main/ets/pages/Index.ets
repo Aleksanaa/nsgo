@@ -724,6 +724,8 @@ class Tree {
         canvasImageCache.release(o[2] as string);
       } else if (code === 'il') {
         canvasImageCache.setLimit(o[2] as number);
+      } else if (code === 'it') {
+        canvasImageCache.trim();
       } else if (code === 'sticky') {
         this.sticky.set(id, JSON.parse(o[2] as string) as StickyCell[]);
         this.geometry = true;
@@ -1310,9 +1312,22 @@ struct Index {
   // A new Want, a system configuration change or a lifecycle move bumps
   // this; the watcher asks the engine to read its environment again.
   @StorageLink('nsgoLaunchVer') @Watch('onLaunchChange') launchVer: number = 0;
+  @StorageLink('nsgoMemoryVer') @Watch('onMemoryChange') memoryVer: number = 0;
 
   onLaunchChange(): void {
     this.readEnv();
+  }
+
+  onMemoryChange(): void {
+    const level = AppStorage.get<number>('nsgoMemoryLevel') ?? 0;
+    if (level !== 1 && level !== 2) {
+      return;
+    }
+    try {
+      this.controller.runJavaScript('nsgoMemoryPressure(' + level + ')');
+    } catch (e) {
+      console.error('NSGO harmony: memory pressure report failed: ' + e);
+    }
   }
 
 
@@ -2758,6 +2773,22 @@ class CanvasImageCache {
     this.limitBytes = maxBytes < 0 ? 0 : maxBytes;
     this.pass = this.use;
     this.evict(0);
+  }
+
+  trim(): void {
+    this.pass = this.use;
+    const drop: string[] = [];
+    this.entries.forEach((e, k) => {
+      if (!this.isKept(k) && !e.pending) {
+        if (e.pm !== undefined) {
+          e.pm.release();
+        }
+        drop.push(k);
+      }
+    });
+    for (let i = 0; i < drop.length; i++) {
+      this.entries.delete(drop[i]);
+    }
   }
 
   endPass(): void {

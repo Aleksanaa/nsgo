@@ -351,6 +351,8 @@ const (
 	EventCaretDrag
 	// EventPointerWatch carries a global pointer event observed outside the app's windows (Data, a *PointerEvent). It names no view and has no EventMask bit.
 	EventPointerWatch
+	// EventMemoryPressure reports system memory pressure: Index is a MemoryPressure level (MemoryPressureWarning or MemoryPressureCritical). It names no view and has no EventMask bit.
+	EventMemoryPressure
 )
 
 // EventFullScreenError and EventOrientationError Index values.

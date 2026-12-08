@@ -336,6 +336,29 @@ const (
 	LowPowerOn
 )
 
+// MemoryPressure is the severity of a system memory pressure event
+// (EventMemoryPressure, core.Scope.OnMemoryPressure).
+type MemoryPressure uint8
+
+const (
+	// MemoryPressureWarning asks the app to shed optional caches before memory grows tight.
+	MemoryPressureWarning MemoryPressure = iota + 1
+	// MemoryPressureCritical asks the app to shed everything it can rebuild right away to avoid termination.
+	MemoryPressureCritical
+)
+
+// String returns the level's name: warning, critical, or unknown.
+func (m MemoryPressure) String() string {
+	switch m {
+	case MemoryPressureWarning:
+		return "warning"
+	case MemoryPressureCritical:
+		return "critical"
+	default:
+		return "unknown"
+	}
+}
+
 // Battery is the device's battery as the system reports it.
 type Battery struct {
 	// Level is the charge from 0 to 1, or -1 where the system reports no level.

@@ -108,6 +108,19 @@ func (c *boundedImageCache[T]) trim() {
 	c.evict(0)
 }
 
+func (c *boundedImageCache[T]) trimAllUnkept() {
+	c.pass = c.use
+	for key, e := range c.entries {
+		if c.isKept(key) || e.pending {
+			continue
+		}
+		if c.onEvict != nil {
+			c.onEvict(e.value)
+		}
+		delete(c.entries, key)
+	}
+}
+
 func (c *boundedImageCache[T]) endPass() {
 	c.pass = c.use
 	if c.effectiveLimit() == 0 {

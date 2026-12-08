@@ -303,8 +303,9 @@ type runtime struct {
 	mainFrame     WindowFrame
 	mainView      *Signal[func(cx *Scope) Node]
 	// rootView is what the first tree mounted, which a platform's further scenes show when the app set no main view (openScene).
-	rootView func(cx *Scope) Node
-	reopens  []*reopenHandler
+	rootView        func(cx *Scope) Node
+	reopens         []*reopenHandler
+	memoryPressures []*memoryPressureHandler
 	// opens hear the files the system opens with the app, and links the app's own links (desktop.OnOpenLinks).
 	opens, links openQueue[string]
 	address      *appAddress

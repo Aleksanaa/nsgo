@@ -1841,6 +1841,15 @@ func observeApp() {
 	apple.Observe(center, apple.Global(foundation, "NSCurrentLocaleDidChangeNotification"), refresh)
 	apple.ObserveProcessPower(func() { refresh(0) })
 	apple.ObserveMediaAccessibility(func() { refresh(0) })
+	apple.ObserveMemoryPressure(func(level driver.MemoryPressure) {
+		apple.OnMain(func() {
+			for s := range surfaces {
+				if s.id == 0 && s.engine != nil && !s.closed {
+					s.engine.Dispatch(driver.Event{Kind: driver.EventMemoryPressure, Index: int(level)})
+				}
+			}
+		})
+	})
 	requestRefresh := func() {
 		for s := range surfaces {
 			s.requestRefresh()
@@ -2884,6 +2893,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemImageCacheLimit:
 			if lim, ok := canvasImageLimit.Get(); ok {
 				lim(it.Bytes)
+			}
+			continue
+		case driver.ItemTrimMemory:
+			apple.TrimImageCache()
+			if trim, ok := canvasImageTrim.Get(); ok {
+				trim()
 			}
 			continue
 		case driver.ItemAnnounce:

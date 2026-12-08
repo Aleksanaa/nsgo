@@ -1361,6 +1361,8 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.releaseCanvasImage(it.Value)
 		case driver.ItemImageCacheLimit:
 			a.setImageCacheLimit(it.Bytes)
+		case driver.ItemTrimMemory:
+			a.trimMemory()
 		case driver.ItemKeymap:
 			a.keyBindings = slices.Clone(it.Keys())
 			a.keyMatcher.SetKeymap(a.keyBindings)
@@ -2412,6 +2414,19 @@ func (a *App) setImageCacheLimit(maxBytes int64) {
 	a.ImageCacheLimit = maxBytes
 	a.evictEncodedImages()
 	a.evictCanvasImages(0, a.canvasImageUse)
+}
+
+func (a *App) trimMemory() {
+	for k := range a.imageCache {
+		if a.KeptImages[k] == 0 {
+			delete(a.imageCache, k)
+		}
+	}
+	for k := range a.canvasImages {
+		if a.KeptImages[k] == 0 {
+			delete(a.canvasImages, k)
+		}
+	}
 }
 
 func (a *App) keepCanvasImage(key string) {

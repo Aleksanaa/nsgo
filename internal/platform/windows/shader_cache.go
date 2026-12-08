@@ -98,6 +98,20 @@ func (c *shaderTextureCache[T]) trim(isKept func(string) bool) {
 	c.evict(isKept)
 }
 
+// trimAllUnkept drops every unkept texture under memory pressure without changing the budget.
+func (c *shaderTextureCache[T]) trimAllUnkept(isKept func(string) bool) {
+	c.pass = c.use
+	for key, e := range c.entries {
+		if isKept != nil && isKept(key) {
+			continue
+		}
+		if c.release != nil {
+			c.release(e.value)
+		}
+		delete(c.entries, key)
+	}
+}
+
 func (c *shaderTextureCache[T]) clear() {
 	for key, e := range c.entries {
 		if c.release != nil {

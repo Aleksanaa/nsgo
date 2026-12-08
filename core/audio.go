@@ -324,18 +324,24 @@ func audioUnplayable(cx *Scope, src *AudioSource) (func(string) error, error) {
 
 // soundBuffer is one sound the platform decoded, or decodes, which the Sounds over it share.
 type soundBuffer struct {
-	rt          *runtime
-	id          uint32
-	key         soundKey
-	loaded      bool
-	maxDuration time.Duration
-	duration    time.Duration
-	bytes       int64
+	rt              *runtime
+	id              uint32
+	key             soundKey
+	source          driver.ImageSource
+	loaded          bool
+	evicted         bool
+	reloading       bool
+	maxBytes        int64
+	maxDecodedBytes int64
+	maxDuration     time.Duration
+	duration        time.Duration
+	bytes           int64
 	// open counts the Sounds over it that are not closed.
 	open int
 	// waits are the loads waiting for it to decode.
-	waits     []*soundWait
-	playbacks map[uint32]*Playback
+	waits        []*soundWait
+	playbacks    map[uint32]*Playback
+	pendingPlays []driver.AudioRequest
 }
 
 type soundWait struct {
@@ -387,7 +393,7 @@ func (cx *Scope) LoadSound(src AudioSource, done func(*Sound, error)) {
 		key.source = "sha256:" + hex.EncodeToString(sum[:])
 	}
 	b := st.buffers[key]
-	if b != nil && b.loaded {
+	if b != nil && (b.loaded || b.evicted || b.reloading) {
 		s := b.newSound(owner, "")
 		if done != nil {
 			owner.Post(func() { done(s, nil) })
@@ -399,13 +405,21 @@ func (cx *Scope) LoadSound(src AudioSource, done func(*Sound, error)) {
 			fail(audioFail(AudioQuotaExceeded, "the sound count limit was reached"))
 			return
 		}
-		b = &soundBuffer{rt: cx.rt, id: audioIDs.Add(1), key: key, maxDuration: limits.MaxDuration}
+		audioSrc := driver.ImageSource{URI: src.URI, Data: src.Data}
+		driver.SetImageSourceCheck(&audioSrc, check)
+		b = &soundBuffer{
+			rt:              cx.rt,
+			id:              audioIDs.Add(1),
+			key:             key,
+			source:          audioSrc,
+			maxBytes:        limits.MaxEncodedBytes,
+			maxDecodedBytes: limits.MaxDecodedBytes,
+			maxDuration:     limits.MaxDuration,
+		}
 		st.buffers[key], st.sounds[b.id] = b, b
 		if restricted {
 			st.restrictedSounds++
 		}
-		audioSrc := driver.ImageSource{URI: src.URI, Data: src.Data}
-		driver.SetImageSourceCheck(&audioSrc, check)
 		// Each sound and player starts by loading or opening, so the backend links its audio from these alone.
 		enableService(t, driver.AudioEnabler.EnableAudio)
 		st.syncMono(t)
@@ -423,7 +437,7 @@ func (cx *Scope) LoadSound(src AudioSource, done func(*Sound, error)) {
 
 // abandoned drops a load whose loads all went before it decoded.
 func (b *soundBuffer) abandoned() {
-	if b.loaded {
+	if b.loaded || b.evicted || b.reloading {
 		return
 	}
 	for _, w := range b.waits {
@@ -452,8 +466,32 @@ func (b *soundBuffer) drop() {
 		st.decoded -= b.bytes
 	}
 	b.waits = nil
+	b.pendingPlays = nil
 	b.endPlaybacks()
-	b.key.tree.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioUnload})
+	if !b.evicted {
+		b.key.tree.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioUnload})
+	}
+}
+
+// trimMemory unloads decoded sound buffers that have no active playbacks,
+// keeping open Sound handles intact so a later Play reloads transparently.
+func (st *audioState) trimMemory() {
+	if st == nil {
+		return
+	}
+	for _, b := range st.buffers {
+		if !b.loaded || b.evicted || !b.key.tree.reported.AudioPlaybackControls || len(b.playbacks) > 0 {
+			continue
+		}
+		b.evicted = true
+		b.loaded = false
+		st.decoded -= b.bytes
+		if b.key.restricted {
+			st.restrictedDecoded -= b.bytes
+		}
+		b.bytes = 0
+		b.key.tree.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioUnload})
+	}
 }
 
 // newSound is a Sound over b that owner closes as it goes.
@@ -472,7 +510,11 @@ func (b *soundBuffer) event(e *driver.AudioEvent) {
 		}
 		return
 	}
-	if b.loaded {
+	if b.loaded || b.evicted {
+		return
+	}
+	if b.reloading {
+		b.eventReload(e)
 		return
 	}
 	st := b.rt.audioState()
@@ -523,6 +565,51 @@ func (b *soundBuffer) event(e *driver.AudioEvent) {
 	}
 }
 
+func (b *soundBuffer) eventReload(e *driver.AudioEvent) {
+	st := b.rt.audioState()
+	var failed bool
+	switch e.Phase {
+	case driver.AudioLoaded:
+		if e.Cut || e.Duration > b.maxDuration ||
+			e.Bytes < 0 || e.Bytes > st.limits.MaxDecodedBytes-st.decoded ||
+			b.key.restricted && e.Bytes > driver.MaxDecodedBytes-st.restrictedDecoded {
+			failed = true
+			b.key.tree.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioUnload})
+		}
+	case driver.AudioFailure:
+		failed = true
+	default:
+		return
+	}
+	b.reloading = false
+	pending := b.pendingPlays
+	b.pendingPlays = nil
+	if failed {
+		b.evicted = true
+		b.endPlaybacks()
+		return
+	}
+	b.loaded, b.duration, b.bytes = true, e.Duration, e.Bytes
+	st.decoded += e.Bytes
+	if b.key.restricted {
+		st.restrictedDecoded += e.Bytes
+	}
+	if b.open == 0 {
+		b.drop()
+		return
+	}
+	for _, req := range pending {
+		if req.Playback != 0 {
+			p := b.playbacks[req.Playback]
+			if p == nil {
+				continue
+			}
+			req.Volume, req.Rate, req.Pan = p.volume, p.rate, p.pan
+		}
+		b.key.tree.sendAudio(b.id, req)
+	}
+}
+
 // Play starts a playback of the sound, over those playing, within a frame: it is a command in the batch of the turn that calls it. It returns the playback, to change, stop or watch alone; one of a closed sound, or on a backend that cannot address playbacks, is already ended. A playback that cannot be heard, the device muted or one the backend drops at its limit, is no error.
 func (s *Sound) Play(v SoundVoice) *Playback {
 	p := &Playback{}
@@ -542,15 +629,38 @@ func (s *Sound) Play(v SoundVoice) *Playback {
 		}
 		b.playbacks[p.id] = p
 	}
-	b.key.tree.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioPlay, Playback: p.id, Volume: volume, Rate: rate, Pan: pan, StartAt: v.StartAt, Loop: v.Loop,
-		MaxPlaybacks: b.rt.audioState().limits.MaxPlaybacks, Restricted: b.key.restricted})
+	req := driver.AudioRequest{Command: driver.AudioPlay, Playback: p.id, Volume: volume, Rate: rate, Pan: pan, StartAt: v.StartAt, Loop: v.Loop,
+		MaxPlaybacks: b.rt.audioState().limits.MaxPlaybacks, Restricted: b.key.restricted}
+	if b.evicted || b.reloading {
+		if b.evicted {
+			st := b.rt.audioState()
+			delete(st.sounds, b.id)
+			b.id = audioIDs.Add(1)
+			st.sounds[b.id] = b
+			b.evicted = false
+			b.reloading = true
+			b.key.tree.sendAudio(b.id, driver.AudioRequest{
+				Command:         driver.AudioLoad,
+				Source:          b.source,
+				MaxBytes:        b.maxBytes,
+				MaxDuration:     b.maxDuration,
+				MaxDecodedBytes: b.maxDecodedBytes,
+			})
+		}
+		b.pendingPlays = append(b.pendingPlays, req)
+		return p
+	}
+	b.key.tree.sendAudio(b.id, req)
 	return p
 }
 
 // Stop stops every playback of the sound's source.
 func (s *Sound) Stop() {
 	if !s.closed {
-		s.buffer.key.tree.sendAudio(s.buffer.id, driver.AudioRequest{Command: driver.AudioStop})
+		s.buffer.pendingPlays = nil
+		if !s.buffer.evicted {
+			s.buffer.key.tree.sendAudio(s.buffer.id, driver.AudioRequest{Command: driver.AudioStop})
+		}
 		s.buffer.endPlaybacks()
 	}
 }

@@ -284,6 +284,28 @@ func TestCacheBudgetLRUKeepAndClamping(t *testing.T) {
 	}
 }
 
+func TestTrimDropsUnkeptAndPreservesLimitAndKept(t *testing.T) {
+	isolatedCache(t)
+	SetCacheLimit(1024)
+	owner := new(int)
+	Keep(owner, "kept")
+	mu.Lock()
+	cache.put("kept", make([]byte, 200), nil, false)
+	cache.put("a", make([]byte, 100), nil, false)
+	cache.put("b", make([]byte, 150), nil, false)
+	mu.Unlock()
+	if UnkeptCacheSize() != 250 || CacheSize() != 450 {
+		t.Fatalf("before Trim: unkept=%d total=%d", UnkeptCacheSize(), CacheSize())
+	}
+	Trim()
+	if CacheLimit() != 1024 {
+		t.Fatalf("Trim changed CacheLimit to %d, want 1024", CacheLimit())
+	}
+	if UnkeptCacheSize() != 0 || CacheSize() != 200 {
+		t.Fatalf("after Trim: unkept=%d total=%d, want 0 and 200", UnkeptCacheSize(), CacheSize())
+	}
+}
+
 type chunkCancelReader struct {
 	reads   int
 	cancel  context.CancelFunc

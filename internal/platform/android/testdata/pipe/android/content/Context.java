@@ -9,6 +9,8 @@ public class Context {
     public File getFilesDir() { return new File("."); }
     public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter) { return null; }
     public void unregisterReceiver(BroadcastReceiver receiver) {}
+    public void registerComponentCallbacks(ComponentCallbacks2 callbacks) {}
+    public void unregisterComponentCallbacks(ComponentCallbacks2 callbacks) {}
 
     public static final class Resources {
         public Metrics getDisplayMetrics() { return new Metrics(); }

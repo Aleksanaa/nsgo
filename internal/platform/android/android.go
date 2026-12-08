@@ -156,6 +156,8 @@ const (
 	msgAgeSignalsReply = 45
 	// msgAttestReport is what the runtime's Play Integrity hook reports for package attest, JSON (driver.ReportAttest).
 	msgAttestReport = 46
+	// msgMemoryPressure reports system memory pressure from ComponentCallbacks2.onTrimMemory / onLowMemory: one MemoryPressure byte.
+	msgMemoryPressure = 47
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -188,6 +190,8 @@ const (
 	extAgeSignals = 17
 	// extAttest is a JSON command for package attest to the runtime's Play Integrity hook (Attestation.java), from driver.SendAttest, answered by msgAttestReport.
 	extAttest = 18
+	// extTrimMemory asks Java to drop unkept entries from CanvasImages after memory pressure handlers return.
+	extTrimMemory = 19
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -262,8 +266,10 @@ type surface struct {
 	// ageSignalsCap is set once the runtime's environment says it reads extAgeSignals with Play's Age Signals SDK present (capAgeSignals).
 	ageSignalsCap atomic.Bool
 	// attestCap is set once the runtime's environment says it reads extAttest with Play Integrity configured (capAttest).
-	attestCap  atomic.Bool
-	nowPlaying nowPlayingState
+	attestCap atomic.Bool
+	// trimMemoryCap is set once the runtime's environment says it reads extTrimMemory (capTrimMemory).
+	trimMemoryCap atomic.Bool
+	nowPlaying    nowPlayingState
 	// perf measures the surface when an app or test asks (-fps).
 	perf *performance
 
@@ -651,6 +657,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			attestOK := attestSupported(third, fifth)
 			s.attestCap.Store(attestOK)
 			driver.SetAttestAvailable(attestOK)
+			s.trimMemoryCap.Store(trimMemorySupported(third, fifth))
 			// The bulk hello waits for the first environment, which says whether the runtime reads extended messages: one that does not keeps both sides on complete messages (errNoExtendedMessages).
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
 				_ = s.sendExtended(extBulk, func(*writer) {})
@@ -750,10 +757,18 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			if fn, ok := andNowPlayingCmd.Get(); ok {
 				fn(s, &r)
 			}
+<<<<<<< HEAD
 		case msgAgeSignalsReply:
 			if fn, ok := andAgeSignalsReply.Get(); ok {
 				fn(s, payload)
 			}
+||||||| parent of d1e530632 (feat(core): add OnMemoryPressure event and platform cache trimming)
+=======
+		case msgMemoryPressure:
+			if level, ok := readMemoryPressure(&r); ok {
+				s.dispatchTo(0, driver.Event{Kind: driver.EventMemoryPressure, Index: int(level)})
+			}
+>>>>>>> d1e530632 (feat(core): add OnMemoryPressure event and platform cache trimming)
 		case msgDNS:
 			servers := make([]string, r.u32())
 			for i := range servers {
@@ -1480,6 +1495,11 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 		case driver.ItemReleaseImage:
 			if fn, ok := andImageRelease.Get(); ok {
 				fn(v, it.Value)
+			}
+		case driver.ItemTrimMemory:
+			imageload.Trim()
+			if s.trimMemoryCap.Load() {
+				_ = s.sendExtended(extTrimMemory, func(*writer) {})
 			}
 		}
 	}

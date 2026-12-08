@@ -32,3 +32,8 @@ func (c *parseCache[K, V]) put(key K, value V) {
 	}
 	c.now[key] = value
 }
+
+func (c *parseCache[K, V]) clear() {
+	c.now = nil
+	c.old = nil
+}

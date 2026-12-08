@@ -148,6 +148,7 @@ var itemNames = map[ItemKind]string{
 	ItemAppClipOverlay:  "app-clip-overlay",
 	ItemCapture:         "capture",
 	ItemRenderDrawing:   "render-drawing",
+	ItemTrimMemory:      "trim-memory",
 }
 
 // TraceLine is the item as traces print it: its kind, its view and what

@@ -47,7 +47,13 @@ class ConfigWatcher extends EnvironmentCallback {
     this.ability.bump();
   }
 
-  onMemoryLevel(_level: AbilityConstant.MemoryLevel): void {
+  onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
+    if (level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL) {
+      this.ability.memoryPressure(2);
+    } else if (level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_LOW ||
+      level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_MODERATE) {
+      this.ability.memoryPressure(1);
+    }
   }
 }
 
@@ -56,6 +62,8 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('nsgoLaunch', launchOf(want));
     AppStorage.setOrCreate('nsgoLaunchVer', 0);
     AppStorage.setOrCreate('nsgoLifecycle', 0);
+    AppStorage.setOrCreate('nsgoMemoryLevel', 0);
+    AppStorage.setOrCreate('nsgoMemoryVer', 0);
     this.context.getApplicationContext().on('environment', new ConfigWatcher(this));
   }
 
@@ -79,6 +87,14 @@ export default class EntryAbility extends UIAbility {
   bump(): void {
     const n = AppStorage.get<number>('nsgoLaunchVer') ?? 0;
     AppStorage.setOrCreate('nsgoLaunchVer', n + 1);
+  }
+
+  // memoryPressure forwards onMemoryLevel to the page, whose watcher calls
+  // nsgoMemoryPressure(level) in the engine.
+  memoryPressure(level: number): void {
+    AppStorage.setOrCreate('nsgoMemoryLevel', level);
+    const n = AppStorage.get<number>('nsgoMemoryVer') ?? 0;
+    AppStorage.setOrCreate('nsgoMemoryVer', n + 1);
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {

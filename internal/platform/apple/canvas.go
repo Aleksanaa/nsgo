@@ -1121,6 +1121,18 @@ func SetImageCacheLimit(maxBytes int64) {
 	evictCanvasImages(0)
 }
 
+// TrimCanvasImages drops every unkept, non-in-flight entry from Apple's canvas
+// image cache without changing the configured byte budget; main thread only.
+func TrimCanvasImages() {
+	canvasPass = canvasImageUse
+	for k, im := range canvasImages {
+		if canvasKept[k] == 0 && im.cancel == nil {
+			im.release()
+			delete(canvasImages, k)
+		}
+	}
+}
+
 // endCanvasPass ends the pass of drawing that used the images so far: they may be evicted from now on.
 func endCanvasPass() {
 	canvasPassPosted = false

@@ -1,9 +1,11 @@
 package dev.oneo.nsgo;
 
 import android.content.BroadcastReceiver;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.Configuration;
 import android.net.LocalSocket;
 import android.util.Log;
 
@@ -68,6 +70,8 @@ public final class NsgoEngine {
     private boolean closed;
     /** Tells the process of the device's time zone changes while it runs. */
     private BroadcastReceiver zones;
+    /** Forwards ComponentCallbacks2 memory warnings while the process runs. */
+    private ComponentCallbacks2 memoryCallbacks;
     /** The app's data directory, which its process was started with. */
     private File data;
     /** Identifies this test even if its TestMain never starts the Go host. */
@@ -92,6 +96,7 @@ public final class NsgoEngine {
         String dir = builder.environment().get("NSGO_DATA_DIR");
         data = dir == null ? application.getFilesDir() : new File(dir);
         watchTimeZone();
+        watchMemory();
         liveActions.put(liveActionToken, this);
     }
 
@@ -103,6 +108,7 @@ public final class NsgoEngine {
         out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
         data = application.getFilesDir();
         watchTimeZone();
+        watchMemory();
     }
 
     /**
@@ -139,6 +145,35 @@ public final class NsgoEngine {
         if (zones == null) return;
         application.unregisterReceiver(zones);
         zones = null;
+    }
+
+    private void watchMemory() {
+        memoryCallbacks = new ComponentCallbacks2() {
+            @Override
+            public void onTrimMemory(int level) {
+                int pressure = Protocol.memoryPressureOfTrim(level);
+                if (pressure != 0) memoryPressure(pressure);
+            }
+
+            @Override
+            public void onConfigurationChanged(Configuration newConfig) {}
+
+            @Override
+            public void onLowMemory() {
+                memoryPressure(Protocol.MEMORY_PRESSURE_CRITICAL);
+            }
+        };
+        application.registerComponentCallbacks(memoryCallbacks);
+    }
+
+    private void memoryPressure(int level) {
+        write(Protocol.MEMORY_PRESSURE, new byte[]{(byte) level});
+    }
+
+    private synchronized void unwatchMemory() {
+        if (memoryCallbacks == null) return;
+        application.unregisterComponentCallbacks(memoryCallbacks);
+        memoryCallbacks = null;
     }
 
     /** Where the app's recordings go: under its data directory, the host's storage root. */
@@ -294,6 +329,7 @@ public final class NsgoEngine {
             }
             if (process != null) process.destroy();
             unwatchTimeZone();
+            unwatchMemory();
             // Without a reader, nothing else tells the view.
             idle = readerStarted ? null : listener;
             if (!readerStarted) listener = null;
@@ -355,6 +391,7 @@ public final class NsgoEngine {
             out = null;
             liveActions.remove(liveActionToken, this);
             unwatchTimeZone();
+            unwatchMemory();
         }
         if (current != null) {
             if (failure != null && testRun != null && !testRun.isEmpty()) {

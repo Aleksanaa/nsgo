@@ -197,6 +197,8 @@ type (
 	ThermalState = driver.ThermalState
 	// LowPowerMode is the system's energy-saving setting.
 	LowPowerMode = driver.LowPowerMode
+	// MemoryPressure is the severity of a system memory pressure event (Scope.OnMemoryPressure).
+	MemoryPressure = driver.MemoryPressure
 	// Battery is the device's charge and charging state: Env.Battery.
 	Battery = driver.Battery
 	// BatteryState says whether the device draws power from its battery.
@@ -546,6 +548,9 @@ const (
 	LowPowerUnknown = driver.LowPowerUnknown
 	LowPowerOff     = driver.LowPowerOff
 	LowPowerOn      = driver.LowPowerOn
+
+	MemoryPressureWarning  = driver.MemoryPressureWarning
+	MemoryPressureCritical = driver.MemoryPressureCritical
 
 	BatteryUnknown   = driver.BatteryUnknown
 	BatteryUnplugged = driver.BatteryUnplugged

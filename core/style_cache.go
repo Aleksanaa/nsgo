@@ -107,6 +107,14 @@ func (c *styleIntern) put(h uint64, s *Style) {
 	c.nowCount++
 }
 
+func (c *styleIntern) clear() {
+	c.now = nil
+	c.old = nil
+	c.nowCount = 0
+	c.last0 = nil
+	c.last1 = nil
+}
+
 // cloneImmutable copies s and detaches slices/nested pointers so external
 // mutation after mounting can never corrupt a shared interned *Style.
 func (c *styleIntern) cloneImmutable(s *Style) *Style {
@@ -579,6 +587,14 @@ type layoutStyleIntern struct {
 	nowCount int
 	last0    *layout.Style
 	last1    *layout.Style
+}
+
+func (c *layoutStyleIntern) clear() {
+	c.now = nil
+	c.old = nil
+	c.nowCount = 0
+	c.last0 = nil
+	c.last1 = nil
 }
 
 func (b layoutStyleBucket) find(s *layout.Style) *layout.Style {

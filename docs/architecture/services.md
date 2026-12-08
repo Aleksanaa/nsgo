@@ -735,3 +735,19 @@ The registered-scheme fixture in `internal/platform/authscheme` ran the producti
 ## Browser document metadata
 
 `web.Head` renders no node. The core binds its title and description to the current owner and merges visible owners in mount order, field by field; hiding or removing a page restores the earlier values, and removing all heads restores the document's originals. Static empty fields inherit, while an accessor returning empty clears a field. `ItemPageHead` carries the result to a surface that reports `CanSetPageHead`; a web app keeps this capability when imitating another OS, while embedded, native and confined owners cannot change their host's metadata. The browser writes strings as text and attributes, preserves an original description element and keeps `SetTitle` as the underlying title while a head overrides it. This follows NSH's `nsh/web` metadata ownership and adds visibility gating for retained hidden pages. [Publishing](../public/en/web.md) covers document semantics and the existing CDN loader, verified from a built app on two HTTP origins.
+
+## Memory pressure
+
+`core.Scope.OnMemoryPressure` registers a scoped handler on the engine goroutine for discrete `EventMemoryPressure` notifications (`MemoryPressureWarning` or `MemoryPressureCritical`). Unlike `Env` signals, consecutive events of the same level are not deduplicated. After every live handler returns, `core` clears its own memoization caches, unloads idle decoded `Sound` buffers (which reload transparently on their next `Play`, leaving playing sounds untouched), emits `ItemTrimMemory` so each platform drops unkept encoded/decoded image and canvas caches without altering `SetImageCacheLimit` or `KeepImage` pins, and calls `runtime/debug.FreeOSMemory`.
+
+| Target | Source | Mapping |
+| --- | --- | --- |
+| iOS / tvOS | `UIApplicationDidReceiveMemoryWarningNotification` | `Critical` |
+| macOS | `DISPATCH_SOURCE_TYPE_MEMORYPRESSURE` (`WARN \| CRITICAL`) | `WARN` → `Warning`, `CRITICAL` → `Critical` |
+| Android | `ComponentCallbacks2.onTrimMemory` / `onLowMemory` (`NsgoEngine`, `msgMemoryPressure`) | `RUNNING_LOW`, `UI_HIDDEN`, `BACKGROUND`, `MODERATE` → `Warning`; `RUNNING_CRITICAL`, `COMPLETE`, `onLowMemory` → `Critical` |
+| HarmonyOS | `EnvironmentCallback.onMemoryLevel` (`EntryAbility.ets` → `Index.ets` → `nsgoMemoryPressure`) | `MEMORY_LEVEL_MODERATE`, `MEMORY_LEVEL_LOW` → `Warning`; `MEMORY_LEVEL_CRITICAL` → `Critical` |
+| Windows | `CreateMemoryResourceNotification(LowMemoryResourceNotification)` + `GlobalMemoryStatusEx` | `Warning` (`Critical` when memory load ≥ 95%), with recovery/cooldown gating |
+| Linux | `/proc/pressure/memory` (PSI) when readable | `some avg10 ≥ 20` or `full avg10 ≥ 5` → `Warning`; `some avg10 ≥ 60` or `full avg10 ≥ 25` → `Critical`, with transition/cooldown gating |
+| Web | None | — |
+
+`nsgotest.App.SimulateMemoryPressure` drives both levels in headless tests, trimming the modeled image caches and unloading idle sounds as the platforms do.

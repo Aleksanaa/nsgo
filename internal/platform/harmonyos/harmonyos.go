@@ -129,6 +129,15 @@ func (s *surface) install() {
 		s.changed()
 		return nil
 	}))
+	// nsgoMemoryPressure forwards EntryAbility's onMemoryLevel to the engine.
+	g.Set("nsgoMemoryPressure", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) > 0 && args[0].Type() == js.TypeNumber {
+			if level, ok := memoryPressureLevel(args[0].Int()); ok {
+				s.dispatch(driver.Event{Kind: driver.EventMemoryPressure, Index: int(level)})
+			}
+		}
+		return nil
+	}))
 }
 
 // touches reads what the page reported about the fingers on the surface: the phase, the time in milliseconds and each finger's id, position and whether the event is about it, then snapshots the current presentation targets and local coordinates before dispatching to the engine.

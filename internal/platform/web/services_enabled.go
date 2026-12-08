@@ -17,6 +17,7 @@ var (
 	webImageKeep          driver.Service[func(*surface, string)]
 	webImageRelease       driver.Service[func(*surface, string)]
 	webImageLimit         driver.Service[func(*surface, int64)]
+	webImageTrim          driver.Service[func(*surface)]
 	webCanvasImages       driver.Service[func(*surface, *view) func(driver.ImageSource, bool) (js.Value, float64, bool)]
 	webCanvasTextures     driver.Service[func(*surface, *view) func(driver.ImageSource) canvasmesh.Texture]
 	webRenderDrawings     driver.Service[func(*surface, uint32, *driver.RenderDrawingRequest)]
@@ -52,6 +53,7 @@ func (*surface) EnableImages() {
 	webImageKeep.Enable((*surface).keepCanvasImage)
 	webImageRelease.Enable((*surface).releaseCanvasImage)
 	webImageLimit.Enable((*surface).setImageCacheLimit)
+	webImageTrim.Enable((*surface).trimImageCaches)
 }
 
 // EnableImageSizes implements driver.ImageSizeEnabler.
@@ -64,6 +66,7 @@ func (*surface) EnableCanvasImages() {
 	webImageKeep.Enable((*surface).keepCanvasImage)
 	webImageRelease.Enable((*surface).releaseCanvasImage)
 	webImageLimit.Enable((*surface).setImageCacheLimit)
+	webImageTrim.Enable((*surface).trimImageCaches)
 }
 
 // EnableCanvasVertices implements driver.CanvasVerticesEnabler.

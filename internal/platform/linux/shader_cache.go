@@ -86,6 +86,19 @@ func (c *glTextureCache[T]) trim(isKept func(string) bool) {
 	c.evict(isKept)
 }
 
+func (c *glTextureCache[T]) trimAllUnkept(isKept func(string) bool) {
+	c.pass = c.use
+	for key, e := range c.entries {
+		if isKept != nil && isKept(key) {
+			continue
+		}
+		if c.release != nil {
+			c.release(e.value)
+		}
+		delete(c.entries, key)
+	}
+}
+
 func (c *glTextureCache[T]) clear() {
 	for key, e := range c.entries {
 		if c.release != nil {

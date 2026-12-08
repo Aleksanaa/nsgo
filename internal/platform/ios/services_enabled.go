@@ -54,6 +54,7 @@ var (
 	canvasImageReleases driver.Service[func(*surface, string)]
 	canvasImageClear    driver.Service[func(*surface)]
 	canvasImageLimit    driver.Service[func(int64)]
+	canvasImageTrim     driver.Service[func()]
 	renderDrawings      driver.Service[func(*surface, uint32, *driver.RenderDrawingRequest)]
 	releaseOffscreens   driver.Service[func(uint64)]
 	purchases           driver.Service[func(*surface, *driver.MountItem)]
@@ -149,6 +150,7 @@ func (*surface) EnableCanvasImages() {
 	canvasImageReleases.Enable(func(s *surface, key string) { apple.ReleaseCanvasImage(s, key) })
 	canvasImageClear.Enable(func(s *surface) { apple.ReleaseCanvasImages(s) })
 	canvasImageLimit.Enable(apple.SetImageCacheLimit)
+	canvasImageTrim.Enable(apple.TrimCanvasImages)
 }
 
 // EnableRenderDrawing implements driver.RenderDrawingEnabler.

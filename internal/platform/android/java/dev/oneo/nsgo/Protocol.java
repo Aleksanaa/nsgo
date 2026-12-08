@@ -169,6 +169,8 @@ final class Protocol {
                 return true;
             case EXT_ATTEST:
                 return true;
+            case EXT_TRIM_MEMORY:
+                return true;
             default:
                 return false;
         }
@@ -275,12 +277,16 @@ final class Protocol {
     static final int EXT_AGE_SIGNALS = 17;
     /** A JSON command for package attest to the Play Integrity hook (Attestation), answered by ATTEST_REPORT. */
     static final int EXT_ATTEST = 18;
+    /** Drops unkept entries from the runtime's canvas image cache after memory pressure handlers return. */
+    static final int EXT_TRIM_MEMORY = 19;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_NOW_PLAYING and publishes through a MediaSession (capNowPlaying in protocol.go). */
     static final int CAP_NOW_PLAYING = 4;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_AGE_SIGNALS with Play's Age Signals SDK present (capAgeSignals in protocol.go). */
     static final int CAP_AGE_SIGNALS = 8;
     /** The environment's fifth capability byte's bit for a runtime with Play Integrity on the classpath and android.play_integrity_project configured (capAttest in protocol.go). */
     static final int CAP_ATTEST = 16;
+    /** The environment's fifth capability byte's bit for a runtime that reads EXT_TRIM_MEMORY (capTrimMemory in protocol.go). */
+    static final int CAP_TRIM_MEMORY = 32;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;
@@ -394,6 +400,28 @@ final class Protocol {
     static final int AGE_SIGNALS_REPLY = 45;
     /** What the Play Integrity hook reports for package attest: JSON (driver.ReportAttest). */
     static final int ATTEST_REPORT = 46;
+    /** System memory pressure from ComponentCallbacks2.onTrimMemory or onLowMemory: one MemoryPressure byte. */
+    static final int MEMORY_PRESSURE = 47;
+
+    // MemoryPressure levels, matching driver.MemoryPressure.
+    static final int MEMORY_PRESSURE_WARNING = 1;
+    static final int MEMORY_PRESSURE_CRITICAL = 2;
+
+    /** Maps android.content.ComponentCallbacks2.TRIM_MEMORY_* levels to MEMORY_PRESSURE_* (0 when below warning). */
+    static int memoryPressureOfTrim(int level) {
+        switch (level) {
+            case 15: // TRIM_MEMORY_RUNNING_CRITICAL
+            case 80: // TRIM_MEMORY_COMPLETE
+                return MEMORY_PRESSURE_CRITICAL;
+            case 10: // TRIM_MEMORY_RUNNING_LOW
+            case 20: // TRIM_MEMORY_UI_HIDDEN
+            case 40: // TRIM_MEMORY_BACKGROUND
+            case 60: // TRIM_MEMORY_MODERATE
+                return MEMORY_PRESSURE_WARNING;
+            default:
+                return 0;
+        }
+    }
 
     // What EXT_NOW_PLAYING asks, as nowplaying.go has them.
     static final int NOW_PLAYING_CLEAR = 0;

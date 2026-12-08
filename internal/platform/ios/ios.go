@@ -1154,6 +1154,13 @@ func (s *surface) observe() {
 	on(apple.Global("/System/Library/Frameworks/Foundation.framework/Foundation", "NSCurrentLocaleDidChangeNotification"), refresh)
 	on(apple.Global(uikitPath, "UIKeyboardWillChangeFrameNotification"), func(note objc.ID) { s.keyboardMoved(note, false) })
 	on(apple.Global(uikitPath, "UIKeyboardWillHideNotification"), func(note objc.ID) { s.keyboardMoved(note, true) })
+	if s.scene == 0 {
+		on(apple.Global(uikitPath, "UIApplicationDidReceiveMemoryWarningNotification"), func(objc.ID) {
+			if s.engine != nil && !s.closed {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventMemoryPressure, Index: int(driver.MemoryPressureCritical)})
+			}
+		})
+	}
 }
 
 // uiWindow is the window the surface shows in, 0 while it is in none.
@@ -1636,6 +1643,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemImageCacheLimit:
 			if lim, ok := canvasImageLimit.Get(); ok {
 				lim(it.Bytes)
+			}
+			continue
+		case driver.ItemTrimMemory:
+			apple.TrimImageCache()
+			if trim, ok := canvasImageTrim.Get(); ok {
+				trim()
 			}
 			continue
 		case driver.ItemAnnounce:

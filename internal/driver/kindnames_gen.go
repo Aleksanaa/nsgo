@@ -145,6 +145,7 @@ var itemKindNames = map[ItemKind]string{
 	ItemIdleTime:                "ItemIdleTime",
 	ItemAgeRange:                "ItemAgeRange",
 	ItemWatchPointer:            "ItemWatchPointer",
+	ItemTrimMemory:              "ItemTrimMemory",
 }
 
 // String returns the kind's name, as a log or an event prints it.
@@ -281,6 +282,7 @@ var eventKindNames = map[EventKind]string{
 	EventOrientationError:      "EventOrientationError",
 	EventCaretDrag:             "EventCaretDrag",
 	EventPointerWatch:          "EventPointerWatch",
+	EventMemoryPressure:        "EventMemoryPressure",
 }
 
 // String returns the kind's name, as a log or an event prints it.

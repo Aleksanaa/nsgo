@@ -121,6 +121,19 @@ cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 - `cx.Env().DisplayServer()` reports `"x11"` or `"wayland"` from GDK's display on Linux, and is empty elsewhere.
 - `cx.Env().HardwareConcurrency()` and `DeviceMemoryGB()` report logical CPU cores and approximate RAM in GiB (from `navigator` on the web, 0 when absent, and native equivalents elsewhere).
 - `cx.Env().ThermalState()` and `LowPowerMode()` help an app ease its work.
+- `cx.OnMemoryPressure` runs on the engine goroutine when the system warns that memory is short (`core.MemoryPressureWarning` or `core.MemoryPressureCritical`), until the scope ends. After all handlers return, NSGo drops its own rebuildable caches (unkept image caches and idle decoded sounds) and returns unused heap memory with `runtime/debug.FreeOSMemory`:
+
+```go
+cx.OnMemoryPressure(func(level core.MemoryPressure) {
+	if level == core.MemoryPressureCritical {
+		dropAllCaches()
+	} else {
+		trimOptionalCaches()
+	}
+})
+```
+
+In headless tests, `nsgotest.App.SimulateMemoryPressure` drives either level.
 
 ## Battery
 

@@ -22,6 +22,7 @@ var (
 	linuxCanvasRelease     driver.Service[func(*window, string)]
 	linuxCanvasClose       driver.Service[func(*window)]
 	linuxCanvasLimit       driver.Service[func(*window, int64)]
+	linuxCanvasTrim        driver.Service[func(*window)]
 	linuxRenderDrawings    driver.Service[func(*window, uint32, *driver.RenderDrawingRequest)]
 	linuxOffscreenShow     driver.Service[func(*window, *view, *imageSlot, driver.ImageSource)]
 	linuxReleaseOffscreens driver.Service[func(*window, uint64)]
@@ -88,6 +89,7 @@ func (*window) EnableCanvasImages() {
 	linuxCanvasRelease.Enable((*window).releaseCanvasImage)
 	linuxCanvasClose.Enable((*window).closeCanvasImages)
 	linuxCanvasLimit.Enable((*window).setCanvasImageCacheLimit)
+	linuxCanvasTrim.Enable((*window).trimCanvasImages)
 }
 
 // EnableCanvasVertices implements driver.CanvasVerticesEnabler.

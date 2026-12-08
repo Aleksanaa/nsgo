@@ -34,7 +34,7 @@ func allowedPublicDriverType(name string) bool {
 		"LayoutAnimation", "LayoutCurve", "LayoutProperty", "LayoutTransition",
 		"Length", "Lifecycle", "LineCap", "LineDash",
 		"LineJoin", "LiveRegion", "LocaleSettings", "LocationFix",
-		"LocationOptions", "LowPowerMode", "Matrix3D", "MemorySecrets", "MenuBarMode",
+		"LocationOptions", "LowPowerMode", "Matrix3D", "MemoryPressure", "MemorySecrets", "MenuBarMode",
 		"MenuIcon", "MenuRole", "ModalAnimation", "ModalPresentation", "Modifiers",
 		"MotionOptions", "MotionSample", "MotionSensors", "MouseButton",
 		"StepSample", "ActivityKinds", "ActivityConfidence", "ActivitySample",
