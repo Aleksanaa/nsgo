@@ -338,6 +338,29 @@ func baseListForm(cx *core.Scope, last *core.Signal[string]) Form {
 	}}
 }
 
+func baseSwipeActionsForm(cx *core.Scope, last *core.Signal[string]) Form {
+	tr := locales.For(cx)
+	group := base.NewSwipeActionsGroup()
+	return Form{Name: "base.SwipeActions", Fill: true, Stage: func() core.Node {
+		var rows []core.Node
+		for _, person := range demoPeople[:3] {
+			rows = append(rows, base.SwipeActions{
+				Group:            group,
+				ContentStyleFunc: bareInk(cx),
+				ActionStyleFunc:  bareInk(cx),
+				Leading: []base.SwipeAction{
+					{Label: tr.MenusArchive(), OnPress: func() { last.Set("base.SwipeActions: " + tr.MenusArchive() + " " + person) }},
+				},
+				Trailing: []base.SwipeAction{
+					{Label: tr.MenusDelete(), Role: base.SwipeActionDestructive, OnPress: func() { last.Set("base.SwipeActions: " + tr.MenusDelete() + " " + person) }},
+				},
+				Child: core.View{Style: bareRow, Children: []core.Node{bareText(cx, person)}},
+			})
+		}
+		return core.View{Style: core.Style{Gap: 4}, Children: rows}
+	}}
+}
+
 func baseCommitGraphForm(cx *core.Scope, last *core.Signal[string]) Form {
 	tr := locales.For(cx)
 	selection := base.NewSelection(cx, false)

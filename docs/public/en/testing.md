@@ -51,7 +51,7 @@ An app started with a function, `nsgo.Run(func(app *core.Scope) {...})`, is test
 ## Steps
 
 - **Press and type**: `Press`, `DoublePress`, `LongPress`, `Type`, `Clear`, `Key("mod+a")`, `DragCaret`.
-- **Pointer**: `Hover`, `RightClick`, `Drag`, `DragTo`, `Pan`, `Pinch`, `Scroll`, `ScrollIntoView`.
+- **Pointer**: `Hover`, `RightClick`, `Drag`, `DragTo`, `Pan`, `SwipeAction`, `Pinch`, `Scroll`, `ScrollIntoView`.
 - **Focus**: `Focus`, then `Key("Return")`.
 - **Menus and alerts**: `ChooseMenu`, `ChoosePopup`; `Alerts()` lists alerts and `Answer` picks an action. An unanswered alert gets its cancel action.
 - **Windows and tray**: `Surfaces()` lists windows, panels and tray views; `Surface("title:Settings")` acts on one, and `Surface.Window()` reads the window commands it sent. `Trays()` and `Tray("index:0")` inspect live tray icons (`Title`, `Tooltip`, `Icon`, `Template`, `HasView`, `Visible`, `Surface`), and `ClickTray` invokes primary or secondary tray clicks headless and on macOS, Windows and Linux targets. `CloseWindow` and `RequestQuit` test closing.

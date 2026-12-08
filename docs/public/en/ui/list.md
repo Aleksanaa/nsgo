@@ -55,3 +55,32 @@ ui.List{
 ## Loading and scrolling
 
 `OnLoadMore` runs near the end. `Ref` scrolls with `ScrollToIndex` and `ScrollToEnd`. More in [Lists and scrolling](../lists.md).
+
+## Swipe actions
+
+Wrap a row in `ui.SwipeActions` (or `base.SwipeActions` for custom styling) to reveal leading or trailing actions on horizontal swipe, with full-swipe execution for `ui.SwipeActionDanger` (or `FullSwipeLeading` / `FullSwipeTrailing`), custom accessibility actions for VoiceOver and TalkBack, and a secondary-click / long-press context menu unless `NoContextMenu` is set:
+
+```go
+group := ui.NewSwipeActionsGroup()
+core.List{
+	Count: count, Key: func(i int) any { return items[i].ID },
+	Row: func(cx *core.Scope, row core.ListRow) core.Node {
+		return ui.SwipeActions{
+			Group:    group,
+			ResetKey: func() any { return items[row.Index()].ID },
+			TrailingFunc: func() []ui.SwipeAction {
+				item := items[row.Index()]
+				return []ui.SwipeAction{{
+					Label:   "Delete",
+					Icon:    lucide.Trash,
+					Variant: ui.SwipeActionDanger,
+					OnPress: func() { remove(item.ID) },
+				}}
+			},
+			Child: rowContent(cx, row),
+		}
+	},
+}
+```
+
+Share one `ui.NewSwipeActionsGroup()` across a list so revealing one row closes any other open row, and pass `ResetKey` inside recycled `core.List` cells so a reused cell snaps closed. In tests, drive swipe rows with `app.SwipeAction(selector, name)` or `app.AccessibilityAction(selector, name)`.

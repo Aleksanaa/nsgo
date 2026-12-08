@@ -695,6 +695,198 @@ func (a *App) SwipeClose(selector string) {
 	a.dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: m.ID})
 }
 
+// SwipeAction swipes the swipe-actions row selector matches (or is inside) to
+// reveal the action named action (matching its Name or Label) and presses it.
+// If the action is already revealed it presses it directly.
+func (a *App) SwipeAction(selector, action string) {
+	a.t.Helper()
+	a.done()
+	a.step("swipeAction(%s, %q)", selector, action)
+	m := a.Find(selector)
+
+	var row *View
+	var wantLabel string
+	for p := m; p != nil; p = p.Parent {
+		if lbl, ok := matchAccessibilityAction(p.Props.ActionList(), action); ok {
+			if findPanTarget(p) != nil {
+				row, wantLabel = p, lbl
+				break
+			}
+		}
+		if findSwipeButton(p, action, action, false) != nil && findPanTarget(p) != nil {
+			row, wantLabel = p, action
+			break
+		}
+	}
+	if row == nil {
+		a.t.Fatalf("nsgotest: %q offers no swipe action %q", selector, action)
+	}
+	if wantLabel == "" {
+		wantLabel = action
+	}
+
+	pressButton := func(btn *View) {
+		a.t.Helper()
+		_, page := btn.center()
+		if a.target != nil {
+			page = a.target.reveal(btn)
+		}
+		a.pressAt(btn, page, 0, driver.Modifiers{})
+		a.done()
+	}
+
+	if btn := findSwipeButton(row, action, wantLabel, true); btn != nil {
+		pressButton(btn)
+		return
+	}
+
+	pan := findPanTarget(row)
+	if pan == nil {
+		a.t.Fatalf("nsgotest: %q has no swipe pan target", selector)
+	}
+
+	// Pick swipe direction from the hidden button's edge inside row: a button
+	// at the physical left edge is revealed by swiping right (+1), and one at
+	// the physical right edge by swiping left (-1).
+	dirs := []int{-1, 1}
+	var trayW driver.Points
+	if hidden := findSwipeButton(row, action, wantLabel, false); hidden != nil {
+		tray := directChildOf(row, hidden)
+		if tray != nil {
+			trayW = tray.Frame.Size.Width
+			rw := row.Frame.Size.Width
+			if rw > 0 {
+				atLeft := tray.Frame.Origin.X <= 1 && tray.Frame.Origin.X+trayW < rw-1
+				atRight := tray.Frame.Origin.X > 1 && tray.Frame.Origin.X+trayW >= rw-1
+				if atLeft {
+					dirs = []int{1, -1}
+				} else if atRight {
+					dirs = []int{-1, 1}
+				}
+			}
+		}
+	}
+
+	rowID, panID := row.ID, pan.ID
+	for i, dir := range dirs {
+		curPan := a.views[panID]
+		curRow := a.views[rowID]
+		if curPan == nil || curRow == nil {
+			break
+		}
+		if a.target != nil {
+			a.target.reveal(curPan)
+			if p := a.views[panID]; p != nil {
+				curPan = p
+			}
+			if r := a.views[rowID]; r != nil {
+				curRow = r
+			}
+		}
+		rw := curRow.Frame.Size.Width
+		dist := driver.Points(120)
+		if rw > 0 {
+			dist = min(max(trayW, rw*0.42), rw*0.50)
+			if dist < 36 {
+				dist = min(driver.Points(36), rw*0.50)
+			}
+		}
+		if i > 0 {
+			// Reversing after an opposite swipe: travel further to cross closed.
+			dist = min(dist+max(trayW, rw*0.25), rw*0.75)
+		}
+		local := driver.Point{X: curPan.Frame.Size.Width * 0.75, Y: curPan.Frame.Size.Height / 2}
+		if dir > 0 {
+			local.X = curPan.Frame.Size.Width * 0.25
+		}
+		start := curPan.pagePoint(local)
+		a.drag(curPan, start, []driver.Point{{X: driver.Points(dir) * dist, Y: 0}})
+
+		if curRow = a.views[rowID]; curRow != nil {
+			if btn := findSwipeButton(curRow, action, wantLabel, true); btn != nil {
+				pressButton(btn)
+				return
+			}
+		}
+	}
+	a.t.Fatalf("nsgotest: swipe action %q on %q did not reveal a pressable button\n%s", action, selector, a.Dump())
+}
+
+func matchAccessibilityAction(actions []core.AccessibilityAction, want string) (string, bool) {
+	for _, act := range actions {
+		if act.Name == want {
+			return cmp.Or(act.Label, act.Name), true
+		}
+	}
+	for _, act := range actions {
+		if act.Label == want {
+			return act.Label, true
+		}
+	}
+	return "", false
+}
+
+func findPanTarget(root *View) *View {
+	var found *View
+	var walk func(*View)
+	walk = func(v *View) {
+		if found != nil || v == nil {
+			return
+		}
+		for _, c := range v.Children {
+			if c.Events.Has(driver.EventPan) {
+				found = c
+				return
+			}
+			walk(c)
+		}
+	}
+	walk(root)
+	if found != nil {
+		return found
+	}
+	if root.Events.Has(driver.EventPan) {
+		return root
+	}
+	return nil
+}
+
+func directChildOf(ancestor, desc *View) *View {
+	for p := desc; p != nil; p = p.Parent {
+		if p.Parent == ancestor {
+			return p
+		}
+	}
+	return nil
+}
+
+func findSwipeButton(root *View, wantName, wantLabel string, requireRevealed bool) *View {
+	var found *View
+	var walk func(v *View, blocked bool)
+	walk = func(v *View, blocked bool) {
+		if found != nil || v == nil {
+			return
+		}
+		if v != root {
+			if v.Props.ElementsHidden || v.Props.PointerEvents == driver.PointerEventsNone || v.Props.Disabled {
+				blocked = true
+			}
+			if v.Props.Role == driver.RoleButton && v.Events.Has(driver.EventPress) {
+				matched := v.Props.TestID == wantName || v.Props.Label == wantLabel || v.Props.Label == wantName
+				if matched && (!requireRevealed || !blocked) {
+					found = v
+					return
+				}
+			}
+		}
+		for _, c := range v.Children {
+			walk(c, blocked)
+		}
+	}
+	walk(root, false)
+	return found
+}
+
 // PresentModal reports that the platform presents the modal around what
 // selector matches at size, with insets covered, as an iOS sheet does.
 func (a *App) PresentModal(selector string, size driver.Size, insets driver.Edges) {
