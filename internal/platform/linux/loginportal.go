@@ -90,6 +90,7 @@ func (c *portalLogin) next() {
 	c.serial++
 	serial := c.serial
 	r := c.commands[0]
+	ensureLoginPortalCallbacks()
 	bindPermissions()
 	bindSession()
 	appID := currentLinuxSandbox(c.root.opts.ID).appID
@@ -181,6 +182,7 @@ func (c *portalLogin) next() {
 }
 
 func (c *portalLogin) subscribe() {
+	ensureLoginPortalCallbacks()
 	c.sub = gDBusConnectionSignalSubscribe(c.bus, cstr(portalDesktopName), cstr(portalRequestIface), cstr("Response"),
 		cstr(c.path), nil, 0, cbLoginPortalResponse, c.root.handle, 0)
 }
