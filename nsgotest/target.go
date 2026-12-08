@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1262,12 +1263,11 @@ func (a *App) Screenshot(name string) {
 	png, fallback := a.capturePNG()
 	encoded := base64.RawURLEncoding.EncodeToString([]byte(name))
 	// The tool saves it: the app may run on a phone, or in a browser. A device's log keeps lines of a few kilobytes, so it goes in chunks, each with the PNG's length and CRC-32, which the tool checks the joined chunks against: a log that drops or cuts lines, as HarmonyOS's hilog does when it throttles an app, fails the test instead of saving a corrupt image.
-	data := base64.StdEncoding.EncodeToString(png)
 	sum := fmt.Sprintf("%d:%08x", len(png), crc32.ChecksumIEEE(png))
 	if fallback {
 		sum += ":fallback"
 	}
-	// A target whose console cannot carry the chunks, as an iPhone's, has the tool copy the PNG from a file instead.
+	// A target whose console cannot carry the chunks, as an iPhone's or Android device's, has the tool copy the PNG from a file instead.
 	if dir := os.Getenv("NSGO_TEST_SCREENSHOT_DIR"); dir != "" {
 		file, err := writeScreenshotFile(dir, png)
 		if err == nil {
@@ -1276,6 +1276,7 @@ func (a *App) Screenshot(name string) {
 		}
 		a.t.Logf("nsgotest: screenshot %q: %v; printing it instead", name, err)
 	}
+	data := base64.StdEncoding.EncodeToString(png)
 	const chunk = 3000
 	n := (len(data) + chunk - 1) / chunk
 	for i := range n {
@@ -1286,14 +1287,18 @@ func (a *App) Screenshot(name string) {
 // screenshotFiles numbers the screenshot files a test process writes.
 var screenshotFiles atomic.Int64
 
-// writeScreenshotFile saves png under dir, a directory relative to the home directory, and returns the file's path relative to it.
+// writeScreenshotFile saves png under dir, a directory relative to the app's container root (the home directory on iOS and desktop, or the parent of NSGO_CACHE_DIR / NSGO_DATA_DIR on Android), and returns the file's path relative to it.
 func writeScreenshotFile(dir string, png []byte) (string, error) {
-	home, err := os.UserHomeDir()
+	root, err := screenshotFileRoot()
 	if err != nil {
 		return "", err
 	}
+	return writeScreenshotFileAt(root, dir, png)
+}
+
+func writeScreenshotFileAt(root, dir string, png []byte) (string, error) {
 	file := filepath.Join(dir, fmt.Sprintf("shot-%d-%d.png", os.Getpid(), screenshotFiles.Add(1)))
-	path := filepath.Join(home, file)
+	path := filepath.Join(root, file)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
@@ -1301,6 +1306,24 @@ func writeScreenshotFile(dir string, png []byte) (string, error) {
 		return "", err
 	}
 	return filepath.ToSlash(file), nil
+}
+
+// screenshotFileRoot returns the app's writable container root for NSGO_TEST_SCREENSHOT_DIR.
+func screenshotFileRoot() (string, error) {
+	return screenshotFileRootFor(runtime.GOOS, os.Getenv, os.UserHomeDir)
+}
+
+func screenshotFileRootFor(goos string, getenv func(string) string, userHomeDir func() (string, error)) (string, error) {
+	if goos == "android" {
+		// Go's os.UserHomeDir falls back to /sdcard on Android when HOME is unset, which scoped storage forbids apps from writing. The Android runtime passes NSGO_CACHE_DIR (<dataDir>/cache) and NSGO_DATA_DIR (<dataDir>/files), whose parent matches run-as's working directory.
+		if dir := getenv("NSGO_CACHE_DIR"); dir != "" {
+			return filepath.Dir(filepath.Clean(dir)), nil
+		}
+		if dir := getenv("NSGO_DATA_DIR"); dir != "" {
+			return filepath.Dir(filepath.Clean(dir)), nil
+		}
+	}
+	return userHomeDir()
 }
 
 // screenshotPNG settles and captures the app as the platform shows it.

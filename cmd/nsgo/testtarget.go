@@ -38,11 +38,11 @@ type targetRunner struct {
 	close func()
 	// timesFromStart reports that run holds the test to -timeout itself, from the moment the test host starts, so the context it gets carries no deadline.
 	timesFromStart bool
-	// fetch, when set, copies a file a test host wrote on the target, named relative to its home, as a screenshot it saved to a file rather than printing it (screenshotFileDirEnv).
+	// fetch, when set, copies a file a test host wrote on the target, named relative to its container root, as a screenshot it saved to a file rather than printing it (screenshotFileDirEnv).
 	fetch func(file string) ([]byte, error)
 }
 
-// screenshotFileDirEnv names the directory, relative to the test host's home, nsgotest saves its screenshots to as files, printing only where it put each, for a target whose console drops a burst of output, as devicectl's does for an iPhone: https://github.com/nsgo-dev/nsgo/issues/3390.
+// screenshotFileDirEnv names the directory, relative to the test host's container root, nsgotest saves its screenshots to as files, printing only where it put each, for a target whose console drops a burst of output, as devicectl's does for an iPhone and logcat's does for Android: https://github.com/nsgo-dev/nsgo/issues/3390, https://github.com/nsgo-dev/nsgo/issues/3449.
 const screenshotFileDirEnv = "NSGO_TEST_SCREENSHOT_DIR"
 
 // targetDeviceLostError stops a target run once when the device disappears; a transient test-level failure remains attached to that test instead.

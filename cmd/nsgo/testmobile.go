@@ -513,7 +513,16 @@ func androidTestRunner(ctx context.Context, p *project, dir string, opts testOpt
 	if err := d.run(ctx, "install", "-r", apk); err != nil {
 		return targetRunner{}, err
 	}
-	stop := func(ctx context.Context) { d.run(ctx, "shell", "am", "force-stop", test.ID) }
+	return newAndroidTestRunner(ctx, d, test.ID, opts.timeout), nil
+}
+
+// androidScreenshotDir is where, in its private data directory, a test host on Android saves its screenshots: under cache, which Android clears on its own and run-as can read and remove between runs.
+const androidScreenshotDir = "cache/nsgo-screenshots"
+
+var androidCopyRetryDelay = time.Second
+
+func newAndroidTestRunner(ctx context.Context, d device, id string, timeout time.Duration) targetRunner {
+	stop := func(ctx context.Context) { d.run(ctx, "shell", "am", "force-stop", id) }
 	return targetRunner{
 		run: func(ctx context.Context, args, env []string, out io.Writer) (int, error) {
 			runCtx, cancel := context.WithCancelCause(ctx)
@@ -524,16 +533,13 @@ func androidTestRunner(ctx context.Context, p *project, dir string, opts testOpt
 				return -1, deviceLaunchError(runCtx, "Android test app", err)
 			}
 			stop(runCtx)
+			// Clear screenshots left by an earlier test or crashed run before starting this test; the current test's files stay until targetResult copies them after run returns.
+			_ = clearAndroidScreenshots(runCtx, d, id)
 			if err := d.run(runCtx, "logcat", "-c"); err != nil {
 				return -1, deviceLaunchError(runCtx, "Android test app", err)
 			}
 			token := strconv.FormatInt(time.Now().UnixNano(), 36)
-			envMap := map[string]string{"NSGO_TEST_RUN": token}
-			for _, kv := range env {
-				k, v, _ := strings.Cut(kv, "=")
-				envMap[k] = v
-			}
-			payload, _ := json.Marshal(map[string]any{"args": args, "env": envMap})
+			payload, _ := json.Marshal(map[string]any{"args": args, "env": androidTestEnv(token, env)})
 			cmd := exec.CommandContext(runCtx, d.adb, "-s", d.serial, "logcat", "-v", "raw", "-s", "nsgo:I")
 			logs, err := cmd.StdoutPipe()
 			if err != nil {
@@ -548,7 +554,7 @@ func androidTestRunner(ctx context.Context, p *project, dir string, opts testOpt
 				cmd.Wait()
 				stop(context.Background())
 			}()
-			if err := d.run(runCtx, "shell", "am", "start", "-S", "-n", test.ID+androidComponent,
+			if err := d.run(runCtx, "shell", "am", "start", "-S", "-n", id+androidComponent,
 				"--es", "nsgo.test", base64.StdEncoding.EncodeToString(payload)); err != nil {
 				if runCtx.Err() != nil {
 					cmd.Process.Kill()
@@ -565,8 +571,8 @@ func androidTestRunner(ctx context.Context, p *project, dir string, opts testOpt
 				return errors.New("the device's log ended")
 			}, func() {
 				launchTimer.Stop()
-				if opts.timeout > 0 {
-					testTimer = time.AfterFunc(opts.timeout, func() { cancel(errDeviceTestTimeout) })
+				if timeout > 0 {
+					testTimer = time.AfterFunc(timeout, func() { cancel(errDeviceTestTimeout) })
 				}
 			}, func() {
 				cmd.Process.Kill()
@@ -588,21 +594,104 @@ func androidTestRunner(ctx context.Context, p *project, dir string, opts testOpt
 				}
 				switch cause := context.Cause(runCtx); {
 				case errors.Is(cause, errDeviceTestTimeout):
-					return -1, timeoutError(opts.timeout)
+					return -1, timeoutError(timeout)
 				case errors.Is(cause, errDeviceLaunchTimeout):
 					return -1, fmt.Errorf("launch Android test app: the test host did not start within %v", simulatorLaunchTimeout)
 				}
-				return -1, testContextError(ctx, opts.timeout)
+				return -1, testContextError(ctx, timeout)
 			}
 			return -1, readErr
 		},
 		timesFromStart: true,
+		fetch:          func(file string) ([]byte, error) { return copyFromAndroidContainer(ctx, d, id, file) },
 		// Each test stops the app before and after it runs; the test build stays installed until the last test ends, then goes so it does not sit beside the app.
 		close: func() {
 			stop(context.Background())
-			d.run(context.Background(), "uninstall", test.ID)
+			d.run(context.Background(), "uninstall", id)
 		},
-	}, nil
+	}
+}
+
+// androidTestEnv builds the environment map for an Android test intent, setting NSGO_TEST_RUN and NSGO_TEST_SCREENSHOT_DIR so screenshots avoid logcat burst drops.
+func androidTestEnv(token string, env []string) map[string]string {
+	envMap := map[string]string{"NSGO_TEST_RUN": token}
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		envMap[k] = v
+	}
+	// Android's logd drops chunks from a large screenshot burst, so the test host saves each to a file in its container, which fetch copies back.
+	envMap[screenshotFileDirEnv] = androidScreenshotDir
+	return envMap
+}
+
+// clearAndroidScreenshots removes temporary screenshots from the test app's private cache directory before a test run.
+func clearAndroidScreenshots(ctx context.Context, d device, id string) error {
+	return d.run(ctx, "shell", "run-as", id, "rm", "-rf", androidScreenshotDir)
+}
+
+// isSafeAndroidContainerPath reports whether file is a local relative path safe to pass to adb exec-out run-as cat.
+func isSafeAndroidContainerPath(file string) bool {
+	if !filepath.IsLocal(file) || strings.HasPrefix(file, "-") {
+		return false
+	}
+	return !strings.ContainsAny(file, "\\ \t\r\n'\"$`|&;<>()[]{}!*?~#")
+}
+
+// androidExecOutError detects remote command failures that adb exec-out writes onto stdout while exiting with code 0.
+func androidExecOutError(out []byte) error {
+	if len(out) == 0 {
+		return errors.New("empty response from adb exec-out")
+	}
+	for _, prefix := range [][]byte{
+		[]byte("run-as:"),
+		[]byte("cat:"),
+		[]byte("/system/bin/sh:"),
+		[]byte("sh:"),
+	} {
+		if bytes.HasPrefix(out, prefix) {
+			return errors.New(strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}
+
+// copyFromAndroidContainer reads file, a path relative to the debuggable app id's data directory on the device, with adb exec-out run-as.
+func copyFromAndroidContainer(ctx context.Context, d device, id, file string) ([]byte, error) {
+	if !isSafeAndroidContainerPath(file) {
+		return nil, fmt.Errorf("%q is not a path inside the app's container", file)
+	}
+	var err error
+	for attempt := range 3 {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(androidCopyRetryDelay):
+			}
+		}
+		cmd := exec.CommandContext(ctx, d.adb, "-s", d.serial, "exec-out", "run-as", id, "cat", file)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, runErr := cmd.Output()
+		if runErr == nil {
+			if outErr := androidExecOutError(out); outErr == nil {
+				return out, nil
+			} else {
+				err = outErr
+				continue
+			}
+		}
+		detail := strings.TrimSpace(stderr.String())
+		if detail == "" {
+			detail = strings.TrimSpace(string(out))
+		}
+		if detail != "" {
+			err = fmt.Errorf("%w: %s", runErr, detail)
+		} else {
+			err = runErr
+		}
+	}
+	return nil, err
 }
 
 const androidTimeoutLogTail = 128 << 10
