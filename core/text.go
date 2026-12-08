@@ -34,7 +34,10 @@ type LineLayout interface {
 // half the font size. Headless tests use it.
 type ApproxTextEngine struct{}
 
-var approxTextPool = sync.Pool{New: func() any { return &approxText{} }}
+var (
+	approxTextPool   = sync.Pool{New: func() any { return &approxText{} }}
+	approxLayoutPool = sync.Pool{New: func() any { return &ApproxLayout{} }}
+)
 
 // Prepare implements TextEngine.
 func (ApproxTextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
@@ -66,6 +69,9 @@ type ApproxLayout struct {
 	// inline single-line backing arrays avoid heap slices for the common case.
 	lineTextBuf [1]string
 	lineBoxBuf  [1]TextLine
+	// pooled marks a layout handed out by approxText.Layout so Release
+	// returns it to approxLayoutPool at most once.
+	pooled bool
 }
 
 type approxBox struct {
@@ -74,7 +80,49 @@ type approxBox struct {
 }
 
 // Release implements TextLayout.
-func (*ApproxLayout) Release() {}
+func (l *ApproxLayout) Release() {
+	if l == nil || !l.pooled {
+		return
+	}
+	l.pooled = false
+	l.Size = Size{}
+	l.carets = nil
+	l.caretsReady = false
+	l.srcText = ""
+	l.srcCW = 0
+	l.srcAtts = nil
+	l.rawSingle = approxLine{}
+	l.hasSingle = false
+	l.lineTextBuf[0] = ""
+	l.lineBoxBuf[0] = TextLine{}
+
+	const maxPooledCap = 16
+	if cap(l.rawLines) <= maxPooledCap {
+		clear(l.rawLines)
+		l.rawLines = l.rawLines[:0]
+	} else {
+		l.rawLines = nil
+	}
+	if cap(l.Lines) > 1 && cap(l.Lines) <= maxPooledCap {
+		clear(l.Lines)
+		l.Lines = l.Lines[:0]
+	} else {
+		l.Lines = nil
+	}
+	if cap(l.lines) > 1 && cap(l.lines) <= maxPooledCap {
+		clear(l.lines)
+		l.lines = l.lines[:0]
+	} else {
+		l.lines = nil
+	}
+	if cap(l.attachments) <= maxPooledCap {
+		clear(l.attachments)
+		l.attachments = l.attachments[:0]
+	} else {
+		l.attachments = nil
+	}
+	approxLayoutPool.Put(l)
+}
 
 // TextLines implements LineLayout.
 func (l *ApproxLayout) TextLines() []TextLine { return l.lines }
@@ -164,13 +212,13 @@ func (a approxText) wordWidth(word string, at int) Points {
 	return w
 }
 
-func (a approxText) lines(maxWidth Points) []approxLine {
-	var out []approxLine
+func (a approxText) appendLines(out []approxLine, maxWidth Points) []approxLine {
 	cw := a.charWidth()
 	lh := a.lineHeight()
 	font := driver.FontExtent{Ascent: lh, XHeight: a.t.Style.Font.Size / 2}
 	var line approxLine
 	started := false
+	contiguous := false
 	start := 0 // the paragraph's byte offset
 	flush := func() {
 		line.ascent, line.height = lh, lh
@@ -185,16 +233,25 @@ func (a approxText) lines(maxWidth Points) []approxLine {
 		}
 		line.height = line.ascent + below
 		out = append(out, line)
-		line, started = approxLine{}, false
+		line, started, contiguous = approxLine{}, false, false
 	}
 	place := func(word string, at int) {
 		if started {
-			line.text += " "
 			line.width += cw
+			if contiguous && at == line.end+1 {
+				line.end = at + len(word)
+				line.text = a.t.Text[line.start:line.end]
+			} else {
+				contiguous = false
+				line.text += " " + word
+				line.end = at + len(word)
+			}
 		} else {
 			line.start = at
+			line.end = at + len(word)
+			line.text = word
+			contiguous = true
 		}
-		line.end = at + len(word)
 		for i, r := range word {
 			if k := a.attachmentAt(at + i); r == driver.AttachmentRune && k >= 0 {
 				line.atts = append(line.atts, approxAtt{index: k, x: line.width})
@@ -203,7 +260,6 @@ func (a approxText) lines(maxWidth Points) []approxLine {
 				line.width += cw
 			}
 		}
-		line.text += word
 		started = true
 	}
 	for para := range strings.SplitSeq(a.t.Text, "\n") {
@@ -420,14 +476,14 @@ func (a *approxText) Measure(maxWidth Points) Size {
 }
 
 func (a *approxText) Layout(size Size) driver.TextLayout {
+	l := approxLayoutPool.Get().(*ApproxLayout)
+	l.pooled = true
 	if line, ok := a.singleLine(size.Width + 0.01); ok {
-		l := &ApproxLayout{
-			Size:      size,
-			srcText:   a.t.Text,
-			srcCW:     a.charWidth(),
-			rawSingle: line,
-			hasSingle: true,
-		}
+		l.Size = size
+		l.srcText = a.t.Text
+		l.srcCW = a.charWidth()
+		l.rawSingle = line
+		l.hasSingle = true
 		fs := a.t.Style.Font.Size
 		l.lineTextBuf[0] = line.text
 		l.Lines = l.lineTextBuf[:1]
@@ -437,23 +493,36 @@ func (a *approxText) Layout(size Size) driver.TextLayout {
 		l.lines = l.lineBoxBuf[:1]
 		return l
 	}
-	lines := a.lines(size.Width + 0.01)
-	l := &ApproxLayout{
-		Size:     size,
-		srcText:  a.t.Text,
-		srcCW:    a.charWidth(),
-		srcAtts:  a.t.Attachments,
-		rawLines: lines,
+	lines := a.appendLines(l.rawLines[:0], size.Width+0.01)
+	l.Size = size
+	l.srcText = a.t.Text
+	l.srcCW = a.charWidth()
+	l.srcAtts = a.t.Attachments
+	l.rawLines = lines
+	if n := len(a.t.Attachments); n > 0 {
+		if cap(l.attachments) >= n {
+			l.attachments = l.attachments[:n]
+			clear(l.attachments)
+		} else {
+			l.attachments = make([]approxBox, n)
+		}
+	} else {
+		l.attachments = l.attachments[:0]
 	}
-	if len(a.t.Attachments) > 0 {
-		l.attachments = make([]approxBox, len(a.t.Attachments))
-	}
-	if len(lines) == 1 {
+	if len(lines) <= 1 {
 		l.Lines = l.lineTextBuf[:0]
 		l.lines = l.lineBoxBuf[:0]
 	} else {
-		l.Lines = make([]string, 0, len(lines))
-		l.lines = make([]TextLine, 0, len(lines))
+		if cap(l.Lines) >= len(lines) {
+			l.Lines = l.Lines[:0]
+		} else {
+			l.Lines = make([]string, 0, len(lines))
+		}
+		if cap(l.lines) >= len(lines) {
+			l.lines = l.lines[:0]
+		} else {
+			l.lines = make([]TextLine, 0, len(lines))
+		}
 	}
 	var y Points
 	fs := a.t.Style.Font.Size

@@ -2,6 +2,7 @@ package driver
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -382,4 +383,93 @@ func TestTextRenderingIsSavedAndStampedOnTexts(t *testing.T) {
 	if got := texts(d); got != "g-" {
 		t.Errorf("after Reset, texts = %q, want g-", got)
 	}
+}
+
+func TestTextMetricsZeroAlloc(t *testing.T) {
+	e := &countingEngine{}
+	d := NewDrawing(e)
+	font := Font{Family: "HUD", Size: 14, Variant: FontTabularNums}
+	// Warm up both a normal HUD label and one with trailing whitespace.
+	_ = d.TextMetrics("AMMO 30/90", font)
+	_ = d.TextMetrics("HP ", font)
+	before := e.prepares
+
+	allocs := testing.AllocsPerRun(100, func() {
+		_ = d.TextMetrics("AMMO 30/90", font)
+		_ = d.TextMetrics("HP ", font)
+	})
+	if allocs != 0 {
+		t.Fatalf("repeated TextMetrics allocated %.2f times per run, want 0", allocs)
+	}
+	if e.prepares != before {
+		t.Fatalf("repeated TextMetrics prepared %d extra times, want 0", e.prepares-before)
+	}
+
+	// Reusing the drawing across frames (Reset) keeps the bounded metrics cache warm.
+	allocs = testing.AllocsPerRun(100, func() {
+		d.Reset()
+		_ = d.TextMetrics("AMMO 30/90", font)
+		_ = d.TextMetrics("HP ", font)
+	})
+	if allocs != 0 {
+		t.Fatalf("TextMetrics across Reset allocated %.2f times per run, want 0", allocs)
+	}
+	if e.prepares != before {
+		t.Fatalf("TextMetrics across Reset prepared %d extra times, want 0", e.prepares-before)
+	}
+}
+
+func TestTextMetricsCacheIsBounded(t *testing.T) {
+	e := &countingEngine{}
+	var cache TextMetricsCache
+	d := NewDrawingWithMetrics(e, &cache)
+	font := Font{Size: 12}
+
+	_ = d.TextMetrics("hot", font)
+	for i := range textMetricsCacheLimit {
+		_ = d.TextMetrics(strconv.Itoa(i), font)
+	}
+	// "hot" rotated into old; reading it promotes it back to now before the next rotation.
+	before := e.prepares
+	_ = d.TextMetrics("hot", font)
+	if e.prepares != before {
+		t.Fatalf("hot entry was not served from old generation")
+	}
+	for i := textMetricsCacheLimit; i < textMetricsCacheLimit*3; i++ {
+		_ = d.TextMetrics(strconv.Itoa(i), font)
+	}
+	if n := len(cache.now) + len(cache.old); n > 2*textMetricsCacheLimit {
+		t.Fatalf("cache grew to %d entries, limit is %d", n, 2*textMetricsCacheLimit)
+	}
+
+	// Reset invalidates cached metrics so a subsequent measurement queries the engine again.
+	before = e.prepares
+	cache.Reset()
+	_ = d.TextMetrics("hot", font)
+	if e.prepares == before {
+		t.Fatal("cache.Reset did not invalidate cached metrics")
+	}
+}
+
+func BenchmarkDrawingTextMetrics(b *testing.B) {
+	font := Font{Family: "HUD", Size: 14, Variant: FontTabularNums}
+	b.Run("Cached", func(b *testing.B) {
+		d := NewDrawing(hangingEngine{})
+		_ = d.TextMetrics("AMMO 30/90", font)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			_ = d.TextMetrics("AMMO 30/90", font)
+		}
+	})
+	b.Run("AfterReset", func(b *testing.B) {
+		d := NewDrawing(hangingEngine{})
+		_ = d.TextMetrics("AMMO 30/90", font)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			d.Reset()
+			_ = d.TextMetrics("AMMO 30/90", font)
+		}
+	})
 }

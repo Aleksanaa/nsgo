@@ -49,10 +49,9 @@ type Drawing struct {
 	Resolution float32
 	Upscale    ImageSampling
 
-	text     TextEngine // measures text; nil approximates it
-	measured map[textKey]TextMetrics
-	marks    map[FontKey]float32 // widthMark's width, by font
-	track    *drawTrack
+	text    TextEngine        // measures text; nil approximates it
+	metrics *TextMetricsCache // cached TextMetrics and mark widths; lazily created or shared
+	track   *drawTrack
 	// pathAside is set while the current path is only the track's,
 	// after a FillPath, StrokePath or ClipPath (restorePath).
 	pathAside bool
@@ -79,10 +78,16 @@ type Drawing struct {
 // alignment of texts ask it.
 func NewDrawing(text TextEngine) *Drawing { return &Drawing{text: text} }
 
+// NewDrawingWithMetrics returns an empty drawing that measures text with text
+// and shares metrics for caching TextMetrics across recordings.
+func NewDrawingWithMetrics(text TextEngine, metrics *TextMetricsCache) *Drawing {
+	return &Drawing{text: text, metrics: metrics}
+}
+
 // NewPooledDrawing returns an empty drawing with a reuse lease so core can
 // reset and reuse its buffers across frames once platforms have released it.
-func NewPooledDrawing(text TextEngine) *Drawing {
-	return &Drawing{text: text, lease: new(atomic.Int32)}
+func NewPooledDrawing(text TextEngine, metrics *TextMetricsCache) *Drawing {
+	return &Drawing{text: text, metrics: metrics, lease: new(atomic.Int32)}
 }
 
 // Retain marks d as in use by a platform until a matching Release call.
@@ -183,8 +188,6 @@ func (d *Drawing) Reset() {
 	d.ViewPaints = d.ViewPaints[:0]
 	d.Resolution = 0
 	d.Upscale = 0
-	clear(d.measured)
-	clear(d.marks)
 	if d.track != nil {
 		d.track.reset()
 	}
@@ -1395,13 +1398,7 @@ func (d *Drawing) drawText(kind DrawKind, text string, x, y float32, font Font) 
 }
 
 func drawFont(font Font) Font {
-	if font.Size == 0 {
-		font.Size = DefaultFontSize
-	}
-	if font.Weight == 0 {
-		font.Weight = FontWeightNormal
-	}
-	font.Variant &^= FontVariantNormal
+	font = metricsFont(font)
 	if len(font.Axes) > 0 {
 		font.Axes = maps.Clone(font.Axes)
 	} else {
@@ -1415,10 +1412,105 @@ func drawFont(font Font) Font {
 	return font
 }
 
+func metricsFont(font Font) Font {
+	if font.Size == 0 {
+		font.Size = DefaultFontSize
+	}
+	if font.Weight == 0 {
+		font.Weight = FontWeightNormal
+	}
+	font.Variant &^= FontVariantNormal
+	return font
+}
+
 // textKey is a text measured in a font.
 type textKey struct {
 	text string
 	font FontKey
+}
+
+// textMetricsCacheLimit is how many entries one generation of
+// TextMetricsCache holds before rotating older entries out.
+const textMetricsCacheLimit = 1024
+
+// TextMetricsCache caches Drawing.TextMetrics results and trailing-space mark
+// widths across frames for one text engine. Two bounded generations keep
+// repeated HUD labels hot without unbounded growth when dynamic text changes
+// every frame. Callers reset it when available fonts change.
+type TextMetricsCache struct {
+	now, old map[textKey]TextMetrics
+	marks    map[FontKey]float32 // widthMark's width, by font
+	attr     AttributedText      // reused scratch for firstLine
+}
+
+// Reset drops cached measurements while keeping map capacity.
+func (c *TextMetricsCache) Reset() {
+	if c == nil {
+		return
+	}
+	clear(c.now)
+	clear(c.old)
+	clear(c.marks)
+}
+
+func (c *TextMetricsCache) get(key textKey) (TextMetrics, bool) {
+	if c == nil {
+		return TextMetrics{}, false
+	}
+	if m, ok := c.now[key]; ok {
+		return m, true
+	}
+	if m, ok := c.old[key]; ok {
+		c.put(key, m)
+		return m, true
+	}
+	return TextMetrics{}, false
+}
+
+func (c *TextMetricsCache) put(key textKey, m TextMetrics) {
+	if c.now == nil {
+		c.now = make(map[textKey]TextMetrics)
+	}
+	if len(c.now) >= textMetricsCacheLimit {
+		if c.old == nil {
+			c.old = make(map[textKey]TextMetrics)
+		}
+		c.old, c.now = c.now, c.old
+		clear(c.now)
+	}
+	c.now[key] = m
+}
+
+func (c *TextMetricsCache) clearAttr() {
+	if c != nil {
+		c.attr = AttributedText{}
+	}
+}
+
+// Measure measures text in font with engine, using c when non-nil.
+func (c *TextMetricsCache) Measure(engine TextEngine, text string, font Font) TextMetrics {
+	font = metricsFont(font)
+	fk := FontKeyOf(font)
+	key := textKey{text, fk}
+	if m, ok := c.get(key); ok {
+		return m
+	}
+	var m TextMetrics
+	if engine != nil {
+		// An empty line still has the font's extent.
+		line := c.firstLine(engine, cmp.Or(text, " "), font)
+		m.Ascent, m.Descent, m.LineHeight = float32(line.Ascender), float32(line.Descender),
+			float32(line.Bounds.Size.Height)
+		m.Width = c.advanceLine(engine, text, font, fk, line)
+	} else {
+		size := float32(font.Size)
+		m = TextMetrics{Width: 0.6 * size * float32(utf8.RuneCountInString(text)), Ascent: 0.8 * size,
+			Descent: 0.2 * size, LineHeight: 1.2 * size}
+	}
+	if c != nil {
+		c.put(key, m)
+	}
+	return m
 }
 
 // MeasureText returns the advance width of text in font, its trailing
@@ -1432,26 +1524,10 @@ func (d *Drawing) MeasureText(text string, font Font) float32 {
 // character 0.6 of the font size wide, an ascent of 0.8 and a descent of
 // 0.2 of it.
 func (d *Drawing) TextMetrics(text string, font Font) TextMetrics {
-	font = drawFont(font)
-	key := textKey{text, FontKeyOf(font)}
-	if m, ok := d.measured[key]; ok {
-		return m
+	if d.metrics == nil {
+		d.metrics = &TextMetricsCache{}
 	}
-	size := float32(font.Size)
-	m := TextMetrics{Width: 0.6 * size * float32(len([]rune(text))), Ascent: 0.8 * size, Descent: 0.2 * size,
-		LineHeight: 1.2 * size}
-	if d.text != nil {
-		// An empty line still has the font's extent.
-		line := d.firstLine(cmp.Or(text, " "), font)
-		m.Ascent, m.Descent, m.LineHeight = float32(line.Ascender), float32(line.Descender),
-			float32(line.Bounds.Size.Height)
-		m.Width = d.advanceLine(text, font, line)
-	}
-	if d.measured == nil {
-		d.measured = map[textKey]TextMetrics{}
-	}
-	d.measured[key] = m
-	return m
+	return d.metrics.Measure(d.text, text, font)
 }
 
 // widthMark closes a text ending in white space while it is measured.
@@ -1466,7 +1542,7 @@ const widthMark = "x"
 // Engines lay a line out without the white space at its end, which hangs past
 // the line as in CSS, so a text ending in it is measured with a mark after it,
 // less the mark.
-func (d *Drawing) advanceLine(text string, font Font, line TextLine) float32 {
+func (c *TextMetricsCache) advanceLine(engine TextEngine, text string, font Font, fk FontKey, line TextLine) float32 {
 	if text == "" {
 		return 0
 	}
@@ -1474,23 +1550,28 @@ func (d *Drawing) advanceLine(text string, font Font, line TextLine) float32 {
 	if !unicode.IsSpace(last) || lineBreak(last) {
 		return float32(line.Bounds.Size.Width)
 	}
-	w := float32(d.firstLine(text+widthMark, font).Bounds.Size.Width) - d.markWidth(font)
+	w := float32(c.firstLine(engine, text+widthMark, font).Bounds.Size.Width) - c.markWidth(engine, font, fk)
 	return max(w, 0)
 }
 
 // markWidth returns how wide widthMark is in font. Every text ending in white
-// space needs it, and it does not change while the drawing lives, so it is
-// measured once per font rather than once per such text.
-func (d *Drawing) markWidth(font Font) float32 {
-	fk := FontKeyOf(font)
-	if w, ok := d.marks[fk]; ok {
-		return w
+// space needs it, and it does not change until fonts do, so it is measured
+// once per font rather than once per such text.
+func (c *TextMetricsCache) markWidth(engine TextEngine, font Font, fk FontKey) float32 {
+	if c != nil {
+		if w, ok := c.marks[fk]; ok {
+			return w
+		}
 	}
-	w := float32(d.firstLine(widthMark, font).Bounds.Size.Width)
-	if d.marks == nil {
-		d.marks = map[FontKey]float32{}
+	w := float32(c.firstLine(engine, widthMark, font).Bounds.Size.Width)
+	if c != nil {
+		if c.marks == nil {
+			c.marks = map[FontKey]float32{}
+		} else if len(c.marks) >= textMetricsCacheLimit {
+			clear(c.marks)
+		}
+		c.marks[fk] = w
 	}
-	d.marks[fk] = w
 	return w
 }
 
@@ -1506,9 +1587,16 @@ func lineBreak(r rune) bool {
 // firstLine lays text out unwrapped in font and returns its first line;
 // an engine that reports no lines gives its measured size, the em box's
 // split of the font size and no width past the box.
-func (d *Drawing) firstLine(text string, font Font) TextLine {
-	p := d.text.Prepare(&AttributedText{Text: text, Style: TextStyle{Font: font, Color: RGB(0x000000),
-		Align: TextAlignStart}})
+func (c *TextMetricsCache) firstLine(engine TextEngine, text string, font Font) TextLine {
+	var attr *AttributedText
+	if c != nil {
+		attr = &c.attr
+		defer c.clearAttr()
+	} else {
+		attr = &AttributedText{}
+	}
+	*attr = AttributedText{Text: text, Style: TextStyle{Font: font, Color: RGB(0x000000), Align: TextAlignStart}}
+	p := engine.Prepare(attr)
 	defer p.Release()
 	fit := p.Measure(Auto)
 	l := p.Layout(fit)

@@ -171,14 +171,14 @@ const maxCanvasPool = 4
 // nextDrawing returns an idle pooled drawing reset for the next frame, or
 // creates a new pooled drawing when none is free (e.g. first two frames or
 // while previous frames are still retained by a platform).
-func (cn *canvasNode) nextDrawing(text driver.TextEngine) *Drawing {
+func (cn *canvasNode) nextDrawing(text driver.TextEngine, metrics *driver.TextMetricsCache) *Drawing {
 	for _, d := range cn.pool {
 		if d != cn.drawing && !d.InUse() {
 			d.Reset()
 			return d
 		}
 	}
-	d := driver.NewPooledDrawing(text)
+	d := driver.NewPooledDrawing(text, metrics)
 	if len(cn.pool) < maxCanvasPool {
 		cn.pool = append(cn.pool, d)
 	}
@@ -311,7 +311,7 @@ func (t *Tree) mountCanvas(cx *Scope, parent *node, c Canvas) {
 		if size == (Size{}) || cn.draw == nil {
 			return
 		}
-		d := cn.nextDrawing(t.text)
+		d := cn.nextDrawing(t.text, &t.canvasMetrics)
 		cn.draw(d, size)
 		// A canvas that has drawn nothing has nothing to clear.
 		if cn.drawing == nil && len(d.Ops) == 0 && len(d.Nodes) == 0 {
@@ -423,13 +423,12 @@ func NewDrawing(text TextEngine) *Drawing { return driver.NewDrawing(text) }
 // monospaced font's character width. In a reactive function it follows changes
 // to the available fonts.
 func (cx *Scope) MeasureText(text string, font Font) TextMetrics {
-	var engine driver.TextEngine
 	if t := cx.tree(); t != nil {
-		engine = t.text
 		if t.fontsRead == nil {
 			t.fontsRead = NewSignal(t.root, t.fonts)
 		}
 		t.fontsRead.Get()
+		return t.canvasMetrics.Measure(t.text, text, font)
 	}
-	return driver.NewDrawing(engine).TextMetrics(text, font)
+	return (*driver.TextMetricsCache)(nil).Measure(nil, text, font)
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -226,4 +227,108 @@ func TestNewDrawingWrapsWithItsEngine(t *testing.T) {
 	if lines[1].Bounds.Origin.Y <= lines[0].Bounds.Origin.Y {
 		t.Fatalf("second line should sit below the first: %+v", lines)
 	}
+}
+
+func TestDrawingTextMetricsApproxZeroAlloc(t *testing.T) {
+	font := Font{Family: "HUD", Size: 14, Variant: FontTabularNums}
+	d := NewDrawing(ApproxTextEngine{})
+	// Warm up cached path.
+	want := d.TextMetrics("WEAPON 1", font)
+	if want.Width <= 0 || want.LineHeight <= 0 {
+		t.Fatalf("unexpected metrics: %+v", want)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		if got := d.TextMetrics("WEAPON 1", font); got != want {
+			t.Fatalf("metrics = %+v, want %+v", got, want)
+		}
+	}); allocs != 0 {
+		t.Fatalf("repeated Drawing.TextMetrics allocated %.2f times per run, want 0", allocs)
+	}
+
+	if allocs := testing.AllocsPerRun(100, func() {
+		d.Reset()
+		if got := d.TextMetrics("WEAPON 1", font); got != want {
+			t.Fatalf("metrics after Reset = %+v, want %+v", got, want)
+		}
+	}); allocs != 0 {
+		t.Fatalf("Drawing.TextMetrics across Reset allocated %.2f times per run, want 0", allocs)
+	}
+}
+
+func TestCanvasSteadyStateTextMetricsAllocatesNothing(t *testing.T) {
+	hudFont := Font{Family: "HUD", Size: 14, Variant: FontTabularNums}
+	labels := []string{"RIFLE", "SHOTGUN", "PISTOL", "AMMO 30/90", "WAVE 4"}
+	var frame *Signal[int]
+	root := NewRoot(RootOptions{Post: func(func()) {}, RequestFrame: func() {}})
+	tree := NewTree(root, ApproxTextEngine{})
+	tree.Resize(Size{Width: 800, Height: 600}, Geometry{})
+	tree.Mount(func(cx *Scope) Node {
+		frame = NewSignal(cx, 0)
+		return Canvas{
+			Style: Style{Width: Pt(800), Height: Pt(600)},
+			Draw: func(d *Drawing, _ Size) {
+				f := frame.Get()
+				d.SetTextAlign(TextAlignCenter).SetTextBaseline(BaselineMiddle)
+				for i, label := range labels {
+					m := d.TextMetrics(label, hudFont)
+					x := float32(80+i*120) + float32(f%8)
+					d.FillText(label, x-m.Width/2, 24, hudFont)
+				}
+			},
+		}
+	})
+	for i := range 4 {
+		frame.Set(i)
+		if b := tree.CommitShared(); b == nil {
+			t.Fatalf("warmup commit %d returned nil", i)
+		}
+	}
+	step := 4
+	allocs := testing.AllocsPerRun(20, func() {
+		frame.Set(step)
+		step++
+		if b := tree.CommitShared(); b == nil {
+			t.Fatal("steady commit returned nil")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("steady-state canvas with TextMetrics allocated %.2f times per frame, want 0", allocs)
+	}
+}
+
+func BenchmarkDrawingTextMetrics(b *testing.B) {
+	font := Font{Family: "HUD", Size: 14, Variant: FontTabularNums}
+	b.Run("Repeated", func(b *testing.B) {
+		d := NewDrawing(ApproxTextEngine{})
+		_ = d.TextMetrics("AMMO 30/90", font)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			_ = d.TextMetrics("AMMO 30/90", font)
+		}
+	})
+	b.Run("AfterReset", func(b *testing.B) {
+		d := NewDrawing(ApproxTextEngine{})
+		_ = d.TextMetrics("AMMO 30/90", font)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			d.Reset()
+			_ = d.TextMetrics("AMMO 30/90", font)
+		}
+	})
+	b.Run("UncachedApprox", func(b *testing.B) {
+		var cache driver.TextMetricsCache
+		labels := make([]string, 32)
+		for i := range labels {
+			labels[i] = fmt.Sprintf("HP %03d", i)
+		}
+		_ = cache.Measure(ApproxTextEngine{}, labels[0], font)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := range b.N {
+			cache.Reset()
+			_ = cache.Measure(ApproxTextEngine{}, labels[i%len(labels)], font)
+		}
+	})
 }

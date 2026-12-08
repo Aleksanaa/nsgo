@@ -176,9 +176,10 @@ type Tree struct {
 	hoistedDirty              bool
 	// boundaries are the relayout boundaries a change inside marked.
 	boundaries []*node
-	canvases   []*node
-	offscreens map[uint64]*OffscreenImage
-	measures   measureCache
+	canvases      []*node
+	offscreens    map[uint64]*OffscreenImage
+	measures      measureCache
+	canvasMetrics driver.TextMetricsCache
 	// fonts counts the fonts registered as the app runs: text prepared
 	// with fewer is prepared again.
 	fonts uint32

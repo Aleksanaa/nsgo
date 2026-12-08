@@ -288,6 +288,7 @@ func (t *Tree) FontsChanged() {
 		off.Invalidate()
 	}
 	t.measures = newMeasureCache()
+	t.canvasMetrics.Reset()
 	t.markAll()
 	if t.fontsRead != nil {
 		t.fontsRead.Set(t.fonts)

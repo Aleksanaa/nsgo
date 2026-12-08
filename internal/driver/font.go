@@ -329,6 +329,10 @@ func DecodeFontFeatures(encoded string) map[string]int {
 
 // FontKeyOf returns a comparable cache key for f.
 func FontKeyOf(f Font) FontKey {
+	var features string
+	if len(f.Features) > 0 {
+		features = FontFeaturesKey(f)
+	}
 	return FontKey{
 		Family:   f.Family,
 		Language: f.Language,
@@ -337,7 +341,7 @@ func FontKeyOf(f Font) FontKey {
 		Italic:   f.Italic,
 		Variant:  f.Variant,
 		Axes:     FontAxesKey(f),
-		Features: FontFeaturesKey(f),
+		Features: features,
 	}
 }
 

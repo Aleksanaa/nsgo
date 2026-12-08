@@ -315,3 +315,41 @@ func TestARegisteredFontPreparesTheTextAgain(t *testing.T) {
 		t.Errorf("the text is %v wide after the font registered, %v before: not prepared again", after, before)
 	}
 }
+
+func TestApproxLayoutPoolReuse(t *testing.T) {
+	eng := ApproxTextEngine{}
+	cases := []struct {
+		text      string
+		maxWidth  Points
+		wantLines []string
+	}{
+		{"hello world", Auto, []string{"hello world"}},
+		{"  hello world  ", Auto, []string{"hello world"}},
+		{"hello   world", Auto, []string{"hello world"}},
+		{"one two\nthree four", Auto, []string{"one two", "three four"}},
+		{"aaaa bb cc", 30, []string{"aaaa", "bb cc"}},
+		{"", Auto, []string{""}},
+		{" ", Auto, []string{""}},
+	}
+	for range 3 {
+		for _, tc := range cases {
+			p := eng.Prepare(&driver.AttributedText{
+				Text:  tc.text,
+				Style: driver.TextStyle{Font: Font{Size: 10}},
+			})
+			sz := p.Measure(tc.maxWidth)
+			l := p.Layout(sz).(*ApproxLayout)
+			if !slices.Equal(l.Lines, tc.wantLines) {
+				t.Fatalf("Layout(%q, %v).Lines = %q, want %q", tc.text, tc.maxWidth, l.Lines, tc.wantLines)
+			}
+			if len(l.TextLines()) != len(tc.wantLines) {
+				t.Fatalf("Layout(%q, %v).TextLines() = %d, want %d", tc.text, tc.maxWidth, len(l.TextLines()), len(tc.wantLines))
+			}
+			// Exercise lazy carets before releasing back to the pool.
+			_ = l.HitTest(Point{X: 3, Y: 3})
+			l.Release()
+			l.Release() // idempotent
+			p.Release()
+		}
+	}
+}

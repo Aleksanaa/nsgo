@@ -146,10 +146,12 @@ func (o *OffscreenImage) Source() ImageSource {
 
 func (o *OffscreenImage) record() {
 	var text driver.TextEngine
+	var metrics *driver.TextMetricsCache
 	if o.tree != nil {
 		text = o.tree.text
+		metrics = &o.tree.canvasMetrics
 	}
-	d := driver.NewDrawing(text)
+	d := driver.NewDrawingWithMetrics(text, metrics)
 	if o.draw != nil {
 		if o.owner != nil && o.owner.rt != nil {
 			Untracked(o.owner, func() struct{} {
