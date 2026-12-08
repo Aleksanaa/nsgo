@@ -108,6 +108,8 @@ var gated = map[string]service{
 	"IdleTime":                      serviceIdleTime,
 	"CanReadIdleTime":               serviceIdleTime,
 	"CursorPoint":                   serviceCursorPoint,
+	"WatchPointer":                  serviceWatchPointer,
+	"CanWatchPointer":               serviceWatchPointer,
 }
 
 // exempt are the exported Scope methods that do not ask gate, by why.

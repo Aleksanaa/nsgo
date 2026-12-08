@@ -1286,6 +1286,12 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemIdleTime:
 			d, ok := a.idleTime()
 			a.post(driver.Event{Kind: driver.EventIdleTime, Count: it.Count, Duration: d, Finished: ok})
+		case driver.ItemWatchPointer:
+			if a.owner != nil {
+				a.owner.watchingPointer = it.On
+			} else {
+				a.watchingPointer = it.On
+			}
 		case driver.ItemAppearance:
 			a.Appearance = it.Appearance
 		case driver.ItemQuit:

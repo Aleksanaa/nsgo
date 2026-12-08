@@ -142,6 +142,7 @@ var itemNames = map[ItemKind]string{
 	ItemCursorPoint:     "cursor-point",
 	ItemIdleTime:        "idle-time",
 	ItemAgeRange:        "age-range",
+	ItemWatchPointer:    "watch-pointer",
 	ItemEditMenu:        "edit-menu",
 	ItemImageCacheLimit: "image-cache-limit",
 	ItemAppClipOverlay:  "app-clip-overlay",

@@ -1715,6 +1715,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			d, ok := idleTime()
 			w.engine.Dispatch(driver.Event{Kind: driver.EventIdleTime, Count: it.Count, Duration: d, Finished: ok})
 			continue
+		case driver.ItemWatchPointer:
+			w.setPointerWatch(it.On)
+			continue
 		case driver.ItemLaunchAtLogin, driver.ItemSetLaunchAtLogin:
 			w.launchAtLoginItem(it)
 			continue
@@ -3510,6 +3513,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return r
 		}
 	case wmDestroy:
+		w.stopPointerWatch()
 		w.closePopups()
 		w.cancelPanelFrame()
 		w.startup.close()

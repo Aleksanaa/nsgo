@@ -698,6 +698,8 @@ type App struct {
 	// lastInput is when the user last made an input, which SetIdleTime sets; idleTimeSet says it did.
 	lastInput   time.Time
 	idleTimeSet bool
+	// watchingPointer is whether the app currently has ItemWatchPointer active.
+	watchingPointer bool
 	// textEngine measures text; core.ApproxTextEngine when nil.
 	textEngine driver.TextEngine
 	// lastPress and lastPressAt are the view pressed last and when;

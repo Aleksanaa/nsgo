@@ -266,6 +266,130 @@ func (cx *Scope) CanReadIdleTime() bool {
 	return cx.Env().canReadIdleTime.Get()
 }
 
+// PointerEventKind is the core's part of desktop.PointerEventKind: what
+// happened to the pointer outside the app's windows.
+type PointerEventKind uint8
+
+const (
+	// PointerMove is the core's part of desktop.PointerMove.
+	PointerMove PointerEventKind = iota + 1
+	// PointerDown is the core's part of desktop.PointerDown.
+	PointerDown
+	// PointerUp is the core's part of desktop.PointerUp.
+	PointerUp
+	// PointerDrag is the core's part of desktop.PointerDrag.
+	PointerDrag
+	// PointerScroll is the core's part of desktop.PointerScroll.
+	PointerScroll
+)
+
+// String names the pointer event kind for logs and diagnostics.
+func (k PointerEventKind) String() string {
+	return driver.PointerEventKind(k).String()
+}
+
+// PointerEvent is the core's part of desktop.PointerEvent: one global pointer
+// event observed outside the app's windows. Point is in desktop screen points,
+// Delta is the scroll delta for PointerScroll and zero otherwise, and Time is
+// monotonic in the platform's event clock.
+type PointerEvent struct {
+	Kind   PointerEventKind
+	Button MouseButton
+	Clicks int
+	Point  Point
+	Delta  Point
+	Time   time.Duration
+}
+
+func pointerEventFromDriver(ev driver.PointerEvent) PointerEvent {
+	return PointerEvent{
+		Kind:   PointerEventKind(ev.Kind),
+		Button: ev.Button,
+		Clicks: ev.Clicks,
+		Point:  ev.Point,
+		Delta:  ev.Delta,
+		Time:   ev.Time,
+	}
+}
+
+type pointerWatcher struct {
+	owner   *Scope
+	fn      func(PointerEvent)
+	stopped bool
+}
+
+// CanWatchPointer is the core's part of desktop.CanWatchPointer, which apps use: whether WatchPointer observes global pointer events across other apps, read tracked, false where the platform does not allow it (such as Wayland, phones and the web) or the current owner's Access refuses AccessWatchPointer. Asking logs no refusal.
+func (cx *Scope) CanWatchPointer() bool {
+	if cx.gate(serviceWatchPointer, "") != nil {
+		return false
+	}
+	return cx.Env().canWatchPointer.Get()
+}
+
+// WatchPointer is the core's part of desktop.WatchPointer, which apps use: fn hears global pointer events outside the app's windows until stop runs or the current owner is disposed. All active observers share one platform hook. Where CanWatchPointer is false or Access refuses AccessWatchPointer, WatchPointer installs no hook and returns a no-op stop function.
+func (cx *Scope) WatchPointer(fn func(PointerEvent)) (stop func()) {
+	rt := cx.rt
+	rt.check()
+	if fn == nil || cx.denied(serviceWatchPointer, "") {
+		return func() {}
+	}
+	t := rt.tree
+	if t == nil || !Untracked(cx, cx.Env().canWatchPointer.Get) {
+		return func() {}
+	}
+	w := &pointerWatcher{owner: cx.current(), fn: fn}
+	rt.pointerWatchers = append(rt.pointerWatchers, w)
+	rt.syncPointerWatch()
+	remove := func() {
+		if w.stopped {
+			return
+		}
+		w.stopped = true
+		rt.pointerWatchers = slices.DeleteFunc(rt.pointerWatchers, func(o *pointerWatcher) bool { return o == w })
+		if !rt.root.Disposed() {
+			rt.syncPointerWatch()
+		}
+	}
+	w.owner.addCleanup(remove)
+	return func() {
+		rt.check()
+		remove()
+	}
+}
+
+func (rt *runtime) syncPointerWatch() {
+	want := len(rt.pointerWatchers) > 0
+	if want == rt.pointerWatchOn {
+		return
+	}
+	rt.pointerWatchOn = want
+	t := rt.tree
+	if t == nil {
+		return
+	}
+	// If an opposite uncommitted toggle is queued in this batch, cancel it instead of sending both.
+	if i := slices.IndexFunc(t.commands, func(it driver.MountItem) bool {
+		return it.Kind == driver.ItemWatchPointer && it.On != want
+	}); i >= 0 {
+		t.commands = slices.Delete(t.commands, i, i+1)
+		return
+	}
+	t.commands = slices.DeleteFunc(t.commands, func(it driver.MountItem) bool { return it.Kind == driver.ItemWatchPointer })
+	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemWatchPointer, On: want})
+	t.changed = true
+}
+
+func (rt *runtime) pointerEvent(ev PointerEvent) {
+	if len(rt.pointerWatchers) == 0 || rt.tree == nil {
+		return
+	}
+	for _, w := range slices.Clone(rt.pointerWatchers) {
+		if !w.stopped && !w.owner.Disposed() {
+			rt.tree.within(w.owner, func() { w.fn(ev) })
+		}
+	}
+}
+
 // FrontmostApp is the core's part of desktop.FrontmostApp, which apps use: the application in front, read tracked, zero where the platform does not follow it (CanReadFrontmostApp) or the current owner's Access refuses AccessFrontmostApp.
 func (cx *Scope) FrontmostApp() FrontmostAppInfo {
 	if cx.denied(serviceFrontmostApp, "") {

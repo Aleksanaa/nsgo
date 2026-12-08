@@ -798,3 +798,104 @@ func TestIdleTimeAnswersOnceAndReportsUnsupported(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchPointerLifecycleAndSharedHook(t *testing.T) {
+	h := newHost(t, Size{Width: 100, Height: 100}, func(*Scope) Node { return View{} })
+	h.tree.SetEnvironment(Environment{OS: OSMacOS, CanWatchPointer: true})
+	if !Untracked(h.root, h.root.CanWatchPointer) {
+		t.Fatal("CanWatchPointer is false where platform supports it")
+	}
+
+	watchItems := func() []bool {
+		var out []bool
+		for _, it := range h.commit().Items {
+			if it.Kind == driver.ItemWatchPointer {
+				out = append(out, it.On)
+			}
+		}
+		return out
+	}
+
+	var first, second []PointerEvent
+	stop1 := h.root.WatchPointer(func(ev PointerEvent) { first = append(first, ev) })
+	child := h.root.Child()
+	var stop2 func()
+	child.Run(func() {
+		stop2 = child.WatchPointer(func(ev PointerEvent) { second = append(second, ev) })
+	})
+	// Two observers share a single ItemWatchPointer(On: true).
+	if got := watchItems(); !slices.Equal(got, []bool{true}) {
+		t.Fatalf("watch items = %v, want [true]", got)
+	}
+
+	ev1 := PointerEvent{Kind: PointerDown, Button: MouseButtonLeft, Clicks: 1, Point: Point{X: 300, Y: 400}, Time: 1234 * time.Millisecond}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPointerWatch, Data: &driver.PointerEvent{Kind: driver.PointerDown, Button: MouseButtonLeft, Clicks: 1, Point: Point{X: 300, Y: 400}, Time: 1234 * time.Millisecond}})
+	if len(first) != 1 || first[0] != ev1 || len(second) != 1 || second[0] != ev1 {
+		t.Fatalf("first=%+v second=%+v, want %+v", first, second, ev1)
+	}
+
+	// Stopping the first leaves the platform hook active for the second.
+	stop1()
+	stop1() // idempotent
+	if got := watchItems(); len(got) != 0 {
+		t.Fatalf("watch items after first stop = %v, want none", got)
+	}
+
+	ev2 := PointerEvent{Kind: PointerUp, Button: MouseButtonLeft, Clicks: 1, Point: Point{X: 300, Y: 400}, Time: 1290 * time.Millisecond}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPointerWatch, Data: &driver.PointerEvent{Kind: driver.PointerUp, Button: MouseButtonLeft, Clicks: 1, Point: Point{X: 300, Y: 400}, Time: 1290 * time.Millisecond}})
+	if len(first) != 1 || len(second) != 2 || second[1] != ev2 {
+		t.Fatalf("after stop1: first=%+v second=%+v", first, second)
+	}
+
+	// Disposing the second observer's scope removes the shared hook.
+	child.Dispose()
+	stop2() // safe after disposal
+	if got := watchItems(); !slices.Equal(got, []bool{false}) {
+		t.Fatalf("watch items after disposal = %v, want [false]", got)
+	}
+
+	// Starting and immediately stopping before commit emits no item.
+	s := h.root.WatchPointer(func(PointerEvent) {})
+	s()
+	if got := watchItems(); len(got) != 0 {
+		t.Fatalf("immediate start+stop emitted %v", got)
+	}
+}
+
+func TestWatchPointerAccessAndUnsupported(t *testing.T) {
+	h := newHost(t, Size{Width: 100, Height: 100}, func(*Scope) Node { return View{} })
+	h.tree.SetEnvironment(Environment{OS: OSLinux, CanWatchPointer: false})
+	if Untracked(h.root, h.root.CanWatchPointer) {
+		t.Fatal("CanWatchPointer is true on unsupported platform")
+	}
+	stop := h.root.WatchPointer(func(PointerEvent) { t.Fatal("unexpected event on unsupported platform") })
+	for _, it := range h.commit().Items {
+		if it.Kind == driver.ItemWatchPointer {
+			t.Fatal("unsupported platform emitted ItemWatchPointer")
+		}
+	}
+	stop()
+
+	// Simulated environment reports false even if CanWatchPointer is set.
+	h.tree.SetEnvironment(Environment{OS: OSMacOS, CanWatchPointer: true, Simulated: true})
+	if Untracked(h.root, h.root.CanWatchPointer) {
+		t.Fatal("CanWatchPointer is true in simulated environment")
+	}
+
+	// Access refusal blocks CanWatchPointer and WatchPointer.
+	h.tree.SetEnvironment(Environment{OS: OSMacOS, CanWatchPointer: true})
+	restricted := h.root.Child()
+	restricted.Run(func() {
+		restricted.ProvideAccess(allows(func(req AccessRequest) bool { return req.Permission != AccessWatchPointer }))
+		if Untracked(restricted, restricted.CanWatchPointer) {
+			t.Fatal("CanWatchPointer is true despite Access refusal")
+		}
+		stopDenied := restricted.WatchPointer(func(PointerEvent) { t.Fatal("denied scope received event") })
+		stopDenied()
+	})
+	for _, it := range h.commit().Items {
+		if it.Kind == driver.ItemWatchPointer {
+			t.Fatal("denied scope emitted ItemWatchPointer")
+		}
+	}
+}

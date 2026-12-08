@@ -318,6 +318,9 @@ type runtime struct {
 	hotKeyID     uint32
 	// takesHotKeys is RootOptions.HotKeys.
 	takesHotKeys bool
+	// pointerWatchers hear global pointer events across other apps (Scope.WatchPointer).
+	pointerWatchers []*pointerWatcher
+	pointerWatchOn  bool
 	// theme is DefaultTheme's, made on first use; subtreeAppearance
 	// whether any scope has forced one.
 	theme             *Theme

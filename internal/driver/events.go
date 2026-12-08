@@ -349,6 +349,8 @@ const (
 	EventOrientationError
 	// EventCaretDrag follows a keyboard's caret control, such as iOS's trackpad on a held space bar, on input ID whose InputConfig.ReportCaretDrag is set: Phase as it begins, moves and ends, and Point its offset from where it began, in points. It has no EventMask bit.
 	EventCaretDrag
+	// EventPointerWatch carries a global pointer event observed outside the app's windows (Data, a *PointerEvent). It names no view and has no EventMask bit.
+	EventPointerWatch
 )
 
 // EventFullScreenError and EventOrientationError Index values.
@@ -516,6 +518,10 @@ func (e Event) Mergeable() bool {
 		return true
 	case EventPan, EventPinch, EventRotation, EventTouch:
 		return e.Phase == GestureChanged
+	case EventPointerWatch:
+		if p, ok := e.Data.(*PointerEvent); ok && p != nil {
+			return p.Kind == PointerMove || p.Kind == PointerDrag
+		}
 	}
 	return false
 }

@@ -1200,6 +1200,10 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 		}
 	case driver.EventHotKey:
 		rt.hotKey(ev.Count)
+	case driver.EventPointerWatch:
+		if p, ok := ev.Data.(*driver.PointerEvent); ok && p != nil {
+			rt.pointerEvent(pointerEventFromDriver(*p))
+		}
 	case driver.EventHotKeyState:
 		state := driver.HotKeyState(ev.Index)
 		if state <= driver.HotKeyUnsupported {

@@ -290,6 +290,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		// The foreground window says which app is in front to every app.
 		CanReadFrontmostApp: true,
 		CanReadIdleTime:     true,
+		CanWatchPointer:     true,
 		CustomCursor:        true,
 
 		// The toast notifier's schedule, with daily and weekly repeats chained while the app runs and rearmed on launch.

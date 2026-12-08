@@ -98,10 +98,11 @@ type Env struct {
 	appearance     *Signal[Appearance]
 
 	launchedAtLogin *Signal[bool]
-	// frontmost is the application in front, and canReadFrontmost says the platform follows it, which only Scope.FrontmostApp and Scope.CanReadFrontmostApp read, as Access holds them; canReadIdleTime says the platform answers the user's idle time, which only Scope.IdleTime and Scope.CanReadIdleTime read.
+	// frontmost is the application in front, and canReadFrontmost says the platform follows it, which only Scope.FrontmostApp and Scope.CanReadFrontmostApp read, as Access holds them; canReadIdleTime says the platform answers the user's idle time, which only Scope.IdleTime and Scope.CanReadIdleTime read; canWatchPointer says the platform observes global pointer events, which only Scope.WatchPointer and Scope.CanWatchPointer read.
 	frontmost         *Signal[FrontmostAppInfo]
 	canReadFrontmost  *Signal[bool]
 	canReadIdleTime   *Signal[bool]
+	canWatchPointer   *Signal[bool]
 	customCursor      *Signal[bool]
 	canRenderDrawings *Signal[bool]
 	secureRandom      *Signal[bool]
@@ -232,6 +233,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		frontmost:                 NewSignal(cx, FrontmostAppInfo{}),
 		canReadFrontmost:          f(),
 		canReadIdleTime:           f(),
+		canWatchPointer:           f(),
 		customCursor:              f(),
 		canRenderDrawings:         f(),
 		secureRandom:              NewSignal(cx, true),
@@ -389,6 +391,7 @@ func (e *Env) set(v Environment) {
 	e.launchedAtLogin.Set(v.LaunchedAtLogin)
 	e.canReadFrontmost.Set(v.CanReadFrontmostApp)
 	e.canReadIdleTime.Set(v.CanReadIdleTime && !v.Simulated)
+	e.canWatchPointer.Set(v.CanWatchPointer && !v.Simulated)
 	e.customCursor.Set(supportsCustomCursor(v))
 	e.canRenderDrawings.Set(v.CanRenderDrawings)
 	e.secureRandom.Set(!v.WeakRandom)

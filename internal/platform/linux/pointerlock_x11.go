@@ -12,6 +12,8 @@ import (
 
 const (
 	xGenericEvent      = 35
+	xiRawButtonPress   = 15
+	xiRawButtonRelease = 16
 	xiRawMotion        = 17
 	xiAllMasterDevices = 1
 )
@@ -20,6 +22,7 @@ var xPointer = struct {
 	root                                             func(display uintptr) uintptr
 	queryExtension                                   func(display uintptr, name *byte, opcode, firstEvent, firstError *int32) int32
 	queryPointer                                     func(display, window uintptr, root, child *uintptr, rootX, rootY, x, y *int32, mask *uint32) int32
+	queryTree                                        func(display, window uintptr, root, parent, children *uintptr, nchildren *uint32) int32
 	translate                                        func(display, from, to uintptr, x, y int32, intoX, intoY *int32, child *uintptr) int32
 	createWindow                                     func(display, parent uintptr, x, y int32, width, height, border uint32, depth int32, class uint32, visual, mask uintptr, attrs *x11WindowAttributes) uintptr
 	mapWindow, destroyWindow, freePixmap, freeCursor func(display, resource uintptr) int32
@@ -57,6 +60,7 @@ func bindXPointer() bool {
 				"XDefaultRootWindow":    &xPointer.root,
 				"XQueryExtension":       &xPointer.queryExtension,
 				"XQueryPointer":         &xPointer.queryPointer,
+				"XQueryTree":            &xPointer.queryTree,
 				"XTranslateCoordinates": &xPointer.translate,
 				"XCreateWindow":         &xPointer.createWindow,
 				"XMapWindow":            &xPointer.mapWindow,
@@ -120,6 +124,10 @@ type xiRawEvent struct {
 type xPointerServer struct {
 	gdk, display, root uintptr
 	opcode             int32
+	hasBaseMask        bool
+	baseMask           []byte
+	lockRaw            bool
+	watchRaw           bool
 }
 
 var xPointerServers = map[uintptr]*xPointerServer{}
@@ -153,7 +161,6 @@ type xLockedPointer struct {
 	x, y        int32
 	box, cursor uintptr
 	handler     uint64
-	previous    []byte
 	grabbed     bool
 }
 
@@ -200,22 +207,52 @@ func (w *window) lockXPointer() pointerCapture {
 		return nil
 	}
 	p.grabbed = true
-	p.previous = s.rawMask()
-	maskBytes := make([]byte, max(len(p.previous), xiRawMotion/8+1))
-	copy(maskBytes, p.previous)
-	maskBytes[xiRawMotion/8] |= 1 << (xiRawMotion % 8)
-	if !s.setRawMask(maskBytes) {
+	s.lockRaw = true
+	if !s.syncRawMask() {
+		s.lockRaw = false
 		p.close()
 		return nil
 	}
 	p.handler = gSignalConnect(s.gdk, "xevent", xPointer.cb, w.handle)
 	if p.handler == 0 {
-		s.setRawMask(p.previous)
+		s.lockRaw = false
+		s.syncRawMask()
 		p.close()
 		return nil
 	}
 	x11Flush(s.display)
 	return p
+}
+
+func (s *xPointerServer) syncRawMask() bool {
+	bindX11HotKeys()
+	if gdkX11DisplayErrorTrapPush != nil {
+		gdkX11DisplayErrorTrapPush(s.gdk)
+		defer gdkX11DisplayErrorTrapPop(s.gdk)
+	}
+	if !s.lockRaw && !s.watchRaw {
+		if !s.hasBaseMask {
+			return true
+		}
+		ok := s.setRawMask(s.baseMask)
+		s.baseMask = nil
+		s.hasBaseMask = false
+		return ok
+	}
+	if !s.hasBaseMask {
+		s.baseMask = s.rawMask()
+		s.hasBaseMask = true
+	}
+	maskBytes := make([]byte, max(len(s.baseMask), xiRawMotion/8+1))
+	copy(maskBytes, s.baseMask)
+	if s.lockRaw || s.watchRaw {
+		maskBytes[xiRawMotion/8] |= 1 << (xiRawMotion % 8)
+	}
+	if s.watchRaw {
+		maskBytes[xiRawButtonPress/8] |= 1 << (xiRawButtonPress % 8)
+		maskBytes[xiRawButtonRelease/8] |= 1 << (xiRawButtonRelease % 8)
+	}
+	return s.setRawMask(maskBytes)
 }
 
 func (s *xPointerServer) rawMask() []byte {
@@ -242,7 +279,8 @@ func (p *xLockedPointer) close() {
 	s := p.server
 	if p.handler != 0 {
 		gSignalHandlerDisconnect(s.gdk, p.handler)
-		s.setRawMask(p.previous)
+		s.lockRaw = false
+		s.syncRawMask()
 	}
 	if p.grabbed {
 		xPointer.ungrab(s.display, 0)

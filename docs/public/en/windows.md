@@ -162,9 +162,10 @@ warning := core.Text{ContentFunc: func() string {
 ## The pointer and idle time
 
 - `desktop.CursorPoint` reads the pointer's position, even outside the app.
+- `desktop.WatchPointer` observes pointer moves, drags, clicks and scrolls across other apps with monotonic event timestamps and desktop coordinates; check `desktop.CanWatchPointer`, and call the returned `stop` function to remove the hook.
 - `desktop.IdleTime` says how long since the user last touched the keyboard or mouse; `desktop.WatchIdle` calls back when they go idle and return, as a chat app's away status does.
 
-Neither works on most Wayland compositors, phones or the web.
+None of these work on most Wayland compositors, phones or the web.
 
 ## Full screen
 

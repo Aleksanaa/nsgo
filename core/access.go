@@ -104,6 +104,8 @@ const (
 	AccessCursorPoint = "cursorPoint"
 	// AccessIdleTime is the time since the user's last input in any app (desktop.IdleTime, desktop.CanReadIdleTime and desktop.WatchIdle), as it says whether the user is at the computer.
 	AccessIdleTime = "idleTime"
+	// AccessWatchPointer is observing pointer events across other apps (desktop.WatchPointer and desktop.CanWatchPointer).
+	AccessWatchPointer = "watchPointer"
 )
 
 // AccessInput is AccessRequest.Method for a web view's trusted input, AccessMedia for the devices its pages capture, AccessCookies for writing, listing or clearing the store every web view of the app shares, which a sandbox host grants only on purpose, and AccessRead for reading local media files under AccessFS.
@@ -203,6 +205,7 @@ const (
 	serviceDiscovery          service = "serviceDiscovery"
 	serviceCursorPoint        service = "cursorPoint"
 	serviceIdleTime           service = "idleTime"
+	serviceWatchPointer       service = "watchPointer"
 )
 
 // serviceRule is how core holds a kind of service to Access.
@@ -290,6 +293,8 @@ func serviceRuleOf(kind service) (serviceRule, bool) {
 		return serviceRule{permission: AccessCursorPoint}, true
 	case serviceIdleTime:
 		return serviceRule{permission: AccessIdleTime}, true
+	case serviceWatchPointer:
+		return serviceRule{permission: AccessWatchPointer}, true
 	}
 	return serviceRule{}, false
 }

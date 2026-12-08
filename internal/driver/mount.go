@@ -439,6 +439,8 @@ const (
 	ItemIdleTime
 	// ItemAgeRange asks the platform for the user's age range and verification or supervision status (AgeRange); the platform answers with EventAgeRange carrying Count and Data an *AgeRangeAnswer. Sent only where the environment says AgeRange.
 	ItemAgeRange
+	// ItemWatchPointer starts (On) or stops observing global pointer events outside the app's windows; the platform reports them with EventPointerWatch. Sent only where Environment.CanWatchPointer is set.
+	ItemWatchPointer
 )
 
 // EditAction is an editing action of an input's touch edit menu (ItemEditMenu, EventEditAction).

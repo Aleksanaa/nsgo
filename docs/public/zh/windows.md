@@ -148,6 +148,7 @@ warning := core.Text{ContentFunc: func() string {
 ## 指针与空闲时间
 
 - `desktop.CursorPoint` 读取指针位置，即使在应用之外。
+- `desktop.WatchPointer` 监听其他应用中的指针移动、拖拽、点击与滚轮事件，附带单调时间戳和桌面坐标；先检查 `desktop.CanWatchPointer`，调用返回的 `stop` 移除监听。
 - `desktop.IdleTime` 说明用户多久没碰键盘和鼠标；`desktop.WatchIdle` 在用户离开和回来时回调，就像聊天应用的"离开"状态。
 
 大多数 Wayland 合成器、手机和 Web 都不支持。

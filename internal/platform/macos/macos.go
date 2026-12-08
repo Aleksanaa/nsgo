@@ -1107,6 +1107,7 @@ func (s *surface) close() {
 		s.scanner.finish(nil, "")
 	}
 	s.releasePointerIfLocked(false)
+	s.stopPointerWatch()
 	if clear, ok := nowPlayingClears.Get(); ok {
 		clear(s)
 	}
@@ -1584,6 +1585,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		// NSWorkspace says which app is in front to every app.
 		CanReadFrontmostApp: true,
 		CanReadIdleTime:     true,
+		CanWatchPointer:     true,
 		CustomCursor:        true,
 
 		// The center serves only an app in a bundle.
@@ -2855,6 +2857,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemIdleTime:
 			d, ok := idleTime()
 			s.engine.Dispatch(driver.Event{Kind: driver.EventIdleTime, Count: it.Count, Duration: d, Finished: ok})
+			continue
+		case driver.ItemWatchPointer:
+			s.setPointerWatch(it.On)
 			continue
 		case driver.ItemLaunchAtLogin:
 			s.engine.Dispatch(driver.Event{Kind: driver.EventLaunchAtLogin, Count: it.Count, Finished: launchesAtLogin()})

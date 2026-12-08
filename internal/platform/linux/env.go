@@ -285,6 +285,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		// Only an X11 session says which window is in front.
 		CanReadFrontmostApp: followed,
 		CanReadIdleTime:     canReadIdleTime(),
+		CanWatchPointer:     canWatchPointer(),
 		CustomCursor:        true,
 
 		// A window or panel cleared of its background shows through only while the display composites (look.go).
