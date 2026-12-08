@@ -20,7 +20,7 @@ func TestHarmonyTabBarApplyPropsAndMarshal(t *testing.T) {
 	}
 	tb.applyProps(map[string]any{
 		"items": []any{
-			map[string]any{"title": "Components", "icon": "android:ic_menu_agenda", "drawing": iconDrawing},
+			map[string]any{"title": "Components", "icon": "android:ic_menu_agenda", "testID": "tab-components", "drawing": iconDrawing},
 			map[string]any{"title": "Settings", "icon": "android:ic_menu_preferences"},
 		},
 		"selectedIndex": float64(1),
@@ -50,11 +50,11 @@ func TestHarmonyTabBarApplyPropsAndMarshal(t *testing.T) {
 	if len(got.Items) != 2 {
 		t.Fatalf("items count = %d, want 2", len(got.Items))
 	}
-	if got.Items[0].Title != "Components" || got.Items[0].Drawing != `[{"k":6}]` {
-		t.Fatalf("item[0] = %+v, want Components with serialized drawing", got.Items[0])
+	if got.Items[0].Title != "Components" || got.Items[0].ID != "tab-components" || got.Items[0].Drawing != `[{"k":6}]` {
+		t.Fatalf("item[0] = %+v, want Components with id and serialized drawing", got.Items[0])
 	}
-	if got.Items[1].Title != "Settings" || got.Items[1].Drawing != "" {
-		t.Fatalf("item[1] = %+v, want Settings without drawing", got.Items[1])
+	if got.Items[1].Title != "Settings" || got.Items[1].ID != "" || got.Items[1].Drawing != "" {
+		t.Fatalf("item[1] = %+v, want Settings without id or drawing", got.Items[1])
 	}
 	if got.Selected != 1 || got.Edge != "bottom" || got.Label != "Sections" {
 		t.Fatalf("meta = selected:%d edge:%q label:%q", got.Selected, got.Edge, got.Label)

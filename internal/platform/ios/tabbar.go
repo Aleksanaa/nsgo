@@ -388,6 +388,11 @@ func (t *tabBar) styleRailButtons() {
 		}
 		btn.Send(sel("setSelected:"), selected)
 		btn.Send(sel("setAccessibilityLabel:"), nsOrNil(title))
+		testID := ""
+		if i < len(t.specs) {
+			testID = t.specs[i].testID
+		}
+		btn.Send(selSetAccessibilityIdentifier, nsOrNil(testID))
 		ax := traits["Button"]
 		if selected {
 			ax |= traits["Selected"]
@@ -533,6 +538,9 @@ func (t *tabBar) setItems(list []any) {
 			if apple.GoString(item.Send(sel("accessibilityLabel"))) != title {
 				item.Send(sel("setAccessibilityLabel:"), nsOrNil(title))
 			}
+			if apple.GoString(item.Send(sel("accessibilityIdentifier"))) != specs[i].testID {
+				item.Send(selSetAccessibilityIdentifier, nsOrNil(specs[i].testID))
+			}
 		}
 		t.specs = specs
 		if len(t.buttons) > 0 {
@@ -556,6 +564,9 @@ func (t *tabBar) setItems(list []any) {
 		item := objc.ID(apple.Class("UITabBarItem")).Send(selAlloc).
 			Send(sel("initWithTitle:image:tag:"), apple.NSString(spec.title), image, i)
 		item.Send(sel("setAccessibilityLabel:"), nsOrNil(spec.title))
+		if spec.testID != "" {
+			item.Send(selSetAccessibilityIdentifier, nsOrNil(spec.testID))
+		}
 		t.items = append(t.items, item)
 		array.Send(sel("addObject:"), item)
 		item.Send(selRelease)

@@ -83,6 +83,8 @@ type TabBarItem struct {
 	// SVG is the tab's icon on iOS and Android where Icon names no SF Symbol or drawable, fitted into 24 points and tinted by the bar as a system icon is.
 	SVG   *SVG
 	Badge TabBadge
+	// TestID identifies the tab item for UI testing and assistive tooling.
+	TestID string
 }
 
 // Render implements Node.
@@ -115,6 +117,9 @@ func (b TabBar) native(cx *Scope) Node {
 					d := &driver.Drawing{}
 					it.SVG.Draw(d, Size{Width: 24, Height: 24}, RGB(0xffffff))
 					tab["drawing"] = d
+				}
+				if it.TestID != "" {
+					tab["testID"] = it.TestID
 				}
 				list = append(list, tab)
 			}

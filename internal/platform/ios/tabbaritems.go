@@ -13,6 +13,7 @@ type tabBarItemSpec struct {
 	title   string
 	icon    string
 	drawing *driver.Drawing
+	testID  string
 }
 
 func parseTabBarItems(list []any) []tabBarItemSpec {
@@ -22,7 +23,8 @@ func parseTabBarItems(list []any) []tabBarItemSpec {
 		title, _ := tab["title"].(string)
 		icon, _ := tab["icon"].(string)
 		drawing, _ := tab["drawing"].(*driver.Drawing)
-		items[i] = tabBarItemSpec{title: title, icon: icon, drawing: drawing}
+		testID, _ := tab["testID"].(string)
+		items[i] = tabBarItemSpec{title: title, icon: icon, drawing: drawing, testID: testID}
 	}
 	return items
 }

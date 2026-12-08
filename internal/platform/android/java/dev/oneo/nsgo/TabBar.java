@@ -124,14 +124,14 @@ public final class TabBar extends LinearLayout {
         for (int i = 0; i < items.length(); i++) {
             JSONObject tab = items.optJSONObject(i);
             if (tab == null) continue;
-            addView(tab(i, tab.optString("title"), icon(tab)),
+            addView(tab(i, tab.optString("title"), icon(tab), tab.optString("testID")),
                     new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
         }
         restyle();
         showBadges();
     }
 
-    /** Updates titles without replacing the tabs that have the same icons. */
+    /** Updates titles and test IDs without replacing the tabs that have the same icons. */
     private boolean updateTitles(JSONArray items) {
         if (items.length() != getChildCount() || items.length() != renderedItems.length()) return false;
         for (int i = 0; i < items.length(); i++) {
@@ -142,12 +142,17 @@ public final class TabBar extends LinearLayout {
             }
         }
         for (int i = 0; i < items.length(); i++) {
-            String title = items.optJSONObject(i).optString("title");
+            JSONObject before = renderedItems.optJSONObject(i), after = items.optJSONObject(i);
+            String title = after.optString("title");
             LinearLayout item = (LinearLayout) getChildAt(i);
             TextView label = (TextView) item.getChildAt(1);
             if (!title.contentEquals(label.getText())) {
                 label.setText(title);
                 item.setContentDescription(title);
+            }
+            String testID = after.optString("testID");
+            if (!testID.equals(before.optString("testID"))) {
+                applyTestID(item, testID);
             }
         }
         return true;
@@ -227,7 +232,19 @@ public final class TabBar extends LinearLayout {
         }
     }
 
-    private View tab(int index, String title, Drawable icon) {
+    private static void applyTestID(View item, String testID) {
+        boolean empty = testID == null || testID.isEmpty();
+        item.setTag(empty ? null : testID);
+        item.setAccessibilityDelegate(empty ? null : new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setViewIdResourceName(testID);
+            }
+        });
+    }
+
+    private View tab(int index, String title, Drawable icon, String testID) {
         LinearLayout item = new LinearLayout(getContext());
         item.setOrientation(VERTICAL);
         item.setGravity(Gravity.CENTER);
@@ -262,6 +279,7 @@ public final class TabBar extends LinearLayout {
         lp.topMargin = dp(4);
         item.addView(label, lp);
         item.setContentDescription(title);
+        applyTestID(item, testID);
         item.setClickable(true);
         item.setOnClickListener(v -> {
             setSelectedIndex(index);

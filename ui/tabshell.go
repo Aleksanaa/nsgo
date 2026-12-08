@@ -7,10 +7,23 @@ import (
 	"github.com/nsgo-dev/nsgo/mobile/locales"
 )
 
-// ShellTab is a top-level section of a TabShell.
+// ShellTabVariant is how a ShellTab draws in the drawn tab bar.
+type ShellTabVariant uint8
+
+const (
+	// ShellTabDefault draws the item in the bar's regular muted/accent style. It is the default.
+	ShellTabDefault ShellTabVariant = iota
+	// ShellTabAccent draws the item filled with the accent, such as a compose "+" action button in the bar.
+	ShellTabAccent
+)
+
+// ShellTab is a top-level section of a TabShell, or an action button in its bar when OnPress is set.
 type ShellTab struct {
 	Text     string
 	TextFunc func() string
+	// Label is what assistive technology reads for the tab or action button, Text when empty: give it to an icon-only item.
+	Label     string
+	LabelFunc func() string
 	// Icon draws the tab's SVG, in the system tab bar on iOS and Android too wherever SystemIcon names no SF Symbol or drawable there.
 	Icon func() *core.SVG
 	// SystemIcon is the platform's name for the tab's icon on iOS and Android, as mobile.TabBarItem's Icon.
@@ -19,11 +32,22 @@ type ShellTab struct {
 	Badge func() mobile.TabBadge
 	// Content is the section, such as a base.Nav's stack of pages. It is
 	// built when the tab is first selected and kept while others show.
+	// Ignored when OnPress is set.
 	Content func(cx *core.Scope) core.Node
-	TestID  string
+	// OnPress makes this item an action button in the bar instead of a
+	// selectable section: pressing it runs OnPress without changing
+	// Selected, it maps to an accessibility button rather than a tab, and
+	// a TabShell with an action item draws its bar on every platform.
+	OnPress func()
+	// Variant chooses how the item draws in the drawn bar (ShellTabDefault or ShellTabAccent).
+	Variant ShellTabVariant
+	// TestID names the tab or action button in the drawn bar and the item's identifier on the system bars.
+	TestID string
+	// SectionTestID names the section's container view.
+	SectionTestID string
 }
 
-// TabShell is an app's top-level sections beside a drawn tab bar, which keeps clear of its edge's safe area, or the system's where every tab has a SystemIcon or an Icon, on any edge on iOS and on the bottom edge on Android. On the bottom edge iOS's floats over the sections, which keep what they must show clear of it with TabBarInset. Every other bar takes room of its own, and the safe area of the sections on the bar's edge (core.Insets, core.EnvSafeArea) is 0 while it shows. Set Edge (or EdgeFunc) to mobile.TabBarLeading or mobile.TabBarTrailing to draw the bar vertically along that edge, or mobile.TabBarAutomatic to follow core.Env.VerticalBarEdge. The Selected tab's content fills the rest; Selected is the app's, set from OnChange. The bar hides while the software keyboard shows, so content padded by core.EnvKeyboard meets the keyboard without an offset. It keeps this form at every window width.
+// TabShell is an app's top-level sections beside a drawn tab bar, which keeps clear of its edge's safe area, or the system's where every tab is a section with a SystemIcon or an Icon, on any edge on iOS and on the bottom edge on Android. A tab with OnPress set is an action button rather than a section, so a shell with an action draws its bar on every platform. On the bottom edge iOS's floats over the sections, which keep what they must show clear of it with TabBarInset. Every other bar takes room of its own, and the safe area of the sections on the bar's edge (core.Insets, core.EnvSafeArea) is 0 while it shows. Set Edge (or EdgeFunc) to mobile.TabBarLeading or mobile.TabBarTrailing to draw the bar vertically along that edge, or mobile.TabBarAutomatic to follow core.Env.VerticalBarEdge. The Selected tab's content fills the rest; Selected is the app's, set from OnChange. The bar hides while the software keyboard shows, so content padded by core.EnvKeyboard meets the keyboard without an offset. It keeps this form at every window width.
 type TabShell struct {
 	Tabs     []ShellTab
 	Selected func() int
@@ -57,9 +81,16 @@ func TabBarInset(cx *core.Scope) core.Points {
 // Render implements core.Node.
 func (s TabShell) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
+	defaultSelected := 0
+	for i, tab := range s.Tabs {
+		if tab.OnPress == nil {
+			defaultSelected = i
+			break
+		}
+	}
 	selected := func() int {
 		if s.Selected == nil {
-			return 0
+			return defaultSelected
 		}
 		return s.Selected()
 	}
@@ -89,10 +120,13 @@ func (s TabShell) Render(cx *core.Scope) core.Node {
 	hidden := func() bool { return s.BarHidden != nil && s.BarHidden() }
 	var sections []core.Node
 	for i, tab := range s.Tabs {
+		if tab.OnPress != nil {
+			continue
+		}
 		// A section is built when first selected, then hidden while others
 		// show, keeping its state.
 		seen := false
-		sections = append(sections, core.View{TestID: tab.TestID, Children: []core.Node{core.Show{
+		sections = append(sections, core.View{TestID: tab.SectionTestID, Children: []core.Node{core.Show{
 			When: func() bool { seen = seen || selected() == i; return seen },
 			Then: func(cx *core.Scope) core.Node {
 				if tab.Content == nil {
@@ -189,16 +223,69 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), res
 			if tab.TextFunc != nil {
 				text = ""
 			}
-			var caption core.Node = core.Text{Content: text, ContentFunc: tab.TextFunc,
-				Style: TypeCaption.Merge(core.Style{FontWeight: Medium}), MaxLines: 1}
+			hasText := tab.Text != "" || tab.TextFunc != nil
 			var content []core.Node
 			if tab.Icon != nil {
 				content = append(content, shellTabBadge(Icon(tab.Icon, 22, Inherited), tab.Badge, colors.Danger))
-			} else {
-				caption = shellTabBadge(caption, tab.Badge, colors.Danger)
 			}
-			content = append(content, caption)
-			tabs = append(tabs, base.Tab{Label: text, LabelFunc: tab.TextFunc, Selected: func() bool { return selected() == i },
+			if hasText || tab.Icon == nil {
+				caption := core.Text{Content: text, ContentFunc: tab.TextFunc,
+					Style: TypeCaption.Merge(core.Style{FontWeight: Medium}), MaxLines: 1}
+				if tab.TextFunc != nil && tab.Icon != nil {
+					caption.StyleFunc = func() core.Style {
+						if tab.TextFunc() == "" {
+							return core.Style{Display: core.DisplayNone}
+						}
+						return core.Style{}
+					}
+				}
+				var node core.Node = caption
+				if tab.Icon == nil {
+					node = shellTabBadge(node, tab.Badge, colors.Danger)
+				}
+				content = append(content, node)
+			}
+			itemLabel, itemLabelFunc := textBinding(tab.Label, tab.LabelFunc, tab.Text, tab.TextFunc)
+			itemStyle := core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				Gap: 2, CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous, Transition: quick}
+			styleFunc := func() core.Style {
+				var st core.Style
+				if tab.Variant == ShellTabAccent {
+					p := cx.Palette()
+					st = core.Style{Background: p.Accent, Color: colors.OnAccent(),
+						Hover: &core.Style{Background: p.AccentHover}, Active: &core.Style{Background: p.AccentPressed},
+						FocusVisible: FocusRing(cx, 2)}
+				} else {
+					st = core.Style{Color: colors.Muted(), Hover: &core.Style{Color: colors.Text()},
+						Active: &core.Style{Background: colors.Pressed()}, FocusVisible: FocusRing(cx, -2)}
+					if tab.OnPress == nil {
+						st.Selected = &core.Style{Color: colors.Accent()}
+					}
+				}
+				if resolvedEdge() == mobile.TabBarBottom {
+					st.FlexGrow = 1
+					st.FlexBasis = core.Pt(0)
+					st.MinWidth = core.Pt(0)
+					st.MinHeight = core.Pt(RowHeight + 4)
+				} else {
+					st.MinWidth = core.Pt(56)
+					st.MinHeight = core.Pt(RowHeight + 12)
+					st.Padding = core.Symmetric(6, 4)
+				}
+				return st
+			}
+			if tab.OnPress != nil {
+				tabs = append(tabs, base.Button{
+					Label: itemLabel, LabelFunc: itemLabelFunc, TestID: tab.TestID,
+					OnPress:   func(core.PressEvent) { tab.OnPress() },
+					Style:     itemStyle,
+					StyleFunc: styleFunc,
+					Children:  content,
+				})
+				continue
+			}
+			tabs = append(tabs, base.Tab{Label: itemLabel, LabelFunc: itemLabelFunc, TestID: tab.TestID,
+				Selected: func() bool { return selected() == i },
 				AccessibilityValue: func() core.AccessibilityValue {
 					if tab.Badge == nil {
 						return core.AccessibilityValue{}
@@ -209,25 +296,10 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), res
 					}
 					return core.AccessibilityValue{Text: badge.Text}
 				},
-				OnPress: func(core.PressEvent) { change(i) },
-				Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-					Gap: 2, CornerRadius: RadiusControl, Transition: quick},
-				StyleFunc: func() core.Style {
-					st := core.Style{Color: colors.Muted(), Hover: &core.Style{Color: colors.Text()}, Active: &core.Style{Background: colors.Pressed()},
-						Selected: &core.Style{Color: colors.Accent()}, FocusVisible: FocusRing(cx, -2)}
-					if resolvedEdge() == mobile.TabBarBottom {
-						st.FlexGrow = 1
-						st.FlexBasis = core.Pt(0)
-						st.MinWidth = core.Pt(0)
-						st.MinHeight = core.Pt(RowHeight + 4)
-					} else {
-						st.MinWidth = core.Pt(56)
-						st.MinHeight = core.Pt(RowHeight + 12)
-						st.Padding = core.Symmetric(6, 4)
-					}
-					return st
-				},
-				Children: content})
+				OnPress:   func(core.PressEvent) { change(i) },
+				Style:     itemStyle,
+				StyleFunc: styleFunc,
+				Children:  content})
 		}
 		return core.View{
 			StyleFunc: func() core.Style {
@@ -297,12 +369,15 @@ func shellTabBadge(face core.Node, badge func() mobile.TabBadge, color func() co
 	}}}
 }
 
-// hasSystemBar says whether the system's tab bar shows the tabs, checking the icon sources without reading their reactive values.
+// hasSystemBar says whether the system's tab bar shows the tabs, checking action items and icon sources without reading reactive values.
 func (s TabShell) hasSystemBar(cx *core.Scope) bool {
 	if !mobile.IsAvailable(cx) {
 		return false
 	}
 	for _, tab := range s.Tabs {
+		if tab.OnPress != nil {
+			return false
+		}
 		if tab.SystemIcon == "" && tab.Icon == nil {
 			return false
 		}
@@ -318,7 +393,7 @@ func (s TabShell) systemItems() []mobile.TabBarItem {
 		if tab.TextFunc != nil {
 			title = tab.TextFunc()
 		}
-		items[i] = mobile.TabBarItem{Title: title, Icon: tab.SystemIcon}
+		items[i] = mobile.TabBarItem{Title: title, Icon: tab.SystemIcon, TestID: tab.TestID}
 		if tab.Badge != nil {
 			items[i].Badge = tab.Badge()
 		}

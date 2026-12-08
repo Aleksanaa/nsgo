@@ -85,9 +85,12 @@ func TestTabBarIconsEqual(t *testing.T) {
 	const circleDoc = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="currentColor"/></svg>`
 
 	a := parseTabBarItems([]any{
-		map[string]any{"title": "Home", "drawing": svgDrawing(t, dashedDoc)},
+		map[string]any{"title": "Home", "testID": "tab-home", "drawing": svgDrawing(t, dashedDoc)},
 		map[string]any{"title": "Search", "icon": "magnifyingglass"},
 	})
+	if a[0].testID != "tab-home" || a[1].testID != "" {
+		t.Fatalf("parsed testIDs = %q, %q, want tab-home and empty", a[0].testID, a[1].testID)
+	}
 	// Re-drawn identical SVG with a new title must compare equal so titles update in place.
 	b := parseTabBarItems([]any{
 		map[string]any{"title": "Accueil", "drawing": svgDrawing(t, dashedDoc)},

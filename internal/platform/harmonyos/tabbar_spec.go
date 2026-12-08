@@ -20,6 +20,7 @@ type tabBarItemSpec struct {
 	Title   string `json:"t"`
 	Icon    string `json:"i,omitempty"`
 	Drawing string `json:"d,omitempty"`
+	ID      string `json:"id,omitempty"`
 }
 
 // tabBarBadgeSpec is one tab's badge serialized into the "tb" op for Index.ets.
@@ -153,6 +154,9 @@ func encodeHarmonyTabItems(value any, encodeDrawing func(*driver.Drawing) string
 		}
 		if d, ok := m["drawing"].(*driver.Drawing); ok && d != nil && len(d.Ops) > 0 && encodeDrawing != nil {
 			item.Drawing = encodeDrawing(d)
+		}
+		if id, ok := m["testID"].(string); ok {
+			item.ID = id
 		}
 		out = append(out, item)
 	}

@@ -196,3 +196,28 @@ func TestTabBarUpdatesBadgesWithoutChangingItems(t *testing.T) {
 		}
 	}
 }
+
+func TestTabBarCarriesItemTestID(t *testing.T) {
+	for _, os := range []core.OS{core.OSIOS, core.OSAndroid} {
+		t.Run(string(os), func(t *testing.T) {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				return core.TabBar{
+					TestID: "bar",
+					Items: []core.TabBarItem{
+						{Title: "Home", Icon: "house", TestID: "tab-home"},
+						{Title: "Search", Icon: "magnifyingglass"},
+					},
+				}
+			}, nsgotest.Environment(driver.Environment{OS: os, Idiom: driver.IdiomPhone}))
+			items := app.FindMounted("id:bar").NativeProps["items"].([]any)
+			first := items[0].(map[string]any)
+			second := items[1].(map[string]any)
+			if first["testID"] != "tab-home" {
+				t.Fatalf("first tab testID = %v, want tab-home", first["testID"])
+			}
+			if _, ok := second["testID"]; ok {
+				t.Fatalf("empty testID leaked into props: %+v", second)
+			}
+		})
+	}
+}
