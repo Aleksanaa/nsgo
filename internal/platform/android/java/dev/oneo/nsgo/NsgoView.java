@@ -223,6 +223,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     };
     private final int[] location = new int[2];
     private NsgoEngine engine;
+
+    /** The engine this view shows, for TestAgent. */
+    NsgoEngine engine() {
+        return engine;
+    }
+
     private final Set<Integer> displayHolds = new HashSet<>();
     private LocalSocket hostSocket;
     private volatile boolean hostStopped;
@@ -793,7 +799,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
         if (!visible) {
-            if (!backgroundAudioPlayback) pauseAudio();
+            if (!audioInBackground()) pauseAudio();
             pauseHiddenVideos();
         }
     }
@@ -819,7 +825,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (backgroundAudioPlayback == enabled) return;
         backgroundAudioPlayback = enabled;
         if (!enabled && !isVisibleInWindow()) {
-            pauseAudio();
+            if (!audioInBackground()) pauseAudio();
             detachHiddenHost();
         }
     }
@@ -857,16 +863,19 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void pauseAudio() {
-        NsgoView root = primary == null ? this : primary;
-        if (MediaPlaybackService.active(root.engine)) return;
-        Audio shared = root.audio;
+        Audio shared = (primary == null ? this : primary).audio;
         if (shared != null) shared.pauseSurface(surface);
+    }
+
+    /** Whether this view's audio players keep playing, and may start, while it is hidden or out of its window: the host allowed it, or the app publishes Now Playing through the runtime's mediaPlayback service. */
+    private boolean audioInBackground() {
+        return backgroundAudioPlayback || MediaPlaybackService.publishes((primary == null ? this : primary).engine);
     }
 
     @Override
     protected void onDetachedFromWindow() {
         hardwareKeys.cancel();
-        if (!backgroundAudioPlayback) pauseAudio();
+        if (!audioInBackground()) pauseAudio();
         hapticPatterns.stop();
         getViewTreeObserver().removeOnPreDrawListener(drawEffects);
         for (ShaderEffect effect : effects) effect.detach();
@@ -923,12 +932,17 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * Releases this view's native children and returns back to the system while its Go graph and process commands continue; the engine keeps answering text requests. Reattaching the same view reconstructs its current graph; queued view deltas from the old attachment are dropped. The engine still retains the view and its context until the process ends. A host-owned view detaches itself as it leaves its window unless background audio or video playback is enabled.
      */
     public void detachFromEngine() {
+        detach(false);
+    }
+
+    /** Detaches from the engine, pausing audio unless keepAudio. */
+    private void detach(boolean keepAudio) {
         attachmentWanted = false;
         if (!attached) return;
         attached = false;
         attachment.detach();
         updateGestureRects();
-        pauseAudio();
+        if (!keepAudio) pauseAudio();
         unregisterBack();
         write(Protocol.SURFACE, java.nio.ByteBuffer.allocate(13).putInt(surface)
                 .put((byte) Protocol.SURFACE_DETACH).putLong(0).array());
@@ -1183,11 +1197,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     /**
-     * Keeps a standalone engine running after its activity ends while an overlay, background location stream or recording is active. The view detaches until the next activity takes it back or the last keeper ends.
+     * Keeps a standalone engine running after its activity ends while an overlay, background location stream, recording or media playback is active. The view detaches until the next activity takes it back or the last keeper ends.
      */
     boolean keepOffScreen() {
         if (!ownsEngine || quit || engine == null || !engine.isAlive() || !keeps()) return false;
-        detachFromEngine();
+        // Audio published through the mediaPlayback service plays on without an activity.
+        detach(MediaPlaybackService.publishes(engine));
         keptOffScreen = true;
         return true;
     }
@@ -1196,7 +1211,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private boolean keeps() {
         return (overlays != null && overlays.any()) || (sensors != null && sensors.hasBackground())
                 || RecordingService.active(engine) || DataSyncService.active(engine)
-                || MediaPlaybackService.active(engine);
+                || MediaPlaybackService.publishes(engine);
     }
 
     /** Whether keepOffScreen kept the app's process, which still runs. */
@@ -1800,8 +1815,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             Protocol.writeString(d, first.openedURL);
             // The third capability byte's bits are all taken: a fourth ends the environment, where readEnvironment reads it only if a runtime wrote it. Its bits: Protocol.CAP_EXTENDED_SENSORS, Protocol.CAP_AUTH_SESSION, Protocol.CAP_VIDEO_PIP, Protocol.CAP_CAPTURE, Protocol.CAP_FOLDER_HANDLES, Protocol.CAP_FOLDER_PERSIST, Protocol.CAP_FETCH_NO_REDIRECT and Protocol.CAP_DATA_SYNC.
             d.writeByte(Protocol.CAP_EXTENDED_SENSORS | Protocol.CAP_AUTH_SESSION | Protocol.CAP_VIDEO_PIP | Protocol.CAP_CAPTURE | Protocol.CAP_FOLDER_HANDLES | Protocol.CAP_FOLDER_PERSIST | Protocol.CAP_FETCH_NO_REDIRECT | Protocol.CAP_DATA_SYNC);
-            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES and Protocol.CAP_NOW_PLAYING (only when MediaPlaybackService is declared).
-            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | (MediaPlaybackService.declared(getContext()) ? Protocol.CAP_NOW_PLAYING : 0));
+            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES and Protocol.CAP_NOW_PLAYING.
+            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -4309,7 +4324,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case Protocol.ITEM_AUDIO: {
                 NsgoView first = primary == null ? this : primary;
                 if (first.audio == null) first.audio = new Audio(first.getContext(), first::write);
-                first.audio.command(surface, isVisibleInWindow() || (attached && backgroundAudioPlayback), in);
+                // A view kept off screen plays only audio published through the mediaPlayback service.
+                boolean background = attached ? audioInBackground() : keptOffScreen && MediaPlaybackService.publishes(engine);
+                first.audio.command(surface, isVisibleInWindow() || background, in);
                 break;
             }
             case Protocol.ITEM_AUTH_SESSION: {

@@ -538,6 +538,9 @@ final class TestAgent {
                 view.setBackgroundAudioPlaybackEnabled(op.getBoolean("enabled"));
                 break;
             }
+            case "media-playback-service":
+                view.testReply(id, "", MediaPlaybackService.probe(view.engine()));
+                return;
             case "view-visibility":
                 view.setVisibility(op.getBoolean("visible") ? View.VISIBLE : View.INVISIBLE);
                 break;

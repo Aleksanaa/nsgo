@@ -466,7 +466,7 @@ func writeIOSFrameworkHeaders(root, module, header string) error {
 	return nil
 }
 
-// aarManifest is the library's manifest, which a host's build merges into its own: the runtime starts the app from the native library directory, so native libraries must be extracted, the provider of the files the app hands other apps is named after the host's package, the receiver of scheduled notifications' alarms hears the boot to set them again, and the device's libraries the app uses (androidLibraries) are declared without being required. An app that shows overlays over other apps (androidOverlay), background motion, or dataSync declares those foreground services with their permissions, which no other library does.
+// aarManifest is the library's manifest, which a host's build merges into its own: the runtime starts the app from the native library directory, so native libraries must be extracted, the provider of the files the app hands other apps is named after the host's package, the receiver of scheduled notifications' alarms hears the boot to set them again, and the device's libraries the app uses (androidLibraries) are declared without being required. An app that shows overlays over other apps (androidOverlay), background motion, dataSync or media playback declares those foreground services with their permissions, which no other library does.
 func aarManifest(overlay bool, libraries []string, backgroundMotion, dataSync, mediaPlayback bool) string {
 	perms, services := "", ""
 	hasFGS := false

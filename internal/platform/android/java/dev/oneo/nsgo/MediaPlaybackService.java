@@ -19,10 +19,10 @@ import android.util.Log;
  * Android mediaPlayback foreground service backing NowPlaying, keeping NsgoEngine
  * and audio playback alive while the app is backgrounded or its Activity is destroyed.
  *
- * Only apps whose manifest declares this service advertise Env.CanShowNowPlaying:
  * nsgo.yaml's android.media_playback: true declares MediaPlaybackService with
  * foregroundServiceType="mediaPlayback" alongside FOREGROUND_SERVICE,
- * FOREGROUND_SERVICE_MEDIA_PLAYBACK and POST_NOTIFICATIONS.
+ * FOREGROUND_SERVICE_MEDIA_PLAYBACK and POST_NOTIFICATIONS. An app without it
+ * still publishes Now Playing, but its audio pauses when its view is hidden.
  */
 public final class MediaPlaybackService extends Service {
     private static final String TAG = "nsgo";
@@ -48,9 +48,14 @@ public final class MediaPlaybackService extends Service {
         }
     }
 
-    /** Keeps owner's engine and audio alive while foreground media playback is active. */
-    static synchronized boolean active(NsgoEngine engine) {
-        return engine != null && active && owner == engine;
+    /** Whether engine publishes Now Playing through the service, playing or paused, so its audio players may play while its view is hidden or kept off screen. */
+    static synchronized boolean publishes(NsgoEngine engine) {
+        return engine != null && owner == engine;
+    }
+
+    /** The service's state for TestAgent, as JSON. */
+    static synchronized String probe(NsgoEngine engine) {
+        return "{\"publishes\":" + publishes(engine) + ",\"running\":" + (service != null) + ",\"foreground\":" + foreground + "}";
     }
 
     /** Starts or updates the mediaPlayback foreground service with notification. */
@@ -107,20 +112,18 @@ public final class MediaPlaybackService extends Service {
         if (notifyEnded && engine != null) engine.mediaPlaybackEnded();
     }
 
-    /** Stops the service and removes its notification when Now Playing is cleared. */
+    /** Stops the service and removes its notification when Now Playing is cleared, which ends a paused session's hold on the engine too. */
     static void stop(NsgoEngine engine) {
         MediaPlaybackService svc;
-        boolean notifyEnded = false;
         synchronized (MediaPlaybackService.class) {
             if (owner != engine) return;
-            notifyEnded = active;
             active = false;
             owner = null;
             currentNotification = null;
             svc = service;
         }
         if (svc != null) main.post(svc::idle);
-        if (notifyEnded && engine != null) engine.mediaPlaybackEnded();
+        if (engine != null) engine.mediaPlaybackEnded();
     }
 
     /** Cleans up when owner's Go process exits or its engine is destroyed. */

@@ -65,14 +65,15 @@ func TestNowPlayingCapabilityAndProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	viewSrc := string(view)
-	if !strings.Contains(viewSrc, "MediaPlaybackService.declared(getContext()) ? Protocol.CAP_NOW_PLAYING : 0") {
-		t.Fatal("NsgoView.java does not gate Protocol.CAP_NOW_PLAYING on MediaPlaybackService.declared(getContext())")
+	// An app without android.media_playback still publishes through the session.
+	if !strings.Contains(viewSrc, "Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING);") {
+		t.Fatal("NsgoView.java does not advertise Protocol.CAP_NOW_PLAYING unconditionally")
 	}
 	if !strings.Contains(viewSrc, "Protocol.EXT_NOW_PLAYING") {
 		t.Fatal("NsgoView.java does not handle Protocol.EXT_NOW_PLAYING")
 	}
-	if !strings.Contains(viewSrc, "MediaPlaybackService.active(engine)") {
-		t.Fatal("NsgoView.java does not check MediaPlaybackService.active(engine) in keeps()")
+	if !strings.Contains(viewSrc, "MediaPlaybackService.publishes(engine)") {
+		t.Fatal("NsgoView.java does not check MediaPlaybackService.publishes(engine) in keeps()")
 	}
 	if !strings.Contains(viewSrc, "onMediaPlaybackEnded()") {
 		t.Fatal("NsgoView.java does not handle onMediaPlaybackEnded()")
