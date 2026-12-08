@@ -28,6 +28,21 @@ sign:
 - iOS, tvOS, watchOS and their extensions sign with explicit `keychain-access-groups` (`<TEAM>.<bundle id>` by default, plus any entries in `apple.keychain_access_groups`), never copying a provisioning profile's `<TEAM>.*` wildcard; development builds signed through Xcode and distribution IPAs signed with a profile claim the same groups, validated against the profile.
 - An Apple Watch app builds as a watch-only IPA; give the watch app its own profile with `sign.watch_profile`, or use a wildcard profile.
 
+## App Store Connect signing
+
+`nsgo sign` registers missing Apple bundle IDs for the app and its extensions, enables the capabilities `nsgo.yaml` asks for, selects or creates App Store distribution (and, for macOS, installer) certificates, and downloads or regenerates App Store provisioning profiles into the tool's cache:
+
+```sh
+nsgo sign -target ios -dry-run    # preview changes without touching App Store Connect
+nsgo sign -target ios             # register bundle IDs, capabilities and fetch profiles
+nsgo build -target ios -channel store
+```
+
+- Uses the same App Store Connect API key as `nsgo publish`: `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER` (falling back to `NSGO_NOTARY_*`).
+- Matches an existing distribution certificate from `NSGO_APPLE_CERTIFICATE` (a `.p12` path or base64, password in `NSGO_APPLE_CERTIFICATE_PASSWORD`), else an active certificate in App Store Connect (preferring one in the local keychain), or creates one from a generated CSR and prints where to keep the private key. macOS builds also check `NSGO_APPLE_INSTALLER_CERTIFICATE` / `NSGO_APPLE_INSTALLER_CERTIFICATE_PASSWORD` for the Mac Installer Distribution certificate.
+- `nsgo build` uses the cached profiles automatically when the matching `sign.*` fields are unset; explicit `sign.*` settings and flags still take precedence.
+- A capability `nsgo.yaml` asks for that an existing profile lacks regenerates that profile alone. App Group and iCloud container identifiers still have to exist and be assigned in the Apple Developer Portal.
+
 ## Sign Windows packages
 
 `sign.certificate`, a `.pfx`, signs the executable, its libraries, the installer and the MSIX. Signing runs in Go, so a Mac signs Windows builds without the Windows SDK:

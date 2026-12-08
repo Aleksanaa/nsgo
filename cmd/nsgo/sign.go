@@ -380,6 +380,7 @@ func (p *project) hardenedEntitlements() map[string]any {
 // profile, which it embeds and takes the entitlements from. Without a
 // profile the package stays unsigned, for the developer to sign.
 func signForStore(ctx context.Context, p *project, sys *appleOS, app string) error {
+	p = p.withCachedAppleProfiles(sys.target)
 	if p.Sign.Profile == "" {
 		detailIn(ctx, "unsigned: set sign.profile to install it on devices or upload it")
 		return nil

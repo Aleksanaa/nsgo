@@ -398,6 +398,7 @@ func rewriteNestedWatchPlist(watchApp, bundleID string) error {
 // Store bundle inside-out: the nested watchOS app first, then the outer iOS
 // stub wrapper. Without profiles, both bundles stay unsigned.
 func signWatchStore(ctx context.Context, p *project, stubApp, watchApp string) error {
+	p = p.withCachedAppleProfiles("watchos")
 	if p.Sign.Profile == "" && p.Sign.WatchProfile == "" {
 		detailIn(ctx, "unsigned: set sign.profile to upload it to App Store Connect")
 		return nil

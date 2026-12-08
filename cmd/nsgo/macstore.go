@@ -75,6 +75,7 @@ func buildMacStorePackage(ctx context.Context, p *project, app, dir, arch string
 
 // signMacStoreApp applies sandbox and profile signatures even when an app build omits its installer. It returns the team for installer signing.
 func signMacStoreApp(ctx context.Context, p *project, app string) (string, error) {
+	p = p.withCachedAppleProfiles("macos")
 	if len(p.Widgets) > 0 && (p.Sign.MacOSProfile == "" || p.Sign.WidgetsProfile == "") {
 		return "", fmt.Errorf("sandboxed widgets need sign.macos_profile and sign.widgets_profile granting app group %s", p.appGroup())
 	}

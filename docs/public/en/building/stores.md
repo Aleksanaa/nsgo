@@ -284,9 +284,11 @@ Complete Apple's [age rating](https://developer.apple.com/help/app-store-connect
 
 ## App Store Connect
 
-Sign an iOS IPA with an App Store profile, or a macOS `.pkg` with your installer identity, then upload:
+Register missing bundle IDs and capabilities and fetch App Store provisioning profiles into the tool's cache with `nsgo sign` (see [App Store Connect signing](signing.md#app-store-connect-signing)), or name profiles in `nsgo.yaml`'s `sign` section, then build and upload:
 
 ```sh
+nsgo sign -target ios
+nsgo build -target ios -channel store
 nsgo publish ios path/to/Hello.ipa
 nsgo publish macos path/to/Hello.pkg
 ```

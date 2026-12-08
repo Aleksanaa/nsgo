@@ -30,6 +30,7 @@
 //	nsgo version                                         print which nsgo runs
 //	nsgo doctor                                          show which targets this machine builds and runs
 //	nsgo keygen                                          print a key pair for updates
+//	nsgo sign  [-target T,...] [-dry-run] [dir]          register Apple bundle IDs and capabilities and fetch App Store certificates and profiles
 //	nsgo publish itch -target web,macos_arm64 [dir]
 //	                                                      upload built packages to itch.io
 //	nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
@@ -320,6 +321,8 @@ func main() {
 			break
 		}
 		err = keygen()
+	case "sign":
+		err = runSignCommand(ctx, args)
 	case "publish":
 		if len(args) > 0 && args[0] == "itch" {
 			err = publishItch(ctx, args[1:])
@@ -469,6 +472,7 @@ func usage() {
   nsgo doctor
   nsgo version
   nsgo keygen
+  nsgo sign  [-target ios,tvos,watchos,macos] [-dry-run] [dir]
   nsgo publish itch -target web,macos_arm64 [dir]
   nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
   nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-data-safety FILE] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [dir | package.msix]
