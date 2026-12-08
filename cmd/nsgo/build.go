@@ -892,6 +892,8 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		}
 		if !feats.shaders && !(slices.Contains(tags, "nsgominigame") && p.MiniGame.WebGL != nil && *p.MiniGame.WebGL) {
 			tags = append(tags, "nsgo_noshader")
+		} else if !feats.kageCompile {
+			tags = append(tags, "nsgo_nokage")
 		}
 		if !feats.grid {
 			tags = append(tags, "nsgo_nogrid")
@@ -1083,6 +1085,7 @@ type coreFeatureUsage struct {
 	tailwind        bool
 	customCursor    bool
 	shaders         bool
+	kageCompile     bool
 	grid            bool
 	scanCode        bool
 	buttonBusy      bool
@@ -1121,6 +1124,8 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		[]byte("MustCompileWGSL"),
 		[]byte("CompileShader"),
 		[]byte("MustCompileShader"),
+		[]byte("LoadShaderIR"),
+		[]byte("MustLoadShaderIR"),
 		[]byte("ShaderTransition"),
 		[]byte("ScreenTransition"),
 		[]byte("ShaderEffect"),
@@ -1235,14 +1240,15 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 	var out coreFeatureUsage
 	allSet := func() bool {
 		return out.selectionFormat && out.tailwind && out.customCursor &&
-			out.shaders && out.grid && out.scanCode && out.buttonBusy && out.hostBridge &&
+			out.shaders && out.kageCompile && out.grid && out.scanCode && out.buttonBusy && out.hostBridge &&
 			out.authSession && out.speak && out.webView && out.glass && out.imageDecode
 	}
-	scanFile := func(path string, checkSel, checkTW, checkCur, checkShader, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg bool) {
+	scanFile := func(path string, checkSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg bool) {
 		if (!checkSel || out.selectionFormat) &&
 			(!checkTW || out.tailwind) &&
 			(!checkCur || out.customCursor) &&
 			(!checkShader || out.shaders) &&
+			(!checkKage || out.kageCompile) &&
 			(!checkGrid || out.grid) &&
 			(!checkScan || out.scanCode) &&
 			(!checkBusy || out.buttonBusy) &&
@@ -1267,6 +1273,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 			}
 			if checkShader {
 				out.shaders = true
+			}
+			if checkKage {
+				out.kageCompile = true
 			}
 			if checkGrid {
 				out.grid = true
@@ -1308,6 +1317,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		}
 		if checkShader && !out.shaders && containsAny(data, shaderNeedles) {
 			out.shaders = true
+		}
+		if checkKage && !out.kageCompile && fileCallsKageCompiler(data, importsCore, importsGPU) {
+			out.kageCompile = true
 		}
 		if checkGrid && !out.grid && containsAny(data, gridNeedles) {
 			out.grid = true
@@ -1373,6 +1385,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		checkTW := !inFramework
 		checkCur := !inFramework
 		checkShader := !inFramework
+		checkKage := !inFramework
+		importsCore := slices.Contains(pkg.Imports, corePath)
+		importsGPU := slices.Contains(pkg.Imports, nsgoModule+"/gpu")
 		checkGrid := !inFramework
 		checkScan := !inFramework
 		checkBusy := !inFramework
@@ -1393,14 +1408,14 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 					path = mapped
 				}
 			}
-			scanFile(path, fSel, checkTW, checkCur, checkShader, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg)
+			scanFile(path, fSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg)
 		}
 		if !pkg.DepOnly {
 			for name, mapped := range overlayFiles {
 				if !strings.HasSuffix(name, ".go") {
 					continue
 				}
-				scanFile(mapped, checkSel, checkTW, checkCur, checkShader, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg)
+				scanFile(mapped, checkSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg)
 			}
 		}
 	}

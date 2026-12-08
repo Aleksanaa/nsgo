@@ -41,3 +41,15 @@ func MustCompileWGSL(src string) *ShaderModule {
 func CompileKage(string) (*ShaderModule, error) {
 	return nil, Error{Code: ErrUnsupported, Message: "shader compilation is disabled in this build"}
 }
+
+func LoadShaderIR([]byte) (*ShaderModule, error) {
+	return nil, Error{Code: ErrUnsupported, Message: "shader loading is disabled in this build"}
+}
+
+func MustLoadShaderIR(data []byte) *ShaderModule {
+	m, err := LoadShaderIR(data)
+	if err != nil {
+		panic(err)
+	}
+	return m
+}

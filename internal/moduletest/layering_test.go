@@ -156,7 +156,7 @@ var layers = []struct {
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"cmd/", "internal/cldr", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "updater/updatekey"}},
+	{"cmd/", []string{"cmd/", "internal/cldr", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
 
@@ -204,8 +204,8 @@ var devImports = map[string][]string{"internal/dev": {"internal/dev/locales", "i
 // automationImports are what a package's nsgo dev -automation builds (the nsgoautomation tag, with nsgodev) import besides its dev builds': the dev client links nsgotest's agent, which it serves over DevTools' channel.
 var automationImports = map[string][]string{"internal/dev": {"nsgotest"}}
 
-// variantLayerTargets are the builds the nsgo tool makes with a variant's tag: nsgo watchos's, nsgo embed's iOS framework, nsgo miniprogram's and nsgo minigame's, with and without shaders.
-var variantLayerTargets = [][3]string{{"darwin", "arm64", "nsgotui"}, {"linux", "amd64", "nsgotui"}, {"windows", "amd64", "nsgotui"}, {"ios", "arm64", "nsgowatch"}, {"ios", "arm64", "nsgoembed"}, {"js", "wasm", "nsgominiprogram,nsgo_noshader"}, {"js", "wasm", "nsgominiprogram,nsgominigame,nsgo_noshader"}, {"js", "wasm", "nsgominiprogram,nsgominigame"}}
+// variantLayerTargets are the builds the nsgo tool makes with a variant's tag: nsgo watchos's, nsgo embed's iOS framework, nsgo miniprogram's and nsgo minigame's, with and without shaders, and release builds without runtime Kage compilation.
+var variantLayerTargets = [][3]string{{"darwin", "arm64", "nsgotui"}, {"linux", "amd64", "nsgotui"}, {"windows", "amd64", "nsgotui"}, {"ios", "arm64", "nsgowatch"}, {"ios", "arm64", "nsgoembed"}, {"js", "wasm", "nsgominiprogram,nsgo_noshader"}, {"js", "wasm", "nsgominiprogram,nsgominigame,nsgo_noshader"}, {"js", "wasm", "nsgominiprogram,nsgominigame"}, {"js", "wasm", "nsgo_nokage"}}
 
 // devLayerTargets are the targets whose nsgo dev builds (the nsgodev tag) are checked too: the dev client's files differ only between the web and the rest.
 var devLayerTargets = [][2]string{{"darwin", "arm64"}, {"js", "wasm"}}

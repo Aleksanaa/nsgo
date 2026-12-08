@@ -165,6 +165,21 @@ d.ClearShader()
 
 `core.CompileWGSL` takes up to 64 KiB of WGSL source for views and effects. For full render or compute pipelines, `gpu.CompileWGSL` takes up to 256 KiB to leave room for composed shader libraries. Both limits count all source bytes, including comments, whitespace and unused helpers.
 
+### Precompiling shaders
+
+Compiling Kage shaders from source at run time links Go's `go/parser`, `go/ast` and `go/scanner` into the binary. To avoid that cost on the web and skip startup parsing, precompile `.kage` or `.wgsl` files to binary IR with `nsgo shader` and embed the `.nsgoir` output:
+
+```go
+//go:generate go tool nsgo shader tint.kage
+
+//go:embed tint.nsgoir
+var tintIR []byte
+
+var tintProgram = core.MustLoadShaderIR(tintIR)
+```
+
+Use `core.LoadShaderIR` / `core.MustLoadShaderIR` for view, canvas and effect shaders, and `gpu.LoadShaderIR` / `gpu.MustLoadShaderIR` for GPU render and compute pipelines. When a release build (`nsgo build`) has no runtime Kage compilation calls (`core.CompileShader`, `core.MustCompileShader`, `gpu.CompileKage`), the tool passes `nsgo_nokage` automatically so `go/parser`, `go/ast`, `go/scanner` and `internal/shader` are left out, while `nsgo dev`, `nsgo test` and editors keep source compilation for hot reload.
+
 ## Exporting a drawing
 
 `cx.RenderDrawing(d, size, scale, done)` turns a drawing into an `image.Image` without a window, ready to save as PNG. `cx.Env().CanRenderDrawings()` says whether the platform supports it.

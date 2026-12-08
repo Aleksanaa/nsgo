@@ -65,6 +65,20 @@ type uniformSlot struct {
 // it. Its errors give the source's lines.
 func CompileShader(src string) (*ShaderProgram, error) { return compileFragment(src) }
 
+// LoadShaderIR decodes precompiled shader IR written by `nsgo shader`
+// (from Kage or WGSL source) without linking a shader source compiler.
+func LoadShaderIR(data []byte) (*ShaderProgram, error) { return loadShaderIR(data) }
+
+// MustLoadShaderIR is LoadShaderIR for precompiled IR embedded in the
+// program: it panics when decoding fails.
+func MustLoadShaderIR(data []byte) *ShaderProgram {
+	p, err := LoadShaderIR(data)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
 // CompileWGSL compiles a shader written in WGSL, as NSH's are: it defines
 //
 //	fn shade(uv: vec2f) -> vec4f

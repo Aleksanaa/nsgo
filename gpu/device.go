@@ -1672,7 +1672,9 @@ func renderPipelineIR(vertex, fragment ShaderStage) (vs, fs *shaderir.Program, e
 
 	// For a shared WGSL source the fragment must use the selected vertex's
 	// varying layout, even if the two stages name separately compiled modules.
-	if fm != nil && vm.selectEntries != nil && fm.selectEntries != nil && vm.source == fm.source {
+	sameSource := vm == fm || (vm.source != "" && vm.source == fm.source) ||
+		(vm.ir != nil && fm != nil && fm.ir != nil && vm.ir.SourceID != (shaderir.SourceID{}) && vm.ir.SourceID == fm.ir.SourceID)
+	if fm != nil && vm.selectEntries != nil && fm.selectEntries != nil && sameSource {
 		v, f := vertex.EntryPoint, fragment.EntryPoint
 		if v == "" {
 			v = vs.VertexEntry

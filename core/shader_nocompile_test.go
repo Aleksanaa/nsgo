@@ -14,12 +14,16 @@ func TestShadersReportErrUnsupported(t *testing.T) {
 	if p, err := CompileWGSL("fn shade(uv: vec2f) -> vec4f { return vec4f(1.0); }"); p != nil || ErrorCode(err) != CodeUnavailable || !errors.Is(err, errors.ErrUnsupported) {
 		t.Fatalf("CompileWGSL = (%v, %v) code=%q, want nil and CodeUnavailable matching errors.ErrUnsupported", p, err, ErrorCode(err))
 	}
+	if p, err := LoadShaderIR(nil); p != nil || ErrorCode(err) != CodeUnavailable || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("LoadShaderIR = (%v, %v) code=%q, want nil and CodeUnavailable matching errors.ErrUnsupported", p, err, ErrorCode(err))
+	}
 	for _, tc := range []struct {
 		name string
 		fn   func()
 	}{
 		{"MustCompileShader", func() { MustCompileShader(testShader) }},
 		{"MustCompileWGSL", func() { MustCompileWGSL("fn shade(uv: vec2f) -> vec4f { return vec4f(1.0); }") }},
+		{"MustLoadShaderIR", func() { MustLoadShaderIR(nil) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var recovered any

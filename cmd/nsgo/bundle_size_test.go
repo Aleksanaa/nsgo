@@ -104,7 +104,7 @@ func TestListedPackagesCoreFeaturesEffortPicker(t *testing.T) {
 	}
 
 	// Importing ui/chat without referencing EffortPicker must not force shaders
-	// to be linked just because ui/chat/effort.go compiles shaders internally.
+	// to be linked just because ui/chat/effort.go loads shaders internally.
 	withoutDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(withoutDir, "app.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/ui/chat\"\nvar _ = chat.Chip{}\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -143,11 +143,11 @@ func TestListedPackagesCoreFeaturesEffortPicker(t *testing.T) {
 }
 
 // TestFrameworkShaderComponentsTracked guards listedPackagesCoreFeatures's
-// shaderNeedles against new framework components that compile shaders
+// shaderNeedles against new framework components that compile or load shaders
 // internally: since framework packages are skipped when scanning for shader
 // usage, any new file under base/, ui/, desktop/, mobile/, icons/ or updater/
-// calling core's shader compilers must have its component name added to
-// shaderNeedles in build.go and recorded here.
+// calling core's shader compilers or loaders must have its component name added
+// to shaderNeedles in build.go and recorded here.
 func TestFrameworkShaderComponentsTracked(t *testing.T) {
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -186,6 +186,56 @@ func TestFrameworkShaderComponentsTracked(t *testing.T) {
 	}
 }
 
+func TestListedPackagesKageCompileDetection(t *testing.T) {
+	// Precompiled IR or gpu.CompileShader (WGSL) must mark shaders=true and kageCompile=false.
+	dir := t.TempDir()
+	src := `package main
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/gpu"
+)
+var _ = core.MustLoadShaderIR
+var _ = func() { _, _ = gpu.CompileShader(gpu.ShaderDesc{}) }
+`
+	if err := os.WriteFile(filepath.Join(dir, "app.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkgs := []licensePackage{{
+		ImportPath: "example.com/game",
+		Dir:        dir,
+		GoFiles:    []string{"app.go"},
+		Imports:    []string{"github.com/nsgo-dev/nsgo/core", "github.com/nsgo-dev/nsgo/gpu"},
+	}}
+	got := listedPackagesCoreFeatures(pkgs, nil)
+	if !got.shaders || got.kageCompile {
+		t.Fatalf("precompiled/gpu shader app = (shaders=%v, kageCompile=%v), want (true, false)", got.shaders, got.kageCompile)
+	}
+
+	// Calling core.CompileShader must mark kageCompile=true.
+	if err := os.WriteFile(filepath.Join(dir, "editor.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/core\"\nvar _ = core.CompileShader\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkgs[0].GoFiles = append(pkgs[0].GoFiles, "editor.go")
+	got = listedPackagesCoreFeatures(pkgs, nil)
+	if !got.shaders || !got.kageCompile {
+		t.Fatalf("kage editor app = (shaders=%v, kageCompile=%v), want (true, true)", got.shaders, got.kageCompile)
+	}
+}
+
+func TestShaderIRFixtureCoreFeatures(t *testing.T) {
+	dir, err := filepath.Abs(filepath.Join("..", "..", "testdata", "shaderir"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := listLicensePackages(t.Context(), "go", dir, append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"), []string{"nsgo_release"}, nil, "", []string{"."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := listedPackagesCoreFeatures(listed, nil)
+	if !got.shaders || got.kageCompile {
+		t.Fatalf("testdata/shaderir features = (shaders=%v, kageCompile=%v), want (true, false)", got.shaders, got.kageCompile)
+	}
+}
 func TestExamplesHelloCoreFeatures(t *testing.T) {
 	helloDir, err := filepath.Abs(filepath.Join("..", "..", "examples", "hello"))
 	if err != nil {

@@ -443,6 +443,80 @@ func TestFeatureAppLinks(t *testing.T) {
 	}
 }
 
+// TestPrecompiledShaderWebLinksNoParser verifies that a web build of an app
+// using custom precompiled shaders links GLSL emission and shader rendering
+// without linking go/parser, go/ast, go/scanner or internal/shader, and that
+// with nsgo_nokage (which nsgo build adds automatically for release builds
+// without runtime Kage compilation) those packages are absent from both the
+// linked binary and go list -deps.
+func TestPrecompiledShaderWebLinksNoParser(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	t.Run("link_nsgo_nokage", func(t *testing.T) {
+		t.Parallel()
+		linked, syms := linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/shaderir", "js", "wasm", "nsgo_nokage")
+		if !linked["github.com/nsgo-dev/nsgo/internal/shaderir/glsl"] {
+			t.Errorf("precompiled shader web build does not link internal/shaderir/glsl")
+		}
+		if !syms["github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).setShader"] {
+			t.Errorf("precompiled shader web build does not link web.(*surface).setShader")
+		}
+		for _, pkg := range []string{
+			"go/parser",
+			"go/ast",
+			"go/scanner",
+			"github.com/nsgo-dev/nsgo/internal/shader",
+			"github.com/nsgo-dev/nsgo/internal/shader/wgsl",
+		} {
+			if linked[pkg] {
+				t.Errorf("precompiled shader web build (nsgo_nokage) links %s", pkg)
+			}
+		}
+	})
+	t.Run("link_default", func(t *testing.T) {
+		t.Parallel()
+		linked, syms := linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/shaderir", "js", "wasm", "")
+		if !linked["github.com/nsgo-dev/nsgo/internal/shaderir/glsl"] {
+			t.Errorf("precompiled shader web build does not link internal/shaderir/glsl")
+		}
+		if !syms["github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).setShader"] {
+			t.Errorf("precompiled shader web build does not link web.(*surface).setShader")
+		}
+		for _, pkg := range []string{
+			"go/parser",
+			"go/scanner",
+			"github.com/nsgo-dev/nsgo/internal/shader",
+			"github.com/nsgo-dev/nsgo/internal/shader/wgsl",
+		} {
+			if linked[pkg] {
+				t.Errorf("precompiled shader web build (default) links %s", pkg)
+			}
+		}
+	})
+	t.Run("deps_nsgo_nokage", func(t *testing.T) {
+		t.Parallel()
+		cmd := exec.Command("go", "list", "-deps", "-tags=nsgo_nokage", "-f", "{{.ImportPath}}", "./testdata/shaderir", modulePath+"/core", modulePath+"/gpu")
+		cmd.Dir = moduleRoot
+		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0", "GOFLAGS=")
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go list: %v\n%s", err, stderr.Bytes())
+		}
+		deps := map[string]bool{}
+		for pkg := range strings.FieldsSeq(string(out)) {
+			deps[pkg] = true
+		}
+		for _, pkg := range []string{"go/parser", "go/ast", "go/scanner", "github.com/nsgo-dev/nsgo/internal/shader"} {
+			if deps[pkg] {
+				t.Errorf("js/wasm build with nsgo_nokage imports %s", pkg)
+			}
+		}
+	})
+}
+
 // TestAndroidDNSLinks verifies that building for Android with nsgo_android_dns (which nsgo build adds when an app imports net) links Android's DNS resolver.
 func TestAndroidDNSLinks(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {

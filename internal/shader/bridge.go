@@ -23,9 +23,9 @@ const Entry = "Fragment"
 // the shader's own: the size of the view the shader fills in points, and
 // the pixels a point.
 const (
-	RectSizeUniform   = "__rectSize"
-	ScaleUniform      = "__scale"
-	ImageSizesUniform = "__imageSizes"
+	RectSizeUniform   = shaderir.RectSizeUniform
+	ScaleUniform      = shaderir.ScaleUniform
+	ImageSizesUniform = shaderir.ImageSizesUniform
 )
 
 // MaxImages is how many images a shader reads at most: image0 to image3.

@@ -16,3 +16,5 @@ var errShadersUnsupported = Unavailable("core: shaders are unavailable in this b
 func compileFragment(string) (*ShaderProgram, error) { return nil, errShadersUnsupported }
 
 func compileWGSL(string) (*ShaderProgram, error) { return nil, errShadersUnsupported }
+
+func loadShaderIR([]byte) (*ShaderProgram, error) { return nil, errShadersUnsupported }

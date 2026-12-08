@@ -14,6 +14,8 @@
 //	                                                      headless or on a platform
 //	nsgo check [-target T] [-jobs N] [dir]               vet the app and run its plugins' checks
 //	nsgo i18n  [-source L] [dir]                         check catalogs and write their Go code
+//	nsgo shader [-kind auto|kage|wgsl|gpu-wgsl|gpu-kage] [-o file] <file...>
+//	                                                      precompile Kage or WGSL shaders to binary IR (.nsgoir)
 //	nsgo add    [-dry-run] [-y] [-diff] [-dir D] [-tests=false] name|@registry/name|module[@version][#component] ...
 //	                                                      go get libraries or copy declared components once
 //	                                                      their plan is shown and confirmed, never moving NSGo
@@ -220,6 +222,14 @@ func main() {
 		} else {
 			err = generateCatalog(ctx, dir, *source)
 		}
+	case "shader":
+		fs := flag.NewFlagSet("shader", flag.ExitOnError)
+		kind := fs.String("kind", "auto", "shader kind: auto, kage, wgsl, gpu-wgsl, or gpu-kage")
+		out := fs.String("o", "", "output `.nsgoir` file (single input only; default replaces extension with .nsgoir)")
+		if err = parseCommand(fs, args, -1); err != nil {
+			break
+		}
+		err = compileShaderCommand(*kind, *out, fs.Args())
 	case "add":
 		fs := flag.NewFlagSet("add", flag.ExitOnError)
 		var o addOptions
@@ -405,6 +415,7 @@ func usage() {
   nsgo test  [-v] [-run REGEXP] [-bench REGEXP] [-failfast] [-junit FILE] [-trace] [-target macos|windows|linux|web|ios_simulator|tvos_simulator|android [-fps]] [packages... | dir | entry < steps] [-- go test flags]
   nsgo check [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [dir]
   nsgo i18n  [-source L] [dir]
+  nsgo shader [-kind auto|kage|wgsl|gpu-wgsl|gpu-kage] [-o file] <file...>
   nsgo add    [-dry-run] [-y] [-diff] [-dir D] [-tests=false] name|@registry/name|module[@version][#component] ...
   nsgo add    -list [@registry] [words...]
   nsgo diff   [-stat] [-exit-code] [name | dir][@version]

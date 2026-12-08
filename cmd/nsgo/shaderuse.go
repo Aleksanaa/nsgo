@@ -15,8 +15,8 @@ import (
 	"strings"
 )
 
-// shaderCompilers are core's functions that compile a shader program, which the nsgo_noshader builds leave out and an app's package calls to draw one.
-var shaderCompilers = []string{"CompileWGSL", "MustCompileWGSL", "CompileShader", "MustCompileShader"}
+// shaderCompilers are core's functions that compile or load a shader program, which the nsgo_noshader builds leave out and an app's package calls to draw one.
+var shaderCompilers = []string{"CompileWGSL", "MustCompileWGSL", "CompileShader", "MustCompileShader", "LoadShaderIR", "MustLoadShaderIR"}
 
 // shaderUse names what in the app needs shaders at run time, as a build with extra's tags links it: package gpu, which draws GPU views, or the first package that calls one of core's shaderCompilers; "" when nothing does. NSGo's core and internal packages are left out, as core names its compilers itself for transitions it only plays with shaders.
 func shaderUse(ctx context.Context, p *project, env []string, extra ...string) (string, error) {
@@ -86,6 +86,54 @@ func compilesShader(path string) string {
 		if sel, ok := n.(*ast.SelectorExpr); ok {
 			if x, ok := sel.X.(*ast.Ident); ok && x.Name == name && slices.Contains(shaderCompilers, sel.Sel.Name) {
 				found = "core." + sel.Sel.Name
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// fileCallsKageCompiler reports whether Go source data references runtime Kage
+// compilation (core.CompileShader, core.MustCompileShader, or gpu.CompileKage),
+// distinguishing core.CompileShader from gpu.CompileShader (which compiles WGSL).
+func fileCallsKageCompiler(data []byte, importsCore, importsGPU bool) bool {
+	if bytes.Contains(data, []byte("MustCompileShader")) || bytes.Contains(data, []byte("CompileKage")) {
+		return true
+	}
+	if !importsCore || !bytes.Contains(data, []byte("CompileShader")) {
+		return false
+	}
+	if !importsGPU {
+		return true
+	}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", data, parser.SkipObjectResolution)
+	if err != nil {
+		return true
+	}
+	coreName := ""
+	for _, imp := range f.Imports {
+		if p, err := strconv.Unquote(imp.Path.Value); err == nil && p == nsgoModule+"/core" {
+			coreName = "core"
+			if imp.Name != nil {
+				coreName = imp.Name.Name
+			}
+		}
+	}
+	if coreName == "" || coreName == "_" {
+		return false
+	}
+	if coreName == "." {
+		return true
+	}
+	found := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == coreName && sel.Sel.Name == "CompileShader" {
+				found = true
 			}
 		}
 		return true

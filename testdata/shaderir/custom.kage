@@ -1,0 +1,13 @@
+package main
+
+var Time float
+var Tint vec4
+
+func wave(x float) float {
+	return 0.5 + 0.5*sin(x+Time)
+}
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	v := wave(pos.x / 20)
+	return Tint * vec4(v, v, 1, 1)
+}
