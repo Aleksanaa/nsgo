@@ -191,3 +191,40 @@ func TestScrollByAddsToAnchoring(t *testing.T) {
 		t.Fatalf("offset %v, want 550: 500, the 40 points prepended and the app's 10", got)
 	}
 }
+
+// At the start, with the viewport showing only the padding that stands for rows not mounted yet, as a virtual list's does, rows mounted in its place leave the offset alone, however their heights differ from it: the first row past it is out of view, so nothing the reader sees moves.
+func TestScrollAnchorContentIgnoresAViewOutOfView(t *testing.T) {
+	var rows *core.Signal[[]int]
+	var spacer *core.Signal[core.Points]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		first := make([]int, 20)
+		for i := range first {
+			first[i] = 100 + i
+		}
+		rows = core.NewSignalFunc(cx, first, nil)
+		spacer = core.NewSignal(cx, core.Points(994))
+		return core.Scroll{TestID: "page", AnchorContent: true, Style: core.Style{Width: core.Pt(300), Height: core.Pt(400)}, Children: []core.Node{
+			core.View{StyleFunc: func() core.Style { return core.Style{Padding: core.Edges{Top: spacer.Get()}} }, Children: []core.Node{
+				core.Each(rows.Get, func(n int) int { return n }, func(cx *core.Scope, n func() int, _ func() int) core.Node {
+					return core.View{TestID: "row-" + strconv.Itoa(n()), Style: core.Style{Height: core.Pt(40)}}
+				}),
+			}},
+		}}
+	}, nsgotest.Size(300, 400))
+
+	// The 25 rows mounted in the padding's place are 6 points taller than it.
+	app.Post(func() {
+		spacer.Set(0)
+		rows.Update(func(rows []int) []int {
+			older := make([]int, 0, 25+len(rows))
+			for i := 25; i > 0; i-- {
+				older = append(older, rows[0]-i)
+			}
+			return append(older, rows...)
+		})
+	})
+	app.Settle()
+	if got := app.Find("id:page").Offset.Y; got != 0 {
+		t.Fatalf("offset %v, want 0: no row was in view to anchor on", got)
+	}
+}

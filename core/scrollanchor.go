@@ -90,9 +90,10 @@ func (t *Tree) scrollsTo(n *node) bool {
 	return false
 }
 
-// firstShowing finds, from scroll view n's content down, the first view in each level that reaches past off along its axis, and returns the deepest. It stops at a list or another scroll view, which keeps its own content in place. It passes over views made in this commit, which the layout has not placed yet: their empty frame at their parent's start would otherwise count as showing whenever off is before that start, as at the content's start with padding before the parent, or at a negative offset in the scroll view's inset.
+// firstShowing finds, from scroll view n's content down, the first view in each level that reaches past off along its axis, and returns the deepest. A view that starts past the viewport's end shows nothing, so a level whose first such view is one has none: anchoring on it would scroll by what changed out of view, as when a virtual list's rows replace the spacer that stood for them. It stops at a list or another scroll view, which keeps its own content in place. It passes over views made in this commit, which the layout has not placed yet: their empty frame at their parent's start would otherwise count as showing whenever off is before that start, as at the content's start with padding before the parent, or at a negative offset in the scroll view's inset.
 func (n *node) firstShowing(off Points) *node {
 	sc := n.scroll
+	end := off + sc.main(Point{X: n.frame.Size.Width, Y: n.frame.Size.Height})
 	var found *node
 	var base Points
 	for p := n; ; {
@@ -103,7 +104,9 @@ func (n *node) firstShowing(off Points) *node {
 			}
 			start := base + sc.main(c.frame.Origin)
 			if start+sc.main(Point{X: c.frame.Size.Width, Y: c.frame.Size.Height}) > off {
-				next, base = c, start
+				if start < end {
+					next, base = c, start
+				}
 				break
 			}
 		}
