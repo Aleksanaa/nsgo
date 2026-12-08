@@ -99,6 +99,18 @@ Read mounted image, input, modal, screen, scroll, video and Picture in Picture s
 
 The test's private clipboard models `ReadClipboardItems`, `WriteClipboardItems`, `WriteClipboardFiles` and `ClipboardChangeCount` alongside its text, image and file calls. Inspect `app.ClipboardItems`, `app.ClipboardFiles` (file: URLs) and `app.ClipboardChangeCount` after settling the app.
 
+## Tests that fail only sometimes
+
+A step acts on what the app shows, and the app hears of a server's or daemon's change a moment after the server has it. After checking a backend's state, wait for the view that state shows before pressing it: `app.WaitFor("id:needs >> id:row-42", 8*time.Second)`, not a press right after the backend answers.
+
+Repeat a test to find these, and run a few copies at once, which slows each as a busy machine does: `nsgo test -run TestCheckout ./app -- -count=20`. A test that fails only under load is more often a race in the app than in the test; three common ones:
+
+- A load that went out before an optimistic change lands after it and shows the old state again. Drop an answer older than the latest local change, or than a change still on its way to the server; the reload after that change settles the state.
+- A save that sends a whole object, built from local state before the app's first read of it, writes defaults over the server's values. Wait for the read before applying the edit.
+- A default picked once as a sheet or form opens, from data that arrives after it, leaves the choice empty. Pick it reactively until the user chooses.
+
+Fix the race, then keep the test's timeout as it was.
+
 ## Tests without the network
 
 Use `app.AppleSignIn` or `app.PurchaseAnswer` when a test needs to answer Sign in with Apple or a purchase. The hooks receive `nsgotest.AppleSignInRequest` and `nsgotest.PurchaseRequest` records. [Services](https://nsgo.dev/docs/services.md)

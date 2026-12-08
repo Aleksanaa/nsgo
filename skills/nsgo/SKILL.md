@@ -245,6 +245,8 @@ Name every target a change touches in one `check -target`, with `-jobs n` to vet
 
 Test an app as a user uses it with `nsgotest`, finding views by text, role, label or test ID. Read [references/testing.md](references/testing.md) before writing tests.
 
+Code written on a desktop first often breaks on a phone: Go's `ios` satisfies the `darwin` build tag and `android` the `linux` tag, and the iOS sandbox runs no processes. Read [references/platforms.md](references/platforms.md) before adding platform-specific files, and before testing on a phone.
+
 ## Debugging
 
 On Apple targets, the default Go logger writes public unified-log entries under the running bundle ID and category `nsgo`, including packaged launches without a terminal. Keep secrets out of logs; custom writers and `slog` handlers own their output. [Packaged logs](https://nsgo.dev/docs/debugging.md#packaged-apple-apps-logs)
