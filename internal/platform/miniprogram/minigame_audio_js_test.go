@@ -208,9 +208,10 @@ func TestMiniGameSoundDecodesOnceAndPlaysThroughAGain(t *testing.T) {
 	}
 	src := ctx.Get("sources").Index(0)
 	gain := src.Get("connected").Index(0)
+	master := gain.Get("connected").Index(0)
 	if src.Get("playbackRate").Get("value").Float() != 1.5 || gain.Get("gain").Get("value").Float() != 0.5 ||
-		gain.Get("connected").Index(0).Get("kind").String() != "destination" {
-		t.Fatal("the voice is not a buffer source at its rate through a gain at its volume to the destination")
+		master.Get("kind").String() != "gain" || master.Get("connected").Index(0).Get("kind").String() != "destination" {
+		t.Fatal("the voice is not a buffer source at its rate through a gain at its volume to the master output destination")
 	}
 	h.do(1, driver.AudioRequest{Command: driver.AudioPlaybackStop, Playback: 7})
 	if e := h.wait(1, driver.AudioPlaybackEnded); e.Playback != 7 || !src.Get("stopped").Truthy() {
