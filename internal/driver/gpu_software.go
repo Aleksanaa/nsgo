@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"image"
 	"math"
+	"math/bits"
 	"runtime"
 	"slices"
 	"sort"
@@ -246,6 +247,10 @@ type GPUSoftwareDevice struct {
 	drawScratch   softDrawScratch
 	// vertexWorkers is how many goroutines shade a draw's vertices, each a contiguous share of every chunk; zero means GOMAXPROCS. Tests set it to compare a parallel render with a serial one.
 	vertexWorkers int
+	// shadeEveryCorner turns off vertex reuse, so every triangle corner runs the vertex shader, as storage-writing shaders always do. Tests set it to compare reuse with the render that shades every corner.
+	shadeEveryCorner bool
+	// vertexInvocations counts the vertex shader runs of the device's draws, for tests to check vertex reuse.
+	vertexInvocations uint64
 }
 
 // NewGPUSoftwareDevice creates a software GPU device for a surface of width x height pixels.
@@ -1556,20 +1561,22 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 		}
 
 		vc := &s.vertex
-		chunkVerts := vc.begin(d, ctx, uint64(count)*uint64(instances), vbufs, firstInst, nb, na, nv, vLocalN)
-		// shadeChunk shades the assembled vertices, sharing them out among the vertex workers when there are enough, then clips and rasterizes their triangles in submission order, so the result does not depend on how they were shared out.
+		vc.begin(d, ctx, uint64(count)*uint64(instances), vbufs, firstInst, nb, na, nv, vLocalN)
+		// shadeChunk shades the chunk's vertices that no earlier triangle left shaded, sharing them out among the vertex workers when there are enough, then clips and rasterizes its triangles in submission order, so the result does not depend on how they were shared out or which were reused.
 		shadeChunk := func() {
 			n := len(vc.jobs)
+			d.vertexInvocations += uint64(n)
 			workers := min(len(vc.workers)+1, n/vertexParallelMinVerts)
 			if workers <= 1 {
 				vc.shade(ctx, s.attrs, 0, n)
 			} else {
 				d.rasterPool.shadeVertices(vc, ctx, s.attrs, workers, n)
 			}
-			for t := 0; t+2 < n; t += 3 {
-				raster(vc.out[t], vc.out[t+1], vc.out[t+2])
+			c := vc.corners
+			for t := 0; t+2 < len(c); t += 3 {
+				raster(vc.out[c[t]], vc.out[c[t+1]], vc.out[c[t+2]])
 			}
-			vc.jobs = vc.jobs[:0]
+			vc.nextChunk()
 		}
 		strip := pipe.desc.Primitive.Topology == GPUTopologyTriangleStrip
 		step := uint32(3)
@@ -1594,8 +1601,8 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 				if strip && t%2 == 1 {
 					i1, i2 = i2, i1
 				}
-				vc.jobs = append(vc.jobs, vertexJob{i0, inst}, vertexJob{i1, inst}, vertexJob{i2, inst})
-				if len(vc.jobs) >= chunkVerts {
+				vc.corners = append(vc.corners, vc.slot(vertexJob{i0, inst}), vc.slot(vertexJob{i1, inst}), vc.slot(vertexJob{i2, inst}))
+				if vc.full() {
 					shadeChunk()
 				}
 			}
@@ -1967,21 +1974,45 @@ func (p *rasterPool) stop() {
 	})
 }
 
-// vertexChunkTris is how many triangles a draw with vertex workers assembles before shading their vertices, then clipping and rasterizing them in order.
+// vertexChunkTris is how many triangles' worth of vertices, three to a triangle, a draw assembles to shade before clipping and rasterizing their triangles in order. A draw that reuses vertices assembles triangles until that many vertices need shading, or until vertexChunkReuseTris triangles.
 const vertexChunkTris = 256
+
+// vertexChunkReuseTris is the most triangles a chunk that reuses vertices assembles, enough for a closed mesh, whose triangles need one new vertex for two of them, to fill a chunk with vertices to shade.
+const vertexChunkReuseTris = 8 * vertexChunkTris
 
 // vertexParallelMinVerts is the fewest vertices worth a vertex worker: a draw, or the chunk that ends one, with fewer per worker starts fewer workers, as starting one costs more than shading them.
 const vertexParallelMinVerts = 64
 
+// vertexReuseWindow is how many shaded vertices a draw keeps beyond a chunk's own, so a vertex that triangles in nearby chunks share, such as one on the border between two rows of a mesh, is shaded once.
+const vertexReuseWindow = 2048
+
 // vertexJob is an assembled vertex waiting to be shaded: its index and the draw's instance it belongs to.
 type vertexJob struct{ index, inst uint32 }
 
-// vertexChunk holds a draw's assembled vertices while they are shaded, each into its own slot of out, and the vertex workers that shade beside the draw's goroutine; the device keeps it across draws and passes.
+// vertexCacheEntry maps a vertex to the sequence number it was shaded under, which names its slot in a vertexChunk's ring.
+type vertexCacheEntry struct {
+	job vertexJob
+	seq uint64
+}
+
+// vertexChunk holds a draw's shaded vertices and the vertex workers that shade beside the draw's goroutine; the device keeps it across draws and passes.
+//
+// Shaded vertices live in out, a ring: the vertex with sequence number s sits in out[s%len(out)]. A chunk of triangles looks up each corner in table, a direct-mapped cache, and reuses a vertex of the same index and instance still in the ring; the rest become jobs, shaded at once and then rasterized with the reused ones. A vertex shader's output depends only on its inputs, the index, the instance and the draw's read-only state, so reuse gives the same pixels as shading every corner. Draws whose shaders write storage shade every corner, one triangle at a time, as the order of their invocations is observable.
 type vertexChunk struct {
-	jobs     []vertexJob
+	// jobs are the chunk's vertices to shade, job j under sequence number chunkSeq+j.
+	jobs []vertexJob
+	// corners holds the ring slot of each corner of the chunk's triangles, three to a triangle.
+	corners  []int32
 	out      []shadedVertex
 	varyings []irVal
-	workers  []vertexWorker
+	table    []vertexCacheEntry
+	mask     uint32
+	reuse    bool
+	// chunkVerts is the most vertices a chunk shades, and chunkCorners the most corners it holds.
+	chunkVerts, chunkCorners int
+	// chunkSeq is the sequence number of the chunk's first job; drawSeq is the draw's first, so no draw reuses another's vertices; minSeq is the oldest a lookup may reuse, as older ones may be overwritten by this chunk's jobs.
+	chunkSeq, drawSeq, minSeq uint64
+	workers                   []vertexWorker
 	// vbufs and firstInst are the draw's vertex buffers and first instance, which attribute fetches read.
 	vbufs     map[uint32]softVBSlot
 	firstInst uint32
@@ -1993,8 +2024,8 @@ type vertexWorker struct {
 	attrs []irVal
 }
 
-// begin readies vc for a draw of verts vertices on ctx and returns how many vertices to assemble before shading them. A draw shades serially, a triangle at a time as it always has, with one worker, with too few vertices to share, or when its shaders write storage, whose order across invocations is observable.
-func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint64, vbufs map[uint32]softVBSlot, firstInst uint32, nb, na, nv, vLocalN int) int {
+// begin readies vc for a draw of verts assembled vertices on ctx. A draw whose shaders write storage shades every corner, a triangle at a time. On a device set to shade every corner, a draw does so too, in chunks of vertexChunkTris triangles when it has vertex workers. Any other draw reuses vertices, in chunks of up to vertexChunkTris triangles' worth of vertices to shade.
+func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint64, vbufs map[uint32]softVBSlot, firstInst uint32, nb, na, nv, vLocalN int) {
 	workers := d.vertexWorkers
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0)
@@ -2003,20 +2034,39 @@ func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint6
 		workers = 1
 	}
 	workers = int(min(uint64(workers), max(verts/vertexParallelMinVerts, 1)))
+	vc.reuse = !ctx.sp.writes && !d.shadeEveryCorner
 	chunkTris := 1
+	if workers > 1 || vc.reuse {
+		chunkTris = int(min(vertexChunkTris, verts))
+	}
 	if workers > 1 {
-		chunkTris = vertexChunkTris
 		// The pool's workers 1 to workers-1 shade beside the draw's goroutine.
 		d.ensureRasterPool().ensureWorkers(workers)
 	}
 	vc.vbufs, vc.firstInst = vbufs, firstInst
 	n := 3 * chunkTris
+	ring := n
+	if vc.reuse {
+		ring += int(min(vertexReuseWindow, verts))
+		size := 1 << bits.Len(uint(2*ring-1))
+		// Entries left from earlier draws stay below drawSeq, so they never match.
+		vc.table = slices.Grow(vc.table[:0], size)[:size]
+		vc.mask = uint32(size - 1)
+	}
+	vc.chunkVerts, vc.chunkCorners = n, n
+	if vc.reuse {
+		vc.chunkCorners = 3 * int(min(vertexChunkReuseTris, verts))
+	}
 	vc.jobs = slices.Grow(vc.jobs[:0], n)
-	vc.out = slices.Grow(vc.out[:0], n)[:n]
-	vc.varyings = slices.Grow(vc.varyings[:0], n*nv)[:n*nv]
+	vc.corners = slices.Grow(vc.corners[:0], vc.chunkCorners)
+	vc.out = slices.Grow(vc.out[:0], ring)[:ring]
+	vc.varyings = slices.Grow(vc.varyings[:0], ring*nv)[:ring*nv]
 	for j := range vc.out {
 		vc.out[j].varyings = vc.varyings[j*nv : (j+1)*nv : (j+1)*nv]
 	}
+	// Sequence numbers start at one, so an empty table entry, numbered zero, never matches.
+	vc.chunkSeq = max(vc.chunkSeq, 1)
+	vc.drawSeq, vc.minSeq = vc.chunkSeq, vc.chunkSeq
 	vc.workers = slices.Grow(vc.workers[:0], workers-1)[:workers-1]
 	for k := range vc.workers {
 		w := &vc.workers[k]
@@ -2031,14 +2081,51 @@ func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint6
 		w.ctx.fragLocals, w.ctx.interpVaryings, w.ctx.clipBufA, w.ctx.clipBufB, w.ctx.batch = nil, nil, nil, nil, nil
 		w.attrs = slices.Grow(w.attrs[:0], na)[:na]
 	}
-	return n
+}
+
+// full reports whether the chunk must be shaded before another triangle joins it: its corners are at their limit, or another triangle's three new vertices could overflow its jobs.
+func (vc *vertexChunk) full() bool {
+	return len(vc.corners) >= vc.chunkCorners || len(vc.jobs)+3 > vc.chunkVerts
+}
+
+// slot returns the ring slot that holds job's shaded vertex: one a recent triangle of the draw shaded or queued, or a new job's.
+func (vc *vertexChunk) slot(job vertexJob) int32 {
+	var e *vertexCacheEntry
+	if vc.reuse {
+		// Indices of one instance below the table's size each get an entry of their own.
+		e = &vc.table[(job.index+job.inst*0x9e3779b9)&vc.mask]
+		if e.seq >= vc.minSeq && e.job == job {
+			return int32(e.seq % uint64(len(vc.out)))
+		}
+	}
+	seq := vc.chunkSeq + uint64(len(vc.jobs))
+	vc.jobs = append(vc.jobs, job)
+	if e != nil {
+		*e = vertexCacheEntry{job, seq}
+	}
+	return int32(seq % uint64(len(vc.out)))
+}
+
+// jobSlot returns the ring slot job j of the chunk is shaded into.
+func (vc *vertexChunk) jobSlot(j int) int {
+	return int((vc.chunkSeq + uint64(j)) % uint64(len(vc.out)))
+}
+
+// nextChunk empties the chunk once its triangles are rasterized. The next chunk's jobs overwrite at most chunkVerts slots, those of the oldest vertices, so it reuses only newer ones.
+func (vc *vertexChunk) nextChunk() {
+	vc.chunkSeq += uint64(len(vc.jobs))
+	vc.jobs, vc.corners = vc.jobs[:0], vc.corners[:0]
+	vc.minSeq = vc.drawSeq
+	if keep := uint64(len(vc.out) - vc.chunkVerts); vc.chunkSeq > keep {
+		vc.minSeq = max(vc.minSeq, vc.chunkSeq-keep)
+	}
 }
 
 // shade runs the vertex shader for jobs lo to hi on c, decoding attributes into attrs; it only reads the draw's state, so vertex workers shade their shares at once, each with a context and attrs of its own.
 func (vc *vertexChunk) shade(c *softDrawCtx, attrs []irVal, lo, hi int) {
 	for j := lo; j < hi; j++ {
 		job := vc.jobs[j]
-		c.runVertexInto(&vc.out[j], vc.fetchAttrs(c, attrs, job.index, job.inst), job.index, vc.firstInst+job.inst)
+		c.runVertexInto(&vc.out[vc.jobSlot(j)], vc.fetchAttrs(c, attrs, job.index, job.inst), job.index, vc.firstInst+job.inst)
 	}
 }
 

@@ -138,8 +138,8 @@ func vertexSceneMesh(grid int) (verts []float32, indices []uint16, list, strip [
 // vertexSceneDraws is how many objects the vertex scene draws, about the count of a small agent-authored 3D scene.
 const vertexSceneDraws = 33
 
-// renderVertexScene draws vertexSceneDraws bumpy domes of grid*grid cells at w x h, cycling through indexed, instanced and strip draws, with the given numbers of vertex and raster workers (zero means GOMAXPROCS), and returns the swapchain's pixels.
-func renderVertexScene(tb testing.TB, w, h, vertexWorkers, rasterWorkers, grid int) []byte {
+// renderVertexScene draws vertexSceneDraws bumpy domes of grid*grid cells at w x h, cycling through indexed, instanced and strip draws, with the given numbers of vertex and raster workers (zero means GOMAXPROCS), reusing shaded vertices unless everyCorner is set, and returns the swapchain's pixels.
+func renderVertexScene(tb testing.TB, w, h, vertexWorkers, rasterWorkers int, everyCorner bool, grid int) []byte {
 	tb.Helper()
 	ir, err := cachedVertexSceneProg()
 	if err != nil {
@@ -149,6 +149,7 @@ func renderVertexScene(tb testing.TB, w, h, vertexWorkers, rasterWorkers, grid i
 	defer dev.Close()
 	dev.vertexWorkers = vertexWorkers
 	dev.rasterWorkers = rasterWorkers
+	dev.shadeEveryCorner = everyCorner
 	verts, indices, list, strip := vertexSceneMesh(grid)
 	idxData := make([]byte, 2*len(indices))
 	for i, k := range indices {
@@ -258,11 +259,12 @@ func renderVertexScene(tb testing.TB, w, h, vertexWorkers, rasterWorkers, grid i
 	return dev.SurfaceImage().Pix
 }
 
+// TestGPUSoftwareVertexWorkersMatchSerial checks that shading vertices in parallel, reusing them or both gives the pixels of a serial render that shades every triangle corner.
 func TestGPUSoftwareVertexWorkersMatchSerial(t *testing.T) {
 	for _, size := range [][2]int{{64, 36}, {240, 135}} {
 		w, h := size[0], size[1]
 		t.Run(fmt.Sprintf("%dx%d", w, h), func(t *testing.T) {
-			serial := renderVertexScene(t, w, h, 1, 1, 12)
+			serial := renderVertexScene(t, w, h, 1, 1, true, 12)
 			lit := 0
 			for i := 0; i+3 < len(serial); i += 4 {
 				if serial[i] != 0x10 || serial[i+1] != 0x14 || serial[i+2] != 0x1c {
@@ -272,25 +274,31 @@ func TestGPUSoftwareVertexWorkersMatchSerial(t *testing.T) {
 			if lit < w*h/4 {
 				t.Fatalf("only %d of %d pixels drawn; the scene does not cover the target", lit, w*h)
 			}
-			for _, vw := range []int{2, 3, 8} {
-				for _, rw := range []int{1, 0} {
-					t.Run(fmt.Sprintf("vertex=%d/raster=%d", vw, rw), func(t *testing.T) {
-						if got := renderVertexScene(t, w, h, vw, rw, 12); !bytes.Equal(got, serial) {
-							t.Errorf("%dx%d with %d vertex workers and %d raster workers differs from the serial render", w, h, vw, rw)
+			for _, everyCorner := range []bool{false, true} {
+				for _, vw := range []int{1, 2, 3, 8} {
+					for _, rw := range []int{1, 0} {
+						if everyCorner && vw == 1 && rw == 1 {
+							continue
 						}
-					})
+						t.Run(fmt.Sprintf("everyCorner=%t/vertex=%d/raster=%d", everyCorner, vw, rw), func(t *testing.T) {
+							if got := renderVertexScene(t, w, h, vw, rw, everyCorner, 12); !bytes.Equal(got, serial) {
+								t.Errorf("%dx%d with %d vertex workers, %d raster workers and everyCorner %t differs from the serial render that shades every corner", w, h, vw, rw, everyCorner)
+							}
+						})
+					}
 				}
 			}
 		})
 	}
 }
 
-// TestGPUSoftwareVertexWorkersStopAtBadIndex checks that a draw whose index buffer runs out partway reports the error and still draws the triangles before it, as a serial draw does, when its vertices are shaded in parallel.
+// TestGPUSoftwareVertexWorkersStopAtBadIndex checks that a draw whose index buffer runs out partway reports the error and still draws the triangles before it, as a serial draw that shades every corner does, when its vertices are shaded in parallel or reused.
 func TestGPUSoftwareVertexWorkersStopAtBadIndex(t *testing.T) {
-	render := func(vertexWorkers int) ([]byte, error) {
+	render := func(vertexWorkers int, everyCorner bool) ([]byte, error) {
 		dev := NewGPUSoftwareDevice(32, 32, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm})
 		defer dev.Close()
 		dev.vertexWorkers = vertexWorkers
+		dev.shadeEveryCorner = everyCorner
 		ir, err := cachedVertexSceneProg()
 		if err != nil {
 			t.Fatal(err)
@@ -358,7 +366,7 @@ func TestGPUSoftwareVertexWorkersStopAtBadIndex(t *testing.T) {
 		}
 		return dev.SurfaceImage().Pix, drawErr
 	}
-	serial, serialErr := render(1)
+	serial, serialErr := render(1, true)
 	if serialErr == nil {
 		t.Fatal("the serial draw read past its index buffer without an error")
 	}
@@ -371,21 +379,26 @@ func TestGPUSoftwareVertexWorkersStopAtBadIndex(t *testing.T) {
 	if lit == 0 || lit == 32*32 {
 		t.Fatalf("serial draw lit %d of %d pixels; want the triangles before the bad index and not the rest", lit, 32*32)
 	}
-	got, err := render(8)
-	if err == nil || err.Error() != serialErr.Error() {
-		t.Errorf("error with 8 vertex workers = %v, want %v", err, serialErr)
-	}
-	if !bytes.Equal(got, serial) {
-		t.Error("pixels with 8 vertex workers differ from the serial draw")
+	for _, c := range []struct {
+		workers     int
+		everyCorner bool
+	}{{8, true}, {1, false}, {8, false}} {
+		got, err := render(c.workers, c.everyCorner)
+		if err == nil || err.Error() != serialErr.Error() {
+			t.Errorf("error with %d vertex workers and everyCorner %t = %v, want %v", c.workers, c.everyCorner, err, serialErr)
+		}
+		if !bytes.Equal(got, serial) {
+			t.Errorf("pixels with %d vertex workers and everyCorner %t differ from the serial draw", c.workers, c.everyCorner)
+		}
 	}
 }
 
 // TestGPUSoftwareVertexWorkersExit checks that the pool workers that shade vertices have all returned once their device is closed.
 func TestGPUSoftwareVertexWorkersExit(t *testing.T) {
-	renderVertexScene(t, 64, 36, 4, 1, 12)
+	renderVertexScene(t, 64, 36, 4, 1, false, 12)
 	before := runtime.NumGoroutine()
 	for range 3 {
-		renderVertexScene(t, 64, 36, 4, 1, 12)
+		renderVertexScene(t, 64, 36, 4, 1, false, 12)
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
@@ -399,6 +412,6 @@ func TestGPUSoftwareVertexWorkersExit(t *testing.T) {
 // BenchmarkGPUSoftwareManyDraws renders a small frame of many 3D draws, where shading vertices is a large share of the work; run it with -cpu 1,N to see how it scales across cores.
 func BenchmarkGPUSoftwareManyDraws(b *testing.B) {
 	for b.Loop() {
-		renderVertexScene(b, 240, 135, 0, 0, 20)
+		renderVertexScene(b, 240, 135, 0, 0, false, 20)
 	}
 }
