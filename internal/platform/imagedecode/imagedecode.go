@@ -189,7 +189,9 @@ func Decode(data []byte, opts Options) (img *Image, err error) {
 	}()
 	format := Sniff(data)
 	switch format {
-	case PNG, JPEG:
+	case PNG:
+		img, err = decodePNG(data, opts.Straight)
+	case JPEG:
 		img, err = decodeStill(data, format, opts.Straight)
 	case GIF:
 		img, err = decodeGIF(data)
