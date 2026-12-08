@@ -171,6 +171,10 @@ func (c *appStoreClient) base() string {
 }
 
 func (c *appStoreClient) doJSON(ctx context.Context, method, path string, reqBody, respBody any) error {
+	return c.doAccept(ctx, method, path, "application/json", reqBody, respBody)
+}
+
+func (c *appStoreClient) doAccept(ctx context.Context, method, path, accept string, reqBody, respBody any) error {
 	var bodyReader io.Reader
 	if reqBody != nil {
 		data, err := json.Marshal(reqBody)
@@ -183,7 +187,10 @@ func (c *appStoreClient) doJSON(ctx context.Context, method, path string, reqBod
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/json")
+	if accept == "" {
+		accept = "application/json"
+	}
+	req.Header.Set("Accept", accept)
 	if reqBody != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

@@ -728,7 +728,8 @@ type SteamConfig struct {
 	Depots map[string]uint32 `yaml:"depots"`
 }
 
-// StoreConfig is nsgo.yaml's store section: where store listing files live.
+// StoreConfig is nsgo.yaml's store section: where store listing files live
+// and optional post-release vitals thresholds.
 type StoreConfig struct {
 	// Dir is the directory holding listing.yaml and per-locale directories,
 	// relative to nsgo.yaml (default: "store" in publish commands).
@@ -737,6 +738,19 @@ type StoreConfig struct {
 	// relative to nsgo.yaml. When unset, publish uses data_safety.csv inside
 	// the store listings directory when present.
 	DataSafety string `yaml:"data_safety"`
+	Vitals StoreVitalsConfig `yaml:"vitals"`
+}
+
+// StoreVitalsConfig sets post-release vitals thresholds for nsgo publish vitals.
+type StoreVitalsConfig struct {
+	// CrashRate is the maximum Google Play crash rate as a fraction in [0, 1) (e.g. 0.02 for 2%).
+	CrashRate *float64 `yaml:"crash_rate"`
+	// ANRRate is the maximum Google Play ANR rate as a fraction in [0, 1) (e.g. 0.01 for 1%).
+	ANRRate *float64 `yaml:"anr_rate"`
+	// MaxCrashes is the maximum TestFlight crash count for a beta build.
+	MaxCrashes *int `yaml:"max_crashes"`
+	// MaxRegressions is the maximum App Store performance or diagnostic regression count.
+	MaxRegressions *int `yaml:"max_regressions"`
 }
 
 // ItchConfig is nsgo.yaml's itch section.
@@ -881,6 +895,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateCompliance(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateStoreVitals(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if c.ID == "" {

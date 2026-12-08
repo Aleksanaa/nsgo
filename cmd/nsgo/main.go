@@ -57,7 +57,7 @@
 //	                                                      upload a signed channel APK and release notes to Android stores outside Google Play
 //	nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
 //	                                                      write SteamPipe VDFs and upload built Steam depots through steamcmd
-//	nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
+//	nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-symbols FILE|DIR] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
 //	                                                      upload an Android App Bundle and commit a Play track release (creating declared closed tracks and syncing testers)
 //	nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [-json] [dir]
 //	                                                      change a staged release without uploading
@@ -67,6 +67,8 @@
 //	                                                      run Google Play preflight checks on an App Bundle offline (or compare Play signing keys)
 //	nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]
 //	                                                      promote an existing Google Play release between tracks without uploading
+//	nsgo publish vitals -store play|appstore|all [-track TRACK] [-crash-threshold F] [-anr-threshold F] [-watch [-interval D] [-on-breach halt|pause]] [-json] [dir]
+//	                                                      read post-release crash and performance metrics, gate on thresholds (exit 7), or watch and halt/pause a rollout
 //	nsgo publish reviews [-store appstore|play|all] [-rating R] [-version V|current] [-territory T] [-language L] [-since D] [-until D] [-unreplied] [-sort S] [-limit N] [-json] [dir]
 //	                                                      list customer reviews from App Store Connect and Google Play
 //	nsgo publish reviews get -store appstore|play -id ID [-json] [dir]
@@ -360,6 +362,10 @@ func main() {
 			err = publishReviews(ctx, args[1:])
 			break
 		}
+		if len(args) > 0 && args[0] == "vitals" {
+			err = publishVitalsCommand(ctx, args[1:])
+			break
+		}
 		if len(args) > 0 && args[0] == "status" {
 			err = publishStatus(ctx, args[1:])
 			break
@@ -402,6 +408,9 @@ func main() {
 	}
 	if err != nil && ctx.Err() == nil {
 		report(err)
+		if ec, ok := errors.AsType[*exitCodeError](err); ok && ec.code != 0 {
+			os.Exit(ec.code)
+		}
 		os.Exit(1)
 	}
 }
@@ -443,13 +452,14 @@ func usage() {
   nsgo publish agreements accept -id ID [-id ID ...] -confirm [-team ID] [-session FILE]
   nsgo publish appstore release [-platform P] [-version V] [-bundle-id ID] [-app-id ID] [-listings DIR] [dir]
   nsgo publish appstore phased-release status|enable|pause|resume|complete|disable [-platform P] [-version V] [-bundle-id ID] [-app-id ID] [-listings DIR] [dir]
-  nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
+  nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-symbols FILE|DIR] [-listings DIR] [-data-safety FILE] [-dry-run] [-json] [dir | bundle.aab]
   nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [-json] [dir]
   nsgo publish -target android -internal-sharing [-json] [-dry-run] [dir | bundle.aab]
   nsgo publish preflight [manifest|permissions|signing] [-json] [-scanners NAMES] [-fail-on LEVEL] [-previous FILE] [-target-sdk N] [dir | bundle.aab]
   nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]
   nsgo publish reviews [-store appstore|play|all] [-rating R] [-version V|current] [-territory T] [-language L] [-since D] [-until D] [-unreplied] [-sort S] [-limit N] [-json] [dir]
   nsgo publish reviews get|reply|delete-reply [flags] [dir]
+  nsgo publish vitals -store play|appstore|all [-track TRACK] [-crash-threshold F] [-anr-threshold F] [-watch [-interval D] [-on-breach halt|pause]] [-json] [dir]
   Google Play commits also take -changes-not-sent-for-review; store publish commands take -json and exit 0-7.
 
 dev and build take -name, -id and -version, which replace nsgo.yaml's

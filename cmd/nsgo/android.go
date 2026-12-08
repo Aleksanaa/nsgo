@@ -1,9 +1,12 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -52,12 +55,12 @@ func androidTargetNotice(p *project, targets []string) string {
 
 // buildAndroidBinary builds the app's executable for goarch in tmp and
 // returns it with its ABI's name.
-func buildAndroidBinary(ctx context.Context, p *project, tmp, goarch string) ([]byte, string, error) {
+func buildAndroidBinary(ctx context.Context, p *project, tmp, goarch string, extraLdflags ...string) ([]byte, string, error) {
 	abi, err := androidABI(goarch)
 	if err != nil {
 		return nil, "", err
 	}
-	binary := filepath.Join(tmp, "libnsgo.so")
+	binary := filepath.Join(tmp, "libnsgo-"+goarch+".so")
 	env := []string{"GOOS=android", "GOARCH=" + goarch}
 	if goarch == "arm64" {
 		env = append(env, "CGO_ENABLED=0")
@@ -68,7 +71,7 @@ func buildAndroidBinary(ctx context.Context, p *project, tmp, goarch string) ([]
 		}
 		env = append(env, "CGO_ENABLED=1", "CC="+cc)
 	}
-	if err := goBuild(ctx, p, binary, env); err != nil {
+	if err := goBuild(ctx, p, binary, env, extraLdflags...); err != nil {
 		return nil, "", err
 	}
 	app, err := os.ReadFile(binary)
@@ -81,13 +84,17 @@ func buildAndroidBinary(ctx context.Context, p *project, tmp, goarch string) ([]
 // links arm64 without cgo; amd64 needs the NDK's clang, as Go supports no
 // other external linker for it.
 func buildAndroidAPK(ctx context.Context, p *project, dir, goarch string) (string, error) {
-	return buildAndroidPackage(ctx, p, dir, ".apk", apk.Write, goarch)
+	return buildAndroidPackage(ctx, p, dir, ".apk", apk.Write, nil, goarch)
 }
 
 // buildAndroidAAB writes one signed Android App Bundle for the selected ABIs.
 func buildAndroidAAB(ctx context.Context, p *project, dir string, goarches ...string) (string, error) {
+	return buildAndroidAABWithIDs(ctx, p, dir, nil, goarches...)
+}
+
+func buildAndroidAABWithIDs(ctx context.Context, p *project, dir string, buildIDs map[string]string, goarches ...string) (string, error) {
 	if len(p.Mobile.AssetPacks) == 0 {
-		return buildAndroidPackage(ctx, p, dir, ".aab", apk.WriteBundle, goarches...)
+		return buildAndroidPackage(ctx, p, dir, ".aab", apk.WriteBundle, buildIDs, goarches...)
 	}
 	stageDir, err := os.MkdirTemp("", "nsgo-asset-packs-")
 	if err != nil {
@@ -102,21 +109,111 @@ func buildAndroidAAB(ctx context.Context, p *project, dir string, goarches ...st
 		m.AssetPacks = packs
 		return apk.WriteBundle(w, template, m, files, key)
 	}
-	return buildAndroidPackage(ctx, p, dir, ".aab", write, goarches...)
+	return buildAndroidPackage(ctx, p, dir, ".aab", write, buildIDs, goarches...)
+}
+
+func newAndroidBuildIDs(goarches []string) (map[string]string, error) {
+	ids := make(map[string]string, len(goarches))
+	for _, goarch := range goarches {
+		var b [20]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return nil, err
+		}
+		ids[goarch] = "0x" + hex.EncodeToString(b[:])
+	}
+	return ids, nil
 }
 
 func releaseAndroidBundle(ctx context.Context, p *project, dir, target string, goarches ...string) error {
-	aab, err := buildAndroidAAB(ctx, p, dir, goarches...)
+	buildIDs, err := newAndroidBuildIDs(goarches)
 	if err != nil {
 		return err
 	}
-	return p.releaseCopy(aab, p.releaseName(target, ".aab"))
+	aab, err := buildAndroidAABWithIDs(ctx, p, dir, buildIDs, goarches...)
+	if err != nil {
+		return err
+	}
+	if err := p.releaseCopy(aab, p.releaseName(target, ".aab")); err != nil {
+		return err
+	}
+	symbols, err := buildAndroidNativeSymbolsZip(ctx, p, dir, buildIDs, goarches...)
+	if err != nil {
+		return err
+	}
+	return p.releaseCopy(symbols, p.releaseName(target, "-symbols.zip"))
+}
+
+// buildAndroidNativeSymbolsZip builds unstripped .so binaries carrying the same
+// GNU build IDs as the store AAB and writes Google Play's nativeCode debug
+// symbols ZIP (<abi>/<lib>.so).
+func buildAndroidNativeSymbolsZip(ctx context.Context, p *project, dir string, buildIDs map[string]string, goarches ...string) (string, error) {
+	stage(ctx, "packaging native debug symbols")
+	tmp, err := os.MkdirTemp("", "nsgo-android-symbols-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	symProj := *p
+	symProj.keepSymbols = true
+	var entries []apk.File
+	for _, goarch := range goarches {
+		var ldflags []string
+		if id := buildIDs[goarch]; id != "" {
+			ldflags = append(ldflags, "-B", id)
+		}
+		app, abi, err := buildAndroidBinary(ctx, &symProj, tmp, goarch, ldflags...)
+		if err != nil {
+			return "", err
+		}
+		entries = append(entries, apk.File{Name: abi + "/libnsgo.so", Data: app})
+		ghostty, err := androidGhosttyLibrary(ctx, &symProj, goarch, abi)
+		if err != nil {
+			return "", err
+		}
+		if ghostty.Data != nil {
+			entries = append(entries, apk.File{Name: abi + "/libghostty-vt.so", Data: ghostty.Data})
+		}
+	}
+	path := filepath.Join(dir, p.Name+"-symbols.zip")
+	if err := writeNativeSymbolsZipFile(path, entries); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func writeNativeSymbolsZipFile(path string, entries []apk.File) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := writeNativeSymbolsZip(f, entries); err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func writeNativeSymbolsZip(w io.Writer, entries []apk.File) error {
+	zw := zip.NewWriter(w)
+	for _, e := range entries {
+		fw, err := zw.CreateHeader(&zip.FileHeader{
+			Name:   e.Name,
+			Method: zip.Deflate,
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := fw.Write(e.Data); err != nil {
+			return err
+		}
+	}
+	return zw.Close()
 }
 
 // buildAndroidPackage combines the selected executables with one copy of the
 // runtime, manifest and resources, then signs the resulting APK or App Bundle.
 func buildAndroidPackage(ctx context.Context, p *project, dir, ext string,
-	write func(io.Writer, []byte, apk.Manifest, []apk.File, *apk.Key) error, goarches ...string) (string, error) {
+	write func(io.Writer, []byte, apk.Manifest, []apk.File, *apk.Key) error, buildIDs map[string]string, goarches ...string) (string, error) {
 	files, err := androidRuntimeFiles(p)
 	if err != nil {
 		return "", err
@@ -146,8 +243,12 @@ func buildAndroidPackage(ctx context.Context, p *project, dir, ext string,
 		for i, goarch := range goarches {
 			q := *p
 			q.buildParallel = perArchWorkers
+			var ldflags []string
+			if id := buildIDs[goarch]; id != "" {
+				ldflags = append(ldflags, "-B", id)
+			}
 			wg.Go(func() {
-				app, abi, err := buildAndroidBinary(archCtx, &q, tmp, goarch)
+				app, abi, err := buildAndroidBinary(archCtx, &q, tmp, goarch, ldflags...)
 				if err != nil {
 					results[i].err = err
 					cancel()
@@ -171,7 +272,11 @@ func buildAndroidPackage(ctx context.Context, p *project, dir, ext string,
 		wg.Wait()
 	} else if len(goarches) == 1 {
 		goarch := goarches[0]
-		app, abi, err := buildAndroidBinary(ctx, p, tmp, goarch)
+		var ldflags []string
+		if id := buildIDs[goarch]; id != "" {
+			ldflags = append(ldflags, "-B", id)
+		}
+		app, abi, err := buildAndroidBinary(ctx, p, tmp, goarch, ldflags...)
 		if err != nil {
 			return "", err
 		}

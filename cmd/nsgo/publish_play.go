@@ -1,11 +1,14 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,7 +22,7 @@ import (
 )
 
 type playPublishOptions struct {
-	track, listings, name, action, dataSafety string
+	track, listings, name, action, symbols, dataSafety string
 	fraction                                  *float64
 	priority                                  *int
 	changesNotSentForReview                   bool
@@ -62,8 +65,8 @@ func (o playPublishOptions) validate() error {
 	default:
 		return usageError(fmt.Errorf("publish: unknown -rollout-action %q; use increase, halt, resume or complete", o.action))
 	}
-	if o.listings != "" || o.name != "" || o.priority != nil || o.dataSafety != "" {
-		return usageError(errors.New("publish: -listings, -release-name, -in-app-update-priority and -data-safety apply only to bundle uploads"))
+	if o.listings != "" || o.name != "" || o.priority != nil || o.symbols != "" || o.dataSafety != "" {
+		return usageError(errors.New("publish: -listings, -release-name, -in-app-update-priority, -symbols and -data-safety apply only to bundle uploads"))
 	}
 	return nil
 }
@@ -135,6 +138,11 @@ func publishPlayResult(ctx context.Context, o playPublishOptions, path string) (
 	dataSafety, err := resolveAndLoadPlayDataSafety(o.dataSafety, cfg.dataSafety, cfg.listingsDir, "", project)
 	if err != nil {
 		return nil, validationError(err)
+	}
+	if o.symbols == "" {
+		if sibling := siblingPlaySymbolsPath(path); sibling != "" {
+			o.symbols = sibling
+		}
 	}
 	if o.dryRun {
 		reportPlayBundleDryRun(identity, path, o, cfg)
@@ -283,6 +291,10 @@ func uploadGooglePlayBundleResultWithTesters(ctx context.Context, c *googlePlayC
 	if err := o.validate(); err != nil {
 		return playPublishResult{}, playBundleUploadResult{}, err
 	}
+	symbolsData, err := loadPlayNativeSymbols(o.symbols, bundle, size)
+	if err != nil {
+		return playPublishResult{}, playBundleUploadResult{}, err
+	}
 	editID, editPath, err := c.openEdit(ctx, app.Package)
 	if err != nil {
 		return playPublishResult{}, playBundleUploadResult{}, err
@@ -314,6 +326,12 @@ func uploadGooglePlayBundleResultWithTesters(ctx context.Context, c *googlePlayC
 	}
 	if uploaded != app.VersionCode {
 		return playPublishResult{}, playBundleUploadResult{}, fmt.Errorf("Google Play returned version code %d for bundle version code %d", uploaded, app.VersionCode)
+	}
+	if len(symbolsData) > 0 {
+		if err := c.uploadDeobfuscationFile(ctx, app.Package, editID, uploaded, "nativeCode", symbolsData); err != nil {
+			return playPublishResult{}, playBundleUploadResult{}, fmt.Errorf("upload native debug symbols to Google Play: %w", err)
+		}
+		note("uploaded Google Play native debug symbols (%s)", formatSize(int64(len(symbolsData))))
 	}
 	release := playRelease{
 		VersionCodes:        []string{strconv.FormatInt(uploaded, 10)},
@@ -512,4 +530,179 @@ func readGooglePlayTrack(ctx context.Context, c *googlePlayClient, editPath, tra
 		return playTrack{}, fmt.Errorf("Google Play returned a different track %q", current.ID)
 	}
 	return current, nil
+}
+
+func siblingPlaySymbolsPath(bundlePath string) string {
+	ext := filepath.Ext(bundlePath)
+	if !strings.EqualFold(ext, ".aab") {
+		return ""
+	}
+	candidate := strings.TrimSuffix(bundlePath, ext) + "-symbols.zip"
+	info, err := os.Stat(candidate)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return candidate
+}
+
+// loadPlayNativeSymbols returns the ZIP bytes to upload as Google Play's
+// nativeCode deobfuscation file. When explicitPath is set, it reads a .zip file
+// or packs an ABI directory (<abi>/*.so|.so.dbg|.so.sym). Otherwise it packs
+// the App Bundle's own native libraries (<module>/lib/<abi>/*.so) when present.
+func loadPlayNativeSymbols(explicitPath string, bundle io.ReaderAt, size int64) ([]byte, error) {
+	if explicitPath != "" {
+		info, err := os.Stat(explicitPath)
+		if err != nil {
+			return nil, fmt.Errorf("read native debug symbols %s: %w", rel(explicitPath), err)
+		}
+		if info.IsDir() {
+			return packPlaySymbolsDir(explicitPath)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("native debug symbols %s must be a .zip file or ABI directory", rel(explicitPath))
+		}
+		data, err := os.ReadFile(explicitPath)
+		if err != nil {
+			return nil, fmt.Errorf("read native debug symbols %s: %w", rel(explicitPath), err)
+		}
+		if err := validatePlaySymbolsZip(data); err != nil {
+			return nil, fmt.Errorf("native debug symbols %s: %w", rel(explicitPath), err)
+		}
+		return data, nil
+	}
+	return extractBundleNativeSymbols(bundle, size)
+}
+
+func packPlaySymbolsDir(dir string) ([]byte, error) {
+	var entries []apk.File
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("native debug symbols %s: refusing symbolic link %s", rel(dir), rel(path))
+		}
+		relPath, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		name := filepath.ToSlash(relPath)
+		if !isPlaySymbolEntry(name) {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		entries = append(entries, apk.File{Name: name, Data: data})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("native debug symbols %s contains no <abi>/*.so, *.so.dbg or *.so.sym files", rel(dir))
+	}
+	slices.SortFunc(entries, func(a, b apk.File) int { return strings.Compare(a.Name, b.Name) })
+	var buf bytes.Buffer
+	if err := writeNativeSymbolsZip(&buf, entries); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func validatePlaySymbolsZip(data []byte) error {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return fmt.Errorf("invalid zip archive: %w", err)
+	}
+	var count int
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		if !fs.ValidPath(f.Name) {
+			return fmt.Errorf("invalid archive entry %q", f.Name)
+		}
+		if isPlaySymbolEntry(f.Name) {
+			count++
+		}
+	}
+	if count == 0 {
+		return errors.New("zip archive contains no <abi>/*.so, *.so.dbg or *.so.sym entries")
+	}
+	return nil
+}
+
+// extractBundleNativeSymbols builds a Google Play nativeCode ZIP (<abi>/<lib>.so)
+// from an App Bundle's native libraries (<module>/lib/<abi>/*.so). It returns
+// nil without error when bundle is not a ZIP or contains no .so files.
+func extractBundleNativeSymbols(bundle io.ReaderAt, size int64) ([]byte, error) {
+	if bundle == nil || size <= 0 {
+		return nil, nil
+	}
+	zr, err := zip.NewReader(bundle, size)
+	if err != nil {
+		return nil, nil
+	}
+	var entries []apk.File
+	seen := map[string]bool{}
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		parts := strings.Split(f.Name, "/")
+		// Standard AAB layout: <module>/lib/<abi>/<file>.so
+		if len(parts) != 4 || parts[1] != "lib" || !isValidAndroidABI(parts[2]) || !strings.HasSuffix(parts[3], ".so") {
+			continue
+		}
+		name := parts[2] + "/" + parts[3]
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		rc, err := f.Open()
+		if err != nil {
+			return nil, fmt.Errorf("read %s from App Bundle: %w", f.Name, err)
+		}
+		data, readErr := io.ReadAll(rc)
+		closeErr := rc.Close()
+		if readErr != nil {
+			return nil, fmt.Errorf("read %s from App Bundle: %w", f.Name, readErr)
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		entries = append(entries, apk.File{Name: name, Data: data})
+	}
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	slices.SortFunc(entries, func(a, b apk.File) int { return strings.Compare(a.Name, b.Name) })
+	var buf bytes.Buffer
+	if err := writeNativeSymbolsZip(&buf, entries); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func isPlaySymbolEntry(name string) bool {
+	parts := strings.Split(name, "/")
+	if len(parts) != 2 || !isValidAndroidABI(parts[0]) {
+		return false
+	}
+	file := parts[1]
+	return strings.HasSuffix(file, ".so") || strings.HasSuffix(file, ".so.dbg") || strings.HasSuffix(file, ".so.sym")
+}
+
+func isValidAndroidABI(abi string) bool {
+	switch abi {
+	case "armeabi", "armeabi-v7a", "arm64-v8a", "x86", "x86_64", "mips", "mips64", "riscv64":
+		return true
+	default:
+		return false
+	}
 }

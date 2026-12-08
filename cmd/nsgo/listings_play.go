@@ -29,11 +29,13 @@ import (
 )
 
 const (
-	defaultGooglePlayBaseURL       = "https://androidpublisher.googleapis.com"
-	defaultGooglePlayTokenURL      = "https://oauth2.googleapis.com/token"
-	googlePlayPublisherScope       = "https://www.googleapis.com/auth/androidpublisher"
-	googlePlayServiceAccountEnvVar = "NSGO_PLAY_SERVICE_ACCOUNT"
-	googleAppCredentialsEnvVar     = "GOOGLE_APPLICATION_CREDENTIALS"
+	defaultGooglePlayBaseURL          = "https://androidpublisher.googleapis.com"
+	defaultGooglePlayReportingBaseURL = "https://playdeveloperreporting.googleapis.com"
+	defaultGooglePlayTokenURL         = "https://oauth2.googleapis.com/token"
+	googlePlayPublisherScope          = "https://www.googleapis.com/auth/androidpublisher"
+	googlePlayReportingScope          = "https://www.googleapis.com/auth/playdeveloperreporting"
+	googlePlayServiceAccountEnvVar    = "NSGO_PLAY_SERVICE_ACCOUNT"
+	googleAppCredentialsEnvVar        = "GOOGLE_APPLICATION_CREDENTIALS"
 )
 
 // findGoogleDefaultCredentials and googleMetadataEmail are seams for testing ADC fallback deterministically.
@@ -119,6 +121,17 @@ func newGooglePlayClientFromEnv(ctx context.Context) (*googlePlayClient, error) 
 // or falls back to Application Default Credentials with the androidpublisher scope.
 // Requests use httpClient, or a client with a 60-second timeout when it is nil.
 func googlePlayClientFromEnv(ctx context.Context, httpClient *http.Client) (*googlePlayClient, error) {
+	return googlePlayClientFromEnvWithScope(ctx, defaultGooglePlayBaseURL, googlePlayPublisherScope, httpClient)
+}
+
+// googlePlayReportingClientFromEnv authenticates to the Google Play Developer
+// Reporting API using the same credentials as googlePlayClientFromEnv with the
+// playdeveloperreporting scope.
+func googlePlayReportingClientFromEnv(ctx context.Context, httpClient *http.Client) (*googlePlayClient, error) {
+	return googlePlayClientFromEnvWithScope(ctx, defaultGooglePlayReportingBaseURL, googlePlayReportingScope, httpClient)
+}
+
+func googlePlayClientFromEnvWithScope(ctx context.Context, baseURL, scope string, httpClient *http.Client) (*googlePlayClient, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -126,12 +139,16 @@ func googlePlayClientFromEnv(ctx context.Context, httpClient *http.Client) (*goo
 		httpClient = &http.Client{Timeout: 60 * time.Second}
 	}
 	if raw := strings.TrimSpace(os.Getenv(googlePlayServiceAccountEnvVar)); raw != "" {
-		return newGooglePlayClientFromServiceAccount(raw, defaultGooglePlayBaseURL, httpClient)
+		return newGooglePlayClientFromServiceAccountWithScope(raw, baseURL, scope, httpClient)
 	}
-	return newGooglePlayClientFromADC(ctx, defaultGooglePlayBaseURL, httpClient)
+	return newGooglePlayClientFromADCWithScope(ctx, baseURL, scope, httpClient)
 }
 
 func newGooglePlayClientFromADC(ctx context.Context, baseURL string, httpClient *http.Client) (*googlePlayClient, error) {
+	return newGooglePlayClientFromADCWithScope(ctx, baseURL, googlePlayPublisherScope, httpClient)
+}
+
+func newGooglePlayClientFromADCWithScope(ctx context.Context, baseURL, scope string, httpClient *http.Client) (*googlePlayClient, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -139,7 +156,7 @@ func newGooglePlayClientFromADC(ctx context.Context, baseURL string, httpClient 
 		httpClient = &http.Client{Timeout: 60 * time.Second}
 	}
 	authCtx := context.WithValue(ctx, oauth2.HTTPClient, httpClient)
-	creds, err := findGoogleDefaultCredentials(authCtx, googlePlayPublisherScope)
+	creds, err := findGoogleDefaultCredentials(authCtx, scope)
 	if err != nil {
 		return nil, formatGooglePlayMissingCredentialsError(err)
 	}
@@ -263,6 +280,10 @@ func looksLikeCredentialSecret(s string) bool {
 }
 
 func newGooglePlayClientFromServiceAccount(jsonOrPath, baseURL string, httpClient *http.Client) (*googlePlayClient, error) {
+	return newGooglePlayClientFromServiceAccountWithScope(jsonOrPath, baseURL, googlePlayPublisherScope, httpClient)
+}
+
+func newGooglePlayClientFromServiceAccountWithScope(jsonOrPath, baseURL, scope string, httpClient *http.Client) (*googlePlayClient, error) {
 	var data []byte
 	if strings.HasPrefix(strings.TrimSpace(jsonOrPath), "{") {
 		data = []byte(jsonOrPath)
@@ -312,7 +333,7 @@ func newGooglePlayClientFromServiceAccount(jsonOrPath, baseURL string, httpClien
 			if cachedToken != "" && time.Now().Add(time.Minute).Before(cachedExpiry) {
 				return cachedToken, nil
 			}
-			tok, expiresIn, err := fetchGooglePlayAccessToken(ctx, httpClient, sa.ClientEmail, sa.TokenURI, privKey, time.Now())
+			tok, expiresIn, err := fetchGooglePlayAccessTokenWithScope(ctx, httpClient, sa.ClientEmail, sa.TokenURI, scope, privKey, time.Now())
 			if err != nil {
 				return "", err
 			}
@@ -342,6 +363,10 @@ func parseRSAPrivateKey(pemText string) (*rsa.PrivateKey, error) {
 }
 
 func signGoogleServiceAccountJWT(email, tokenURI string, key *rsa.PrivateKey, now time.Time) (string, error) {
+	return signGoogleServiceAccountJWTWithScope(email, tokenURI, googlePlayPublisherScope, key, now)
+}
+
+func signGoogleServiceAccountJWTWithScope(email, tokenURI, scope string, key *rsa.PrivateKey, now time.Time) (string, error) {
 	headerBytes, err := json.Marshal(map[string]string{
 		"alg": "RS256",
 		"typ": "JWT",
@@ -351,7 +376,7 @@ func signGoogleServiceAccountJWT(email, tokenURI string, key *rsa.PrivateKey, no
 	}
 	claimsBytes, err := json.Marshal(map[string]any{
 		"iss":   email,
-		"scope": googlePlayPublisherScope,
+		"scope": scope,
 		"aud":   tokenURI,
 		"iat":   now.Unix(),
 		"exp":   now.Add(time.Hour).Unix(),
@@ -381,7 +406,11 @@ func (e *oauthTokenError) Error() string {
 }
 
 func fetchGooglePlayAccessToken(ctx context.Context, client *http.Client, email, tokenURI string, key *rsa.PrivateKey, now time.Time) (string, int, error) {
-	assertion, err := signGoogleServiceAccountJWT(email, tokenURI, key, now)
+	return fetchGooglePlayAccessTokenWithScope(ctx, client, email, tokenURI, googlePlayPublisherScope, key, now)
+}
+
+func fetchGooglePlayAccessTokenWithScope(ctx context.Context, client *http.Client, email, tokenURI, scope string, key *rsa.PrivateKey, now time.Time) (string, int, error) {
+	assertion, err := signGoogleServiceAccountJWTWithScope(email, tokenURI, scope, key, now)
 	if err != nil {
 		return "", 0, authError(storeTargetPlay, err)
 	}
@@ -677,6 +706,38 @@ func (c *googlePlayClient) uploadBundle(ctx context.Context, packageName, editID
 		return 0, fmt.Errorf("Google Play upload App Bundle: decode response: %w", err)
 	}
 	return uploaded.VersionCode, nil
+}
+
+// uploadDeobfuscationFile uploads a deobfuscation or native debug symbols file
+// (fileType "nativeCode" or "proguard") for versionCode within an open edit.
+func (c *googlePlayClient) uploadDeobfuscationFile(ctx context.Context, packageName, editID string, versionCode int64, fileType string, data []byte) error {
+	path := fmt.Sprintf("/upload/androidpublisher/v3/applications/%s/edits/%s/apks/%d/deobfuscationFiles/%s?uploadType=media",
+		url.PathEscape(packageName), url.PathEscape(editID), versionCode, url.PathEscape(fileType))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.uploadBase()+path, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.ContentLength = int64(len(data))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Accept", "application/json")
+	if auth, err := c.authorizationHeader(ctx); err != nil {
+		return err
+	} else if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return fmt.Errorf("Google Play upload %s symbols: %w", fileType, err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return c.parseError(http.MethodPost, path, resp.StatusCode, raw)
+	}
+	return nil
 }
 
 func imageMIMEType(path string) string {

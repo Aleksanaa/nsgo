@@ -59,8 +59,9 @@ cmd/nsgo/dsstore.go, which lays out disk images' Finder windows, comes from
 MyGo, https://github.com/egoist/mygo, Copyright (c) 2026 MyGo contributors,
 licensed under the MIT License. cmd/nsgo/install follows NSH's install scripts.
 
-The Google Play staged rollout and track promotion workflows in
-cmd/nsgo/publish_play.go and cmd/nsgo/publish_play_promote.go, the store
+The Google Play staged rollout, native debug symbols upload, track promotion,
+vitals reporting and watch workflows in cmd/nsgo/publish_play.go,
+cmd/nsgo/publish_play_promote.go and cmd/nsgo/publish_vitals.go, the store
 publish exit codes and JSON output contract in cmd/nsgo/publish_output.go, the
 Google Play Games Configuration API workflow in cmd/nsgo/publish_gameservices.go,
 the Google Play track status reader in cmd/nsgo/publish_status.go, the Google
@@ -104,8 +105,10 @@ cmd/nsgo/publish_appstore_declarations.go, the territory availability, price
 schedule and pre-order workflows in cmd/nsgo/publish_appstore_pricing.go, the
 TestFlight distribution workflow, preflight checks and HTTP 422 diagnostics in
 cmd/nsgo/publish_testflight.go, the customer review listing, territory
-normalization and response workflows in cmd/nsgo/publish_reviews.go, and the
-Apple web-session agreements workflow in cmd/nsgo/publish_appstore_agreements.go
+normalization and response workflows in cmd/nsgo/publish_reviews.go, the
+performance metrics, diagnostic signatures, TestFlight feedback/crash summaries
+and phased release pause workflow in cmd/nsgo/publish_vitals.go, and the Apple
+web-session agreements workflow in cmd/nsgo/publish_appstore_agreements.go
 follow App Store Connect CLI, https://github.com/rorkai/App-Store-Connect-CLI,
 under the MIT License:
 

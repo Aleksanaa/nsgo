@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"mime"
 	"net"
 	"net/url"
@@ -1521,4 +1522,30 @@ func validSimpleEmail(s string) bool {
 	}
 	local, domain, ok := strings.Cut(s, "@")
 	return ok && local != "" && domain != "" && strings.Contains(domain, ".") && !strings.Contains(domain, "@")
+}
+
+func (c *Config) validateStoreVitals() error {
+	v := c.Store.Vitals
+	for _, rate := range []struct {
+		name  string
+		value *float64
+	}{
+		{"store.vitals.crash_rate", v.CrashRate},
+		{"store.vitals.anr_rate", v.ANRRate},
+	} {
+		if rate.value == nil {
+			continue
+		}
+		f := *rate.value
+		if math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f >= 1 {
+			return fmt.Errorf("%s must be a fraction in [0, 1) (e.g. 0.02 for 2%%)", rate.name)
+		}
+	}
+	if v.MaxCrashes != nil && *v.MaxCrashes < 0 {
+		return errors.New("store.vitals.max_crashes must be zero or positive")
+	}
+	if v.MaxRegressions != nil && *v.MaxRegressions < 0 {
+		return errors.New("store.vitals.max_regressions must be zero or positive")
+	}
+	return nil
 }

@@ -201,6 +201,32 @@ nsgo publish -store xiaomi path/to/app-xiaomi.apk
 | `oppo` | `NSGO_OPPO_CLIENT_ID`, `NSGO_OPPO_CLIENT_SECRET` | Uploads APK and submits update for review |
 | `vivo` | `NSGO_VIVO_ACCESS_KEY`, `NSGO_VIVO_ACCESS_SECRET` | Uploads APK and submits update for review |
 | `taptap` | None | Reports manual upload with the signed APK path |
+`nsgo build -target android -channel store` writes a matching `-symbols.zip` beside the `.aab` with unstripped `.so` binaries carrying the same GNU build ID, and `nsgo publish -target android` uploads native debug symbols (`nativeCode`) in the same edit (falling back to the bundle's `.so` files, or an explicit `-symbols` `.zip` or ABI directory).
+
+## Post-release vitals and watch mode
+
+Read crash rates, performance metrics, diagnostic signatures and TestFlight feedback after a release starts rolling out:
+
+```sh
+nsgo publish vitals -store play -track production -crash-threshold 0.02 -anr-threshold 0.01
+nsgo publish vitals -store appstore -max-crashes 5 -max-regressions 0 -json
+```
+
+Set default thresholds in `nsgo.yaml` under `store.vitals` (rates are fractions in `[0, 1)`):
+
+```yaml
+store:
+  vitals:
+    crash_rate: 0.02
+    anr_rate: 0.01
+    max_crashes: 5
+    max_regressions: 0
+```
+
+- When any metric exceeds its threshold, `nsgo publish vitals` exits with status `7` so CI can gate the next rollout step.
+- Add `-watch` (with `-interval`, default `5m`, and optional `-max-rounds`) to poll continuously. Add `-on-breach halt` (Google Play) or `-on-breach pause` (App Store) to halt a staged Play rollout or pause an active App Store phased release automatically on breach; without `-on-breach`, watch mode never mutates store state.
+- Google Play vitals use the same credentials with the `playdeveloperreporting` scope; App Store vitals use the App Store Connect API key (`perfPowerMetrics`, `diagnosticSignatures` and TestFlight beta feedback).
+
 ## Store listings
 
 Keep titles, descriptions, release notes and screenshots in the repository, under `store/`:

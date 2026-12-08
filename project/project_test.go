@@ -1103,3 +1103,50 @@ apple:
 		})
 	}
 }
+
+func TestLoadStoreVitals(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, `name: App
+store:
+  dir: listings
+  vitals:
+    crash_rate: 0.02
+    anr_rate: 0.01
+    max_crashes: 5
+    max_regressions: 0
+`)
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Store.Vitals.CrashRate == nil || *cfg.Store.Vitals.CrashRate != 0.02 {
+		t.Errorf("CrashRate = %v, want 0.02", cfg.Store.Vitals.CrashRate)
+	}
+	if cfg.Store.Vitals.ANRRate == nil || *cfg.Store.Vitals.ANRRate != 0.01 {
+		t.Errorf("ANRRate = %v, want 0.01", cfg.Store.Vitals.ANRRate)
+	}
+	if cfg.Store.Vitals.MaxCrashes == nil || *cfg.Store.Vitals.MaxCrashes != 5 {
+		t.Errorf("MaxCrashes = %v, want 5", cfg.Store.Vitals.MaxCrashes)
+	}
+	if cfg.Store.Vitals.MaxRegressions == nil || *cfg.Store.Vitals.MaxRegressions != 0 {
+		t.Errorf("MaxRegressions = %v, want 0", cfg.Store.Vitals.MaxRegressions)
+	}
+
+	for _, tc := range []struct {
+		name, yaml, want string
+	}{
+		{"crash rate >= 1", "crash_rate: 2", "store.vitals.crash_rate"},
+		{"crash rate < 0", "crash_rate: -0.01", "store.vitals.crash_rate"},
+		{"anr rate == 1", "anr_rate: 1", "store.vitals.anr_rate"},
+		{"negative max_crashes", "max_crashes: -1", "store.vitals.max_crashes"},
+		{"negative max_regressions", "max_regressions: -1", "store.vitals.max_regressions"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			writeYAML(t, d, "name: App\nstore:\n  vitals:\n    "+tc.yaml+"\n")
+			if _, err := project.Load(d); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

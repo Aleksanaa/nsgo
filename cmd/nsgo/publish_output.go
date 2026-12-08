@@ -512,6 +512,7 @@ func runStorePublish(ctx context.Context, args []string, stdout io.Writer) (int,
 	})
 	fs.StringVar(&play.action, "rollout-action", "", "change the track's staged release: `increase|halt|resume|complete` (no bundle upload)")
 	fs.StringVar(&play.name, "release-name", "", "Google Play release `name` for a new bundle")
+	fs.StringVar(&play.symbols, "symbols", "", "Google Play native debug symbols `.zip` or ABI directory for a new bundle (default: sibling -symbols.zip or the bundle's .so files)")
 	fs.Func("in-app-update-priority", "Google Play in-app update `priority` for a new bundle, 0–5", func(s string) error {
 		n, err := strconv.Atoi(s)
 		if err == nil {

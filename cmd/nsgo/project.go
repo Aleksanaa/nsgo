@@ -52,6 +52,9 @@ type project struct {
 	// Release strips symbols and debug information for the smallest
 	// binaries; nsgo build sets it, nsgo dev does not.
 	Release bool `yaml:"-"`
+	// keepSymbols preserves ELF symbol tables and DWARF on a Release build
+	// when producing unstripped native debug symbols for Google Play.
+	keepSymbols bool
 	// idDefault records that nsgo.yaml gave no id, so it follows the name.
 	idDefault bool
 	// devURL is the dev server's address for targets that pass the app no environment, and devToken the run's token for it, which the build gives the app in a file it adds (devTokenFile).
@@ -286,7 +289,11 @@ func (p *project) ldflags(extra ...string) string {
 		flags += fmt.Sprintf(" -X %s.devLayout=%s", devPkg, p.devLayout)
 	}
 	if p.Release {
-		flags += fmt.Sprintf(" -X %s.appRelease=1 -s -w", corePath)
+		if p.keepSymbols {
+			flags += fmt.Sprintf(" -X %s.appRelease=1", corePath)
+		} else {
+			flags += fmt.Sprintf(" -X %s.appRelease=1 -s -w", corePath)
+		}
 	} else if p.devClient && !p.devDebug {
 		// Omit DWARF in ordinary dev builds for faster linking; pclntab still
 		// keeps Go stack traces, line numbers, DevTools sites and pprof intact.
