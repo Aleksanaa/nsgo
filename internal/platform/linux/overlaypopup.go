@@ -453,8 +453,9 @@ func (p *overlayPopup) placed(surface uintptr) {
 	}
 	x := float32(gdkPopupGetPositionX(surface)) + float32(px) + painterAt.x + p.marginX - float32(nx) - rootAt.x
 	y := float32(gdkPopupGetPositionY(surface)) + float32(py) + painterAt.y + p.marginY - float32(ny) - rootAt.y
-	// The side of the box the compositor's rectangle anchor says.
-	const north, northEast, west, east, southWest, south, southEast = 1, 2, 3, 5, 6, 7, 8
+	// The side of the box the compositor's rectangle anchor says, a
+	// GdkGravity, which counts from GDK_GRAVITY_NORTH_WEST at 1.
+	const northEast, east, southWest, south, southEast = 3, 6, 7, 8, 9
 	g := gdkPopupGetRectAnchor(surface)
 	var side uint8
 	switch p.side {
@@ -469,8 +470,6 @@ func (p *overlayPopup) placed(surface uintptr) {
 			side = driver.OverlaySideBottom
 		}
 	}
-	_ = north
-	_ = west
 	f := p.v.frame
 	// The compositor shrinks a popup the screen has no room for: the
 	// frame's share of what it gave is the overlay's room there. The
