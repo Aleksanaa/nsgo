@@ -1155,6 +1155,11 @@ func (t *Tree) SetEnvironment(env Environment) {
 		env.CanPlaceWindows = false
 	}
 	previous := t.reported
+	e := t.root.Env()
+	if keep := e.probed & env.Lazy; keep != 0 {
+		env.MergeLazy(keep, previous)
+		env.Lazy &^= keep
+	}
 	t.reported = env
 	if env.Locale != previous.Locale || t.reportedLocale.Load() == nil {
 		loc := env.Locale
@@ -1164,7 +1169,6 @@ func (t *Tree) SetEnvironment(env Environment) {
 		t.setHapticPattern(nil)
 	}
 	t.updateAppAddress(previous, env)
-	e := t.root.Env()
 	safe, headers := e.safe.GetUntracked(), e.headers
 	// In one batch, so what reads the environment sees all of it new.
 	rt := t.rt

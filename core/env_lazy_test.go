@@ -155,3 +155,97 @@ func TestEnvLazyProbesOnFirstReadAndUpdatesReactively(t *testing.T) {
 		}
 	}
 }
+
+func TestEnvLazyResolvesBeforeAudioPlaybackAndNowPlaying(t *testing.T) {
+	probed := map[driver.EnvLazy]int{}
+	probe := funcEnvProbe(func(_ uint32, group driver.EnvLazy, env *driver.Environment) {
+		probed[group]++
+		switch group {
+		case driver.EnvLazyAudio:
+			env.Audio = true
+			env.AudioPlaybackControls = true
+		case driver.EnvLazyMedia:
+			env.NowPlaying = true
+		}
+	})
+
+	root := NewRoot(RootOptions{EnvProbe: probe})
+	tree := NewTree(root, ApproxTextEngine{})
+	lazyMask := driver.EnvLazyAudio | driver.EnvLazyMedia
+	tree.SetEnvironment(Environment{
+		OS:    OSWindows,
+		Idiom: IdiomDesktop,
+		Lazy:  lazyMask,
+	})
+	tree.Mount(func(cx *Scope) Node { return View{} })
+	_ = tree.Commit()
+
+	// SetNowPlaying and OnMediaCommand must resolve EnvLazyMedia without a prior Env.CanShowNowPlaying read.
+	var gotCmd MediaCommand
+	root.OnMediaCommand(func(cmd MediaCommand) { gotCmd = cmd })
+	root.SetNowPlaying(NowPlaying{
+		Title:    "Track",
+		Commands: []MediaCommandKind{MediaPlay},
+	})
+	if probed[driver.EnvLazyMedia] != 1 {
+		t.Fatalf("EnvLazyMedia probed %d times, want 1", probed[driver.EnvLazyMedia])
+	}
+	batch := tree.Commit()
+	var mediaRev uint32
+	for _, it := range batch.Items {
+		if it.Kind == driver.ItemNowPlaying && it.NowPlaying() != nil && it.NowPlaying().Info.Title == "Track" {
+			mediaRev = it.Count
+			break
+		}
+	}
+	if mediaRev == 0 {
+		t.Fatal("SetNowPlaying emitted no ItemNowPlaying after resolving EnvLazyMedia")
+	}
+	tree.Dispatch(driver.Event{Kind: driver.EventMediaCommand, Count: mediaRev, Data: driver.MediaCommand{Kind: MediaPlay}})
+	if gotCmd.Kind != MediaPlay {
+		t.Fatalf("gotCmd = %+v, want MediaPlay", gotCmd)
+	}
+
+	// Sound.Play must resolve EnvLazyAudio so playback handles stay live instead of already ended.
+	var loaded *Sound
+	root.LoadSound(AudioSource{Data: []byte("RIFF")}, func(s *Sound, err error) {
+		if err != nil {
+			t.Errorf("LoadSound failed: %v", err)
+		}
+		loaded = s
+	})
+	loadBatch := tree.Commit()
+	var loadID uint32
+	for _, it := range loadBatch.Items {
+		if it.Kind == driver.ItemAudio && it.Audio().Command == driver.AudioLoad {
+			loadID = it.Count
+			break
+		}
+	}
+	if loadID == 0 {
+		t.Fatal("LoadSound emitted no AudioLoad item")
+	}
+	tree.Dispatch(driver.Event{Kind: driver.EventAudio, Count: loadID, Data: &driver.AudioEvent{Phase: driver.AudioLoaded}})
+	if loaded == nil {
+		t.Fatal("LoadSound callback did not fire")
+	}
+	playback := loaded.Play(SoundVoice{Volume: 1})
+	if probed[driver.EnvLazyAudio] != 1 {
+		t.Fatalf("EnvLazyAudio probed %d times, want 1", probed[driver.EnvLazyAudio])
+	}
+	if playback.Ended() {
+		t.Fatal("Sound.Play returned an already ended handle despite EnvLazyAudio supporting AudioPlaybackControls")
+	}
+
+	// A later SetEnvironment with a stale Lazy mask must preserve already-probed reported capabilities.
+	tree.SetEnvironment(Environment{
+		OS:    OSWindows,
+		Idiom: IdiomDesktop,
+		Dark:  true,
+		Lazy:  lazyMask,
+	})
+	if !tree.reported.AudioPlaybackControls || !tree.reported.NowPlaying {
+		t.Fatalf("stale Lazy SetEnvironment clobbered probed reported fields: audio=%v nowPlaying=%v",
+			tree.reported.AudioPlaybackControls, tree.reported.NowPlaying)
+	}
+}

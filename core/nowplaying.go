@@ -45,7 +45,11 @@ type mediaHandler struct {
 func (cx *Scope) SetNowPlaying(info NowPlaying) {
 	rt := cx.rt
 	t := rt.tree
-	if t == nil || !t.reported.NowPlaying {
+	if t == nil {
+		return
+	}
+	t.root.Env().resolve(driver.EnvLazyMedia)
+	if !t.reported.NowPlaying {
 		return
 	}
 	at := time.Now()
@@ -102,7 +106,11 @@ func (cx *Scope) ClearNowPlaying() {
 // Without a handler the publication offers no controls.
 func (cx *Scope) OnMediaCommand(fn func(MediaCommand)) {
 	rt := cx.rt
-	if fn == nil || rt.tree == nil || !rt.tree.reported.NowPlaying {
+	if fn == nil || rt.tree == nil {
+		return
+	}
+	rt.tree.root.Env().resolve(driver.EnvLazyMedia)
+	if !rt.tree.reported.NowPlaying {
 		return
 	}
 	h := &mediaHandler{owner: cx.current(), fn: fn}

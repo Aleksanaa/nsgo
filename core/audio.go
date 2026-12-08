@@ -483,6 +483,7 @@ func (s *Sound) Play(v SoundVoice) *Playback {
 	if v.Muted {
 		volume = 0
 	}
+	b.key.tree.root.Env().resolve(driver.EnvLazyAudio)
 	if b.key.tree.reported.AudioPlaybackControls {
 		*p = Playback{sound: b, id: audioIDs.Add(1), ended: NewSignal(b.rt.root, false), volume: volume, rate: rate, pan: pan}
 		if b.playbacks == nil {
