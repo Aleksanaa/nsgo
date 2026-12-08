@@ -359,3 +359,191 @@ func TestRichEditMultiInputFocusAndIMEHandoff(t *testing.T) {
 	typeText(hwnd, "!")
 	waitForTitle(t, hwnd, title+"|广州南!|上海虹桥|", 5*time.Second)
 }
+
+// TestRichEditReportsTSFEditAcrossSelChangeAndSubmit verifies that TSF IME
+// commits written directly into RichEdit report EventChangeText even when
+// EN_SELCHANGE mirrors RichEdit's text before EN_CHANGE fires (or before Enter
+// submits the controlled input).
+func TestRichEditReportsTSFEditAcrossSelChangeAndSubmit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if !richEditAvailable() {
+		t.Skip("msftedit.dll windowless RichEdit unavailable on this architecture")
+	}
+
+	const title = "nsgo-richedit-tsf-commit"
+	app := func(cx *core.Scope) core.Node {
+		draft := core.NewSignal(cx, "")
+		sent := core.NewSignal(cx, "")
+		cx.Effect(func() {
+			cx.SetTitle(fmt.Sprintf("%s|%s|%s", title, draft.Get(), sent.Get()))
+		})
+		return core.Input{
+			Value:          draft.Get,
+			OnChange:       draft.Set,
+			Multiline:      true,
+			AutoFocus:      true,
+			SubmitBehavior: core.SubmitBehaviorSubmit,
+			OnSubmit: func(string) {
+				text := strings.TrimSpace(draft.Get())
+				if text == "" {
+					return
+				}
+				sent.Set(text)
+				draft.Set("")
+			},
+			Style: core.Style{Width: driver.Pt(280), Height: driver.Pt(40), FontSize: 14},
+		}
+	}
+
+	hwnd := startApp(t, title, app, 320, 120)
+	waitForTitle(t, hwnd, title+"||", 5*time.Second)
+
+	// 1. Simulate TSF commit where EN_SELCHANGE fires before EN_CHANGE.
+	onMain(t, hwnd, func(w *window) {
+		in := w.focusedField()
+		if in == nil || in.ensureRichEdit() == nil {
+			t.Fatal("focused field did not initialize RichEdit")
+		}
+		beforeCount := in.fs.Count
+		in.re.suppressNotify++
+		in.re.replaceSel("我的世界", true)
+		in.re.suppressNotify--
+		in.onRichEditSelChange()
+		in.onRichEditChange()
+		if got := in.fs.Count - beforeCount; got != 1 {
+			t.Errorf("EN_SELCHANGE + EN_CHANGE advanced edit count by %d, want 1", got)
+		}
+	})
+	waitForTitle(t, hwnd, title+"|我的世界|", 5*time.Second)
+
+	onMain(t, hwnd, func(w *window) {
+		w.editKey(vkReturn, false, false, false)
+	})
+	waitForTitle(t, hwnd, title+"||我的世界", 5*time.Second)
+
+	// 2. Type English first, then simulate TSF Chinese commit via EN_SELCHANGE only, then submit.
+	typeText(hwnd, "hello")
+	waitForTitle(t, hwnd, title+"|hello|我的世界", 5*time.Second)
+
+	onMain(t, hwnd, func(w *window) {
+		in := w.focusedField()
+		if in == nil || in.re == nil {
+			t.Fatal("focused field lost RichEdit")
+		}
+		in.re.suppressNotify++
+		in.re.replaceSel("我的世界", true)
+		in.re.suppressNotify--
+		in.onRichEditSelChange()
+		w.editKey(vkReturn, false, false, false)
+	})
+	waitForTitle(t, hwnd, title+"||hello我的世界", 5*time.Second)
+
+	// 3. Even if neither EN_SELCHANGE nor EN_CHANGE fired before Enter, richEditKey flushes the edit before submit.
+	onMain(t, hwnd, func(w *window) {
+		in := w.focusedField()
+		if in == nil || in.re == nil {
+			t.Fatal("focused field lost RichEdit")
+		}
+		in.re.suppressNotify++
+		in.re.replaceSel("你好", true)
+		in.re.suppressNotify--
+		w.editKey(vkReturn, false, false, false)
+	})
+	waitForTitle(t, hwnd, title+"||你好", 5*time.Second)
+}
+
+// TestRichEditNormalizedValueDoesNotReportEdits verifies that a value RichEdit
+// normalizes (CRLF to LF) is not reported back as the user's edit when the
+// field only syncs on a selection change, a caret key or Select All, editable
+// or read-only, while a real edit still is.
+func TestRichEditNormalizedValueDoesNotReportEdits(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if !richEditAvailable() {
+		t.Skip("msftedit.dll windowless RichEdit unavailable on this architecture")
+	}
+
+	const title = "nsgo-richedit-normalized"
+	app := func(cx *core.Scope) core.Node {
+		edits := core.NewSignal(cx, 0)
+		readonlyEdits := core.NewSignal(cx, 0)
+		value := core.NewSignal(cx, "a\r\nb")
+		cx.Effect(func() {
+			cx.SetTitle(fmt.Sprintf("%s|%d|%d|%q", title, edits.Get(), readonlyEdits.Get(), value.Get()))
+		})
+		return core.View{
+			Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(160)},
+			Children: []core.Node{
+				core.Input{
+					TestID: "editable", Value: value.Get, Multiline: true, AutoFocus: true,
+					OnChange: func(v string) { edits.Set(edits.Get() + 1); value.Set(v) },
+					Style:    core.Style{Width: driver.Pt(280), Height: driver.Pt(50)},
+				},
+				core.Input{
+					TestID: "readonly", Value: func() string { return "x\r\ny" }, Multiline: true, Readonly: true,
+					OnChange: func(string) { readonlyEdits.Set(readonlyEdits.Get() + 1) },
+					Style:    core.Style{Width: driver.Pt(280), Height: driver.Pt(50)},
+				},
+			},
+		}
+	}
+
+	hwnd := startApp(t, title, app, 320, 160)
+	waitForTitle(t, hwnd, title+`|0|0|"a\r\nb"`, 5*time.Second)
+
+	findField := func(w *window, testID string) *textInput {
+		for _, v := range w.views {
+			if v != nil && v.props.TestID == testID && v.field != nil {
+				return v.field
+			}
+		}
+		return nil
+	}
+	syncOnly := func(w *window, in *textInput) {
+		in.onRichEditSelChange()
+		w.editKey(vkLeft, false, false, false)
+		w.editKey('A', true, false, false)
+	}
+
+	onMain(t, hwnd, func(w *window) {
+		editable, readonly := findField(w, "editable"), findField(w, "readonly")
+		if editable == nil || readonly == nil || editable.ensureRichEdit() == nil || readonly.ensureRichEdit() == nil {
+			t.Fatal("the fields did not initialize RichEdit")
+		}
+		if got := editable.re.getText(); got != "a\nb" {
+			t.Fatalf("RichEdit text = %q, want the normalized %q", got, "a\nb")
+		}
+		if editable.re.isEmpty() {
+			t.Error("isEmpty() = true for a RichEdit holding text")
+		}
+
+		before := editable.fs.Count
+		syncOnly(w, editable)
+		if editable.fs.Count != before {
+			t.Errorf("syncing the editable field advanced its edit count from %d to %d", before, editable.fs.Count)
+		}
+
+		w.setFocus(readonly)
+		before = readonly.fs.Count
+		syncOnly(w, readonly)
+		if readonly.fs.Count != before {
+			t.Errorf("syncing the read-only field advanced its edit count from %d to %d", before, readonly.fs.Count)
+		}
+
+		w.setFocus(editable)
+		w.editKey(vkEnd, true, false, false)
+	})
+	typeText(hwnd, "!")
+	waitForTitle(t, hwnd, title+`|1|0|"a\nb!"`, 5*time.Second)
+
+	onMain(t, hwnd, func(w *window) {
+		editable := findField(w, "editable")
+		editable.setText("")
+		if !editable.re.isEmpty() {
+			t.Error("isEmpty() = false after clearing RichEdit")
+		}
+	})
+}

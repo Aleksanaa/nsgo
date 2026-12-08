@@ -392,6 +392,20 @@ func (h *richEditHost) resize(width, height float32) {
 	h.suppressNotify--
 }
 
+// isEmpty reports whether the control holds zero characters via EM_GETTEXTLENGTHEX,
+// avoiding a BSTR allocation on every empty-field paint.
+func (h *richEditHost) isEmpty() bool {
+	if h == nil || h.ts2 == nil {
+		return true
+	}
+	gtl := getTextLengthEx{flags: gtlNumChars, codepage: cpUnicode}
+	n, ok := h.sendMessage(emGetTextLengthEx, uintptr(unsafe.Pointer(&gtl)), 0)
+	if !ok || int32(n) < 0 {
+		return h.getText() == ""
+	}
+	return int32(n) == 0
+}
+
 // getText reads the control's text via ITextServices::TxGetText and normalizes paragraph breaks (\r -> \n) so UTF-16 offsets match 1:1.
 func (h *richEditHost) getText() string {
 	if h == nil || h.ts2 == nil {
