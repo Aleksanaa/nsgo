@@ -111,6 +111,26 @@ func OnMain(fn func()) {
 	}
 }
 
+// IsMainThread reports whether the caller is currently executing on the main thread.
+func IsMainThread() bool {
+	return objc.Send[bool](objc.ID(Class("NSThread")), objc.RegisterName("isMainThread"))
+}
+
+// OnMainSync runs fn on the main thread and waits until it returns. When the
+// caller is already on the main thread, fn runs inline.
+func OnMainSync(fn func()) {
+	if IsMainThread() {
+		fn()
+		return
+	}
+	done := make(chan struct{})
+	OnMain(func() {
+		defer close(done)
+		fn()
+	})
+	<-done
+}
+
 func runMain() {
 	mainMu.Lock()
 	fns := mainFuncs

@@ -269,6 +269,9 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 		if err := addIOSShare(ctx, p, app, env, simulator); err != nil {
 			return "", err
 		}
+		if err := addIOSKeyboard(ctx, p, app, env, simulator); err != nil {
+			return "", err
+		}
 	}
 	if assetPacks {
 		if err := addIOSAssetDownloader(ctx, p, app, simulator); err != nil {

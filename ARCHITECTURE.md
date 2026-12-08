@@ -39,6 +39,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `internal/audiosession` | — | iOS's one `AVAudioSession`, set by the highest level its holders ask for: videos, speech, `microphone` and audio's players and sounds ([sessions](docs/architecture/audio.md#sessions)) |
 | `updater`, `updater/locales`, `updater/updatekey` | `nsh/updater` | Updating the app the way its platform and channel do: Sparkle, WinSparkle, the appcast `nsgo build` signs with the key `updatekey` reads, or the App Store ([updates](docs/architecture/updates.md)) |
 | `widget` | — | Timelines of views that macOS and iOS widgets show, drawn by a SwiftUI extension the tool compiles, and Live Activities, which the extension draws on iOS and Android's runtime posts as Live Updates ([widgets](docs/architecture/tool.md#widgets)) |
+| `keyboard` | — | Portable types, session proxy and options for system-level custom keyboard extensions and input methods (`nsgo.RunKeyboard`, `keyboard.Session`, `keyboard.Handler`) on iOS (`com.apple.keyboard-service`), macOS (`InputMethodKit`) and Linux (`IBus`), reporting `keyboard.ErrUnsupported` elsewhere ([keyboard extensions](docs/architecture/keyboard.md)) |
 | `gameservices` | — | Provider-neutral platform game services: player sign-in, achievements, leaderboards and native Game Center / Play Games UI overlays, via `purego` GameKit on macOS/iOS/tvOS and Android's runtime bridge, reporting `ErrUnsupported` elsewhere ([game services](docs/architecture/gameservices.md)) |
 | `miniprogram` | — | WeChat's and Douyin's mini program and mini game host APIs: launch options, sharing, hosted data and the friend ranking drawn by an open data context, ads, virtual payments, subscribe messages and the game club button, over the runtime's `nsgoMP.host`, gated by `Env.HasMiniProgramAPI` and reporting `ErrUnsupported` elsewhere ([mini programs](docs/architecture/miniprogram.md#host-apis)) |
 | `apple` | — | What an app calling an Apple framework NSGo does not wrap needs on macOS, iOS, tvOS and watchOS: GC-safe Objective-C blocks, the main thread and autorelease pools, forwarded to `internal/platform/objcblock` and `internal/platform/apple` and empty on other targets ([native code](docs/public/en/native-code.md#macos-ios-and-tvos)) |
@@ -65,6 +66,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `examples/minigame` | — | Catch the Star, the smallest mini game: a star to tap for 20 seconds, the best score in storage and no network, built for WeChat and Douyin, with tests |
 | `examples/orbit` | — | Six live native views on a ring in perspective, one animated angle turning the cards, a floor dial shader and the header, with tests |
 | `examples/widgets` | — | A counter whose macOS and iOS widgets show its count in each family, and whose Live Activity changes it, with tests |
+| `examples/keyboard` | — | A companion app and cross-platform Pinyin demo input method (`examples/keyboard/cmd/keyboard`) packaged for iOS, macOS and Linux, with `nsgotest.StartKeyboard` tests |
 | `examples/appclip` | — | A café whose iOS App Clip, a package of its own, orders at the table its link names, with tests |
 | `examples/hello` | — | A greeting in English and Chinese, built for every target but mini programs, whose 2 MB it is past, and an App Clip greeting the name its link gives, to try the packages and installers, with tests |
 | `examples/nativeext` | — | A desktop host exposing command and declarative UI contribution points to an in-process C native extension (`plugin/wordcount.c`), with lifecycle tests |
@@ -191,5 +193,6 @@ Record a design question here, and confirm the answer with the user before choos
 | [Testing](docs/architecture/testing.md) | `nsgotest`, its steps or a backend's test host |
 | [Tool](docs/architecture/tool.md) | `nsgo`: the dev server, tests on targets, packages or signing |
 | [Native extensions](docs/architecture/native-extensions.md) | `nativeext`, the versioned in-process desktop C ABI, YAML extension manifests, handle ownership or resident unload semantics |
+| [Keyboard extensions](docs/architecture/keyboard.md) | `keyboard`, system custom keyboards and input methods on iOS, macOS and Linux, `nsgo.yaml`'s `keyboard` section or `nsgotest.StartKeyboard` |
 | [TSX](docs/architecture/tsx.md) | TSX, signed packages or the sandbox, which nsgo-tsx holds |
 | [NSGo and NSH](docs/architecture/nsh.md) | Porting NSH's work, departing from it or moving to its next release |

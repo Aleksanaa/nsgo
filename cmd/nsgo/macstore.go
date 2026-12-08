@@ -99,6 +99,9 @@ func signMacStoreApp(ctx context.Context, p *project, app string) (string, error
 		if err := signMacQuickLooks(ctx, p, app, "-"); err != nil {
 			return "", err
 		}
+		if err := signMacKeyboard(ctx, p, app, "-"); err != nil {
+			return "", err
+		}
 	} else {
 		data, err := os.ReadFile(p.Sign.MacOSProfile)
 		if err != nil {
@@ -141,6 +144,9 @@ func signMacStoreApp(ctx context.Context, p *project, app string) (string, error
 			if err := signMacStoreQuickLook(ctx, ext, app, team); err != nil {
 				return "", err
 			}
+		}
+		if err := signMacKeyboard(ctx, p, app, identity); err != nil {
+			return "", err
 		}
 	}
 	path, err := writeEntitlements(ents)

@@ -24,10 +24,10 @@ import (
 
 // signFlags are nsgo build's flags that replace nsgo.yaml's sign values.
 type signFlags struct {
-	identity, profile, watchProfile, widgetsProfile, shareProfile, clipProfile, quickLookProfile, quickLookThumbnailProfile, macOSProfile *override[string]
-	installer                                                                                                                             *override[string]
-	keystore, alias, notarize                                                                                                             *override[string]
-	certificate, signCommand, timestamp                                                                                                   *override[string]
+	identity, profile, watchProfile, widgetsProfile, shareProfile, clipProfile, quickLookProfile, quickLookThumbnailProfile, keyboardProfile, macOSProfile *override[string]
+	installer                                                                                                                                              *override[string]
+	keystore, alias, notarize                                                                                                                              *override[string]
+	certificate, signCommand, timestamp                                                                                                                    *override[string]
 }
 
 func (f *signFlags) bind(fs *flag.FlagSet) {
@@ -39,6 +39,7 @@ func (f *signFlags) bind(fs *flag.FlagSet) {
 	f.clipProfile = stringFlag(fs, "clip-profile", "the iOS App Clip's provisioning `profile` (default: nsgo.yaml's sign.clip_profile)")
 	f.quickLookProfile = stringFlag(fs, "quicklook-profile", "the Mac App Store QuickLook extension's provisioning `profile` (default: nsgo.yaml's sign.quicklook_profile)")
 	f.quickLookThumbnailProfile = stringFlag(fs, "quicklook-thumbnail-profile", "the Mac App Store QuickLook thumbnail extension's provisioning `profile` (default: nsgo.yaml's sign.quicklook_thumbnail_profile)")
+	f.keyboardProfile = stringFlag(fs, "keyboard-profile", "the iOS keyboard extension's provisioning `profile` (default: nsgo.yaml's sign.keyboard_profile)")
 	f.macOSProfile = stringFlag(fs, "macos-profile", "the Mac App Store provisioning `profile` (default: nsgo.yaml's sign.macos_profile)")
 	f.installer = stringFlag(fs, "installer", "the Mac Installer Distribution `identity` (default: nsgo.yaml's sign.installer)")
 	f.keystore = stringFlag(fs, "keystore", "the Android `keystore`, PKCS#12 or JKS; NSGO_KEYSTORE_PASSWORD and NSGO_KEY_PASSWORD give its passwords (default: nsgo.yaml's sign.keystore)")
@@ -71,6 +72,9 @@ func (f *signFlags) apply(p *project) {
 	}
 	if f.quickLookThumbnailProfile.set {
 		p.Sign.QuickLookThumbnailProfile = p.resolve(f.quickLookThumbnailProfile.value)
+	}
+	if f.keyboardProfile.set {
+		p.Sign.KeyboardProfile = p.resolve(f.keyboardProfile.value)
 	}
 	if f.macOSProfile.set {
 		p.Sign.MacOSProfile = p.resolve(f.macOSProfile.value)
@@ -140,6 +144,9 @@ func signMacApp(ctx context.Context, p *project, app string) error {
 		}
 	}
 	if err := signMacQuickLooks(ctx, p, app, p.Sign.Identity); err != nil {
+		return err
+	}
+	if err := signMacKeyboard(ctx, p, app, p.Sign.Identity); err != nil {
 		return err
 	}
 	if err := p.signMacCommands(ctx, app, p.macSignArgs); err != nil {
@@ -312,6 +319,9 @@ func signForStore(ctx context.Context, p *project, sys *appleOS, app string) err
 			return err
 		}
 		if err := signIOSShare(ctx, p, app, identity); err != nil {
+			return err
+		}
+		if err := signIOSKeyboard(ctx, p, app, identity); err != nil {
 			return err
 		}
 		if err := signIOSClip(ctx, p, app, identity); err != nil {

@@ -47,6 +47,9 @@ func validateLinuxDeps(field string, depends, recommends linuxDeps) error {
 func (p *project) linuxRequirements(arch string) (depends, recommends linuxDeps) {
 	depends = linuxDeps{Deb: append([]string{"libgtk-4-1"}, p.Linux.Depends.Deb...), Arch: append([]string{"gtk4"}, p.Linux.Depends.Arch...)}
 	recommends = linuxDeps{Deb: append([]string{"libwebkitgtk-6.0-4"}, p.Linux.Recommends.Deb...), Arch: append([]string{"webkitgtk-6.0: web views"}, p.Linux.Recommends.Arch...)}
+	if p.Keyboard != nil {
+		addLinuxDeps(&recommends, linuxDeps{Deb: []string{"ibus"}, Arch: []string{"ibus: input method engine"}}, depends)
+	}
 	linked := p.nativeLinuxDeps["linux_"+goArchName(arch)]
 	for _, deps := range linked {
 		addLinuxDeps(&depends, deps.Depends, linuxDeps{})
@@ -126,7 +129,7 @@ func linuxPackageFiles(p *project, dir string) ([]linuxPackageEntry, error) {
 		rel = filepath.ToSlash(rel)
 		// What the packages put where desktops look for it, and the
 		// packages themselves, stay out of /opt.
-		if !d.IsDir() && !strings.Contains(rel, "/") && (rel == p.ID+".desktop" || rel == p.ID+".png" || rel == p.ID+".mime.xml" || isLinuxPackage(rel)) {
+		if !d.IsDir() && !strings.Contains(rel, "/") && (rel == p.ID+".desktop" || rel == p.ID+".png" || rel == p.ID+".mime.xml" || rel == p.ID+".ibus.xml" || isLinuxPackage(rel)) {
 			return nil
 		}
 		name := opt + "/" + rel
@@ -167,6 +170,10 @@ func linuxPackageFiles(p *project, dir string) ([]linuxPackageEntry, error) {
 		name := filepath.Base(path)
 		files = append(files, linuxPackageEntry{name: "usr/bin/" + name, link: "/" + opt + "/" + name, mode: 0o777})
 	}
+	if p.Keyboard != nil && p.Keyboard.Main != "." {
+		kbBin := linuxKeyboardBinaryName(p)
+		files = append(files, linuxPackageEntry{name: "usr/bin/" + kbBin, link: "/" + opt + "/" + kbBin, mode: 0o777})
+	}
 
 	share, err := p.linuxShareFiles()
 	if err != nil {
@@ -194,6 +201,10 @@ func linuxPackageFiles(p *project, dir string) ([]linuxPackageEntry, error) {
 	add("usr/share/applications/"+p.ID+".desktop", desktop.Bytes(), 0o644)
 	if len(definitions) > 0 {
 		add("usr/share/mime/packages/"+p.ID+".xml", definitions, 0o644)
+	}
+	if p.Keyboard != nil {
+		installedExec := "/" + opt + "/" + linuxKeyboardBinaryName(p)
+		add("usr/share/ibus/component/"+p.ID+".xml", ibusComponentXML(p, installedExec), 0o644)
 	}
 	img, err := p.linuxIconImage()
 	if err != nil {

@@ -119,6 +119,10 @@ type Config struct {
 	// QuickLookThumbnail is the app's macOS QuickLook Thumbnail Extension
 	// (com.apple.quicklook.thumbnail), embedded in Contents/PlugIns.
 	QuickLookThumbnail *QuickLook `yaml:"quicklook_thumbnail"`
+	// Keyboard is the app's system keyboard extension or input method,
+	// packaged for iOS (com.apple.keyboard-service), macOS (InputMethodKit)
+	// and Linux (IBus).
+	Keyboard *Keyboard `yaml:"keyboard"`
 	// Android is the Android target's configuration.
 	Android    AndroidConfig   `yaml:"android"`
 	Compliance StoreCompliance `yaml:"compliance"`
@@ -457,6 +461,40 @@ type QuickLook struct {
 	Types []string `yaml:"types"`
 }
 
+// Keyboard is nsgo.yaml's keyboard section: a system keyboard extension or
+// input method packaged on iOS (PlugIns/Keyboard.appex), macOS
+// (InputMethodKit .app bundle) and Linux (IBus component).
+type Keyboard struct {
+	// Main is the Go main package path calling keyboard.Run, such as
+	// ./cmd/keyboard (or "." for a standalone desktop input method).
+	Main string `yaml:"main"`
+	// ID is the extension's bundle or engine identifier (<app id>.keyboard by
+	// default).
+	ID string `yaml:"id"`
+	// Name is the keyboard's display name (<app name> by default).
+	Name string `yaml:"name"`
+	// Language is the primary BCP 47 language tag (such as "zh-Hans" or "en");
+	// defaults to "mul".
+	Language string `yaml:"language"`
+	// OpenAccess sets RequestsOpenAccess in iOS's Info.plist, allowing network
+	// and App Group access when enabled by the user in Settings.
+	OpenAccess bool `yaml:"open_access"`
+	// ASCIICapable sets IsASCIICapable in iOS's Info.plist (true when omitted).
+	ASCIICapable *bool `yaml:"ascii_capable"`
+	// Layout is the Linux IBus keyboard layout ("default" when omitted).
+	Layout string `yaml:"layout"`
+	// Symbol is the short indicator label shown in Linux IBus's panel.
+	Symbol string `yaml:"symbol"`
+	// Description describes the input method in Linux IBus's component XML.
+	Description string `yaml:"description"`
+}
+
+// IsASCIICapable reports whether the keyboard can input ASCII characters
+// (true when ascii_capable is omitted).
+func (k *Keyboard) IsASCIICapable() bool {
+	return k == nil || k.ASCIICapable == nil || *k.ASCIICapable
+}
+
 // AndroidConfig is nsgo.yaml's android section.
 type AndroidConfig struct {
 	Permissions         []string `yaml:"permissions"`
@@ -620,14 +658,16 @@ type Signing struct {
 	QuickLookProfile  string `yaml:"quicklook_profile"`
 	// QuickLookThumbnailProfile signs the Mac App Store QuickLook thumbnail extension.
 	QuickLookThumbnailProfile string `yaml:"quicklook_thumbnail_profile"`
-	MacOSProfile              string `yaml:"macos_profile"`
-	Installer                 string `yaml:"installer"`
-	Keystore                  string `yaml:"keystore"`
-	KeyAlias                  string `yaml:"key_alias"`
-	Notarize                  string `yaml:"notarize"`
-	Certificate               string `yaml:"certificate"`
-	SignCommand               string `yaml:"sign_command"`
-	TimestampURL              string `yaml:"timestamp_url"`
+	// KeyboardProfile signs the iOS keyboard extension (PlugIns/Keyboard.appex).
+	KeyboardProfile string `yaml:"keyboard_profile"`
+	MacOSProfile    string `yaml:"macos_profile"`
+	Installer       string `yaml:"installer"`
+	Keystore        string `yaml:"keystore"`
+	KeyAlias        string `yaml:"key_alias"`
+	Notarize        string `yaml:"notarize"`
+	Certificate     string `yaml:"certificate"`
+	SignCommand     string `yaml:"sign_command"`
+	TimestampURL    string `yaml:"timestamp_url"`
 }
 
 // BuildConfig is nsgo.yaml's build section.
@@ -853,6 +893,9 @@ func (c *Config) Validate() error {
 	if err := c.validateQuickLook(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
+	if err := c.validateKeyboard(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
 	if err := c.validatePrivacy(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
@@ -873,7 +916,7 @@ func (c *Config) Validate() error {
 	}
 	for _, path := range []*string{
 		&c.Sign.Profile, &c.Sign.WatchProfile, &c.Sign.WidgetsProfile, &c.Sign.ShareProfile,
-		&c.Sign.AssetPacksProfile, &c.Sign.ClipProfile, &c.Sign.QuickLookProfile, &c.Sign.QuickLookThumbnailProfile, &c.Sign.MacOSProfile,
+		&c.Sign.AssetPacksProfile, &c.Sign.ClipProfile, &c.Sign.QuickLookProfile, &c.Sign.QuickLookThumbnailProfile, &c.Sign.KeyboardProfile, &c.Sign.MacOSProfile,
 		&c.Sign.Keystore, &c.Sign.Certificate,
 	} {
 		if *path != "" {

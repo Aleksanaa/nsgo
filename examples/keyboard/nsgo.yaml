@@ -1,0 +1,17 @@
+name: Keyboard
+id: dev.oneo.nsgo.keyboard
+version: 0.1.0
+
+keyboard:
+  main: ./cmd/keyboard
+  name: NSGo Keyboard
+  language: zh-Hans
+  layout: us
+  symbol: 拼
+  description: Example cross-platform input method built with NSGo.
+
+dev:
+  target: native
+
+build:
+  targets: [macos_arm64, ios_simulator, linux_x64]

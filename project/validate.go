@@ -660,6 +660,62 @@ func (c *Config) validateQuickLook() error {
 	return nil
 }
 
+func (c *Config) validateKeyboard() error {
+	kb := c.Keyboard
+	if kb == nil {
+		return nil
+	}
+	if kb.Main == "" || strings.HasPrefix(kb.Main, "-") || strings.Contains(kb.Main, "...") || strings.ContainsAny(kb.Main, " \t\r\n") {
+		return fmt.Errorf("keyboard.main %q is not one Go package's path", kb.Main)
+	}
+	if kb.ID == "" {
+		kb.ID = c.ID + ".keyboard"
+	}
+	if !strings.HasPrefix(kb.ID, c.ID+".") || !utiPattern.MatchString(kb.ID) {
+		return fmt.Errorf("keyboard.id %q is not under the app's ID, as %s.keyboard", kb.ID, c.ID)
+	}
+	if len(c.Widgets) > 0 && kb.ID == c.ID+".widgets" {
+		return fmt.Errorf("keyboard.id %q collides with the widget extension's bundle ID", kb.ID)
+	}
+	if len(c.Apple.ShareTypes) > 0 && kb.ID == c.ID+".share" {
+		return fmt.Errorf("keyboard.id %q collides with the share extension's bundle ID", kb.ID)
+	}
+	if c.QuickLook != nil && kb.ID == c.QuickLook.ID {
+		return fmt.Errorf("keyboard.id %q collides with the QuickLook preview extension's bundle ID", kb.ID)
+	}
+	if c.QuickLookThumbnail != nil && kb.ID == c.QuickLookThumbnail.ID {
+		return fmt.Errorf("keyboard.id %q collides with the QuickLook thumbnail extension's bundle ID", kb.ID)
+	}
+	if c.AppClip != nil && kb.ID == c.AppClip.ID {
+		return fmt.Errorf("keyboard.id %q collides with the App Clip's bundle ID", kb.ID)
+	}
+	if kb.Name == "" {
+		kb.Name = c.Name
+	}
+	if strings.ContainsAny(kb.Name, "\r\n") {
+		return fmt.Errorf("keyboard.name %q must be a single line", kb.Name)
+	}
+	if kb.Language == "" {
+		kb.Language = "mul"
+	}
+	if strings.ContainsAny(kb.Language, " \t\r\n<>\"&") {
+		return fmt.Errorf("keyboard.language %q is not a valid language tag", kb.Language)
+	}
+	if kb.Layout == "" {
+		kb.Layout = "default"
+	}
+	if strings.ContainsAny(kb.Layout, " \t\r\n<>\"&") {
+		return fmt.Errorf("keyboard.layout %q is not a valid keyboard layout name", kb.Layout)
+	}
+	if strings.ContainsAny(kb.Symbol, "\r\n") {
+		return fmt.Errorf("keyboard.symbol %q must be a single line", kb.Symbol)
+	}
+	if strings.ContainsAny(kb.Description, "\r\n") {
+		return fmt.Errorf("keyboard.description must be a single line")
+	}
+	return nil
+}
+
 // validateQuickLookExtension checks the QuickLook extension of nsgo.yaml's
 // key, whose bundle ID is <app id>.<suffix> by default.
 func (c *Config) validateQuickLookExtension(ql *QuickLook, key, suffix string) error {

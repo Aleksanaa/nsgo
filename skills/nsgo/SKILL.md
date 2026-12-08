@@ -279,6 +279,8 @@ Declare independently delivered files in `mobile.asset_packs`. Use `mobile.Asset
 
 For Android embedding, an explicit `NsgoEngine` keeps the app alive across `NsgoView.detachFromEngine()` and same-view `attachToEngine()`: native widgets are recreated from the live graph. The engine still retains its first view and Activity and refuses replacements or additional views. Call `destroy()` for shutdown. [Embedding](https://nsgo.dev/docs/embedding.md#android)
 
+For system keyboard extensions and input methods, configure `keyboard` in `nsgo.yaml`, call `nsgo.RunKeyboard` with a `keyboard.Factory` (using `Session.Post` to update `core.Signal` state from `Handler` callbacks), and test with `nsgotest.StartKeyboard`. Supported on iOS (`PlugIns/Keyboard.appex`, signed with `sign.keyboard_profile`), macOS (`InputMethodKit`) and Linux (`IBus`); other targets return `keyboard.ErrUnsupported`. [Keyboard extensions](https://nsgo.dev/docs/keyboard-extensions.md)
+
 ## Reusable components
 
 A library of components follows NSGo's own split between behavior in an unstyled form and a look over it. Read [references/authoring.md](references/authoring.md) before writing components for other apps.

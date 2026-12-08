@@ -218,6 +218,9 @@ func iosSigningExtensions(p *project, sys *appleOS) []iosSigningExtension {
 	if p.iosShares() {
 		out = append(out, iosSigningExtension{shareExecutable, p.ID + ".share", "AB", strings.ReplaceAll(iosWidgetsScript, widgetsAppex, shareAppex)})
 	}
+	if p.iosKeyboard() {
+		out = append(out, iosSigningExtension{keyboardExecutable, p.Keyboard.ID, "AC", strings.ReplaceAll(iosWidgetsScript, widgetsAppex, keyboardAppex)})
+	}
 	return out
 }
 

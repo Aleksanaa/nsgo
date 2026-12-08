@@ -689,6 +689,9 @@ func signUniversalAdHoc(ctx context.Context, p *project, app string) error {
 	if err := signMacQuickLooks(ctx, p, app, "-"); err != nil {
 		return err
 	}
+	if err := signMacKeyboard(ctx, p, app, "-"); err != nil {
+		return err
+	}
 	err := filepath.WalkDir(filepath.Join(app, "Contents"), func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || entry.IsDir() || !strings.HasSuffix(path, ".dylib") {
 			return walkErr
@@ -1642,6 +1645,9 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 	if err := addMacQuickLook(ctx, p, app, arch); err != nil {
 		return "", err
 	}
+	if err := addMacKeyboard(ctx, p, app, arch); err != nil {
+		return "", err
+	}
 	if err := addMacStoreKit(ctx, p, app, arch); err != nil {
 		return "", err
 	}
@@ -1707,6 +1713,9 @@ func buildLinux(ctx context.Context, p *project, dir, arch string) error {
 		return err
 	}
 	if err := addDesktopLibraries(ctx, p, dir, "linux", arch); err != nil {
+		return err
+	}
+	if err := addLinuxKeyboard(ctx, p, dir, arch); err != nil {
 		return err
 	}
 	return p.addCommands(ctx, "linux_"+goArchName(arch), dir)
