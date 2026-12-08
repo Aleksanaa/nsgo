@@ -231,8 +231,9 @@ type GPUSoftwareDevice struct {
 	computePipelines map[GPUID]*softComputePipeline
 
 	// frameCount counts the frames submitted so far. The device keeps no submitted GPUFrame, whose ops hold every uploaded byte, so a long offscreen render does not grow memory with its frame count.
-	frameCount  uint64
-	lastTimings []GPUPassTiming
+	frameCount         uint64
+	lastTimings        []GPUPassTiming
+	lastTextureSources []GPUSoftTextureSource
 	// debugEvents holds the most recent debug events, at most maxSoftDebugEvents of them once recordDebugEvent trims it.
 	debugEvents []GPUDebugEvent
 	debugDepth  int
@@ -240,13 +241,14 @@ type GPUSoftwareDevice struct {
 	lastErr     error
 
 	// Optional pipelined worker goroutine and frame lifecycle hooks.
-	pipelined   bool
-	queue       chan softWorkItem
-	workerDone  chan struct{}
-	inFlightWG  sync.WaitGroup
-	beforePass  func(GPUFrame)
-	afterFrame  func(GPUFrame)
-	onReadbacks func([]GPUSoftReadback, error)
+	pipelined        bool
+	queue            chan softWorkItem
+	workerDone       chan struct{}
+	inFlightWG       sync.WaitGroup
+	beforePass       func(GPUFrame)
+	afterFrame       func(GPUFrame)
+	onReadbacks      func([]GPUSoftReadback, error)
+	onTextureSources func([]GPUSoftTextureSource)
 
 	// rasterWorkers is how many goroutines shade a draw's fragments, each owning interleaved bands of rows; zero means GOMAXPROCS. Tests set it to compare a parallel render with a serial one.
 	rasterWorkers int
@@ -388,7 +390,12 @@ func (d *GPUSoftwareDevice) workerLoop(q chan softWorkItem, done chan struct{}) 
 		rbs, err := d.execFrame(frame)
 		d.mu.Lock()
 		onRB := d.onReadbacks
+		onTS := d.onTextureSources
+		ts := slices.Clone(d.lastTextureSources)
 		d.mu.Unlock()
+		if onTS != nil && len(ts) > 0 {
+			onTS(ts)
+		}
 		if onRB != nil && (len(rbs) > 0 || err != nil) {
 			onRB(rbs, err)
 		}
@@ -539,9 +546,14 @@ func (d *GPUSoftwareDevice) execFrame(frame GPUFrame) ([]GPUSoftReadback, error)
 	d.mu.Lock()
 	d.frameCount++
 	d.lastTimings = nil
+	d.lastTextureSources = nil
 	var readbacks []GPUSoftReadback
 	var err error
 	for _, op := range frame.Ops {
+		if op.Kind == GPUOpCreateTextureFromSource {
+			d.lastTextureSources = append(d.lastTextureSources, d.execCreateTextureFromSource(op))
+			continue
+		}
 		var rb *GPUSoftReadback
 		rb, err = d.execOp(op)
 		if err != nil {

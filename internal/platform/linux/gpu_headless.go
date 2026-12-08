@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"runtime"
@@ -12,14 +13,19 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
 // headlessGPU is an OpenGL device of no view, which gpu.HardwareRenderer draws with: an EGL context of its own, without a window or GTK, current on a render goroutine locked to its thread. Frames run there in order, as a GPU view's do in its GtkGLArea, with a framebuffer of its own standing in for the area's.
 type headlessGPU struct {
-	work  chan func()
-	done  chan struct{}
-	emit  func(*driver.GPUEvent)
-	ready *driver.GPUEvent
+	work         chan func()
+	done         chan struct{}
+	emit         func(*driver.GPUEvent)
+	ready        *driver.GPUEvent
+	sourceCtx    context.Context
+	sourceCancel context.CancelFunc
+	sourceWG     sync.WaitGroup
 
 	// The rest belongs to the render goroutine.
 	dpy, ctx, pbuffer uintptr
@@ -126,7 +132,8 @@ func newGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driv
 	if !loadEGLHeadless() {
 		return nil, errors.New("libepoxy, EGL or OpenGL 3.3 is unavailable")
 	}
-	h := &headlessGPU{work: make(chan func(), 64), done: make(chan struct{}), emit: emit, width: int32(width), height: int32(height)}
+	sctx, scancel := context.WithCancel(context.Background())
+	h := &headlessGPU{work: make(chan func(), 64), done: make(chan struct{}), emit: emit, width: int32(width), height: int32(height), sourceCtx: sctx, sourceCancel: scancel}
 	started := make(chan error, 1)
 	go h.loop(cfg, started)
 	if err := <-started; err != nil {
@@ -317,6 +324,22 @@ func (h *headlessGPU) Ready() *driver.GPUEvent { return h.ready }
 
 // Submit queues frame for the render goroutine.
 func (h *headlessGPU) Submit(frame driver.GPUFrame) {
+	frame, sources := imagedecode.SplitTextureSourceOps(frame)
+	maxDim := uint32(0)
+	if h.ready != nil {
+		maxDim = h.ready.Limits.MaxTextureDimension2D
+	}
+	for _, op := range sources {
+		imagedecode.RunTextureSource(h.sourceCtx, &h.sourceWG, frame.SurfaceID, frame.ViewID, frame.Generation, op, maxDim, func(ctx context.Context, src driver.ImageSource) ([]byte, error) {
+			return imageload.Load(ctx, src, nil)
+		}, func(f driver.GPUFrame) {
+			h.work <- func() { h.run(f) }
+		}, h.emit)
+	}
+	if len(sources) > 0 && len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.Passes) == 0 && !frame.Present {
+		completeGPUFrames([]driver.GPUFrame{frame})
+		return
+	}
 	h.work <- func() { h.run(frame) }
 }
 
@@ -338,8 +361,9 @@ func (h *headlessGPU) run(frame driver.GPUFrame) {
 	}
 }
 
-// Wait blocks until the GPU has finished every frame submitted before it.
+// Wait blocks until the GPU has finished every frame submitted before it, including any asynchronous texture-source decodes.
 func (h *headlessGPU) Wait() {
+	h.sourceWG.Wait()
 	done := make(chan struct{})
 	h.work <- func() {
 		glFinish()
@@ -353,6 +377,10 @@ func (h *headlessGPU) Wait() {
 
 // Release runs the frames submitted, then lets the context and every OpenGL object go.
 func (h *headlessGPU) Release() {
+	if h.sourceCancel != nil {
+		h.sourceCancel()
+	}
+	h.sourceWG.Wait()
 	close(h.work)
 	<-h.done
 }

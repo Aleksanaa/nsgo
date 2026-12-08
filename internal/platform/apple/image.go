@@ -30,6 +30,7 @@ var (
 	cgImageGetAlphaInfo          func(uintptr) uint32
 	cgImageSourceCreateWithData  func(data, options uintptr) uintptr
 	cgImageSourceCopyProperties  func(src uintptr, i int, options uintptr) uintptr
+	cgImageSourceCreateImage     func(src uintptr, i int, options uintptr) uintptr
 	cgImageSourceCreateThumbnail func(src uintptr, i int, options uintptr) uintptr
 	cgImageSourceGetCount        func(src uintptr) int
 	cgColorSpaceCreateWithName   func(name uintptr) uintptr
@@ -87,6 +88,7 @@ func ensureImageIO() {
 		reg := purego.RegisterLibFunc
 		reg(&cgImageSourceCreateWithData, io, "CGImageSourceCreateWithData")
 		reg(&cgImageSourceCopyProperties, io, "CGImageSourceCopyPropertiesAtIndex")
+		reg(&cgImageSourceCreateImage, io, "CGImageSourceCreateImageAtIndex")
 		reg(&cgImageSourceCreateThumbnail, io, "CGImageSourceCreateThumbnailAtIndex")
 		reg(&cgImageSourceGetCount, io, "CGImageSourceGetCount")
 		for _, k := range [][4]string{

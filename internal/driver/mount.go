@@ -1593,6 +1593,12 @@ const (
 	SelectableOff
 )
 
+// Image load error kinds, mirroring core.ImageError.
+const (
+	ImageNetwork = "network"
+	ImageDecode  = "decode"
+)
+
 // ImageSource is where an image comes from: a URI (https, file path, file:, data:), bytes, such as a file embedded with go:embed (including KTX2), a GPU block-compressed texture (Compressed), pixels the app draws (Pixels), or a retained offscreen canvas drawing (Offscreen).
 type ImageSource struct {
 	URI  string

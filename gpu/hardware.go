@@ -119,6 +119,8 @@ func (r *HardwareRenderer) deliver() {
 		switch ev.Kind {
 		case driver.GPUEventReadback:
 			r.dev.completeReadback(ev.ReadbackID, ev.Pixels, ev.Message)
+		case driver.GPUEventTextureSource:
+			r.dev.completeTextureSource(ev)
 		case driver.GPUEventPassTimings:
 			r.dev.completePassTimings(ev.PassTimings)
 		case driver.GPUEventError:

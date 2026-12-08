@@ -2,6 +2,7 @@ package android
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
@@ -221,6 +222,10 @@ func opPayloadSize(op driver.GPUResourceOp) int {
 		}
 	case driver.GPUOpWriteBuffer, driver.GPUOpWriteTexture:
 		n += len(op.Data)
+	case driver.GPUOpCreateTextureFromSource:
+		if op.TextureSource != nil {
+			n += len(op.TextureSource.Source.Data) + len(op.TextureSource.Source.URI)
+		}
 	}
 	return n
 }
@@ -425,6 +430,23 @@ func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp) error {
 		w.u32(op.ReadbackRegion.Y)
 		w.u32(op.ReadbackRegion.Width)
 		w.u32(op.ReadbackRegion.Height)
+	case driver.GPUOpCreateTextureFromSource:
+		var ts driver.GPUTextureSourceDesc
+		if op.TextureSource != nil {
+			ts = *op.TextureSource
+		}
+		assetPath := ""
+		if len(ts.Source.Data) == 0 && strings.HasPrefix(ts.Source.URI, "asset:") {
+			assetPath = strings.TrimLeft(ts.Source.URI[len("asset:"):], "/")
+		}
+		w.u64(ts.RequestID)
+		w.byte(byte(ts.Format))
+		w.u32(uint32(ts.Usage))
+		w.u32(ts.MipLevels)
+		w.flags(ts.GenerateMipmaps, ts.AlphaMode == driver.GPUAlphaStraight)
+		w.str(assetPath)
+		w.u32(uint32(len(ts.Source.Data)))
+		w.buf = append(w.buf, ts.Source.Data...)
 	default:
 		return fmt.Errorf("android gpu: unknown resource op %d", op.Kind)
 	}
@@ -620,6 +642,15 @@ func readGPUEvent(r *reader) (uint32, driver.Event) {
 		if len(pix) > 0 {
 			ge.Pixels = append([]byte(nil), pix...)
 		}
+	case driver.GPUEventTextureSource:
+		ge.RequestID = r.u64()
+		ge.TextureID = driver.GPUID(r.u64())
+		ge.Width = int(r.u32())
+		ge.Height = int(r.u32())
+		ge.MipLevels = r.u32()
+		ge.ErrorCode = driver.GPUErrorCode(r.byte())
+		ge.ImageError = r.str()
+		ge.Message = r.str()
 	}
 	return surfID, driver.Event{
 		Kind: driver.EventGPU,

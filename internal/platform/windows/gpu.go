@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -11,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
@@ -1926,6 +1928,18 @@ func (w *window) resizeGPUViews() {
 
 // SubmitGPU queues an off-commit GPUFrame for execution on the window's UI thread without triggering a UI view-tree commit.
 func (w *window) SubmitGPU(frame driver.GPUFrame) {
+	frame, sources := imagedecode.SplitTextureSourceOps(frame)
+	for _, op := range sources {
+		imagedecode.RunTextureSource(context.Background(), nil, frame.SurfaceID, frame.ViewID, frame.Generation, op, 16384, loadImageBytes, w.SubmitGPU, func(ev *driver.GPUEvent) {
+			if w.engine != nil {
+				w.engine.Dispatch(driver.Event{Kind: driver.EventGPU, ID: frame.ViewID, Data: ev})
+			}
+		})
+	}
+	if len(sources) > 0 && len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.Passes) == 0 && !frame.Present {
+		completeGPUFrame(frame)
+		return
+	}
 	w.gpuMu.Lock()
 	wake := len(w.gpuQueue) == 0
 	w.gpuQueue = append(w.gpuQueue, frame)

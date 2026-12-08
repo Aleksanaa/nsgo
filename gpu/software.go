@@ -80,6 +80,22 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 			dev.completeReadback(rb.ID, rb.Pixels, rb.Err)
 		}
 	})
+	soft.SetTextureSourceHandler(func(tss []driver.GPUSoftTextureSource) {
+		for _, ts := range tss {
+			dev.completeTextureSource(&driver.GPUEvent{
+				Kind:       driver.GPUEventTextureSource,
+				Generation: 1,
+				RequestID:  ts.RequestID,
+				TextureID:  ts.TextureID,
+				Width:      int(ts.Width),
+				Height:     int(ts.Height),
+				MipLevels:  ts.MipLevels,
+				ErrorCode:  ts.ErrorCode,
+				ImageError: ts.ImageError,
+				Message:    ts.Message,
+			})
+		}
+	})
 	dev.onError = func(err Error) {
 		r.mu.Lock()
 		r.err = err
@@ -88,10 +104,25 @@ func newSoftwareRenderer(width, height int, colorFormat, depthFormat TextureForm
 	dev.submitFn = func(frame driver.GPUFrame) {
 		r.mu.Lock()
 		rbs, err := soft.Submit(frame)
+		tss := soft.LastTextureSources()
 		if err != nil {
 			r.err = err
 		}
 		r.mu.Unlock()
+		for _, ts := range tss {
+			dev.completeTextureSource(&driver.GPUEvent{
+				Kind:       driver.GPUEventTextureSource,
+				Generation: 1,
+				RequestID:  ts.RequestID,
+				TextureID:  ts.TextureID,
+				Width:      int(ts.Width),
+				Height:     int(ts.Height),
+				MipLevels:  ts.MipLevels,
+				ErrorCode:  ts.ErrorCode,
+				ImageError: ts.ImageError,
+				Message:    ts.Message,
+			})
+		}
 		for _, rb := range rbs {
 			dev.completeReadback(rb.ID, rb.Pixels, rb.Err)
 		}

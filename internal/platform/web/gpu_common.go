@@ -148,6 +148,8 @@ func wgslTextureFormat(f driver.GPUTextureFormat) string {
 		return "rgba8unorm-srgb"
 	case driver.GPUFormatBGRA8Unorm:
 		return "bgra8unorm"
+	case driver.GPUFormatBGRA8UnormSRGB:
+		return "bgra8unorm-srgb"
 	case driver.GPUFormatRG8Unorm:
 		return "rg8unorm"
 	case driver.GPUFormatR8Unorm:

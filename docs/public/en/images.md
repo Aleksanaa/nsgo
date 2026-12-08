@@ -111,3 +111,7 @@ ui.Image{
 	Placeholder: ui.Skeleton{Style: core.Style{Height: core.Pt(180)}},
 }
 ```
+
+## GPU textures
+
+`gpu.Device.CreateTextureFromSource(cx, src, desc, done)` decodes an `asset:`, URL, file or `Data` image with the platform's decoder off the frame loop (using `createImageBitmap` on the web so pixels never enter the wasm heap, `CGImageSource` on Apple, `BitmapFactory` on Android, and `imagedecode` on Windows and Linux), uploads it to a 2D texture, and invokes `done` on the engine goroutine. Set `Format` to `gpu.FormatRGBA8UnormSRGB` for sRGB sampling, `AlphaMode` to `gpu.AlphaPremultiplied` (default) or `gpu.AlphaStraight`, and `GenerateMipmaps: true` for mipmaps. Fetch and decode failures wrap `core.ImageNetwork` and `core.ImageDecode`.

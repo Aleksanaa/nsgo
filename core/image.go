@@ -35,6 +35,18 @@ const (
 	CompressedASTC4x4UnormSRGB   = driver.CompressedASTC4x4UnormSRGB
 )
 
+// ImageError classifies an image fetch or decode failure, shared by image loading and gpu.Device.CreateTextureFromSource.
+// Detailed errors wrap an ImageError so errors.Is(err, core.ImageNetwork) and errors.Is(err, core.ImageDecode) match.
+type ImageError string
+
+const (
+	// ImageNetwork reports that an image source could not be fetched or read.
+	ImageNetwork ImageError = driver.ImageNetwork
+	// ImageDecode reports that encoded image bytes could not be decoded or are in an unsupported format.
+	ImageDecode ImageError = driver.ImageDecode
+)
+
+func (e ImageError) Error() string { return "nsgo: image: " + string(e) }
 type imageNode struct {
 	config driver.ImageConfig
 	sent   driver.ImageConfig // as resolved for the pixel ratio
@@ -154,21 +166,10 @@ func (cx *Scope) ImageSize(src ImageSource, done func(pixels Size, err error)) {
 		done(Size{Width: Points(c.Width), Height: Points(c.Height)}, nil)
 		return
 	}
-	src = t.pickScale(src)
-	if len(src.Data) == 0 && src.Compressed == nil {
-		if err := cx.gate(serviceImage, src.URI); err != nil {
-			done(Size{}, err)
-			return
-		}
-		if a := combinedAccess(cx); a != nil {
-			resolved, err := resolveSourceWithAccess(a, cx.current(), AccessNetwork, src.URI)
-			if err != nil {
-				done(Size{}, err)
-				return
-			}
-			src.URI = resolved
-			driver.SetImageSourceCheck(&src, imageSourceCheck(a))
-		}
+	src, err := PrepareImageSource(cx, src)
+	if err != nil {
+		done(Size{}, err)
+		return
 	}
 	enableService(t, driver.ImageSizeEnabler.EnableImageSizes)
 	t.alertID++
@@ -310,6 +311,32 @@ func ScalesOf(scales ...float32) ImageScales {
 // or with a query or fragment, which no file name has, the URI stays.
 func (t *Tree) pickScale(s ImageSource) ImageSource {
 	return PickImageScale(s, t.root.Env().ratio.GetUntracked())
+}
+
+// PrepareImageSource picks the density variant of src for cx's screen pixel
+// ratio (untracked) and enforces cx's Access policy for image loads, returning
+// the resolved source for image loaders and gpu.Device.CreateTextureFromSource.
+func PrepareImageSource(cx *Scope, src ImageSource) (ImageSource, error) {
+	if cx == nil || src.Pixels != nil || src.Offscreen != nil {
+		return src, nil
+	}
+	if t := cx.tree(); t != nil {
+		src = t.pickScale(src)
+	}
+	if len(src.Data) == 0 && src.URI != "" {
+		if err := cx.gate(serviceImage, src.URI); err != nil {
+			return ImageSource{}, err
+		}
+		if a := combinedAccess(cx); a != nil {
+			resolved, err := resolveSourceWithAccess(a, cx.current(), AccessNetwork, src.URI)
+			if err != nil {
+				return ImageSource{}, err
+			}
+			src.URI = resolved
+			driver.SetImageSourceCheck(&src, imageSourceCheck(a))
+		}
+	}
+	return src, nil
 }
 
 // ResolveImage returns src as core mounts it at the screen's current pixel ratio, for a tool that must act on the file an image really shows: the URI is the variant the scales pick, and Scales and Variants are cleared. It reads the pixel ratio tracked, so the caller runs again when the window moves to a screen of another ratio.

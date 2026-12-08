@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -48,9 +49,10 @@ const (
 )
 
 type Options struct {
-	Layout Layout
-	Cover  int
-	Scale  float32
+	Layout   Layout
+	Straight bool
+	Cover    int
+	Scale    float32
 }
 
 type Image struct {
@@ -76,6 +78,25 @@ func FromCompressed(*driver.CompressedImage, Layout) (*Image, error) { return ni
 func AsPNG(src driver.ImageSource) driver.ImageSource                { return src }
 func RasterizeSVG(*driver.SVG, int, int, driver.Color, Layout) (*Image, error) {
 	return nil, ErrFormat
+}
+
+type GPUTextureData struct {
+	Width     uint32
+	Height    uint32
+	MipLevels uint32
+	Levels    [][]byte
+}
+
+func SplitTextureSourceOps(frame driver.GPUFrame) (driver.GPUFrame, []driver.GPUResourceOp) {
+	return frame, nil
+}
+func RunTextureSource(context.Context, *sync.WaitGroup, uint32, driver.NodeID, uint32, driver.GPUResourceOp, uint32, func(context.Context, driver.ImageSource) ([]byte, error), func(driver.GPUFrame), func(*driver.GPUEvent)) {
+}
+func DecodeGPUTexture([]byte, driver.GPUTextureFormat, driver.GPUAlphaMode, uint32, bool, uint32) (GPUTextureData, driver.GPUErrorCode, string, error) {
+	return GPUTextureData{}, driver.GPUErrorFailed, driver.ImageDecode, ErrFormat
+}
+func BuildGPUTextureUploadOps(driver.GPUID, driver.GPUTextureSourceDesc, GPUTextureData) []driver.GPUResourceOp {
+	return nil
 }
 func FitPremultiplied([]byte, int, int, int, int) []byte { return nil }
 func TintPremultiplied([]byte, Layout, driver.Color)     {}

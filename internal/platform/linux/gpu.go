@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"context"
 	"log"
 	"math"
 	"runtime"
@@ -12,6 +13,8 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
 // glGPUView hosts a GtkGLArea for a driver.KindGPU view and executes off-commit driver.GPUFrame batches on its OpenGL 3.3 Core or OpenGL ES 3.0 context through libepoxy (purego, zero cgo).
@@ -733,6 +736,20 @@ func (w *window) closeGPU(v *view) {
 
 // SubmitGPU implements engine.Platform: queues an off-commit GPUFrame from the engine goroutine and wakes the GTK main loop to schedule gtk_gl_area_queue_render without touching the UI view tree.
 func (w *window) SubmitGPU(frame driver.GPUFrame) {
+	frame, sources := imagedecode.SplitTextureSourceOps(frame)
+	for _, op := range sources {
+		imagedecode.RunTextureSource(context.Background(), nil, frame.SurfaceID, frame.ViewID, frame.Generation, op, 0, func(ctx context.Context, src driver.ImageSource) ([]byte, error) {
+			return imageload.Load(ctx, src, nil)
+		}, w.SubmitGPU, func(ev *driver.GPUEvent) {
+			if w.engine != nil && !w.closing {
+				w.engine.Dispatch(driver.Event{Kind: driver.EventGPU, ID: frame.ViewID, Data: ev})
+			}
+		})
+	}
+	if len(sources) > 0 && len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.Passes) == 0 && !frame.Present {
+		completeGPUFrames([]driver.GPUFrame{frame})
+		return
+	}
 	w.gpuMu.Lock()
 	if w.gpuPending == nil {
 		w.gpuPending = map[driver.NodeID][]driver.GPUFrame{}

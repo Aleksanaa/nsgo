@@ -66,12 +66,15 @@ type webgpuBackend struct {
 	lastSurfaceTex js.Value
 	hasPresented   bool
 
-	buffers    map[driver.GPUID]*webgpuBuffer
-	textures   map[driver.GPUID]*webgpuTexture
-	samplers   map[driver.GPUID]*webgpuSampler
-	layouts    map[driver.GPUID]*webgpuBindGroupLayout
-	bindGroups map[driver.GPUID]*webgpuBindGroup
-	pipelines  map[driver.GPUID]*webgpuPipeline
+	buffers       map[driver.GPUID]*webgpuBuffer
+	textures      map[driver.GPUID]*webgpuTexture
+	samplers      map[driver.GPUID]*webgpuSampler
+	layouts       map[driver.GPUID]*webgpuBindGroupLayout
+	bindGroups    map[driver.GPUID]*webgpuBindGroup
+	pipelines     map[driver.GPUID]*webgpuPipeline
+	mipmapShader  js.Value
+	mipmapSampler js.Value
+	mipmapPipes   map[driver.GPUTextureFormat]js.Value
 
 	devListeners     listeners
 	timestampQueries bool
@@ -746,6 +749,9 @@ func (b *webgpuBackend) execOp(op driver.GPUResourceOp) {
 		}
 		extentObj := []any{int(w), int(h), int(depth)}
 		b.queue.Call("writeTexture", dstObj, arr, layoutObj, extentObj)
+
+	case driver.GPUOpCreateTextureFromSource:
+		b.execCreateTextureFromSource(op)
 
 	case driver.GPUOpDestroyTexture:
 		if tex, ok := b.textures[op.ID]; ok {
@@ -1451,7 +1457,7 @@ func (b *webgpuBackend) execReadTexture(op driver.GPUResourceOp) {
 	b.queue.Call("submit", []any{enc.Call("finish")})
 
 	mapPromise := staging.Call("mapAsync", int(webgpuMapRead))
-	swizzle := fmtKind == driver.GPUFormatBGRA8Unorm
+	swizzle := fmtKind == driver.GPUFormatBGRA8Unorm || fmtKind == driver.GPUFormatBGRA8UnormSRGB
 	b.g.promiseThen(mapPromise, func(js.Value) {
 		if b.destroyed || b.g.ctrl.State == webgl.StateDestroyed {
 			staging.Call("destroy")
@@ -1498,6 +1504,9 @@ func (b *webgpuBackend) cleanupResources(destroyDevice bool) {
 	clear(b.layouts)
 	clear(b.bindGroups)
 	clear(b.pipelines)
+	clear(b.mipmapPipes)
+	b.mipmapShader = js.Undefined()
+	b.mipmapSampler = js.Undefined()
 	b.destroySwapchainAttachments()
 	if b.ctx.Truthy() {
 		if fn := b.ctx.Get("unconfigure"); fn.Type() == js.TypeFunction {

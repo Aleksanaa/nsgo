@@ -1149,6 +1149,26 @@ type GPUTextureRegion struct {
 	Height     uint32
 }
 
+// GPUAlphaMode selects whether an encoded image is premultiplied by alpha during decode.
+type GPUAlphaMode uint8
+
+const (
+	GPUAlphaPremultiplied GPUAlphaMode = iota
+	GPUAlphaStraight
+)
+
+// GPUTextureSourceDesc configures GPUOpCreateTextureFromSource.
+type GPUTextureSourceDesc struct {
+	RequestID       uint64
+	Source          ImageSource
+	Label           string
+	Format          GPUTextureFormat
+	Usage           GPUTextureUsage
+	MipLevels       uint32 // 0 with GenerateMipmaps means full chain; 0 without means 1
+	GenerateMipmaps bool
+	AlphaMode       GPUAlphaMode
+}
+
 // GPUResourceOpKind identifies a retained GPU resource lifecycle or upload op.
 type GPUResourceOpKind uint8
 
@@ -1175,6 +1195,8 @@ const (
 	GPUOpGenerateMipmaps
 	// GPUOpImportTexture opens External as the texture ID; GPUOpDestroyTexture releases it.
 	GPUOpImportTexture
+	// GPUOpCreateTextureFromSource asynchronously loads and decodes TextureSource with the platform's decoder, allocates texture ID with its decoded dimensions, uploads its pixels, optionally generates mipmaps, and reports GPUEventTextureSource.
+	GPUOpCreateTextureFromSource
 )
 
 // GPUResourceOp is one resource creation, update, destruction, or readback op.
@@ -1185,6 +1207,7 @@ type GPUResourceOp struct {
 	Data            []byte
 	Buffer          *GPUBufferDesc
 	Texture         *GPUTextureDesc
+	TextureSource   *GPUTextureSourceDesc
 	Sampler         *GPUSamplerDesc
 	BindGroupLayout *GPUBindGroupLayoutDesc
 	BindGroup       *GPUBindGroupDesc
@@ -1356,6 +1379,7 @@ const (
 	GPUEventReadback
 	GPUEventPassTimings
 	GPUEventFrameComplete
+	GPUEventTextureSource
 )
 
 // GPUAdapterInfo identifies the active GPU adapter where the platform exposes it.
@@ -1387,7 +1411,26 @@ type GPUEvent struct {
 	FrameIndex        uint64
 	FrameSlot         int
 	FenceID           uint64
+	RequestID         uint64
+	TextureID         GPUID
+	MipLevels         uint32
+	ImageError        string
 }
+
+// GPUTextureSourceResult holds the decoded pixels returned by a GPUImageLoader.
+type GPUTextureSourceResult struct {
+	Width  uint32
+	Height uint32
+	Pixels []byte
+}
+
+// GPUImageLoader loads and decodes an ImageSource into tightly-packed 4-byte pixels in the requested format and alpha mode for GPUSoftwareDevice. The second return value is ImageNetwork or ImageDecode when err is a fetch or decode failure.
+type GPUImageLoader interface {
+	LoadGPUTextureImage(src ImageSource, format GPUTextureFormat, alpha GPUAlphaMode) (GPUTextureSourceResult, string, error)
+}
+
+// GPUSoftwareImageLoader is optionally set by a host test or backend package to decode images for GPUSoftwareDevice without linking image codecs or HTTP clients into minimal apps.
+var GPUSoftwareImageLoader any
 
 // GPUHeadlessHost is set by the host's backend when the program links it, as NSGo apps and nsgotest do (internal/platform/apple, windows or linux), to a value implementing GPUHeadlessMaker; it stays nil elsewhere. gpu.NewHardwareRenderer type-asserts it and calls the method, so, as with the feature enablers (features.go), a program that never makes a renderer links none of the device's code.
 var GPUHeadlessHost any

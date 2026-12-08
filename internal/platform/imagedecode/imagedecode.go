@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/draw"
 	"image/gif"
 	"image/jpeg"
@@ -116,6 +117,8 @@ const (
 // draws an SVG oversampled.
 type Options struct {
 	Layout Layout
+	// Straight, when true, preserves unpremultiplied (straight) RGB and alpha channels instead of premultiplying RGB by alpha.
+	Straight bool
 	// Cover, when positive, draws an SVG with its shorter side Cover
 	// pixels long: given a view's longer side in pixels, the raster is
 	// never enlarged however the view fits it (NSH's
@@ -187,19 +190,28 @@ func Decode(data []byte, opts Options) (img *Image, err error) {
 	format := Sniff(data)
 	switch format {
 	case PNG, JPEG:
-		img, err = decodeStill(data, format)
+		img, err = decodeStill(data, format, opts.Straight)
 	case GIF:
 		img, err = decodeGIF(data)
+		if err == nil && opts.Straight {
+			unpremultiplyFrames(img.Frames)
+		}
 	case WebP:
-		img, err = decodeWebP(data)
+		img, err = decodeWebP(data, opts.Straight)
 	case KTX2:
 		var comp *driver.CompressedImage
 		comp, err = driver.ParseKTX2(data)
 		if err == nil {
 			img, err = FromCompressed(comp, RGBA)
+			if err == nil && opts.Straight {
+				unpremultiplyFrames(img.Frames)
+			}
 		}
 	case SVG:
 		img, err = decodeSVG(data, opts)
+		if err == nil && opts.Straight {
+			unpremultiplyFrames(img.Frames)
+		}
 	default:
 		return nil, ErrFormat
 	}
@@ -253,7 +265,7 @@ func Size(data []byte) (size driver.Size, err error) {
 }
 
 // decodeStill decodes a PNG or a JPEG.
-func decodeStill(data []byte, format Format) (*Image, error) {
+func decodeStill(data []byte, format Format, straight bool) (*Image, error) {
 	decodeConfig, decode := png.DecodeConfig, png.Decode
 	if format == JPEG {
 		decodeConfig, decode = jpeg.DecodeConfig, jpeg.Decode
@@ -269,7 +281,7 @@ func decodeStill(data []byte, format Format) (*Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	return still(m), nil
+	return still(m, straight), nil
 }
 
 // checkBitmap refuses a bitmap without pixels or over MaxBitmapPixels.
@@ -284,14 +296,73 @@ func checkBitmap(w, h int) error {
 }
 
 // still makes a one-frame Image of m.
-func still(m image.Image) *Image {
-	rgba := premultiplied(m)
-	w, h := rgba.Rect.Dx(), rgba.Rect.Dy()
+func still(m image.Image, straight bool) *Image {
+	b := m.Bounds()
+	w, h := b.Dx(), b.Dy()
+	var pix []byte
+	if straight {
+		pix = straightRGBA(m)
+	} else {
+		pix = premultiplied(m).Pix
+	}
 	return &Image{
 		Width:  w,
 		Height: h,
 		Size:   driver.Size{Width: driver.Points(w), Height: driver.Points(h)},
-		Frames: []Frame{{Pix: rgba.Pix}},
+		Frames: []Frame{{Pix: pix}},
+	}
+}
+
+func straightRGBA(m image.Image) []byte {
+	b := m.Bounds()
+	w, h := b.Dx(), b.Dy()
+	out := make([]byte, w*h*4)
+	switch img := m.(type) {
+	case *image.NRGBA:
+		row := w * 4
+		for y := range h {
+			off := img.PixOffset(b.Min.X, b.Min.Y+y)
+			copy(out[y*row:(y+1)*row], img.Pix[off:off+row])
+		}
+		return out
+	case *image.NRGBA64:
+		for y := range h {
+			for x := range w {
+				off := img.PixOffset(b.Min.X+x, b.Min.Y+y)
+				di := (y*w + x) * 4
+				out[di+0] = img.Pix[off+0]
+				out[di+1] = img.Pix[off+2]
+				out[di+2] = img.Pix[off+4]
+				out[di+3] = img.Pix[off+6]
+			}
+		}
+		return out
+	default:
+		for y := range h {
+			for x := range w {
+				c := color.NRGBAModel.Convert(m.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
+				di := (y*w + x) * 4
+				out[di+0] = c.R
+				out[di+1] = c.G
+				out[di+2] = c.B
+				out[di+3] = c.A
+			}
+		}
+		return out
+	}
+}
+
+func unpremultiplyFrames(frames []Frame) {
+	for _, f := range frames {
+		pix := f.Pix
+		for i := 0; i+3 < len(pix); i += 4 {
+			a := pix[i+3]
+			if a > 0 && a < 255 {
+				pix[i+0] = uint8(min((uint32(pix[i+0])*255+uint32(a)/2)/uint32(a), 255))
+				pix[i+1] = uint8(min((uint32(pix[i+1])*255+uint32(a)/2)/uint32(a), 255))
+				pix[i+2] = uint8(min((uint32(pix[i+2])*255+uint32(a)/2)/uint32(a), 255))
+			}
+		}
 	}
 }
 

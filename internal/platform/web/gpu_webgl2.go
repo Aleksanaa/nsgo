@@ -33,7 +33,7 @@ func (g *gpuView) initWebGL2() {
 		g.emitEvent(g.ctrl.MakeError(driver.GPUErrorUnsupported, "neither WebGPU nor WebGL 2 is available"))
 		return
 	}
-	b := &webgl2Backend{Backend: webgl.New(gl, g.ctrl, g.emitEvent, webgl.Options{})}
+	b := &webgl2Backend{Backend: webgl.New(gl, g.ctrl, g.emitEvent, webgl.Options{ResolveAssetURL: resourceURL})}
 
 	// Wire WebGL 2 context loss and automatic restoration.
 	b.canvasListeners.on(g.canvas, "webglcontextlost", func(e js.Value) {

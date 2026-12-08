@@ -301,6 +301,11 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 					activeDev.completeReadback(ev.ReadbackID, ev.Pixels, ev.Message)
 				}
 
+			case driver.GPUEventTextureSource:
+				if activeDev != nil && (ev.Generation == 0 || activeDev.generation == ev.Generation) {
+					activeDev.completeTextureSource(ev)
+				}
+
 			case driver.GPUEventPassTimings:
 				if activeDev != nil && (ev.Generation == 0 || activeDev.generation == ev.Generation) {
 					timings := activeDev.completePassTimings(ev.PassTimings)

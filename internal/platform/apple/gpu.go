@@ -3,6 +3,7 @@
 package apple
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"runtime"
@@ -65,17 +66,21 @@ type gpuRender struct {
 	freshColor           bool
 	freshDepth           bool
 	last                 objc.ID // the command buffer committed last
-
 	timestampCounterSet objc.ID
 	calCPU, calGPU      uint64
 	samplePoolMu        sync.Mutex
 	samplePool          []metalSampleBuf
 	samplePoolClosed    bool
+
+	sourceCtx    context.Context
+	sourceCancel context.CancelFunc
+	sourceWG     sync.WaitGroup
 }
 
-// gpuWork is a frame for the render goroutine, or, with done set, a barrier it closes once the GPU has finished every frame before it.
+// gpuWork is a frame for the render goroutine, a closure fn(run), or, with done set, a barrier it closes once the GPU has finished every frame before it.
 type gpuWork struct {
 	frame driver.GPUFrame
+	fn    func(run bool)
 	done  chan struct{}
 }
 
@@ -148,9 +153,11 @@ func newGPURender(layer, queue objc.ID, cfg driver.GPUViewConfig, format driver.
 	if cs != 0 {
 		calCPU, calGPU = sampleMetalTimestamps()
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	return &gpuRender{
 		layer: layer, queue: queue, cfg: cfg, format: format, colorSpace: colorSpace, generation: gpuGenerations.Add(1), emit: emit,
 		wake: make(chan struct{}, 1), done: make(chan struct{}),
+		sourceCtx: ctx, sourceCancel: cancel,
 		buffers: map[driver.GPUID]objc.ID{}, textures: map[driver.GPUID]*gpuTexture{}, samplers: map[driver.GPUID]objc.ID{},
 		layouts: map[driver.GPUID]*driver.GPUBindGroupLayoutDesc{}, groups: map[driver.GPUID]*driver.GPUBindGroupDesc{},
 		pipelines:           map[driver.GPUID]*gpuPipeline{},
@@ -350,6 +357,7 @@ func (r *gpuRender) close() {
 	var dropped []gpuWork
 	if !r.closed {
 		r.closed = true
+		r.sourceCancel()
 		dropped, r.pending = r.pending, nil
 		close(r.wake)
 	}
@@ -357,6 +365,8 @@ func (r *gpuRender) close() {
 	for _, w := range dropped {
 		if w.done != nil {
 			close(w.done)
+		} else if w.fn != nil {
+			w.fn(false)
 		} else {
 			completeFrame(w.frame)
 		}
@@ -392,6 +402,8 @@ func (r *gpuRender) loop() {
 				for _, rest := range work[i:] {
 					if rest.done != nil {
 						close(rest.done)
+					} else if rest.fn != nil {
+						rest.fn(false)
 					} else {
 						completeFrame(rest.frame)
 					}
@@ -404,12 +416,17 @@ func (r *gpuRender) loop() {
 				continue
 			}
 			pool := poolPush()
-			r.run(w.frame)
+			if w.fn != nil {
+				w.fn(true)
+			} else {
+				r.run(w.frame)
+			}
 			poolPop(pool)
 		}
 	}
 	pool := poolPush()
 	defer poolPop(pool)
+	r.sourceWG.Wait()
 	if r.last != 0 {
 		r.last.Send(sel("waitUntilCompleted"))
 		r.last.Send(selRelease)
@@ -449,6 +466,7 @@ func (r *gpuRender) loop() {
 // Metal's enumerations, as MTLPixelFormat, MTLTextureType and the others name them.
 const (
 	mtlPixelFormatRGBA8UnormSRGB      = 71
+	mtlPixelFormatBGRA8UnormSRGB      = 81
 	mtlPixelFormatRGB10A2Unorm        = 90
 	mtlPixelFormatRG8Unorm            = 30
 	mtlPixelFormatR8Unorm             = 10
@@ -502,6 +520,8 @@ func gpuPixelFormat(f driver.GPUTextureFormat) uint {
 		return mtlPixelFormatRGBA8UnormSRGB
 	case driver.GPUFormatBGRA8Unorm:
 		return mtlPixelFormatBGRA8Unorm
+	case driver.GPUFormatBGRA8UnormSRGB:
+		return mtlPixelFormatBGRA8UnormSRGB
 	case driver.GPUFormatRG8Unorm:
 		return mtlPixelFormatRG8Unorm
 	case driver.GPUFormatR8Unorm:
@@ -879,7 +899,7 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 			for y := range rb.rows {
 				copy(ev.Pixels[y*rb.row:(y+1)*rb.row], raw[y*rb.stride:y*rb.stride+rb.row])
 			}
-			if rb.format == driver.GPUFormatBGRA8Unorm {
+			if rb.format == driver.GPUFormatBGRA8Unorm || rb.format == driver.GPUFormatBGRA8UnormSRGB {
 				for i := 0; i < len(ev.Pixels); i += 4 {
 					ev.Pixels[i], ev.Pixels[i+2] = ev.Pixels[i+2], ev.Pixels[i]
 				}
@@ -983,6 +1003,11 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 			Label: ext.Label, Dimension: driver.GPUDim2D, Width: ext.Width, Height: ext.Height,
 			Layers: 1, MipLevels: 1, SampleCount: 1, Format: ext.Format, Usage: driver.GPUTextureSampled,
 		}, external: true}
+	case driver.GPUOpCreateTextureFromSource:
+		if op.TextureSource == nil {
+			return
+		}
+		r.startTextureSource(op.ID, *op.TextureSource)
 	case driver.GPUOpWriteTexture:
 		r.writeTexture(f, op)
 	case driver.GPUOpDestroyTexture:
@@ -1177,7 +1202,7 @@ func (r *gpuRender) readTexture(f *frameRun, op *driver.GPUResourceOp) {
 	}
 	rb.format = t.desc.Format
 	switch t.desc.Format {
-	case driver.GPUFormatRGBA8Unorm, driver.GPUFormatRGBA8UnormSRGB, driver.GPUFormatBGRA8Unorm:
+	case driver.GPUFormatRGBA8Unorm, driver.GPUFormatRGBA8UnormSRGB, driver.GPUFormatBGRA8Unorm, driver.GPUFormatBGRA8UnormSRGB:
 	default:
 		rb.failure = "Metal reads back only 8-bit RGBA and BGRA textures"
 		return

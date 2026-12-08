@@ -180,7 +180,7 @@ type glTextureFormatInfo struct {
 
 func glFormatInfo(f driver.GPUTextureFormat) glTextureFormatInfo {
 	switch f {
-	case driver.GPUFormatRGBA8UnormSRGB:
+	case driver.GPUFormatRGBA8UnormSRGB, driver.GPUFormatBGRA8UnormSRGB:
 		return glTextureFormatInfo{glSRGB8Alpha8, glRGBA, glUnsignedByte, 4, false, false, false}
 	case driver.GPUFormatRG8Unorm:
 		return glTextureFormatInfo{glRG8, glRG, glUnsignedByte, 2, false, false, false}
@@ -665,6 +665,9 @@ func (c *Controller) BeginInit() bool {
 	c.State = StateInitializing
 	return true
 }
+
+// Limits returns the device limits recorded when the controller became ready.
+func (c *Controller) Limits() driver.GPULimits { return c.limits }
 
 // MarkReady transitions to Ready, bumps the device generation, and returns the GPUEventDeviceReady payload (nil if already destroyed).
 func (c *Controller) MarkReady(backend BackendKind, surfaceFmt driver.GPUTextureFormat, limits driver.GPULimits, features driver.GPUFeatures, adapter driver.GPUAdapterInfo) *driver.GPUEvent {

@@ -148,12 +148,14 @@ type Backend struct {
 	readFBO           js.Value
 	drawFBO           js.Value
 
-	buffers    map[driver.GPUID]*gl2Buffer
-	textures   map[driver.GPUID]*gl2Texture
-	samplers   map[driver.GPUID]*gl2Sampler
-	layouts    map[driver.GPUID]*driver.GPUBindGroupLayoutDesc
-	bindGroups map[driver.GPUID]*gl2BindGroup
-	pipelines  map[driver.GPUID]*gl2Pipeline
+	buffers      map[driver.GPUID]*gl2Buffer
+	textures     map[driver.GPUID]*gl2Texture
+	samplers     map[driver.GPUID]*gl2Sampler
+	layouts      map[driver.GPUID]*driver.GPUBindGroupLayoutDesc
+	bindGroups   map[driver.GPUID]*gl2BindGroup
+	pipelines    map[driver.GPUID]*gl2Pipeline
+	pendingFuncs map[*js.Func]struct{}
+	resolveAsset func(string) string
 
 	destroyed bool
 }
@@ -164,6 +166,8 @@ type Options struct {
 	Target js.Value
 	// Shared says other code draws with the context too, as a mini game's screen: Destroy then leaves the context alive.
 	Shared bool
+	// ResolveAssetURL turns an "asset:" path (after the scheme) into the URL fetch reads.
+	ResolveAssetURL func(path string) string
 }
 
 // ContextAttributes are the attributes a view configured with cfg asks getContext("webgl2") for.
@@ -185,21 +189,23 @@ func New(gl js.Value, ctrl *Controller, emit func(*driver.GPUEvent), opts Option
 		target = js.Null()
 	}
 	b := &Backend{
-		ctrl:       ctrl,
-		emit:       emit,
-		gl:         gl,
-		target:     target,
-		shared:     opts.Shared,
-		width:      max(ctrl.Width, 1),
-		height:     max(ctrl.Height, 1),
-		hasDepth:   ctrl.Config.DepthFormat.IsDepth(),
-		hasStencil: ctrl.Config.DepthFormat == driver.GPUFormatDepth24PlusStencil8,
-		buffers:    map[driver.GPUID]*gl2Buffer{},
-		textures:   map[driver.GPUID]*gl2Texture{},
-		samplers:   map[driver.GPUID]*gl2Sampler{},
-		layouts:    map[driver.GPUID]*driver.GPUBindGroupLayoutDesc{},
-		bindGroups: map[driver.GPUID]*gl2BindGroup{},
-		pipelines:  map[driver.GPUID]*gl2Pipeline{},
+		ctrl:         ctrl,
+		emit:         emit,
+		gl:           gl,
+		target:       target,
+		shared:       opts.Shared,
+		width:        max(ctrl.Width, 1),
+		height:       max(ctrl.Height, 1),
+		hasDepth:     ctrl.Config.DepthFormat.IsDepth(),
+		hasStencil:   ctrl.Config.DepthFormat == driver.GPUFormatDepth24PlusStencil8,
+		buffers:      map[driver.GPUID]*gl2Buffer{},
+		textures:     map[driver.GPUID]*gl2Texture{},
+		samplers:     map[driver.GPUID]*gl2Sampler{},
+		layouts:      map[driver.GPUID]*driver.GPUBindGroupLayoutDesc{},
+		bindGroups:   map[driver.GPUID]*gl2BindGroup{},
+		pipelines:    map[driver.GPUID]*gl2Pipeline{},
+		pendingFuncs: map[*js.Func]struct{}{},
+		resolveAsset: opts.ResolveAssetURL,
 	}
 	b.probeExtensions()
 	return b
@@ -808,6 +814,9 @@ func (b *Backend) execOp(op driver.GPUResourceOp) {
 		}
 		gl.Call("pixelStorei", int(glUnpackRowLength), 0)
 		gl.Call("bindTexture", int(tex.target), js.Null())
+
+	case driver.GPUOpCreateTextureFromSource:
+		b.execCreateTextureFromSource(op)
 
 	case driver.GPUOpDestroyTexture:
 		if tex, ok := b.textures[op.ID]; ok {

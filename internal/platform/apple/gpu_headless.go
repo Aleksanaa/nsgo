@@ -53,11 +53,16 @@ func (h *headlessGPU) Ready() *driver.GPUEvent { return h.ready }
 // Submit queues frame for the render goroutine.
 func (h *headlessGPU) Submit(frame driver.GPUFrame) { h.render.submit(frame) }
 
-// Wait blocks until the GPU has finished every frame submitted before it.
+// Wait blocks until the GPU has finished every frame submitted before it, including any asynchronous texture-source decodes.
 func (h *headlessGPU) Wait() {
 	done := make(chan struct{})
 	if h.render.enqueue(gpuWork{done: done}) {
 		<-done
+	}
+	h.render.sourceWG.Wait()
+	done2 := make(chan struct{})
+	if h.render.enqueue(gpuWork{done: done2}) {
+		<-done2
 	}
 }
 

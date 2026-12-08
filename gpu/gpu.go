@@ -320,7 +320,17 @@ const (
 	TextureStorageBinding   TextureUsage = TextureUsage(driver.GPUTextureStorage)
 )
 
-// TextureDesc configures Device.CreateTexture.
+// AlphaMode selects whether Device.CreateTextureFromSource premultiplies RGB channels by alpha when decoding an encoded image.
+type AlphaMode uint8
+
+const (
+	// AlphaPremultiplied stores RGB channels premultiplied by alpha (the zero-value default, matching image.RGBA and core.Image).
+	AlphaPremultiplied AlphaMode = AlphaMode(driver.GPUAlphaPremultiplied)
+	// AlphaStraight keeps unpremultiplied (straight) RGB and alpha channels, useful for data textures (normal, roughness, mask maps) and straight-alpha shaders.
+	AlphaStraight AlphaMode = AlphaMode(driver.GPUAlphaStraight)
+)
+
+// TextureDesc configures Device.CreateTexture, CreateTextureFromImage, and CreateTextureFromSource.
 type TextureDesc struct {
 	Label       string
 	Dimension   TextureDimension
@@ -328,11 +338,15 @@ type TextureDesc struct {
 	Height      uint32
 	Depth       uint32 // volume depth in texels for Dim3D; 0 for non-3D textures
 	Layers      uint32 // 0 or 1 for 2D/3D, 6 for Cube, N for 2DArray
-	MipLevels   uint32 // 0 defaults to 1
+	MipLevels   uint32 // 0 defaults to 1 (or the full chain when GenerateMipmaps is true)
 	SampleCount int    // 0 or 1; 4 for MSAA render attachments
 	Format      TextureFormat
 	Usage       TextureUsage
-	Retained    bool // opt in to automatic recreation with latest writes after device loss
+	// GenerateMipmaps populates mip levels 1..MipLevels-1 from the decoded image in CreateTextureFromSource. When true and MipLevels is 0, the full mip chain down to 1x1 is allocated and generated.
+	GenerateMipmaps bool
+	// AlphaMode selects premultiplied (default) or straight alpha when decoding an encoded image in CreateTextureFromSource.
+	AlphaMode AlphaMode
+	Retained  bool // opt in to automatic recreation with latest writes after device loss
 }
 
 // RenderTargetDesc configures Device.CreateRenderTarget.

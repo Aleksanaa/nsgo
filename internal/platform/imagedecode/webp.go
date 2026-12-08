@@ -64,7 +64,7 @@ func le24(b []byte) int { return int(b[0]) | int(b[1])<<8 | int(b[2])<<16 }
 // decodeWebP decodes a still WebP with x/image/webp, or the frames of an
 // animated one composited on its canvas. x/image/webp reads still images
 // only, so each frame of an animation becomes a still WebP of its own.
-func decodeWebP(data []byte) (*Image, error) {
+func decodeWebP(data []byte, straight bool) (*Image, error) {
 	end := len(data)
 	if size := uint64(binary.LittleEndian.Uint32(data[4:])) + 8; size < uint64(end) {
 		end = int(max(size, 12))
@@ -83,7 +83,7 @@ func decodeWebP(data []byte) (*Image, error) {
 		if err != nil {
 			return nil, err
 		}
-		return still(m), nil
+		return still(m, straight), nil
 	}
 	vp8x := chunks[0].data
 	cw, ch := 1+le24(vp8x[4:]), 1+le24(vp8x[7:])
@@ -140,6 +140,9 @@ func decodeWebP(data []byte) (*Image, error) {
 	}
 	if len(img.Frames) == 1 {
 		img.Frames[0].Delay = 0
+	}
+	if straight {
+		unpremultiplyFrames(img.Frames)
 	}
 	return img, nil
 }

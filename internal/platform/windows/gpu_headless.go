@@ -3,18 +3,29 @@
 package windows
 
 import (
+	"context"
 	"errors"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
+
+func loadImageBytes(ctx context.Context, src driver.ImageSource) ([]byte, error) {
+	return imageload.Load(ctx, src, nil)
+}
 
 // headlessGPU is a Direct3D 11 device of no view, which gpu.HardwareRenderer draws with. It runs frames as a GPU view's controller does, on a hardware device of its own rather than the windows' shared one, so renderers on several goroutines never share an immediate context. Direct3D 11 has no thread affinity: frames run on the goroutine that submits them, one at a time.
 type headlessGPU struct {
-	mu    sync.Mutex
-	g     *gfx
-	ctrl  *d3dGPUController
-	ready *driver.GPUEvent
+	mu           sync.Mutex
+	g            *gfx
+	ctrl         *d3dGPUController
+	ready        *driver.GPUEvent
+	emit         func(*driver.GPUEvent)
+	sourceCtx    context.Context
+	sourceCancel context.CancelFunc
+	sourceWG     sync.WaitGroup
 }
 
 var _ driver.GPUHeadless = (*headlessGPU)(nil)
@@ -46,7 +57,8 @@ func newGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driv
 		mt.call(multithreadSetProtected, 1)
 		mt.release()
 	}
-	h := &headlessGPU{g: &gfx{d3d: d3d}}
+	sctx, scancel := context.WithCancel(context.Background())
+	h := &headlessGPU{g: &gfx{d3d: d3d}, emit: emit, sourceCtx: sctx, sourceCancel: scancel}
 	var failure string
 	h.ctrl = newD3DGPUController(&d3d11NativeOps{own: h.g}, func(ev *driver.GPUEvent) {
 		switch {
@@ -74,6 +86,22 @@ func (h *headlessGPU) Ready() *driver.GPUEvent { return h.ready }
 
 // Submit runs frame. Direct3D 11's immediate context copies what the frame holds, so its sender may reuse that memory once Submit returns.
 func (h *headlessGPU) Submit(frame driver.GPUFrame) {
+	frame, sources := imagedecode.SplitTextureSourceOps(frame)
+	maxDim := uint32(16384)
+	if h.ready != nil && h.ready.Limits.MaxTextureDimension2D > 0 {
+		maxDim = h.ready.Limits.MaxTextureDimension2D
+	}
+	for _, op := range sources {
+		imagedecode.RunTextureSource(h.sourceCtx, &h.sourceWG, frame.SurfaceID, frame.ViewID, frame.Generation, op, maxDim, loadImageBytes, h.submitDirect, h.emit)
+	}
+	if len(sources) > 0 && len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.Passes) == 0 && !frame.Present {
+		completeGPUFrame(frame)
+		return
+	}
+	h.submitDirect(frame)
+}
+
+func (h *headlessGPU) submitDirect(frame driver.GPUFrame) {
 	h.mu.Lock()
 	if h.ctrl != nil {
 		h.ctrl.Submit(frame)
@@ -82,8 +110,9 @@ func (h *headlessGPU) Submit(frame driver.GPUFrame) {
 	completeGPUFrame(frame)
 }
 
-// Wait flushes any pending GPU timestamp queries so their events are emitted before WaitIdle returns; readbacks already complete inside Submit.
+// Wait blocks until any asynchronous texture-source decodes/uploads and pending GPU timestamp queries finish.
 func (h *headlessGPU) Wait() {
+	h.sourceWG.Wait()
 	h.mu.Lock()
 	if h.ctrl != nil {
 		h.ctrl.FlushTimings()
@@ -93,6 +122,10 @@ func (h *headlessGPU) Wait() {
 
 // Release lets every resource and the device go.
 func (h *headlessGPU) Release() {
+	if h.sourceCancel != nil {
+		h.sourceCancel()
+	}
+	h.sourceWG.Wait()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.release()

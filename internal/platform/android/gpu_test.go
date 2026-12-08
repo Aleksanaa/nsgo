@@ -786,6 +786,97 @@ func TestGPUEventDecoding(t *testing.T) {
 			t.Fatalf("Readback mismatch: %+v", ge)
 		}
 	}
+
+	// 6. TextureSource success and error
+	{
+		var w writer
+		w.u32(0)
+		w.u32(9)
+		w.byte(byte(driver.GPUEventTextureSource))
+		w.u32(3)
+		w.u64(77)
+		w.u64(12)
+		w.u32(512)
+		w.u32(256)
+		w.u32(10)
+		w.byte(0)
+		w.str("")
+		w.str("")
+		_, ev := readGPUEvent(&reader{buf: w.buf})
+		ge := ev.Data.(*driver.GPUEvent)
+		if ge.Kind != driver.GPUEventTextureSource || ge.RequestID != 77 || ge.TextureID != 12 || ge.Width != 512 || ge.Height != 256 || ge.MipLevels != 10 || ge.ErrorCode != 0 || ge.ImageError != "" {
+			t.Fatalf("TextureSource success mismatch: %+v", ge)
+		}
+	}
+	{
+		var w writer
+		w.u32(0)
+		w.u32(9)
+		w.byte(byte(driver.GPUEventTextureSource))
+		w.u32(3)
+		w.u64(78)
+		w.u64(13)
+		w.u32(0)
+		w.u32(0)
+		w.u32(0)
+		w.byte(byte(driver.GPUErrorFailed))
+		w.str(driver.ImageDecode)
+		w.str("bad png")
+		_, ev := readGPUEvent(&reader{buf: w.buf})
+		ge := ev.Data.(*driver.GPUEvent)
+		if ge.Kind != driver.GPUEventTextureSource || ge.RequestID != 78 || ge.ErrorCode != driver.GPUErrorFailed || ge.ImageError != driver.ImageDecode || ge.Message != "bad png" {
+			t.Fatalf("TextureSource error mismatch: %+v", ge)
+		}
+	}
+}
+
+func TestEncodeCreateTextureFromSource(t *testing.T) {
+	frame := driver.GPUFrame{
+		SurfaceID:  1,
+		ViewID:     7,
+		Generation: 2,
+		Ops: []driver.GPUResourceOp{
+			{
+				Kind: driver.GPUOpCreateTextureFromSource,
+				ID:   30,
+				TextureSource: &driver.GPUTextureSourceDesc{
+					RequestID:       55,
+					Source:          driver.ImageSource{URI: "asset:/textures/brick.png"},
+					Format:          driver.GPUFormatRGBA8UnormSRGB,
+					Usage:           driver.GPUTextureSampled | driver.GPUTextureCopyDst,
+					MipLevels:       0,
+					GenerateMipmaps: true,
+					AlphaMode:       driver.GPUAlphaStraight,
+				},
+			},
+			{
+				Kind: driver.GPUOpCreateTextureFromSource,
+				ID:   31,
+				TextureSource: &driver.GPUTextureSourceDesc{
+					RequestID: 56,
+					Source:    driver.ImageSource{Data: []byte{0x89, 'P', 'N', 'G'}},
+					Format:    driver.GPUFormatRGBA8Unorm,
+					Usage:     driver.GPUTextureSampled,
+					MipLevels: 1,
+				},
+			},
+		},
+	}
+	var w writer
+	if err := encodeGPUFrame(&w, frame); err != nil {
+		t.Fatalf("encodeGPUFrame: %v", err)
+	}
+	r := &reader{buf: w.buf}
+	_, _, _, _ = r.u32(), r.u32(), r.u32(), r.byte()
+	if n := r.u32(); n != 2 {
+		t.Fatalf("op count = %d, want 2", n)
+	}
+	if k, id, reqID, format, usage, mips, flags, assetPath, data := r.byte(), r.u64(), r.u64(), r.byte(), r.u32(), r.u32(), r.byte(), r.str(), r.bytes(); k != byte(driver.GPUOpCreateTextureFromSource) || id != 30 || reqID != 55 || format != byte(driver.GPUFormatRGBA8UnormSRGB) || usage != uint32(driver.GPUTextureSampled|driver.GPUTextureCopyDst) || mips != 0 || flags != 3 || assetPath != "textures/brick.png" || len(data) != 0 {
+		t.Fatalf("asset op mismatch: kind=%d id=%d req=%d fmt=%d usage=%d mips=%d flags=%d asset=%q len=%d", k, id, reqID, format, usage, mips, flags, assetPath, len(data))
+	}
+	if k, id, reqID, format, usage, mips, flags, assetPath, data := r.byte(), r.u64(), r.u64(), r.byte(), r.u32(), r.u32(), r.byte(), r.str(), r.bytes(); k != byte(driver.GPUOpCreateTextureFromSource) || id != 31 || reqID != 56 || format != byte(driver.GPUFormatRGBA8Unorm) || usage != uint32(driver.GPUTextureSampled) || mips != 1 || flags != 0 || assetPath != "" || !bytes.Equal(data, []byte{0x89, 'P', 'N', 'G'}) {
+		t.Fatalf("data op mismatch: kind=%d id=%d req=%d fmt=%d usage=%d mips=%d flags=%d asset=%q data=%x", k, id, reqID, format, usage, mips, flags, assetPath, data)
+	}
 }
 
 func TestReadEnvironmentGPUFlag(t *testing.T) {
@@ -901,7 +992,7 @@ func TestJavaGPUConstantsMatchDriver(t *testing.T) {
 		"OP_DESTROY_BIND_GROUP_LAYOUT": int(driver.GPUOpDestroyBindGroupLayout),
 		"OP_CREATE_BIND_GROUP":         int(driver.GPUOpCreateBindGroup), "OP_DESTROY_BIND_GROUP": int(driver.GPUOpDestroyBindGroup),
 		"OP_CREATE_PIPELINE": int(driver.GPUOpCreatePipeline), "OP_DESTROY_PIPELINE": int(driver.GPUOpDestroyPipeline),
-		"OP_READ_TEXTURE":       int(driver.GPUOpReadTexture),
+		"OP_READ_TEXTURE": int(driver.GPUOpReadTexture), "OP_CREATE_TEXTURE_FROM_SOURCE": int(driver.GPUOpCreateTextureFromSource),
 		"COPY_BUFFER_TO_BUFFER": int(driver.GPUCopyBufferToBuffer), "COPY_BUFFER_TO_TEXTURE": int(driver.GPUCopyBufferToTexture),
 		"COPY_TEXTURE_TO_TEXTURE": int(driver.GPUCopyTextureToTexture),
 		"CMD_SET_VIEWPORT":        int(driver.GPUCmdSetViewport), "CMD_SET_SCISSOR": int(driver.GPUCmdSetScissor),
@@ -913,8 +1004,8 @@ func TestJavaGPUConstantsMatchDriver(t *testing.T) {
 		"CMD_DRAW_INDIRECT": int(driver.GPUCmdDrawIndirect), "CMD_DRAW_INDEXED_INDIRECT": int(driver.GPUCmdDrawIndexedIndirect),
 		"EVENT_DEVICE_READY": int(driver.GPUEventDeviceReady), "EVENT_DEVICE_LOST": int(driver.GPUEventDeviceLost),
 		"EVENT_RESIZE": int(driver.GPUEventResize), "EVENT_ERROR": int(driver.GPUEventError),
-		"EVENT_READBACK": int(driver.GPUEventReadback),
-		"LOST_UNKNOWN":   int(driver.GPULostUnknown), "LOST_RESET": int(driver.GPULostReset),
+		"EVENT_READBACK": int(driver.GPUEventReadback), "EVENT_TEXTURE_SOURCE": int(driver.GPUEventTextureSource),
+		"LOST_UNKNOWN": int(driver.GPULostUnknown), "LOST_RESET": int(driver.GPULostReset),
 		"LOST_DESTROYED": int(driver.GPULostDestroyed), "LOST_OUT_OF_MEMORY": int(driver.GPULostOutOfMemory),
 		"ERR_UNSUPPORTED": int(driver.GPUErrorUnsupported), "ERR_INVALID_DESCRIPTOR": int(driver.GPUErrorInvalidDescriptor),
 		"ERR_SHADER_COMPILE": int(driver.GPUErrorShaderCompile), "ERR_OUT_OF_MEMORY": int(driver.GPUErrorOutOfMemory),

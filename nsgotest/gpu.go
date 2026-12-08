@@ -255,6 +255,24 @@ func (a *App) submitGPU(frame driver.GPUFrame) {
 			},
 		})
 	}
+	for _, ts := range st.soft.LastTextureSources() {
+		model.postTo(model.tree, driver.Event{
+			Kind: driver.EventGPU,
+			ID:   frame.ViewID,
+			Data: &driver.GPUEvent{
+				Kind:       driver.GPUEventTextureSource,
+				Generation: st.generation,
+				RequestID:  ts.RequestID,
+				TextureID:  ts.TextureID,
+				Width:      int(ts.Width),
+				Height:     int(ts.Height),
+				MipLevels:  ts.MipLevels,
+				ErrorCode:  ts.ErrorCode,
+				ImageError: ts.ImageError,
+				Message:    ts.Message,
+			},
+		})
+	}
 	if timings := st.soft.LastPassTimings(); len(timings) > 0 {
 		owner.post(driver.Event{
 			Kind: driver.EventGPU,

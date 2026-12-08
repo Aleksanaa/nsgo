@@ -3,6 +3,9 @@ package dev.oneo.nsgo;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.ConfigurationInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.ColorSpace;
 import android.graphics.SurfaceTexture;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
@@ -11,6 +14,8 @@ import android.opengl.EGLDisplay;
 import android.opengl.EGLSurface;
 import android.opengl.GLES30;
 import android.opengl.GLES31;
+import android.opengl.GLUtils;
+import android.os.Build;
 import android.os.Handler;
 import android.util.Log;
 import android.view.TextureView;
@@ -19,10 +24,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * A 3D GPU view (driver.KindGPU, docs/architecture/gpu.md): a TextureView backed
@@ -188,6 +196,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     static final int OP_CREATE_PIPELINE = 13;
     static final int OP_DESTROY_PIPELINE = 14;
     static final int OP_READ_TEXTURE = 15;
+    static final int OP_CREATE_TEXTURE_FROM_SOURCE = 21;
 
     // driver.GPUCopyOpKind
     static final int COPY_BUFFER_TO_BUFFER = 1;
@@ -216,6 +225,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     static final int EVENT_RESIZE = 3;
     static final int EVENT_ERROR = 4;
     static final int EVENT_READBACK = 5;
+    static final int EVENT_TEXTURE_SOURCE = 8;
+
+    private static final ExecutorService decodePool = Executors.newFixedThreadPool(
+            Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors())));
 
     // driver.GPUDeviceLostReason
     static final int LOST_UNKNOWN = 0;
@@ -1006,6 +1019,22 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                         GLES30.glBindTexture(tex.target, 0);
                     }
                 }
+                break;
+            }
+            case OP_CREATE_TEXTURE_FROM_SOURCE: {
+                final long requestId = in.readLong();
+                final int format = in.readUnsignedByte();
+                in.readInt(); // usage
+                final int reqMips = in.readInt();
+                final int flags = in.readUnsignedByte();
+                final boolean generateMipmaps = Protocol.flag(flags, 0);
+                final boolean straightAlpha = Protocol.flag(flags, 1);
+                final String assetPath = Protocol.readString(in);
+                final byte[] encoded = Protocol.readBytes(in);
+                final int expectedGen = generation;
+                final Context appCtx = getContext().getApplicationContext();
+                decodePool.execute(() -> decodeAndUploadTextureSource(
+                        appCtx, expectedGen, id, requestId, format, reqMips, generateMipmaps, straightAlpha, assetPath, encoded));
                 break;
             }
             case OP_DESTROY_TEXTURE: {
@@ -2075,6 +2104,163 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             d.writeByte(EVENT_ERROR);
             d.writeInt(gen);
             d.writeByte(errorCode);
+            Protocol.writeString(d, message == null ? "" : message);
+        } catch (IOException impossible) {
+            throw new AssertionError(impossible);
+        }
+        reporter.send(bytes.toByteArray());
+    }
+
+    private void decodeAndUploadTextureSource(Context appCtx, int expectedGen, long texId, long requestId,
+            int format, int reqMips, boolean generateMipmaps, boolean straightAlpha, String assetPath, byte[] encoded) {
+        if (destroyed || generation != expectedGen) return;
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        opts.inPremultiplied = !straightAlpha;
+        if (Build.VERSION.SDK_INT >= 26) {
+            opts.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
+        }
+        Bitmap bmp = null;
+        try {
+            if (assetPath != null && !assetPath.isEmpty()) {
+                try (InputStream is = appCtx.getAssets().open(assetPath)) {
+                    bmp = BitmapFactory.decodeStream(is, null, opts);
+                } catch (IOException e) {
+                    if (requestId != 0) {
+                        emitTextureSource(expectedGen, requestId, texId, 0, 0, 0, ERR_FAILED, "network", e.getMessage());
+                    }
+                    return;
+                }
+            } else if (encoded != null && encoded.length > 0) {
+                bmp = BitmapFactory.decodeByteArray(encoded, 0, encoded.length, opts);
+            }
+        } catch (Throwable t) {
+            if (requestId != 0) {
+                emitTextureSource(expectedGen, requestId, texId, 0, 0, 0, ERR_FAILED, "decode", t.getMessage());
+            }
+            return;
+        }
+        if (bmp == null || bmp.getWidth() <= 0 || bmp.getHeight() <= 0) {
+            if (bmp != null) bmp.recycle();
+            if (requestId != 0) {
+                emitTextureSource(expectedGen, requestId, texId, 0, 0, 0, ERR_FAILED, "decode", "android: cannot decode image");
+            }
+            return;
+        }
+        if (bmp.getConfig() != Bitmap.Config.ARGB_8888) {
+            Bitmap converted = bmp.copy(Bitmap.Config.ARGB_8888, false);
+            bmp.recycle();
+            bmp = converted;
+            if (bmp == null) {
+                if (requestId != 0) {
+                    emitTextureSource(expectedGen, requestId, texId, 0, 0, 0, ERR_FAILED, "decode", "android: cannot convert bitmap to RGBA8");
+                }
+                return;
+            }
+        }
+        final Bitmap readyBmp = bmp;
+        ShaderNode.glHandler().post(() -> {
+            try {
+                if (destroyed || !ready || eglSurface == null || ShaderNode.glFailed() || generation != expectedGen) {
+                    return;
+                }
+                EGLDisplay display = ShaderNode.eglDisplay();
+                EGLContext context = ShaderNode.eglContext();
+                if (display == null || context == null || context == EGL14.EGL_NO_CONTEXT) return;
+                if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) {
+                    if (EGL14.eglGetError() == EGL14.EGL_CONTEXT_LOST) handleContextLost();
+                    return;
+                }
+                int w = readyBmp.getWidth();
+                int h = readyBmp.getHeight();
+                int maxDim = glInt(GLES30.GL_MAX_TEXTURE_SIZE, 4096);
+                if (w > maxDim || h > maxDim) {
+                    if (requestId != 0) {
+                        emitTextureSource(expectedGen, requestId, texId, 0, 0, 0, ERR_INVALID_DESCRIPTOR, "",
+                                "android: decoded texture " + w + "x" + h + " exceeds limit " + maxDim);
+                    }
+                    return;
+                }
+                int fullMips = 1;
+                int m = Math.max(w, h);
+                while (m > 1) { m >>= 1; fullMips++; }
+                int mips = reqMips;
+                if (generateMipmaps) {
+                    if (mips == 0) mips = fullMips;
+                    else if (mips > fullMips) {
+                        if (requestId != 0) {
+                            emitTextureSource(expectedGen, requestId, texId, 0, 0, 0, ERR_INVALID_DESCRIPTOR, "",
+                                    "android: mip levels " + mips + " exceed maximum " + fullMips);
+                        }
+                        return;
+                    }
+                } else {
+                    if (mips == 0) mips = 1;
+                    else if (mips > fullMips) {
+                        if (requestId != 0) {
+                            emitTextureSource(expectedGen, requestId, texId, 0, 0, 0, ERR_INVALID_DESCRIPTOR, "",
+                                    "android: mip levels " + mips + " exceed maximum " + fullMips);
+                        }
+                        return;
+                    }
+                }
+
+                int[] fmt = mapTextureFormat(format);
+                int internalFmt = fmt[0], pixFmt = fmt[1], pixType = fmt[2], bpp = fmt[3];
+                int[] ids = new int[1];
+                GLES30.glGenTextures(1, ids, 0);
+                int glId = ids[0];
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, glId);
+                GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, mips, internalFmt, w, h);
+                GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
+                GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0);
+                if (format == FORMAT_BGRA8_UNORM) {
+                    byte[] raw = new byte[w * h * 4];
+                    readyBmp.copyPixelsToBuffer(ByteBuffer.wrap(raw));
+                    byte[] swapped = swapRB(raw, 0, raw.length);
+                    GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, w, h, pixFmt, pixType, ByteBuffer.wrap(swapped));
+                } else {
+                    GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, readyBmp, pixFmt, pixType);
+                }
+                if (generateMipmaps && mips > 1) {
+                    GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
+                }
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+
+                TextureObj created = new TextureObj(glId, GLES30.GL_TEXTURE_2D, w, h, 1, mips, 1,
+                        format, internalFmt, pixFmt, pixType, bpp, false, false);
+                TextureObj prev = textures.put(texId, created);
+                if (prev != null) deleteTextureObj(prev);
+
+                if (requestId != 0) {
+                    emitTextureSource(expectedGen, requestId, texId, w, h, mips, 0, "", "");
+                }
+            } finally {
+                readyBmp.recycle();
+            }
+        });
+    }
+
+    private void emitTextureSource(int gen, long requestId, long textureId, int w, int h, int mipLevels,
+            int errorCode, String imageError, String message) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(64);
+        DataOutputStream d = new DataOutputStream(bytes);
+        try {
+            d.writeInt(surfaceId);
+            d.writeInt(viewId);
+            d.writeByte(EVENT_TEXTURE_SOURCE);
+            d.writeInt(gen);
+            d.writeLong(requestId);
+            d.writeLong(textureId);
+            d.writeInt(w);
+            d.writeInt(h);
+            d.writeInt(mipLevels);
+            d.writeByte(errorCode);
+            Protocol.writeString(d, imageError == null ? "" : imageError);
             Protocol.writeString(d, message == null ? "" : message);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
