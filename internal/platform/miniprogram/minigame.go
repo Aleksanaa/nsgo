@@ -58,6 +58,7 @@ func Run(app engine.App, opts Options) {
 	s.env = s.environment()
 	s.env.GPU = gm.openGL()
 	s.m.reduce = s.env.ReduceMotion
+	s.m.apple = s.env.AppleKeyboard
 	size := s.size()
 	s.m.viewport = size
 	id := opts.ID
@@ -140,12 +141,22 @@ func (gm *game) event(args []js.Value) {
 		gm.mu.Lock()
 		defer gm.unlock()
 		gm.keyboard(name, arg(2).String())
+	case "keydown":
+		gm.keyDown(arg(2).String(), arg(3).String(), arg(4).Float())
+	case "keyup":
+		gm.keyUp(arg(2).String(), arg(3).String())
 	default:
 		gm.surface.event(args)
 		if name == "device" || name == "lifecycle" {
 			gm.mu.Lock()
 			if name == "lifecycle" {
-				gm.speaker.lifecycle(arg(2).Truthy())
+				active := arg(2).Truthy()
+				if gm.speaker != nil {
+					gm.speaker.lifecycle(active)
+				}
+				if !active {
+					gm.m.releaseKeys(driver.Modifiers{}, true)
+				}
 			}
 			gm.invalidate()
 			gm.unlock()

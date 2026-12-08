@@ -433,6 +433,15 @@ function start(host = gameHost()) {
       host.on('onKeyboardInput', keyboard('kbinput'))
       host.on('onKeyboardConfirm', keyboard('kbconfirm'))
       host.on('onKeyboardComplete', keyboard('kbcomplete'))
+      // Physical keyboard events (PC/Mac WeChat and DevTools' simulator): register only when the host API offers them.
+      const key = (name) => (e) => {
+        if (!e) return
+        send(name, 0, String(e.key || ''), String(e.code || ''), Number(e.timeStamp) || 0)
+      }
+      const keyDown = host.api && typeof host.api.onKeyDown === 'function' ? key('keydown') : null
+      const keyUp = host.api && typeof host.api.onKeyUp === 'function' ? key('keyup') : null
+      if (keyDown) host.on('onKeyDown', keyDown)
+      if (keyUp) host.on('onKeyUp', keyUp)
       host.on('onWindowResize', () => {
         sizeScreen(host.screen, host.device())
         send('device', 0)
@@ -443,6 +452,8 @@ function start(host = gameHost()) {
       return {
         stop() {
           unfollowNetwork()
+          if (keyDown && typeof host.api.offKeyDown === 'function') host.api.offKeyDown(keyDown)
+          if (keyUp && typeof host.api.offKeyUp === 'function') host.api.offKeyUp(keyUp)
           stopped = true
           if (typeof bridge.closeUpdates === 'function') bridge.closeUpdates()
           if (seeding) seeding.stop()

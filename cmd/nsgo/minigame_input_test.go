@@ -68,5 +68,27 @@ check(calls.join() === 'hide,hidden:0', 'calls ' + calls.join())`)
 func TestMiniGameRuntimeWithoutFontsOrKeyboard(t *testing.T) {
 	vm := startMiniGameWith(t, `{}`)
 	runJS(t, vm, `check(bridge.loadFont('wxfile://usr/a.ttf') === null, 'a host without loadFont loaded a font')
+check(!('onKeyDown' in handlers) && !('onKeyUp' in handlers), 'registered physical key listeners without host APIs: ' + Object.keys(handlers).join())
 bridge.showKeyboard({}); bridge.updateKeyboard({}); bridge.hideKeyboard()`)
+}
+
+// A host that offers onKeyDown / onKeyUp (desktop WeChat and DevTools' simulator) registers them, forwards each event's key, code and timeStamp to Go, and unregisters on stop.
+func TestMiniGameRuntimeForwardsPhysicalKeysWhenAvailable(t *testing.T) {
+	vm := startMiniGameWith(t, `{
+  onKeyDown(f) { calls.push('onKeyDown') },
+  onKeyUp(f) { calls.push('onKeyUp') },
+  offKeyDown(f) { calls.push('offKeyDown:' + (f === handlers.onKeyDown)) },
+  offKeyUp(f) { calls.push('offKeyUp:' + (f === handlers.onKeyUp)) },
+}`)
+	runJS(t, vm, `check(typeof handlers.onKeyDown === 'function' && typeof handlers.onKeyUp === 'function', 'key handlers not registered')
+handlers.onKeyDown(null)
+handlers.onKeyDown({ key: 'w', code: 'KeyW', timeStamp: 100 })
+handlers.onKeyDown({ key: ' ', code: 'Space', timeStamp: 150 })
+handlers.onKeyUp({ key: 'w', code: 'KeyW', timeStamp: 200 })
+handlers.onKeyUp({ key: ' ', code: 'Space' })
+check(events.join('|') === '["keydown",0,"w","KeyW",100]|["keydown",0," ","Space",150]|["keyup",0,"w","KeyW",200]|["keyup",0," ","Space",0]', 'events ' + events.join('|'))
+game.stop()
+check(calls.join() === 'offKeyDown:true,offKeyUp:true', 'stop calls ' + calls.join())
+handlers.onKeyDown({ key: 'a', code: 'KeyA', timeStamp: 300 })
+check(events.length === 4, 'stopped game forwarded key: ' + events.join('|'))`)
 }

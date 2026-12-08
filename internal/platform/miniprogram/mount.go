@@ -187,7 +187,9 @@ type mounter struct {
 	// back is whether back goes through the app, as last sent.
 	back    bool
 	reduce  bool // the environment reduces motion
+	apple   bool // "mod" is Command (iOS / macOS)
 	touches touches
+	keys    keyState
 	// repaint are canvases whose drawing waits for an image.
 	repaint map[driver.NodeID]bool
 	// presenting holds modals currently playing their entrance keyframe animation until tick reaches their end and reports EventModalShown.
@@ -305,6 +307,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 	switch it.Kind {
 	case driver.ItemAnimation:
 		m.animator.Apply(it.Animation())
+		return
+	case driver.ItemKeymap:
+		m.setKeymap(it.Keys(), it.HeldKeys)
 		return
 	case driver.ItemCreate:
 		for len(m.views) <= int(it.ID) {
@@ -540,18 +545,32 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		v.selectedAll = false
 		m.o.op("iv", v.id).str(it.Value)
 	case driver.ItemFocus:
+		prev := m.focused
 		m.focused = v
 		if m.focusChanged != nil {
+			if prev != nil && prev != v {
+				if prev.kind == driver.KindInput {
+					m.focusChanged(prev, false)
+				}
+				m.send(prev, driver.Event{Kind: driver.EventBlur})
+			}
 			m.focusChanged(v, true)
+			if v.kind != driver.KindInput && prev != v {
+				m.send(v, driver.Event{Kind: driver.EventFocus})
+			}
 			break
 		}
 		m.o.op("fo", v.id).boolean(true)
 	case driver.ItemBlur:
-		if m.focused == v {
+		wasFocused := m.focused == v
+		if wasFocused {
 			m.focused = nil
 		}
 		if m.focusChanged != nil {
 			m.focusChanged(v, false)
+			if wasFocused && v.kind != driver.KindInput {
+				m.send(v, driver.Event{Kind: driver.EventBlur})
+			}
 			break
 		}
 		m.o.op("fo", v.id).boolean(false)

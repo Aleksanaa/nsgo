@@ -331,3 +331,22 @@ func TestKeyMatcherMultiStroke(t *testing.T) {
 		}
 	})
 }
+
+func TestShortcutNames(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		mods  Modifiers
+		apple bool
+		want  []string
+	}{
+		{"space", Modifiers{}, false, []string{"space"}},
+		{"k", Modifiers{Platform: true}, true, []string{"mod+k", "meta+k"}},
+		{"k", Modifiers{Control: true, Shift: true}, false, []string{"mod+shift+k", "ctrl+shift+k"}},
+		{"k", Modifiers{Control: true, Platform: true}, true, []string{"mod+ctrl+k", "ctrl+meta+k"}},
+		{"k", Modifiers{Control: true, Platform: true}, false, []string{"mod+meta+k", "ctrl+meta+k"}},
+	} {
+		if got := ShortcutNames(c.name, c.mods, c.apple); !slices.Equal(got, c.want) {
+			t.Errorf("ShortcutNames(%q, %+v, %v) = %v, want %v", c.name, c.mods, c.apple, got, c.want)
+		}
+	}
+}

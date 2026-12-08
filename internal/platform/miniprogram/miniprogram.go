@@ -220,6 +220,7 @@ func (s *surface) changed() {
 	if !env.Equal(s.env) {
 		s.env = env
 		s.m.reduce = env.ReduceMotion
+		s.m.apple = env.AppleKeyboard
 		s.engine.SetEnvironment(env)
 	}
 	size := s.size()

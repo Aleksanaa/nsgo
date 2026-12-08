@@ -1,6 +1,9 @@
 package driver
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // A physical position's names and platform codes. The public code is the W3C UI Events KeyboardEvent.code value. Numeric mappings follow Chromium's DOM code data, ui/events/keycodes/dom/dom_code_data.inc.
 var keyPositions = [...]struct {
@@ -261,4 +264,76 @@ var usKeyPunctuation = map[string]string{
 	"Backquote": "`", "Minus": "-", "Equal": "=", "BracketLeft": "[", "BracketRight": "]",
 	"Backslash": "\\", "Semicolon": ";", "Quote": "'", "Comma": ",", "Period": ".", "Slash": "/",
 	"NumpadAdd": "+", "NumpadSubtract": "-", "NumpadMultiply": "*", "NumpadDivide": "/", "NumpadDecimal": ".",
+}
+
+// domKeyNames are the normalized names of DOM KeyboardEvent.key values whose
+// name is not their character.
+var domKeyNames = map[string]string{
+	"Enter": "enter", "Escape": "escape", "Tab": "tab", " ": "space", "Backspace": "backspace",
+	"Delete": "delete", "ArrowUp": "up", "ArrowDown": "down", "ArrowLeft": "left", "ArrowRight": "right",
+	"Home": "home", "End": "end", "PageUp": "pageup", "PageDown": "pagedown",
+}
+
+// DOMKeyName returns the normalized name of a DOM KeyboardEvent's key and code
+// without modifiers, or "" for a modifier or unidentified key. Letters and
+// digits follow the layout, unless it types none, such as Option on a Mac or a
+// Cyrillic layout; then the physical key names them.
+func DOMKeyName(key, code string) string {
+	if len(key) == 1 && (key[0] >= 'a' && key[0] <= 'z' || key[0] >= 'A' && key[0] <= 'Z' || key[0] >= '0' && key[0] <= '9') {
+		return strings.ToLower(key)
+	}
+	switch {
+	case len(code) == 4 && strings.HasPrefix(code, "Key"):
+		return strings.ToLower(code[3:])
+	case len(code) == 6 && strings.HasPrefix(code, "Digit"):
+		return code[5:]
+	}
+	if n, ok := domKeyNames[key]; ok {
+		return n
+	}
+	if key == "" && code != "" {
+		if code == "Space" {
+			return "space"
+		}
+		if n, ok := domKeyNames[code]; ok {
+			return n
+		}
+	}
+	if n, err := strconv.Atoi(strings.TrimPrefix(key, "F")); err == nil && len(key) > 0 && key[0] == 'F' && n >= 1 && n <= 24 {
+		return "f" + strconv.Itoa(n)
+	}
+	switch key {
+	case "Shift", "Control", "Alt", "AltGraph", "Meta", "OS", "CapsLock", "Dead", "Process", "Unidentified":
+		return ""
+	}
+	return strings.ToLower(key)
+}
+
+// DOMKeyEventName returns the normalized name for an EventKeyDown or EventKeyUp
+// from a DOM KeyboardEvent's key and code, and whether the key itself is a
+// modifier ("shift", "ctrl", "alt", "meta").
+func DOMKeyEventName(key, code string) (name string, modifier bool) {
+	switch key {
+	case "Shift":
+		return "shift", true
+	case "Control":
+		return "ctrl", true
+	case "Alt":
+		return "alt", true
+	case "Meta", "OS":
+		return "meta", true
+	}
+	if key == "" && code != "" {
+		switch code {
+		case "ShiftLeft", "ShiftRight":
+			return "shift", true
+		case "ControlLeft", "ControlRight":
+			return "ctrl", true
+		case "AltLeft", "AltRight":
+			return "alt", true
+		case "MetaLeft", "MetaRight":
+			return "meta", true
+		}
+	}
+	return DOMKeyName(key, code), false
 }

@@ -31,6 +31,7 @@ A mini game has its own AppID, not its mini program's. WeChat's tool will not op
 ## What works
 
 - Taps, long presses and scrolling with inertia and bounce
+- Physical keyboard input on desktop WeChat and WeChat DevTools' simulator (when the host provides `onKeyDown` / `onKeyUp`)
 - Canvases, images, text fields with the platform's keyboard, sound, fonts, haptics, the clipboard and links
 - `net/http`, `fetch` and `WebSocket`
 

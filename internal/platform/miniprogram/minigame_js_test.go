@@ -276,3 +276,62 @@ return b`)
 		t.Fatal("the keyboard is still open on the removed field")
 	}
 }
+
+// Physical keyboard events forwarded by the mini game runtime (keydown / keyup)
+// reach the focused view's key handler with web-compatible key/code mapping,
+// report repeats while held, and release held keys on lifecycle hide.
+func TestMiniGameEventDeliversPhysicalKeys(t *testing.T) {
+	gm, events := testGame(t, newJS(standInGameHost), newJS(`return { tick() {} }`))
+	gm.m.focusChanged = gm.focusChanged
+	gm.Mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		frame(1, 0, 0, 375, 600), frame(2, 0, 0, 375, 600),
+		{Kind: driver.ItemViewProps, ID: 2, ViewProps: &driver.ViewProps{Focusable: true}},
+		{Kind: driver.ItemEvents, ID: 2, Events: 1<<driver.EventKeyDown | 1<<driver.EventFocus | 1<<driver.EventBlur},
+		{Kind: driver.ItemKeymap, Payload: []driver.KeyBinding{{Key: "space", ID: 9}}},
+		{Kind: driver.ItemFocus, ID: 2},
+	}})
+
+	send := func(args ...any) {
+		vals := make([]js.Value, len(args))
+		for i, a := range args {
+			vals[i] = js.ValueOf(a)
+		}
+		gm.event(vals)
+	}
+	send("keydown", 0, "w", "KeyW", 100.0)
+	send("keydown", 0, "w", "KeyW", 150.0)
+	send("keyup", 0, "w", "KeyW", 200.0)
+	send("keydown", 0, "ArrowUp", "ArrowUp", 250.0)
+	send("lifecycle", 0, false)
+
+	got := make([]driver.Event, 0, 5)
+	deadline := time.After(5 * time.Second)
+	for len(got) < 5 {
+		select {
+		case ev := <-events:
+			if ev.Kind == driver.EventKeyDown && (ev.ID != 0 || ev.Count == 0) || ev.Kind == driver.EventKeyUp {
+				got = append(got, ev)
+			}
+		case <-deadline:
+			t.Fatalf("only received %d key events: %+v", len(got), got)
+		}
+	}
+	if got[0].Kind != driver.EventKeyDown || got[0].ID != 2 || got[0].Text != "w" || got[0].KeyCode != "KeyW" || got[0].Repeat {
+		t.Fatalf("down = %+v, want view 2 w KeyW non-repeat", got[0])
+	}
+	if got[1].Kind != driver.EventKeyDown || got[1].ID != 2 || got[1].Text != "w" || got[1].KeyCode != "KeyW" || !got[1].Repeat {
+		t.Fatalf("repeat = %+v, want view 2 w KeyW repeat", got[1])
+	}
+	if got[2].Kind != driver.EventKeyUp || got[2].ID != 2 || got[2].Text != "w" || got[2].KeyCode != "KeyW" {
+		t.Fatalf("up = %+v, want view 2 w KeyW", got[2])
+	}
+	if got[3].Kind != driver.EventKeyDown || got[3].ID != 2 || got[3].Text != "up" || got[3].KeyCode != "ArrowUp" || got[3].Repeat {
+		t.Fatalf("arrow down = %+v, want view 2 up ArrowUp", got[3])
+	}
+	if got[4].Kind != driver.EventKeyUp || got[4].ID != 2 || got[4].Text != "up" || got[4].KeyCode != "ArrowUp" {
+		t.Fatalf("hide up = %+v, want view 2 up ArrowUp", got[4])
+	}
+}

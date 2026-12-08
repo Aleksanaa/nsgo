@@ -545,3 +545,29 @@ func menuShortcut(entries []MenuEntry, names []string, editing bool) (found Menu
 	}
 	return MenuEntry{}, false, false
 }
+
+// ShortcutNames returns the normalized shortcut spellings for a press of name
+// with mods, listing the "mod" spelling ahead of the literal modifier when
+// Command (on Apple keyboards) or Control (elsewhere) is held.
+func ShortcutNames(name string, mods Modifiers, apple bool) []string {
+	join := func(mod, ctrl, alt, shift, meta bool) string {
+		var b strings.Builder
+		for _, m := range []struct {
+			on   bool
+			name string
+		}{{mod, "mod"}, {ctrl, "ctrl"}, {alt, "alt"}, {shift, "shift"}, {meta, "meta"}} {
+			if m.on {
+				b.WriteString(m.name + "+")
+			}
+		}
+		return b.String() + name
+	}
+	names := []string{join(false, mods.Control, mods.Alt, mods.Shift, mods.Platform)}
+	switch {
+	case apple && mods.Platform:
+		names = append([]string{join(true, mods.Control, mods.Alt, mods.Shift, false)}, names...)
+	case !apple && mods.Control:
+		names = append([]string{join(true, false, mods.Alt, mods.Shift, mods.Platform)}, names...)
+	}
+	return names
+}

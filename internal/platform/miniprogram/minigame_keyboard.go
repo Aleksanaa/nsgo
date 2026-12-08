@@ -37,6 +37,38 @@ func (gm *game) keyboard(name, text string) {
 	gm.invalidate()
 }
 
+// keyDown handles a physical key going down from the host's onKeyDown. When a
+// focused view listens for keys and shortcuts are active, it awaits the
+// engine's answer without holding mu so a synchronous Mount from OnKeyDown
+// cannot deadlock.
+func (gm *game) keyDown(key, code string, timeStamp float64) {
+	gm.mu.Lock()
+	gm.engine.InputModality(driver.ModalityKeyboard)
+	pending := gm.m.beginKeyDown(key, code, timeStamp)
+	var done <-chan bool
+	if pending != nil {
+		done = gm.engine.DispatchKeyDownAsync(pending.ev)
+	}
+	gm.invalidate()
+	gm.unlock()
+	if done == nil {
+		return
+	}
+	consumed := <-done
+	gm.mu.Lock()
+	gm.m.finishKeyDown(pending, consumed)
+	gm.invalidate()
+	gm.unlock()
+}
+
+// keyUp handles a physical key coming up from the host's onKeyUp.
+func (gm *game) keyUp(key, code string) {
+	gm.mu.Lock()
+	defer gm.unlock()
+	gm.m.keyUp(key, code)
+	gm.invalidate()
+}
+
 // syncKeyboard tells the keyboard what the app changed on its field.
 func (gm *game) syncKeyboard() { gm.kb.sync() }
 
