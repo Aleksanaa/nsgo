@@ -27,6 +27,7 @@ import (
 	"math"
 	"time"
 
+	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/webp"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -57,7 +58,7 @@ const (
 	// stop at the last of them.
 	MaxFrames = 600
 	// MaxAnimationBytes is the most bytes an animation's frames take:
-	// larger animations decode their first frame only.
+	// larger animations downscale their decoded frames to fit.
 	MaxAnimationBytes = 48 << 20
 )
 
@@ -393,4 +394,37 @@ func frameDelay(d time.Duration) time.Duration {
 		return 100 * time.Millisecond
 	}
 	return d
+}
+
+// animationOutputSize returns the frame dimensions (outW, outH) that fit
+// keep frames within MaxAnimationBytes while preserving aspect ratio.
+func animationOutputSize(w, h, keep int) (int, int) {
+	if keep <= 1 || w <= 0 || h <= 0 {
+		return w, h
+	}
+	if int64(keep)*int64(w)*int64(h)*4 <= MaxAnimationBytes {
+		return w, h
+	}
+	scale := math.Sqrt(float64(MaxAnimationBytes) / float64(int64(keep)*int64(w)*int64(h)*4))
+	outW := max(1, int(math.Floor(float64(w)*scale)))
+	outH := max(1, int(math.Floor(float64(h)*scale)))
+	for int64(keep)*int64(outW)*int64(outH)*4 > MaxAnimationBytes && (outW > 1 || outH > 1) {
+		if outW >= outH && outW > 1 {
+			outW--
+		} else if outH > 1 {
+			outH--
+		}
+	}
+	return outW, outH
+}
+
+// snapshotFrame returns a copy of canvas's pixels, downscaled to outW×outH
+// when smaller than canvas.
+func snapshotFrame(canvas *image.RGBA, outW, outH int) []byte {
+	if canvas.Bounds().Dx() == outW && canvas.Bounds().Dy() == outH {
+		return bytes.Clone(canvas.Pix)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, outW, outH))
+	xdraw.BiLinear.Scale(dst, dst.Rect, canvas, canvas.Rect, xdraw.Src, nil)
+	return dst.Pix
 }

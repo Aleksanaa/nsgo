@@ -30,14 +30,15 @@ func decodeGIF(data []byte, still bool) (*Image, error) {
 	if err := checkBitmap(w, h); err != nil {
 		return nil, err
 	}
+	outW, outH := animationOutputSize(w, h, len(g.Image))
 	canvas := image.NewRGBA(image.Rect(0, 0, w, h))
 	plays := gifPlays(g.LoopCount)
 	if still {
 		plays = 0
 	}
 	img := &Image{
-		Width:  w,
-		Height: h,
+		Width:  outW,
+		Height: outH,
 		Size:   driver.Size{Width: driver.Points(w), Height: driver.Points(h)},
 		Plays:  plays,
 	}
@@ -56,7 +57,7 @@ func decodeGIF(data []byte, still bool) (*Image, error) {
 		if i < len(g.Delay) {
 			delay = time.Duration(g.Delay[i]) * 10 * time.Millisecond
 		}
-		img.Frames = append(img.Frames, Frame{Pix: bytes.Clone(canvas.Pix), Delay: frameDelay(delay)})
+		img.Frames = append(img.Frames, Frame{Pix: snapshotFrame(canvas, outW, outH), Delay: frameDelay(delay)})
 		switch disposal {
 		case gif.DisposalBackground:
 			// Browsers clear to transparent, not to the background color.
@@ -86,9 +87,10 @@ func gifPlays(loops int) int {
 // limitGIF validates a GIF's screen and frame dimensions before image/gif
 // allocates pixel buffers and cuts it after the frames decodeGIF keeps, since
 // image/gif decodes all frames at once: 1 when still is set, else MaxFrames or
-// the first alone when they would take more than MaxAnimationBytes. It refuses
-// a canvas or frame over MaxBitmapPixels, an animation's canvas over MaxPixels,
-// and leaves bytes it cannot follow to image/gif to report.
+// fewer when the full-size canvases would exceed MaxAnimationBytes between them;
+// decodeGIF downscales what it keeps to fit that budget. It refuses a canvas or
+// frame over MaxBitmapPixels, an animation's canvas over MaxPixels, and leaves
+// bytes it cannot follow to image/gif to report.
 func limitGIF(data []byte, still bool) ([]byte, error) {
 	if len(data) < 13 {
 		return data, nil
@@ -104,6 +106,7 @@ func limitGIF(data []byte, still bool) ([]byte, error) {
 	}
 	var ends []int // where each complete frame ends
 	frames := 0    // image descriptors seen, including a truncated trailing one
+	var maxFramePixels int64
 scan:
 	for pos < len(data) {
 		switch data[pos] {
@@ -115,8 +118,12 @@ scan:
 			}
 			fw := int(binary.LittleEndian.Uint16(data[pos+5:]))
 			fh := int(binary.LittleEndian.Uint16(data[pos+7:]))
-			if int64(fw)*int64(fh) > MaxBitmapPixels {
+			fp := int64(fw) * int64(fh)
+			if fp > MaxBitmapPixels {
 				return nil, fmt.Errorf("%w: %d×%d pixels", ErrTooLarge, fw, fh)
+			}
+			if fp > maxFramePixels {
+				maxFramePixels = fp
 			}
 			frames++
 			if pos+11 > len(data) {
@@ -156,8 +163,9 @@ scan:
 		return nil, fmt.Errorf("%w: a %d×%d animation", ErrTooLarge, w, h)
 	}
 	keep := min(frames, MaxFrames)
-	if int64(keep)*pixels*4 > MaxAnimationBytes {
-		keep = 1
+	framePixels := max(pixels, maxFramePixels)
+	if framePixels > 0 && int64(keep)*framePixels > MaxAnimationBytes {
+		keep = max(1, int(MaxAnimationBytes/framePixels))
 	}
 	if keep == 0 || keep >= frames || keep > len(ends) {
 		return data, nil

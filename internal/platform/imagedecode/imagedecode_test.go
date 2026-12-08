@@ -261,16 +261,16 @@ func TestGIFFrameLimits(t *testing.T) {
 	if len(img.Frames) != MaxFrames {
 		t.Errorf("%d frames, want MaxFrames", len(img.Frames))
 	}
-	// Four frames of a 2000×2000 canvas are over MaxAnimationBytes: only
-	// the first decodes.
+	// Four frames of a 2000×2000 canvas are over MaxAnimationBytes: frames
+	// are downscaled to fit within MaxAnimationBytes.
 	big := &gif.GIF{Config: image.Config{Width: 2000, Height: 2000}}
 	for i := range 4 {
 		big.Image = append(big.Image, gifFrame(image.Rect(i, 0, i+1, 1), 1))
 		big.Delay = append(big.Delay, 3)
 	}
 	img = decode(t, encodeGIF(t, big), Options{})
-	if len(img.Frames) != 1 || img.Width != 2000 {
-		t.Errorf("%d frames of %d pixels wide, want the first alone", len(img.Frames), img.Width)
+	if len(img.Frames) != 4 || img.Width >= 2000 || len(img.Frames)*img.Width*img.Height*4 > MaxAnimationBytes {
+		t.Errorf("%d frames of %dx%d, want 4 downscaled frames within MaxAnimationBytes", len(img.Frames), img.Width, img.Height)
 	}
 }
 
