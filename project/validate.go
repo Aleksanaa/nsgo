@@ -887,6 +887,18 @@ func (c *Config) validateCloud() error {
 	return nil
 }
 
+func (c *Config) validateAttest() error {
+	switch c.Apple.AppAttest {
+	case "", "development", "production":
+	default:
+		return fmt.Errorf("apple.app_attest must be \"development\" or \"production\", not %q", c.Apple.AppAttest)
+	}
+	if c.Android.PlayIntegrityProject < 0 {
+		return fmt.Errorf("android.play_integrity_project must be a positive Google Cloud project number, not %d", c.Android.PlayIntegrityProject)
+	}
+	return nil
+}
+
 func (c *Config) validateUpdates() error {
 	u := &c.Updates
 	if err := ValidateChannel(u.Channel); err != nil {

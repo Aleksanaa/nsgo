@@ -93,6 +93,9 @@ func signMacStoreApp(ctx context.Context, p *project, app string) (string, error
 		if p.Apple.SignInWithApple {
 			warnIn(ctx, "Sign in with Apple is left out: macOS grants it only with sign.macos_profile")
 		}
+		if p.Apple.AppAttest != "" {
+			warnIn(ctx, "App Attest is left out: macOS grants it only with sign.macos_profile")
+		}
 		if p.cloudEnabled() {
 			warnIn(ctx, "iCloud is left out: macOS grants it only with sign.macos_profile")
 		}
@@ -124,6 +127,9 @@ func signMacStoreApp(ctx context.Context, p *project, app string) (string, error
 		ents["com.apple.application-identifier"] = signedAppID(appID, p.ID)
 		ents["com.apple.developer.team-identifier"] = team
 		if err := p.claimSignInWithApple(ents, granted); err != nil {
+			return "", err
+		}
+		if err := p.claimAppAttest(ents, granted); err != nil {
 			return "", err
 		}
 		if err := p.claimCloudEntitlements(ents, granted, team); err != nil {

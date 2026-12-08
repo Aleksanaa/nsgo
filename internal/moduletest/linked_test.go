@@ -33,6 +33,8 @@ var unlinked = map[string][]string{
 		"golang.org/x/text/language",
 		// YAML links only when an app asks for it.
 		"go.yaml.in/yaml/v3",
+		// Device attestation and its server-side App Attest verifier link only when imported.
+		"github.com/nsgo-dev/nsgo/attest", "github.com/nsgo-dev/nsgo/attest/appattest",
 	},
 	// The page decodes and encodes images with the browser's codecs, and links its 2D canvas player only when an app draws a canvas or icon. Web and mini-program builds also keep YAML, regexp, SVG/XML, updates/ed25519, mime and x/text unlinked when unused.
 	"js": {

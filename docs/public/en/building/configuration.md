@@ -117,6 +117,7 @@ build:
   targets: [macos_arm64, macos_x64, windows_arm64, windows_x64, linux_arm64, linux_x64, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android_arm64, web]
 # apple: { sign_in_with_apple: true }  # the Sign in with Apple entitlement, for iOS, tvOS and Mac App Store builds
 # apple: { keychain_access_groups: [dev.example.shared] }  # extra Apple keychain access groups alongside <TEAM>.<id> (validated against signing profiles)
+# apple: { app_attest: production }    # the App Attest entitlement ("development" or "production"), for iOS, tvOS and Mac App Store builds
 # apple: { purchases: true }  # StoreKit's library, which in-app purchases go through, in macOS, iOS and tvOS packages
 # ios: { declared_age_range: true }  # Apple Declared Age Range helper framework and com.apple.developer.declared-age-range entitlement on iOS 26+
 # apple: { privacy: { accessed_apis: { NSPrivacyAccessedAPICategoryDiskSpace: [E174.1] }, tracking: false } }  # add required-reason APIs and tracking declarations to PrivacyInfo.xcprivacy
@@ -132,6 +133,7 @@ build:
 # android: { media_playback: true }  # mediaPlayback foreground service for cx.SetNowPlaying and background playback
 # android: { background_motion: true }  # explicit finite motion shortService; streams also need a notification title
 # android: { loopback_cleartext: true }  # allow plain HTTP to loopback in the APK and App Bundle
+# android: { play_integrity_project: 123456789012 }  # Google Cloud project number for attest.IntegrityToken (Play Integrity Standard API)
 # commands: [{ name: hello-cli, package: ./cmd/hello-cli }]  # command-line programs the desktop packages ship beside the app: see Commands
 # windows: { command_line: true }  # add <name>.com, a console companion that forwards arguments and streams to <name>.exe; not in store builds
 # windows: { path: true }  # the installer puts the app's folder on the user's Path, so consoles find its commands

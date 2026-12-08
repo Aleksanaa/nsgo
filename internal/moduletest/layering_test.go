@@ -37,6 +37,10 @@ var layers = []struct {
 	{"widget", []string{"core", "internal/driver"}},
 	// Platform game services reach GameKit through purego and objcblock on Apple platforms, Android's runtime through the driver's game services channel, and nsgotest's per-app fake through core.
 	{"gameservices", []string{"core", "internal/driver", "internal/platform/objcblock"}},
+	// Device attestation reaches DeviceCheck (App Attest / DCDevice) through purego and objcblock on Apple platforms, Android's Play Integrity runtime bridge through internal/driver, and nsgotest's per-app fake through core.
+	{"attest", []string{"core", "internal/driver", "internal/platform/objcblock"}},
+	// The App Attest server-side verifier is pure Go standard library alone so servers import it without the UI engine or platform bindings.
+	{"attest/appattest", nil},
 	{"miniprogram", []string{"core", "internal/driver"}},
 	// Cloud storage reaches Apple's Foundation/iCloud APIs through purego and objcblock, Android's Play Games runtime bridge through internal/driver, and nsgotest's isolated in-memory store through core.Scope.CloudStore.
 	{"cloud", []string{"core", "internal/driver", "internal/platform/objcblock"}},
@@ -151,7 +155,7 @@ var layers = []struct {
 	{"ui/", []string{"core", "base/", "ui/", "mobile", "mobile/locales", "desktop", "icons/"}},
 	// Apps use the public packages only, and the hosts that embed an
 	// example app its package.
-	{"examples/", []string{"", "audio", "cloud", "automation", "core", "base/", "ui/", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "keyboard", "nativeext", "nsgotest", "screencapture", "updater", "widget", "examples/"}},
+	{"examples/", []string{"", "attest", "attest/appattest", "audio", "cloud", "automation", "core", "base/", "ui/", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "keyboard", "nativeext", "nsgotest", "screencapture", "updater", "widget", "examples/"}},
 	{"project", []string{"targets", "updater/updatekey"}},
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
@@ -177,7 +181,7 @@ var owned = map[string][]string{
 
 // portable lists the packages that build unchanged for every target: no
 // purego, syscall or unsafe.
-var portable = []string{"core", "internal/automation", "internal/appstartup", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
+var portable = []string{"core", "attest/appattest", "internal/automation", "internal/appstartup", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
 	"internal/testhost", "internal/cldr", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "gpu", "desktop", "desktop/locales", "icons/", "nsgotest", "updater", "updater/locales", "updater/updatekey"}
 
 // unportable are the packages among portable's that reach the system: the

@@ -121,6 +121,9 @@ func signMacApp(ctx context.Context, p *project, app string) error {
 	if p.Apple.SignInWithApple {
 		warnIn(ctx, "Sign in with Apple is left out: macOS grants it only with a provisioning profile, which only store builds (sign.macos_profile) embed")
 	}
+	if p.Apple.AppAttest != "" {
+		warnIn(ctx, "App Attest is left out: macOS grants it only with a provisioning profile, which only store builds (sign.macos_profile) embed")
+	}
 	if p.cloudEnabled() {
 		warnIn(ctx, "iCloud is left out: macOS grants it only with a provisioning profile, which only store builds (sign.macos_profile) embed")
 	}
@@ -424,6 +427,9 @@ func signForStore(ctx context.Context, p *project, sys *appleOS, app string) err
 	} else {
 		delete(entitlements, declaredAgeRangeEntitlement)
 	}
+	if err := p.claimAppAttest(entitlements, entitlements); err != nil {
+		return err
+	}
 	if err := p.claimAppLinks(entitlements, entitlements); err != nil {
 		return err
 	}
@@ -488,6 +494,33 @@ func (p *project) claimSignInWithApple(ents, granted map[string]any) error {
 		return fmt.Errorf("the provisioning profile does not grant Sign in with Apple, which apple.sign_in_with_apple needs: add the capability to the App ID %s and download the profile again", p.ID)
 	}
 	ents[signInWithAppleEntitlement] = signInWithApple()
+	return nil
+}
+
+// appAttestEntitlement is the Apple App Attest environment entitlement.
+const appAttestEntitlement = "com.apple.developer.devicecheck.appattest-environment"
+
+// claimAppAttest puts App Attest's environment ("development" or "production")
+// into ents when apple.app_attest asks for it and granted (a provisioning
+// profile's entitlements) allows that environment, and removes it otherwise so
+// a profile granting it claims it only for an app that asks.
+func (p *project) claimAppAttest(ents, granted map[string]any) error {
+	env := p.Apple.AppAttest
+	if env == "" {
+		delete(ents, appAttestEntitlement)
+		return nil
+	}
+	allowed := false
+	switch v := granted[appAttestEntitlement].(type) {
+	case string:
+		allowed = v == env || v == "*"
+	case []any:
+		allowed = slices.Contains(v, any(env)) || slices.Contains(v, any("*"))
+	}
+	if !allowed {
+		return fmt.Errorf("the provisioning profile does not grant App Attest (%s=%s) for %s: enable App Attest on the App ID and download the profile again", appAttestEntitlement, env, p.ID)
+	}
+	ents[appAttestEntitlement] = env
 	return nil
 }
 

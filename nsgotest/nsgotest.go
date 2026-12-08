@@ -328,6 +328,8 @@ type App struct {
 	widgets    *widgetServices
 	// gameServices is this app's isolated in-memory fake for package gameservices.
 	gameServices *fakeGameServices
+	// attest is this app's isolated in-memory fake for package attest.
+	attest *fakeAttest
 	// The app publishes through its first surface, even when steps act on a window.
 	nowPlaying    *driver.NowPlayingUpdate
 	mediaTree     *core.Tree
@@ -771,6 +773,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		diskSpace:         driver.DiskSpaceResult{Err: core.ErrDiskSpaceUnavailable},
 		gameServices:      newFakeGameServices(),
 		screenCapture:     newFakeScreenCapture(t),
+		attest:            newFakeAttest(),
 	}
 	for _, o := range opts {
 		o(a)
@@ -931,6 +934,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		Secrets:      a.Secrets,
 		Cloud:        a.cloud,
 		GameServices: a.gameServices,
+		Attest:       a.attest,
 		Updater:      a.updater,
 		Host:         a.host,
 		HotKeys:      true,

@@ -14,12 +14,13 @@ import (
 // binary-searches them, and an out of order theme attribute is ignored.
 func TestEncodeManifest(t *testing.T) {
 	data, err := EncodeManifest(androidruntime.Manifest, Manifest{
-		Package:          "dev.oneo.nsgo.test",
-		Label:            "Test",
-		VersionName:      "1.2.3",
-		VersionCode:      10203,
-		CrashReportBuild: "47",
-		Icon:             []byte("png"),
+		Package:              "dev.oneo.nsgo.test",
+		Label:                "Test",
+		VersionName:          "1.2.3",
+		VersionCode:          10203,
+		CrashReportBuild:     "47",
+		PlayIntegrityProject: 123456789012,
+		Icon:                 []byte("png"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +60,15 @@ func TestEncodeManifest(t *testing.T) {
 	meta := app.child(t, "meta-data")
 	if name, value := meta.string(t, "name"), meta.string(t, "value"); name != "dev.oneo.nsgo.crash_report_build" || value != "47" {
 		t.Fatalf("crash report metadata %q = %q", name, value)
+	}
+	var gotProject string
+	for _, kid := range app.kids {
+		if kid.name == "meta-data" && kid.string(t, "name") == "dev.oneo.nsgo.play_integrity_project" {
+			gotProject = kid.string(t, "value")
+		}
+	}
+	if gotProject != "123456789012" {
+		t.Fatalf("play_integrity_project metadata = %q, want 123456789012", gotProject)
 	}
 	provider := app.child(t, "provider")
 	if got := provider.string(t, "authorities"); got != "dev.oneo.nsgo.test.nsgo.files" {

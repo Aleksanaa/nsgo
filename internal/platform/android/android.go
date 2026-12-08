@@ -154,6 +154,8 @@ const (
 	msgNowPlayingCommand = 44
 	// msgAgeSignalsReply answers extAgeSignals with JSON (AgeSignals.java, agesignals.go).
 	msgAgeSignalsReply = 45
+	// msgAttestReport is what the runtime's Play Integrity hook reports for package attest, JSON (driver.ReportAttest).
+	msgAttestReport = 46
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -184,6 +186,8 @@ const (
 	extNowPlaying = 16
 	// extAgeSignals requests age signals through Play's Age Signals reflection hook (agesignals.go, AgeSignals.java), answered by msgAgeSignalsReply.
 	extAgeSignals = 17
+	// extAttest is a JSON command for package attest to the runtime's Play Integrity hook (Attestation.java), from driver.SendAttest, answered by msgAttestReport.
+	extAttest = 18
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -257,7 +261,9 @@ type surface struct {
 	nowPlayingCap atomic.Bool
 	// ageSignalsCap is set once the runtime's environment says it reads extAgeSignals with Play's Age Signals SDK present (capAgeSignals).
 	ageSignalsCap atomic.Bool
-	nowPlaying    nowPlayingState
+	// attestCap is set once the runtime's environment says it reads extAttest with Play Integrity configured (capAttest).
+	attestCap  atomic.Bool
+	nowPlaying nowPlayingState
 	// perf measures the surface when an app or test asks (-fps).
 	perf *performance
 
@@ -387,6 +393,16 @@ func connect(opts Options) *surface {
 		// A runtime that reads no extended messages has no game services: the command's caller hears it is unavailable rather than waiting for a report that never comes.
 		if errors.Is(err, errNoExtendedMessages) {
 			driver.ReportGameServices(gameServicesUnavailable(msg))
+		}
+	})
+	driver.ConnectAttest(func(msg []byte) {
+		if !s.attestCap.Load() {
+			driver.ReportAttest(attestUnavailable(msg))
+			return
+		}
+		err := s.sendExtended(extAttest, func(w *writer) { w.buf = append(w.buf, msg...) })
+		if errors.Is(err, errNoExtendedMessages) {
+			driver.ReportAttest(attestUnavailable(msg))
 		}
 	})
 	driver.ConnectDownloads(func(command driver.DownloadCommand) error {
@@ -632,6 +648,9 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.nowPlayingCap.Store(env.NowPlaying)
 			env.AgeRange = ageSignalsSupported(third, fifth)
 			s.ageSignalsCap.Store(env.AgeRange)
+			attestOK := attestSupported(third, fifth)
+			s.attestCap.Store(attestOK)
+			driver.SetAttestAvailable(attestOK)
 			// The bulk hello waits for the first environment, which says whether the runtime reads extended messages: one that does not keeps both sides on complete messages (errNoExtendedMessages).
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
 				_ = s.sendExtended(extBulk, func(*writer) {})
@@ -715,6 +734,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			}
 		case msgGameServicesReport:
 			driver.ReportGameServices(slices.Clone(payload))
+		case msgAttestReport:
+			driver.ReportAttest(slices.Clone(payload))
 		case msgGPUEvent:
 			s.gpuEvent(&r)
 		case msgAudioOutputReport:
@@ -1747,6 +1768,21 @@ func (s *surface) send(kind byte, body func(w *writer)) error {
 // gameServicesUnavailable is the report the runtime's hook gives a command it cannot run: the result of command's request ID, with the error "unavailable". A command without an ID gets a report no request waits for.
 func gameServicesUnavailable(command []byte) []byte {
 	return unavailableReplyJSON("result", command)
+}
+
+// attestUnavailable is the reply to an attestation command when the connected
+// Android runtime predates extAttest or has no Play Integrity capability.
+func attestUnavailable(command []byte) []byte {
+	var c struct {
+		ID uint64 `json:"id"`
+	}
+	_ = json.Unmarshal(command, &c)
+	report, _ := json.Marshal(struct {
+		Type  string `json:"type"`
+		ID    uint64 `json:"id"`
+		Error string `json:"error"`
+	}{"token", c.ID, "unavailable"})
+	return report
 }
 
 // cloudStorageUnavailable is the reply to a cloud storage command that cannot reach the runtime, in the JSON CloudStorage.java replies with.

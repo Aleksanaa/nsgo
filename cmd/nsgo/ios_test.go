@@ -424,6 +424,46 @@ func TestSignInWithAppleEntitlement(t *testing.T) {
 	}
 }
 
+func TestAppAttestEntitlement(t *testing.T) {
+	p := &project{ID: "dev.example.hello"}
+	granted := map[string]any{
+		appAttestEntitlement:     []any{"development", "production"},
+		"application-identifier": "TEAM.dev.example.hello",
+	}
+	if err := p.claimAppAttest(granted, granted); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := granted[appAttestEntitlement]; ok {
+		t.Error("a profile granting App Attest claims it for an app that does not ask")
+	}
+
+	p.Apple.AppAttest = "production"
+	ents := p.xcodeEntitlements(false, false)
+	if got, _ := ents[appAttestEntitlement].(string); got != "production" {
+		t.Errorf("Xcode entitlements %v, want %s=production", ents, appAttestEntitlement)
+	}
+	if err := p.claimAppAttest(map[string]any{}, map[string]any{"application-identifier": "TEAM.dev.example.hello"}); err == nil || !strings.Contains(err.Error(), appAttestEntitlement) {
+		t.Errorf("missing entitlement err = %v", err)
+	}
+	if err := p.claimAppAttest(map[string]any{}, map[string]any{appAttestEntitlement: "development"}); err == nil || !strings.Contains(err.Error(), appAttestEntitlement) {
+		t.Errorf("mismatched environment err = %v", err)
+	}
+	signed := map[string]any{}
+	if err := p.claimAppAttest(signed, map[string]any{appAttestEntitlement: []any{"development", "production"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := signed[appAttestEntitlement].(string); got != "production" {
+		t.Errorf("signed with %v, want production", signed)
+	}
+	signedSingle := map[string]any{}
+	if err := p.claimAppAttest(signedSingle, map[string]any{appAttestEntitlement: "production"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := signedSingle[appAttestEntitlement].(string); got != "production" {
+		t.Errorf("signed single with %v, want production", signedSingle)
+	}
+}
+
 // TestAppleSimulatorLinkEntitlements checks the entitlements a simulator
 // executable embeds for the simulator to grant, which the Keychain needs,
 // and that device builds embed none.

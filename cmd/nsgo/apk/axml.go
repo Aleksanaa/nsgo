@@ -43,6 +43,9 @@ type Manifest struct {
 	Debuggable bool
 	// CrashReportBuild enables Java crash reports with this release build number.
 	CrashReportBuild string
+	// PlayIntegrityProject is the Google Cloud project number written as
+	// dev.oneo.nsgo.play_integrity_project meta-data for package attest.
+	PlayIntegrityProject int64
 	// Permissions are the permissions the app asks for beyond the
 	// runtime's, by their full names.
 	Permissions []string
@@ -359,6 +362,12 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 		meta := &node{name: xml.Name{Local: "meta-data"}}
 		setAttr(meta, androidNS, "name", "dev.oneo.nsgo.crash_report_build")
 		setAttr(meta, androidNS, "value", m.CrashReportBuild)
+		app.kids = append(app.kids, meta)
+	}
+	if m.PlayIntegrityProject > 0 {
+		meta := &node{name: xml.Name{Local: "meta-data"}}
+		setAttr(meta, androidNS, "name", "dev.oneo.nsgo.play_integrity_project")
+		setAttr(meta, androidNS, "value", strconv.FormatInt(m.PlayIntegrityProject, 10))
 		app.kids = append(app.kids, meta)
 	}
 	if p := child(app, "provider"); p != nil {

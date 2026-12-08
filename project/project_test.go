@@ -826,6 +826,7 @@ web:
 		}
 	}
 }
+
 func TestLoadWebOrientation(t *testing.T) {
 	for _, want := range []string{"", "any", "portrait", "landscape"} {
 		dir := t.TempDir()
@@ -891,5 +892,42 @@ func TestLoadAppleKeychainAccessGroups(t *testing.T) {
 				t.Fatal("KeychainAccessGroups is empty")
 			}
 		})
+	}
+}
+
+func TestAttestConfig(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "name: App\napple:\n  app_attest: production\nandroid:\n  play_integrity_project: 123456789012\n")
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Apple.AppAttest != "production" {
+		t.Errorf("Apple.AppAttest = %q, want production", cfg.Apple.AppAttest)
+	}
+	if cfg.Android.PlayIntegrityProject != 123456789012 {
+		t.Errorf("Android.PlayIntegrityProject = %d, want 123456789012", cfg.Android.PlayIntegrityProject)
+	}
+
+	devDir := t.TempDir()
+	writeYAML(t, devDir, "name: App\napple:\n  app_attest: development\n")
+	cfg, err = project.Load(devDir)
+	if err != nil {
+		t.Fatalf("Load development: %v", err)
+	}
+	if cfg.Apple.AppAttest != "development" {
+		t.Errorf("Apple.AppAttest = %q, want development", cfg.Apple.AppAttest)
+	}
+
+	badApple := t.TempDir()
+	writeYAML(t, badApple, "name: App\napple:\n  app_attest: staging\n")
+	if _, err := project.Load(badApple); err == nil || !strings.Contains(err.Error(), "apple.app_attest") {
+		t.Errorf("invalid apple.app_attest err = %v", err)
+	}
+
+	badAndroid := t.TempDir()
+	writeYAML(t, badAndroid, "name: App\nandroid:\n  play_integrity_project: -5\n")
+	if _, err := project.Load(badAndroid); err == nil || !strings.Contains(err.Error(), "android.play_integrity_project") {
+		t.Errorf("negative android.play_integrity_project err = %v", err)
 	}
 }

@@ -639,6 +639,9 @@ const capNowPlaying = 4
 // capAgeSignals is the fifth capability byte's bit for a runtime that reads extAgeSignals with Play's Age Signals SDK on the classpath (Protocol.CAP_AGE_SIGNALS): one built before it or without the SDK leaves the bit clear and reports Env.CanRequestAgeRange false.
 const capAgeSignals = 8
 
+// capAttest is the fifth capability byte's bit for a runtime that reads extAttest and has Play Integrity on the classpath with android.play_integrity_project configured (Protocol.CAP_ATTEST): one built before it leaves the bit clear so Go never sends extAttest to it.
+const capAttest = 16
+
 // nowPlayingSupported reports whether a runtime with these third and fifth capability bytes publishes Now Playing: it reads extNowPlaying, an extended message, only when it also reads extended messages.
 func nowPlayingSupported(third, fifth byte) bool {
 	return fifth&capNowPlaying != 0 && third&capExtendedMessages != 0
@@ -649,7 +652,12 @@ func ageSignalsSupported(third, fifth byte) bool {
 	return fifth&capAgeSignals != 0 && third&capExtendedMessages != 0
 }
 
-// readFifthCapabilities reads the fifth capability byte, which ends the environment after the fourth, whose bits are all taken; a runtime built before it, which ends at the fourth, reads as having none of its bits. Its bits: capWebSnapshot, capWebSubresources and capNowPlaying.
+// attestSupported reports whether a runtime with these third and fifth capability bytes handles Play Integrity attestation over extAttest.
+func attestSupported(third, fifth byte) bool {
+	return fifth&capAttest != 0 && third&capExtendedMessages != 0
+}
+
+// readFifthCapabilities reads the fifth capability byte, which ends the environment after the fourth, whose bits are all taken; a runtime built before it, which ends at the fourth, reads as having none of its bits. Its bits: capWebSnapshot, capWebSubresources, capNowPlaying, capAgeSignals and capAttest.
 func readFifthCapabilities(r *reader) byte {
 	if len(r.buf) > 0 {
 		return r.byte()

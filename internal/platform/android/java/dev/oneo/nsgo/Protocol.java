@@ -167,6 +167,8 @@ final class Protocol {
                 return true;
             case EXT_AGE_SIGNALS:
                 return true;
+            case EXT_ATTEST:
+                return true;
             default:
                 return false;
         }
@@ -271,10 +273,14 @@ final class Protocol {
     static final int EXT_NOW_PLAYING = 16;
     /** Requests the user's age signals through Play's Age Signals reflection hook (AgeSignals), answered by AGE_SIGNALS_REPLY. */
     static final int EXT_AGE_SIGNALS = 17;
+    /** A JSON command for package attest to the Play Integrity hook (Attestation), answered by ATTEST_REPORT. */
+    static final int EXT_ATTEST = 18;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_NOW_PLAYING and publishes through a MediaSession (capNowPlaying in protocol.go). */
     static final int CAP_NOW_PLAYING = 4;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_AGE_SIGNALS with Play's Age Signals SDK present (capAgeSignals in protocol.go). */
     static final int CAP_AGE_SIGNALS = 8;
+    /** The environment's fifth capability byte's bit for a runtime with Play Integrity on the classpath and android.play_integrity_project configured (capAttest in protocol.go). */
+    static final int CAP_ATTEST = 16;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;
@@ -386,6 +392,8 @@ final class Protocol {
     static final int NOW_PLAYING_COMMAND = 44;
     /** Answers EXT_AGE_SIGNALS with JSON (AgeSignals, agesignals.go). */
     static final int AGE_SIGNALS_REPLY = 45;
+    /** What the Play Integrity hook reports for package attest: JSON (driver.ReportAttest). */
+    static final int ATTEST_REPORT = 46;
 
     // What EXT_NOW_PLAYING asks, as nowplaying.go has them.
     static final int NOW_PLAYING_CLEAR = 0;

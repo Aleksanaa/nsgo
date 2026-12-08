@@ -43,6 +43,8 @@ nsgo
 │   ├── web                              Browser document metadata
 │   ├── audio                            Sounds and players, on core's part
 │   ├── gamepad                          Game controllers in the W3C Standard Gamepad layout
+│   ├── attest                           Device attestation (App Attest / DeviceCheck, Play Integrity)
+│   │   └── appattest                    Stdlib-only Go server verifier for Apple App Attest
 │   ├── desktop                          What only desktops have
 │   │   └── locales                      Its menus' and permission guide's words, which backends read
 │   ├── updater                          Updating the app the platform's way

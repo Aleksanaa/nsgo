@@ -396,6 +396,9 @@ type AppleConfig struct {
 	// SignInWithApple claims com.apple.developer.applesignin for iOS, tvOS and
 	// Mac App Store packages.
 	SignInWithApple bool `yaml:"sign_in_with_apple"`
+	// AppAttest claims com.apple.developer.devicecheck.appattest-environment
+	// ("development" or "production") for iOS, tvOS and Mac App Store packages.
+	AppAttest string `yaml:"app_attest"`
 	// Purchases puts StoreKit's library into macOS, iOS and tvOS packages.
 	Purchases bool `yaml:"purchases"`
 	// ICloud configures Apple iCloud key-value store and ubiquity document
@@ -543,6 +546,10 @@ type AndroidConfig struct {
 	MediaPlayback        bool `yaml:"media_playback"`
 	LoopbackCleartext    bool `yaml:"loopback_cleartext"`
 	UsesCleartextTraffic bool `yaml:"uses_cleartext_traffic"`
+	// PlayIntegrityProject is the Google Cloud project number used by
+	// attest.IntegrityToken (Google Play Integrity Standard API), written to
+	// AndroidManifest.xml as dev.oneo.nsgo.play_integrity_project.
+	PlayIntegrityProject int64 `yaml:"play_integrity_project"`
 }
 
 // StoreCompliance records whether the app's store questionnaires are complete.
@@ -949,6 +956,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateCloud(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateAttest(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateUpdates(); err != nil {

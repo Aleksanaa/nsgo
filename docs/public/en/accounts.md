@@ -156,3 +156,69 @@ Android, Windows, Linux and the web answer `PurchasesUnavailable` for now. Tests
 -keep class com.google.android.gms.tasks.Task { *; }
 -keep interface com.google.android.gms.tasks.OnCompleteListener { *; }
 ```
+
+## Device attestation
+
+Package `attest` proves to your server that requests come from your genuine binary on a genuine device: Apple App Attest (`DCAppAttestService`) and DeviceCheck (`DCDevice`) on iOS 14+, macOS 11+ and tvOS 15+, and Google Play Integrity's Standard Integrity API on Android. Check `attest.Supported(cx)` first; other targets answer `attest.ErrUnsupported`, and apps that do not import `attest` link neither framework nor bridge code.
+
+Configure the Apple entitlement and Android Cloud project number in `nsgo.yaml`:
+
+```yaml
+apple:
+  app_attest: production              # "development" or "production" (com.apple.developer.devicecheck.appattest-environment)
+android:
+  play_integrity_project: 123456789012 # Google Cloud project number for Play Integrity Standard API
+```
+
+On Apple platforms, generate and attest a hardware-backed key against a one-time server challenge hash, then sign each request with `attest.Assert` (or request a DeviceCheck token with `attest.DeviceToken`):
+
+```go
+attest.GenerateKey(cx, func(keyID string, err error) {
+	if err != nil {
+		return
+	}
+	challengeHash := sha256.Sum256(serverChallenge)
+	attest.AttestKey(cx, keyID, challengeHash[:], func(obj []byte, err error) {
+		if err == nil {
+			registerKeyOnServer(keyID, obj)
+		}
+	})
+})
+
+reqHash := sha256.Sum256(requestBody)
+attest.Assert(cx, savedKeyID, reqHash[:], func(assertion []byte, err error) {
+	if err == nil {
+		sendSignedRequest(savedKeyID, assertion, requestBody)
+	}
+})
+```
+
+On your server, import `github.com/nsgo-dev/nsgo/attest/appattest` (standard library only, no UI engine) to verify attestations and assertions against Apple's embedded App Attestation Root CA and enforce strictly increasing counters:
+
+```go
+att, err := appattest.VerifyAttestation(obj, keyID, challengeHash[:], "TEAMID.com.example.app", nil)
+// Persist att.PublicKey and att.Counter (0) for keyID.
+
+res, err := appattest.VerifyAssertion(assertion, reqHash[:], savedPubKey, "TEAMID.com.example.app", savedCounter)
+// Reused counters return appattest.ErrCounterReused; persist res.Counter on success.
+```
+
+On Android, request a Play Integrity token bound to your request hash and decode it on your server with Google's Play Integrity API:
+
+```go
+attest.IntegrityToken(cx, requestHash, func(token string, err error) {
+	if err == nil {
+		sendRequestWithIntegrityToken(token, requestBody)
+	}
+})
+```
+
+Android apps using Play Integrity include `com.google.android.play:integrity` in their Gradle dependencies and keep the reflected classes when shrinking:
+
+```proguard
+-keep class com.google.android.play.core.integrity.** { *; }
+-keep class com.google.android.gms.tasks.Task { *; }
+-keep interface com.google.android.gms.tasks.OnCompleteListener { *; }
+```
+
+In headless tests, configure `nsgotest.App.SetAttestSupported`, `SetAttestResponses`, `SetAttestError` or `SetAttester`.

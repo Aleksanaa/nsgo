@@ -738,6 +738,9 @@ func (p *project) xcodeEntitlements(widgets, clip bool) map[string]any {
 	if p.IOS.DeclaredAgeRange {
 		ents[declaredAgeRangeEntitlement] = true
 	}
+	if p.Apple.AppAttest != "" && !clip {
+		ents[appAttestEntitlement] = p.Apple.AppAttest
+	}
 	if clip {
 		ents["com.apple.developer.associated-appclip-app-identifiers"] = []any{"$(AppIdentifierPrefix)" + p.AppClip.ID}
 	}
