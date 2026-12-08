@@ -4,9 +4,10 @@ import (
 	"time"
 )
 
-// EventKind is what a platform reports about a view.
+// EventKind is what a platform reports about a view or the application.
 type EventKind uint8
 
+// View-subscribable event kinds: each has its own bit (1 << k) in EventMask (1..63).
 const (
 	// EventPress is a completed press: tap, click or accessibility action.
 	EventPress EventKind = iota + 1
@@ -24,9 +25,18 @@ const (
 	// platform knows them.
 	EventMouseEnter
 	EventMouseLeave
+	// EventMouseMove is the mouse moving over the view, with or without a
+	// button down, or a modifier key changing while it rests there with
+	// none down: Point, Page and Modifiers as EventContextMenu's, and
+	// Button. Android's runtime numbers it EVENT_HOVER_MOVE.
+	EventMouseMove
+	// EventMouseDown reports a mouse button going down on view ID (Button, Count the consecutive click count, Point in the view, Page in its root view, Modifiers the keys held), or with ID 0 when no view under the pointer hears mouse buttons and the surface asked for held mouse buttons (MountItem.HeldMouseButtons). Its bit in a view's mask means the view hears mouse buttons, going down and coming up (EventMouseUp).
+	EventMouseDown
 	// EventFocus and EventBlur follow keyboard focus.
 	EventFocus
 	EventBlur
+	// EventKeyDown reports a key going down on view ID, which has the keyboard focus, before the keymap matches it: Text is the key's name as NormalizeKey writes it without modifiers ("k", "space", "f5", or "shift", "ctrl", "alt" and "meta" for a modifier pressed alone), Modifiers the keys held, the pressed one included, and Repeat whether it is a held key's auto-repeat. Its bit in a view's mask means the view hears keys, going down and coming up (EventKeyUp). The platform asks the engine synchronously (Engine.DispatchKeyDown) and takes the key from the keymap and the view when the view's handler consumes it. Where no view that hears keys has the focus and the surface asked for held keys (MountItem.HeldKeys), it reports the down asynchronously with ID 0 and consumes nothing.
+	EventKeyDown
 	// EventChangeText carries a text field's text after a user edit
 	// (Text) and the edit's number (Count).
 	EventChangeText
@@ -43,24 +53,10 @@ const (
 	// EventPressOutside is a press starting outside the overlay ID, at
 	// Point in surface points.
 	EventPressOutside
-	// EventBack is Escape, the back button or gesture, or the browser's
-	// back; the engine routes it to the topmost overlay, modal or stack.
-	// With the ID of a screen it is that screen's header's back button or
-	// swipe, which goes to the screen's stack while the screen is on top.
-	EventBack
-	// EventAlert answers ItemAlert Count with the button at Index, or -1.
-	EventAlert
-	// EventClipboard answers ItemReadClipboard Count with what it read:
-	// the Text, the image in Data (a *ClipboardImage, nil for none), the
-	// files' URIs, or whether the clipboard has text or an image
-	// (Finished).
-	EventClipboard
 	// EventContextMenu is a secondary click (right click, control click)
 	// on ID at Point in the view's coordinates and Page in its root
 	// view's, with the Modifiers held.
 	EventContextMenu
-	// EventKey is a key press matching a binding of the keymap, Count the ID of the binding FindKey chose (KeyBinding.ID): the engine runs that binding if it still lives and may fire, and no other in its place.
-	EventKey
 	// EventPan follows an active pan: its phase (Phase), translation
 	// (Point) and velocity (Velocity).
 	EventPan
@@ -69,8 +65,6 @@ const (
 	// (Velocity.X).
 	EventPinch
 	EventRotation
-	// EventMenu is an application menu item chosen (Count, its ID).
-	EventMenu
 	// EventMessage carries what a web view's page posted (Text), with the Origin and URL of the frame that posted it and whether that frame is the page's top one (MainFrame).
 	EventMessage
 	// EventNavigationStateChange is a web view's page or history changing
@@ -81,21 +75,26 @@ const (
 	// EventBuffer is a video starting or stopping waiting for data
 	// (Buffering).
 	EventBuffer
+	// EventVideoPause reports that the platform paused video ID, not the app's Paused: Index is why (VideoPauseInterruption, ...).
+	EventVideoPause
+	// EventVideoPlay reports that the platform played video ID, not the app's Paused.
+	EventVideoPlay
+	// EventWebOpenWindow carries a WebWindowRequest in Data for a web view.
+	EventWebOpenWindow
 	// EventFileDragEnter and EventFileDragLeave follow files dragged over
 	// the view that would receive them, and EventFileDrop delivers them
 	// (URIs).
 	EventFileDragEnter
 	EventFileDragLeave
 	EventFileDrop
+	// EventDragFilesEnd reports that a drag of files out of the app, which a press on view ID started from its ViewProps.DragFiles, ended: Index is the DragOperation the destination took, DragOperationNone when the drag was cancelled or dropped where nothing took the files. Its bit in a view's mask means a drag on the view carries files out.
+	EventDragFilesEnd
 	// EventNative is an event a native view's component emitted: its
 	// name (Text) and Data.
 	EventNative
 	// EventNativeSize is the size a native view's component asks for
 	// (Size).
 	EventNativeSize
-	// EventAnimation reports an animation's end or a value read (Count,
-	// the request), with Finished and the value's Value.
-	EventAnimation
 	// EventScrollDragStart and EventScrollDragEnd bracket the user
 	// dragging a scroll view, its content or its scroll bar, and
 	// EventMomentumStart and EventMomentumEnd the glide or snap after;
@@ -105,12 +104,13 @@ const (
 	EventScrollDragEnd
 	EventMomentumStart
 	EventMomentumEnd
+	// EventScrollEnd says a scroll view came to rest: a drag that set
+	// nothing in motion ended, or a glide, a snap, an animated scroll or
+	// the wheel's turns did; with the offset as EventScroll's.
+	EventScrollEnd
 	// EventRefresh is the user pulling a refreshable scroll view past
 	// its top; the platform shows its spinner until a config says else.
 	EventRefresh
-	// EventImageInfo answers ItemImageInfo Count with the image's Size in
-	// pixels, or the error in Text.
-	EventImageInfo
 	// EventSelectionChange carries a text field's selection after the user moved it: Index to Count, in UTF-16 units. On a selection area it carries the selected text as a copy gives it (Text) and the box of the texts its selection touches, in the area (Point and Size), no Text and no Size for no selection; the platform sends it again when either changes, or when the ranges do. Ranges is what each text of the area has selected, in document order, nil on a platform that does not report them.
 	EventSelectionChange
 	// EventKeyPress is a key typed in a text field (Text: what it enters,
@@ -126,17 +126,6 @@ const (
 	// CanvasNode names the node's ID (and Value/HasValue carry an
 	// optional target value).
 	EventAccessibilityAction
-	// EventRequestClose asks to close the modal ID for the reason Text
-	// ("swipe" for an iOS sheet); Finished says the platform closed it.
-	EventRequestClose
-	// EventModalSize is the Size and Insets of a modal the platform
-	// presents at a size of its own, such as an iOS sheet.
-	EventModalSize
-	// EventMouseMove is the mouse moving over the view, with or without a
-	// button down, or a modifier key changing while it rests there with
-	// none down: Point, Page and Modifiers as EventContextMenu's, and
-	// Button. Android's runtime numbers it EVENT_HOVER_MOVE.
-	EventMouseMove
 	// EventDownload reports a download of a web view that asked for them
 	// (Data, a *WebDownload).
 	EventDownload
@@ -153,8 +142,69 @@ const (
 	// EventPaste is what the user pasted into an input (Data, a
 	// *PasteEvent), before the text it inserts is reported.
 	EventPaste
+	// EventWheel is a mouse wheel's turn or a touchpad's scroll over a
+	// view at Point, moving the content by Delta, with the Modifiers held.
+	// Precise marks a touch surface's, whose gesture reports its Phase;
+	// a wheel's turns are GestureChanged. A gesture let go where the
+	// platform has no momentum of its own ends with its Velocity.
+	EventWheel
+
+	// eventMaskEnd is one past the last view-subscribable EventKind; it
+	// must stay <= 64 so every maskable kind has its own bit in EventMask.
+	eventMaskEnd
+)
+
+// Compile-time check that every view-subscribable EventKind fits in EventMask (bits 1..63).
+const _ = uint(64 - int(eventMaskEnd))
+
+// Non-mask event kinds: answers to service items, surface/window/app events,
+// modal and screen reports, and view events enabled by another kind's bit or a
+// view config. Numbered from 64 so none can share a bit with EventMask.
+const (
+	// EventBack is Escape, the back button or gesture, or the browser's
+	// back; the engine routes it to the topmost overlay, modal or stack.
+	// With the ID of a screen it is that screen's header's back button or
+	// swipe, which goes to the screen's stack while the screen is on top.
+	EventBack EventKind = 64 + iota
+	// EventBackStarted says a back gesture began, before its EventBack or
+	// EventBackCancelled: the engine answers with ItemBackPreview and lays
+	// the screen it would uncover out under the one it pops.
+	EventBackStarted
+	// EventBackCancelled says the back gesture EventBackStarted announced
+	// was given up.
+	EventBackCancelled
+	// EventAlert answers ItemAlert Count with the button at Index, or -1.
+	EventAlert
+	// EventClipboard answers ItemReadClipboard Count with what it read:
+	// the Text, the image in Data (a *ClipboardImage, nil for none), the
+	// files' URIs, or whether the clipboard has text or an image
+	// (Finished).
+	EventClipboard
+	// EventKey is a key press matching a binding of the keymap, Count the ID of the binding FindKey chose (KeyBinding.ID): the engine runs that binding if it still lives and may fire, and no other in its place.
+	EventKey
+	// EventMenu is an application menu item chosen (Count, its ID).
+	EventMenu
+	// EventAnimation reports an animation's end or a value read (Count,
+	// the request), with Finished and the value's Value.
+	EventAnimation
+	// EventImageInfo answers ItemImageInfo Count with the image's Size in
+	// pixels, or the error in Text.
+	EventImageInfo
+	// EventRequestClose asks to close the modal ID for the reason Text
+	// ("swipe" for an iOS sheet); Finished says the platform closed it.
+	EventRequestClose
+	// EventModalSize is the Size and Insets of a modal the platform
+	// presents at a size of its own, such as an iOS sheet.
+	EventModalSize
+	// EventModalShown and EventModalDismissed report that the platform
+	// finished presenting modal ID and taking it away, where it says so.
+	EventModalShown
+	EventModalDismissed
 	// EventScreenHeader is the height of a screen's system header bar (Value), its large title shown, as the platform measured it; the status bar above it is the core's to add. Size.Width, when positive, is the room the bar leaves for its TitleView between its ends.
 	EventScreenHeader
+	// EventScreenInsets reports what covers screen ID's content (Insets):
+	// its header and the system's bars, where the platform measures them.
+	EventScreenInsets
 	// EventOpenURL answers ItemOpenURL Count with whether the URL opened
 	// (Finished).
 	EventOpenURL
@@ -163,23 +213,6 @@ const (
 	// EventMenuClosed answers ItemPopupMenu Count once its menu closed,
 	// after the EventMenu of an item chosen.
 	EventMenuClosed
-	// EventBackStarted says a back gesture began, before its EventBack or
-	// EventBackCancelled: the engine answers with ItemBackPreview and lays
-	// the screen it would uncover out under the one it pops.
-	EventBackStarted
-	// EventBackCancelled says the back gesture EventBackStarted announced
-	// was given up.
-	EventBackCancelled
-	// EventScrollEnd says a scroll view came to rest: a drag that set
-	// nothing in motion ended, or a glide, a snap, an animated scroll or
-	// the wheel's turns did; with the offset as EventScroll's.
-	EventScrollEnd
-	// EventWheel is a mouse wheel's turn or a touchpad's scroll over a
-	// view at Point, moving the content by Delta, with the Modifiers held.
-	// Precise marks a touch surface's, whose gesture reports its Phase;
-	// a wheel's turns are GestureChanged. A gesture let go where the
-	// platform has no momentum of its own ends with its Velocity.
-	EventWheel
 	// EventFiles answers ItemPickFiles Count with the files picked (Data,
 	// a []File), ItemPickDirectories Count with the folders picked (a
 	// []Directory), none when the user cancelled, ItemOpenDirectory Count
@@ -194,15 +227,9 @@ const (
 	// app may install packages and ItemInstallSettings Count with whether
 	// the setting opened (all Finished). ItemCapture returns the PNG in Data ([]byte), and ItemRenderDrawing returns the rendered *image.RGBA in Data; Text is what failed.
 	EventFiles
-	// EventModalShown and EventModalDismissed report that the platform
-	// finished presenting modal ID and taking it away, where it says so.
-	EventModalShown
-	EventModalDismissed
-	// EventScreenInsets reports what covers screen ID's content (Insets):
-	// its header and the system's bars, where the platform measures them.
-	EventScreenInsets
 	// EventWindowClose reports that the user asked to close the surface's
-	// window; the core closes it unless the app keeps it.
+	// window; the core closes it unless the app keeps it. Surface and app
+	// events handled by core's surfaceEvent stay at or above EventWindowClose.
 	EventWindowClose
 	// EventWindowHidden reports that the platform hid the surface's
 	// window, as a panel hides when it loses the focus.
@@ -246,13 +273,13 @@ const (
 	EventOverlayPermission
 	// EventWindowEnded reports that the platform ended the surface's window itself, for the reason Index (OverlayEndDenied, ...), as Android ends an overlay it refuses or removes and iOS a scene the system discards: the core closes it, and OnClosing has no say.
 	EventWindowEnded
-	// EventPermission answers ItemPermission Count, after the kinds Android's Protocol.java mirrors: Index is the permission's status (PermissionNotAsked, ...), and Finished says whether PermissionOpenSettings opened the settings.
+	// EventPermission answers ItemPermission Count: Index is the permission's status (PermissionNotAsked, ...), and Finished says whether PermissionOpenSettings opened the settings.
 	EventPermission
 	// EventAudio reports sound or player Count (Data, an *AudioEvent).
 	EventAudio
-	// EventWindowPlacementFailed reports that a panel could not be placed at the requested screen rectangle. Text explains the platform reason. It is appended so Android's wire event numbers stay compatible.
+	// EventWindowPlacementFailed reports that a panel could not be placed at the requested screen rectangle. Text explains the platform reason.
 	EventWindowPlacementFailed
-	// EventHotKeyState answers global shortcut Count of the latest ItemHotKeys with its registration state, a HotKeyState, in Index, after the kinds Android's Protocol.java mirrors so that they keep their values.
+	// EventHotKeyState answers global shortcut Count of the latest ItemHotKeys with its registration state, a HotKeyState, in Index.
 	EventHotKeyState
 	// EventAuthSession reports auth session Count (Data, an *AuthEvent).
 	EventAuthSession
@@ -260,7 +287,7 @@ const (
 	EventOpenLinks
 	// EventSignInWithApple answers ItemSignInWithApple or ItemAppleCredentialState Count: Data an *AppleCredential or Index a credential's state, else Text why it failed (AppleSignInCancelled, ...).
 	EventSignInWithApple
-	// EventDockMenu reports the app icon menu's item Count chosen, after the kinds Android's Protocol.java mirrors.
+	// EventDockMenu reports the app icon menu's item Count chosen.
 	EventDockMenu
 	// EventSpeak reports utterance Count's end, or answers ItemSpeak Count's SpeakVoices (Data, a *SpeakEvent).
 	EventSpeak
@@ -274,10 +301,10 @@ const (
 	EventWebCookies
 	// EventOpenScene reports that the platform connected a scene beyond the ones the app shows, which it numbers Count, as iPadOS connects one for each window the user opens: the core opens a SurfaceScene showing the main view, whose ItemOpenSurface names Count as its Scene for the platform to attach.
 	EventOpenScene
-	// EventKeyUp reports a key coming up that went down while view ID had the keyboard focus, or with ID 0 one that went down while no view hearing keys had it, after its EventKeyDown: Text is the name the down reported, Modifiers the keys still held, the released one not among them, and Repeat false. The platform reports it asynchronously (Engine.Dispatch), as an up cannot be consumed, for each down it reported, wherever the focus has gone since, and an up for every key still held when the window loses the focus. It names a view but is never in a mask: a view that hears keys has EventKeyDown's bit, which a kind past 63 could not have, as Android's runtime shifts a kind into a 64-bit mask.
+	// EventKeyUp reports a key coming up that went down while view ID had the keyboard focus, or with ID 0 one that went down while no view hearing keys had it, after its EventKeyDown: Text is the name the down reported, Modifiers the keys still held, the released one not among them, and Repeat false. The platform reports it asynchronously (Engine.Dispatch), as an up cannot be consumed, for each down it reported, wherever the focus has gone since, and an up for every key still held when the window loses the focus. It names a view but is never in a mask: a view that hears keys has EventKeyDown's bit.
 	EventKeyUp
 
-	// EventMouseUp reports a mouse button coming up (Button, Count the consecutive click count, Point in the view, Page in its root view, Modifiers the keys held) on the view its down went to (ID), or with ID 0 when no view hearing mouse buttons was under the pointer, and for every held button when the window loses focus (with zero Count and Modifiers). Like EventKeyUp, it is never in a mask: a view that hears mouse buttons has EventMouseDown's bit, which a kind past 63 could not have.
+	// EventMouseUp reports a mouse button coming up (Button, Count the consecutive click count, Point in the view, Page in its root view, Modifiers the keys held) on the view its down went to (ID), or with ID 0 when no view hearing mouse buttons was under the pointer, and for every held button when the window loses focus (with zero Count and Modifiers). Like EventKeyUp, it is never in a mask: a view that hears mouse buttons has EventMouseDown's bit.
 	EventMouseUp
 	// EventGPU reports a GPU view lifecycle, resize, error, or readback event for view ID (Data, a *GPUEvent). It is never in an EventMask.
 	EventGPU
@@ -342,18 +369,6 @@ type SharedDelivery struct {
 	Acknowledge func()
 }
 
-// EventVideoPause reports that the platform paused video ID, not the app's Paused: Index is why (VideoPauseInterruption, ...). An EventMask has no room for another kind, so it shares EventImageInfo's, an answer that names no view and is never in a mask; Android's Protocol.java mirrors it.
-const EventVideoPause EventKind = EventImageInfo
-
-// EventKeyDown reports a key going down on view ID, which has the keyboard focus, before the keymap matches it: Text is the key's name as NormalizeKey writes it without modifiers ("k", "space", "f5", or "shift", "ctrl", "alt" and "meta" for a modifier pressed alone), Modifiers the keys held, the pressed one included, and Repeat whether it is a held key's auto-repeat. Its bit in a view's mask means the view hears keys, going down and coming up (EventKeyUp). The platform asks the engine synchronously (Engine.DispatchKeyDown) and takes the key from the keymap and the view when the view's handler consumes it. Where no view that hears keys has the focus and the surface asked for held keys (MountItem.HeldKeys), it reports the down asynchronously with ID 0 and consumes nothing. An EventMask has no room for another kind, so it shares EventKey's, a binding's press that names no view and so is never in a view's mask: a binding's press has a Count, and a key down has an ID, or neither when no view hears it.
-const EventKeyDown EventKind = EventKey
-
-// EventMouseDown reports a mouse button going down on view ID (Button, Count the consecutive click count, Point in the view, Page in its root view, Modifiers the keys held), or with ID 0 when no view under the pointer hears mouse buttons and the surface asked for held mouse buttons (MountItem.HeldMouseButtons). Its bit in a view's mask means the view hears mouse buttons, going down and coming up (EventMouseUp). An EventMask has no room for another kind, so it shares EventAlert's, an answer that names no view and never carries a Button: a mouse button down always has Button != MouseButtonNone.
-const EventMouseDown EventKind = EventAlert
-
-// EventDragFilesEnd reports that a drag of files out of the app, which a press on view ID started from its ViewProps.DragFiles, ended: Index is the DragOperation the destination took, DragOperationNone when the drag was cancelled or dropped where nothing took the files. Its bit in a view's mask means a drag on the view carries files out. An EventMask has no room for another kind, so it shares EventOpenURL's, an answer that names no view: one with an ID is a drag's end.
-const EventDragFilesEnd EventKind = EventOpenURL
-
 // What the destination of a drag of files out of the app did with them, in EventDragFilesEnd's Index, as core.DragOperation.
 const (
 	DragOperationNone = iota
@@ -361,13 +376,6 @@ const (
 	DragOperationMove
 	DragOperationLink
 )
-
-// EventVideoPlay reports that the platform played video ID, not the app's Paused. It shares EventMenuClosed's kind as EventVideoPause shares EventImageInfo's.
-const EventVideoPlay EventKind = EventMenuClosed
-
-// EventWebOpenWindow carries a WebWindowRequest in Data. A web view and a
-// video use the same bit for different events.
-const EventWebOpenWindow EventKind = EventEnd
 
 // Why EventVideoPause says a video paused, as core.VideoPauseReason.
 const (
@@ -393,11 +401,11 @@ const (
 	ModalityPointer
 )
 
-// EventMask is a set of event kinds.
+// EventMask is a set of view-subscribable event kinds (1..63).
 type EventMask uint64
 
 // Has reports whether m holds k.
-func (m EventMask) Has(k EventKind) bool { return m&(1<<k) != 0 }
+func (m EventMask) Has(k EventKind) bool { return k > 0 && k < eventMaskEnd && m&(1<<k) != 0 }
 
 // SelectionGeometry is what a platform measures of a selection area's selection itself, in the area: Range the box of the selected lines and Focus the zero-width caret where the selection ends as the user moved it.
 type SelectionGeometry struct {

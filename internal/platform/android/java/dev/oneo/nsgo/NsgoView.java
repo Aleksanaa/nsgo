@@ -344,7 +344,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         @Override public int target() {
             if ((focusKeyUse() & Protocol.KEY_USE_TEXT) != 0) return -1;
             Node node = byView.get(findFocus());
-            return node != null && node.has(Protocol.EVENT_KEY) ? node.id : 0;
+            return node != null && node.has(Protocol.EVENT_KEY_DOWN) ? node.id : 0;
         }
         @Override public boolean heldKeys() { return reportHeldKeys; }
         @Override public void send(int request, int target, HardwareKeys.Event event) {
@@ -8243,7 +8243,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
 
         boolean has(int kind) {
-            return (events & (1L << kind)) != 0;
+            return kind > 0 && kind < 64 && (events & (1L << kind)) != 0;
         }
 
         /** Whether the node offers the accessibility action name. */

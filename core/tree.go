@@ -2856,40 +2856,21 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	if ev.Kind >= driver.EventWindowClose && t.surfaceEvent(ev) {
 		return
 	}
-	// A video's pause and play share their kinds with the answers EventImageInfo and EventMenuClosed, which name no view: one for a view is the video's, or a removed video's.
-	if (ev.Kind == driver.EventVideoPause || ev.Kind == driver.EventVideoPlay) && ev.ID != 0 {
-		if n := t.node(ev.ID); n != nil && n.video != nil {
-			t.dispatchVideo(n, ev)
-		}
-		return
-	}
-	// A key down shares its kind with a binding's press, which has a Count: a key down has an ID, or neither when no view that hears keys has the focus.
-	if ev.Kind == driver.EventKeyDown && (ev.ID != 0 || ev.Count == 0) {
+	switch ev.Kind {
+	case driver.EventKeyDown:
 		t.keyDown(ev)
 		return
-	}
-	if ev.Kind == driver.EventKeyUp {
+	case driver.EventKeyUp:
 		t.keyUp(ev)
 		return
-	}
-	// A drag of files out of a view ends with EventOpenURL's kind, an answer that names no view.
-	if ev.Kind == driver.EventDragFilesEnd && ev.ID != 0 {
-		if n := t.node(ev.ID); n != nil && n.h.dragFilesEnd != nil {
-			end := n.h.dragFilesEnd
-			t.within(n.owner, func() { end(DragOperation(ev.Index)) })
+	case driver.EventMouseDown:
+		if ev.Button != driver.MouseButtonNone {
+			t.mouseButton(ev, true)
 		}
 		return
-	}
-	// A mouse button down shares its kind with EventAlert, which carries no Button: a mouse button down always has Button != MouseButtonNone.
-	if ev.Kind == driver.EventMouseDown && ev.Button != driver.MouseButtonNone {
-		t.mouseButton(ev, true)
-		return
-	}
-	if ev.Kind == driver.EventMouseUp {
+	case driver.EventMouseUp:
 		t.mouseButton(ev, false)
 		return
-	}
-	switch ev.Kind {
 	case driver.EventPointerDelta, driver.EventPointerUnlocked:
 		t.pointerLockEvent(ev)
 		return
@@ -3369,6 +3350,11 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	case driver.EventFileDrop:
 		if h.fileDrop != nil && !n.labelProps().Disabled {
 			t.within(n.owner, func() { h.fileDrop(ev.URIs) })
+		}
+	case driver.EventDragFilesEnd:
+		if h.dragFilesEnd != nil {
+			end := h.dragFilesEnd
+			t.within(n.owner, func() { end(DragOperation(ev.Index)) })
 		}
 	case driver.EventLoadStart:
 		call(h.loadStart)

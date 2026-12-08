@@ -344,7 +344,7 @@ func TestMouseButtonDownAndUpDeliverAllFiveButtons(t *testing.T) {
 	if len(ups) != 7 || ups[6].Clicks != 0 || ups[6].Button != MouseButtonMiddle {
 		t.Fatalf("focus-loss release: %+v", ups[len(ups)-1])
 	}
-	// EventAlert shares EventMouseDown's kind, distinguished by Button == MouseButtonNone.
+	// EventAlert is distinct from EventMouseDown and routes to the alert callback.
 	h.tree.root.ShowAlert(AlertConfig{Title: "Hi", Actions: []AlertAction{{Label: "OK"}}}, func(i int) { alerted = i + 1 })
 	b = h.commit()
 	var alertID uint32

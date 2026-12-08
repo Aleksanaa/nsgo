@@ -140,7 +140,7 @@ func TestFileDropReachesHandlers(t *testing.T) {
 	}
 }
 
-// A view offering files to drag out sends their snapshot and the bit that says it drags files, follows the list as it changes, and hears how the drag ended; an answer to an OpenURL, which shares the kind, names no view and stays an answer.
+// A view offering files to drag out sends their snapshot and the bit that says it drags files, follows the list as it changes, and hears how the drag ended; an answer to an OpenURL stays an answer.
 func TestDragFilesOutReachesProps(t *testing.T) {
 	var ended []DragOperation
 	var files *Signal[[]string]
