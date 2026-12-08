@@ -432,6 +432,11 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		drawn.Background = 0
 		vs = &drawn
 	}
+	if vs.Animation.Active() && v.surface != nil && v.surface.motionReduced() {
+		drawn := *vs
+		drawn.Animation = driver.KeyframeAnimation{}
+		vs = &drawn
+	}
 	v.followScale(vs)
 	// A view created by an earlier batch shows the default style.
 	var shown *driver.ViewStyle
@@ -457,7 +462,7 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		v.drawn = &cp
 	}
 	v.styled = true
-	if vs.Transform != (driver.Transform{}) || vs.Animation.Keyframes != 0 {
+	if vs.Transform != (driver.Transform{}) || vs.Animation.Active() {
 		v.transformed = true
 	}
 }

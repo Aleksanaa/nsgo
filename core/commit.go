@@ -1584,6 +1584,11 @@ func (n *node) viewStyle() driver.ViewStyle {
 	if vs.Effects != nil && vs.Effects.Equal(n.sent.viewStyle.Effects) {
 		vs.Effects = n.sent.viewStyle.Effects
 	}
+	// Custom keyframes equal to what was sent keep the same pointer so
+	// unrelated style updates do not restart the running animation.
+	if vs.Animation.Equal(n.sent.viewStyle.Animation) {
+		vs.Animation = n.sent.viewStyle.Animation
+	}
 	// Custom cursors copy any Pixels once per version (so the app may reuse
 	// its buffer after commit) and keep the sent pointer while unchanged.
 	if customCursorEnabled && vs.CursorImage != nil {

@@ -441,8 +441,8 @@ func (p *screenPainter) keyframe(v *view, st *driver.ViewStyle, w, h float64) fl
 	if running {
 		p.animating = true
 	}
-	if k.TranslateY != 0 {
-		p.translate(0.0, float64(k.TranslateY)*h)
+	if k.TranslateX != 0 || k.TranslateY != 0 {
+		p.translate(float64(k.TranslateX)*w, float64(k.TranslateY)*h)
 	}
 	if k.Rotate != 0 || k.Scale != 1 {
 		p.translate(w/2, h/2)

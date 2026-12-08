@@ -340,6 +340,9 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		v.native.Send(sel("setClipsToBounds:"), false)
 		drawn.Clip = false
 	}
+	if drawn.Animation.Active() && v.surface != nil && v.surface.motionReduced() {
+		drawn.Animation = driver.KeyframeAnimation{}
+	}
 	v.followScale(&drawn)
 	// A view created by an earlier batch shows the default style.
 	var shown *driver.ViewStyle

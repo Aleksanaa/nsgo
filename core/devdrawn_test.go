@@ -486,6 +486,74 @@ func TestDevDrawnFollowsPanValuesAndFollowTransition(t *testing.T) {
 	approxBounds(t, "draggable panned", tree.drawnBounds(drag), Bounds{Origin: Point{X: 45, Y: 40}, Size: Size{Width: 40, Height: 40}}, 0.01)
 }
 
+func TestCustomKeyframesCommitStabilityAndDevDrawn(t *testing.T) {
+	clock := NewManualClock(time.Unix(1000, 0))
+	frameWanted := 0
+	root := NewRoot(RootOptions{
+		CheckCommits: true,
+		Post:         func(fn func()) { fn() },
+		Clock:        clock,
+		RequestFrame: func() { frameWanted++ },
+	})
+	tree := NewTree(root, ApproxTextEngine{})
+	tree.Resize(Size{Width: 200, Height: 200}, Geometry{})
+
+	var bg *Signal[Color]
+	var low *Signal[float32]
+	tree.Mount(func(cx *Scope) Node {
+		bg = NewSignal(cx, RGB(0xff0000))
+		low = NewSignal(cx, float32(0.35))
+		return Group{
+			View{Style: Style{FlexGrow: 1}, Children: []Node{
+				View{TestID: "dot", StyleFunc: func() Style {
+					return Style{
+						Position: Absolute, Left: Pt(10), Top: Pt(10), Width: Pt(20), Height: Pt(20),
+						Background: bg.Get(),
+						Animation: KeyframeAnimation{
+							Keyframes: CustomKeyframes(
+								KeyframeStep{Offset: 0, Opacity: Alpha(1)},
+								KeyframeStep{Offset: 0.5, Opacity: Alpha(low.Get())},
+								KeyframeStep{Offset: 1, Opacity: Alpha(1)},
+							),
+							Duration: 1200 * time.Millisecond,
+						},
+					}
+				}},
+			}},
+			audit,
+		}
+	})
+	first := tree.Commit()
+	dot := findByTestID(tree.view, "dot")
+	if first == nil {
+		t.Fatal("initial commit was nil")
+	}
+	if frameWanted != 0 {
+		t.Fatalf("opacity-only custom keyframes requested %d audit frames, want 0", frameWanted)
+	}
+	initialAnim := dot.sent.viewStyle.Animation
+
+	// Changing an unrelated style field rebuilds CustomKeyframes with identical stops:
+	// commit must preserve the same Animation pointer so platforms do not restart it.
+	bg.Set(RGB(0x00ff00))
+	second := tree.Commit()
+	if second == nil {
+		t.Fatal("background change did not commit")
+	}
+	if dot.sent.viewStyle.Animation != initialAnim {
+		t.Fatal("equal custom keyframes changed pointer identity across unrelated style update")
+	}
+
+	// Changing a stop must produce a distinct Animation value so platforms restart it.
+	low.Set(0.5)
+	if third := tree.Commit(); third == nil {
+		t.Fatal("keyframe stop change did not commit")
+	}
+	if dot.sent.viewStyle.Animation == initialAnim {
+		t.Fatal("changed custom keyframes kept old pointer identity")
+	}
+}
+
 func findByTestID(n *node, id string) *node {
 	if n == nil || n.deleted {
 		return nil

@@ -182,6 +182,147 @@ func TestKeyframesRunTheirCycles(t *testing.T) {
 	}
 }
 
+func TestCustomKeyframesCycleAtAndNormalize(t *testing.T) {
+	// Recording dot pulsing opacity 1 -> 0.35 -> 1 over 1.2 s.
+	pulse := KeyframeAnimation{
+		Keyframes: CustomKeyframes(
+			KeyframeStep{Offset: 0, Opacity: Alpha(1)},
+			KeyframeStep{Offset: 0.5, Opacity: Alpha(0.35)},
+			KeyframeStep{Offset: 1, Opacity: Alpha(1)},
+		),
+		Duration: 1200 * time.Millisecond,
+	}
+	if !pulse.Active() {
+		t.Fatal("custom pulse animation reported inactive")
+	}
+	if pulse.Keyframes.MovesBounds() {
+		t.Fatal("opacity-only custom keyframes reported MovesBounds = true")
+	}
+	d, frames := pulse.Cycle()
+	if d != 1200*time.Millisecond || len(frames) != 3 {
+		t.Fatalf("Cycle() = (%v, len %d), want (1.2s, 3)", d, len(frames))
+	}
+	if frames[0].Opacity != 1 || frames[0].Scale != 1 ||
+		math.Abs(float64(frames[1].Opacity-0.35)) > 1e-6 || frames[1].Scale != 1 ||
+		frames[2].Opacity != 1 || frames[2].Scale != 1 {
+		t.Fatalf("Cycle() frames = %+v", frames)
+	}
+	for _, tc := range []struct {
+		t    time.Duration
+		want float32
+	}{
+		{0, 1},
+		{300 * time.Millisecond, 0.675},
+		{600 * time.Millisecond, 0.35},
+		{900 * time.Millisecond, 0.675},
+		{1200 * time.Millisecond, 1},
+		{1800 * time.Millisecond, 0.35},
+	} {
+		k, running := pulse.At(tc.t)
+		if !running || math.Abs(float64(k.Opacity-tc.want)) > 1e-5 || k.Scale != 1 {
+			t.Errorf("pulse.At(%v) = (%+v, %v), want opacity %g, running true", tc.t, k, running, tc.want)
+		}
+	}
+
+	// Countdown digit popping in from scale 1.3 and opacity 0 over 300 ms, once, with easing.
+	pop := KeyframeAnimation{
+		Keyframes: CustomKeyframes(
+			KeyframeStep{Offset: 0, Opacity: Alpha(0), Scale: 1.3},
+			KeyframeStep{Offset: 1, Opacity: Alpha(1), Scale: 1},
+		),
+		Duration:   300 * time.Millisecond,
+		Easing:     EaseOut,
+		Iterations: 1,
+	}
+	if !pop.Keyframes.MovesBounds() {
+		t.Fatal("scale custom keyframes reported MovesBounds = false")
+	}
+	if k, running := pop.At(0); !running || k.Opacity != 0 || math.Abs(float64(k.Scale-1.3)) > 1e-6 {
+		t.Errorf("pop.At(0) = (%+v, %v)", k, running)
+	}
+	if k, running := pop.At(150 * time.Millisecond); !running || k.Opacity <= 0.5 || k.Scale >= 1.15 {
+		t.Errorf("pop.At(150ms) with EaseOut = (%+v, %v), want eased progress > 0.5", k, running)
+	}
+	if k, running := pop.At(300 * time.Millisecond); running || k.Opacity != 1 || k.Scale != 1 {
+		t.Errorf("pop.At(300ms) = (%+v, %v), want final stop and running false", k, running)
+	}
+
+	// TranslateX, TranslateY, Rotate, Scale, and per-step easing overriding animation easing.
+	slide := KeyframeAnimation{
+		Keyframes: CustomKeyframes(
+			KeyframeStep{Offset: 0, TranslateX: -0.5, TranslateY: 0.25, Rotate: -90, Scale: 0.5, Easing: Curve{0.8, 0, 1, 1}},
+			KeyframeStep{Offset: 1},
+		),
+		Duration: time.Second,
+		Easing:   EaseOut,
+	}
+	_, slideFrames := slide.Cycle()
+	if slideFrames[0].Easing != (Curve{0.8, 0, 1, 1}) || slideFrames[1].Easing != EaseOut {
+		t.Errorf("per-step easing = %v, %v", slideFrames[0].Easing, slideFrames[1].Easing)
+	}
+	m := slideFrames[0].Matrix(Size{Width: 100, Height: 40})
+	// Center (50, 20) translates by (-50, +10) to (0, 30) around center.
+	if cx, cy := m.Apply(50, 20); math.Abs(cx-0) > 1e-5 || math.Abs(cy-30) > 1e-5 {
+		t.Errorf("Matrix center = (%v, %v), want (0, 30)", cx, cy)
+	}
+
+	// Normalization: omitted offsets spread evenly, missing endpoints pad with neutral stops, out-of-order sorts.
+	even := KeyframeAnimation{Keyframes: CustomKeyframes(
+		KeyframeStep{Opacity: Alpha(1)},
+		KeyframeStep{Opacity: Alpha(0.2)},
+		KeyframeStep{Opacity: Alpha(0.8)},
+	)}
+	d, evenFrames := even.Cycle()
+	if d != time.Second || len(evenFrames) != 3 || evenFrames[0].Offset != 0 || evenFrames[1].Offset != 0.5 || evenFrames[2].Offset != 1 {
+		t.Errorf("even spread = (%v, %+v)", d, evenFrames)
+	}
+
+	midOnly := KeyframeAnimation{Keyframes: CustomKeyframes(KeyframeStep{Offset: 0.5, Opacity: Alpha(0.35)})}
+	_, midFrames := midOnly.Cycle()
+	if len(midFrames) != 3 || midFrames[0].Offset != 0 || midFrames[0].Opacity != 1 ||
+		midFrames[1].Offset != 0.5 || math.Abs(float64(midFrames[1].Opacity-0.35)) > 1e-6 ||
+		midFrames[2].Offset != 1 || midFrames[2].Opacity != 1 {
+		t.Errorf("middle-only padding = %+v", midFrames)
+	}
+
+	unsorted := KeyframeAnimation{Keyframes: CustomKeyframes(
+		KeyframeStep{Offset: 1.5, Opacity: Alpha(0.9)},
+		KeyframeStep{Offset: -0.2, Opacity: Alpha(0.1)},
+		KeyframeStep{Offset: 0.4, Opacity: Alpha(0.4)},
+	)}
+	_, sortedFrames := unsorted.Cycle()
+	if len(sortedFrames) != 3 || sortedFrames[0].Offset != 0 || math.Abs(float64(sortedFrames[0].Opacity-0.1)) > 1e-6 ||
+		math.Abs(float64(sortedFrames[1].Offset-0.4)) > 1e-6 || sortedFrames[2].Offset != 1 || math.Abs(float64(sortedFrames[2].Opacity-0.9)) > 1e-6 {
+		t.Errorf("clamped/sorted = %+v", sortedFrames)
+	}
+
+	if CustomKeyframes().Active() {
+		t.Error("empty CustomKeyframes() reported active")
+	}
+
+	// Value equality across separately constructed custom sets.
+	pulse2 := KeyframeAnimation{
+		Keyframes: CustomKeyframes(
+			KeyframeStep{Offset: 0, Opacity: Alpha(1)},
+			KeyframeStep{Offset: 0.5, Opacity: Alpha(0.35)},
+			KeyframeStep{Offset: 1, Opacity: Alpha(1)},
+		),
+		Duration: 1200 * time.Millisecond,
+	}
+	if !pulse.Equal(pulse2) {
+		t.Error("equal custom KeyframeAnimations reported not Equal")
+	}
+	pulse3 := pulse2
+	pulse3.Keyframes = CustomKeyframes(
+		KeyframeStep{Offset: 0, Opacity: Alpha(1)},
+		KeyframeStep{Offset: 0.5, Opacity: Alpha(0.5)},
+		KeyframeStep{Offset: 1, Opacity: Alpha(1)},
+	)
+	if pulse.Equal(pulse3) {
+		t.Error("different custom KeyframeAnimations reported Equal")
+	}
+}
+
 func TestTransformMatrices(t *testing.T) {
 	m := Transform{Rotate: 90}.Matrix(Point{X: 50, Y: 50})
 	if x, y := m.Apply(100, 50); math.Abs(x-50) > 1e-9 || math.Abs(y-100) > 1e-9 {

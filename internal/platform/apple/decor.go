@@ -905,7 +905,7 @@ func toCA(m driver.Matrix3D) transform3D {
 // transform and its opacity, so it goes on top of them. The transform's
 // steps turn and scale around the center, wherever the anchor point is.
 func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
-	if a == d.keyframes && (d.keyframed || a.Keyframes == 0) {
+	if a == d.keyframes && (d.keyframed || !a.Active()) {
 		return
 	}
 	d.keyframes = a
@@ -926,7 +926,12 @@ func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
 	var fades, times []float64
 	timings := objc.ID(Class("NSMutableArray")).Send(sel("array"))
 	for i, k := range frames {
-		t := driver.Transform{TranslateY: driver.Points(k.TranslateY) * driver.Points(b.Size.Height), Rotate: k.Rotate, Scale: k.Scale}
+		t := driver.Transform{
+			TranslateX: driver.Points(k.TranslateX) * driver.Points(b.Size.Width),
+			TranslateY: driver.Points(k.TranslateY) * driver.Points(b.Size.Height),
+			Rotate:     k.Rotate,
+			Scale:      k.Scale,
+		}
 		m := driver.Translate3D(cx, cy, 0).Mul(t.Matrix(driver.Point{})).Mul(driver.Translate3D(-cx, -cy, 0))
 		moves.Send(selAddObject, objc.ID(Class("NSValue")).Send(sel("valueWithCATransform3D:"), toCA(m)))
 		fades = append(fades, float64(k.Opacity)-1)
@@ -984,7 +989,8 @@ func splitTurns(frames []driver.Keyframe, radius float64) []driver.Keyframe {
 					f := float32(j) / float32(n)
 					lerp := func(a, b float32) float32 { return a + (b-a)*f }
 					out = append(out, driver.Keyframe{Offset: lerp(prev.Offset, k.Offset), Opacity: lerp(prev.Opacity, k.Opacity),
-						Scale: lerp(prev.Scale, k.Scale), Rotate: lerp(prev.Rotate, k.Rotate), TranslateY: lerp(prev.TranslateY, k.TranslateY)})
+						Scale: lerp(prev.Scale, k.Scale), Rotate: lerp(prev.Rotate, k.Rotate),
+						TranslateX: lerp(prev.TranslateX, k.TranslateX), TranslateY: lerp(prev.TranslateY, k.TranslateY)})
 				}
 			}
 		}

@@ -117,7 +117,7 @@ func classifyFrameInvalidation(oldFrame, newFrame driver.Bounds) viewInvalidatio
 // styleHasTransform reports whether style applies any non-identity transform
 // beyond its frame origin.
 func styleHasTransform(s *driver.ViewStyle) bool {
-	return s.Transform != (driver.Transform{}) || s.Animation.Keyframes != 0
+	return s.Transform != (driver.Transform{}) || s.Animation.Active()
 }
 
 // pathCacheKey identifies a rounded rectangle GskPath so GSK can reuse its

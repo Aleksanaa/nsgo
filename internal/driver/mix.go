@@ -197,7 +197,12 @@ func mixColor(a, b Color, t float64) Color {
 // Matrix returns the step's transform for a box of size, around its
 // center: translated, turned, then scaled.
 func (k Keyframe) Matrix(size Size) Matrix3D {
-	t := Transform{TranslateY: Points(k.TranslateY) * size.Height, Rotate: k.Rotate, Scale: k.Scale}
+	t := Transform{
+		TranslateX: Points(k.TranslateX) * size.Width,
+		TranslateY: Points(k.TranslateY) * size.Height,
+		Rotate:     k.Rotate,
+		Scale:      k.Scale,
+	}
 	return t.Matrix(Point{X: size.Width / 2, Y: size.Height / 2})
 }
 

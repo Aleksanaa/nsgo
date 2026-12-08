@@ -293,7 +293,25 @@ var stylesAfterClear = pulse.styles.length
 advance(2000)
 assert(pulse.styles.length === stylesAfterClear, 'cleared ka kept ticking')
 
-// 4. Unmounting cancels timers without calling setData.
+// 4. Custom keyframe with translateX and translateY.
+var slideX = mountNode({
+  id: 14,
+  ka: {
+    d: 200,
+    n: 1,
+    f: [
+      { offset: 0, opacity: 0.35, translateX: '-20%', translateY: '0%' },
+      { offset: 1, opacity: 1, translateX: '0%', translateY: '0%' },
+    ],
+  },
+})
+assert(
+  slideX.data.kaStyle === 'opacity:0.35;transform:translateX(-20%) translateY(0%);transition:none;',
+  'slideX frame 0 = ' + slideX.data.kaStyle
+)
+slideX.didUnmount()
+
+// 5. Unmounting cancels timers without calling setData.
 var unmounted = mountNode({
   id: 13,
   ka: { d: 100, n: 0, f: [{ offset: 0, opacity: 0 }, { offset: 1, opacity: 1 }] },

@@ -217,7 +217,7 @@ func TestStyleHasTransform(t *testing.T) {
 		t.Fatal("translated style reported no transform")
 	}
 	s = driver.DefaultViewStyle
-	s.Animation.Keyframes = 1
+	s.Animation.Keyframes = driver.KeyframesSpin
 	if !styleHasTransform(&s) {
 		t.Fatal("keyframe animation style reported no transform")
 	}

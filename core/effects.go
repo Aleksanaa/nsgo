@@ -43,8 +43,10 @@ type (
 	Keyframes = driver.Keyframes
 	// KeyframeAnimation runs Keyframes over a view on the platform.
 	KeyframeAnimation = driver.KeyframeAnimation
-	// Keyframe is one step of a keyframe animation.
+	// Keyframe is one resolved step of a keyframe animation.
 	Keyframe = driver.Keyframe
+	// KeyframeStep is one stop of a custom Keyframes set.
+	KeyframeStep = driver.KeyframeStep
 	// GradientPaint is a gradient resolved against a box, what platforms
 	// draw.
 	GradientPaint = driver.GradientPaint
@@ -142,12 +144,16 @@ const (
 	GlassClear   = driver.GlassClear
 )
 
-const (
+var (
 	KeyframesSpin   = driver.KeyframesSpin
 	KeyframesPing   = driver.KeyframesPing
 	KeyframesPulse  = driver.KeyframesPulse
 	KeyframesBounce = driver.KeyframesBounce
 )
+
+// CustomKeyframes returns a Keyframes set from custom stops, for
+// KeyframeAnimation.Keyframes.
+func CustomKeyframes(steps ...KeyframeStep) Keyframes { return driver.CustomKeyframes(steps...) }
 
 // The intrinsic sizes, for Width, Height and their limits: the narrowest a
 // box gets without overflowing (its longest word), the widest its content

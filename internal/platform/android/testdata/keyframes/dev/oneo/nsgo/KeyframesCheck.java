@@ -21,20 +21,23 @@ public final class KeyframesCheck {
                 for (float[] step : frames.steps) {
                     for (float field : step) out.writeFloat(field);
                 }
+                int width = in.readInt();
                 int height = in.readInt();
                 Look base = new Look();
                 base.opacity = in.readFloat();
                 base.scaleX = in.readFloat();
                 base.scaleY = in.readFloat();
                 base.rotation = in.readFloat();
+                base.translateX = in.readFloat();
                 base.translateY = in.readFloat();
                 int samples = in.readInt();
                 for (int j = 0; j < samples; j++) {
-                    Look sampled = frames.apply(base, in.readFloat(), height);
+                    Look sampled = frames.apply(base, in.readFloat(), width, height);
                     out.writeFloat(sampled.opacity);
                     out.writeFloat(sampled.scaleX);
                     out.writeFloat(sampled.scaleY);
                     out.writeFloat(sampled.rotation);
+                    out.writeFloat(sampled.translateX);
                     out.writeFloat(sampled.translateY);
                 }
             }

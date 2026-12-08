@@ -22,21 +22,40 @@ func TestKeyframesMatchJava(t *testing.T) {
 			Keyframes: driver.KeyframesSpin, Duration: 840 * time.Millisecond, Delay: 75 * time.Millisecond, Iterations: 3,
 			Easing: driver.Curve{X1: 0.2, Y1: 0.4, X2: 0.8, Y2: 0.9},
 		}},
+		{"custom-pulse", driver.KeyframeAnimation{
+			Keyframes: driver.CustomKeyframes(
+				driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1)},
+				driver.KeyframeStep{Offset: 0.5, Opacity: driver.Alpha(0.35)},
+				driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(1)},
+			),
+			Duration: 1200 * time.Millisecond,
+			Easing:   driver.Curve{X1: 0.4, Y1: 0, X2: 0.6, Y2: 1},
+		}},
+		{"custom-pop-slide", driver.KeyframeAnimation{
+			Keyframes: driver.CustomKeyframes(
+				driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(0), Scale: 1.3, TranslateX: -0.2, TranslateY: 0.1, Rotate: -15},
+				driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(1), Scale: 1},
+			),
+			Duration:   400 * time.Millisecond,
+			Iterations: 1,
+			Easing:     driver.Curve{X1: 0, Y1: 0, X2: 0.2, Y2: 1},
+		}},
 	}
 	progress := []float32{0, 0.125, 0.25, 0.5, 0.6875, 0.75, 0.875, 1}
-	const height = 120
-	const opacity, scaleX, scaleY, rotation, translateY = 0.8, 1.2, 0.7, -20, 12
+	const width, height = 200, 120
+	const opacity, scaleX, scaleY, rotation, translateX, translateY = 0.8, 1.2, 0.7, -20, -8, 12
 	var input writer
 	input.u32(uint32(len(animations)))
 	wantBytes := 0
 	for _, tc := range animations {
 		writeKeyframes(&input, tc.anim)
+		input.u32(width)
 		input.u32(height)
-		input.floats(opacity, scaleX, scaleY, rotation, translateY)
+		input.floats(opacity, scaleX, scaleY, rotation, translateX, translateY)
 		input.u32(uint32(len(progress)))
 		input.floats(progress...)
 		_, frames := tc.anim.Cycle()
-		wantBytes += 24 + 36*len(frames) + 20*len(progress)
+		wantBytes += 24 + 40*len(frames) + 24*len(progress)
 	}
 	out := runJavaAlgorithm(t, "keyframes", "KeyframesCheck", input.buf, "Keyframes", "Animator", "Protocol")
 	if len(out) != wantBytes {
@@ -51,7 +70,7 @@ func TestKeyframesMatchJava(t *testing.T) {
 				t.Errorf("metadata duration %d, delay %d, iterations %d, steps %d", duration, delay, iterations, count)
 			}
 			for i, k := range frames {
-				want := [9]float32{k.Offset, k.Opacity, k.Scale, k.Rotate, k.TranslateY, k.Easing.X1, k.Easing.Y1, k.Easing.X2, k.Easing.Y2}
+				want := [10]float32{k.Offset, k.Opacity, k.Scale, k.Rotate, k.TranslateX, k.TranslateY, k.Easing.X1, k.Easing.Y1, k.Easing.X2, k.Easing.Y2}
 				for j, value := range want {
 					if got := r.float(); got != value {
 						t.Errorf("step %d field %d: Java %g, Go %g", i, j, got, value)
@@ -64,7 +83,7 @@ func TestKeyframesMatchJava(t *testing.T) {
 			cycle.Iterations = 1
 			for _, fraction := range progress {
 				k, _ := cycle.At(cycle.Delay + time.Duration(float64(d)*float64(fraction)))
-				want := [5]float32{k.Opacity * opacity, k.Scale * scaleX, k.Scale * scaleY, rotation + k.Rotate, translateY + k.TranslateY*height}
+				want := [6]float32{k.Opacity * opacity, k.Scale * scaleX, k.Scale * scaleY, rotation + k.Rotate, translateX + k.TranslateX*width, translateY + k.TranslateY*height}
 				for i, value := range want {
 					got := r.float()
 					difference := math.Abs(float64(got - value))

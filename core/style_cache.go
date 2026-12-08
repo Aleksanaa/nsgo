@@ -253,7 +253,7 @@ func sameStyle(a, b *Style) bool {
 		a.ObjectPosition != b.ObjectPosition || a.VerticalAlign != b.VerticalAlign ||
 		a.Transform != b.Transform || a.TransformOrigin != b.TransformOrigin || a.TransformOriginZ != b.TransformOriginZ ||
 		a.Perspective != b.Perspective || a.BackfaceHidden != b.BackfaceHidden ||
-		a.Transition != b.Transition || a.Animation != b.Animation ||
+		a.Transition != b.Transition || !a.Animation.Equal(b.Animation) ||
 		a.Animated != b.Animated || a.CursorImage != b.CursorImage {
 		return false
 	}
@@ -432,7 +432,17 @@ func writeStyleHash(h *maphash.Hash, s *Style) {
 	maphash.WriteComparable(h, s.Perspective)
 	maphash.WriteComparable(h, s.BackfaceHidden)
 	maphash.WriteComparable(h, s.Transition)
-	maphash.WriteComparable(h, s.Animation)
+	maphash.WriteComparable(h, s.Animation.Duration)
+	maphash.WriteComparable(h, s.Animation.Delay)
+	maphash.WriteComparable(h, s.Animation.Easing)
+	maphash.WriteComparable(h, s.Animation.Iterations)
+	if s.Animation.Active() {
+		_, frames := s.Animation.Cycle()
+		maphash.WriteComparable(h, len(frames))
+		for _, k := range frames {
+			maphash.WriteComparable(h, k)
+		}
+	}
 
 	maphash.WriteComparable(h, s.Color)
 	h.WriteString(s.FontFamily)

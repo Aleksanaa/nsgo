@@ -300,27 +300,175 @@ func (e *Effects) BackdropBlur() Points {
 	return blur
 }
 
-// Keyframes are a keyframe animation's steps: Tailwind's animate-spin,
-// animate-ping, animate-pulse and animate-bounce.
-type Keyframes uint8
+// Opacity is a view's opacity from 0 to 1. Its zero value is unset,
+// which is opaque; make one with Alpha.
+type Opacity struct {
+	value float32
+	set   bool
+}
 
-const (
+// Alpha returns an opacity from 0 (invisible) to 1 (opaque).
+func Alpha(a float32) Opacity {
+	if math.IsNaN(float64(a)) {
+		a = 1
+	}
+	return Opacity{min(max(a, 0), 1), true}
+}
+
+// IsSet reports whether the opacity was set explicitly.
+func (o Opacity) IsSet() bool { return o.set }
+
+// Value returns the opacity, 1 when unset.
+func (o Opacity) Value() float32 {
+	if !o.set {
+		return 1
+	}
+	return o.value
+}
+
+// Keyframes are a keyframe animation's steps: Tailwind's animate-spin,
+// animate-ping, animate-pulse and animate-bounce, or a custom set created
+// with CustomKeyframes.
+type Keyframes struct {
+	builtin uint8
+	custom  *customKeyframes
+}
+
+type customKeyframes struct {
+	stops       []Keyframe
+	movesBounds bool
+}
+
+var (
 	// KeyframesSpin turns the view once a second, for loading indicators.
-	KeyframesSpin Keyframes = iota + 1
+	KeyframesSpin = Keyframes{builtin: 1}
 	// KeyframesPing scales the view to twice its size as it fades out, as
 	// a radar ping or a notification badge's halo.
-	KeyframesPing
+	KeyframesPing = Keyframes{builtin: 2}
 	// KeyframesPulse fades the view to half and back every two seconds,
 	// for skeleton loaders.
-	KeyframesPulse
+	KeyframesPulse = Keyframes{builtin: 3}
 	// KeyframesBounce drops the view a quarter of its height and back.
-	KeyframesBounce
+	KeyframesBounce = Keyframes{builtin: 4}
 )
+
+// KeyframeStep is one stop of a custom Keyframes set: at Offset (from 0 to 1
+// of each cycle) the view's opacity is multiplied by Opacity (1 when unset;
+// use Alpha(0) for transparent), scaled by Scale (1 when 0), turned Rotate
+// degrees and moved by TranslateX times its width and TranslateY times its
+// height, on top of its own transform. Easing curves the segment to the next
+// stop, overriding the KeyframeAnimation's Easing when set.
+type KeyframeStep struct {
+	Offset     float32
+	Opacity    Opacity
+	Scale      float32
+	Rotate     float32
+	TranslateX float32
+	TranslateY float32
+	Easing     Curve
+}
+
+// CustomKeyframes returns a Keyframes set from custom stops. When every stop
+// leaves Offset at 0, two or more stops are spread evenly from 0 to 1. Stops
+// with explicit offsets are clamped to [0, 1], sorted stably by offset, and
+// padded with neutral endpoints (opacity 1, scale 1) at 0 or 1 when missing.
+func CustomKeyframes(steps ...KeyframeStep) Keyframes {
+	if len(steps) == 0 {
+		return Keyframes{}
+	}
+	finite := func(v, fallback float32) float32 {
+		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+			return fallback
+		}
+		return v
+	}
+	hasOffset := false
+	for _, s := range steps {
+		if o := finite(s.Offset, 0); o > 0 {
+			hasOffset = true
+			break
+		}
+	}
+	stops := make([]Keyframe, len(steps))
+	for i, s := range steps {
+		offset := min(max(finite(s.Offset, 0), 0), 1)
+		if !hasOffset && len(steps) > 1 {
+			offset = float32(i) / float32(len(steps)-1)
+		}
+		scale := finite(s.Scale, 1)
+		if scale == 0 {
+			scale = 1
+		}
+		stops[i] = Keyframe{
+			Offset:     offset,
+			Opacity:    s.Opacity.Value(),
+			Scale:      scale,
+			Rotate:     finite(s.Rotate, 0),
+			TranslateX: finite(s.TranslateX, 0),
+			TranslateY: finite(s.TranslateY, 0),
+			Easing:     s.Easing,
+		}
+	}
+	if hasOffset {
+		slices.SortStableFunc(stops, func(a, b Keyframe) int {
+			switch {
+			case a.Offset < b.Offset:
+				return -1
+			case a.Offset > b.Offset:
+				return 1
+			default:
+				return 0
+			}
+		})
+	}
+	if stops[0].Offset > 0 {
+		stops = append([]Keyframe{{Offset: 0, Opacity: 1, Scale: 1}}, stops...)
+	}
+	if stops[len(stops)-1].Offset < 1 {
+		stops = append(stops, Keyframe{Offset: 1, Opacity: 1, Scale: 1})
+	}
+	movesBounds := false
+	for _, k := range stops {
+		if k.Scale != 1 || k.Rotate != 0 || k.TranslateX != 0 || k.TranslateY != 0 {
+			movesBounds = true
+			break
+		}
+	}
+	return Keyframes{custom: &customKeyframes{stops: stops, movesBounds: movesBounds}}
+}
+
+// Active reports whether k describes a non-empty keyframe set.
+func (k Keyframes) Active() bool {
+	return k.builtin != 0 || (k.custom != nil && len(k.custom.stops) > 0)
+}
+
+// Equal reports whether k and o describe the same keyframes.
+func (k Keyframes) Equal(o Keyframes) bool {
+	if k == o {
+		return true
+	}
+	if k.builtin != o.builtin {
+		return false
+	}
+	if k.custom == nil || o.custom == nil {
+		return k.custom == nil && o.custom == nil
+	}
+	return slices.Equal(k.custom.stops, o.custom.stops)
+}
+
+// MovesBounds reports whether any step of k changes the view's transform
+// (scale, rotation or translation), rather than opacity alone.
+func (k Keyframes) MovesBounds() bool {
+	if k.custom != nil {
+		return k.custom.movesBounds
+	}
+	return k == KeyframesSpin || k == KeyframesPing || k == KeyframesBounce
+}
 
 // KeyframeAnimation runs Keyframes over a view on the platform's frame
 // clock, with no work for the engine per frame. Its zero Duration and
-// Easing are the keyframes' own (Tailwind's); a zero Iterations repeats
-// forever.
+// Easing are the keyframes' own (Tailwind's, or 1s linear for custom sets);
+// a zero Iterations repeats forever.
 type KeyframeAnimation struct {
 	Keyframes  Keyframes
 	Duration   time.Duration
@@ -329,15 +477,26 @@ type KeyframeAnimation struct {
 	Iterations int
 }
 
+// Active reports whether a runs a keyframe animation.
+func (a KeyframeAnimation) Active() bool { return a.Keyframes.Active() }
+
+// Equal reports whether a and o describe the same keyframe animation.
+func (a KeyframeAnimation) Equal(o KeyframeAnimation) bool {
+	return a.Duration == o.Duration && a.Delay == o.Delay && a.Easing == o.Easing &&
+		a.Iterations == o.Iterations && a.Keyframes.Equal(o.Keyframes)
+}
+
 // Keyframe is one step of a keyframe animation: at Offset of each cycle
 // the view's opacity is multiplied by Opacity, it is scaled by Scale,
-// turned Rotate degrees and moved down TranslateY times its height, on
-// top of its own transform, and Easing takes it to the next step.
+// turned Rotate degrees and moved by TranslateX times its width and
+// TranslateY times its height, on top of its own transform, and Easing
+// takes it to the next step.
 type Keyframe struct {
 	Offset     float32
 	Opacity    float32
 	Scale      float32
 	Rotate     float32
+	TranslateX float32
 	TranslateY float32
 	Easing     Curve
 }
@@ -346,6 +505,16 @@ type Keyframe struct {
 func (a KeyframeAnimation) Cycle() (time.Duration, []Keyframe) {
 	d := a.Duration
 	ease := a.Easing
+	if a.Keyframes.custom != nil && len(a.Keyframes.custom.stops) > 0 {
+		d = cmpOr(d, time.Second)
+		src := a.Keyframes.custom.stops
+		frames := make([]Keyframe, len(src))
+		for i, k := range src {
+			k.Easing = curveOr(k.Easing, ease)
+			frames[i] = k
+		}
+		return d, frames
+	}
 	var frames []Keyframe
 	still := Keyframe{Opacity: 1, Scale: 1}
 	at := func(offset float32, k Keyframe) Keyframe { k.Offset = offset; return k }
@@ -425,7 +594,8 @@ func (a KeyframeAnimation) At(t time.Duration) (Keyframe, bool) {
 		}
 		lerp := func(p, q float32) float32 { return p + (q-p)*f }
 		return Keyframe{Offset: x, Opacity: lerp(a.Opacity, b.Opacity), Scale: lerp(a.Scale, b.Scale),
-			Rotate: lerp(a.Rotate, b.Rotate), TranslateY: lerp(a.TranslateY, b.TranslateY)}, true
+			Rotate: lerp(a.Rotate, b.Rotate), TranslateX: lerp(a.TranslateX, b.TranslateX),
+			TranslateY: lerp(a.TranslateY, b.TranslateY)}, true
 	}
 	return frames[len(frames)-1], true
 }

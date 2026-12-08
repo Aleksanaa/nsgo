@@ -8,12 +8,13 @@ import java.util.Arrays;
 /**
  * A keyframe animation's steps, as driver.KeyframeAnimation.Cycle gives
  * them: android.go sends each step's place in the cycle, the opacity,
- * scale, turn and drop (in heights) it shows, and the easing to the next.
+ * scale, turn and shift (in widths and heights) it shows, and the easing
+ * to the next.
  */
 final class Keyframes {
     long duration, delay;
     int iterations;
-    /** Each step: offset, opacity, scale, rotate, translateY, then its easing's x1, y1, x2, y2. */
+    /** Each step: offset, opacity, scale, rotate, translateX, translateY, then its easing's x1, y1, x2, y2. */
     float[][] steps = new float[0][];
     private PathInterpolator[] easings = new PathInterpolator[0];
 
@@ -22,19 +23,19 @@ final class Keyframes {
         k.duration = in.readInt() & 0xffffffffL;
         k.delay = in.readInt() & 0xffffffffL;
         k.iterations = in.readInt();
-        k.steps = new float[in.readUnsignedByte()][9];
+        k.steps = new float[in.readUnsignedByte()][10];
         k.easings = new PathInterpolator[k.steps.length];
         for (int i = 0; i < k.steps.length; i++) {
-            for (int j = 0; j < 9; j++) k.steps[i][j] = in.readFloat();
+            for (int j = 0; j < 10; j++) k.steps[i][j] = in.readFloat();
             float[] s = k.steps[i];
-            boolean linear = s[5] == 0 && s[6] == 0 && s[7] == 0 && s[8] == 0;
-            k.easings[i] = linear ? null : new PathInterpolator(s[5], s[6], s[7], s[8]);
+            boolean linear = s[6] == 0 && s[7] == 0 && s[8] == 0 && s[9] == 0;
+            k.easings[i] = linear ? null : new PathInterpolator(s[6], s[7], s[8], s[9]);
         }
         return k;
     }
 
-    /** The look l shows at fraction x of a cycle on a view height pixels tall, over its own. */
-    Look apply(Look l, float x, int height) {
+    /** The look l shows at fraction x of a cycle on a view width by height pixels, over its own. */
+    Look apply(Look l, float x, int width, int height) {
         for (int i = 1; i < steps.length; i++) {
             float[] a = steps[i - 1], b = steps[i];
             if (x > b[0] && i < steps.length - 1) continue;
@@ -46,7 +47,8 @@ final class Keyframes {
             out.scaleX *= scale;
             out.scaleY *= scale;
             out.rotation += a[3] + (b[3] - a[3]) * f;
-            out.translateY += (a[4] + (b[4] - a[4]) * f) * height;
+            out.translateX += (a[4] + (b[4] - a[4]) * f) * width;
+            out.translateY += (a[5] + (b[5] - a[5]) * f) * height;
             return out;
         }
         return l;

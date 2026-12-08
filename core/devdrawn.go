@@ -121,7 +121,7 @@ func (t *Tree) ensureDevDrawn() *devDrawn {
 			style:  *n.sent.viewStyle,
 			styled: true,
 		}
-		if n.sent.viewStyle.Animation.Keyframes != 0 {
+		if n.sent.viewStyle.Animation.Active() {
 			v.keyframeStart = now
 		}
 		d.views[n.id] = v
@@ -164,7 +164,7 @@ func (t *Tree) isDevNode(id NodeID) bool {
 }
 
 func keyframeMovesBounds(k driver.Keyframes) bool {
-	return k == driver.KeyframesSpin || k == driver.KeyframesPing || k == driver.KeyframesBounce
+	return k.MovesBounds()
 }
 
 func geomStyleChanged(a, b driver.ViewStyle) bool {
@@ -650,7 +650,7 @@ func (t *Tree) drawnSelfMatrix(n *node, size Size) driver.Matrix3D {
 	m := vs.Matrix(size)
 	if d := t.devDrawn; d != nil {
 		if v := d.views[n.id]; v != nil {
-			if !t.root.Env().reduce.GetUntracked() && v.style.Animation.Keyframes != 0 {
+			if !t.root.Env().reduce.GetUntracked() && v.style.Animation.Active() {
 				if k, running := v.style.Animation.At(d.now.Sub(v.keyframeStart)); running {
 					m = k.Matrix(size).Mul(m)
 				}

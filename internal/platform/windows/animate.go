@@ -299,7 +299,7 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 	styled := v.styled || v.born != w.batch
 	if s.Animation != v.style.Animation || !styled {
 		v.keyframeStart = time.Now()
-		if s.Animation.Keyframes != 0 {
+		if s.Animation.Active() && !w.motionReduced() {
 			w.animate(v)
 		}
 	}
@@ -664,7 +664,7 @@ func (w *window) tick() {
 // one runs.
 func (v *view) keyframe() (driver.Keyframe, bool) {
 	a := v.style.Animation
-	if a.Keyframes == 0 {
+	if !a.Active() || (v.window != nil && v.window.motionReduced()) {
 		return driver.Keyframe{Opacity: 1, Scale: 1}, false
 	}
 	k, _ := a.At(time.Since(v.keyframeStart))

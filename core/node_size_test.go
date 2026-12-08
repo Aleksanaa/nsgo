@@ -380,6 +380,8 @@ func setNonZero(t *testing.T, v reflect.Value) {
 			v.Set(reflect.ValueOf(PaintColor(RGB(0x112233))))
 		case reflect.TypeFor[CustomCursor]():
 			v.Set(reflect.ValueOf(CustomCursor{Fallback: CursorPointer}))
+		case reflect.TypeFor[Keyframes]():
+			v.Set(reflect.ValueOf(KeyframesSpin))
 		default:
 			for j := range v.NumField() {
 				if v.Type().Field(j).IsExported() {

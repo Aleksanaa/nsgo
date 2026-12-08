@@ -93,14 +93,20 @@ Inside a `core.Presence`, a view plays its exit before it leaves. `core.MotionPr
 
 ## Keyframes
 
-`KeyframeAnimation` repeats keyframes, such as Tailwind's spin, ping, pulse and bounce:
+`KeyframeAnimation` repeats keyframes on the platform's frame clock, using Tailwind's built-in `KeyframesSpin`, `KeyframesPing`, `KeyframesPulse` and `KeyframesBounce` or custom stops built with `core.CustomKeyframes`:
 
 ```go
 core.View{Style: core.Style{Animation: core.KeyframeAnimation{
-	Keyframes: core.KeyframesPulse,
-	Duration:  2 * time.Second,
+	Keyframes: core.CustomKeyframes(
+		core.KeyframeStep{Offset: 0, Opacity: core.Alpha(1)},
+		core.KeyframeStep{Offset: 0.5, Opacity: core.Alpha(0.35)},
+		core.KeyframeStep{Offset: 1, Opacity: core.Alpha(1)},
+	),
+	Duration:   1200 * time.Millisecond,
 	Iterations: 0, // forever
 }}}
 ```
+
+Each `KeyframeStep` animates `Opacity` (`core.Alpha`, unset is `1`), `Scale` (unset is `1`), `Rotate` (degrees), `TranslateX` (fraction of width) and `TranslateY` (fraction of height), with an optional per-step `Easing` that overrides `KeyframeAnimation.Easing`. Under reduced motion, keyframe animations do not run.
 
 Gestures can drive values too: `View.PanValues`, `PinchValue` and `RotationValue` move them as the finger moves.

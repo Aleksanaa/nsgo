@@ -137,12 +137,15 @@ func writeLayoutTransition(w *writer, tr *driver.LayoutTransition) {
 // writeKeyframes writes the steps that Keyframes.read loads and eases between.
 func writeKeyframes(w *writer, a driver.KeyframeAnimation) {
 	d, frames := a.Cycle()
+	if len(frames) > 255 {
+		frames = frames[:255]
+	}
 	w.u32(uint32(max(d.Milliseconds(), 0)))
 	w.u32(uint32(max(a.Delay.Milliseconds(), 0)))
 	w.u32(uint32(max(a.Iterations, 0)))
 	w.byte(byte(len(frames)))
 	for _, k := range frames {
-		w.floats(k.Offset, k.Opacity, k.Scale, k.Rotate, k.TranslateY, k.Easing.X1, k.Easing.Y1, k.Easing.X2, k.Easing.Y2)
+		w.floats(k.Offset, k.Opacity, k.Scale, k.Rotate, k.TranslateX, k.TranslateY, k.Easing.X1, k.Easing.Y1, k.Easing.X2, k.Easing.Y2)
 	}
 }
 

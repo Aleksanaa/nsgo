@@ -60,7 +60,7 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 	}
 	if s.Animation != v.style.Animation || !styled {
 		v.keyframeStart = time.Now()
-		if s.Animation.Keyframes != 0 {
+		if s.Animation.Active() && !w.motionReduced() {
 			w.animate(v)
 		}
 	}
@@ -256,7 +256,7 @@ func (w *window) step(v *view, now time.Time) bool {
 			keep = true
 		}
 	}
-	if a := v.style.Animation; a.Keyframes != 0 {
+	if a := v.style.Animation; a.Active() && !w.motionReduced() {
 		w.moved(v)
 		if _, running := a.At(now.Sub(v.keyframeStart)); running {
 			keep = true

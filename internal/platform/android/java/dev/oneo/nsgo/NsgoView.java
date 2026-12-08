@@ -4688,7 +4688,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             l.copyFrom(n.shown);
         }
         if (n.keyframer != null) {
-            l = n.keyframes.apply(l, (float) n.keyframer.getAnimatedValue(), n.view.getHeight());
+            l = n.keyframes.apply(l, (float) n.keyframer.getAnimatedValue(), n.view.getWidth(), n.view.getHeight());
         }
         if (l.cameraDistance == 0 && n.up != null && n.up.shown != null && n.up.shown.childPerspective > 0) {
             // Seen in its parent's perspective, about its own pivot.
@@ -6858,6 +6858,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** Runs keyframes over n's look, or stops what ran when they change. */
     private void runKeyframes(Node n, Keyframes keyframes) {
+        if (reduceMotion()) keyframes = new Keyframes();
         if (keyframes.equals(n.keyframes)) return;
         if (n.keyframer != null) n.keyframer.cancel();
         n.keyframer = null;

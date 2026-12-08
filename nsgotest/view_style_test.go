@@ -75,3 +75,37 @@ func TestRecordedAnimatedStyleFollowsTheAnimator(t *testing.T) {
 		t.Fatalf("recorded animated values = %+v, base = %+v", view.Animated, view.Style)
 	}
 }
+
+func TestCustomKeyframeAnimationExposedOnViewStyle(t *testing.T) {
+	want := core.KeyframeAnimation{
+		Keyframes: core.CustomKeyframes(
+			core.KeyframeStep{Offset: 0, Opacity: core.Alpha(1)},
+			core.KeyframeStep{Offset: 0.5, Opacity: core.Alpha(0.35)},
+			core.KeyframeStep{Offset: 1, Opacity: core.Alpha(1)},
+		),
+		Duration: 1200 * time.Millisecond,
+	}
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			core.View{TestID: "dot", Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Animation: want}},
+			core.View{TestID: "builtin", Style: core.Style{Width: core.Pt(12), Height: core.Pt(12),
+				Animation: core.KeyframeAnimation{Keyframes: core.KeyframesPulse}}},
+		}}
+	})
+	dot := app.Find("id:dot")
+	if !dot.Style.Animation.Active() || !dot.Style.Animation.Equal(want) {
+		t.Fatalf("dot animation = %+v, want %+v", dot.Style.Animation, want)
+	}
+	d, frames := dot.Style.Animation.Cycle()
+	if d != 1200*time.Millisecond || len(frames) != 3 || frames[0].Opacity != 1 ||
+		frames[1].Opacity < 0.349 || frames[1].Opacity > 0.351 || frames[2].Opacity != 1 {
+		t.Fatalf("dot Cycle() = (%v, %+v)", d, frames)
+	}
+	if k, running := dot.Style.Animation.At(600 * time.Millisecond); !running || k.Opacity < 0.349 || k.Opacity > 0.351 {
+		t.Fatalf("dot At(600ms) = (%+v, %v)", k, running)
+	}
+	builtin := app.Find("id:builtin")
+	if !builtin.Style.Animation.Active() || builtin.Style.Animation.Keyframes != core.KeyframesPulse {
+		t.Fatalf("builtin animation = %+v, want KeyframesPulse", builtin.Style.Animation)
+	}
+}

@@ -1103,6 +1103,13 @@ func (m *mounter) keyframes(v *view) {
 	}
 	var j object
 	j.num("d", float64(d.Milliseconds())).num("n", float64(a.Iterations)).num("delay", float64(a.Delay.Milliseconds()))
+	hasX := false
+	for _, f := range frames {
+		if f.TranslateX != 0 {
+			hasX = true
+			break
+		}
+	}
 	list := []byte{'['}
 	for k, f := range frames {
 		if k > 0 {
@@ -1110,7 +1117,11 @@ func (m *mounter) keyframes(v *view) {
 		}
 		var o object
 		o.num("offset", float64(f.Offset)).num("opacity", float64(f.Opacity)).num("scale", float64(f.Scale)).
-			num("rotate", float64(f.Rotate)).str("translateY", formatPercent(f.TranslateY))
+			num("rotate", float64(f.Rotate))
+		if hasX {
+			o.str("translateX", formatPercent(f.TranslateX))
+		}
+		o.str("translateY", formatPercent(f.TranslateY))
 		if f.Easing != (driver.Curve{}) {
 			o.str("ease", webstyle.Easing(f.Easing))
 		}

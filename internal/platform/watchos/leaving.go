@@ -203,7 +203,7 @@ func (n *watchNode) shownStyle() driver.ViewStyle {
 
 // keyframeAt is n's keyframe at now, and whether it has keyframes.
 func (n *watchNode) keyframeAt(now time.Time) (driver.Keyframe, bool) {
-	if !n.hasKF || n.style.Animation.Keyframes == 0 {
+	if !n.hasKF || !n.style.Animation.Active() {
 		return driver.Keyframe{Opacity: 1, Scale: 1}, false
 	}
 	k, _ := n.style.Animation.At(now.Sub(n.kfStart))
@@ -424,7 +424,7 @@ func (t *watchTree) setNodeStyle(n *watchNode, st *driver.ViewStyle, now time.Ti
 	}
 	styled := n.styled || n.born != t.batch
 	if st.Animation != n.style.Animation || !styled {
-		if st.Animation.Keyframes != 0 {
+		if st.Animation.Active() && !reduced {
 			n.kfStart = now
 			n.hasKF = true
 			t.ensureMaps()

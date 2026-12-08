@@ -289,3 +289,35 @@ func TestScreenStartsAnimationsMountedWhileIdleNow(t *testing.T) {
 		t.Fatalf("the spin was drawn as finished:\n%s", strings.Join(r.log, "\n"))
 	}
 }
+
+func TestScreenDrawsCustomKeyframesAtStops(t *testing.T) {
+	m, h := mounted()
+	clock := time.Second
+	m.clock = func() time.Duration { return clock }
+	pulse := driver.KeyframeAnimation{
+		Keyframes: driver.CustomKeyframes(
+			driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1)},
+			driver.KeyframeStep{Offset: 0.5, Opacity: driver.Alpha(0.35), TranslateX: 0.25},
+			driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(1)},
+		),
+		Duration: 1200 * time.Millisecond,
+	}
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		frame(1, 0, 0, 200, 100),
+		{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &driver.ViewStyle{
+			Opacity: 1, Background: driver.RGB(0xff0000), Animation: pulse,
+		}},
+	}})
+	if ka := h.ops("ka"); len(ka) != 1 || !strings.Contains(ka[0], `"opacity":0.35`) || !strings.Contains(ka[0], `"translateX":"25%"`) {
+		t.Fatalf("custom ka op = %v", ka)
+	}
+	m.tick(time.Second + 600*time.Millisecond)
+	_, r := painted(m)
+	if !slices.ContainsFunc(r.log, func(s string) bool { return strings.HasPrefix(s, "globalAlpha=0.35") }) {
+		t.Fatalf("custom keyframe opacity at 600ms not drawn:\n%s", strings.Join(r.log, "\n"))
+	}
+	if !slices.ContainsFunc(r.log, func(s string) bool { return s == "translate(50 0)" }) {
+		t.Fatalf("custom keyframe translateX at 600ms not drawn:\n%s", strings.Join(r.log, "\n"))
+	}
+}

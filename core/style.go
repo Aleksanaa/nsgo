@@ -615,21 +615,10 @@ func (f FlexShrink) Value() float32 {
 
 // Opacity is a node's opacity from 0 to 1. Its zero value is unset,
 // which is opaque; make one with Alpha.
-type Opacity struct {
-	value float32
-	set   bool
-}
+type Opacity = driver.Opacity
 
 // Alpha returns an opacity from 0 (invisible) to 1 (opaque).
-func Alpha(a float32) Opacity { return Opacity{min(max(a, 0), 1), true} }
-
-// Value returns the opacity, 1 when unset.
-func (o Opacity) Value() float32 {
-	if !o.set {
-		return 1
-	}
-	return o.value
-}
+func Alpha(a float32) Opacity { return driver.Alpha(a) }
 
 // FontStyle is upright or italic.
 type FontStyle uint8

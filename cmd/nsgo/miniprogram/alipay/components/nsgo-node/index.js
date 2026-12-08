@@ -47,6 +47,9 @@ function frameStyle(f) {
   let css = ''
   if (f.opacity != null) css += 'opacity:' + f.opacity + ';'
   const tf = []
+  if (f.translateX != null) {
+    tf.push('translateX(' + (typeof f.translateX === 'number' ? f.translateX + 'px' : f.translateX) + ')')
+  }
   if (f.translateY != null) {
     tf.push('translateY(' + (typeof f.translateY === 'number' ? f.translateY + 'px' : f.translateY) + ')')
   }

@@ -221,6 +221,7 @@ Component({
           if (f.opacity != null) out.opacity = f.opacity
           if (f.rotate != null) out.rotate = f.rotate
           if (f.scale != null) out.scale = Array.isArray(f.scale) ? f.scale : [f.scale, f.scale]
+          if (f.translateX != null) out.translateX = f.translateX
           if (f.translateY != null) out.translateY = f.translateY
           return out
         })

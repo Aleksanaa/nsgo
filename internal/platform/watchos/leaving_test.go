@@ -736,3 +736,35 @@ func TestAncestorDeletionAndSurfaceTeardownReapGhosts(t *testing.T) {
 		t.Fatalf("teardown onDestroy = %v, want [%d %d]", destroyed, otherChild.hostID, other.hostID)
 	}
 }
+
+func TestCustomKeyframesAndReduceMotion(t *testing.T) {
+	t0 := time.Unix(100, 0)
+	var tr watchTree
+	tr.epoch = t0
+	root := tr.createNode(driver.KindView, 1)
+	tr.setRootNode(1)
+	tr.setNodeFrame(root, rectBounds(0, 0, 100, 40), nil, t0)
+
+	pulse := driver.ViewStyle{
+		Opacity: 1,
+		Animation: driver.KeyframeAnimation{
+			Keyframes: driver.CustomKeyframes(
+				driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1)},
+				driver.KeyframeStep{Offset: 0.5, Opacity: driver.Alpha(0.35)},
+				driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(1)},
+			),
+			Duration: 1200 * time.Millisecond,
+		},
+	}
+	tr.setNodeStyle(root, &pulse, t0, false)
+	if k, ok := root.keyframeAt(t0.Add(600 * time.Millisecond)); !ok || k.Opacity < 0.349 || k.Opacity > 0.351 {
+		t.Fatalf("keyframeAt(600ms) = (%+v, %v), want opacity 0.35", k, ok)
+	}
+
+	// Under reduced motion, keyframes do not start.
+	root2 := tr.createNode(driver.KindView, 2)
+	tr.setNodeStyle(root2, &pulse, t0, true)
+	if _, ok := root2.keyframeAt(t0.Add(600 * time.Millisecond)); ok {
+		t.Fatal("custom keyframe animation started under reduced motion")
+	}
+}

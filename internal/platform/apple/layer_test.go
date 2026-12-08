@@ -599,3 +599,53 @@ func BenchmarkRestyleLayerAnimated(b *testing.B) {
 		})
 	})
 }
+
+func TestCustomKeyframeAnimationBuildsCALayerAnimations(t *testing.T) {
+	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer layer.Send(selRelease)
+	defer ForgetTransform(layer)
+	defer ForgetDecor(layer)
+	layer.Send(sel("setAnchorPoint:"), CGPoint{})
+	layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 40}})
+
+	pulse := driver.ViewStyle{
+		Opacity: 1,
+		Animation: driver.KeyframeAnimation{
+			Keyframes: driver.CustomKeyframes(
+				driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1), Scale: 1},
+				driver.KeyframeStep{Offset: 0.5, Opacity: driver.Alpha(0.35), TranslateX: 0.25},
+				driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(1), Scale: 1},
+			),
+			Duration: 1200 * time.Millisecond,
+		},
+	}
+	StyleLayer(layer, nil, &pulse, 0)
+
+	opAnim := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.opacity"))
+	if opAnim == 0 {
+		t.Fatal("nsgo.kf.opacity animation not attached")
+	}
+	if dur := objc.Send[float64](opAnim, sel("duration")); math.Abs(dur-1.2) > 1e-6 {
+		t.Fatalf("duration = %v, want 1.2", dur)
+	}
+	opValues := opAnim.Send(sel("values"))
+	if n := objc.Send[int](opValues, sel("count")); n != 3 {
+		t.Fatalf("opacity values count = %d, want 3", n)
+	}
+	wantFades := []float64{0, -0.65, 0}
+	for i, want := range wantFades {
+		got := objc.Send[float64](opValues.Send(sel("objectAtIndex:"), i), sel("doubleValue"))
+		if math.Abs(got-want) > 1e-5 {
+			t.Errorf("opacity delta[%d] = %v, want %v", i, got, want)
+		}
+	}
+	tfAnim := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.transform"))
+	if tfAnim == 0 {
+		t.Fatal("nsgo.kf.transform animation not attached")
+	}
+	tfValues := tfAnim.Send(sel("values"))
+	mid := objc.Send[transform3D](tfValues.Send(sel("objectAtIndex:"), 1), sel("CATransform3DValue"))
+	if math.Abs(mid.M41-25) > 1e-4 {
+		t.Errorf("mid translateX = %v, want 25 (0.25 * 100)", mid.M41)
+	}
+}
