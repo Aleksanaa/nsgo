@@ -25,8 +25,9 @@ func TestCrossfadeConsumesNextTrackOnce(t *testing.T) {
 	next := readyTrack(t, .2, .2, .2, .2)
 	var m Mixer
 	m.Set(first, next, 2)
-	assertRender(t, &m, 3, .8, .8, .6)
-	assertRender(t, &m, 2, .4, .2)
+	cos30 := float32(math.Sqrt(3) / 2)
+	assertRender(t, &m, 3, .8, .8, .8*cos30+.1)
+	assertRender(t, &m, 2, .4+.2*cos30, .2)
 	if first.EndFrame() != 4 || next.EnteredFrame() != 5 {
 		t.Fatalf("primary item boundary was (%d, %d)", first.EndFrame(), next.EnteredFrame())
 	}
@@ -98,8 +99,8 @@ func TestCrossfadeLongerThanLookahead(t *testing.T) {
 				want = .8
 			case frame < total:
 				k := frame - (total - overlap)
-				ratio := float32(k+1) / float32(overlap+1)
-				want = .8*(1-ratio) + .2*ratio
+				angle := (math.Pi / 2) * float64(k+1) / float64(overlap+1)
+				want = float32(.8*math.Cos(angle) + .2*math.Sin(angle))
 			default:
 				want = .2
 			}
@@ -117,6 +118,81 @@ func TestCrossfadeLongerThanLookahead(t *testing.T) {
 	if first.EnteredFrame() != 1 || first.EndFrame() != total || next.EnteredFrame() != total+1 || next.EndFrame() != total+(total-overlap) {
 		t.Fatalf("boundaries = (%d, %d), (%d, %d)", first.EnteredFrame(), first.EndFrame(), next.EnteredFrame(), next.EndFrame())
 	}
+}
+
+func TestCrossfadeKeepsPower(t *testing.T) {
+	const length = 8
+	pannedTrack := func(channel int) *Track {
+		return readyTrackFrom(t, length, fixtureReader(func(out []float32) (int, error) {
+			for i := range len(out) / 2 {
+				out[2*i+channel] = .5
+			}
+			return len(out) / 2, io.EOF
+		}))
+	}
+	// The two sources occupy separate channels, so their powers add
+	// without a cross term.
+	var m Mixer
+	m.Set(pannedTrack(0), pannedTrack(1), length/2)
+	var out [length * 2]float32
+	if n := m.Render(out[:]); n != length {
+		t.Fatalf("rendered %d frames, want %d", n, length)
+	}
+	for i := length / 2; i < length; i++ {
+		left, right := out[2*i], out[2*i+1]
+		if power := left*left + right*right; math.Abs(float64(power)-.25) > 1e-6 {
+			t.Errorf("crossfade frame %d power = %v, want .25", i, power)
+		}
+	}
+}
+
+func TestCrossfadeHoldsGainDuringNextTrackStall(t *testing.T) {
+	first := readyTrack(t, .8, .8, .8, .8, .8, .8, .8, .8)
+	stalled, release := make(chan struct{}), make(chan struct{})
+	next, err := Prepare(t.Context(), Source{
+		Frames: 8,
+		Open: func(ctx context.Context, _ int64) (Reader, error) {
+			sent := false
+			return fixtureReader(func(out []float32) (int, error) {
+				if !sent {
+					sent = true
+					out[0], out[1] = 0, 0
+					return 1, nil
+				}
+				close(stalled)
+				select {
+				case <-release:
+					for i := range out {
+						out[i] = .4
+					}
+					return len(out) / 2, io.EOF
+				case <-ctx.Done():
+					return 0, ctx.Err()
+				}
+			}), nil
+		},
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(next.Close)
+	select {
+	case <-stalled:
+	case <-time.After(time.Second):
+		t.Fatal("fixture did not buffer its first frame")
+	}
+
+	var m Mixer
+	m.Set(first, next, 4)
+	held := float32(.8 * math.Cos(math.Pi/10))
+	assertRender(t, &m, 5, .8, .8, .8, .8, held)
+	assertRender(t, &m, 1, held)
+	close(release)
+	waitPrepared(t, next)
+	assertRender(t, &m, 3,
+		float32(.8*math.Cos(math.Pi/5)+.4*math.Sin(math.Pi/5)),
+		float32(.8*math.Cos(3*math.Pi/10)+.4*math.Sin(3*math.Pi/10)),
+		.4)
 }
 
 func TestLateNextTrackKeepsTheDeviceClock(t *testing.T) {
@@ -199,22 +275,39 @@ func TestPrepareUsesOffsetAndCancelsReader(t *testing.T) {
 }
 
 func TestRenderDoesNotAllocate(t *testing.T) {
-	track := readyTrack(t, make([]float32, 256)...)
-	out := make([]float32, 2)
-	var m Mixer
-	m.Set(track, nil, 0)
-	if n := testing.AllocsPerRun(100, func() { m.Render(out) }); n != 0 {
-		t.Fatalf("the audio callback allocated %v times per frame", n)
+	for _, mode := range []struct {
+		name    string
+		overlap int64
+	}{{"single track", 0}, {"crossfade", 128}} {
+		t.Run(mode.name, func(t *testing.T) {
+			track := readyTrack(t, make([]float32, 256)...)
+			var next *Track
+			if mode.overlap > 0 {
+				next = readyTrack(t, make([]float32, 256)...)
+			}
+			var m Mixer
+			m.Set(track, next, mode.overlap)
+			if next != nil {
+				m.Render(make([]float32, 2*128))
+			}
+			out := make([]float32, 2)
+			if n := testing.AllocsPerRun(100, func() { m.Render(out) }); n != 0 {
+				t.Fatalf("the audio callback allocated %v times per frame", n)
+			}
+		})
 	}
 }
 
 func readyTrack(t *testing.T, samples ...float32) *Track {
 	t.Helper()
+	return readyTrackFrom(t, int64(len(samples)), &monoFixture{samples: samples})
+}
+
+func readyTrackFrom(t *testing.T, frames int64, r Reader) *Track {
+	t.Helper()
 	track, err := Prepare(t.Context(), Source{
-		Frames: int64(len(samples)),
-		Open: func(context.Context, int64) (Reader, error) {
-			return &monoFixture{samples: samples}, nil
-		},
+		Frames: frames,
+		Open:   func(context.Context, int64) (Reader, error) { return r, nil },
 	}, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -266,3 +359,8 @@ func (r *monoFixture) ReadFrames(out []float32) (int, error) {
 }
 
 func (*monoFixture) Close() error { return nil }
+
+type fixtureReader func([]float32) (int, error)
+
+func (r fixtureReader) ReadFrames(out []float32) (int, error) { return r(out) }
+func (fixtureReader) Close() error                            { return nil }

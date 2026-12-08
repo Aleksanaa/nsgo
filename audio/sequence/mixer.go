@@ -16,22 +16,24 @@ type playlist struct {
 type Mixer struct {
 	plan atomic.Pointer[playlist]
 
-	applied *playlist
-	current *Track
-	next    *Track
-	frame   int64
-	last    int64
-	fade    int64
-	faded   int64
+	applied  *playlist
+	current  *Track
+	next     *Track
+	frame    int64
+	last     int64
+	fadeStep float64 // radians per paired frame; zero outside a crossfade
+	faded    int64
+	fadeOut  float32
 }
 
 // Set publishes a pair of tracks. Zero overlap joins them sample-contiguously
-// when the next track is ready. A positive overlap is measured in frames, is
-// capped at half of each track's length when known, and begins once the next track is available within the overlap window, even when
-// the overlap exceeds BufferFrames; if the next reader stalls mid-fade, the
-// current track continues until more samples arrive. A current track with
-// Source.Frames == 0 silently turns a crossfade into a gapless join. The caller
-// closes tracks removed from a plan. The same next track can be published as
+// when the next track is ready. A positive overlap is an equal-power fade
+// measured in frames, capped at half of each track's length when known. It
+// begins once the next track is available within the overlap window, even when
+// the overlap exceeds BufferFrames. If the next reader stalls mid-fade, the
+// current track keeps its last gain until more samples arrive. A current track
+// with Source.Frames == 0 silently turns a crossfade into a gapless join. The
+// caller closes tracks removed from a plan. The same next track can be published as
 // current after it takes over without resetting its position.
 func (m *Mixer) Set(current, next *Track, overlap int64) {
 	if current == next {
@@ -54,7 +56,7 @@ func (m *Mixer) apply(plan *playlist) {
 		m.current = plan.current
 	}
 	if plan.next != m.next || m.applied == nil || plan.overlap != m.applied.overlap || plan.current != m.applied.current {
-		m.fade, m.faded = 0, 0
+		m.fadeStep, m.faded = 0, 0
 	}
 	m.next = plan.next
 	if m.next == m.current {
@@ -108,30 +110,35 @@ func (m *Mixer) ready() bool {
 		return false
 	}
 	m.current, m.next = m.next, nil
-	m.fade, m.faded = 0, 0
+	m.fadeStep, m.faded = 0, 0
 	return true
 }
 
 func (m *Mixer) mix() (float32, float32) {
 	a, b := m.current, m.next
-	if b != nil && m.fade == 0 && m.applied.overlap > 0 && a.length > 0 {
+	if b != nil && m.fadeStep == 0 && m.applied.overlap > 0 && a.length > 0 {
 		window := min(m.applied.overlap, a.length/2)
 		if b.length > 0 {
 			window = min(window, b.length/2)
 		}
 		remaining := a.length - a.consumed
 		if remaining > 0 && remaining <= window && b.available() {
-			m.fade = remaining
+			m.fadeStep = (math.Pi / 2) / (float64(remaining) + 1)
+			m.fadeOut = 1
 		}
 	}
 	left, right := a.take()
-	if m.fade > 0 && b != nil && b.available() {
-		m.faded++
-		t := float32(m.faded) / (float32(m.fade) + 1)
-		x, y := b.take()
-		left, right = left*(1-t)+x*t, right*(1-t)+y*t
+	if m.fadeStep == 0 {
+		return left, right
 	}
-	return left, right
+	if !b.available() {
+		return left * m.fadeOut, right * m.fadeOut
+	}
+	m.faded++
+	in, out := math.Sincos(float64(m.faded) * m.fadeStep)
+	m.fadeOut = float32(out)
+	x, y := b.take()
+	return left*m.fadeOut + x*float32(in), right*m.fadeOut + y*float32(in)
 }
 
 func limitSample(value float32) float32 {
