@@ -1773,16 +1773,7 @@ func gameServicesUnavailable(command []byte) []byte {
 // attestUnavailable is the reply to an attestation command when the connected
 // Android runtime predates extAttest or has no Play Integrity capability.
 func attestUnavailable(command []byte) []byte {
-	var c struct {
-		ID uint64 `json:"id"`
-	}
-	_ = json.Unmarshal(command, &c)
-	report, _ := json.Marshal(struct {
-		Type  string `json:"type"`
-		ID    uint64 `json:"id"`
-		Error string `json:"error"`
-	}{"token", c.ID, "unavailable"})
-	return report
+	return unavailableReplyJSON("token", command)
 }
 
 // cloudStorageUnavailable is the reply to a cloud storage command that cannot reach the runtime, in the JSON CloudStorage.java replies with.
