@@ -464,6 +464,48 @@ nsgo publish reviews delete-reply -id REVIEW_ID
 - Replies are validated before reading credentials or sending a request: at most 5,970 characters on App Store Connect and 350 characters on Google Play. `-dry-run` validates without making network requests.
 - Google Play's Android Publisher API returns only the last week of reviews with text and does not support deleting replies (send another `reply` to replace one).
 
+### In-app purchases and subscriptions
+
+Declare consumables, non-consumables, non-renewing subscriptions, and auto-renewable subscription groups in `store/products.yaml` (`version: 1`), with optional per-locale display names and descriptions in `store/<locale>/products.yaml` beside `listing.yaml`:
+
+```yaml
+version: 1
+default_locale: en-US
+base_territory: USA
+products:
+  - id: dev.example.app.coins100
+    type: consumable
+    reference_name: 100 Coins Pack
+    review_note: Purchase coins from the shop tab.
+    review_screenshot: review/coins.png
+    price: { territory: USA, amount: "0.99", overrides: { JPN: "160" } }
+    localizations:
+      en-US: { name: 100 Coins, description: Spend coins on themes and hints. }
+subscription_groups:
+  - reference_name: Pro
+    localizations:
+      en-US: { name: Pro, custom_app_name: Example }
+    subscriptions:
+      - id: dev.example.app.pro_monthly
+        reference_name: Pro Monthly
+        period: 1m
+        group_level: 1
+        review_screenshot: review/pro.png
+        price: { territory: USA, amount: "4.99" }
+        localizations:
+          en-US: { name: Pro Monthly, description: Unlimited cloud sync. }
+        introductory_offers:
+          - { mode: free_trial, duration: 1w, number_of_periods: 1 }
+```
+
+```sh
+nsgo publish -store appstore -dry-run                         # validate products, screenshots and app IDs and print the diff
+nsgo publish -store appstore                                  # sync listings (when present) and products idempotently
+nsgo publish -products store/products.yaml -storekit App.storekit  # write a StoreKit configuration file for simulator testing
+```
+
+Validation runs before any HTTP request: it checks character limits, primary-locale localizations, review screenshot formats and dimensions, pricing and offer rules, and literal product IDs passed to `Products` or `Purchase` in the app's Go code. Base-territory prices resolve to App Store price points with other territories equalized unless overridden; new products are added to the version's App Store review submission and their review states are reported.
+
 ### Store compliance
 
 Track each store's questionnaires; a store build reminds you of those still `false`:

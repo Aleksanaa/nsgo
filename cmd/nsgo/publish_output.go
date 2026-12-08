@@ -478,8 +478,9 @@ func runStorePublish(ctx context.Context, args []string, stdout io.Writer) (int,
 	var o publishOptions
 	target := fs.String("target", "", "publish an Android App Bundle to Google Play with `android`, or comma-separated desktop targets with -store steam")
 	fs.StringVar(&o.store, "store", "", "publish to comma-separated `stores`: appstore, play, microsoft or all; appgallery, xiaomi, oppo, vivo or taptap for Android channel APKs; steam for Steam depots")
-	fs.StringVar(&o.listings, "listings", "", "the store listings `directory` holding listing.yaml and locale subdirectories (default: nsgo.yaml's store.dir, else store)")
-	fs.StringVar(&o.products, "products", "", "the store products YAML `file` (default: products.yaml in the listings directory when present)")
+	fs.StringVar(&o.listings, "listings", "", "the store listings `directory` holding listing.yaml, products.yaml and locale subdirectories (default: nsgo.yaml's store.dir, else store)")
+	fs.StringVar(&o.products, "products", "", "the in-app purchases and subscriptions catalog YAML `file` (default: products.yaml in the listings directory when present)")
+	fs.StringVar(&o.storeKit, "storekit", "", "write an Xcode StoreKit configuration `file` (.storekit) from products.yaml for simulator testing")
 	fs.StringVar(&o.dataSafety, "data-safety", "", "Google Play Data safety CSV `file` exported from Play Console (default: store.data_safety, listing.yaml's google_play.data_safety, or data_safety.csv in the store listings directory)")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "validate listings, Google Play publish inputs, Data safety CSV, channel APKs, Microsoft Store diff, or SteamPipe VDFs without uploading or committing")
 	fs.StringVar(&o.androidChannel, "android-channel", "", "the android.channels `name` whose APK to upload (default: the store name)")

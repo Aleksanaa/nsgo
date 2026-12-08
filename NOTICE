@@ -107,8 +107,10 @@ TestFlight distribution workflow, preflight checks and HTTP 422 diagnostics in
 cmd/nsgo/publish_testflight.go, the customer review listing, territory
 normalization and response workflows in cmd/nsgo/publish_reviews.go, the
 performance metrics, diagnostic signatures, TestFlight feedback/crash summaries
-and phased release pause workflow in cmd/nsgo/publish_vitals.go, and the Apple
-web-session agreements workflow in cmd/nsgo/publish_appstore_agreements.go
+and phased release pause workflow in cmd/nsgo/publish_vitals.go, the App Store
+Connect in-app purchase, subscription, pricing, review screenshot and submission
+workflows in cmd/nsgo/publish_appstore_iap.go, and the Apple web-session
+agreements workflow in cmd/nsgo/publish_appstore_agreements.go
 follow App Store Connect CLI, https://github.com/rorkai/App-Store-Connect-CLI,
 under the MIT License:
 

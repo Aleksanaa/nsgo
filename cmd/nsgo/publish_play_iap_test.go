@@ -1194,14 +1194,14 @@ func TestPlayProductsPublishContextIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("-products rejected for -store appstore", func(t *testing.T) {
+	t.Run("-products rejected for -store microsoft", func(t *testing.T) {
 		root := t.TempDir()
 		err := publishWithContext(t.Context(), publishOptions{
-			store:    "appstore",
+			store:    "microsoft",
 			products: "store/products.yaml",
 		}, root)
-		if err == nil || !strings.Contains(err.Error(), "-products requires Google Play") {
-			t.Fatalf("got %v, want Play-only error", err)
+		if err == nil || !strings.Contains(err.Error(), "-products requires App Store Connect") {
+			t.Fatalf("got %v, want store-target error", err)
 		}
 	})
 

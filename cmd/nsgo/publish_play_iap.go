@@ -71,8 +71,10 @@ var (
 type storeProductsCatalog struct {
 	Version            int                       `yaml:"version"`
 	DefaultLocale      string                    `yaml:"default_locale"`
+	BaseTerritory      yaml.Node                 `yaml:"base_territory"`
 	AppStore           yaml.Node                 `yaml:"app_store"`
 	GooglePlay         playProductsConfig        `yaml:"google_play"`
+	Products           yaml.Node                 `yaml:"products"`
 	SubscriptionGroups yaml.Node                 `yaml:"subscription_groups"`
 	OneTimeProducts    []storeOneTimeProductSpec `yaml:"one_time_products"`
 	Subscriptions      []storeSubscriptionSpec   `yaml:"subscriptions"`

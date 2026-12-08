@@ -299,6 +299,7 @@ type publishOptions struct {
 	store          string
 	listings       string
 	products       string
+	storeKit       string
 	dryRun         bool
 	platform       string
 	version        string
@@ -330,7 +331,7 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 
 func publishWithContextResult(ctx context.Context, o publishOptions, path string) (*publishOutput, error) {
 	if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
-		if o.listings != "" || o.products != "" || o.platform != "" || o.phasedRelease != nil || o.track != "" || o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" || o.dataSafety != "" || o.playRelease != (playListingReleaseOptions{}) {
+		if o.listings != "" || o.products != "" || o.storeKit != "" || o.platform != "" || o.phasedRelease != nil || o.track != "" || o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" || o.dataSafety != "" || o.playRelease != (playListingReleaseOptions{}) {
 			return nil, usageError(errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run"))
 		}
 		return nil, publishSteam(ctx, steamPublishOptions{
@@ -343,24 +344,31 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 	if o.steam != (steamPublishFlags{}) {
 		return nil, usageError(errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam"))
 	}
-	if o.store == "" && o.listings == "" && o.products == "" && !o.dryRun && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return nil, usageError(errors.New("publish: name what to publish: -store, -listings, -products or -dry-run for store listings, products, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or appstore, games, ios, macos, review, reviews, status, vitals, itch or miniprogram"))
+	if o.store == "" && o.listings == "" && o.products == "" && o.storeKit == "" && !o.dryRun && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
+		return nil, usageError(errors.New("publish: name what to publish: -store, -listings, -products, -storekit or -dry-run for store listings, products, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or appstore, games, ios, macos, review, reviews, status, vitals, itch or miniprogram"))
 	}
-	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.products == "" && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
+	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.products == "" && o.storeKit == "" && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
 		return nil, publishPlayDataSafety(ctx, o, path)
 	}
 	var targets []string
 	var err error
-	if strings.TrimSpace(o.products) != "" && strings.TrimSpace(o.store) == "" {
-		targets = []string{storeTargetPlay}
-	} else {
+	storeKitOnly := strings.TrimSpace(o.storeKit) != "" && strings.TrimSpace(o.store) == "" && strings.TrimSpace(o.listings) == "" && strings.TrimSpace(o.track) == "" && o.playRelease == (playListingReleaseOptions{}) && o.dataSafety == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == ""
+	switch {
+	case storeKitOnly:
+		targets = []string{storeTargetAppStore}
+	case strings.TrimSpace(o.products) != "" && strings.TrimSpace(o.store) == "":
+		targets = inferProductsStores(o.products, path, o.appStoreClient != nil, o.googlePlayClient != nil)
+	default:
 		targets, err = parseStoreTargets(o.store)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if strings.TrimSpace(o.products) != "" && !slices.Contains(targets, storeTargetPlay) {
-		return nil, usageError(errors.New("publish: -products requires Google Play (-store play)"))
+	if strings.TrimSpace(o.storeKit) != "" && !slices.Contains(targets, storeTargetAppStore) {
+		return nil, usageError(errors.New("publish: -storekit requires App Store Connect (-store appstore)"))
+	}
+	if strings.TrimSpace(o.products) != "" && !slices.Contains(targets, storeTargetAppStore) && !slices.Contains(targets, storeTargetPlay) {
+		return nil, usageError(errors.New("publish: -products requires App Store Connect (-store appstore) or Google Play (-store play)"))
 	}
 	var listingTargets, channelTargets []string
 	var wantMicrosoft bool
@@ -409,6 +417,8 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 			stores:           listingTargets,
 			listingsDir:      o.listings,
 			productsFile:     o.products,
+			storeKitOut:      o.storeKit,
+			storeKitOnly:     storeKitOnly,
 			dryRun:           o.dryRun,
 			platform:         o.platform,
 			version:          o.version,
@@ -455,11 +465,13 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 	return out, nil
 }
 
-// storePublishOptions configures a store listing publish run.
+// storePublishOptions configures a store listing and products publish run.
 type storePublishOptions struct {
 	stores        []string
 	listingsDir   string
 	productsFile  string
+	storeKitOut   string
+	storeKitOnly  bool
 	dryRun        bool
 	platform      string
 	version       string
@@ -473,6 +485,67 @@ type storePublishOptions struct {
 	googlePlayClient    *googlePlayClient
 	webAgreements       *appleWebAgreementsClient
 	webAgreementsStrict bool
+}
+
+// inferProductsStores inspects a standalone products.yaml file (when -products
+// is passed without -store) to decide whether it targets App Store Connect,
+// Google Play, or both.
+func inferProductsStores(productsFlag, path string, hasAppStoreClient, hasPlayClient bool) []string {
+	baseDir := path
+	if baseDir == "" {
+		baseDir = "."
+	}
+	candidate := strings.TrimSpace(productsFlag)
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(baseDir, candidate)
+	}
+	hasASC, hasPlay := inspectProductsCatalogStores(candidate)
+	switch {
+	case hasASC && hasPlay:
+		return []string{storeTargetAppStore, storeTargetPlay}
+	case hasASC:
+		return []string{storeTargetAppStore}
+	case hasPlay:
+		return []string{storeTargetPlay}
+	case hasPlayClient && !hasAppStoreClient:
+		return []string{storeTargetPlay}
+	default:
+		return []string{storeTargetAppStore}
+	}
+}
+
+func inspectProductsCatalogStores(path string) (hasAppStore, hasPlay bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, false
+	}
+	var doc map[string]yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return false, false
+	}
+	nonEmpty := func(key string) bool {
+		n, ok := doc[key]
+		if !ok || n.Kind == 0 || n.Tag == "!!null" {
+			return false
+		}
+		if n.Kind == yaml.SequenceNode || n.Kind == yaml.MappingNode {
+			return len(n.Content) > 0
+		}
+		return strings.TrimSpace(n.Value) != ""
+	}
+	hasAppStore = nonEmpty("app_store") || nonEmpty("products") || nonEmpty("subscription_groups")
+	hasPlay = nonEmpty("google_play") || nonEmpty("one_time_products") || nonEmpty("subscriptions")
+	// Note: an App Store catalog may carry google_play.package_name for shared
+	// compatibility without declaring any Play products or subscriptions; only
+	// treat it as targeting Play when Play products/subscriptions exist or no
+	// App Store products exist.
+	if hasAppStore && !nonEmpty("one_time_products") && !nonEmpty("subscriptions") {
+		hasPlay = false
+	}
+	if hasPlay && !nonEmpty("products") && !nonEmpty("subscription_groups") {
+		hasAppStore = false
+	}
+	return hasAppStore, hasPlay
 }
 
 // publishStoreListings loads, validates, and uploads text-based store listings
@@ -527,38 +600,69 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 	}
 
 	var decl *appStoreDeclarations
-	if wantAppStore {
+	if wantAppStore && !o.storeKitOnly {
 		decl, err = loadOptionalAppStoreDeclarations(listingsDir)
 		if err != nil {
 			return nil, validationError(err)
 		}
 	}
 
-	listings, err := loadStoreListings(listingsDir, p)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) && len(o.stores) == 1 && o.stores[0] == storeTargetAppStore && decl != nil {
-			absDir, absErr := filepath.Abs(listingsDir)
-			if absErr != nil {
-				return nil, absErr
+	var ascProductsPath string
+	var hasASCProducts bool
+	if wantAppStore || o.storeKitOut != "" {
+		ascProductsPath, hasASCProducts, err = resolveProductsFilePath(o.productsFile, listingsDir, p)
+		if err != nil {
+			return nil, validationError(err)
+		}
+		if hasASCProducts && !explicitProducts && o.storeKitOut == "" {
+			hasASC, hasPlay := inspectProductsCatalogStores(ascProductsPath)
+			if !hasASC && hasPlay {
+				hasASCProducts = false
 			}
-			listings = &storeListings{
-				Dir:          absDir,
-				HasListings:  false,
-				Declarations: decl,
-			}
-			if p != nil {
-				listings.Manifest.AppStore.BundleID = p.ID
-				listings.Manifest.AppStore.Version = p.Version
-			}
-			if listings.Manifest.AppStore.Platform == "" {
-				listings.Manifest.AppStore.Platform = "ios"
-			}
-		} else {
-			return nil, err
+		}
+	}
+
+	var listings *storeListings
+	if o.storeKitOnly {
+		absDir, absErr := filepath.Abs(listingsDir)
+		if absErr != nil {
+			return nil, absErr
+		}
+		listings = &storeListings{Dir: absDir, HasListings: false}
+		if p != nil {
+			listings.Manifest.AppStore.BundleID = p.ID
+			listings.Manifest.AppStore.Version = p.Version
+		}
+		if listings.Manifest.AppStore.Platform == "" {
+			listings.Manifest.AppStore.Platform = "ios"
 		}
 	} else {
-		listings.HasListings = true
-		listings.Declarations = decl
+		listings, err = loadStoreListings(listingsDir, p)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) && len(o.stores) == 1 && o.stores[0] == storeTargetAppStore && (decl != nil || hasASCProducts) {
+				absDir, absErr := filepath.Abs(listingsDir)
+				if absErr != nil {
+					return nil, absErr
+				}
+				listings = &storeListings{
+					Dir:          absDir,
+					HasListings:  false,
+					Declarations: decl,
+				}
+				if p != nil {
+					listings.Manifest.AppStore.BundleID = p.ID
+					listings.Manifest.AppStore.Version = p.Version
+				}
+				if listings.Manifest.AppStore.Platform == "" {
+					listings.Manifest.AppStore.Platform = "ios"
+				}
+			} else {
+				return nil, err
+			}
+		} else {
+			listings.HasListings = true
+			listings.Declarations = decl
+		}
 	}
 	if o.platform != "" {
 		listings.Manifest.AppStore.Platform = o.platform
@@ -585,8 +689,53 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 		if err := listings.validate(o.stores); err != nil {
 			return nil, err
 		}
-	} else if strings.TrimSpace(listings.Manifest.AppStore.BundleID) == "" && strings.TrimSpace(listings.Manifest.AppStore.AppID) == "" {
+	} else if decl != nil && strings.TrimSpace(listings.Manifest.AppStore.BundleID) == "" && strings.TrimSpace(listings.Manifest.AppStore.AppID) == "" {
 		return nil, validationError(fmt.Errorf("%s: app bundle ID is required (set id in nsgo.yaml or app_store.bundle_id in store/listing.yaml)", rel(decl.Path)))
+	}
+
+	var ascProducts *resolvedProductsCatalog
+	if hasASCProducts {
+		appDir := baseDir
+		if p != nil && p.Dir != "" {
+			appDir = p.Dir
+		}
+		var manifest *storeManifest
+		if listings.HasListings {
+			manifest = &listings.Manifest
+		}
+		storeRoot := listingsDir
+		if explicitProducts {
+			storeRoot = filepath.Dir(ascProductsPath)
+		}
+		ascProducts, err = loadProductsCatalog(ascProductsPath, storeRoot, appDir, p, manifest)
+		if err != nil {
+			return nil, validationError(err)
+		}
+		if o.platform != "" {
+			ascProducts.Platform = o.platform
+		}
+		if o.version != "" {
+			ascProducts.Version = o.version
+		}
+		if err := ascProducts.validate(); err != nil {
+			return nil, validationError(err)
+		}
+	} else if o.storeKitOut != "" {
+		return nil, validationError(fmt.Errorf("publish: -storekit requires %s (or -products FILE)", defaultProductsFileName))
+	}
+
+	if o.storeKitOut != "" && ascProducts != nil {
+		if o.dryRun {
+			detail("+ storekit: would write %s", rel(o.storeKitOut))
+		} else {
+			if err := writeStoreKitConfiguration(ascProducts, o.storeKitOut); err != nil {
+				return nil, err
+			}
+			done("wrote StoreKit configuration %s", rel(o.storeKitOut))
+		}
+		if o.storeKitOnly {
+			return nil, nil
+		}
 	}
 
 	dirLocales := make([]string, len(listings.Locales))
@@ -621,14 +770,17 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 			}
 		}
 		if haveProducts {
-			cat, catErr := loadStoreProducts(productsPath, p, listings.Manifest.GooglePlay.PackageName)
-			if catErr != nil {
-				return nil, validationError(catErr)
+			hasASC, hasPlay := inspectProductsCatalogStores(productsPath)
+			if explicitProducts || hasPlay || !hasASC {
+				cat, catErr := loadStoreProducts(productsPath, p, listings.Manifest.GooglePlay.PackageName)
+				if catErr != nil {
+					return nil, validationError(catErr)
+				}
+				if valErr := validatePlayProducts(cat); valErr != nil {
+					return nil, validationError(valErr)
+				}
+				playProductsCatalog = cat
 			}
-			if valErr := validatePlayProducts(cat); valErr != nil {
-				return nil, validationError(valErr)
-			}
-			playProductsCatalog = cat
 		}
 	}
 
@@ -704,6 +856,13 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 				done("validated App Store declarations (%s)", rel(listings.Declarations.Path))
 			}
 		}
+		if ascProducts != nil && wantAppStore {
+			rep, err := syncAppStoreProducts(ctx, ascProducts, o.appStoreClient, true)
+			if err != nil {
+				return out, err
+			}
+			printProductsSyncReport(ascProducts, rep)
+		}
 		return out, nil
 	}
 
@@ -742,6 +901,13 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 					return out, err
 				}
 				reportAppStoreDeclarationsSync(listings.Declarations.Path, changes, false)
+			}
+			if ascProducts != nil {
+				rep, err := syncAppStoreProducts(ctx, ascProducts, o.appStoreClient, false)
+				if err != nil {
+					return out, err
+				}
+				printProductsSyncReport(ascProducts, rep)
 			}
 		case storeTargetPlay:
 			client := o.googlePlayClient
