@@ -46,7 +46,7 @@ A Go engine owns the app: its state, styles, layout and text. Each update makes 
 
 ## Status
 
-NSGo is early: its API is not stable yet, and what is missing is in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). It ports the design of [Native Shell](https://github.com/longbridge/nsh) to Go.
+What is planned next is in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo ports the design of [Native Shell](https://github.com/longbridge/nsh) to Go.
 
 ## Where to start
 

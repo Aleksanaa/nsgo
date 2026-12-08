@@ -46,7 +46,7 @@ Một engine Go sở hữu ứng dụng: trạng thái, kiểu dáng, bố cục
 
 ## Trạng thái
 
-NSGo còn non trẻ: API chưa ổn định, và những gì còn thiếu nằm trong [lộ trình](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). Nó đưa thiết kế của [Native Shell](https://github.com/longbridge/nsh) sang Go.
+Các kế hoạch tiếp theo nằm trong [lộ trình](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo đưa thiết kế của [Native Shell](https://github.com/longbridge/nsh) sang Go.
 
 ## Bắt đầu từ đâu
 

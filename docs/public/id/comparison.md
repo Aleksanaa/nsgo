@@ -37,7 +37,6 @@ NSGo membuat tiga pilihan: aplikasi ditulis dalam Go, setiap platform menggambar
 
 ## Kekurangan
 
-- **Masih muda.** API belum stabil; lihat [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
 - **Ekosistem kecil** untuk komponen, contoh, dan jawaban.
 - **Platform sedikit berbeda**, seperti halnya view native, jadi periksa aplikasi Anda di setiap platform.
 - **TSX diinterpretasikan**, lebih lambat daripada mesin React Native atau Electron.

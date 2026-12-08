@@ -37,7 +37,6 @@ NSGo 做了三個選擇：用 Go 編寫應用程式，每個平台用自己的�
 
 ## 劣勢
 
-- **還處於早期**：API 尚未穩定，見[路線圖](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)。
 - **生態還小**：元件、範例和問答都不多。
 - **各平台略有差異**，原生檢視都是這樣，所以要在每個平台上檢查應用程式。
 - **TSX 是解釋執行的**，比 React Native 或 Electron 的引擎慢。

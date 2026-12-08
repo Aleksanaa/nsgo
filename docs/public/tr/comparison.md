@@ -37,7 +37,6 @@ NSGo üç seçim yapar: uygulamalar Go ile yazılır, her platform onları kendi
 
 ## Zayıf yanlar
 
-- **Yeni.** API henüz kararlı değil; [yol haritasına](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) bakın.
 - **Küçük bir ekosistem**: bileşen, örnek ve yanıt açısından.
 - **Platformlar biraz farklıdır**, yerel görünümlerde olduğu gibi; uygulamanızı her birinde kontrol edin.
 - **TSX yorumlanır**, React Native veya Electron motorlarından yavaştır.

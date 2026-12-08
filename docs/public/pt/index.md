@@ -46,7 +46,7 @@ Um motor em Go é dono do app: seu estado, estilos, layout e texto. Cada atualiz
 
 ## Status
 
-O NSGo é jovem: sua API ainda não é estável, e o que falta está no [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). Ele traz para Go o design do [Native Shell](https://github.com/longbridge/nsh).
+Os próximos passos estão no [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). O NSGo traz para Go o design do [Native Shell](https://github.com/longbridge/nsh).
 
 ## Por onde começar
 

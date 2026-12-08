@@ -46,7 +46,7 @@ Mesin Go memiliki aplikasi: state, gaya, tata letak, dan teksnya. Setiap pembaru
 
 ## Status
 
-NSGo masih muda: API-nya belum stabil, dan yang belum ada tercantum di [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo membawa desain [Native Shell](https://github.com/longbridge/nsh) ke Go.
+Rencana berikutnya tercantum di [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo membawa desain [Native Shell](https://github.com/longbridge/nsh) ke Go.
 
 ## Dari mana memulai
 

@@ -56,7 +56,7 @@ export function llmsIndex(): string {
     '# NSGo',
     '> A cross-platform native UI engine with a Go backend: app logic, the reactive graph and layout run in Go, and each platform draws with its own native views, on iOS, Android, macOS, Windows, Linux, the web, tvOS and watchOS, and, experimentally, on HarmonyOS, mini programs and mini games.',
     [
-      `NSGo is early, with no stable API: use the latest version (\`go get github.com/nsgo-dev/nsgo@latest\`) and read its source, \`go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo\`, before relying on a signature. Each page below is Markdown; ${site}/llms-full.txt holds them all.`,
+      `Use the latest version (\`go get github.com/nsgo-dev/nsgo@latest\`) and read its source, \`go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo\`, when checking a signature. Each page below is Markdown; ${site}/llms-full.txt holds them all.`,
       `Coding agents can install NSGo's skill, which keeps an app on NSGo's conventions: \`bunx skills add nsgo-dev/nsgo\`.`,
     ].join('\n\n'),
     ...sections,

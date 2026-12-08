@@ -46,7 +46,7 @@ Go 引擎掌管应用的状态、样式、布局和文本。每次更新产生�
 
 ## 现状
 
-NSGo 还处于早期：API 尚未稳定，缺少的部分记录在[路线图](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)中。它把 [Native Shell](https://github.com/longbridge/nsh) 的设计移植到了 Go。
+接下来的计划记录在[路线图](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)中。NSGo 把 [Native Shell](https://github.com/longbridge/nsh) 的设计移植到了 Go。
 
 ## 从哪里开始
 

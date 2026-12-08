@@ -46,7 +46,7 @@ Uygulamanın sahibi bir Go motorudur: durumu, stilleri, yerleşimi ve metni. Her
 
 ## Durum
 
-NSGo henüz yeni: API'si kararlı değil ve eksikler [yol haritasında](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). [Native Shell](https://github.com/longbridge/nsh) tasarımını Go'ya taşır.
+Sıradaki planlar [yol haritasında](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md) yer alır. NSGo, [Native Shell](https://github.com/longbridge/nsh) tasarımını Go'ya taşır.
 
 ## Nereden başlanır
 

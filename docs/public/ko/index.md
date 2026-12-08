@@ -46,7 +46,7 @@ Go 엔진이 앱의 상태, 스타일, 레이아웃, 텍스트를 관리합니�
 
 ## 현황
 
-NSGo는 아직 초기 단계입니다. API가 안정되지 않았고, 부족한 점은 [로드맵](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)에 있습니다. [Native Shell](https://github.com/longbridge/nsh)의 설계를 Go로 옮긴 것입니다.
+앞으로의 계획은 [로드맵](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md)에 있습니다. NSGo는 [Native Shell](https://github.com/longbridge/nsh)의 설계를 Go로 옮긴 것입니다.
 
 ## 어디서 시작하나요
 

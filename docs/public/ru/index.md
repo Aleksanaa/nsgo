@@ -46,7 +46,7 @@ func Root(cx *core.Scope) core.Node {
 
 ## Статус
 
-NSGo молод: его API ещё не стабилен, а недостающее перечислено в [дорожной карте](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). Он переносит на Go дизайн [Native Shell](https://github.com/longbridge/nsh).
+Дальнейшие планы перечислены в [дорожной карте](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo переносит на Go дизайн [Native Shell](https://github.com/longbridge/nsh).
 
 ## С чего начать
 

@@ -37,7 +37,6 @@ NSGo trifft drei Entscheidungen: Apps werden in Go geschrieben, jede Plattform z
 
 ## Schwächen
 
-- **Jung.** Die API ist noch nicht stabil; siehe die [Roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
 - **Ein kleines Ökosystem** an Komponenten, Beispielen und Antworten.
 - **Plattformen unterscheiden sich etwas**, wie native Views eben, also prüfe deine App auf jeder.
 - **TSX wird interpretiert**, langsamer als die Engines von React Native oder Electron.

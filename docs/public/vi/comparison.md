@@ -37,7 +37,6 @@ NSGo có ba lựa chọn: ứng dụng viết bằng Go, mỗi nền tảng vẽ
 
 ## Điểm yếu
 
-- **Non trẻ.** API chưa ổn định; xem [lộ trình](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
 - **Hệ sinh thái nhỏ** về thành phần, ví dụ và câu trả lời.
 - **Các nền tảng hơi khác nhau**, như view native vẫn thế, nên hãy kiểm tra ứng dụng trên từng nền tảng.
 - **TSX được thông dịch**, chậm hơn engine của React Native hay Electron.

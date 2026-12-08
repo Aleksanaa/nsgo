@@ -6,6 +6,7 @@ import { communityCopies } from './src/lib/community-copy';
 import { docGroups } from './src/lib/docs';
 import { gallery } from './src/gallery';
 import { buildHomeSections } from './src/lib/home-sections';
+import { latestVersion } from './src/lib/version';
 import { SITE_LANGS, type SiteLang } from './src/locales';
 import { platforms } from './src/platforms';
 import { goApp } from './src/snippets';
@@ -14,6 +15,7 @@ const repo = 'https://github.com/nsgo-dev/nsgo';
 
 const { pages, groups } = docGroups();
 const platformCount = platforms.length;
+const version = latestVersion();
 
 const localizedCommunity = <K extends 'title' | 'navLabel' | 'navNote'>(key: K) =>
   Object.fromEntries(SITE_LANGS.map((lang) => [lang, communityCopies[lang][key]])) as Record<SiteLang, string>;
@@ -318,20 +320,20 @@ export default defineSite({
   starlight: { routeMiddleware: ['nsgo-website/share', './src/seo.ts'] },
   home: {
     status: {
-      en: 'Open source · Early preview',
-      zh: '开源 · 早期预览',
-      'zh-tw': '開源 · 早期預覽',
-      ja: 'オープンソース · 早期プレビュー',
-      ko: '오픈소스 · 초기 프리뷰',
-      es: 'Código abierto · Vista previa inicial',
-      fr: 'Open source · Aperçu initial',
-      de: 'Open Source · Frühe Vorschau',
-      pt: 'Código aberto · Prévia inicial',
-      ru: 'Открытый код · Ранний предпросмотр',
-      it: 'Open source · Anteprima iniziale',
-      vi: 'Mã nguồn mở · Bản xem trước sớm',
-      id: 'Sumber terbuka · Pratinjau awal',
-      tr: 'Açık kaynak · Erken önizleme',
+      en: `${version} · Open source`,
+      zh: `${version} · 开源`,
+      'zh-tw': `${version} · 開源`,
+      ja: `${version} · オープンソース`,
+      ko: `${version} · 오픈소스`,
+      es: `${version} · Código abierto`,
+      fr: `${version} · Open source`,
+      de: `${version} · Open Source`,
+      pt: `${version} · Código aberto`,
+      ru: `${version} · Открытый код`,
+      it: `${version} · Open source`,
+      vi: `${version} · Mã nguồn mở`,
+      id: `${version} · Sumber terbuka`,
+      tr: `${version} · Açık kaynak`,
     },
     headline: {
       en: ['Write it once in Go.', 'Native on every platform.'],

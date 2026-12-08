@@ -46,7 +46,7 @@ Un moteur Go possède l'application : son état, ses styles, sa mise en page et 
 
 ## Statut
 
-NSGo est jeune : son API n'est pas encore stable, et ce qui manque figure dans la [feuille de route](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). Il porte en Go la conception de [Native Shell](https://github.com/longbridge/nsh).
+Les prochaines étapes figurent dans la [feuille de route](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo porte en Go la conception de [Native Shell](https://github.com/longbridge/nsh).
 
 ## Par où commencer
 

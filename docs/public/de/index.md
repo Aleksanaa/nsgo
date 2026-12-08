@@ -46,7 +46,7 @@ Eine Go-Engine besitzt die App: ihren Zustand, ihre Stile, ihr Layout und ihren 
 
 ## Status
 
-NSGo ist jung: Die API ist noch nicht stabil, und was fehlt, steht in der [Roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). Es überträgt das Design von [Native Shell](https://github.com/longbridge/nsh) nach Go.
+Was als Nächstes geplant ist, steht in der [Roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md). NSGo überträgt das Design von [Native Shell](https://github.com/longbridge/nsh) nach Go.
 
 ## Wo man anfängt
 
