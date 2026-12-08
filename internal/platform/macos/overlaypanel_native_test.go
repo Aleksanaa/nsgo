@@ -89,6 +89,8 @@ func overlayShowsPastItsWindow(t *testing.T) {
 	}
 	menu, row := find("menu"), find("row")
 	p := overlayPanelOf(menu)
+	panelID := p.panel.Send(sel("retain"))
+	defer panelID.Send(selRelease)
 	if got := menu.nativeFrame().Origin; got != (driver.Point{X: 20, Y: 180}) {
 		t.Errorf("the menu is at %v, want below its trigger", got)
 	}
@@ -129,7 +131,99 @@ func overlayShowsPastItsWindow(t *testing.T) {
 	if !pump(func() bool { return len(overlayPanels) == 0 }) {
 		t.Fatal("the panel stayed after its overlay went")
 	}
-	if objc.Send[bool](p.panel, sel("isVisible")) {
+	if p.panel != 0 {
+		t.Error("closed overlayPanel kept its panel reference")
+	}
+	if objc.Send[bool](panelID, sel("isVisible")) {
 		t.Error("the panel still shows")
 	}
+}
+
+// Closing an overlay panel whose focused input made the panel key synchronously
+// posts NSWindowDidBecomeKeyNotification for the owner window, which re-enters
+// syncOverlayPanels; close must not double-release the NSPanel.
+func TestOverlayPanelCloseFocusedInput(t *testing.T) {
+	onMain(func() { overlayPanelCloseFocusedInput(t) })
+}
+
+func overlayPanelCloseFocusedInput(t *testing.T) {
+	loadAppKit()
+	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+	defer pool.Send(sel("drain"))
+	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
+	window.Send(sel("setReleasedWhenClosed:"), false)
+	defer func() {
+		window.Send(sel("close"))
+		window.Send(selRelease)
+	}()
+
+	var open *core.Signal[bool]
+	var inputRef core.Ref
+	ev := NewView(func(cx *core.Scope) core.Node {
+		open = core.NewSignal(cx, true)
+		var trigger core.Ref
+		return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(200)}, Children: []core.Node{
+			core.View{Ref: &trigger, Style: core.Style{Position: core.Absolute, Left: core.Pt(20), Top: core.Pt(150),
+				Width: core.Pt(80), Height: core.Pt(30)}},
+			core.Show{When: open.Get, Then: func(*core.Scope) core.Node {
+				return core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "menu",
+					Style: core.Style{Width: core.Pt(160), Height: core.Pt(150), Background: core.RGB(0xeeeeee)},
+					Children: []core.Node{
+						core.Input{Ref: &inputRef, AutoFocus: true, TestID: "search",
+							Style: core.Style{Width: core.Pt(140), Height: core.Pt(30)}},
+					}}
+			}},
+		}}
+	}, Options{Width: 300, Height: 200})
+	defer ev.Close()
+	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
+	window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+
+	pump := func(cond func() bool) bool {
+		app := nsApp()
+		mode := apple.NSString("kCFRunLoopDefaultMode")
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+			if cond() {
+				return true
+			}
+			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
+				app.Send(sel("sendEvent:"), e)
+			}
+		}
+		return cond()
+	}
+	find := func(id string) *view {
+		for _, v := range ev.s.views {
+			if v != nil && v.viewProps().TestID == id {
+				return v
+			}
+		}
+		return nil
+	}
+	if !pump(func() bool { return find("menu") != nil && overlayPanelOf(find("menu")) != nil }) {
+		t.Fatal("the overlay panel did not open")
+	}
+	p := overlayPanelOf(find("menu"))
+	// Keep an inner autorelease pool around close without extra retains so a
+	// double-release fails on drain.
+	inner := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+	inputRef.Focus()
+	if !pump(func() bool { return p.focused && objc.Send[bool](p.panel, sel("isKeyWindow")) }) {
+		// Headless test runners may not activate the app; force the key-panel state directly.
+		p.focused = true
+		p.panel.Send(sel("makeKeyWindow"))
+	}
+	open.Set(false)
+	if !pump(func() bool { return len(overlayPanels) == 0 }) {
+		inner.Send(sel("drain"))
+		t.Fatal("the panel stayed after its overlay closed")
+	}
+	inner.Send(sel("drain"))
+	if p.panel != 0 {
+		t.Error("closed overlayPanel kept its panel reference")
+	}
+	// Closing again must be a no-op.
+	p.close()
 }

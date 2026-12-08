@@ -80,6 +80,9 @@ func registerOverlayPanels() {
 // overlays marked past the window get a panel, those no longer marked lose
 // theirs, and each panel goes over its overlay.
 func (s *surface) syncOverlayPanels() {
+	if s.closed {
+		return
+	}
 	root := s.rootView()
 	s.tellOverlayArea(root)
 	for _, p := range slices.Clone(overlayPanels) {
@@ -199,27 +202,38 @@ func isViewIn(n, in objc.ID) bool {
 // close puts p's overlay back in its root view while it stays there, and
 // takes its panel away.
 func (p *overlayPanel) close() {
+	panel := p.panel
+	if panel == 0 {
+		return
+	}
+	p.panel = 0
 	s := p.s
-	if p.focused {
+	focused := p.focused
+	p.focused = false
+	// Detach from overlayPanels before AppKit calls (makeKeyWindow, orderOut:)
+	// that synchronously post window notifications and re-enter syncOverlayPanels.
+	overlayPanels = slices.DeleteFunc(overlayPanels, func(q *overlayPanel) bool { return q == p })
+	isKey := objc.Send[bool](panel, sel("isKeyWindow"))
+	if focused || isKey {
 		// The keyboard focus in it goes back to the window.
-		p.panel.Send(selMakeFirstResponer, objc.ID(0))
-		p.focused = false
-		if objc.Send[bool](p.panel, sel("isKeyWindow")) && s.window == p.owner && s.window != 0 {
+		panel.Send(selMakeFirstResponer, objc.ID(0))
+		if isKey && !s.closed && s.window == p.owner && s.window != 0 {
 			s.window.Send(sel("makeKeyWindow"))
 		}
 	}
-	overlayPanels = slices.DeleteFunc(overlayPanels, func(q *overlayPanel) bool { return q == p })
-	if p.v.native.Send(selSuperview) == p.host {
+	if p.v != nil && views[p.v.native] == p.v && p.v.native.Send(selSuperview) == p.host {
 		apple.Msg(p.v.native, selRemoveFromSuperview)
-		if root := s.rootView(); root != nil && p.v.up == root && views[p.v.native] == p.v {
-			apple.Msg(root.childHost(), selAddSubview, uintptr(p.v.native))
+		if !s.closed {
+			if root := s.rootView(); root != nil && p.v.up == root {
+				apple.Msg(root.childHost(), selAddSubview, uintptr(p.v.native))
+			}
 		}
 	}
 	if p.owner != 0 {
-		p.owner.Send(sel("removeChildWindow:"), p.panel)
+		p.owner.Send(sel("removeChildWindow:"), panel)
 	}
-	p.panel.Send(sel("orderOut:"), objc.ID(0))
-	p.panel.Send(selRelease)
+	panel.Send(sel("orderOut:"), objc.ID(0))
+	panel.Send(selRelease)
 	followOverlayPanels()
 }
 
