@@ -171,4 +171,26 @@ Neither works on most Wayland compositors, phones or the web.
 
 ## Displays
 
-`cx.Env().Display()` describes the window's display and `cx.Env().Displays()` lists them all, with their refresh rate and HDR support.
+`cx.Env().Display()` describes the window's display and `cx.Env().Displays()` lists them all, with their refresh rate and HDR support. Each display's `ID` is the platform's identifier: the decimal `CGDirectDisplayID` on macOS, the GDI monitor device name (`\\.\DISPLAY1`) on Windows, and the GDK connector name (`DP-1`) on Linux.
+
+## Screen capture
+
+Package `screencapture` lists displays (whose `ID`, `Frame` and `Scale` match `cx.Env().Displays()`) and other apps' windows, streams BGRA frames (`screencapture.Frames`), and records H.264 or HEVC `.mov`/`.mp4` files (`screencapture.Record`) on macOS 14 and later, reporting `screencapture.ErrUnsupported` on other targets.
+
+Check or ask for `core.PermissionScreenRecording` first; without it, `screencapture.Displays`, `Windows`, `Frames` and `Record` answer `screencapture.ErrDenied`:
+
+```go
+stop := screencapture.Record(cx, "demo.mp4", screencapture.Options{
+	Display:     screencapture.DisplayID(cx.Env().Display().ID),
+	FPS:         30,
+	Cursor:      true,
+	ExcludeSelf: true,
+}, func(rec screencapture.Recording, err error) {
+	if err != nil {
+		// On system interruption (display unplugged, permission revoked),
+		// rec.Path still points to the finalized playable file when frames were written.
+	}
+})
+```
+
+In headless tests, configure `app.SetScreenDisplays`, `app.SetScreenWindows`, `app.SetScreenCaptureDenied`, `app.EmitScreenFrame` and `app.InterruptScreenCapture` and inspect `app.ScreenRecordings()`.

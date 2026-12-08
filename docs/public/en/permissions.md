@@ -17,7 +17,7 @@ cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) {
 })
 ```
 
-`core.Permissions()` lists them: microphone, camera, contacts, calendars, reminders, photos, Bluetooth, media library, local network, tracking, location, motion and notifications, plus macOS's Accessibility, Screen Recording, Input Monitoring, Full Disk Access and Automation. Face ID and Touch ID are [biometrics](accounts.md#biometrics).
+`core.Permissions()` lists them: microphone, camera, contacts, calendars, reminders, photos, Bluetooth, media library, local network, tracking, location, motion and notifications, plus macOS's Accessibility, Screen Recording (used by package `screencapture`), Input Monitoring, Full Disk Access and Automation. Face ID and Touch ID are [biometrics](accounts.md#biometrics).
 
 | Status | Meaning |
 | --- | --- |

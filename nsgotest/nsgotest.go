@@ -649,6 +649,8 @@ type App struct {
 	mouseClicks map[driver.MouseButton]mouseClickState
 	// gamepads is the per-app synthetic gamepad source for headless tests (gamepad.go).
 	gamepads *fakeGamepads
+	// screenCapture is the per-app fake screen capture backend for headless tests (screencapture.go).
+	screenCapture *fakeScreenCapture
 
 	// blocked is set while the touch responder keeps native drags from
 	// starting (ItemBlockNative).
@@ -760,6 +762,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		KeptImages:        map[string]int{},
 		diskSpace:         driver.DiskSpaceResult{Err: core.ErrDiskSpaceUnavailable},
 		gameServices:      newFakeGameServices(),
+		screenCapture:     newFakeScreenCapture(t),
 	}
 	for _, o := range opts {
 		o(a)
@@ -927,6 +930,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	})
 	a.gamepads = newFakeGamepads()
 	unbindGamepads := driver.BindGamepadSource(a.root, a.gamepads)
+	unbindScreenCapture := driver.BindScreenCapture(a.root, a.screenCapture.host())
 	unbindMiniProgramPayment := driver.BindMiniProgramPayment(a.root, a.requestMiniProgramPayment)
 	t.Cleanup(func() {
 		// Keys KeyDown and buttons MouseDown still hold go with the app; on a target they come up through the platform (target.releaseHeld).
@@ -935,6 +939,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		a.root.Dispose()
 		a.releaseSurfaceDrawings()
 		unbindGamepads()
+		unbindScreenCapture()
 		unbindMiniProgramPayment()
 	})
 	a.seed()

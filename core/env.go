@@ -919,8 +919,11 @@ func (e *Env) LocaleSettings() LocaleSettings { return e.settings.Get() }
 
 // Displays returns the reported displays in screen coordinates. Frame is the
 // whole display, VisibleFrame is the area available to windows, Scale is
-// device pixels per point, and Main marks the primary display. It is empty
-// where the platform has no display information.
+// device pixels per point, and Main marks the primary display. Each display's
+// ID matches the platform identifier (decimal CGDirectDisplayID on macOS, GDI
+// monitor device name on Windows, GDK connector name on Linux), which package
+// screencapture and desktop.SetFullScreen also use. It is empty where the
+// platform has no display information.
 func (e *Env) Displays() []DisplayInfo { return slices.Clone(e.displays.Get().values) }
 
 // Display reports the window's current display. Bindings that read it
