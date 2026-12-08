@@ -53,6 +53,7 @@ var (
 	isClipboardFormatAvailable = user32.NewProc("IsClipboardFormatAvailable")
 	trackPopupMenuEx           = user32.NewProc("TrackPopupMenuEx")
 	clientToScreen             = user32.NewProc("ClientToScreen")
+	getMessagePos              = user32.NewProc("GetMessagePos")
 )
 
 const (

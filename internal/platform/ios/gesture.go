@@ -29,6 +29,7 @@ type panGate struct {
 	at       driver.Point
 	local    driver.Point
 	page     driver.Point
+	screen   driver.Point
 	velocity driver.Point
 	time     float64
 	active   bool // GestureBegan was delivered and no terminal phase has followed
@@ -322,8 +323,10 @@ func (g *panGate) updateLocations() {
 	}
 	local := objc.Send[apple.CGPoint](g.finger, selLocationInView, g.view.native)
 	page := objc.Send[apple.CGPoint](g.finger, selLocationInView, g.view.surface.native)
+	win := objc.Send[apple.CGPoint](g.finger, selLocationInView, objc.ID(0))
 	g.local = driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)}
 	g.page = driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)}
+	g.screen = driver.Point{X: driver.Points(win.X), Y: driver.Points(win.Y)}
 }
 
 func (g *panGate) report(phase driver.GesturePhase, velocity driver.Point) {
@@ -338,12 +341,13 @@ func (g *panGate) report(phase driver.GesturePhase, velocity driver.Point) {
 		at.Y = max(at.Y-g.offset, 0)
 	}
 	g.view.report(driver.Event{
-		Kind:         driver.EventPan,
-		Phase:        phase,
-		Point:        at,
-		Position:     g.local,
-		PagePosition: g.page,
-		Velocity:     velocity,
+		Kind:           driver.EventPan,
+		Phase:          phase,
+		Point:          at,
+		Position:       g.local,
+		PagePosition:   g.page,
+		ScreenPosition: g.screen,
+		Velocity:       velocity,
 	})
 }
 
@@ -372,7 +376,7 @@ func gateBegan(self objc.ID, _ objc.SEL, touches, _ objc.ID) {
 	touch := touches.Send(selAnyObject)
 	g.finger = touch.Send(sel("retain"))
 	g.start = objc.Send[apple.CGPoint](touch, selLocationInView, objc.ID(0))
-	g.at, g.local, g.page, g.velocity = driver.Point{}, driver.Point{}, driver.Point{}, driver.Point{}
+	g.at, g.local, g.page, g.screen, g.velocity = driver.Point{}, driver.Point{}, driver.Point{}, driver.Point{}, driver.Point{}
 	g.active = false
 	g.time = objc.Send[float64](touch, selTimestamp)
 	g.updateLocations()

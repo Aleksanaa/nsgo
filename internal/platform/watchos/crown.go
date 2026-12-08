@@ -363,13 +363,14 @@ func (r *crownRouter) handle(
 			})
 		case crownPan:
 			out = append(out, driver.Event{
-				Kind:         driver.EventPan,
-				ID:           r.activeID,
-				Phase:        driver.GestureEnded,
-				Point:        crownAxisPoint(r.panTotal, r.panHorizontal),
-				Position:     r.lastLocal,
-				PagePosition: r.lastPage,
-				Velocity:     crownAxisPoint(vel*crownPanScale, r.panHorizontal),
+				Kind:           driver.EventPan,
+				ID:             r.activeID,
+				Phase:          driver.GestureEnded,
+				Point:          crownAxisPoint(r.panTotal, r.panHorizontal),
+				Position:       r.lastLocal,
+				PagePosition:   r.lastPage,
+				ScreenPosition: r.lastPage,
+				Velocity:       crownAxisPoint(vel*crownPanScale, r.panHorizontal),
 			})
 		}
 		r.activeID = 0
@@ -455,24 +456,26 @@ func (r *crownRouter) handle(
 			r.panHorizontal = crownPanHorizontal(target.props.PanActivation)
 			r.panTotal = 0
 			out = append(out, driver.Event{
-				Kind:         driver.EventPan,
-				ID:           target.id,
-				Phase:        driver.GestureBegan,
-				Point:        crownAxisPoint(0, r.panHorizontal),
-				Position:     local,
-				PagePosition: page,
+				Kind:           driver.EventPan,
+				ID:             target.id,
+				Phase:          driver.GestureBegan,
+				Point:          crownAxisPoint(0, r.panHorizontal),
+				Position:       local,
+				PagePosition:   page,
+				ScreenPosition: page,
 			})
 		}
 		if delta != 0 || velocity != 0 {
 			r.panTotal += delta * crownPanScale
 			out = append(out, driver.Event{
-				Kind:         driver.EventPan,
-				ID:           target.id,
-				Phase:        driver.GestureChanged,
-				Point:        crownAxisPoint(r.panTotal, r.panHorizontal),
-				Position:     local,
-				PagePosition: page,
-				Velocity:     crownAxisPoint(velocity*crownPanScale, r.panHorizontal),
+				Kind:           driver.EventPan,
+				ID:             target.id,
+				Phase:          driver.GestureChanged,
+				Point:          crownAxisPoint(r.panTotal, r.panHorizontal),
+				Position:       local,
+				PagePosition:   page,
+				ScreenPosition: page,
+				Velocity:       crownAxisPoint(velocity*crownPanScale, r.panHorizontal),
 			})
 		}
 	}

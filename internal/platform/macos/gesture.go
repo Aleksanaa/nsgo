@@ -18,14 +18,16 @@ import (
 
 // panTrack is a drag that may become a view's pan.
 type panTrack struct {
-	view     *view
-	pressed  *view // the view the press went to, if it is pressable
-	start    apple.CGPoint
-	active   bool
-	at       driver.Point // the translation last seen
-	page     driver.Point // current point in the surface
-	velocity driver.Point
-	time     float64 // when it was last seen, in seconds
+	view      *view
+	pressed   *view // the view the press went to, if it is pressable
+	start     apple.CGPoint
+	active    bool
+	at        driver.Point // the translation last seen
+	page      driver.Point // current point in the surface
+	screen    driver.Point // current point in desktop screen coordinates
+	hasScreen bool
+	velocity  driver.Point
+	time      float64 // when it was last seen, in seconds
 }
 
 // gestureTrack is a pinch or rotation in progress.
@@ -36,7 +38,44 @@ type gestureTrack struct {
 	time     float64
 }
 
-var selTimestamp = sel("timestamp")
+var (
+	selTimestamp = sel("timestamp")
+	selCGEvent   = sel("CGEvent")
+)
+
+// screenPoint converts window point at of s.window into desktop screen points
+// (primary screen's top left, y growing down, matching setWindowFrame and
+// cursorPoint).
+func (s *surface) screenPoint(at apple.CGPoint) (driver.Point, bool) {
+	if s.window == 0 {
+		return driver.Point{}, false
+	}
+	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
+	if objc.Send[uint](screens, sel("count")) == 0 {
+		return driver.Point{}, false
+	}
+	primary := objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), uint(0)), sel("frame"))
+	sp := objc.Send[apple.CGPoint](s.window, sel("convertPointToScreen:"), at)
+	return driver.Point{
+		X: driver.Points(sp.X - primary.Origin.X),
+		Y: driver.Points(primary.Origin.Y + primary.Size.Height - sp.Y),
+	}, true
+}
+
+// eventScreenPoint returns event's pointer location in desktop screen points.
+// Reading CGEventGetLocation when event carries a CoreGraphics event avoids
+// feedback from a window moved between event creation and dispatch.
+func (s *surface) eventScreenPoint(event objc.ID, at apple.CGPoint) (driver.Point, bool) {
+	if event != 0 {
+		if cg := objc.Send[uintptr](event, selCGEvent); cg != 0 {
+			if loc := loadPointerLock().location; loc != nil {
+				p := loc(cg)
+				return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, true
+			}
+		}
+	}
+	return s.screenPoint(at)
+}
 
 // gestureView returns the nearest view from native up that follows
 // gestures of kind.
@@ -112,7 +151,13 @@ func mouseDragged(self objc.ID, cmd objc.SEL, event objc.ID) {
 		}
 	}
 	local := t.view.windowPoint(at)
-	t.view.report(driver.Event{Kind: driver.EventPan, Phase: phase, Point: d, Position: driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)}, PagePosition: t.view.page(at), Velocity: t.velocity})
+	page := t.view.page(at)
+	screen := page
+	if p, ok := v.surface.eventScreenPoint(event, at); ok {
+		screen = p
+	}
+	t.screen, t.hasScreen = screen, true
+	t.view.report(driver.Event{Kind: driver.EventPan, Phase: phase, Point: d, Position: driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)}, PagePosition: page, ScreenPosition: screen, Velocity: t.velocity})
 }
 
 // endPan ends the pan a mouse up lifts, reporting whether one was active.
@@ -129,7 +174,20 @@ func (s *surface) endPan(event objc.ID) bool {
 	}
 	at := apple.CGPoint{X: float64(t.start.X) + float64(t.at.X), Y: float64(t.start.Y) - float64(t.at.Y)}
 	local := t.view.windowPoint(at)
-	t.view.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureEnded, Point: t.at, Position: driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)}, PagePosition: t.view.page(at), Velocity: velocity})
+	page := t.view.page(at)
+	screen := page
+	if event != 0 {
+		if p, ok := s.eventScreenPoint(event, eventLocation(event)); ok {
+			screen = p
+		} else if t.hasScreen {
+			screen = t.screen
+		}
+	} else if t.hasScreen {
+		screen = t.screen
+	} else if p, ok := s.screenPoint(at); ok {
+		screen = p
+	}
+	t.view.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureEnded, Point: t.at, Position: driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)}, PagePosition: page, ScreenPosition: screen, Velocity: velocity})
 	return true
 }
 
@@ -144,12 +202,20 @@ func (s *surface) cancelPan() {
 	}
 	at := apple.CGPoint{X: float64(t.start.X) + float64(t.at.X), Y: float64(t.start.Y) - float64(t.at.Y)}
 	local := t.view.windowPoint(at)
+	page := t.view.page(at)
+	screen := page
+	if t.hasScreen {
+		screen = t.screen
+	} else if p, ok := s.screenPoint(at); ok {
+		screen = p
+	}
 	t.view.report(driver.Event{
-		Kind:         driver.EventPan,
-		Phase:        driver.GestureCancelled,
-		Point:        t.at,
-		Position:     driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
-		PagePosition: t.view.page(at),
+		Kind:           driver.EventPan,
+		Phase:          driver.GestureCancelled,
+		Point:          t.at,
+		Position:       driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
+		PagePosition:   page,
+		ScreenPosition: screen,
 	})
 }
 

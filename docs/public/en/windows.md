@@ -92,6 +92,7 @@ desktop.RegisterHotKey(cx, "alt+space", lookup.Toggle)
 - `Transparent` panels show only what you draw, so a card's rounded corners and shadow are all that shows. `FitContent` sizes the panel to its content.
 - `HideOnBlur` hides it when it loses focus; `NoActivate` leaves the keyboard where it was.
 - `Frame` (with `Move: true`) places a panel at exact screen coordinates when `Show`, `Focus` or `Toggle` runs, without clamping into a display's visible frame — so an overlay can cover a whole display, menu bar and Dock included. Calling `desktop.SetWindowFrame` with `Move: true` before `Show` keeps that exact frame as well. `NoAnimation` turns off the platform's show and hide transition (`NSWindowAnimationBehaviorNone` on macOS, DWM transitions disabled on Windows).
+- To let a user drag a panel by a view inside it, handle `View.OnPan` and move the panel from `PanEvent.ScreenPosition` with `desktop.SetWindowFrame`, recording the starting `desktop.Frame` and `ScreenPosition` on `GestureBegan` so moving the window does not feed back into the drag's coordinates.
 - On macOS, a backdrop material frosts the desktop behind a transparent panel:
 
 ```go

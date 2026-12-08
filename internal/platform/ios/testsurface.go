@@ -790,11 +790,12 @@ func (t *testSurface) dragDevice(w objc.ID, path []driver.Point) error {
 						panning = true
 						local, page := t.viewPointAndPage(w, panView, pt)
 						panView.report(driver.Event{
-							Kind:         driver.EventPan,
-							Phase:        driver.GestureBegan,
-							Point:        d,
-							Position:     driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
-							PagePosition: driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
+							Kind:           driver.EventPan,
+							Phase:          driver.GestureBegan,
+							Point:          d,
+							Position:       driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
+							PagePosition:   driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
+							ScreenPosition: pt,
 						})
 					case -1:
 						panView = nil
@@ -807,12 +808,13 @@ func (t *testSurface) dragDevice(w objc.ID, path []driver.Point) error {
 					}
 					local, page := t.viewPointAndPage(w, panView, pt)
 					panView.report(driver.Event{
-						Kind:         driver.EventPan,
-						Phase:        driver.GestureChanged,
-						Point:        d,
-						Position:     driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
-						PagePosition: driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
-						Velocity:     vel,
+						Kind:           driver.EventPan,
+						Phase:          driver.GestureChanged,
+						Point:          d,
+						Position:       driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
+						PagePosition:   driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
+						ScreenPosition: pt,
+						Velocity:       vel,
 					})
 				}
 			}
@@ -832,11 +834,12 @@ func (t *testSurface) dragDevice(w objc.ID, path []driver.Point) error {
 			d := driver.Point{X: curSurface.X - startSurface.X, Y: curSurface.Y - startSurface.Y}
 			local, page := t.viewPointAndPage(w, panView, last)
 			panView.report(driver.Event{
-				Kind:         driver.EventPan,
-				Phase:        driver.GestureEnded,
-				Point:        d,
-				Position:     driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
-				PagePosition: driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
+				Kind:           driver.EventPan,
+				Phase:          driver.GestureEnded,
+				Point:          d,
+				Position:       driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
+				PagePosition:   driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
+				ScreenPosition: last,
 			})
 		}
 	})

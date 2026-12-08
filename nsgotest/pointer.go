@@ -442,8 +442,24 @@ func (v *View) scrollEnd() driver.Points {
 	return max(v.Content.Height*v.contentScale()-v.Frame.Size.Height, 0) + in.Bottom
 }
 
+func (a *App) screenPoint(page driver.Point) driver.Point {
+	if a.env != nil && a.env.WindowFrame.Move {
+		return driver.Point{X: a.env.WindowFrame.X + page.X, Y: a.env.WindowFrame.Y + page.Y}
+	}
+	return page
+}
+
 func (a *App) pan(f *finger, phase driver.GesturePhase, t driver.Point) {
-	ev := driver.Event{Kind: driver.EventPan, ID: f.view.ID, Phase: phase, Point: t, Position: f.view.localPoint(f.at), PagePosition: f.at, Velocity: f.velocity(a.frameInterval())}
+	ev := driver.Event{
+		Kind:           driver.EventPan,
+		ID:             f.view.ID,
+		Phase:          phase,
+		Point:          t,
+		Position:       f.view.localPoint(f.at),
+		PagePosition:   f.at,
+		ScreenPosition: a.screenPoint(f.at),
+		Velocity:       f.velocity(a.frameInterval()),
+	}
 	// A platform moves bound values before it reports the move.
 	a.anim.Gesture(&ev)
 	a.dispatch(ev)

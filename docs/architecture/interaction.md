@@ -151,7 +151,7 @@ Apps opt into gamepad focus navigation explicitly with `gamepad.EnableFocusNavig
 - `View.PanValues` binds a drag to animated values: the platform moves them before it reports each move, so the view follows on the main thread, as NSH's bound values do. A drag through `OnPan` and a signal costs a commit per turn.
 - A pinch reports its `Position` in the view: the fingers' middle, or the pointer over a trackpad, so a canvas zooms around it.
 
-`core.PanEvent` reports the current `Position` in the view and `PagePosition` in its page on every phase, alongside its translation and velocity.
+`core.PanEvent` reports the current `Position` in the view, `PagePosition` in its page and `ScreenPosition` in desktop screen coordinates (the primary screen's top left, y growing down, matching `desktop.Frame` and `desktop.SetWindowFrame`) on every phase, alongside its translation and velocity. macOS reads `CGEventGetLocation` when the `NSEvent` carries a `CGEvent` (falling back to `convertPointToScreen:`), Windows reads `GetMessagePos` (falling back to `ClientToScreen`) and converts through its monitor layout, Linux queries the X11 root pointer under live gestures (falling back to `framePosition` plus page, or `PagePosition` on Wayland), the web reads `PointerEvent.screenX`/`screenY`, and single-window targets report window or page coordinates.
 
 Windows shows the overlay scroll indicator for user scrolling and its momentum, not app-owned offset changes.
 

@@ -31,9 +31,10 @@ type Event struct {
 	Phase    core.GesturePhase
 	Velocity core.Point
 	Value    float32
-	// Position and PagePosition are the current point of a pan in its view
-	// and page coordinates. Point remains the pan's translation.
-	Position, PagePosition core.Point
+	// Position, PagePosition and ScreenPosition are the current point of a
+	// pan in its view, page and desktop screen coordinates. Point remains
+	// the pan's translation.
+	Position, PagePosition, ScreenPosition core.Point
 	// Navigation is a web view's state.
 	Navigation *core.WebNavigation
 	// Origin and URL identify the frame that posted a web view's message;
@@ -119,6 +120,7 @@ func (e Event) driverEvent() driver.Event {
 		Value:          e.Value,
 		Position:       e.Position,
 		PagePosition:   e.PagePosition,
+		ScreenPosition: e.ScreenPosition,
 		Navigation:     navigation,
 		Origin:         e.Origin,
 		URL:            e.URL,

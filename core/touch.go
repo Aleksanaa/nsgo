@@ -558,9 +558,13 @@ type PanEvent struct {
 	Phase       GesturePhase
 	Translation Point
 	Velocity    Point
-	// Position is the finger's point in the view; PagePosition is that point
-	// in the view's page. Both are reported for every phase.
-	Position, PagePosition Point
+	// Position is the finger's point in the view, PagePosition is that point
+	// in the view's page, and ScreenPosition is that point in desktop screen
+	// coordinates (the primary screen's top left, y growing down, matching
+	// desktop.Frame and desktop.SetWindowFrame). On single-window and Wayland
+	// surfaces without a desktop position, ScreenPosition equals PagePosition.
+	// All three are reported for every phase.
+	Position, PagePosition, ScreenPosition Point
 	// Values are the PanValues as the pan begins and ends: a drag may grab
 	// them mid animation, which a snap after it starts from.
 	Values Point

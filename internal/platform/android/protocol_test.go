@@ -1091,6 +1091,13 @@ func TestReadEventMouse(t *testing.T) {
 				tc.name, ev, tc.kind, tc.id, tc.pt, tc.page, tc.wantMod, tc.button)
 		}
 	}
+	// EventPan copies Page into PagePosition and ScreenPosition.
+	panRaw := encode(0, driver.EventPan, 19, driver.Point{X: 12, Y: -4}, driver.Point{X: 80, Y: 120}, 0, 0, true)
+	panReader := reader{panRaw}
+	_, panEv, _ := readEvent(&panReader)
+	if panEv.PagePosition != (driver.Point{X: 80, Y: 120}) || panEv.ScreenPosition != panEv.PagePosition {
+		t.Errorf("pan event decoded %+v, want PagePosition and ScreenPosition {80 120}", panEv)
+	}
 	// Legacy payload without a trailing button byte decodes Button as MouseButtonNone.
 	legacy := encode(0, driver.EventMouseMove, 5, driver.Point{X: 2, Y: 3}, driver.Point{X: 2, Y: 3}, 1, 0, false)
 	r := reader{legacy}

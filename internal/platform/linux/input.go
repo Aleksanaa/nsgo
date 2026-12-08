@@ -69,9 +69,28 @@ type pan struct {
 	failed     bool
 	last       driver.Point
 	lastPage   driver.Point
+	lastScreen driver.Point
 	lastTime   time.Time
 	velocity   driver.Point
 	activation driver.PanActivation
+}
+
+// panScreenPoint resolves a pan's desktop screen position in the same logical
+// screen points as framePosition and moveFrame. Under a live X11 gesture it
+// queries the X server's root pointer directly so moving the window during the
+// drag does not feed window motion back into the sample; for scripted test
+// callbacks (gesture == 0) it offsets page by framePosition when available,
+// falling back to page on Wayland.
+func (w *window) panScreenPoint(page driver.Point, gesture uintptr) driver.Point {
+	if gesture != 0 {
+		if p, ok := cursorPoint(); ok {
+			return p
+		}
+	}
+	if pos, ok := w.framePosition(); ok {
+		return driver.Point{X: pos.X + page.X, Y: pos.Y + page.Y}
+	}
+	return page
 }
 
 // twoFinger is a pinch or a rotation in progress.
@@ -347,6 +366,7 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 	from := g.start
 	now := driver.Point{X: from.X + driver.Points(offsetX), Y: from.Y + driver.Points(offsetY)}
 	d := driver.Point{X: now.X - from.X, Y: now.Y - from.Y}
+	var screen driver.Point
 	if !g.active {
 		if fails(g.activation, d) {
 			g.failed = true
@@ -356,9 +376,13 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 		if !activates(g.activation, d) {
 			return
 		}
+		screen = w.panScreenPoint(now, gesture)
 		g.active = true
 		g.lastPage = now
-		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now})
+		g.lastScreen = screen
+		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen})
+	} else {
+		screen = w.panScreenPoint(now, gesture)
 	}
 	dt := time.Since(g.lastTime).Seconds()
 	var velocity driver.Point
@@ -367,7 +391,8 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 	}
 	g.last, g.lastTime, g.velocity = now, time.Now(), velocity
 	g.lastPage = now
-	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureChanged, Point: d, Position: g.v.local(now), PagePosition: now, Velocity: velocity})
+	g.lastScreen = screen
+	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureChanged, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Velocity: velocity})
 }
 
 func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
@@ -398,13 +423,13 @@ func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
 	if !g.active && !activates(g.activation, d) {
 		return
 	}
+	now := driver.Point{X: g.start.X + d.X, Y: g.start.Y + d.Y}
+	screen := w.panScreenPoint(now, gesture)
 	if !g.active {
 		g.active = true
-		now := driver.Point{X: g.start.X + d.X, Y: g.start.Y + d.Y}
-		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now})
+		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen})
 	}
-	now := driver.Point{X: g.start.X + d.X, Y: g.start.Y + d.Y}
-	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(now), PagePosition: now, Velocity: g.velocity})
+	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Velocity: g.velocity})
 }
 
 // cancelPan cancels an in-progress pan when the window loses focus, reporting
@@ -417,12 +442,13 @@ func (w *window) cancelPan() {
 	}
 	d := driver.Point{X: g.lastPage.X - g.start.X, Y: g.lastPage.Y - g.start.Y}
 	w.reportGesture(driver.Event{
-		Kind:         driver.EventPan,
-		ID:           g.v.id,
-		Phase:        driver.GestureCancelled,
-		Point:        d,
-		Position:     g.v.local(g.lastPage),
-		PagePosition: g.lastPage,
+		Kind:           driver.EventPan,
+		ID:             g.v.id,
+		Phase:          driver.GestureCancelled,
+		Point:          d,
+		Position:       g.v.local(g.lastPage),
+		PagePosition:   g.lastPage,
+		ScreenPosition: g.lastScreen,
 	})
 }
 

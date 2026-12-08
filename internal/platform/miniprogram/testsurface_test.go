@@ -251,6 +251,9 @@ func TestLiveSurfaceScrollAndDrag(t *testing.T) {
 	var began, ended bool
 	for _, ev := range h.events {
 		if ev.Kind == driver.EventPan && ev.ID == 2 {
+			if ev.ScreenPosition != ev.PagePosition {
+				t.Fatalf("pan ScreenPosition = %+v, want PagePosition %+v", ev.ScreenPosition, ev.PagePosition)
+			}
 			if ev.Phase == driver.GestureBegan {
 				began = true
 			}

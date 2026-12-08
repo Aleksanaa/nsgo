@@ -785,6 +785,19 @@ func (w *window) windowCapabilities() driver.WindowCapabilities {
 	}
 }
 
+// desktopPointForPixel converts a virtual-desktop physical pixel coordinate
+// through the display that contains it into the point space shared by
+// Env.Displays, WindowFrame and cursorPoint.
+func desktopPointForPixel(x, y int32) (driver.Point, bool) {
+	bounds := rect{Left: x, Right: x + 1, Top: y, Bottom: y + 1}
+	monitor, _, _ := monitorFromRect.Call(uintptr(unsafe.Pointer(&bounds)), monitorDefaultNear)
+	for _, p := range monitorLayout() {
+		if p.monitor == monitor {
+			return p.point(x, y), true
+		}
+	}
+	return driver.Point{}, false
+}
 // cursorPoint converts the native cursor pixels through the display that
 // contains them, rather than through the app window's current DPI.
 func cursorPoint() (driver.Point, bool) {
@@ -792,14 +805,7 @@ func cursorPoint() (driver.Point, bool) {
 	if ok, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&at))); ok == 0 {
 		return driver.Point{}, false
 	}
-	bounds := rect{Left: at.X, Right: at.X + 1, Top: at.Y, Bottom: at.Y + 1}
-	monitor, _, _ := monitorFromRect.Call(uintptr(unsafe.Pointer(&bounds)), monitorDefaultNear)
-	for _, p := range monitorLayout() {
-		if p.monitor == monitor {
-			return p.point(at.X, at.Y), true
-		}
-	}
-	return driver.Point{}, false
+	return desktopPointForPixel(at.X, at.Y)
 }
 
 // motionReduced uses a test's pinned preference for the renderer too; the system's environment is kept intact for future preference changes.

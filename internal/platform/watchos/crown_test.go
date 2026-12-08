@@ -203,10 +203,10 @@ func TestCrownRouterWheelValueAndPan(t *testing.T) {
 		r.setFocus(horiz.id)
 
 		evs := r.handle(crownBegan, 1.0, 2.0, root, nil, nil, testCrownCenter)
-		if len(evs) != 2 || evs[0].Kind != driver.EventPan || evs[0].Phase != driver.GestureBegan {
+		if len(evs) != 2 || evs[0].Kind != driver.EventPan || evs[0].Phase != driver.GestureBegan || evs[0].ScreenPosition != evs[0].PagePosition {
 			t.Fatalf("horiz pan began = %+v", evs)
 		}
-		if evs[1].Phase != driver.GestureChanged || evs[1].Point.X != driver.Points(crownPanScale) || evs[1].Point.Y != 0 {
+		if evs[1].Phase != driver.GestureChanged || evs[1].Point.X != driver.Points(crownPanScale) || evs[1].Point.Y != 0 || evs[1].ScreenPosition != evs[1].PagePosition {
 			t.Fatalf("horiz pan first change = %+v, want X=%v Y=0", evs[1], crownPanScale)
 		}
 		evs = r.handle(crownChanged, 0.5, 1.0, root, nil, nil, testCrownCenter)
