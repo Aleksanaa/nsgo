@@ -173,7 +173,7 @@ func Observe(center, name objc.ID, fn func(note objc.ID)) (stop func()) {
 // Global reads the global object, such as an NSString constant, that
 // framework at path exports as name; 0 when it has none.
 func Global(path, name string) objc.ID {
-	lib, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	lib, err := loadOptional(path)
 	if err != nil {
 		return 0
 	}

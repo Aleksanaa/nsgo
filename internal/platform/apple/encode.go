@@ -68,6 +68,7 @@ func NSData(b []byte) objc.ID {
 // maxPixels (0: its size) and encodes it as a PNG, or as a JPEG of
 // quality when jpeg. It returns the bytes and their size in pixels.
 func Encode(data []byte, maxPixels int, jpeg bool, quality float32) ([]byte, driver.Size, error) {
+	ensureImageIO()
 	encodeOnce.Do(loadEncode)
 	if len(data) == 0 {
 		return nil, driver.Size{}, errors.New("apple: empty image data")

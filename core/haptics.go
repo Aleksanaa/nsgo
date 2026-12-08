@@ -55,6 +55,7 @@ type HapticPattern = driver.HapticPattern
 // new pattern replaces one already playing. An empty pattern stops it.
 func (cx *Scope) PlayHapticPattern(pattern HapticPattern) {
 	env := cx.Env()
+	env.resolve(driver.EnvLazyMedia)
 	if !env.hapticPatterns.GetUntracked() || env.lifecycle.GetUntracked() == LifecycleBackground {
 		return
 	}

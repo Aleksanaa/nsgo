@@ -16,6 +16,78 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+// withCOMProbe ensures the calling OS thread has a COM apartment for WinRT or
+// Media Foundation capability probes without disturbing the UI thread's
+// OleInitialize apartment.
+func withCOMProbe(fn func()) {
+	hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+	if hr == 0 || hr == 1 {
+		defer coUninitialize.Call()
+	}
+	fn()
+}
+
+var (
+	winProbed       atomic.Uint32
+	winCamMu        sync.Mutex
+	winCamKnown     bool
+	winCamAvailable bool
+)
+
+func cachedCameraAvailable() bool {
+	winCamMu.Lock()
+	if winCamKnown {
+		v := winCamAvailable
+		winCamMu.Unlock()
+		return v
+	}
+	winCamMu.Unlock()
+	v := scanCameraAvailable()
+	winCamMu.Lock()
+	winCamAvailable = v
+	winCamKnown = true
+	winCamMu.Unlock()
+	return v
+}
+
+type winEnvProbe struct{}
+
+func (winEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environment) {
+	if group&driver.EnvLazyCamera != 0 {
+		cam := cachedCameraAvailable()
+		env.Camera = cam
+		env.ScanCode = cam
+		winProbed.Or(uint32(driver.EnvLazyCamera))
+	}
+	if group&driver.EnvLazySpeech != 0 {
+		env.Speech = speechAvailable()
+		env.Speak = speakAvailable()
+		winProbed.Or(uint32(driver.EnvLazySpeech))
+	}
+	if group&driver.EnvLazyAudio != 0 {
+		ok := audioAvailable()
+		env.Audio = ok
+		env.AudioPlaybackControls = ok
+		winProbed.Or(uint32(driver.EnvLazyAudio))
+	}
+	if group&driver.EnvLazyMedia != 0 {
+		env.NowPlaying = smtcAvailable()
+		winProbed.Or(uint32(driver.EnvLazyMedia))
+	}
+	if group&driver.EnvLazyDiscovery != 0 {
+		env.DiscoverServices = dnsAvailable()
+		winProbed.Or(uint32(driver.EnvLazyDiscovery))
+	}
+	if group&driver.EnvLazyGPU != 0 {
+		env.GPU = d3dCompile.Find() == nil
+		winProbed.Or(uint32(driver.EnvLazyGPU))
+	}
+	if group&driver.EnvLazyDevice != 0 {
+		env.DeviceName, env.DeviceModel = deviceIdentity()
+		winProbed.Or(uint32(driver.EnvLazyDevice))
+	}
+}
+
 // displayPlacement is a monitor as monitorLayout lays it out: origin is its top left in points.
 type displayPlacement struct {
 	monitor uintptr
@@ -73,14 +145,80 @@ type highContrast struct {
 	DefaultScheme *uint16
 }
 
-// environment reads what Windows says about where the app runs, with
-// what the hidden title bar's window controls cover. There is no
-// software keyboard, so its inset stays 0.
+// environment reads what Windows says about where the app runs, resolving all
+// capabilities eagerly (used directly by unit tests).
 func (w *window) environment() driver.Environment {
+	return w.buildEnvironment(false)
+}
+
+// environmentLazy reads what Windows says about where the app runs while
+// deferring expensive COM, WinRT, Media Foundation, XAudio2, D3DCompile and
+// DNS-SD probes until the app first reads them.
+func (w *window) environmentLazy() driver.Environment {
+	return w.buildEnvironment(true)
+}
+
+func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	readWheelSettings()
 	locale := userLocale()
-	deviceName, deviceModel := deviceIdentity()
 	displays, displayID := w.displays()
+	probed := driver.EnvLazy(winProbed.Load())
+	var lazyMask driver.EnvLazy
+
+	var deviceName, deviceModel string
+	if lazy && probed&driver.EnvLazyDevice == 0 {
+		lazyMask |= driver.EnvLazyDevice
+	} else {
+		deviceName, deviceModel = deviceIdentity()
+	}
+
+	var speechOK, speakOK bool
+	if lazy && probed&driver.EnvLazySpeech == 0 {
+		lazyMask |= driver.EnvLazySpeech
+	} else {
+		speechOK = speechAvailable()
+		speakOK = speakAvailable()
+	}
+
+	var camOK bool
+	if lazy && probed&driver.EnvLazyCamera == 0 {
+		lazyMask |= driver.EnvLazyCamera
+	} else if lazy {
+		camOK = cachedCameraAvailable()
+	} else {
+		camOK = scanCameraAvailable()
+	}
+
+	var audioOK bool
+	if lazy && probed&driver.EnvLazyAudio == 0 {
+		lazyMask |= driver.EnvLazyAudio
+	} else {
+		audioOK = audioAvailable()
+	}
+
+	var nowPlayingOK bool
+	if lazy && probed&driver.EnvLazyMedia == 0 {
+		lazyMask |= driver.EnvLazyMedia
+	} else {
+		nowPlayingOK = smtcAvailable()
+	}
+
+	var gpuOK bool
+	if lazy && mainGfx != nil && probed&driver.EnvLazyGPU == 0 {
+		lazyMask |= driver.EnvLazyGPU
+	} else if lazy && mainGfx != nil {
+		gpuOK = d3dCompile.Find() == nil
+	} else {
+		gpuOK = gpuAvailable()
+	}
+
+	var dnsOK bool
+	if lazy && probed&driver.EnvLazyDiscovery == 0 {
+		lazyMask |= driver.EnvLazyDiscovery
+	} else {
+		dnsOK = dnsAvailable()
+	}
+
 	return driver.Environment{
 		LaunchedAtLogin:       w.opts.LaunchedAtLogin,
 		DeviceName:            deviceName,
@@ -117,17 +255,17 @@ func (w *window) environment() driver.Environment {
 		Lifecycle:             w.lifecycle(),
 		LowPowerMode:          lowPowerMode(),
 		Battery:               battery(),
-		Speech:                speechAvailable(),
-		Speak:                 speakAvailable(),
-		ScanCode:              scanCameraAvailable(),
-		Camera:                scanCameraAvailable(),
+		Speech:                speechOK,
+		Speak:                 speakOK,
+		ScanCode:              camOK,
+		Camera:                camOK,
 		Gamepads:              true,
-		Audio:                 audioAvailable(),
-		AudioPlaybackControls: audioAvailable(),
-		NowPlaying:            smtcAvailable(),
+		Audio:                 audioOK,
+		AudioPlaybackControls: audioOK,
+		NowPlaying:            nowPlayingOK,
 		FrontmostApp:          frontmostApp(),
-		GPU:                   gpuAvailable(),
-		DiscoverServices:      dnsAvailable(),
+		GPU:                   gpuOK,
+		DiscoverServices:      dnsOK,
 		ClipboardItems:        true,
 		ClipboardFiles:        true,
 
@@ -156,6 +294,7 @@ func (w *window) environment() driver.Environment {
 
 		// A window or a panel opened transparent with DirectComposition draws nothing of its own until SetWindowTransparent frames the window (look.go).
 		WindowTransparent: w.transparent,
+		Lazy:              lazyMask,
 	}
 }
 
@@ -437,7 +576,7 @@ func (w *window) windowLifecycle() driver.Lifecycle {
 // updateEnvironment reads the environment again, after Windows broadcast
 // a settings change, and reports it when it changed.
 func (w *window) updateEnvironment() {
-	env := w.environment()
+	env := w.environmentLazy()
 	w.reportFrameWindow()
 	if env.Equal(w.env) {
 		return

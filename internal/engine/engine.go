@@ -211,6 +211,8 @@ type Options struct {
 	Environment driver.Environment
 	// NetworkWatcher reads and follows the system route on the app's first network read.
 	NetworkWatcher driver.NetworkWatcher
+	// EnvProbe resolves deferred environment groups (driver.EnvLazy) on first read.
+	EnvProbe driver.EnvProbe
 	// Updater is known before the app runs, without a network request.
 	Updater driver.UpdaterState
 	// Clock runs the app's timers; the system's when nil.
@@ -604,6 +606,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			AutomaticDownloads: opts.Updater.AutomaticDownloads, Channel: opts.Updater.Channel, Available: opts.Updater.Available, Notes: opts.Updater.Notes,
 			LastCheck: opts.Updater.LastCheck, CheckInterval: opts.Updater.CheckInterval},
 		NetworkWatcher: opts.NetworkWatcher,
+		EnvProbe:       e.wrapEnvProbe(opts.EnvProbe),
 	})
 	tree := core.NewTree(root, p)
 	e.tree = tree
@@ -1266,6 +1269,30 @@ func (e *Engine) SetHostEnvironment(h HostEnvironment) {
 	e.host = h
 	e.mu.Unlock()
 	e.Repin()
+}
+
+func (e *Engine) wrapEnvProbe(probe driver.EnvProbe) driver.EnvProbe {
+	if probe == nil {
+		return nil
+	}
+	return engineEnvProbe{e: e, inner: probe}
+}
+
+type engineEnvProbe struct {
+	e     *Engine
+	inner driver.EnvProbe
+}
+
+func (p engineEnvProbe) ProbeEnv(surface uint32, group driver.EnvLazy, env *driver.Environment) {
+	p.inner.ProbeEnv(surface, group, env)
+	if surface == 0 {
+		p.e.mu.Lock()
+		p.e.raw.MergeLazy(group, *env)
+		p.e.mu.Unlock()
+	}
+	if p.e.pin != nil {
+		*env = p.e.pin(*env)
+	}
 }
 
 // SetTokens gives the app an embedding host's tokens (core.Tokens).

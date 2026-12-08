@@ -540,7 +540,7 @@ func start(app engine.App, opts Options) (*window, error) {
 		}
 	}
 	w.devFrame.start(w)
-	w.env = w.environment()
+	w.env = w.environmentLazy()
 
 	w.setAppearance(opts.Appearance)
 	w.startEngine(app, opts, driver.Size{Width: opts.Width, Height: opts.Height})
@@ -579,6 +579,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 		Size:           size,
 		Environment:    w.env,
 		NetworkWatcher: networkWatcher{},
+		EnvProbe:       linuxEnvProbe{appID: w.appID},
 		Appearance:     opts.Appearance,
 		Host:           opts.Host,
 		// The app's own window takes its global shortcuts; a host's widget leaves them to the host.
@@ -678,7 +679,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		child.setFrame(cfg.Frame)
 	}
 	child.setPointerEvents(cfg.PointerEvents)
-	child.env = child.environment()
+	child.env = child.environmentLazy()
 	child.engine = w.engine.Attach(cfg.ID, child)
 	if opts.test != nil {
 		if opts.test.windows == nil {

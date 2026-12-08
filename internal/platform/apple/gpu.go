@@ -146,6 +146,9 @@ func newGPURender(layer, queue objc.ID, cfg driver.GPUViewConfig, format driver.
 }
 
 func resolveAppleGPUSurface(cfg driver.GPUViewConfig) (driver.GPUTextureFormat, driver.GPUColorSpace, uintptr, bool) {
+	if cfg.ColorSpace != driver.GPUColorSpaceSRGB {
+		ensureHDRColorSpaces()
+	}
 	switch cfg.ColorSpace {
 	case driver.GPUColorSpaceExtendedLinearSRGB:
 		if cgExtendedLinearSRGB != 0 {

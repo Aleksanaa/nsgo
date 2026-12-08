@@ -10,6 +10,7 @@ package apple
 import (
 	"runtime"
 	"structs"
+	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -69,8 +70,31 @@ var (
 	arrayCallBacks             uintptr
 )
 
+var (
+	libsMu     sync.RWMutex
+	loadedLibs = map[string]uintptr{}
+	cgLib      uintptr
+)
+
+func loadOptional(path string) (uintptr, error) {
+	libsMu.RLock()
+	lib, ok := loadedLibs[path]
+	libsMu.RUnlock()
+	if ok {
+		return lib, nil
+	}
+	lib, err := purego.Dlopen(path, purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+	if err != nil {
+		return 0, err
+	}
+	libsMu.Lock()
+	loadedLibs[path] = lib
+	libsMu.Unlock()
+	return lib, nil
+}
+
 func load(path string) uintptr {
-	lib, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	lib, err := loadOptional(path)
 	if err != nil {
 		panic(err)
 	}
@@ -125,6 +149,7 @@ func constant(lib uintptr, name string) uintptr {
 func init() {
 	cf := load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+	cgLib = cg
 	registerSyscall(&cfRelease, cf, "CFRelease")
 	registerSyscall(&cfRetain, cf, "CFRetain")
 	symCFStringCreateWithBytes = symbol(cf, "CFStringCreateWithBytes")

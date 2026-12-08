@@ -34,6 +34,13 @@ type cameraWatch struct {
 	observe func(func())
 }
 
+// Started reports whether the camera has been probed at least once.
+func (c *cameraWatch) Started() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.started
+}
+
 // Available reports whether a camera is available.
 func (c *cameraWatch) Available() bool {
 	c.mu.Lock()
@@ -94,14 +101,21 @@ func (c *cameraWatch) probeNow() (bool, []driver.CameraDevice) {
 	if list == nil {
 		list = cameraList
 	}
-	return probe(), list()
+	var ok bool
+	var devs []driver.CameraDevice
+	apple.WithPool(func() {
+		ok, devs = probe(), list()
+	})
+	return ok, devs
 }
 
 // observeCameraDevices calls fn on the main thread when AVFoundation reports a capture device connected or disconnected, for the app's life.
 func observeCameraDevices(fn func()) {
-	const avFoundation = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
-	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	for _, name := range []string{"AVCaptureDeviceWasConnectedNotification", "AVCaptureDeviceWasDisconnectedNotification"} {
-		apple.Observe(center, apple.Global(avFoundation, name), func(objc.ID) { fn() })
-	}
+	apple.WithPool(func() {
+		const avFoundation = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
+		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		for _, name := range []string{"AVCaptureDeviceWasConnectedNotification", "AVCaptureDeviceWasDisconnectedNotification"} {
+			apple.Observe(center, apple.Global(avFoundation, name), func(objc.ID) { fn() })
+		}
+	})
 }

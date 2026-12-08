@@ -11,7 +11,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -43,7 +42,7 @@ func hasNotificationCenter() bool {
 			if bundle.Send(sel("bundleIdentifier")) == 0 || !strings.HasSuffix(GoString(bundle.Send(sel("bundlePath"))), ".app") {
 				return false
 			}
-			if _, err := purego.Dlopen(notificationsPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+			if _, err := loadOptional(notificationsPath); err != nil {
 				return false
 			}
 			return Class("UNUserNotificationCenter") != 0

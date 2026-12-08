@@ -134,40 +134,43 @@ var (
 
 // cameraAvailable reports whether Media Foundation enumerates at least one video capture device and WinRT's MediaCapture class can be reached.
 func cameraAvailable() bool {
-	comApartment()
-	if mfCreateAttributes.Find() != nil || mfEnumDeviceSources.Find() != nil {
-		return false
-	}
-	mfScanStartupOnce.Do(func() {
-		if mfStartup.Find() == nil {
-			hr, _, _ := mfStartup.Call(mfVersion, mfStartupFull)
-			mfScanStartupOK = !failed(hr)
+	var ok bool
+	withCOMProbe(func() {
+		if mfCreateAttributes.Find() != nil || mfEnumDeviceSources.Find() != nil {
+			return
 		}
+		mfScanStartupOnce.Do(func() {
+			if mfStartup.Find() == nil {
+				hr, _, _ := mfStartup.Call(mfVersion, mfStartupFull)
+				mfScanStartupOK = !failed(hr)
+			}
+		})
+		if !mfScanStartupOK {
+			return
+		}
+		var attrs *comObject
+		if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attrs)), 1); failed(hr) || attrs == nil {
+			return
+		}
+		defer attrs.release()
+		if failed(attrs.call(attributesSetGUID, uintptr(unsafe.Pointer(&mfDevSourceAttrSourceType)), uintptr(unsafe.Pointer(&mfDevSourceAttrVidCapGUID)))) {
+			return
+		}
+		var devices **comObject
+		var count uint32
+		hr, _, _ := mfEnumDeviceSources.Call(attrs.ptr(), uintptr(unsafe.Pointer(&devices)), uintptr(unsafe.Pointer(&count)))
+		if failed(hr) {
+			return
+		}
+		if devices != nil {
+			for _, dev := range unsafe.Slice(devices, count) {
+				dev.release()
+			}
+			coTaskMemFree.Call(uintptr(unsafe.Pointer(devices)))
+		}
+		ok = count > 0
 	})
-	if !mfScanStartupOK {
-		return false
-	}
-	var attrs *comObject
-	if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attrs)), 1); failed(hr) || attrs == nil {
-		return false
-	}
-	defer attrs.release()
-	if failed(attrs.call(attributesSetGUID, uintptr(unsafe.Pointer(&mfDevSourceAttrSourceType)), uintptr(unsafe.Pointer(&mfDevSourceAttrVidCapGUID)))) {
-		return false
-	}
-	var devices **comObject
-	var count uint32
-	hr, _, _ := mfEnumDeviceSources.Call(attrs.ptr(), uintptr(unsafe.Pointer(&devices)), uintptr(unsafe.Pointer(&count)))
-	if failed(hr) {
-		return false
-	}
-	if devices != nil {
-		for _, dev := range unsafe.Slice(devices, count) {
-			dev.release()
-		}
-		coTaskMemFree.Call(uintptr(unsafe.Pointer(devices)))
-	}
-	return count > 0
+	return ok
 }
 
 // scanHRESULTMessage converts a WinRT camera initialization HRESULT into a user-readable error string.

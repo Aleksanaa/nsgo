@@ -51,6 +51,9 @@ var (
 	ciOnce    sync.Once
 	ciContext objc.ID
 
+	imageIOOnce        sync.Once
+	hdrColorSpacesOnce sync.Once
+
 	selNew, selRelease    = sel("new"), sel("release")
 	selSetFrame           = sel("setFrame:")
 	selSetContents        = sel("setContents:")
@@ -62,7 +65,6 @@ var (
 )
 
 func loadImage(cf, cg uintptr) {
-	io := load("/System/Library/Frameworks/ImageIO.framework/ImageIO")
 	reg := purego.RegisterLibFunc
 	reg(&cfDataCreate, cf, "CFDataCreate")
 	reg(&cfDictionaryGetValue, cf, "CFDictionaryGetValue")
@@ -70,49 +72,65 @@ func loadImage(cf, cg uintptr) {
 	reg(&cgImageGetWidth, cg, "CGImageGetWidth")
 	reg(&cgImageGetHeight, cg, "CGImageGetHeight")
 	reg(&cgImageGetAlphaInfo, cg, "CGImageGetAlphaInfo")
-	reg(&cgImageSourceCreateWithData, io, "CGImageSourceCreateWithData")
-	reg(&cgImageSourceCopyProperties, io, "CGImageSourceCopyPropertiesAtIndex")
-	reg(&cgImageSourceCreateThumbnail, io, "CGImageSourceCreateThumbnailAtIndex")
-	reg(&cgImageSourceGetCount, io, "CGImageSourceGetCount")
 	reg(&cgColorSpaceCreateWithName, cg, "CGColorSpaceCreateWithName")
 	reg(&cgDataProviderCreateWithData, cg, "CGDataProviderCreateWithCFData")
 	reg(&cgImageCreate, cg, "CGImageCreate")
 	srgb = cgColorSpaceCreateWithName(constant(cg, "kCGColorSpaceSRGB"))
-	loadColorSpace := func(name string) uintptr {
-		if sym, err := purego.Dlsym(cg, name); err == nil && sym != 0 {
-			if ref := **(**uintptr)(unsafe.Pointer(&sym)); ref != 0 {
-				return cgColorSpaceCreateWithName(ref)
-			}
-		}
-		return 0
-	}
-	cgExtendedLinearSRGB = loadColorSpace("kCGColorSpaceExtendedLinearSRGB")
-	cgITUR2100PQ = loadColorSpace("kCGColorSpaceITUR_2100_PQ")
-	cgITUR2100HLG = loadColorSpace("kCGColorSpaceITUR_2100_HLG")
-	cgDisplayP3 = loadColorSpace("kCGColorSpaceDisplayP3")
-	for _, k := range [][4]string{
-		{"kCGImagePropertyGIFDictionary", "kCGImagePropertyGIFUnclampedDelayTime", "kCGImagePropertyGIFDelayTime", "kCGImagePropertyGIFLoopCount"},
-		{"kCGImagePropertyWebPDictionary", "kCGImagePropertyWebPUnclampedDelayTime", "kCGImagePropertyWebPDelayTime", "kCGImagePropertyWebPLoopCount"},
-		{"kCGImagePropertyPNGDictionary", "kCGImagePropertyAPNGUnclampedDelayTime", "kCGImagePropertyAPNGDelayTime", "kCGImagePropertyAPNGLoopCount"},
-	} {
-		var keys [4]uintptr
-		for i, name := range k {
-			if sym, err := purego.Dlsym(io, name); err == nil && sym != 0 {
-				keys[i] = **(**uintptr)(unsafe.Pointer(&sym))
-			}
-		}
-		if keys[0] != 0 {
-			animatedKeys = append(animatedKeys, keys)
-		}
-	}
 	cfTrue = constant(cf, "kCFBooleanTrue")
-	keyWidth = constant(io, "kCGImagePropertyPixelWidth")
-	keyHeight = constant(io, "kCGImagePropertyPixelHeight")
-	keyTurn = constant(io, "kCGImagePropertyOrientation")
-	keyAlways = constant(io, "kCGImageSourceCreateThumbnailFromImageAlways")
-	keyUpright = constant(io, "kCGImageSourceCreateThumbnailWithTransform")
-	keyMax = constant(io, "kCGImageSourceThumbnailMaxPixelSize")
-	keyDecodeNow = constant(io, "kCGImageSourceShouldCacheImmediately")
+}
+
+// ensureImageIO loads ImageIO.framework and binds its symbols and property
+// keys once, on first raster image decode or encode, rather than in init().
+func ensureImageIO() {
+	imageIOOnce.Do(func() {
+		io := load("/System/Library/Frameworks/ImageIO.framework/ImageIO")
+		reg := purego.RegisterLibFunc
+		reg(&cgImageSourceCreateWithData, io, "CGImageSourceCreateWithData")
+		reg(&cgImageSourceCopyProperties, io, "CGImageSourceCopyPropertiesAtIndex")
+		reg(&cgImageSourceCreateThumbnail, io, "CGImageSourceCreateThumbnailAtIndex")
+		reg(&cgImageSourceGetCount, io, "CGImageSourceGetCount")
+		for _, k := range [][4]string{
+			{"kCGImagePropertyGIFDictionary", "kCGImagePropertyGIFUnclampedDelayTime", "kCGImagePropertyGIFDelayTime", "kCGImagePropertyGIFLoopCount"},
+			{"kCGImagePropertyWebPDictionary", "kCGImagePropertyWebPUnclampedDelayTime", "kCGImagePropertyWebPDelayTime", "kCGImagePropertyWebPLoopCount"},
+			{"kCGImagePropertyPNGDictionary", "kCGImagePropertyAPNGUnclampedDelayTime", "kCGImagePropertyAPNGDelayTime", "kCGImagePropertyAPNGLoopCount"},
+		} {
+			var keys [4]uintptr
+			for i, name := range k {
+				if sym, err := purego.Dlsym(io, name); err == nil && sym != 0 {
+					keys[i] = **(**uintptr)(unsafe.Pointer(&sym))
+				}
+			}
+			if keys[0] != 0 {
+				animatedKeys = append(animatedKeys, keys)
+			}
+		}
+		keyWidth = constant(io, "kCGImagePropertyPixelWidth")
+		keyHeight = constant(io, "kCGImagePropertyPixelHeight")
+		keyTurn = constant(io, "kCGImagePropertyOrientation")
+		keyAlways = constant(io, "kCGImageSourceCreateThumbnailFromImageAlways")
+		keyUpright = constant(io, "kCGImageSourceCreateThumbnailWithTransform")
+		keyMax = constant(io, "kCGImageSourceThumbnailMaxPixelSize")
+		keyDecodeNow = constant(io, "kCGImageSourceShouldCacheImmediately")
+	})
+}
+
+// ensureHDRColorSpaces creates the wide-gamut and HDR color spaces used by
+// Metal GPU views once, on first use, instead of during package init().
+func ensureHDRColorSpaces() {
+	hdrColorSpacesOnce.Do(func() {
+		loadColorSpace := func(name string) uintptr {
+			if sym, err := purego.Dlsym(cgLib, name); err == nil && sym != 0 {
+				if ref := **(**uintptr)(unsafe.Pointer(&sym)); ref != 0 {
+					return cgColorSpaceCreateWithName(ref)
+				}
+			}
+			return 0
+		}
+		cgExtendedLinearSRGB = loadColorSpace("kCGColorSpaceExtendedLinearSRGB")
+		cgITUR2100PQ = loadColorSpace("kCGColorSpaceITUR_2100_PQ")
+		cgITUR2100HLG = loadColorSpace("kCGColorSpaceITUR_2100_HLG")
+		cgDisplayP3 = loadColorSpace("kCGColorSpaceDisplayP3")
+	})
 }
 
 // request is how an image view shows what it loads.
@@ -240,6 +258,7 @@ func decode(ctx context.Context, data []byte, r request) (decoded, error) {
 	if svgdecode.Sniff(data) {
 		return decodeSVG(data, r)
 	}
+	ensureImageIO()
 	cfData := cfDataCreate(0, &data[0], len(data))
 	defer Release(cfData)
 	src := cgImageSourceCreateWithData(cfData, 0)
@@ -476,6 +495,7 @@ func cgImageSize(data []byte) (driver.Size, error) {
 	if len(data) == 0 {
 		return driver.Size{}, errors.New("apple: empty image data")
 	}
+	ensureImageIO()
 	cfData := cfDataCreate(0, &data[0], len(data))
 	defer Release(cfData)
 	src := cgImageSourceCreateWithData(cfData, 0)

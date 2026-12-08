@@ -1151,7 +1151,7 @@ func (t *Tree) SetEnvironment(env Environment) {
 		loc := env.Locale
 		t.reportedLocale.Store(&loc)
 	}
-	if t.hapticActive && (env.Lifecycle == LifecycleBackground || !env.HapticPatterns) {
+	if t.hapticActive && (env.Lifecycle == LifecycleBackground || (env.Lazy&driver.EnvLazyMedia == 0 && !env.HapticPatterns)) {
 		t.setHapticPattern(nil)
 	}
 	t.updateAppAddress(previous, env)
@@ -1191,6 +1191,32 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.Battery = env.Battery
 	previous.Network = env.Network
 	previous.HapticPatterns = env.HapticPatterns
+	previous.NowPlaying = env.NowPlaying
+	previous.Camera = env.Camera
+	previous.ScanCode = env.ScanCode
+	previous.CameraPreview = env.CameraPreview
+	previous.Cameras = env.Cameras
+	previous.GPU = env.GPU
+	previous.Audio = env.Audio
+	previous.AudioSchedule = env.AudioSchedule
+	previous.AudioPlaybackControls = env.AudioPlaybackControls
+	previous.Speech = env.Speech
+	previous.Speak = env.Speak
+	previous.Purchases = env.Purchases
+	previous.CanRequestReview = env.CanRequestReview
+	previous.CanUseGameServices = env.CanUseGameServices
+	previous.CloudStorage = env.CloudStorage
+	previous.ScheduledNotifications = env.ScheduledNotifications
+	previous.NotificationActions = env.NotificationActions
+	previous.NotificationReply = env.NotificationReply
+	previous.NotificationSound = env.NotificationSound
+	previous.CanQuickLook = env.CanQuickLook
+	previous.ScreenColor = env.ScreenColor
+	previous.DiscoverServices = env.DiscoverServices
+	previous.DeviceName = env.DeviceName
+	previous.DeviceModel = env.DeviceModel
+	previous.FrontmostApp = env.FrontmostApp
+	previous.Lazy = env.Lazy
 	previous.PageURL, previous.PageBaseURL = env.PageURL, env.PageBaseURL
 	previous.Displays = env.Displays
 	previous.DisplayID = env.DisplayID

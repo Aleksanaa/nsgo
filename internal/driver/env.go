@@ -189,6 +189,100 @@ type Environment struct {
 	CanRenderDrawings bool
 	// WeakRandom says crypto/rand reads bytes from weak entropy here (core.Env.HasSecureRandom): set by the mini-program backend, mini games included, on a host without a secure random source (Alipay, Douyin's sandbox, a Douyin base library before 2.87.0, Douyin mini games, whose API documents none), whose runtime seeds its generator from the time and Math.random rather than refuse to start; false on every other backend, whose crypto/rand is secure.
 	WeakRandom bool
+	// Lazy marks capability groups left deferred from this snapshot so the
+	// platform skips expensive framework loads and hardware/IPC probes at
+	// startup. core.Env resolves a group through EnvProbe on first read.
+	Lazy EnvLazy
+}
+
+// EnvLazy marks environment capability groups deferred from eager snapshots.
+// It aliases uint32 so core.Environment exposes no internal driver type.
+type EnvLazy = uint32
+
+const (
+	EnvLazyCamera        EnvLazy = 1 << iota // Camera, ScanCode, CameraPreview, Cameras
+	EnvLazyGPU                               // GPU
+	EnvLazyAudio                             // Audio, AudioSchedule, AudioPlaybackControls
+	EnvLazySpeech                            // Speech, Speak
+	EnvLazyMedia                             // NowPlaying, HapticPatterns
+	EnvLazyStore                             // Purchases, CanRequestReview, CanUseGameServices
+	EnvLazyCloud                             // CloudStorage
+	EnvLazyNotifications                     // ScheduledNotifications, NotificationActions, NotificationReply, NotificationSound
+	EnvLazyQuickLook                         // CanQuickLook
+	EnvLazyScreenColor                       // ScreenColor
+	EnvLazyDiscovery                         // DiscoverServices
+	EnvLazyBattery                           // Battery
+	EnvLazyDevice                            // DeviceName, DeviceModel
+	EnvLazyFrontmost                         // FrontmostApp
+)
+
+// EnvProbe resolves deferred environment groups (EnvLazy) on first read.
+// ProbeEnv runs on the engine goroutine and populates the fields of group into
+// env. Implementations must be safe to call concurrently with the platform's
+// main thread.
+type EnvProbe interface {
+	ProbeEnv(surface uint32, group EnvLazy, env *Environment)
+}
+
+// MergeLazy copies the fields belonging to group from src into e and clears
+// group from e.Lazy.
+func (e *Environment) MergeLazy(group EnvLazy, src Environment) {
+	if group&EnvLazyCamera != 0 {
+		e.Camera = src.Camera
+		e.ScanCode = src.ScanCode
+		e.CameraPreview = src.CameraPreview
+		e.Cameras = slices.Clone(src.Cameras)
+	}
+	if group&EnvLazyGPU != 0 {
+		e.GPU = src.GPU
+	}
+	if group&EnvLazyAudio != 0 {
+		e.Audio = src.Audio
+		e.AudioSchedule = src.AudioSchedule
+		e.AudioPlaybackControls = src.AudioPlaybackControls
+	}
+	if group&EnvLazySpeech != 0 {
+		e.Speech = src.Speech
+		e.Speak = src.Speak
+	}
+	if group&EnvLazyMedia != 0 {
+		e.NowPlaying = src.NowPlaying
+		e.HapticPatterns = src.HapticPatterns
+	}
+	if group&EnvLazyStore != 0 {
+		e.Purchases = src.Purchases
+		e.CanRequestReview = src.CanRequestReview
+		e.CanUseGameServices = src.CanUseGameServices
+	}
+	if group&EnvLazyCloud != 0 {
+		e.CloudStorage = src.CloudStorage
+	}
+	if group&EnvLazyNotifications != 0 {
+		e.ScheduledNotifications = src.ScheduledNotifications
+		e.NotificationActions = src.NotificationActions
+		e.NotificationReply = src.NotificationReply
+		e.NotificationSound = src.NotificationSound
+	}
+	if group&EnvLazyQuickLook != 0 {
+		e.CanQuickLook = src.CanQuickLook
+	}
+	if group&EnvLazyScreenColor != 0 {
+		e.ScreenColor = src.ScreenColor
+	}
+	if group&EnvLazyDiscovery != 0 {
+		e.DiscoverServices = src.DiscoverServices
+	}
+	if group&EnvLazyBattery != 0 {
+		e.Battery = src.Battery
+	}
+	if group&EnvLazyDevice != 0 {
+		e.DeviceName = src.DeviceName
+		e.DeviceModel = src.DeviceModel
+	}
+	if group&EnvLazyFrontmost != 0 {
+		e.FrontmostApp = src.FrontmostApp
+	}
+	e.Lazy &^= group
 }
 
 // ThermalState is the system's current thermal pressure.
@@ -357,7 +451,8 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanReadIdleTime == other.CanReadIdleTime &&
 		e.CustomCursor == other.CustomCursor &&
 		e.CanRenderDrawings == other.CanRenderDrawings &&
-		e.WeakRandom == other.WeakRandom
+		e.WeakRandom == other.WeakRandom &&
+		e.Lazy == other.Lazy
 }
 
 func sameNetwork(a, b *Network) bool {

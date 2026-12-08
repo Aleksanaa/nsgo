@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -917,5 +918,57 @@ func TestFrameRequestsStayOnTheirSurface(t *testing.T) {
 	e.Sync()
 	if len(seen) != 2 || <-seen != 30 || <-seen != 0 {
 		t.Fatal("the first surface's frame did not reach it and the app")
+	}
+}
+
+type probeFunc func(surface uint32, group driver.EnvLazy, env *driver.Environment)
+
+func (f probeFunc) ProbeEnv(surface uint32, group driver.EnvLazy, env *driver.Environment) {
+	f(surface, group, env)
+}
+
+func TestEnvProbeAppliesPinAndUpdatesRaw(t *testing.T) {
+	p := &recorder{}
+	probed := 0
+	var pinGPU atomic.Bool
+	pinGPU.Store(false)
+	var seenGPU []bool
+	e := Start(p, func(cx *core.Scope) core.Node {
+		cx.Effect(func() {
+			seenGPU = append(seenGPU, cx.Env().SupportsGPU())
+		})
+		return core.View{}
+	}, Options{
+		Environment: driver.Environment{OS: driver.OSMacOS, Lazy: driver.EnvLazyGPU},
+		EnvProbe: probeFunc(func(_ uint32, group driver.EnvLazy, env *driver.Environment) {
+			if group&driver.EnvLazyGPU != 0 {
+				probed++
+				env.GPU = true
+			}
+		}),
+		Pin: func(env driver.Environment) driver.Environment {
+			if !pinGPU.Load() {
+				env.GPU = false
+			}
+			return env
+		},
+	})
+	defer e.Close()
+	e.Sync()
+	if probed != 1 {
+		t.Fatalf("probed = %d, want 1", probed)
+	}
+	if len(seenGPU) != 1 || seenGPU[0] {
+		t.Fatalf("pinned GPU = %v, want [false]", seenGPU)
+	}
+	// Lifting the pin and repinning must reflect the probed raw value (true) without re-probing.
+	pinGPU.Store(true)
+	e.Repin()
+	e.Sync()
+	if probed != 1 {
+		t.Fatalf("after Repin, probed = %d, want 1", probed)
+	}
+	if len(seenGPU) != 2 || !seenGPU[1] {
+		t.Fatalf("after Repin, seenGPU = %v, want [false true]", seenGPU)
 	}
 }

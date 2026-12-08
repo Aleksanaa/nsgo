@@ -3,6 +3,8 @@
 package macos
 
 import (
+	"sync"
+
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
@@ -12,6 +14,8 @@ import (
 
 // Quick Look previews files in QLPreviewPanel, which takes its items from the controller it finds up the responder chain: the app delegate accepts control (quickLookControl) and hands the panel quickLookSource, which answers the files of the last request as NSURLs, which Quick Look previews themselves.
 var (
+	quickLookMu    sync.Mutex
+	quickLookTried bool
 	// quickLookSource is the panel's data source, made once QuickLookUI loads; zero where it does not, where QuickLook is unavailable.
 	quickLookSource objc.ID
 	// quickLookURLs is the retained NSArray of the files the panel shows, zero before the first request; quickLookIndex is the one it starts at.
@@ -19,41 +23,57 @@ var (
 	quickLookIndex int
 )
 
-// registerQuickLook loads QuickLookUI, which AppKit does not, and makes the panel's data source.
+// registerQuickLook loads QuickLookUI, which AppKit does not, and makes the panel's data source on first use.
 func registerQuickLook() {
-	if quickLookSource != 0 {
+	quickLookMu.Lock()
+	defer quickLookMu.Unlock()
+	if quickLookTried {
 		return
 	}
-	if _, err := purego.Dlopen("/System/Library/Frameworks/Quartz.framework/Frameworks/QuickLookUI.framework/QuickLookUI", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil || apple.Class("QLPreviewPanel") == 0 {
-		return
-	}
-	// RegisterClass fails, and register panics, on a protocol the runtime does not have, so a QuickLookUI without it leaves Quick Look unavailable rather than stopping the app.
-	protocol := objc.GetProtocol("QLPreviewPanelDataSource")
-	if protocol == nil {
-		return
-	}
-	class := register("NsgoQuickLookSource", apple.Class("NSObject"), []*objc.Protocol{protocol}, []objc.MethodDef{{
-		Cmd: sel("numberOfPreviewItemsInPreviewPanel:"),
-		Fn: func(objc.ID, objc.SEL, objc.ID) int {
-			if quickLookURLs == 0 {
-				return 0
-			}
-			return int(objc.Send[uint](quickLookURLs, sel("count")))
-		},
-	}, {
-		Cmd: sel("previewPanel:previewItemAtIndex:"),
-		Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, index int) objc.ID {
-			if quickLookURLs == 0 || index < 0 || index >= int(objc.Send[uint](quickLookURLs, sel("count"))) {
-				return 0
-			}
-			return quickLookURLs.Send(sel("objectAtIndex:"), uint(index))
-		},
-	}})
-	quickLookSource = objc.ID(class).Send(selNew)
+	quickLookTried = true
+	apple.WithPool(func() {
+		if _, err := purego.Dlopen("/System/Library/Frameworks/Quartz.framework/Frameworks/QuickLookUI.framework/QuickLookUI", purego.RTLD_LAZY|purego.RTLD_GLOBAL); err != nil || apple.Class("QLPreviewPanel") == 0 {
+			return
+		}
+		// RegisterClass fails, and register panics, on a protocol the runtime does not have, so a QuickLookUI without it leaves Quick Look unavailable rather than stopping the app.
+		protocol := objc.GetProtocol("QLPreviewPanelDataSource")
+		if protocol == nil {
+			return
+		}
+		class := register("NsgoQuickLookSource", apple.Class("NSObject"), []*objc.Protocol{protocol}, []objc.MethodDef{{
+			Cmd: sel("numberOfPreviewItemsInPreviewPanel:"),
+			Fn: func(objc.ID, objc.SEL, objc.ID) int {
+				if quickLookURLs == 0 {
+					return 0
+				}
+				return int(objc.Send[uint](quickLookURLs, sel("count")))
+			},
+		}, {
+			Cmd: sel("previewPanel:previewItemAtIndex:"),
+			Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, index int) objc.ID {
+				if quickLookURLs == 0 || index < 0 || index >= int(objc.Send[uint](quickLookURLs, sel("count"))) {
+					return 0
+				}
+				return quickLookURLs.Send(sel("objectAtIndex:"), uint(index))
+			},
+		}})
+		quickLookSource = objc.ID(class).Send(selNew)
+	})
+}
+
+func quickLookLoaded() bool {
+	quickLookMu.Lock()
+	defer quickLookMu.Unlock()
+	return quickLookTried
 }
 
 // quickLookAvailable reports whether QuickLook can show the panel.
-func quickLookAvailable() bool { return quickLookSource != 0 }
+func quickLookAvailable() bool {
+	registerQuickLook()
+	quickLookMu.Lock()
+	defer quickLookMu.Unlock()
+	return quickLookSource != 0
+}
 
 // quickLookControl are the app delegate's methods that make it the panel's controller while the app has files for it, as Finder's window is.
 func quickLookControl() []objc.MethodDef {
@@ -76,7 +96,7 @@ func quickLookControl() []objc.MethodDef {
 
 // quickLook shows r's files in the preview panel, starting at its index: it opens the panel, or shows the new files in it while it is open, as Finder does when its selection changes.
 func quickLook(r *driver.QuickLookRequest) {
-	if quickLookSource == 0 || r == nil || len(r.Paths) == 0 {
+	if !quickLookAvailable() || r == nil || len(r.Paths) == 0 {
 		return
 	}
 	setQuickLookFiles(r)

@@ -2,11 +2,7 @@
 
 package apple
 
-import (
-	"sync"
-
-	"github.com/ebitengine/purego"
-)
+import "sync"
 
 const gameKitPath = "/System/Library/Frameworks/GameKit.framework/GameKit"
 
@@ -20,7 +16,7 @@ var (
 func GameServicesAvailable() bool {
 	GameServicesAvailableOnce.Do(func() {
 		GameServicesAvailableVal = func() bool {
-			if _, err := purego.Dlopen(gameKitPath, purego.RTLD_LAZY|purego.RTLD_GLOBAL); err != nil {
+			if _, err := loadOptional(gameKitPath); err != nil {
 				return false
 			}
 			return Class("GKLocalPlayer") != 0

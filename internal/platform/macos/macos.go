@@ -499,7 +499,7 @@ func loadAppKit() {
 	if classView != 0 {
 		return
 	}
-	if _, err := purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+	if _, err := purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_LAZY|purego.RTLD_GLOBAL); err != nil {
 		panic(err)
 	}
 	nsView := apple.Class("NSView")
@@ -693,7 +693,6 @@ func loadAppKit() {
 	registerOverlayPanels()
 	registerSelection()
 	registerContent()
-	registerQuickLook()
 	classMenuTarget = register("NsgoMenuTarget", apple.Class("NSObject"), nil, []objc.MethodDef{
 		{Cmd: selMenuChosen, Fn: menuChosen},
 		{Cmd: selMenuRoleChosen, Fn: menuRoleChosen},
@@ -949,22 +948,19 @@ func startApp(opts Options, ready func(login bool)) objc.ID {
 		Cmd: sel("applicationDidFinishLaunching:"),
 		Fn: func(self objc.ID, _ objc.SEL, note objc.ID) {
 			launchedAtLogin = launchedAtLogin || loginLaunchEvent()
-			// Leave AppKit's launching stack before running app code and processing the platform commands that code sends.
-			apple.OnMain(func() {
-				if ready != nil {
-					ready(launchedAtLogin)
-				}
-				if finished || own == nil || own.engine == nil {
-					return
-				}
-				if len(launchFiles) > 0 {
-					own.engine.Dispatch(driver.Event{Kind: driver.EventOpenFiles, Data: launchFiles})
-				}
-				if len(launchLinks) > 0 {
-					own.engine.Dispatch(driver.Event{Kind: driver.EventOpenLinks, Data: launchLinks})
-				}
-				launchFiles, launchLinks = nil, nil
-			})
+			if ready != nil {
+				ready(launchedAtLogin)
+			}
+			if finished || own == nil || own.engine == nil {
+				return
+			}
+			if len(launchFiles) > 0 {
+				own.engine.Dispatch(driver.Event{Kind: driver.EventOpenFiles, Data: launchFiles})
+			}
+			if len(launchLinks) > 0 {
+				own.engine.Dispatch(driver.Event{Kind: driver.EventOpenLinks, Data: launchLinks})
+			}
+			launchFiles, launchLinks = nil, nil
 		},
 	}, {
 		// Files of the types the app declares, opened from the Finder, the Dock or Open With, and links of the URL schemes it declares, which Launch Services hands the running app; at launch, this comes before the app's first frame, and the core keeps them for its handlers (core.Scope.OnOpenFiles, core.Scope.OnOpenLinks). Those that arrive before the engine starts wait for it.
@@ -1065,7 +1061,7 @@ func newSurface(opts Options, embedded bool) *surface {
 
 // start starts an embedded surface's engine at its view's size.
 func (s *surface) start(app engine.App, opts Options) {
-	s.env = s.environment()
+	s.env = s.environmentLazy()
 	var monitor *engine.PerfMonitor
 	if opts.Perf {
 		monitor = engine.NewPerfMonitor()
@@ -1073,7 +1069,7 @@ func (s *surface) start(app engine.App, opts Options) {
 	}
 	size := objc.Send[apple.CGRect](s.native, selBounds).Size
 	eopts := engine.Options{Updater: sparkleStatus(), ReadAsset: imageload.ReadAsset, Size: driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)},
-		Environment: s.env, NetworkWatcher: apple.NetworkWatcher{}, Perf: monitor, Thread: apple.RaiseThread, Appearance: opts.Appearance, Host: opts.Host,
+		Environment: s.env, NetworkWatcher: apple.NetworkWatcher{}, EnvProbe: macEnvProbe{}, Perf: monitor, Thread: apple.RaiseThread, Appearance: opts.Appearance, Host: opts.Host,
 		Secrets: apple.Keychain{}}
 	eopts.SetDirs(engine.AppDirs(opts.ID))
 	eopts.UserDir = engine.SystemUserDir(nil)
@@ -1301,19 +1297,204 @@ func showDefaultMenu() {
 	}
 }
 
-// environment returns what AppKit tells about where the app runs.
+// macProbed records which deferred capability groups have been probed at least
+// once so subsequent environmentLazy snapshots include their live values.
+var macProbed atomic.Uint32
+
+var (
+	batteryCacheMu  sync.Mutex
+	batteryCacheVal driver.Battery
+	batteryCached   bool
+	batteryObsOnce  sync.Once
+	inputSrcObsOnce sync.Once
+)
+
+func readCachedBattery() driver.Battery {
+	batteryCacheMu.Lock()
+	if batteryCached {
+		v := batteryCacheVal
+		batteryCacheMu.Unlock()
+		return v
+	}
+	batteryCacheMu.Unlock()
+	v := apple.ProcessBattery()
+	batteryCacheMu.Lock()
+	batteryCacheVal = v
+	batteryCached = true
+	batteryCacheMu.Unlock()
+	return v
+}
+
+func updateCachedBattery() {
+	v := apple.ProcessBattery()
+	batteryCacheMu.Lock()
+	batteryCacheVal = v
+	batteryCached = true
+	batteryCacheMu.Unlock()
+}
+
+func ensureBatteryObserver() {
+	batteryObsOnce.Do(func() {
+		apple.ObserveBattery(func() {
+			updateCachedBattery()
+			for s := range surfaces {
+				s.refresh()
+			}
+		})
+	})
+}
+
+func ensureInputSourceObserver() {
+	inputSrcObsOnce.Do(func() {
+		distributed := objc.ID(apple.Class("NSDistributedNotificationCenter")).Send(sel("defaultCenter"))
+		apple.Observe(distributed, apple.Global(carbonPath, "kTISNotifySelectedKeyboardInputSourceChanged"), func(objc.ID) {
+			apple.OnMain(func() {
+				for s := range surfaces {
+					s.refresh()
+				}
+			})
+		})
+	})
+}
+
+type macEnvProbe struct{}
+
+func (macEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environment) {
+	apple.WithPool(func() {
+		if group&driver.EnvLazyCamera != 0 {
+			has := camera.Available()
+			env.Camera = has
+			env.ScanCode = has
+			env.CameraPreview = has
+			if has {
+				env.Cameras = camera.Devices()
+			}
+		}
+		if group&driver.EnvLazyGPU != 0 {
+			env.GPU = apple.GPUSupported()
+			macProbed.Or(uint32(driver.EnvLazyGPU))
+		}
+		if group&driver.EnvLazyStore != 0 {
+			env.Purchases = apple.PurchasesAvailable()
+			env.CanRequestReview = apple.ReviewAvailable()
+			env.CanUseGameServices = apple.GameServicesAvailable()
+			macProbed.Or(uint32(driver.EnvLazyStore))
+		}
+		if group&driver.EnvLazyCloud != 0 {
+			env.CloudStorage = apple.CloudStorageAvailable()
+			macProbed.Or(uint32(driver.EnvLazyCloud))
+		}
+		if group&driver.EnvLazyNotifications != 0 {
+			ok := apple.NotificationsAvailable()
+			env.ScheduledNotifications = ok
+			env.NotificationActions = ok
+			env.NotificationReply = ok
+			env.NotificationSound = ok
+			macProbed.Or(uint32(driver.EnvLazyNotifications))
+		}
+		if group&driver.EnvLazyQuickLook != 0 {
+			env.CanQuickLook = quickLookAvailable()
+			macProbed.Or(uint32(driver.EnvLazyQuickLook))
+		}
+		if group&driver.EnvLazyBattery != 0 {
+			env.Battery = readCachedBattery()
+			macProbed.Or(uint32(driver.EnvLazyBattery))
+			apple.OnMain(ensureBatteryObserver)
+		}
+		if group&driver.EnvLazyDevice != 0 {
+			env.DeviceName, env.DeviceModel = deviceIdentity()
+			macProbed.Or(uint32(driver.EnvLazyDevice))
+		}
+	})
+}
+
+// environment returns what AppKit tells about where the app runs, resolving all
+// capabilities eagerly (used directly by unit tests).
 func (s *surface) environment() driver.Environment {
+	return s.buildEnvironment(false)
+}
+
+// environmentLazy returns what AppKit tells about where the app runs while
+// deferring expensive hardware, framework and IPC probes until first read.
+func (s *surface) environmentLazy() driver.Environment {
+	return s.buildEnvironment(true)
+}
+
+func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	ws := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
-	deviceName, deviceModel := deviceIdentity()
 	locale, rtl := apple.Locale()
 	thermal, lowPower := apple.ProcessPower()
 	appearance := apple.GoString(s.native.Send(sel("effectiveAppearance")).Send(sel("name")))
 	displays, displayID := displaySnapshot(s.window.Send(sel("screen")))
-	hasCamera := camera.Available()
-	var cameras []driver.CameraDevice
-	if hasCamera {
-		cameras = camera.Devices()
+	probed := driver.EnvLazy(macProbed.Load())
+	var lazyMask driver.EnvLazy
+
+	var deviceName, deviceModel string
+	if lazy && probed&driver.EnvLazyDevice == 0 {
+		lazyMask |= driver.EnvLazyDevice
+	} else {
+		deviceName, deviceModel = deviceIdentity()
 	}
+
+	var hasCamera bool
+	var cameras []driver.CameraDevice
+	if lazy && !camera.Started() {
+		lazyMask |= driver.EnvLazyCamera
+	} else {
+		hasCamera = camera.Available()
+		if hasCamera {
+			cameras = camera.Devices()
+		}
+	}
+
+	var gpuOK bool
+	if lazy && probed&driver.EnvLazyGPU == 0 {
+		lazyMask |= driver.EnvLazyGPU
+	} else {
+		gpuOK = apple.GPUSupported()
+	}
+
+	var purchasesOK, reviewOK, gameOK bool
+	if lazy && probed&driver.EnvLazyStore == 0 {
+		lazyMask |= driver.EnvLazyStore
+	} else {
+		purchasesOK = apple.PurchasesAvailable()
+		reviewOK = apple.ReviewAvailable()
+		gameOK = apple.GameServicesAvailable()
+	}
+
+	var cloudOK bool
+	if lazy && probed&driver.EnvLazyCloud == 0 {
+		lazyMask |= driver.EnvLazyCloud
+	} else {
+		cloudOK = apple.CloudStorageAvailable()
+	}
+
+	var batt driver.Battery
+	if lazy && probed&driver.EnvLazyBattery == 0 {
+		lazyMask |= driver.EnvLazyBattery
+	} else if lazy {
+		batt = readCachedBattery()
+	} else {
+		batt = apple.ProcessBattery()
+	}
+
+	var notifOK bool
+	if lazy && probed&driver.EnvLazyNotifications == 0 {
+		lazyMask |= driver.EnvLazyNotifications
+	} else {
+		notifOK = apple.NotificationsAvailable()
+	}
+
+	var canQuickLook bool
+	if !s.embedded && s.window != 0 {
+		if lazy && !quickLookLoaded() && probed&driver.EnvLazyQuickLook == 0 {
+			lazyMask |= driver.EnvLazyQuickLook
+		} else {
+			canQuickLook = quickLookAvailable()
+		}
+	}
+
 	return driver.Environment{
 		DeviceName:       deviceName,
 		DeviceModel:      deviceModel,
@@ -1333,7 +1514,7 @@ func (s *surface) environment() driver.Environment {
 		Speak:              apple.SpeakAvailable(),
 		Audio:              apple.AudioAvailable(),
 		Gamepads:           true,
-		GPU:                apple.GPUSupported(),
+		GPU:                gpuOK,
 		AudioSchedule:      apple.AudioAvailable(),
 		CanSendInput:       true,
 		WebInputFeatures:   driver.WebInputFeaturesAll,
@@ -1341,10 +1522,10 @@ func (s *surface) environment() driver.Environment {
 		CanRenderDrawings:  true,
 		HasWebView:         true,
 		SignInWithApple:    apple.AppleSignInAvailable(),
-		Purchases:          apple.PurchasesAvailable(),
-		CanRequestReview:   apple.ReviewAvailable(),
-		CanUseGameServices: apple.GameServicesAvailable(),
-		CloudStorage:       apple.CloudStorageAvailable(),
+		Purchases:          purchasesOK,
+		CanRequestReview:   reviewOK,
+		CanUseGameServices: gameOK,
+		CloudStorage:       cloudOK,
 		RTL:                rtl,
 		PixelRatio:         s.backingScale(),
 		Locale:             locale,
@@ -1365,7 +1546,7 @@ func (s *surface) environment() driver.Environment {
 		Lifecycle:          s.lifecycle(),
 		ThermalState:       thermal,
 		LowPowerMode:       lowPower,
-		Battery:            apple.ProcessBattery(),
+		Battery:            batt,
 		LaunchedAtLogin:    s.opts.LaunchedAtLogin,
 		FrontmostApp:       frontmostApp(),
 		ClipboardItems:     true,
@@ -1384,10 +1565,10 @@ func (s *surface) environment() driver.Environment {
 		CustomCursor:        true,
 
 		// The center serves only an app in a bundle.
-		ScheduledNotifications: apple.NotificationsAvailable(),
-		NotificationActions:    apple.NotificationsAvailable(),
-		NotificationReply:      apple.NotificationsAvailable(),
-		NotificationSound:      apple.NotificationsAvailable(),
+		ScheduledNotifications: notifOK,
+		NotificationActions:    notifOK,
+		NotificationReply:      notifOK,
+		NotificationSound:      notifOK,
 
 		// An embedding host owns its window.
 		CanSetWindowLevel: !s.embedded && s.window != 0,
@@ -1397,13 +1578,14 @@ func (s *surface) environment() driver.Environment {
 		// The dictionary panel shows over the window the view is in.
 		CanLookUp: s.window != 0,
 		// The preview panel shows over the window too, where QuickLookUI loads; it takes its files from NSGo's app delegate (quickLookControl), which an embedding host's app does not have.
-		CanQuickLook:  !s.embedded && s.window != 0 && quickLookAvailable(),
+		CanQuickLook:  canQuickLook,
 		CanDockPanels: !s.embedded,
 
 		// A transparent window or panel draws nothing of its own wherever it is (look.go, newPanel).
 		WindowTransparent: s.transparent,
 
 		AudioPlaybackControls: apple.AudioAvailable(),
+		Lazy:                  lazyMask,
 	}
 }
 
@@ -1476,7 +1658,7 @@ func (s *surface) refresh() {
 		s.releasePointerIfLocked(true)
 	}
 	s.layoutTrafficLights()
-	env := s.environment()
+	env := s.environmentLazy()
 	s.reportFrameWindow(env)
 	if !env.Equal(s.env) {
 		if wait, schedule := s.headroom.hold(s.env, env, time.Now()); wait > 0 {
@@ -1559,7 +1741,7 @@ func (s *surface) observe() {
 			case "NSWindowDidEnterFullScreenNotification", "NSWindowDidExitFullScreenNotification":
 				s.fullScreenEntering = false
 			}
-			if name == "NSWindowDidChangeScreenNotification" || name == "NSWindowDidChangeScreenProfileNotification" {
+			if name == "NSWindowDidChangeScreenNotification" || name == "NSWindowDidChangeScreenProfileNotification" || name == "NSWindowDidChangeOcclusionStateNotification" {
 				s.requestRefresh()
 			} else {
 				s.refresh()
@@ -1633,21 +1815,16 @@ func observeApp() {
 	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
 	apple.Observe(center, apple.Global(foundation, "NSCurrentLocaleDidChangeNotification"), refresh)
 	apple.ObserveProcessPower(func() { refresh(0) })
-	apple.ObserveBattery(func() { refresh(0) })
-	distributed := objc.ID(apple.Class("NSDistributedNotificationCenter")).Send(sel("defaultCenter"))
-	apple.Observe(distributed, apple.Global(carbonPath, "kTISNotifySelectedKeyboardInputSourceChanged"), func(objc.ID) {
-		apple.OnMain(func() { refresh(0) })
-	})
-	for _, name := range []string{"NSApplicationDidBecomeActiveNotification", "NSApplicationDidResignActiveNotification",
-		"NSApplicationDidHideNotification", "NSApplicationDidUnhideNotification",
-		"NSApplicationDidChangeOcclusionStateNotification"} {
-		apple.Observe(center, apple.Global(appKitPath, name), refresh)
-	}
 	requestRefresh := func() {
 		for s := range surfaces {
 			s.requestRefresh()
 		}
 	}
+	for _, name := range []string{"NSApplicationDidBecomeActiveNotification", "NSApplicationDidResignActiveNotification",
+		"NSApplicationDidHideNotification", "NSApplicationDidUnhideNotification"} {
+		apple.Observe(center, apple.Global(appKitPath, name), refresh)
+	}
+	apple.Observe(center, apple.Global(appKitPath, "NSApplicationDidChangeOcclusionStateNotification"), func(objc.ID) { requestRefresh() })
 	apple.Observe(center, apple.Global(appKitPath, "NSApplicationDidChangeScreenParametersNotification"), func(objc.ID) { requestRefresh() })
 	camera.OnChange(requestRefresh)
 	appObserver = objc.ID(classObserver).Send(selNew)
@@ -2658,6 +2835,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.keys, s.heldKeys, s.heldMouse = it.Keys(), it.HeldKeys, it.HeldMouseButtons
 			s.keyMatcher.SetKeymap(it.Keys())
 			if started {
+				ensureInputSourceObserver()
 				s.refresh()
 			}
 			continue

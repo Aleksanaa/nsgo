@@ -37,11 +37,11 @@ func startOwn(app engine.App, opts Options) *surface {
 	s := newSurface(o, false)
 	s.opts = opts
 	own = s
-	s.env = s.environment()
+	s.env = s.environmentLazy()
 	if opts.Perf {
 		ownPerf = engine.NewPerfMonitor()
 	}
-	eopts := engine.Options{Updater: sparkleStatus(), ReadAsset: imageload.ReadAsset, Environment: s.env, NetworkWatcher: apple.NetworkWatcher{}, Perf: ownPerf, Thread: apple.RaiseThread,
+	eopts := engine.Options{Updater: sparkleStatus(), ReadAsset: imageload.ReadAsset, Environment: s.env, NetworkWatcher: apple.NetworkWatcher{}, EnvProbe: macEnvProbe{}, Perf: ownPerf, Thread: apple.RaiseThread,
 		Appearance: opts.Appearance, Host: opts.Host, Secrets: apple.Keychain{},
 		Windows: &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height, Frame: opts.Frame,
 			Material: opts.Material, Constraints: opts.Constraints, Transparent: opts.Transparent, NoShadow: opts.NoShadow,
@@ -247,7 +247,7 @@ func newPanel(cfg driver.SurfaceConfig, backgroundTest bool) objc.ID {
 // attach attaches an opened surface to the app's engine, as start starts
 // one: at its view's size, in its environment.
 func (s *surface) attach(app *engine.Engine) {
-	s.env = s.environment()
+	s.env = s.environmentLazy()
 	s.engine = app.Attach(s.id, s)
 	size := objc.Send[apple.CGRect](s.native, selBounds).Size
 	s.engine.Resize(driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}, driver.Geometry{})

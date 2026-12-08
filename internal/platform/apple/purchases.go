@@ -40,18 +40,26 @@ type storeKitCall struct {
 	dispatch func(driver.Event)
 }
 
+var (
+	purchasesAvailableOnce sync.Once
+	purchasesAvailableVal  bool
+)
+
 // PurchasesAvailable is Environment.Purchases: whether the bundle has the StoreKit helper library. Checking file presence avoids loading StoreKit and linking encoding/json into apps that never use purchases.
 func PurchasesAvailable() bool {
-	frameworks := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("privateFrameworksPath")))
-	if frameworks == "" {
-		return false
-	}
-	for _, name := range storeKitLibraries {
-		if _, err := os.Stat(filepath.Join(frameworks, name)); err == nil {
-			return true
+	purchasesAvailableOnce.Do(func() {
+		frameworks := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("privateFrameworksPath")))
+		if frameworks == "" {
+			return
 		}
-	}
-	return false
+		for _, name := range storeKitLibraries {
+			if _, err := os.Stat(filepath.Join(frameworks, name)); err == nil {
+				purchasesAvailableVal = true
+				return
+			}
+		}
+	})
+	return purchasesAvailableVal
 }
 
 var (

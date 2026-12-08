@@ -5,7 +5,6 @@ package apple
 import (
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -59,7 +58,7 @@ func loadScanCapture() bool {
 	loadScanCaptureOnce.Do(func() {
 		loadScanCaptureVal = func() bool {
 			const path = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
-			_, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			_, err := loadOptional(path)
 			return err == nil && Class("AVCaptureMetadataOutput") != 0
 		}()
 	})

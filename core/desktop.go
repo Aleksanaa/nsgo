@@ -213,6 +213,7 @@ func (cx *Scope) FrontmostApp() FrontmostAppInfo {
 		return FrontmostAppInfo{}
 	}
 	if env := cx.Env(); env.canReadFrontmost.Get() {
+		env.resolve(driver.EnvLazyFrontmost)
 		return env.frontmost.Get()
 	}
 	return FrontmostAppInfo{}

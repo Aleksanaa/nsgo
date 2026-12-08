@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -26,9 +27,69 @@ const (
 	xftDPIUnit = 1024
 )
 
-// environment reads what GTK and the session say about where the app
-// runs. There is no software keyboard, so its inset stays 0.
+// linuxProbed records which deferred capability groups have been probed at
+// least once so subsequent environmentLazy snapshots include their values.
+var linuxProbed atomic.Uint32
+
+type linuxEnvProbe struct {
+	appID string
+}
+
+func (p linuxEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environment) {
+	if group&driver.EnvLazyDevice != 0 {
+		env.DeviceName, env.DeviceModel = deviceIdentity()
+		linuxProbed.Or(uint32(driver.EnvLazyDevice))
+	}
+	if group&driver.EnvLazyScreenColor != 0 {
+		probeScreenColorPortal(p.appID)
+		env.ScreenColor = screenColorPortalReady.Load()
+		linuxProbed.Or(uint32(driver.EnvLazyScreenColor))
+	}
+	if group&driver.EnvLazySpeech != 0 {
+		env.Speak = speakAvailable()
+		linuxProbed.Or(uint32(driver.EnvLazySpeech))
+	}
+	if group&driver.EnvLazyCamera != 0 {
+		cam := scanCameraAvailable()
+		env.Camera = cam
+		env.ScanCode = cam
+		linuxProbed.Or(uint32(driver.EnvLazyCamera))
+	}
+	if group&driver.EnvLazyAudio != 0 {
+		ok := loadSound()
+		env.Audio = ok
+		env.AudioSchedule = ok
+		env.AudioPlaybackControls = ok
+		linuxProbed.Or(uint32(driver.EnvLazyAudio))
+	}
+	if group&driver.EnvLazyGPU != 0 {
+		env.GPU = loadGPU()
+		linuxProbed.Or(uint32(driver.EnvLazyGPU))
+	}
+	if group&driver.EnvLazyNotifications != 0 {
+		caps := notifyCapabilities()
+		env.ScheduledNotifications = true
+		env.NotificationActions = caps["actions"]
+		env.NotificationReply = caps["actions"] && caps["inline-reply"]
+		env.NotificationSound = true
+		linuxProbed.Or(uint32(driver.EnvLazyNotifications))
+	}
+}
+
+// environment reads what GTK and the session say about where the app runs,
+// resolving all capabilities eagerly (used directly by unit tests).
 func (w *window) environment() driver.Environment {
+	return w.buildEnvironment(false)
+}
+
+// environmentLazy reads what GTK and the session say about where the app runs
+// while deferring GStreamer, OpenGL/GLES, D-Bus portals/notifications and
+// speech-dispatcher probes until the app first reads them.
+func (w *window) environmentLazy() driver.Environment {
+	return w.buildEnvironment(true)
+}
+
+func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	dark, reduce, contrast, dpi := false, false, false, int32(96*xftDPIUnit)
 	theme := ""
 	if settings := gtkSettingsGetDefault(); settings != 0 {
@@ -69,7 +130,60 @@ func (w *window) environment() driver.Environment {
 		fontScale = float32(float64(dpi) / float64(96*xftDPIUnit))
 	}
 	locale := sessionLocale()
-	deviceName, deviceModel := deviceIdentity()
+	probed := driver.EnvLazy(linuxProbed.Load())
+	var lazyMask driver.EnvLazy
+
+	var deviceName, deviceModel string
+	if lazy && probed&driver.EnvLazyDevice == 0 {
+		lazyMask |= driver.EnvLazyDevice
+	} else {
+		deviceName, deviceModel = deviceIdentity()
+	}
+
+	var screenColorOK bool
+	if lazy && probed&driver.EnvLazyScreenColor == 0 {
+		lazyMask |= driver.EnvLazyScreenColor
+	} else {
+		screenColorOK = w.screenColorAvailable()
+	}
+
+	var speakOK bool
+	if lazy && probed&driver.EnvLazySpeech == 0 {
+		lazyMask |= driver.EnvLazySpeech
+	} else {
+		speakOK = speakAvailable()
+	}
+
+	var camOK bool
+	if lazy && probed&driver.EnvLazyCamera == 0 {
+		lazyMask |= driver.EnvLazyCamera
+	} else {
+		camOK = scanCameraAvailable()
+	}
+
+	var soundOK bool
+	if lazy && probed&driver.EnvLazyAudio == 0 {
+		lazyMask |= driver.EnvLazyAudio
+	} else {
+		soundOK = loadSound()
+	}
+
+	var gpuOK bool
+	if lazy && probed&driver.EnvLazyGPU == 0 {
+		lazyMask |= driver.EnvLazyGPU
+	} else {
+		gpuOK = loadGPU()
+	}
+
+	var notifActions, notifReply bool
+	if lazy && probed&driver.EnvLazyNotifications == 0 {
+		lazyMask |= driver.EnvLazyNotifications
+	} else {
+		caps := notifyCapabilities()
+		notifActions = caps["actions"]
+		notifReply = caps["actions"] && caps["inline-reply"]
+	}
+
 	var frame driver.WindowFrame
 	if w.win != 0 {
 		var width, height int32
@@ -94,7 +208,7 @@ func (w *window) environment() driver.Environment {
 		FontScale:         fontScale,
 		ReduceMotion:      reduce,
 		IncreaseContrast:  contrast,
-		ScreenColor:       w.screenColorAvailable(),
+		ScreenColor:       screenColorOK,
 		RTL:               systemDirection() == gtkTextDirRTL || rightToLeft(locale),
 		PixelRatio:        float32(scale),
 		Locale:            locale,
@@ -120,23 +234,23 @@ func (w *window) environment() driver.Environment {
 		Lifecycle:         w.lifecycle(),
 		LowPowerMode:      lowPowerMode(),
 		Battery:           battery(),
-		Speak:             speakAvailable(),
-		ScanCode:          scanCameraAvailable(),
-		Camera:            scanCameraAvailable(),
+		Speak:             speakOK,
+		ScanCode:          camOK,
+		Camera:            camOK,
 		Gamepads:          true,
 		ClipboardFiles:    true,
-		Audio:             loadSound(),
+		Audio:             soundOK,
 		DiscoverServices:  true,
-		AudioSchedule:     loadSound(),
-		GPU:               loadGPU(),
+		AudioSchedule:     soundOK,
+		GPU:               gpuOK,
 
-		AudioPlaybackControls: loadSound(),
+		AudioPlaybackControls: soundOK,
 		CanQuickLook:          w.canQuickLook(),
 
 		// org.freedesktop.Notifications has no schedule, so scheduled notifications are kept while the app runs.
 		ScheduledNotifications: true,
-		NotificationActions:    notifyCapabilities()["actions"],
-		NotificationReply:      notifyCapabilities()["actions"] && notifyCapabilities()["inline-reply"],
+		NotificationActions:    notifActions,
+		NotificationReply:      notifReply,
 		// Its sound-file and sound-name hints, which servers that play sounds follow.
 		NotificationSound: true,
 
@@ -156,6 +270,7 @@ func (w *window) environment() driver.Environment {
 
 		// A window or panel cleared of its background shows through only while the display composites (look.go).
 		WindowTransparent: w.transparent && displayComposites(),
+		Lazy:              lazyMask,
 	}
 }
 
@@ -517,7 +632,7 @@ func activityCallback(object, pspec, data uintptr) {
 // updateEnvironment reads the environment again and reports it when it
 // changed.
 func (w *window) updateEnvironment() {
-	env := w.environment()
+	env := w.environmentLazy()
 	w.devFrame.record(w, env)
 	if w.engine != nil {
 		w.reportFrameWindow(env)

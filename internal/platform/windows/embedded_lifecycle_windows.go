@@ -169,7 +169,7 @@ func (w *window) embeddedRootChanged(_ uintptr, _ embeddedRootState) {
 		return
 	}
 	if w.engine == nil {
-		w.env = w.environment()
+		w.env = w.environmentLazy()
 		return
 	}
 	w.updateEnvironment()
@@ -183,7 +183,7 @@ func (w *window) embeddedRootDestroyed(root uintptr) {
 		return
 	}
 	if w.engine == nil {
-		w.env = w.environment()
+		w.env = w.environmentLazy()
 		return
 	}
 	w.updateEnvironment()

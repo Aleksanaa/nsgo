@@ -819,7 +819,7 @@ func Run(app engine.App, opts Options) {
 		w.chrome.titleBar, w.chrome.height = opts.TitleBar, opts.TitleBarHeight
 	}
 	hideTitleBar := opts.TitleBar == driver.TitleBarHidden && !opts.Hidden
-	w.env = w.environment()
+	w.env = w.environmentLazy()
 	w.devFrame.start(w)
 	defer w.devFrame.close()
 	w.appearance = opts.Appearance
@@ -831,7 +831,7 @@ func Run(app engine.App, opts Options) {
 		} else {
 			w.backdrop = backdropNone
 		}
-		w.env = w.environment()
+		w.env = w.environmentLazy()
 	}
 	// The engine starts once the window exists, so Mount can post to it.
 	var client rect
@@ -1045,6 +1045,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 		Size:           size,
 		Environment:    w.env,
 		NetworkWatcher: networkWatcher{},
+		EnvProbe:       winEnvProbe{},
 		Appearance:     opts.Appearance,
 		Host:           opts.Host,
 		Tray:           !w.embedded,
@@ -1208,7 +1209,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	child.updateIME()
 	child.configureGestures()
 	child.chrome.titleBar, child.chrome.height = opts.TitleBar, opts.TitleBarHeight
-	child.env = child.environment()
+	child.env = child.environmentLazy()
 	child.appearance = opts.Appearance
 	child.applyCaption()
 	darkMenus(child.appearance)
@@ -1218,7 +1219,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		} else {
 			child.backdrop = backdropNone
 		}
-		child.env = child.environment()
+		child.env = child.environmentLazy()
 	}
 	if w.ownPerf != nil && cfg.Kind == driver.SurfaceWindow {
 		child.showPerf(w.ownPerf)
@@ -1283,7 +1284,7 @@ func NewView(app engine.App, opts Options) (*View, error) {
 	w.observeEmbeddedRoot()
 	w.updateIME()
 	w.configureGestures()
-	w.env = w.environment()
+	w.env = w.environmentLazy()
 	w.appearance = opts.Appearance
 	return &View{w}, nil
 }
@@ -3149,7 +3150,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			case w.engine != nil:
 				w.resize(driver.Size{Width: size.X, Height: size.Y})
 			case width > 0 && height > 0:
-				w.env = w.environment()
+				w.env = w.environmentLazy()
 				w.startEngine(w.app, w.opts, driver.Size{Width: size.X, Height: size.Y})
 			}
 		}

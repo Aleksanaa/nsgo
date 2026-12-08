@@ -6,6 +6,12 @@ The performance monitor measures what a surface's frames and commits cost while 
 
 `core.ProcessStart()` is available before `nsgo.Run`. It looks up the wall-clock timestamp once: `kern.proc.pid` on Apple, `GetProcessTimes` on Windows, `/proc/self/stat` field 22 relative to `CLOCK_BOOTTIME` on Linux, and `performance.timeOrigin` on the web. The Android runtime converts the Java host's `Process.getStartElapsedRealtime` to wall time before starting Go and passes it in the child's environment. With an older runtime, Go uses the Java parent's `/proc` timestamp if it can read it; it never substitutes the later Go child's start. `nsgotest.PinProcessStart` overrides this reading for a test without changing the app's clock.
 
+Expensive capability probes, framework loads and system-service IPCs stay off the cold-start path until an app actually reads them (`driver.EnvLazy`, `driver.EnvProbe`):
+
+- macOS, iOS, Windows and Linux defer hardware, framework and IPC environment probes (camera discovery via AVFoundation/Media Foundation/GStreamer+portal, Metal/D3DCompile/OpenGL GPU checks, StoreKit/GameKit/QuickLookUI/UserNotifications/CoreHaptics/iCloud on Apple, WinRT Speech/SMTC/XAudio2/DNS-SD on Windows, GStreamer/speech-dispatcher/D-Bus portals and notifications on Linux, plus macOS IOKit battery and SystemConfiguration device identity) until the first `core.Env` read of each group, and macOS defers `ImageIO.framework`, HDR/P3 color spaces, `Carbon.framework` input-source observation and IOKit battery observation until first use.
+- `internal/platform/apple` caches `dlopen` handles with `RTLD_LAZY|RTLD_GLOBAL` and caches bundle-static `PurchasesAvailable()`.
+- Paired interleaved cold-start measurements of `benchmark/nsgo/counter` on macOS cut median startup CPU time by more than half (552 ms → 264 ms, best 208 ms, peak RSS 111 MB → 101 MB, and median wall time ~2.0× faster), bringing startup down near the bare AppKit window floor.
+
 ## Measuring
 
 `engine.PerfMonitor` is shared by the two threads of a surface:

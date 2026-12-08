@@ -110,6 +110,10 @@ type RootOptions struct {
 	NetworkWatcher interface {
 		WatchNetwork(changed func(Network)) (initial Network, stop func())
 	}
+	// EnvProbe resolves deferred environment capability groups on first read.
+	EnvProbe interface {
+		ProbeEnv(surface uint32, group uint32, env *Environment)
+	}
 	// ReadAsset reads a slash-separated resource path on a worker goroutine; nil where the host cannot read bundled files.
 	ReadAsset func(context.Context, string) ([]byte, error)
 	// Updater is the initial state of package updater, supplied by the platform.
@@ -147,7 +151,7 @@ func NewRoot(opts RootOptions) *Scope {
 	}
 	rt := &runtime{graphOwner: newGraphOwner(opts.CheckCommits), post: opts.Post, clock: opts.Clock, report: opts.Report, checkCommits: opts.CheckCommits,
 		store: opts.Storage, secrets: opts.Secrets, readAsset: opts.ReadAsset, gameServices: opts.GameServices, cloud: opts.Cloud, dataDir: opts.DataDir, cacheDir: opts.CacheDir, logsDir: opts.LogsDir, userDir: opts.UserDir,
-		requestFrame: opts.RequestFrame, requestSurfaceFrame: opts.RequestSurfaceFrame, setFrameRate: opts.SetFrameRate, windows: opts.Windows, platformMain: opts.PlatformMain, takesHotKeys: opts.HotKeys, tray: opts.Tray, networkWatcher: opts.NetworkWatcher}
+		requestFrame: opts.RequestFrame, requestSurfaceFrame: opts.RequestSurfaceFrame, setFrameRate: opts.SetFrameRate, windows: opts.Windows, platformMain: opts.PlatformMain, takesHotKeys: opts.HotKeys, tray: opts.Tray, networkWatcher: opts.NetworkWatcher, envProbe: opts.EnvProbe}
 	rt.root = &Scope{rt: rt}
 	if devtools.Enabled {
 		rt.dev = newDevState()
@@ -217,6 +221,7 @@ type runtime struct {
 	userDir             func(StandardDir) string
 	host                *hostApp
 	networkWatcher      driver.NetworkWatcher
+	envProbe            driver.EnvProbe
 	updater             *Signal[UpdaterState]
 	// restricted says an owner was given an Access (ProvideAccess), so
 	// requests look for one, and gate checks services against it.
@@ -1206,6 +1211,10 @@ func (s *Signal[T]) Get() T {
 
 // GetUntracked returns the value without subscribing.
 func (s *Signal[T]) GetUntracked() T { return s.value }
+
+// seed sets the initial value before the signal has any subscribers, without
+// recording a reactive write or scheduling a flush.
+func (s *Signal[T]) seed(v T) { s.value = v }
 
 // Set stores v and schedules the computations that read the signal.
 func (s *Signal[T]) Set(v T) {

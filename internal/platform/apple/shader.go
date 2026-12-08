@@ -143,7 +143,7 @@ func loadMetal() bool {
 		return mtlDevice != 0
 	}
 	metalTried = true
-	lib, err := purego.Dlopen("/System/Library/Frameworks/Metal.framework/Metal", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	lib, err := loadOptional("/System/Library/Frameworks/Metal.framework/Metal")
 	if err != nil {
 		return false
 	}

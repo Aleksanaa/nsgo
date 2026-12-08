@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 )
 
@@ -20,7 +19,7 @@ func storeReview() (objc.ID, objc.SEL) {
 	storeReviewOnce.Do(func() {
 		storeReviewVal1, storeReviewVal2 = func() (objc.ID, objc.SEL) {
 			const framework = "/System/Library/Frameworks/StoreKit.framework/StoreKit"
-			if _, err := purego.Dlopen(framework, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+			if _, err := loadOptional(framework); err != nil {
 				return 0, 0
 			}
 			controller := objc.ID(Class("SKStoreReviewController"))

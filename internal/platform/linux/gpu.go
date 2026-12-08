@@ -36,7 +36,7 @@ type glGPUView struct {
 
 // Additional OpenGL 3.3 Core / OpenGL ES 3.0 and GtkGLArea functions bound lazily through libepoxy and GTK 4.
 var (
-	gpuGLOnce bool
+	gpuGLOnce sync.Once
 	gpuGLOK   bool
 
 	glBindBufferRange                 func(target, index, id uint32, offset, size int)
@@ -101,19 +101,17 @@ var (
 
 // loadGPU binds the OpenGL 3.3 Core / ES 3.0 and GtkGLArea functions once and reports whether Linux GPU views are supported on this machine.
 func loadGPU() bool {
-	if gpuGLOnce {
-		return gpuGLOK
-	}
-	gpuGLOnce = true
-	if !loadGL() || !loadGPUFuncs() {
-		return false
-	}
-	purego.RegisterLibFunc(&gtkGLAreaSetHasDepthBuffer, gtkLib, "gtk_gl_area_set_has_depth_buffer")
-	purego.RegisterLibFunc(&gtkGLAreaSetHasStencilBuffer, gtkLib, "gtk_gl_area_set_has_stencil_buffer")
-	purego.RegisterLibFunc(&gtkGLAreaSetAutoRender, gtkLib, "gtk_gl_area_set_auto_render")
-	purego.RegisterLibFunc(&gtkGLAreaGetContext, gtkLib, "gtk_gl_area_get_context")
-	gpuGLOK = true
-	return true
+	gpuGLOnce.Do(func() {
+		if !loadGL() || !loadGPUFuncs() {
+			return
+		}
+		purego.RegisterLibFunc(&gtkGLAreaSetHasDepthBuffer, gtkLib, "gtk_gl_area_set_has_depth_buffer")
+		purego.RegisterLibFunc(&gtkGLAreaSetHasStencilBuffer, gtkLib, "gtk_gl_area_set_has_stencil_buffer")
+		purego.RegisterLibFunc(&gtkGLAreaSetAutoRender, gtkLib, "gtk_gl_area_set_auto_render")
+		purego.RegisterLibFunc(&gtkGLAreaGetContext, gtkLib, "gtk_gl_area_get_context")
+		gpuGLOK = true
+	})
+	return gpuGLOK
 }
 
 // loadGPUFuncs binds the OpenGL 3.3 Core / ES 3.0 functions GPU devices draw with, once, from any goroutine, without GTK: a headless GPU device needs them alone.

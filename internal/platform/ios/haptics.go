@@ -22,7 +22,7 @@ var (
 func hapticPatternsAvailable() bool {
 	hapticPatternsAvailableOnce.Do(func() {
 		hapticPatternsAvailableVal = func() bool {
-			if _, err := purego.Dlopen(coreHaptics, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+			if _, err := purego.Dlopen(coreHaptics, purego.RTLD_LAZY|purego.RTLD_GLOBAL); err != nil {
 				return false
 			}
 			hardware := objc.ID(apple.Class("CHHapticEngine")).Send(sel("capabilitiesForHardware"))

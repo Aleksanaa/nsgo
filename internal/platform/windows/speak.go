@@ -80,12 +80,11 @@ var (
 
 func checkSpeakAvailable() bool {
 	speakAvailableOnce.Do(func() {
-		speakAvailableVal = func() bool {
-			comApartment()
+		withCOMProbe(func() {
 			voices := activationFactory(speakSynthesizerClass, &iidInstalledVoices)
 			voices.release()
-			return voices != nil
-		}()
+			speakAvailableVal = voices != nil
+		})
 	})
 	return speakAvailableVal
 }

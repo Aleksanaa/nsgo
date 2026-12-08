@@ -78,10 +78,13 @@ var smtcButtons = [...]struct {
 }
 
 var smtcAvailable = sync.OnceValue(func() bool {
-	comApartment()
-	factory := activationFactory(smtcClass, &iidSMTCInterop)
-	defer factory.release()
-	return factory != nil
+	var ok bool
+	withCOMProbe(func() {
+		factory := activationFactory(smtcClass, &iidSMTCInterop)
+		defer factory.release()
+		ok = factory != nil
+	})
+	return ok
 })
 
 // windowNowPlaying belongs to the window thread except revision, which is

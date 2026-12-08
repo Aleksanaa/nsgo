@@ -58,14 +58,14 @@ func startTest(app engine.App, opts Options, test *testWindow) *surface {
 	s := newSurface(o, false)
 	s.opts = opts
 	s.test, s.alerts = test, map[uint32]shownAlert{}
-	s.env = s.environment()
+	s.env = s.environmentLazy()
 	var monitor *engine.PerfMonitor
 	if opts.Perf {
 		// The first window the app opens shows it (attach).
 		monitor = engine.NewPerfMonitor()
 		ownPerf = monitor
 	}
-	eopts := engine.Options{ReadAsset: imageload.ReadAsset, Environment: s.env, NetworkWatcher: apple.NetworkWatcher{}, Perf: monitor, Thread: apple.RaiseThread, Appearance: opts.Appearance,
+	eopts := engine.Options{ReadAsset: imageload.ReadAsset, Environment: s.env, NetworkWatcher: apple.NetworkWatcher{}, EnvProbe: macEnvProbe{}, Perf: monitor, Thread: apple.RaiseThread, Appearance: opts.Appearance,
 		Secrets: apple.Keychain{}, Windows: &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height}}
 	eopts.SetDirs(engine.AppDirs(opts.ID))
 	eopts.UserDir = engine.SystemUserDir(nil)

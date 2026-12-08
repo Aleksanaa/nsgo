@@ -64,7 +64,7 @@ type glTexture struct {
 
 // The GL functions shaders call, from libepoxy's dispatch table.
 var (
-	glOnce               bool
+	glOnce               sync.Once
 	glOK                 bool
 	glCreateShader       func(kind uint32) uint32
 	glShaderSource       func(shader uint32, count int32, src **byte, length *int32)
@@ -140,24 +140,22 @@ const (
 // loadGL binds the GL functions through libepoxy and GTK's GL area,
 // once; it reports whether they are there.
 func loadGL() bool {
-	if glOnce {
-		return glOK
-	}
-	glOnce = true
-	if !loadGLFuncs() {
-		return false
-	}
-	purego.RegisterLibFunc(&gtkGLAreaNew, gtkLib, "gtk_gl_area_new")
-	purego.RegisterLibFunc(&gtkGLAreaQueueRender, gtkLib, "gtk_gl_area_queue_render")
-	purego.RegisterLibFunc(&gtkGLAreaMakeCurrent, gtkLib, "gtk_gl_area_make_current")
-	purego.RegisterLibFunc(&gtkGLAreaGetError, gtkLib, "gtk_gl_area_get_error")
-	if _, err := purego.Dlsym(gtkLib, "gtk_gl_area_set_allowed_apis"); err == nil {
-		purego.RegisterLibFunc(&gtkGLAreaSetAllowedAPIs, gtkLib, "gtk_gl_area_set_allowed_apis")
-	}
-	purego.RegisterLibFunc(&gdkGLContextGetUseES, gtkLib, "gdk_gl_context_get_use_es")
-	purego.RegisterLibFunc(&gtkWidgetGetScaleFactorG, gtkLib, "gtk_widget_get_scale_factor")
-	glOK = true
-	return true
+	glOnce.Do(func() {
+		if !loadGLFuncs() {
+			return
+		}
+		purego.RegisterLibFunc(&gtkGLAreaNew, gtkLib, "gtk_gl_area_new")
+		purego.RegisterLibFunc(&gtkGLAreaQueueRender, gtkLib, "gtk_gl_area_queue_render")
+		purego.RegisterLibFunc(&gtkGLAreaMakeCurrent, gtkLib, "gtk_gl_area_make_current")
+		purego.RegisterLibFunc(&gtkGLAreaGetError, gtkLib, "gtk_gl_area_get_error")
+		if _, err := purego.Dlsym(gtkLib, "gtk_gl_area_set_allowed_apis"); err == nil {
+			purego.RegisterLibFunc(&gtkGLAreaSetAllowedAPIs, gtkLib, "gtk_gl_area_set_allowed_apis")
+		}
+		purego.RegisterLibFunc(&gdkGLContextGetUseES, gtkLib, "gdk_gl_context_get_use_es")
+		purego.RegisterLibFunc(&gtkWidgetGetScaleFactorG, gtkLib, "gtk_widget_get_scale_factor")
+		glOK = true
+	})
+	return glOK
 }
 
 // loadGLFuncs binds the GL functions through libepoxy, once, from any

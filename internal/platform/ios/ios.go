@@ -600,7 +600,7 @@ func sceneWillConnect(self objc.ID, _ objc.SEL, scene, session, options objc.ID)
 	}
 	s.show(scene)
 	s.watch()
-	s.env = s.environment()
+	s.env = s.environmentLazy()
 	if s != runner {
 		sceneCount++
 		s.scene = sceneCount
@@ -683,7 +683,7 @@ func attachScene(cfg driver.SurfaceConfig) {
 	}
 	bounds := objc.Send[apple.CGRect](s.native, selBounds)
 	size := driver.Size{Width: driver.Points(bounds.Size.Width), Height: driver.Points(bounds.Size.Height)}
-	s.env = s.environment()
+	s.env = s.environmentLazy()
 	s.engine.ResizeWithEnvironment(size, s.geometry(size), s.env)
 	s.observe()
 	s.observeShares()
@@ -790,6 +790,7 @@ func (s *surface) startEngine(test *testOpen) {
 		Size:           driver.Size{Width: driver.Points(bounds.Size.Width), Height: driver.Points(bounds.Size.Height)},
 		Environment:    s.env,
 		NetworkWatcher: apple.NetworkWatcher{},
+		EnvProbe:       iosEnvProbe{},
 		Thread:         apple.RaiseThread,
 		Appearance:     s.appearance,
 		Host:           s.host,
@@ -843,8 +844,58 @@ type shownAlert struct {
 	actions []driver.AlertAction
 }
 
-// environment returns what UIKit tells about where the app runs.
+// iosProbed records which deferred capability groups have been probed at least
+// once so subsequent environmentLazy snapshots include their live values.
+var iosProbed atomic.Uint32
+
+type iosEnvProbe struct{}
+
+func (iosEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environment) {
+	apple.WithPool(func() {
+		tv := onTV()
+		if group&driver.EnvLazyGPU != 0 {
+			env.GPU = !tv && apple.GPUSupported()
+			iosProbed.Or(uint32(driver.EnvLazyGPU))
+		}
+		if group&driver.EnvLazyStore != 0 {
+			env.Purchases = apple.PurchasesAvailable()
+			env.CanRequestReview = !tv && apple.ReviewAvailable()
+			env.CanUseGameServices = apple.GameServicesAvailable()
+			iosProbed.Or(uint32(driver.EnvLazyStore))
+		}
+		if group&driver.EnvLazyCloud != 0 {
+			env.CloudStorage = apple.CloudStorageAvailable()
+			iosProbed.Or(uint32(driver.EnvLazyCloud))
+		}
+		if group&driver.EnvLazyNotifications != 0 {
+			ok := !tv && apple.NotificationsAvailable()
+			env.ScheduledNotifications = ok
+			env.NotificationActions = ok
+			env.NotificationReply = ok
+			env.NotificationSound = ok
+			iosProbed.Or(uint32(driver.EnvLazyNotifications))
+		}
+		if group&driver.EnvLazyMedia != 0 {
+			env.HapticPatterns = !tv && hapticPatternsAvailable()
+			iosProbed.Or(uint32(driver.EnvLazyMedia))
+		}
+	})
+}
+
+// environment returns what UIKit tells about where the app runs, resolving all
+// capabilities eagerly.
 func (s *surface) environment() driver.Environment {
+	return s.buildEnvironment(false)
+}
+
+// environmentLazy returns what UIKit tells about where the app runs while
+// deferring expensive framework loads (Metal, StoreKit, GameKit, CoreHaptics,
+// UserNotifications, iCloud) until first read.
+func (s *surface) environmentLazy() driver.Environment {
+	return s.buildEnvironment(true)
+}
+
+func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	in := objc.Send[edgeInsets](s.native, sel("safeAreaInsets"))
 	traits := s.native.Send(sel("traitCollection"))
 	scale := objc.Send[float64](traits, sel("displayScale"))
@@ -872,6 +923,53 @@ func (s *surface) environment() driver.Environment {
 	deviceName, deviceModel := deviceIdentity()
 	thermal, lowPower := apple.ProcessPower()
 	displays, displayID := s.displaySnapshot()
+	probed := driver.EnvLazy(iosProbed.Load())
+	var lazyMask driver.EnvLazy
+	isTV := idiom == driver.IdiomTV
+
+	var purchasesOK, reviewOK, gameOK bool
+	if lazy && probed&driver.EnvLazyStore == 0 {
+		lazyMask |= driver.EnvLazyStore
+	} else {
+		purchasesOK = apple.PurchasesAvailable()
+		reviewOK = !onTV() && apple.ReviewAvailable()
+		gameOK = apple.GameServicesAvailable()
+	}
+
+	var cloudOK bool
+	if lazy && probed&driver.EnvLazyCloud == 0 {
+		lazyMask |= driver.EnvLazyCloud
+	} else {
+		cloudOK = apple.CloudStorageAvailable()
+	}
+
+	var notifOK bool
+	if !isTV {
+		if lazy && probed&driver.EnvLazyNotifications == 0 {
+			lazyMask |= driver.EnvLazyNotifications
+		} else {
+			notifOK = apple.NotificationsAvailable()
+		}
+	}
+
+	var gpuOK bool
+	if !isTV {
+		if lazy && probed&driver.EnvLazyGPU == 0 {
+			lazyMask |= driver.EnvLazyGPU
+		} else {
+			gpuOK = apple.GPUSupported()
+		}
+	}
+
+	var hapticsOK bool
+	if !isTV {
+		if lazy && probed&driver.EnvLazyMedia == 0 {
+			lazyMask |= driver.EnvLazyMedia
+		} else {
+			hapticsOK = hapticPatternsAvailable()
+		}
+	}
+
 	env := driver.Environment{
 		DeviceName:  deviceName,
 		DeviceModel: deviceModel,
@@ -896,8 +994,8 @@ func (s *surface) environment() driver.Environment {
 		Idiom:             idiom,
 		Gamepads:          true,
 		CanRenderDrawings: true,
-		CanRequestReview:  !onTV() && apple.ReviewAvailable(),
-		CloudStorage:      apple.CloudStorageAvailable(),
+		CanRequestReview:  reviewOK,
+		CloudStorage:      cloudOK,
 		VerticalBarEdge:   verticalBarEdge(traits),
 		Lifecycle:         appLifecycle(),
 		ThermalState:      thermal,
@@ -905,6 +1003,7 @@ func (s *surface) environment() driver.Environment {
 		Battery:           apple.ProcessBattery(),
 		AppClip:           appClip(),
 		OpenedURL:         openedURL,
+		Lazy:              lazyMask,
 	}
 	applyCapabilities(&env, idiom, capabilities{
 		speech:        apple.SpeechAvailable(),
@@ -912,12 +1011,12 @@ func (s *surface) environment() driver.Environment {
 		audio:         apple.AudioAvailable(),
 		camera:        cameraAvailable(),
 		signInApple:   apple.AppleSignInAvailable(),
-		purchases:     apple.PurchasesAvailable(),
-		notifications: apple.NotificationsAvailable(),
-		gpu:           apple.GPUSupported(),
+		purchases:     purchasesOK,
+		notifications: notifOK,
+		gpu:           gpuOK,
 	})
-	env.HapticPatterns = idiom != driver.IdiomTV && hapticPatternsAvailable()
-	env.CanUseGameServices = apple.GameServicesAvailable()
+	env.HapticPatterns = hapticsOK
+	env.CanUseGameServices = gameOK
 	env.HeaderHeight, env.LargeHeaderHeight = s.headers[0], s.headers[1]
 	return env
 }
@@ -965,7 +1064,7 @@ func (s *surface) refresh() {
 	if s == nil || s.engine == nil {
 		return
 	}
-	if env := s.environment(); !env.Equal(s.env) {
+	if env := s.environmentLazy(); !env.Equal(s.env) {
 		s.env = env
 		s.engine.SetEnvironment(env)
 	}
@@ -2736,7 +2835,7 @@ func surfaceLayout(self objc.ID, cmd objc.SEL) {
 		if keyboardChanged {
 			s.keyboard = height
 		}
-		if env := s.environment(); !env.Equal(s.env) {
+		if env := s.environmentLazy(); !env.Equal(s.env) {
 			s.env = env
 			s.engine.ResizeWithEnvironment(size, g, env)
 		} else {

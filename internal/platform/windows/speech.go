@@ -92,12 +92,11 @@ var (
 
 func speechAvailable() bool {
 	speechAvailableOnce.Do(func() {
-		speechAvailableVal = func() bool {
-			comApartment()
+		withCOMProbe(func() {
 			statics := activationFactory(speechRecognizerClass, &iidSpeechRecognizerStatics)
 			statics.release()
-			return statics != nil
-		}()
+			speechAvailableVal = statics != nil
+		})
 	})
 	return speechAvailableVal
 }
