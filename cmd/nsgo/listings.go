@@ -298,6 +298,7 @@ type androidStoreClientSet struct {
 type publishOptions struct {
 	store          string
 	listings       string
+	products       string
 	dryRun         bool
 	platform       string
 	version        string
@@ -329,7 +330,7 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 
 func publishWithContextResult(ctx context.Context, o publishOptions, path string) (*publishOutput, error) {
 	if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
-		if o.listings != "" || o.platform != "" || o.phasedRelease != nil || o.track != "" || o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" || o.dataSafety != "" || o.playRelease != (playListingReleaseOptions{}) {
+		if o.listings != "" || o.products != "" || o.platform != "" || o.phasedRelease != nil || o.track != "" || o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" || o.dataSafety != "" || o.playRelease != (playListingReleaseOptions{}) {
 			return nil, usageError(errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run"))
 		}
 		return nil, publishSteam(ctx, steamPublishOptions{
@@ -342,15 +343,24 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 	if o.steam != (steamPublishFlags{}) {
 		return nil, usageError(errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam"))
 	}
-	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return nil, usageError(errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or appstore, games, ios, macos, review, status, itch or miniprogram"))
+	if o.store == "" && o.listings == "" && o.products == "" && !o.dryRun && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
+		return nil, usageError(errors.New("publish: name what to publish: -store, -listings, -products or -dry-run for store listings, products, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or appstore, games, ios, macos, review, status, itch or miniprogram"))
 	}
-	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
+	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.products == "" && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
 		return nil, publishPlayDataSafety(ctx, o, path)
 	}
-	targets, err := parseStoreTargets(o.store)
-	if err != nil {
-		return nil, err
+	var targets []string
+	var err error
+	if strings.TrimSpace(o.products) != "" && strings.TrimSpace(o.store) == "" {
+		targets = []string{storeTargetPlay}
+	} else {
+		targets, err = parseStoreTargets(o.store)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if strings.TrimSpace(o.products) != "" && !slices.Contains(targets, storeTargetPlay) {
+		return nil, usageError(errors.New("publish: -products requires Google Play (-store play)"))
 	}
 	var listingTargets, channelTargets []string
 	var wantMicrosoft bool
@@ -398,6 +408,7 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 		out, err = publishStoreListingsResult(ctx, storePublishOptions{
 			stores:           listingTargets,
 			listingsDir:      o.listings,
+			productsFile:     o.products,
 			dryRun:           o.dryRun,
 			platform:         o.platform,
 			version:          o.version,
@@ -448,6 +459,7 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 type storePublishOptions struct {
 	stores        []string
 	listingsDir   string
+	productsFile  string
 	dryRun        bool
 	platform      string
 	version       string
@@ -495,6 +507,24 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 
 	listingsDir := resolveStoreListingsDir(o.listingsDir, baseDir, p)
 	wantAppStore := slices.Contains(o.stores, storeTargetAppStore)
+	wantPlay := slices.Contains(o.stores, storeTargetPlay)
+	explicitProducts := strings.TrimSpace(o.productsFile) != ""
+	productsPath := resolveStoreProductsPath(o.productsFile, listingsDir, baseDir, p)
+
+	listingFlagsSet := o.listingsDir != "" || o.platform != "" || o.version != "" || o.phasedRelease != nil || o.track != "" || o.dataSafety != "" || o.playRelease != (playListingReleaseOptions{})
+	onlyPlay := len(o.stores) == 1 && o.stores[0] == storeTargetPlay
+	if onlyPlay && explicitProducts && !listingFlagsSet {
+		_, err := publishPlayProducts(ctx, productsPath, p, peekPlayListingPackage(listingsDir), o.dryRun, o.googlePlayClient)
+		return nil, err
+	}
+	if onlyPlay && !explicitProducts && !listingFlagsSet {
+		if _, err := os.Stat(filepath.Join(listingsDir, "listing.yaml")); errors.Is(err, os.ErrNotExist) {
+			if info, perr := os.Stat(productsPath); perr == nil && !info.IsDir() {
+				_, err := publishPlayProducts(ctx, productsPath, p, "", o.dryRun, o.googlePlayClient)
+				return nil, err
+			}
+		}
+	}
 
 	var decl *appStoreDeclarations
 	if wantAppStore {
@@ -578,10 +608,27 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 	}
 
 	var dataSafety *playDataSafety
-	if slices.Contains(o.stores, storeTargetPlay) {
+	var playProductsCatalog *storeProductsCatalog
+	if wantPlay {
 		dataSafety, err = resolveAndLoadPlayDataSafety(o.dataSafety, listings.DataSafety, listings.Dir, baseDir, p)
 		if err != nil {
 			return nil, validationError(err)
+		}
+		haveProducts := explicitProducts
+		if !haveProducts {
+			if info, statErr := os.Stat(productsPath); statErr == nil && !info.IsDir() {
+				haveProducts = true
+			}
+		}
+		if haveProducts {
+			cat, catErr := loadStoreProducts(productsPath, p, listings.Manifest.GooglePlay.PackageName)
+			if catErr != nil {
+				return nil, validationError(catErr)
+			}
+			if valErr := validatePlayProducts(cat); valErr != nil {
+				return nil, validationError(valErr)
+			}
+			playProductsCatalog = cat
 		}
 	}
 
@@ -626,6 +673,11 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 		}
 		if dataSafety != nil {
 			done("validated Google Play Data safety declaration (%s, %d row(s))", rel(dataSafety.Path), dataSafety.Rows)
+		}
+		if playProductsCatalog != nil {
+			if _, err := publishPlayProducts(ctx, productsPath, p, listings.Manifest.GooglePlay.PackageName, true, o.googlePlayClient); err != nil {
+				return out, err
+			}
 		}
 		if listings.AppStorePricing != nil && wantAppStore {
 			if err := dryRunAppStorePricing(ctx, listings, o.appStoreClient); err != nil {
@@ -712,9 +764,26 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 				}
 			}
 			reportPlayReview(o.playRelease.changesNotSentForReview)
+			if playProductsCatalog != nil {
+				if _, err := publishPlayProducts(ctx, productsPath, p, listings.Manifest.GooglePlay.PackageName, false, o.googlePlayClient); err != nil {
+					return out, err
+				}
+			}
 		}
 	}
 	return out, nil
+}
+
+func peekPlayListingPackage(listingsDir string) string {
+	data, err := os.ReadFile(filepath.Join(listingsDir, "listing.yaml"))
+	if err != nil {
+		return ""
+	}
+	var m storeManifest
+	if err := decodeStrictYAML(data, &m); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(m.GooglePlay.PackageName)
 }
 
 func resolveStoreListingsDir(dir, baseDir string, p *project) string {

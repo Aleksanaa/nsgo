@@ -371,6 +371,48 @@ pre_order:
 - Re-running `nsgo publish -store appstore` applies availability, pre-orders and price schedules idempotently, skipping writes when App Store Connect already matches. Apple's API cannot change `available_in_new_territories` after initial creation; a mismatch fails before writing.
 - Google Play's API does not set a paid app's price or its distribution countries (only in-app products); configure them in Play Console. Validation rejects Play pricing fields (`google_play.price`, `google_play.countries`, or `store/google_play/pricing.yaml`) rather than ignoring them.
 
+### Google Play products
+
+Declare one-time products, purchase options, subscriptions, base plans and offers in `store/products.yaml` (`version: 1`) beside `store/listing.yaml`:
+
+```yaml
+version: 1
+google_play:
+  package_name: com.example.app   # optional when nsgo.yaml sets id
+one_time_products:
+  - id: pro_unlock
+    localizations:
+      en-US: { title: Pro Unlock, description: Unlock all offline features. }
+      zh-Hans: { title: 专业版解锁, description: 永久解锁所有离线功能。 }
+    price: { currency: USD, amount: "4.99" }
+    regional_prices:
+      JP: { currency: JPY, amount: "650" }
+subscriptions:
+  - id: pro_membership
+    localizations:
+      en-US: { title: Pro Membership, description: Sync across devices. }
+      zh-Hans: { title: 专业会员, description: 跨设备同步与云端备份。 }
+    base_plans:
+      - id: monthly
+        billing_period: P1M
+        price: { currency: USD, amount: "9.99" }
+        offers:
+          - id: free-trial-7d
+            eligibility: { acquisition: any_subscription }
+            phases:
+              - { duration: P7D, free: true }
+```
+
+```sh
+nsgo publish -store play -products store/products.yaml -dry-run   # validate and print the remote diff
+nsgo publish -store play -products store/products.yaml            # sync products idempotently
+```
+
+- When `store/products.yaml` sits beside `store/listing.yaml`, `nsgo publish -store play` syncs it too.
+- Base prices derive regional prices across Google Play territories with `convertRegionPrices`, with per-region entries in `regional_prices` overriding the conversion.
+- IDs, locales, character limits, base plan periods and offer phases are validated before any request; a second run with no changes sends no writes.
+- Google Play has no API for license testers: to test purchases without being charged, add tester email addresses in **Play Console › Setup › License testing** and choose the test license response there.
+
 ### Store compliance
 
 Track each store's questionnaires; a store build reminds you of those still `false`:
