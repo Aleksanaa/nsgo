@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
@@ -1264,5 +1265,145 @@ func TestGLGPUCopyPassInterleavedOrder(t *testing.T) {
 	}
 	if !ctx.textures[4].rendered || !ctx.textures[6].rendered {
 		t.Errorf("copied render-target textures should inherit rendered=true, got dst4=%v dst6=%v", ctx.textures[4].rendered, ctx.textures[6].rendered)
+	}
+}
+
+type mockTimerGL struct {
+	*mockGL
+	supported  bool
+	hasDisj    bool
+	disjoint   bool
+	available  bool
+	nextNS     uint64
+	stepNS     uint64
+	liveQuery  map[uint32]uint64
+	activeQ    uint32
+	beginCount int
+	endCount   int
+}
+
+func newMockTimerGL(supported, hasDisjoint bool) *mockTimerGL {
+	return &mockTimerGL{
+		mockGL:    newMockGL(),
+		supported: supported,
+		hasDisj:   hasDisjoint,
+		stepNS:    500_000,
+		liveQuery: map[uint32]uint64{},
+	}
+}
+
+func (m *mockTimerGL) GetIntegerv(pname uint32) int32 {
+	if pname == gpuGLGPUDisjoint {
+		if m.disjoint {
+			m.disjoint = false
+			return 1
+		}
+		return 0
+	}
+	return m.mockGL.GetIntegerv(pname)
+}
+
+func (m *mockTimerGL) SupportsTimerQueries() (bool, bool) { return m.supported, m.hasDisj }
+
+func (m *mockTimerGL) GenQuery() uint32 {
+	id := m.alloc()
+	m.nextNS += m.stepNS
+	m.liveQuery[id] = m.nextNS
+	return id
+}
+
+func (m *mockTimerGL) DeleteQuery(id uint32) { delete(m.liveQuery, id) }
+
+func (m *mockTimerGL) BeginQuery(target, id uint32) {
+	if target == gpuGLTimeElapsed {
+		m.activeQ = id
+		m.beginCount++
+	}
+}
+
+func (m *mockTimerGL) EndQuery(target uint32) {
+	if target == gpuGLTimeElapsed {
+		m.activeQ = 0
+		m.endCount++
+	}
+}
+
+func (m *mockTimerGL) QueryResultAvailable(uint32) bool { return m.available }
+func (m *mockTimerGL) QueryResultUI64(id uint32) uint64 { return m.liveQuery[id] }
+
+func TestGLGPUTimestampQueries(t *testing.T) {
+	// Unsupported GL driver leaves TimestampQueries false.
+	unGL := newMockTimerGL(false, false)
+	unCtx := newGLGPUContext(unGL, false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+	if unCtx.features.TimestampQueries {
+		t.Fatal("expected TimestampQueries=false when timer queries unsupported")
+	}
+
+	// Supported GL driver with EXT_disjoint_timer_query.
+	gl := newMockTimerGL(true, true)
+	ctx := newGLGPUContext(gl, true, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+	if !ctx.features.TimestampQueries {
+		t.Fatal("expected TimestampQueries=true when timer queries supported")
+	}
+
+	// Frame 1: two timed passes around one untimed pass; results not available yet.
+	_, errs := ctx.executeFrame(driver.GPUFrame{
+		Passes: []driver.GPUPass{
+			{TimingLabel: "light", ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}}},
+			{ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadLoad, StoreOp: driver.GPUStoreStore}}},
+			{TimingLabel: "heavy", TimestampQueryID: 12, ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}}},
+		},
+	}, 1, 16, 16)
+	if len(errs) != 0 {
+		t.Fatalf("unexpected errs: %+v", errs)
+	}
+	if gl.beginCount != 2 || gl.endCount != 2 || len(gl.liveQuery) != 2 {
+		t.Fatalf("queries begin=%d end=%d live=%d, want 2/2/2", gl.beginCount, gl.endCount, len(gl.liveQuery))
+	}
+	if batches := ctx.drainTimings(false); len(batches) != 0 {
+		t.Fatalf("expected 0 batches before available, got %+v", batches)
+	}
+
+	// Make results available and drain without blocking.
+	gl.available = true
+	batches := ctx.drainTimings(false)
+	if len(batches) != 1 || len(batches[0]) != 2 {
+		t.Fatalf("drainTimings = %+v, want 1 batch of 2 passes", batches)
+	}
+	if batches[0][0].Label != "light" || batches[0][0].PassIndex != 0 || batches[0][0].Duration != 500*time.Microsecond {
+		t.Errorf("batch[0] = %+v, want light@0 500us", batches[0][0])
+	}
+	if batches[0][1].Label != "heavy" || batches[0][1].PassIndex != 2 || batches[0][1].QueryID != 12 || batches[0][1].Duration != time.Millisecond {
+		t.Errorf("batch[1] = %+v, want heavy@2 q=12 1ms", batches[0][1])
+	}
+	if len(gl.liveQuery) != 0 {
+		t.Fatalf("leaked %d GL queries after drain", len(gl.liveQuery))
+	}
+
+	// Disjoint frame discards timings and deletes queries.
+	gl.available = false
+	ctx.executeFrame(driver.GPUFrame{
+		Passes: []driver.GPUPass{{TimingLabel: "disjoint-pass", ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}}}},
+	}, 1, 16, 16)
+	gl.disjoint = true
+	gl.available = true
+	if batches := ctx.drainTimings(false); len(batches) != 0 {
+		t.Fatalf("disjoint frame returned timings %+v, want empty", batches)
+	}
+	if len(gl.liveQuery) != 0 {
+		t.Fatalf("disjoint frame leaked %d GL queries", len(gl.liveQuery))
+	}
+
+	// destroyAll deletes pending uncollected GL queries.
+	gl.available = false
+	ctx.executeFrame(driver.GPUFrame{
+		Passes: []driver.GPUPass{{TimingLabel: "pending", ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}}}},
+	}, 1, 16, 16)
+	if len(gl.liveQuery) != 1 {
+		t.Fatalf("expected 1 live query before destroyAll, got %d", len(gl.liveQuery))
+	}
+	ctx.destroyAll()
+	if len(gl.liveQuery) != 0 {
+		t.Fatalf("destroyAll leaked %d GL queries", len(gl.liveQuery))
 	}
 }

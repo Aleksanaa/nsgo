@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -27,6 +28,7 @@ const (
 	d3dCreateDepthStencilState = 21
 	d3dCreateRasterizerState   = 22
 	d3dCreateSamplerState      = 23
+	d3dCreateQuery             = 24
 	d3dGetDeviceRemovedReason  = 39
 
 	// ID3D11DeviceContext
@@ -41,6 +43,9 @@ const (
 	ctxDrawInstanced                = 21
 	ctxVSSetShaderResources         = 25
 	ctxVSSetSamplers                = 26
+	ctxBegin                        = 27
+	ctxEnd                          = 28
+	ctxGetData                      = 29
 	ctxOMSetBlendState              = 35
 	ctxOMSetDepthStencilState       = 36
 	ctxDrawIndexedInstancedIndirect = 39
@@ -51,6 +56,14 @@ const (
 	ctxCopyResource                 = 47
 	ctxClearDepthStencilView        = 53
 	ctxResolveSubresource           = 57
+	ctxFlush                        = 111
+
+	// D3D11_QUERY and GetData constants (d3d11.h).
+	d3d11QueryTimestamp         uint32 = 2
+	d3d11QueryTimestampDisjoint uint32 = 3
+	d3d11AsyncGetDataDoNotFlush uint32 = 0x1
+	winSOK                      uint32 = 0
+	winSFalse                   uint32 = 1
 )
 
 // d3d11InputElementDesc matches D3D11_INPUT_ELEMENT_DESC.
@@ -76,6 +89,30 @@ type d3d11MappedSubresource struct {
 	pData      *byte
 	rowPitch   uint32
 	depthPitch uint32
+}
+
+// d3d11QueryDesc matches D3D11_QUERY_DESC (8 bytes).
+type d3d11QueryDesc struct {
+	query     uint32
+	miscFlags uint32
+}
+
+// d3d11QueryDataTimestampDisjoint matches D3D11_QUERY_DATA_TIMESTAMP_DISJOINT (16 bytes).
+type d3d11QueryDataTimestampDisjoint struct {
+	frequency uint64
+	disjoint  int32
+	_         uint32
+}
+
+type d3d11QueryHandle struct {
+	query *comObject
+}
+
+func (q *d3d11QueryHandle) Release() {
+	if q == nil {
+		return
+	}
+	releaseAll(&q.query)
 }
 
 // Null-terminated ASCII semantic name kept alive for CreateInputLayout.
@@ -1509,6 +1546,150 @@ func (n *d3d11NativeOps) ReadTexture(swapHandle d3dReleaser, swapW, swapH uint32
 	}
 	ctx.call(ctxUnmap, stage.ptr(), 0)
 	return out, 0, nil
+}
+
+func (n *d3d11NativeOps) createQuery(kind uint32) (*comObject, error) {
+	g, err := n.devices()
+	if err != nil {
+		return nil, err
+	}
+	desc := d3d11QueryDesc{query: kind}
+	var q *comObject
+	if hr := g.d3d.call(d3dCreateQuery, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&q))); failed(hr) || q == nil {
+		return nil, hresultError("d3d11: CreateQuery", hr)
+	}
+	return q, nil
+}
+
+func (n *d3d11NativeOps) SupportsTimestampQueries() bool {
+	dq, err := n.createQuery(d3d11QueryTimestampDisjoint)
+	if err != nil {
+		return false
+	}
+	dq.release()
+	tq, err := n.createQuery(d3d11QueryTimestamp)
+	if err != nil {
+		return false
+	}
+	tq.release()
+	return true
+}
+
+func (n *d3d11NativeOps) BeginTimestampFrame() (d3dReleaser, error) {
+	q, err := n.createQuery(d3d11QueryTimestampDisjoint)
+	if err != nil {
+		return nil, err
+	}
+	_, ctx, err := n.getDevices()
+	if err != nil {
+		q.release()
+		return nil, err
+	}
+	defer ctx.release()
+	ctx.call(ctxBegin, q.ptr())
+	return &d3d11QueryHandle{query: q}, nil
+}
+
+func (n *d3d11NativeOps) EndTimestampFrame(disjoint d3dReleaser) {
+	qh, _ := disjoint.(*d3d11QueryHandle)
+	if qh == nil || qh.query == nil {
+		return
+	}
+	_, ctx, err := n.getDevices()
+	if err != nil {
+		return
+	}
+	defer ctx.release()
+	ctx.call(ctxEnd, qh.query.ptr())
+}
+
+func (n *d3d11NativeOps) WriteTimestamp() (d3dReleaser, error) {
+	q, err := n.createQuery(d3d11QueryTimestamp)
+	if err != nil {
+		return nil, err
+	}
+	_, ctx, err := n.getDevices()
+	if err != nil {
+		q.release()
+		return nil, err
+	}
+	defer ctx.release()
+	ctx.call(ctxEnd, q.ptr())
+	return &d3d11QueryHandle{query: q}, nil
+}
+
+func d3dGetQueryData(ctx *comObject, q *comObject, dst unsafe.Pointer, size uintptr, block bool) (uint32, bool) {
+	if !block {
+		hr := uint32(ctx.call(ctxGetData, q.ptr(), uintptr(dst), size, uintptr(d3d11AsyncGetDataDoNotFlush)))
+		return hr, hr != winSFalse
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		hr := uint32(ctx.call(ctxGetData, q.ptr(), uintptr(dst), size, 0))
+		if hr != winSFalse {
+			return hr, true
+		}
+		if time.Now().After(deadline) {
+			return winSFalse, false
+		}
+		time.Sleep(100 * time.Microsecond)
+	}
+}
+
+func (n *d3d11NativeOps) PollTimestampFrame(f *d3dTimestampFrame, block bool) ([]driver.GPUPassTiming, bool) {
+	if f == nil || len(f.passes) == 0 {
+		return nil, true
+	}
+	dq, _ := f.disjoint.(*d3d11QueryHandle)
+	if dq == nil || dq.query == nil {
+		return nil, true
+	}
+	_, ctx, err := n.getDevices()
+	if err != nil {
+		return nil, true
+	}
+	defer ctx.release()
+	if block {
+		ctx.call(ctxFlush)
+	}
+	var dj d3d11QueryDataTimestampDisjoint
+	hr, done := d3dGetQueryData(ctx, dq.query, unsafe.Pointer(&dj), unsafe.Sizeof(dj), block)
+	if !done {
+		return nil, false
+	}
+	if hr != winSOK || dj.disjoint != 0 || dj.frequency == 0 {
+		return nil, true
+	}
+	out := make([]driver.GPUPassTiming, 0, len(f.passes))
+	for _, p := range f.passes {
+		sq, _ := p.start.(*d3d11QueryHandle)
+		eq, _ := p.end.(*d3d11QueryHandle)
+		if sq == nil || sq.query == nil || eq == nil || eq.query == nil {
+			continue
+		}
+		var startTicks, endTicks uint64
+		hr, done = d3dGetQueryData(ctx, sq.query, unsafe.Pointer(&startTicks), unsafe.Sizeof(startTicks), block)
+		if !done {
+			return nil, false
+		}
+		if hr != winSOK {
+			return nil, true
+		}
+		hr, done = d3dGetQueryData(ctx, eq.query, unsafe.Pointer(&endTicks), unsafe.Sizeof(endTicks), block)
+		if !done {
+			return nil, false
+		}
+		if hr != winSOK {
+			return nil, true
+		}
+		out = append(out, driver.GPUPassTiming{
+			Label:     p.label,
+			PassIndex: p.passIndex,
+			QueryID:   p.queryID,
+			Duration:  d3dTimestampDuration(startTicks, endTicks, dj.frequency, false),
+		})
+	}
+	return out, true
 }
 
 // --- Window integration for KindGPU views ---

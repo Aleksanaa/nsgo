@@ -82,8 +82,14 @@ func (h *headlessGPU) Submit(frame driver.GPUFrame) {
 	completeGPUFrame(frame)
 }
 
-// Wait returns at once: frames run as they are submitted, and their readbacks map the GPU's results before Submit returns.
-func (h *headlessGPU) Wait() {}
+// Wait flushes any pending GPU timestamp queries so their events are emitted before WaitIdle returns; readbacks already complete inside Submit.
+func (h *headlessGPU) Wait() {
+	h.mu.Lock()
+	if h.ctrl != nil {
+		h.ctrl.FlushTimings()
+	}
+	h.mu.Unlock()
+}
 
 // Release lets every resource and the device go.
 func (h *headlessGPU) Release() {

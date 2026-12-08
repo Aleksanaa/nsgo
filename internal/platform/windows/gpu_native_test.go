@@ -784,3 +784,135 @@ fn fs_main(in: Out) -> @location(0) vec4<f32> {
 		t.Errorf("D3D11 DrawIndexedIndirect right pixel = %v, want green", got)
 	}
 }
+
+func TestD3D11NativeTimestampQueries(t *testing.T) {
+	if !gpuAvailable() {
+		t.Skip("Direct3D 11 or D3DCompile unavailable")
+	}
+	const timingWGSL = `
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	let x = f32((vid & 1u) * 4u) - 1.0;
+	let y = f32(((vid >> 1u) & 1u) * 4u) - 1.0;
+	return vec4<f32>(x, y, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	var acc = pos.xy * 0.001;
+	for (var i = 0; i < 64; i = i + 1) {
+		acc = vec2<f32>(sin(acc.x + 0.1), cos(acc.y + 0.2));
+	}
+	return vec4<f32>(acc.x * 0.5 + 0.5, acc.y * 0.5 + 0.5, 0.25, 1.0);
+}
+`
+	prog, err := wgsl.CompilePipeline(timingWGSL)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+
+	var events []*driver.GPUEvent
+	ctrl := newD3DGPUController(&d3d11NativeOps{}, func(ev *driver.GPUEvent) { events = append(events, ev) })
+	defer ctrl.Release()
+	if !ctrl.MountOrResize(256, 256) {
+		t.Fatalf("MountOrResize failed: %+v", events)
+	}
+	var ready *driver.GPUEvent
+	for _, ev := range events {
+		if ev.Kind == driver.GPUEventDeviceReady {
+			ready = ev
+		}
+	}
+	if ready == nil || !ready.Features.TimestampQueries {
+		t.Skipf("D3D11 device does not report TimestampQueries: %+v", ready)
+	}
+
+	const (
+		pipeID  driver.GPUID = 1
+		queryID driver.GPUID = 42
+	)
+	// Warm up pipeline creation on frame 1 (untimed).
+	ctrl.Submit(driver.GPUFrame{
+		Generation: ready.Generation,
+		Ops: []driver.GPUResourceOp{{
+			Kind: driver.GPUOpCreatePipeline,
+			ID:   pipeID,
+			Pipeline: &driver.GPUPipelineDesc{
+				Label:     "timing-pipe",
+				Vertex:    driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+				Fragment:  driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+				Primitive: driver.GPUPrimitiveState{Topology: driver.GPUTopologyTriangleList},
+				Targets: []driver.GPUColorTargetState{{
+					Format: ready.SurfaceFormat,
+					Blend: &driver.GPUBlendState{
+						Color: driver.GPUBlendComponent{SrcFactor: driver.GPUBlendOne, DstFactor: driver.GPUBlendOne, Operation: driver.GPUBlendAdd},
+						Alpha: driver.GPUBlendComponent{SrcFactor: driver.GPUBlendOne, DstFactor: driver.GPUBlendOne, Operation: driver.GPUBlendAdd},
+					},
+					WriteMask: driver.GPUColorWriteAll,
+				}},
+			},
+		}},
+		Passes: []driver.GPUPass{{
+			ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}},
+			Commands: []driver.GPUCommand{
+				{Kind: driver.GPUCmdSetPipeline, ID: pipeID},
+				{Kind: driver.GPUCmdDraw, U0: 3},
+			},
+		}},
+	})
+	events = nil
+
+	heavyCmds := make([]driver.GPUCommand, 0, 201)
+	heavyCmds = append(heavyCmds, driver.GPUCommand{Kind: driver.GPUCmdSetPipeline, ID: pipeID})
+	for range 200 {
+		heavyCmds = append(heavyCmds, driver.GPUCommand{Kind: driver.GPUCmdDraw, U0: 3})
+	}
+	ctrl.Submit(driver.GPUFrame{
+		Generation: ready.Generation,
+		Passes: []driver.GPUPass{
+			{
+				TimingLabel:      "light-pass",
+				ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}},
+				Commands: []driver.GPUCommand{
+					{Kind: driver.GPUCmdSetPipeline, ID: pipeID},
+					{Kind: driver.GPUCmdDraw, U0: 3},
+				},
+			},
+			{
+				ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadLoad, StoreOp: driver.GPUStoreStore}},
+			},
+			{
+				TimingLabel:      "heavy-pass",
+				TimestampQueryID: queryID,
+				ColorAttachments: []driver.GPUColorAttachment{{LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}},
+				Commands:         heavyCmds,
+			},
+		},
+	})
+	ctrl.FlushTimings()
+
+	var got []driver.GPUPassTiming
+	for _, ev := range events {
+		if ev.Kind == driver.GPUEventError {
+			t.Fatalf("D3D11 error: %s", ev.Message)
+		}
+		if ev.Kind == driver.GPUEventPassTimings {
+			got = ev.PassTimings
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("PassTimings len = %d (%+v), want 2", len(got), got)
+	}
+	if got[0].Label != "light-pass" || got[0].PassIndex != 0 || got[0].QueryID != 0 {
+		t.Errorf("got[0] = %+v, want light-pass index 0 query 0", got[0])
+	}
+	if got[1].Label != "heavy-pass" || got[1].PassIndex != 2 || got[1].QueryID != queryID {
+		t.Errorf("got[1] = %+v, want heavy-pass index 2 query %d", got[1], queryID)
+	}
+	if got[0].Duration <= 0 {
+		t.Errorf("light-pass duration = %v, want > 0", got[0].Duration)
+	}
+	if got[1].Duration <= got[0].Duration {
+		t.Errorf("heavy-pass duration (%v) should exceed light-pass duration (%v)", got[1].Duration, got[0].Duration)
+	}
+}

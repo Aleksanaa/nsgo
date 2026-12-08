@@ -603,3 +603,97 @@ func TestHardwareRendererCopyOrderWithPasses(t *testing.T) {
 		t.Fatalf("LastError: %v", err)
 	}
 }
+
+func TestHardwareRendererPassTimings(t *testing.T) {
+	r := newHardwareRenderer(t, 256, 256)
+	dev := r.Device()
+	if !dev.Capabilities().TimestampQueries || !dev.SupportsTimestampQueries() {
+		t.Skip("hardware GPU device does not support timestamp queries")
+	}
+
+	const timingWGSL = `
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	let x = f32((vid & 1u) * 4u) - 1.0;
+	let y = f32(((vid >> 1u) & 1u) * 4u) - 1.0;
+	return vec4<f32>(x, y, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	var acc = pos.xy * 0.001;
+	for (var i = 0; i < 64; i = i + 1) {
+		acc = vec2<f32>(sin(acc.x + 0.1), cos(acc.y + 0.2));
+	}
+	return vec4<f32>(acc.x * 0.5 + 0.5, acc.y * 0.5 + 0.5, 0.25, 1.0);
+}
+`
+	mod := gpu.MustCompileWGSL(timingWGSL)
+	pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+		Label:    "timing-pipe",
+		Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+		Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
+		// Blending prevents tile-based GPUs (TBDR HSR) from culling overdrawn fullscreen triangles.
+		Targets: []gpu.ColorTargetState{{Format: gpu.FormatRGBA8Unorm, Blend: gpu.BlendAdditive()}},
+	})
+	if err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+	q, err := dev.CreateTimestampQuery(nil, "heavy-pass")
+	if err != nil {
+		t.Fatalf("CreateTimestampQuery: %v", err)
+	}
+
+	// Warm up shader compilation / first draw on an untimed frame.
+	warmEnc := dev.BeginEncoder()
+	wp := warmEnc.BeginRenderPass(gpu.RenderPassDesc{})
+	wp.SetPipeline(pipe)
+	wp.Draw(3, 0)
+	wp.End()
+	dev.Submit(warmEnc.Finish())
+	r.WaitIdle()
+
+	// Submit a frame with a light pass, an untimed pass, and a heavy pass.
+	enc := dev.BeginEncoder()
+	p0 := enc.BeginRenderPass(gpu.RenderPassDesc{TimingLabel: "light-pass"})
+	p0.SetPipeline(pipe)
+	p0.Draw(3, 0)
+	p0.End()
+
+	p1 := enc.BeginRenderPass(gpu.RenderPassDesc{})
+	p1.End()
+
+	p2 := enc.BeginRenderPass(gpu.RenderPassDesc{TimestampQuery: q})
+	p2.SetPipeline(pipe)
+	for range 200 {
+		p2.Draw(3, 0)
+	}
+	p2.End()
+
+	dev.Submit(enc.Finish())
+	r.WaitIdle()
+	if err := r.LastError(); err != nil {
+		t.Fatalf("LastError: %v", err)
+	}
+
+	timings := r.PassTimings()
+	if len(timings) != 2 {
+		t.Fatalf("PassTimings len = %d (%+v), want 2", len(timings), timings)
+	}
+	if timings[0].Label != "light-pass" || timings[0].PassIndex != 0 {
+		t.Errorf("timings[0] = %+v, want light-pass at PassIndex 0", timings[0])
+	}
+	if timings[1].Label != "heavy-pass" || timings[1].PassIndex != 2 {
+		t.Errorf("timings[1] = %+v, want heavy-pass at PassIndex 2", timings[1])
+	}
+	if timings[0].Duration <= 0 {
+		t.Errorf("light-pass duration = %v, want > 0", timings[0].Duration)
+	}
+	if timings[1].Duration <= timings[0].Duration {
+		t.Errorf("heavy-pass duration (%v) did not exceed light-pass duration (%v)", timings[1].Duration, timings[0].Duration)
+	}
+	qTimings := q.Timings()
+	if len(qTimings) != 1 || qTimings[0] != timings[1] || q.LastDuration() != timings[1].Duration {
+		t.Errorf("TimestampQuery timings = %+v (last=%v), want [%+v]", qTimings, q.LastDuration(), timings[1])
+	}
+}

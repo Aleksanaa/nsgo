@@ -2,7 +2,9 @@ package linux
 
 import (
 	"fmt"
+	"math"
 	"slices"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
@@ -159,9 +161,18 @@ const (
 	gpuGLMax3DTextureSize         = 0x8073
 	gpuGLMajorVersion             = 0x821B
 	gpuGLMinorVersion             = 0x821C
+	gpuGLNumExtensions            = 0x821D
+	gpuGLExtensions               = 0x1F03
 	gpuGLMaxVertexAttribs         = 0x8869
 	gpuGLMaxUniformBlockSize      = 0x8A30
 	gpuGLUniformBufferOffsetAlign = 0x8A34
+
+	// Timer queries (OpenGL 3.3 Core GL_TIME_ELAPSED / GLES EXT_disjoint_timer_query).
+	gpuGLQueryCounterBits     = 0x8864
+	gpuGLQueryResult          = 0x8866
+	gpuGLQueryResultAvailable = 0x8867
+	gpuGLTimeElapsed          = 0x88BF
+	gpuGLGPUDisjoint          = 0x8FBB
 )
 
 // glAPI abstracts OpenGL 3.3 Core / OpenGL ES 3.0 entry points so the full GPU command interpreter, resource manager, and state machine are unit-testable on any host while gpu.go wires it directly to libepoxy through purego on Linux.
@@ -275,6 +286,30 @@ type glAPI interface {
 	GetError() uint32
 }
 
+// glTimerAPI is optionally implemented by glAPI providers that expose OpenGL 3.3 Core GL_TIME_ELAPSED or GLES EXT_disjoint_timer_query.
+type glTimerAPI interface {
+	SupportsTimerQueries() (supported, hasDisjoint bool)
+	GenQuery() uint32
+	DeleteQuery(id uint32)
+	BeginQuery(target, id uint32)
+	EndQuery(target uint32)
+	QueryResultAvailable(id uint32) bool
+	QueryResultUI64(id uint32) uint64
+}
+
+const glMaxPendingTimingFrames = 16
+
+type glPendingTimingPass struct {
+	label     string
+	passIndex int
+	queryID   driver.GPUID
+	glQuery   uint32
+}
+
+type glPendingTimingFrame struct {
+	passes []glPendingTimingPass
+}
+
 type glGPUBuffer struct {
 	glID   uint32
 	size   uint64
@@ -369,10 +404,15 @@ type glGPUContext struct {
 	readFBO             uint32
 	drawFBO             uint32
 	lastOffscreenColors int
+
+	hasDisjoint      bool
+	pendingTimings   []glPendingTimingFrame
+	completedTimings [][]driver.GPUPassTiming
 }
 
 func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimits, features driver.GPUFeatures) *glGPUContext {
 	hasIndirect := true
+	hasDisjoint := false
 	if gl != nil {
 		major := gl.GetIntegerv(gpuGLMajorVersion)
 		minor := gl.GetIntegerv(gpuGLMinorVersion)
@@ -383,12 +423,19 @@ func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimi
 				hasIndirect = major >= 4
 			}
 		}
+		if timer, ok := gl.(glTimerAPI); ok {
+			if supported, disjoint := timer.SupportsTimerQueries(); supported {
+				features.TimestampQueries = true
+				hasDisjoint = disjoint
+			}
+		}
 	}
 	return &glGPUContext{
 		gl:              gl,
 		es:              es,
 		hasBaseVertex:   !es,
 		hasDrawIndirect: hasIndirect,
+		hasDisjoint:     hasDisjoint,
 		generation:      generation,
 		limits:          limits,
 		features:        features,
@@ -462,11 +509,88 @@ func (c *glGPUContext) destroyAll() {
 		c.gl.DeleteFramebuffer(c.drawFBO)
 		c.drawFBO = 0
 	}
+	if timer, ok := c.gl.(glTimerAPI); ok {
+		for _, pf := range c.pendingTimings {
+			for _, p := range pf.passes {
+				if p.glQuery != 0 {
+					timer.DeleteQuery(p.glQuery)
+				}
+			}
+		}
+	}
+	c.pendingTimings = nil
+	c.completedTimings = nil
 	c.lastOffscreenColors = 0
+}
+
+// drainTimings collects completed pending timing frames (non-blocking unless force is true, used after glFinish) and returns all ready batches in submission order.
+func (c *glGPUContext) drainTimings(force bool) [][]driver.GPUPassTiming {
+	c.pollTimings(force)
+	if len(c.completedTimings) == 0 {
+		return nil
+	}
+	out := c.completedTimings
+	c.completedTimings = nil
+	return out
+}
+
+func (c *glGPUContext) pollTimings(force bool) {
+	if c == nil || len(c.pendingTimings) == 0 {
+		return
+	}
+	timer, ok := c.gl.(glTimerAPI)
+	if !ok {
+		c.pendingTimings = nil
+		return
+	}
+	consumed := 0
+	var disjoint bool
+	for _, pf := range c.pendingTimings {
+		if !force {
+			ready := true
+			for _, p := range pf.passes {
+				if !timer.QueryResultAvailable(p.glQuery) {
+					ready = false
+					break
+				}
+			}
+			if !ready {
+				break
+			}
+		}
+		if c.hasDisjoint && c.gl.GetIntegerv(gpuGLGPUDisjoint) != 0 {
+			disjoint = true
+		}
+		var batch []driver.GPUPassTiming
+		if !disjoint {
+			batch = make([]driver.GPUPassTiming, 0, len(pf.passes))
+		}
+		for _, p := range pf.passes {
+			if !disjoint {
+				ns := min(timer.QueryResultUI64(p.glQuery), math.MaxInt64)
+				batch = append(batch, driver.GPUPassTiming{
+					Label:     p.label,
+					PassIndex: p.passIndex,
+					QueryID:   p.queryID,
+					Duration:  time.Duration(ns),
+				})
+			}
+			timer.DeleteQuery(p.glQuery)
+		}
+		consumed++
+		if len(batch) > 0 {
+			c.completedTimings = append(c.completedTimings, batch)
+		}
+	}
+	if consumed > 0 {
+		copy(c.pendingTimings, c.pendingTimings[consumed:])
+		c.pendingTimings = c.pendingTimings[:len(c.pendingTimings)-consumed]
+	}
 }
 
 // executeFrame runs one submitted driver.GPUFrame against the active GL context: non-readback resource ops -> interleaved copy ops and render passes in recorded order -> readbacks.
 func (c *glGPUContext) executeFrame(frame driver.GPUFrame, defaultFBO uint32, surfaceW, surfaceH int32) ([]glGPUReadback, []glGPUError) {
+	c.pollTimings(false)
 	var (
 		readbacks   []glGPUReadback
 		errs        []glGPUError
@@ -481,6 +605,19 @@ func (c *glGPUContext) executeFrame(frame driver.GPUFrame, defaultFBO uint32, su
 			errs = append(errs, *err)
 		}
 	}
+	var (
+		timer      glTimerAPI
+		timedFrame []glPendingTimingPass
+	)
+	if c.features.TimestampQueries {
+		if t, ok := c.gl.(glTimerAPI); ok {
+			timer = t
+			if c.hasDisjoint && len(c.pendingTimings) == 0 {
+				// Clear sticky disjoint flag before beginning a fresh timed frame.
+				_ = c.gl.GetIntegerv(gpuGLGPUDisjoint)
+			}
+		}
+	}
 	copyIdx := 0
 	for passIdx, pass := range frame.Passes {
 		for ; copyIdx < len(frame.Copies) && frame.Copies[copyIdx].PassIndex <= passIdx; copyIdx++ {
@@ -488,8 +625,42 @@ func (c *glGPUContext) executeFrame(frame driver.GPUFrame, defaultFBO uint32, su
 				errs = append(errs, *err)
 			}
 		}
-		if err := c.execPass(pass, defaultFBO, surfaceW, surfaceH); err != nil {
-			errs = append(errs, *err)
+		var q uint32
+		if timer != nil && (pass.TimingLabel != "" || pass.TimestampQueryID != 0) {
+			q = timer.GenQuery()
+			if q != 0 {
+				timer.BeginQuery(gpuGLTimeElapsed, q)
+			}
+		}
+		passErr := c.execPass(pass, defaultFBO, surfaceW, surfaceH)
+		if q != 0 {
+			timer.EndQuery(gpuGLTimeElapsed)
+			if passErr == nil {
+				timedFrame = append(timedFrame, glPendingTimingPass{
+					label:     pass.TimingLabel,
+					passIndex: passIdx,
+					queryID:   pass.TimestampQueryID,
+					glQuery:   q,
+				})
+			} else {
+				timer.DeleteQuery(q)
+			}
+		}
+		if passErr != nil {
+			errs = append(errs, *passErr)
+		}
+	}
+	if len(timedFrame) > 0 {
+		if len(c.pendingTimings) >= glMaxPendingTimingFrames {
+			if timer != nil {
+				for _, p := range c.pendingTimings[0].passes {
+					timer.DeleteQuery(p.glQuery)
+				}
+			}
+			copy(c.pendingTimings, c.pendingTimings[1:])
+			c.pendingTimings[len(c.pendingTimings)-1] = glPendingTimingFrame{passes: timedFrame}
+		} else {
+			c.pendingTimings = append(c.pendingTimings, glPendingTimingFrame{passes: timedFrame})
 		}
 	}
 	for ; copyIdx < len(frame.Copies); copyIdx++ {
@@ -500,6 +671,7 @@ func (c *glGPUContext) executeFrame(frame driver.GPUFrame, defaultFBO uint32, su
 	for _, rop := range pendingRead {
 		readbacks = append(readbacks, c.execReadback(rop, defaultFBO, surfaceW, surfaceH))
 	}
+	c.pollTimings(false)
 	// Restore clean default framebuffer, VAO/program, and mask/scissor state for GTK.
 	c.gl.BindVertexArray(0)
 	c.gl.UseProgram(0)

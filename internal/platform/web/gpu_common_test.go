@@ -2,9 +2,11 @@ package web
 
 import (
 	"bytes"
+	"encoding/binary"
 	"go/constant"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/webgl"
@@ -404,5 +406,31 @@ func TestCompileWebGPUVoidFragmentShader(t *testing.T) {
 	}
 	if !strings.Contains(wgpu.FragmentWGSL, "@fragment fn fs_shadow(") || strings.Contains(wgpu.FragmentWGSL, "-> @location(0)") {
 		t.Errorf("unexpected void-fragment WGSL:\n%s", wgpu.FragmentWGSL)
+	}
+}
+
+func TestDecodeWebGPUTimestamps(t *testing.T) {
+	raw := make([]byte, 32)
+	binary.LittleEndian.PutUint64(raw[0:8], 10_000)
+	binary.LittleEndian.PutUint64(raw[8:16], 160_000)
+	binary.LittleEndian.PutUint64(raw[16:24], 500_000)
+	binary.LittleEndian.PutUint64(raw[24:32], 400_000) // backwards clamps to 0
+
+	passes := []webgpuTimedPass{
+		{label: "pass-a", passIndex: 0, queryID: 0},
+		{label: "pass-b", passIndex: 2, queryID: 55},
+	}
+	got := decodeWebGPUTimestamps(raw, passes)
+	if len(got) != 2 {
+		t.Fatalf("decodeWebGPUTimestamps len = %d, want 2", len(got))
+	}
+	if got[0].Label != "pass-a" || got[0].PassIndex != 0 || got[0].QueryID != 0 || got[0].Duration != 150*time.Microsecond {
+		t.Errorf("got[0] = %+v, want pass-a@0 150us", got[0])
+	}
+	if got[1].Label != "pass-b" || got[1].PassIndex != 2 || got[1].QueryID != 55 || got[1].Duration != 0 {
+		t.Errorf("got[1] = %+v, want pass-b@2 q=55 0", got[1])
+	}
+	if short := decodeWebGPUTimestamps(raw[:16], passes); short != nil {
+		t.Errorf("truncated buffer decoded %+v, want nil", short)
 	}
 }

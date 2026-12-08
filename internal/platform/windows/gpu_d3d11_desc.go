@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/bits"
 	"slices"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -1271,6 +1273,70 @@ type d3dNativeOps interface {
 	DeviceRemovedReason() uint32
 }
 
+const d3dMaxPendingTimingFrames = 16
+
+// d3dTimestampPass pairs one timed render pass's metadata with its start and end D3D11_QUERY_TIMESTAMP handles.
+type d3dTimestampPass struct {
+	label     string
+	passIndex int
+	queryID   driver.GPUID
+	start     d3dReleaser
+	end       d3dReleaser
+}
+
+// d3dTimestampFrame holds the D3D11_QUERY_TIMESTAMP_DISJOINT query and per-pass timestamp pairs recorded for one submitted frame.
+type d3dTimestampFrame struct {
+	disjoint d3dReleaser
+	passes   []d3dTimestampPass
+}
+
+func (f *d3dTimestampFrame) release() {
+	if f == nil {
+		return
+	}
+	for i := range f.passes {
+		if f.passes[i].start != nil {
+			f.passes[i].start.Release()
+			f.passes[i].start = nil
+		}
+		if f.passes[i].end != nil {
+			f.passes[i].end.Release()
+			f.passes[i].end = nil
+		}
+	}
+	f.passes = nil
+	if f.disjoint != nil {
+		f.disjoint.Release()
+		f.disjoint = nil
+	}
+}
+
+// d3dTimestampOps is implemented by d3d11NativeOps (and test fakes) when the Direct3D 11 device supports D3D11_QUERY_TIMESTAMP and D3D11_QUERY_TIMESTAMP_DISJOINT.
+type d3dTimestampOps interface {
+	SupportsTimestampQueries() bool
+	BeginTimestampFrame() (d3dReleaser, error)
+	EndTimestampFrame(disjoint d3dReleaser)
+	WriteTimestamp() (d3dReleaser, error)
+	PollTimestampFrame(f *d3dTimestampFrame, block bool) ([]driver.GPUPassTiming, bool)
+}
+
+// d3dTimestampDuration converts a Direct3D 11 timestamp tick interval at frequency freq (ticks/second) into time.Duration, returning 0 when disjoint or invalid.
+func d3dTimestampDuration(startTicks, endTicks, freq uint64, disjoint bool) time.Duration {
+	if disjoint || freq == 0 || endTicks <= startTicks {
+		return 0
+	}
+	delta := endTicks - startTicks
+	hi, lo := bits.Mul64(delta, 1_000_000_000)
+	if hi >= freq {
+		return time.Duration(math.MaxInt64)
+	}
+	ns, _ := bits.Div64(hi, lo, freq)
+	if ns == 0 {
+		ns = 1
+	}
+	return time.Duration(min(ns, math.MaxInt64))
+}
+
 // d3dGPUController manages one KindGPU view's swapchain, retained resources, generation tracking, device-loss transitions, and GPUEvent emission.
 // d3dSwapInfo is optionally implemented by swap target handles to report the
 // negotiated swapchain pixel format and color space.
@@ -1307,13 +1373,15 @@ type d3dGPUController struct {
 	lost        bool
 	disposed    bool
 
-	swap       d3dReleaser
-	buffers    map[driver.GPUID]*d3dTrackedBuffer
-	textures   map[driver.GPUID]*d3dTrackedTexture
-	samplers   map[driver.GPUID]*d3dTrackedSampler
-	layouts    map[driver.GPUID]*driver.GPUBindGroupLayoutDesc
-	bindGroups map[driver.GPUID]*d3dTrackedBindGroup
-	pipelines  map[driver.GPUID]*d3dTrackedPipeline
+	swap             d3dReleaser
+	buffers          map[driver.GPUID]*d3dTrackedBuffer
+	textures         map[driver.GPUID]*d3dTrackedTexture
+	samplers         map[driver.GPUID]*d3dTrackedSampler
+	layouts          map[driver.GPUID]*driver.GPUBindGroupLayoutDesc
+	bindGroups       map[driver.GPUID]*d3dTrackedBindGroup
+	pipelines        map[driver.GPUID]*d3dTrackedPipeline
+	timestampQueries bool
+	pendingTimings   []*d3dTimestampFrame
 }
 
 func newD3DGPUController(ops d3dNativeOps, emit func(*driver.GPUEvent)) *d3dGPUController {
@@ -1384,6 +1452,13 @@ func (c *d3dGPUController) MountOrResize(pw, ph uint32) bool {
 		if p, ok := c.ops.(interface{ AdapterInfo() driver.GPUAdapterInfo }); ok {
 			adapter = p.AdapterInfo()
 		}
+		feats := d3d11Features()
+		if ts, ok := c.ops.(d3dTimestampOps); ok && ts.SupportsTimestampQueries() {
+			c.timestampQueries = true
+			feats.TimestampQueries = true
+		} else {
+			c.timestampQueries = false
+		}
 		c.emitEvent(&driver.GPUEvent{
 			Kind:              driver.GPUEventDeviceReady,
 			Generation:        c.generation,
@@ -1392,7 +1467,7 @@ func (c *d3dGPUController) MountOrResize(pw, ph uint32) bool {
 			SurfaceFormat:     surfFmt,
 			SurfaceColorSpace: surfCS,
 			Limits:            d3d11Limits(),
-			Features:          d3d11Features(),
+			Features:          feats,
 			Adapter:           adapter,
 		})
 	} else if sizeChanged {
@@ -1475,10 +1550,52 @@ func (c *d3dGPUController) releaseResourcesOnly() {
 		}
 		delete(c.buffers, id)
 	}
+	for _, tf := range c.pendingTimings {
+		tf.release()
+	}
+	c.pendingTimings = nil
 	if c.swap != nil {
 		c.swap.Release()
 		c.swap = nil
 	}
+}
+
+func (c *d3dGPUController) pollTimings(block bool) {
+	ts, ok := c.ops.(d3dTimestampOps)
+	if !ok || len(c.pendingTimings) == 0 {
+		return
+	}
+	consumed := 0
+	for _, tf := range c.pendingTimings {
+		timings, ready := ts.PollTimestampFrame(tf, block)
+		if !ready {
+			break
+		}
+		tf.release()
+		consumed++
+		if len(timings) > 0 {
+			c.emitEvent(&driver.GPUEvent{
+				Kind:        driver.GPUEventPassTimings,
+				Generation:  c.generation,
+				PassTimings: timings,
+			})
+		}
+	}
+	if consumed > 0 {
+		copy(c.pendingTimings, c.pendingTimings[consumed:])
+		for i := len(c.pendingTimings) - consumed; i < len(c.pendingTimings); i++ {
+			c.pendingTimings[i] = nil
+		}
+		c.pendingTimings = c.pendingTimings[:len(c.pendingTimings)-consumed]
+	}
+}
+
+// FlushTimings flushes and collects any pending GPU timestamp query frames, emitting GPUEventPassTimings for completed non-disjoint frames.
+func (c *d3dGPUController) FlushTimings() {
+	if c.disposed || !c.ready || c.lost {
+		return
+	}
+	c.pollTimings(true)
 }
 
 // Submit executes one off-commit GPUFrame (resource ops, copies, render passes, readbacks, destroys) and reports whether the swapchain was modified.
@@ -1499,6 +1616,8 @@ func (c *d3dGPUController) Submit(frame driver.GPUFrame) (drewSwap bool) {
 		}
 		return false
 	}
+
+	c.pollTimings(false)
 
 	var deferredReadbacks []driver.GPUResourceOp
 	var deferredDestroys []driver.GPUResourceOp
@@ -1537,6 +1656,34 @@ func (c *d3dGPUController) Submit(frame driver.GPUFrame) (drewSwap bool) {
 	defer func() { c.releaseExternal(held) }()
 
 	// Phase 2: copies and render passes interleaved in recorded encoder order.
+	var tsOps d3dTimestampOps
+	var tsFrame *d3dTimestampFrame
+	if c.timestampQueries {
+		if ts, ok := c.ops.(d3dTimestampOps); ok {
+			hasTimedPass := false
+			for _, pass := range frame.Passes {
+				if pass.TimingLabel != "" || pass.TimestampQueryID != 0 {
+					hasTimedPass = true
+					break
+				}
+			}
+			if hasTimedPass {
+				if disjoint, err := ts.BeginTimestampFrame(); err == nil && disjoint != nil {
+					tsOps = ts
+					tsFrame = &d3dTimestampFrame{disjoint: disjoint}
+				}
+			}
+		}
+	}
+	defer func() {
+		if tsFrame != nil {
+			if tsOps != nil && !c.lost {
+				tsOps.EndTimestampFrame(tsFrame.disjoint)
+			}
+			tsFrame.release()
+		}
+	}()
+
 	runCopy := func(cp driver.GPUCopyOp) bool {
 		hr, err := c.ops.ExecuteCopy(cp, lookup)
 		if err != nil {
@@ -1555,22 +1702,61 @@ func (c *d3dGPUController) Submit(frame driver.GPUFrame) (drewSwap bool) {
 				return false
 			}
 		}
+		var startQ d3dReleaser
+		timed := tsFrame != nil && (pass.TimingLabel != "" || pass.TimestampQueryID != 0)
+		if timed {
+			if q, qErr := tsOps.WriteTimestamp(); qErr == nil && q != nil {
+				startQ = q
+			}
+		}
 		sw, hr, err := c.ops.ExecutePass(pass, c.swap, c.pw, c.ph, lookup)
 		if sw {
 			drewSwap = true
 		}
 		if err != nil {
+			if startQ != nil {
+				startQ.Release()
+			}
 			if c.checkDeviceLost(hr, err.Error()) {
 				c.failReadbacks(deferredReadbacks, "GPU device lost")
 				return false
 			}
 			c.emitError(driver.GPUErrorFailed, err.Error())
+			continue
+		}
+		if startQ != nil {
+			if endQ, qErr := tsOps.WriteTimestamp(); qErr == nil && endQ != nil {
+				tsFrame.passes = append(tsFrame.passes, d3dTimestampPass{
+					label:     pass.TimingLabel,
+					passIndex: passIdx,
+					queryID:   pass.TimestampQueryID,
+					start:     startQ,
+					end:       endQ,
+				})
+			} else {
+				startQ.Release()
+			}
 		}
 	}
 	for ; copyIdx < len(frame.Copies); copyIdx++ {
 		if !runCopy(frame.Copies[copyIdx]) {
 			return false
 		}
+	}
+	if tsFrame != nil {
+		tsOps.EndTimestampFrame(tsFrame.disjoint)
+		if len(tsFrame.passes) > 0 {
+			if len(c.pendingTimings) >= d3dMaxPendingTimingFrames {
+				c.pendingTimings[0].release()
+				copy(c.pendingTimings, c.pendingTimings[1:])
+				c.pendingTimings[len(c.pendingTimings)-1] = tsFrame
+			} else {
+				c.pendingTimings = append(c.pendingTimings, tsFrame)
+			}
+		} else {
+			tsFrame.release()
+		}
+		tsFrame = nil
 	}
 
 	// Phase 4: readbacks (after passes so single-frame Pass+ReadTexture works).
@@ -1623,6 +1809,8 @@ func (c *d3dGPUController) Submit(frame driver.GPUFrame) (drewSwap bool) {
 		c.NotifyDeviceLost(reason, fmt.Sprintf("Direct3D 11 device removed (HRESULT 0x%08x)", reason))
 		return false
 	}
+
+	c.pollTimings(false)
 
 	return drewSwap || frame.Present
 }

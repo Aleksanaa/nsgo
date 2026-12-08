@@ -1,7 +1,10 @@
 package web
 
 import (
+	"encoding/binary"
 	"fmt"
+	"math"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/webgl"
@@ -36,15 +39,16 @@ func gpuEnvSupported(hasNavigatorGPU, hasWebGL2 bool) bool {
 // --- WebGPU constants and descriptor mappings ---
 
 const (
-	webgpuBufMapRead  uint32 = 0x0001
-	webgpuBufMapWrite uint32 = 0x0002
-	webgpuBufCopySrc  uint32 = 0x0004
-	webgpuBufCopyDst  uint32 = 0x0008
-	webgpuBufIndex    uint32 = 0x0010
-	webgpuBufVertex   uint32 = 0x0020
-	webgpuBufUniform  uint32 = 0x0040
-	webgpuBufStorage  uint32 = 0x0080
-	webgpuBufIndirect uint32 = 0x0100
+	webgpuBufMapRead      uint32 = 0x0001
+	webgpuBufMapWrite     uint32 = 0x0002
+	webgpuBufCopySrc      uint32 = 0x0004
+	webgpuBufCopyDst      uint32 = 0x0008
+	webgpuBufIndex        uint32 = 0x0010
+	webgpuBufVertex       uint32 = 0x0020
+	webgpuBufUniform      uint32 = 0x0040
+	webgpuBufStorage      uint32 = 0x0080
+	webgpuBufIndirect     uint32 = 0x0100
+	webgpuBufQueryResolve uint32 = 0x0200
 
 	webgpuTexCopySrc          uint32 = 0x01
 	webgpuTexCopyDst          uint32 = 0x02
@@ -57,6 +61,35 @@ const (
 
 	webgpuMapRead uint32 = 0x0001
 )
+
+type webgpuTimedPass struct {
+	label     string
+	passIndex int
+	queryID   driver.GPUID
+}
+
+// decodeWebGPUTimestamps converts pairs of little-endian uint64 nanosecond timestamps resolved from a WebGPU timestamp GPUQuerySet into driver.GPUPassTiming entries.
+func decodeWebGPUTimestamps(raw []byte, passes []webgpuTimedPass) []driver.GPUPassTiming {
+	if len(passes) == 0 || len(raw) < len(passes)*16 {
+		return nil
+	}
+	out := make([]driver.GPUPassTiming, len(passes))
+	for i, p := range passes {
+		start := binary.LittleEndian.Uint64(raw[i*16 : i*16+8])
+		end := binary.LittleEndian.Uint64(raw[i*16+8 : i*16+16])
+		var dur time.Duration
+		if end > start {
+			dur = time.Duration(min(end-start, math.MaxInt64))
+		}
+		out[i] = driver.GPUPassTiming{
+			Label:     p.label,
+			PassIndex: p.passIndex,
+			QueryID:   p.queryID,
+			Duration:  dur,
+		}
+	}
+	return out
+}
 
 func webgpuBufferUsage(u driver.GPUBufferUsage) uint32 {
 	var out uint32

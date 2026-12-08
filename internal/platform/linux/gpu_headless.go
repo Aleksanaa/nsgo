@@ -207,6 +207,7 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil
 	h.gl = newGLGPUContext(api, es, 1, lim, feat)
+	feat = h.gl.features
 	if glDrawArraysIndirect == nil || glDrawElementsIndirect == nil {
 		h.gl.hasDrawIndirect = false
 	}
@@ -324,6 +325,9 @@ func (h *headlessGPU) run(frame driver.GPUFrame) {
 	for _, rb := range readbacks {
 		h.emit(&driver.GPUEvent{Kind: driver.GPUEventReadback, Generation: h.gl.generation, ReadbackID: rb.id, Pixels: rb.pixels, Message: rb.errMsg})
 	}
+	for _, batch := range h.gl.drainTimings(false) {
+		h.emit(&driver.GPUEvent{Kind: driver.GPUEventPassTimings, Generation: h.gl.generation, PassTimings: batch})
+	}
 }
 
 // Wait blocks until the GPU has finished every frame submitted before it.
@@ -331,6 +335,9 @@ func (h *headlessGPU) Wait() {
 	done := make(chan struct{})
 	h.work <- func() {
 		glFinish()
+		for _, batch := range h.gl.drainTimings(true) {
+			h.emit(&driver.GPUEvent{Kind: driver.GPUEventPassTimings, Generation: h.gl.generation, PassTimings: batch})
+		}
 		close(done)
 	}
 	<-done

@@ -65,6 +65,12 @@ type gpuRender struct {
 	freshColor           bool
 	freshDepth           bool
 	last                 objc.ID // the command buffer committed last
+
+	timestampCounterSet objc.ID
+	calCPU, calGPU      uint64
+	samplePoolMu        sync.Mutex
+	samplePool          []metalSampleBuf
+	samplePoolClosed    bool
 }
 
 // gpuWork is a frame for the render goroutine, or, with done set, a barrier it closes once the GPU has finished every frame before it.
@@ -137,12 +143,18 @@ func NewGPULayer(cfg driver.GPUViewConfig, emit func(*driver.GPUEvent)) *GPULaye
 
 // newGPURender makes the render of a device drawing on queue, which it owns, and presenting to layer, or to nothing when layer is 0.
 func newGPURender(layer, queue objc.ID, cfg driver.GPUViewConfig, format driver.GPUTextureFormat, colorSpace driver.GPUColorSpace, emit func(*driver.GPUEvent)) *gpuRender {
+	cs := metalTimestampCounterSet()
+	var calCPU, calGPU uint64
+	if cs != 0 {
+		calCPU, calGPU = sampleMetalTimestamps()
+	}
 	return &gpuRender{
 		layer: layer, queue: queue, cfg: cfg, format: format, colorSpace: colorSpace, generation: gpuGenerations.Add(1), emit: emit,
 		wake: make(chan struct{}, 1), done: make(chan struct{}),
 		buffers: map[driver.GPUID]objc.ID{}, textures: map[driver.GPUID]*gpuTexture{}, samplers: map[driver.GPUID]objc.ID{},
 		layouts: map[driver.GPUID]*driver.GPUBindGroupLayoutDesc{}, groups: map[driver.GPUID]*driver.GPUBindGroupDesc{},
-		pipelines: map[driver.GPUID]*gpuPipeline{},
+		pipelines:           map[driver.GPUID]*gpuPipeline{},
+		timestampCounterSet: cs, calCPU: calCPU, calGPU: calGPU,
 	}
 }
 
@@ -214,7 +226,15 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	ev.Limits = driver.DefaultGPULimits()
 	ev.Limits.MaxTextureDimension2D = 8192
 	ev.Limits.MaxTextureDimension3D = 2048
-	ev.Features = driver.GPUFeatures{StorageBuffers: true, MSAA4x: true, Depth32Float: true, Anisotropy: true, Texture3D: true, ImportIOSurface: true}
+	ev.Features = driver.GPUFeatures{
+		StorageBuffers:   true,
+		MSAA4x:           true,
+		Depth32Float:     true,
+		Anisotropy:       true,
+		TimestampQueries: r.timestampCounterSet != 0,
+		Texture3D:        true,
+		ImportIOSurface:  true,
+	}
 	ev.Adapter = metalAdapter()
 	return ev
 }
@@ -359,6 +379,7 @@ func (r *gpuRender) loop() {
 		r.last.Send(selRelease)
 	}
 	r.inflight.Wait()
+	r.closeSamplePool()
 	for _, b := range r.buffers {
 		b.Send(selRelease)
 	}
@@ -686,9 +707,11 @@ type gpuReadback struct {
 
 // frameRun is one frame's command buffer and the blit encoder its uploads and copies share.
 type frameRun struct {
-	r         *gpuRender
-	cb, blit  objc.ID
-	readbacks []gpuReadback
+	r           *gpuRender
+	cb, blit    objc.ID
+	readbacks   []gpuReadback
+	sampleBuf   metalSampleBuf
+	timedPasses []gpuTimedPass
 }
 
 func (f *frameRun) commandBuffer() objc.ID {
@@ -728,6 +751,17 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 	r.mu.Unlock()
 	r.sizeSurface(width, height)
 	f := &frameRun{r: r}
+	if r.timestampCounterSet != 0 {
+		timedCount := 0
+		for i := range frame.Passes {
+			if frame.Passes[i].TimingLabel != "" || frame.Passes[i].TimestampQueryID != 0 {
+				timedCount++
+			}
+		}
+		if timedCount > 0 {
+			f.sampleBuf = r.acquireSampleBuffer(timedCount * mtlTimestampSamplesPerPass)
+		}
+	}
 	for i := range frame.Ops {
 		r.op(f, &frame.Ops[i])
 	}
@@ -737,7 +771,7 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 			r.copyOp(f, &frame.Copies[copyIdx])
 		}
 		f.endBlit()
-		r.pass(f, &frame.Passes[passIdx])
+		r.pass(f, passIdx, &frame.Passes[passIdx])
 	}
 	for ; copyIdx < len(frame.Copies); copyIdx++ {
 		r.copyOp(f, &frame.Copies[copyIdx])
@@ -748,12 +782,13 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 	}
 	ok := true
 	if f.cb != 0 {
-		r.commit(f.cb, frame.OnComplete)
+		r.commit(f.cb, frame.OnComplete, f.sampleBuf, f.timedPasses)
 		if len(f.readbacks) > 0 {
 			f.cb.Send(sel("waitUntilCompleted"))
 			ok = f.cb.Send(sel("status")) == mtlCommandBufferStatusCompleted
 		}
 	} else {
+		r.releaseSampleBuffer(f.sampleBuf)
 		// Nothing reached the GPU, so the frame is done already.
 		completeFrame(frame)
 	}
@@ -1153,7 +1188,7 @@ type passState struct {
 	noScissor     bool // the scissor rectangle is empty, so draws draw nothing
 }
 
-func (r *gpuRender) pass(f *frameRun, p *driver.GPUPass) {
+func (r *gpuRender) pass(f *frameRun, passIdx int, p *driver.GPUPass) {
 	desc := objc.ID(Class("MTLRenderPassDescriptor")).Send(sel("renderPassDescriptor"))
 	ps := passState{groups: map[uint32]driver.GPUCommand{}}
 	colors := p.ColorAttachments
@@ -1236,10 +1271,30 @@ func (r *gpuRender) pass(f *frameRun, p *driver.GPUPass) {
 			}
 		}
 	}
+	timed := f.sampleBuf.buf != 0 && (p.TimingLabel != "" || p.TimestampQueryID != 0)
+	sampleBase := len(f.timedPasses) * mtlTimestampSamplesPerPass
+	if timed && sampleBase+mtlTimestampSamplesPerPass <= f.sampleBuf.capacity {
+		sa := desc.Send(sel("sampleBufferAttachments")).Send(selObjectAtIndexedSubscript, uint(0))
+		sa.Send(sel("setSampleBuffer:"), f.sampleBuf.buf)
+		sa.Send(sel("setStartOfVertexSampleIndex:"), uint(sampleBase))
+		sa.Send(sel("setEndOfVertexSampleIndex:"), uint(sampleBase+1))
+		sa.Send(sel("setStartOfFragmentSampleIndex:"), uint(sampleBase+2))
+		sa.Send(sel("setEndOfFragmentSampleIndex:"), uint(sampleBase+3))
+	} else {
+		timed = false
+	}
 	ps.enc = f.commandBuffer().Send(sel("renderCommandEncoderWithDescriptor:"), desc)
 	if ps.enc == 0 {
 		r.fail(driver.GPUErrorFailed, "Metal could not begin a render pass")
 		return
+	}
+	if timed {
+		f.timedPasses = append(f.timedPasses, gpuTimedPass{
+			label:     p.TimingLabel,
+			passIndex: passIdx,
+			queryID:   p.TimestampQueryID,
+			base:      sampleBase,
+		})
 	}
 	if surface {
 		r.freshColor = false
@@ -1465,25 +1520,43 @@ func (r *gpuRender) present(f *frameRun) {
 	f.cb.Send(sel("presentDrawable:"), drawable)
 }
 
-// commit commits cb, reporting a failure the GPU meets running it, and runs done, when set, once the GPU has finished with it, failed or not.
-func (r *gpuRender) commit(cb objc.ID, done func()) {
+// commit commits cb, reporting any GPU failure or pass timings once the GPU finishes it, and runs done, when set, afterwards.
+func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, timedPasses []gpuTimedPass) {
+	if len(timedPasses) == 0 && sampleBuf.buf != 0 {
+		r.releaseSampleBuffer(sampleBuf)
+		sampleBuf = metalSampleBuf{}
+	}
 	cb.Send(sel("retain"))
 	gen, emit := r.generation, r.emit
+	baseCPU, baseGPU := r.calCPU, r.calGPU
 	r.inflight.Add(1)
 	completed := objcblock.New(func(_ objc.Block, buffer objc.ID) {
 		defer r.inflight.Done()
 		if done != nil {
 			defer done()
 		}
-		if buffer.Send(sel("status")) != mtlCommandBufferStatusError {
+		if sampleBuf.buf != 0 {
+			defer r.releaseSampleBuffer(sampleBuf)
+		}
+		status := buffer.Send(sel("status"))
+		if status == mtlCommandBufferStatusError {
+			err := buffer.Send(sel("error"))
+			code := driver.GPUErrorFailed
+			if err.Send(sel("code")) == mtlCommandBufferErrorOutOfMemory {
+				code = driver.GPUErrorOutOfMemory
+			}
+			emit(&driver.GPUEvent{Kind: driver.GPUEventError, Generation: gen, ErrorCode: code, Message: errorText(err)})
 			return
 		}
-		err := buffer.Send(sel("error"))
-		code := driver.GPUErrorFailed
-		if err.Send(sel("code")) == mtlCommandBufferErrorOutOfMemory {
-			code = driver.GPUErrorOutOfMemory
+		if status == mtlCommandBufferStatusCompleted && sampleBuf.buf != 0 && len(timedPasses) > 0 {
+			pool := poolPush()
+			nowCPU, nowGPU := sampleMetalTimestamps()
+			timings := resolveMetalPassTimings(sampleBuf, timedPasses, baseCPU, baseGPU, nowCPU, nowGPU)
+			poolPop(pool)
+			if len(timings) > 0 {
+				emit(&driver.GPUEvent{Kind: driver.GPUEventPassTimings, Generation: gen, PassTimings: timings})
+			}
 		}
-		emit(&driver.GPUEvent{Kind: driver.GPUEventError, Generation: gen, ErrorCode: code, Message: errorText(err)})
 	})
 	cb.Send(sel("addCompletedHandler:"), completed)
 	completed.Release()

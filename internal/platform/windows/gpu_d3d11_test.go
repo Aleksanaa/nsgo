@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -955,4 +956,179 @@ func TestDXGIVendorNameAndAdapterPropagation(t *testing.T) {
 		t.Fatalf("ready Adapter = %+v, want %+v", ready, want)
 	}
 	ctrl.Release()
+}
+
+func TestD3D11TimestampDurationConversion(t *testing.T) {
+	if got := d3dTimestampDuration(100, 1100, 1_000_000, false); got != time.Millisecond {
+		t.Fatalf("d3dTimestampDuration(1000 ticks @ 1MHz) = %v, want 1ms", got)
+	}
+	if got := d3dTimestampDuration(100, 1100, 1_000_000, true); got != 0 {
+		t.Fatalf("d3dTimestampDuration(disjoint=true) = %v, want 0", got)
+	}
+	if got := d3dTimestampDuration(500, 500, 1_000_000, false); got != 0 {
+		t.Fatalf("d3dTimestampDuration(equal) = %v, want 0", got)
+	}
+	if got := d3dTimestampDuration(500, 400, 1_000_000, false); got != 0 {
+		t.Fatalf("d3dTimestampDuration(backwards) = %v, want 0", got)
+	}
+	if got := d3dTimestampDuration(0, 10, 0, false); got != 0 {
+		t.Fatalf("d3dTimestampDuration(freq=0) = %v, want 0", got)
+	}
+	if got := d3dTimestampDuration(0, 1, 10_000_000_000, false); got != time.Nanosecond {
+		t.Fatalf("d3dTimestampDuration(sub-ns non-zero tick) = %v, want 1ns", got)
+	}
+}
+
+type fakeD3DTimestampOps struct {
+	fakeD3D11Ops
+	supported  bool
+	ready      bool
+	disjoint   bool
+	freq       uint64
+	tickStep   uint64
+	nextTick   uint64
+	aliveQuery int
+	pollCalls  int
+}
+
+type fakeD3DQueryHandle struct {
+	ops      *fakeD3DTimestampOps
+	tick     uint64
+	released bool
+}
+
+func (h *fakeD3DQueryHandle) Release() {
+	if !h.released {
+		h.released = true
+		h.ops.aliveQuery--
+	}
+}
+
+func (f *fakeD3DTimestampOps) SupportsTimestampQueries() bool { return f.supported }
+
+func (f *fakeD3DTimestampOps) BeginTimestampFrame() (d3dReleaser, error) {
+	f.aliveQuery++
+	return &fakeD3DQueryHandle{ops: f}, nil
+}
+
+func (f *fakeD3DTimestampOps) EndTimestampFrame(d3dReleaser) {}
+
+func (f *fakeD3DTimestampOps) WriteTimestamp() (d3dReleaser, error) {
+	f.aliveQuery++
+	f.nextTick += max(f.tickStep, 1)
+	return &fakeD3DQueryHandle{ops: f, tick: f.nextTick}, nil
+}
+
+func (f *fakeD3DTimestampOps) PollTimestampFrame(tf *d3dTimestampFrame, block bool) ([]driver.GPUPassTiming, bool) {
+	f.pollCalls++
+	if !f.ready && !block {
+		return nil, false
+	}
+	if f.disjoint || f.freq == 0 {
+		return nil, true
+	}
+	out := make([]driver.GPUPassTiming, 0, len(tf.passes))
+	for _, p := range tf.passes {
+		sq := p.start.(*fakeD3DQueryHandle)
+		eq := p.end.(*fakeD3DQueryHandle)
+		out = append(out, driver.GPUPassTiming{
+			Label:     p.label,
+			PassIndex: p.passIndex,
+			QueryID:   p.queryID,
+			Duration:  d3dTimestampDuration(sq.tick, eq.tick, f.freq, false),
+		})
+	}
+	return out, true
+}
+
+func TestD3D11ControllerTimestampQueries(t *testing.T) {
+	// Unsupported device reports TimestampQueries == false.
+	unOps := &fakeD3DTimestampOps{supported: false}
+	var unReady *driver.GPUEvent
+	unCtrl := newD3DGPUController(unOps, func(ev *driver.GPUEvent) {
+		if ev.Kind == driver.GPUEventDeviceReady {
+			unReady = ev
+		}
+	})
+	if !unCtrl.MountOrResize(16, 16) || unReady == nil || unReady.Features.TimestampQueries {
+		t.Fatalf("unsupported device ready = %+v, want TimestampQueries=false", unReady)
+	}
+	unCtrl.Release()
+
+	// Supported device reports TimestampQueries == true and delivers timings asynchronously without stalling.
+	ops := &fakeD3DTimestampOps{supported: true, ready: false, freq: 1_000_000, tickStep: 250}
+	var events []*driver.GPUEvent
+	ctrl := newD3DGPUController(ops, func(ev *driver.GPUEvent) { events = append(events, ev) })
+	if !ctrl.MountOrResize(32, 32) {
+		t.Fatal("mount failed")
+	}
+	if len(events) == 0 || !events[0].Features.TimestampQueries {
+		t.Fatalf("expected TimestampQueries=true in GPUEventDeviceReady, got %+v", events)
+	}
+	events = nil
+
+	// Frame 1: two timed passes around an untimed pass; queries are not ready yet so Submit must not block or emit.
+	ctrl.Submit(driver.GPUFrame{
+		Generation: 1,
+		Passes: []driver.GPUPass{
+			{TimingLabel: "light"},
+			{},
+			{TimingLabel: "heavy", TimestampQueryID: 99},
+		},
+	})
+	for _, ev := range events {
+		if ev.Kind == driver.GPUEventPassTimings {
+			t.Fatalf("unexpected early GPUEventPassTimings before GPU completed: %+v", ev)
+		}
+	}
+	if ops.aliveQuery != 5 { // 1 disjoint + 2*(start+end)
+		t.Fatalf("aliveQuery = %d, want 5 pending queries", ops.aliveQuery)
+	}
+
+	// Mark GPU ready; Frame 2's Submit drains Frame 1's timings and releases its queries.
+	ops.ready = true
+	ctrl.Submit(driver.GPUFrame{Generation: 1})
+	if ops.aliveQuery != 0 {
+		t.Fatalf("aliveQuery after drain = %d, want 0", ops.aliveQuery)
+	}
+	var got []driver.GPUPassTiming
+	for _, ev := range events {
+		if ev.Kind == driver.GPUEventPassTimings {
+			got = ev.PassTimings
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("PassTimings len = %d (%+v), want 2", len(got), got)
+	}
+	if got[0].Label != "light" || got[0].PassIndex != 0 || got[0].QueryID != 0 || got[0].Duration != 250*time.Microsecond {
+		t.Errorf("got[0] = %+v, want light@0 250us", got[0])
+	}
+	if got[1].Label != "heavy" || got[1].PassIndex != 2 || got[1].QueryID != 99 || got[1].Duration != 250*time.Microsecond {
+		t.Errorf("got[1] = %+v, want heavy@2 q=99 250us", got[1])
+	}
+
+	// Disjoint frame is discarded silently and releases all queries.
+	events = nil
+	ops.disjoint = true
+	ctrl.Submit(driver.GPUFrame{Generation: 1, Passes: []driver.GPUPass{{TimingLabel: "dropped"}}})
+	if ops.aliveQuery != 0 {
+		t.Fatalf("disjoint frame leaked %d queries", ops.aliveQuery)
+	}
+	for _, ev := range events {
+		if ev.Kind == driver.GPUEventPassTimings {
+			t.Fatalf("disjoint frame emitted timings: %+v", ev)
+		}
+	}
+
+	// Release cleans up unready pending queries without leaking.
+	ops.disjoint = false
+	ops.ready = false
+	ctrl.Submit(driver.GPUFrame{Generation: 1, Passes: []driver.GPUPass{{TimingLabel: "pending"}}})
+	if ops.aliveQuery == 0 {
+		t.Fatal("expected pending queries before Release")
+	}
+	ctrl.Release()
+	if ops.aliveQuery != 0 || ops.alive != 0 {
+		t.Fatalf("leaks after Release: aliveQuery=%d alive=%d", ops.aliveQuery, ops.alive)
+	}
 }

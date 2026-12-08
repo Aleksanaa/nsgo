@@ -150,6 +150,10 @@ const (
 	glMaxUniformBlockSize   uint32 = 0x8A30
 	glMaxVertexAttribs      uint32 = 0x8869
 	glUniformBufOffsetAlign uint32 = 0x8A34
+	glQueryResult           uint32 = 0x8866
+	glQueryResultAvailable  uint32 = 0x8867
+	glTimeElapsedEXT        uint32 = 0x88BF
+	glGPUDisjointEXT        uint32 = 0x8FBB
 )
 
 type glTextureFormatInfo struct {

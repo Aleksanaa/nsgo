@@ -93,6 +93,15 @@ var (
 	glGetIntegerv                     func(pname uint32, data *int32)
 	glGetString                       func(name uint32) uintptr
 	glGetError                        func() uint32
+	glGenQueries                      func(n int32, ids *uint32)
+	glDeleteQueries                   func(n int32, ids *uint32)
+	glBeginQuery                      func(target, id uint32)
+	glEndQuery                        func(target uint32)
+	glGetQueryiv                      func(target, pname uint32, params *int32)
+	glGetQueryObjectuiv               func(id, pname uint32, params *uint32)
+	glGetQueryObjectui64v             func(id, pname uint32, params *uint64)
+	glGetQueryObjectui64vEXT          func(id, pname uint32, params *uint64)
+	glGetStringi                      func(name, index uint32) uintptr
 
 	gtkGLAreaSetHasDepthBuffer   func(uintptr, int32)
 	gtkGLAreaSetHasStencilBuffer func(uintptr, int32)
@@ -214,6 +223,15 @@ func loadGPUFuncs() bool {
 			opt(&glDrawElementsInstancedBaseVertex, "glDrawElementsInstancedBaseVertex")
 			opt(&glDrawArraysIndirect, "glDrawArraysIndirect")
 			opt(&glDrawElementsIndirect, "glDrawElementsIndirect")
+			opt(&glGenQueries, "glGenQueries")
+			opt(&glDeleteQueries, "glDeleteQueries")
+			opt(&glBeginQuery, "glBeginQuery")
+			opt(&glEndQuery, "glEndQuery")
+			opt(&glGetQueryiv, "glGetQueryiv")
+			opt(&glGetQueryObjectuiv, "glGetQueryObjectuiv")
+			opt(&glGetQueryObjectui64v, "glGetQueryObjectui64v")
+			opt(&glGetQueryObjectui64vEXT, "glGetQueryObjectui64vEXT")
+			opt(&glGetStringi, "glGetStringi")
 
 			if !ok {
 				log.Printf("nsgo: gpu: libepoxy lacks required OpenGL 3.3 / ES 3.0 functions")
@@ -504,6 +522,67 @@ func (e epoxyGL) GetIntegerv(pname uint32) int32 {
 }
 func (e epoxyGL) GetError() uint32 { return glGetError() }
 
+func (e epoxyGL) hasExtension(name string) bool {
+	if glGetStringi == nil {
+		return false
+	}
+	n := int(e.GetIntegerv(gpuGLNumExtensions))
+	for i := range n {
+		if goString(glGetStringi(gpuGLExtensions, uint32(i))) == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (e epoxyGL) SupportsTimerQueries() (supported, hasDisjoint bool) {
+	if glGenQueries == nil || glDeleteQueries == nil || glBeginQuery == nil || glEndQuery == nil || glGetQueryiv == nil || glGetQueryObjectuiv == nil {
+		return false, false
+	}
+	if e.es {
+		if !e.hasExtension("GL_EXT_disjoint_timer_query") || (glGetQueryObjectui64vEXT == nil && glGetQueryObjectui64v == nil) {
+			return false, false
+		}
+		hasDisjoint = true
+	} else {
+		major := e.GetIntegerv(gpuGLMajorVersion)
+		minor := e.GetIntegerv(gpuGLMinorVersion)
+		if major < 3 || (major == 3 && minor < 3) || glGetQueryObjectui64v == nil {
+			return false, false
+		}
+		hasDisjoint = e.hasExtension("GL_EXT_disjoint_timer_query")
+	}
+	var bits int32
+	glGetQueryiv(gpuGLTimeElapsed, gpuGLQueryCounterBits, &bits)
+	return bits > 0, hasDisjoint
+}
+
+func (e epoxyGL) GenQuery() uint32 {
+	var id uint32
+	glGenQueries(1, &id)
+	return id
+}
+
+func (e epoxyGL) DeleteQuery(id uint32)        { glDeleteQueries(1, &id) }
+func (e epoxyGL) BeginQuery(target, id uint32) { glBeginQuery(target, id) }
+func (e epoxyGL) EndQuery(target uint32)       { glEndQuery(target) }
+
+func (e epoxyGL) QueryResultAvailable(id uint32) bool {
+	var avail uint32
+	glGetQueryObjectuiv(id, gpuGLQueryResultAvailable, &avail)
+	return avail != 0
+}
+
+func (e epoxyGL) QueryResultUI64(id uint32) uint64 {
+	var ns uint64
+	if e.es && glGetQueryObjectui64vEXT != nil {
+		glGetQueryObjectui64vEXT(id, gpuGLQueryResult, &ns)
+	} else {
+		glGetQueryObjectui64v(id, gpuGLQueryResult, &ns)
+	}
+	return ns
+}
+
 // setGPU configures v's GtkGLArea for 3D rendering, creating it on first mount.
 func (w *window) setGPU(v *view, cfg driver.GPUViewConfig) {
 	if v.gpu == nil {
@@ -670,6 +749,7 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	feat.ImportDMABuf = importer != nil
 	g.generation++
 	g.ctx = newGLGPUContext(api, es, g.generation, lim, feat)
+	feat = g.ctx.features
 	if glDrawArraysIndirect == nil || glDrawElementsIndirect == nil {
 		g.ctx.hasDrawIndirect = false
 	}
@@ -914,6 +994,19 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 					},
 				})
 			}
+		}
+	}
+	for _, batch := range g.ctx.drainTimings(false) {
+		if w.engine != nil && !w.closing {
+			w.engine.Dispatch(driver.Event{
+				Kind: driver.EventGPU,
+				ID:   v.id,
+				Data: &driver.GPUEvent{
+					Kind:        driver.GPUEventPassTimings,
+					Generation:  g.generation,
+					PassTimings: batch,
+				},
+			})
 		}
 	}
 	if targetFBO != defaultFBO && g.hasRendered {
