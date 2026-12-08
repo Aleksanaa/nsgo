@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -207,6 +209,429 @@ func BenchmarkGPUSoftwareLitScene(b *testing.B) {
 		b.Run(fmt.Sprintf("%s/320x240", name), func(b *testing.B) {
 			for b.Loop() {
 				renderRasterLit(b, 320, 240, workers, 24)
+			}
+		})
+	}
+}
+
+// buildRasterPoolProgram returns a shaderir.Program with two attributes, one varying, one uniform binding, and a helper function call, exercising rasterBatch, bindingCache, fragLocals, interpVaryings, and callStack without struct-local allocations.
+func buildRasterPoolProgram() *shaderir.Program {
+	vec4T := shaderir.Type{Main: shaderir.Vec4}
+	return &shaderir.Program{
+		VertexEntry:   "vs_main",
+		FragmentEntry: "fs_main",
+		Attributes:    []shaderir.Type{vec4T, vec4T},
+		AttributeMeta: []shaderir.StageIO{
+			{Name: "pos", Location: 0},
+			{Name: "color", Location: 1},
+		},
+		Varyings:    []shaderir.Type{vec4T},
+		VaryingMeta: []shaderir.StageIO{{Name: "color", Location: 0, Interpolation: shaderir.InterpPerspective}},
+		Bindings: []shaderir.Binding{{
+			Name:    "tint",
+			Group:   0,
+			Binding: 0,
+			Kind:    shaderir.BindingUniformBuffer,
+			Type:    vec4T,
+		}},
+		Funcs: []shaderir.Func{{
+			Index:    0,
+			InParams: []shaderir.Type{vec4T, vec4T},
+			Return:   vec4T,
+			Block: &shaderir.Block{
+				LocalVarIndexOffset: 2,
+				Stmts: []shaderir.Stmt{{
+					Type: shaderir.Return,
+					Exprs: []shaderir.Expr{{
+						Type: shaderir.Binary,
+						Op:   shaderir.ComponentWiseMul,
+						Exprs: []shaderir.Expr{
+							{Type: shaderir.LocalVariable, Index: 0},
+							{Type: shaderir.LocalVariable, Index: 1},
+						},
+					}},
+				}},
+			},
+		}},
+		VertexFunc: shaderir.VertexFunc{
+			Block: &shaderir.Block{
+				LocalVarIndexOffset: 4,
+				Stmts: []shaderir.Stmt{
+					{Type: shaderir.Assign, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 2}, {Type: shaderir.LocalVariable, Index: 0}}},
+					{Type: shaderir.Assign, Exprs: []shaderir.Expr{{Type: shaderir.LocalVariable, Index: 3}, {Type: shaderir.LocalVariable, Index: 1}}},
+					{Type: shaderir.Return},
+				},
+			},
+		},
+		FragmentFunc: shaderir.FragmentFunc{
+			Block: &shaderir.Block{
+				LocalVarIndexOffset: 2,
+				Stmts: []shaderir.Stmt{{
+					Type: shaderir.Return,
+					Exprs: []shaderir.Expr{{
+						Type: shaderir.Call,
+						Exprs: []shaderir.Expr{
+							{Type: shaderir.FunctionExpr, Index: 0},
+							{Type: shaderir.LocalVariable, Index: 1},
+							{Type: shaderir.BindingVariable, Index: 0},
+						},
+					}},
+				}},
+			},
+		},
+	}
+}
+
+// setupRasterTiledDraws creates a w x h device with draws separate tiled meshes (each a 2x2 grid of 8 triangles covering a portion of the target) for steady-state allocation and small-frame scaling tests.
+func setupRasterTiledDraws(tb testing.TB, w, h, workers, draws int, ir *shaderir.Program, uniforms []byte, stride uint64, layout []GPUVertexBufferLayout, emitVert func(out []float32, x, y, z float32) []float32) (*GPUSoftwareDevice, GPUFrame) {
+	tb.Helper()
+	dev := NewGPUSoftwareDevice(w, h, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm, DepthFormat: GPUFormatDepth24Plus})
+	dev.rasterWorkers = workers
+
+	cols := 6
+	rows := (draws + cols - 1) / cols
+	cellW := 2.0 / float32(cols)
+	cellH := 2.0 / float32(rows)
+
+	var ops []GPUResourceOp
+	ops = append(ops,
+		GPUResourceOp{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(uniforms)), Usage: GPUBufferUniform, Data: uniforms}},
+		GPUResourceOp{Kind: GPUOpCreateBindGroupLayout, ID: 2, BindGroupLayout: &GPUBindGroupLayoutDesc{
+			Entries: []GPUBindGroupLayoutEntry{{Binding: 0, Visibility: GPUStageFragment, Type: GPUBindingUniform}},
+		}},
+		GPUResourceOp{Kind: GPUOpCreateBindGroup, ID: 3, BindGroup: &GPUBindGroupDesc{
+			Layout:  2,
+			Entries: []GPUBindGroupEntry{{Binding: 0, Buffer: 1, Size: uint64(len(uniforms))}},
+		}},
+		GPUResourceOp{Kind: GPUOpCreatePipeline, ID: 4, Pipeline: &GPUPipelineDesc{
+			Vertex:        GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+			Fragment:      GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
+			Layouts:       []GPUID{2},
+			VertexBuffers: layout,
+			DepthStencil:  &GPUDepthStencilState{Format: GPUFormatDepth24Plus, DepthWrite: true, DepthCompare: GPUCompareLess},
+			Targets:       []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, WriteMask: GPUColorWriteAll}},
+		}},
+	)
+	cmds := []GPUCommand{
+		{Kind: GPUCmdSetBindGroup, Slot: 0, ID: 3},
+		{Kind: GPUCmdSetPipeline, ID: 4},
+	}
+	const sub = 2
+	for d := range draws {
+		c := d % cols
+		r := d / cols
+		xBase := -1 + float32(c)*cellW
+		yBase := -1 + float32(r)*cellH
+		stepX := cellW / sub
+		stepY := cellH / sub
+		var verts []float32
+		for sy := range sub {
+			for sx := range sub {
+				x0, y0 := xBase+float32(sx)*stepX, yBase+float32(sy)*stepY
+				x1, y1 := x0+stepX, y0+stepY
+				z := float32(0.4) + 0.01*float32(d%5)
+				verts = emitVert(verts, x0, y0, z)
+				verts = emitVert(verts, x1, y0, z)
+				verts = emitVert(verts, x1, y1, z)
+				verts = emitVert(verts, x0, y0, z)
+				verts = emitVert(verts, x1, y1, z)
+				verts = emitVert(verts, x0, y1, z)
+			}
+		}
+		vbData := packF32s(verts...)
+		vbID := GPUID(10 + d)
+		ops = append(ops, GPUResourceOp{
+			Kind:   GPUOpCreateBuffer,
+			ID:     vbID,
+			Buffer: &GPUBufferDesc{Size: uint64(len(vbData)), Usage: GPUBufferVertex, Data: vbData},
+		})
+		cmds = append(cmds,
+			GPUCommand{Kind: GPUCmdSetVertexBuffer, Slot: 0, ID: vbID},
+			GPUCommand{Kind: GPUCmdDraw, U0: uint32(len(vbData) / int(stride))},
+		)
+	}
+	if _, err := dev.Submit(GPUFrame{Ops: ops}); err != nil {
+		tb.Fatal(err)
+	}
+	frame := GPUFrame{
+		Passes: []GPUPass{{
+			ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore, ClearColor: RGB(0x10141c)}},
+			DepthStencil:     &GPUDepthStencilAttachment{DepthLoadOp: GPULoadClear, DepthStoreOp: GPUStoreStore, ClearDepth: 1},
+			Commands:         cmds,
+		}},
+	}
+	return dev, frame
+}
+
+func TestGPUSoftwareRasterPoolReuseAndWorkerChanges(t *testing.T) {
+	ir := buildRasterPoolProgram()
+	uniforms := packF32s(0.9, 0.8, 0.7, 0.6)
+	layout := []GPUVertexBufferLayout{{Stride: 32, Attributes: []GPUVertexAttribute{
+		{Format: GPUVertexFloat32x4, Offset: 0, Location: 0},
+		{Format: GPUVertexFloat32x4, Offset: 16, Location: 1},
+	}}}
+	// Build a 20x20 grid (800 triangles > rasterBatchTris=512, forcing multiple batch flushes) plus a 12-triangle alpha-blended fan.
+	gridVerts, fanVerts := rasterLitScene(20)
+	packPosColor := func(src []float32) []byte {
+		out := make([]float32, 0, len(src)/6*8)
+		for i := 0; i+5 < len(src); i += 6 {
+			out = append(out,
+				src[i], src[i+1], src[i+2], 1,
+				src[i+3]*0.5+0.5, src[i+4]*0.5+0.5, 0.4, 1,
+			)
+		}
+		return packF32s(out...)
+	}
+	gridData, fanData := packPosColor(gridVerts), packPosColor(fanVerts)
+	alpha := &GPUBlendState{
+		Color: GPUBlendComponent{SrcFactor: GPUBlendSrcAlpha, DstFactor: GPUBlendOneMinusSrcAlpha, Operation: GPUBlendAdd},
+		Alpha: GPUBlendComponent{SrcFactor: GPUBlendOne, DstFactor: GPUBlendOneMinusSrcAlpha, Operation: GPUBlendAdd},
+	}
+	setup := func(workers int) (*GPUSoftwareDevice, GPUFrame) {
+		dev := NewGPUSoftwareDevice(160, 120, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm, DepthFormat: GPUFormatDepth24Plus})
+		dev.rasterWorkers = workers
+		_, err := dev.Submit(GPUFrame{
+			Ops: []GPUResourceOp{
+				{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(gridData)), Usage: GPUBufferVertex, Data: gridData}},
+				{Kind: GPUOpCreateBuffer, ID: 2, Buffer: &GPUBufferDesc{Size: uint64(len(fanData)), Usage: GPUBufferVertex, Data: fanData}},
+				{Kind: GPUOpCreateBuffer, ID: 3, Buffer: &GPUBufferDesc{Size: uint64(len(uniforms)), Usage: GPUBufferUniform, Data: uniforms}},
+				{Kind: GPUOpCreateBindGroupLayout, ID: 4, BindGroupLayout: &GPUBindGroupLayoutDesc{
+					Entries: []GPUBindGroupLayoutEntry{{Binding: 0, Visibility: GPUStageFragment, Type: GPUBindingUniform}},
+				}},
+				{Kind: GPUOpCreateBindGroup, ID: 5, BindGroup: &GPUBindGroupDesc{
+					Layout:  4,
+					Entries: []GPUBindGroupEntry{{Binding: 0, Buffer: 3, Size: uint64(len(uniforms))}},
+				}},
+				{Kind: GPUOpCreatePipeline, ID: 6, Pipeline: &GPUPipelineDesc{
+					Vertex:        GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+					Fragment:      GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
+					Layouts:       []GPUID{4},
+					VertexBuffers: layout,
+					DepthStencil:  &GPUDepthStencilState{Format: GPUFormatDepth24Plus, DepthWrite: true, DepthCompare: GPUCompareLess},
+					Targets:       []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, WriteMask: GPUColorWriteAll}},
+				}},
+				{Kind: GPUOpCreatePipeline, ID: 7, Pipeline: &GPUPipelineDesc{
+					Vertex:        GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+					Fragment:      GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
+					Layouts:       []GPUID{4},
+					VertexBuffers: layout,
+					DepthStencil:  &GPUDepthStencilState{Format: GPUFormatDepth24Plus, DepthCompare: GPUCompareLessEqual},
+					Targets:       []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, Blend: alpha, WriteMask: GPUColorWriteAll}},
+				}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame := GPUFrame{
+			Passes: []GPUPass{{
+				ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore, ClearColor: RGB(0x10141c)}},
+				DepthStencil:     &GPUDepthStencilAttachment{DepthLoadOp: GPULoadClear, DepthStoreOp: GPUStoreStore, ClearDepth: 1},
+				Commands: []GPUCommand{
+					{Kind: GPUCmdSetBindGroup, Slot: 0, ID: 5},
+					{Kind: GPUCmdSetPipeline, ID: 6},
+					{Kind: GPUCmdSetVertexBuffer, Slot: 0, ID: 1},
+					{Kind: GPUCmdDraw, U0: uint32(len(gridVerts) / 6)},
+					{Kind: GPUCmdSetPipeline, ID: 7},
+					{Kind: GPUCmdSetVertexBuffer, Slot: 0, ID: 2},
+					{Kind: GPUCmdDraw, U0: 0}, // empty draw exercises zero-triangle fast path
+					{Kind: GPUCmdDraw, U0: uint32(len(fanVerts) / 6)},
+				},
+			}},
+		}
+		return dev, frame
+	}
+
+	serialDev, serialFrame := setup(1)
+	defer serialDev.Close()
+	if _, err := serialDev.Submit(serialFrame); err != nil {
+		t.Fatal(err)
+	}
+	want := serialDev.SurfaceImage().Pix
+
+	dev, frame := setup(2)
+	defer dev.Close()
+	var pool *rasterPool
+	var batchTrisCap, batchVaryingsCap int
+	for _, workers := range []int{2, 8, 3, 1, 4, 8} {
+		dev.rasterWorkers = workers
+		if _, err := dev.Submit(frame); err != nil {
+			t.Fatalf("workers=%d: %v", workers, err)
+		}
+		if got := dev.SurfaceImage().Pix; !bytes.Equal(got, want) {
+			t.Fatalf("workers=%d: output differs from serial render", workers)
+		}
+		if workers > 1 {
+			if dev.rasterPool == nil {
+				t.Fatalf("workers=%d: expected persistent rasterPool", workers)
+			}
+			if pool == nil {
+				pool = dev.rasterPool
+				batchTrisCap = cap(pool.batch.tris)
+				batchVaryingsCap = cap(pool.batch.varyings)
+			} else if dev.rasterPool != pool {
+				t.Fatalf("workers=%d: rasterPool was recreated instead of reused", workers)
+			} else if cap(pool.batch.tris) != batchTrisCap || cap(pool.batch.varyings) != batchVaryingsCap {
+				t.Fatalf("workers=%d: batch buffers reallocated (tris cap %d->%d, varyings cap %d->%d)",
+					workers, batchTrisCap, cap(pool.batch.tris), batchVaryingsCap, cap(pool.batch.varyings))
+			}
+		}
+	}
+	if len(pool.workers) != 8 {
+		t.Fatalf("pool grew to %d workers, want 8", len(pool.workers))
+	}
+
+	// Verify pipelined execution reuses the pool cleanly and shuts down on Close.
+	dev.SetPipelined(true)
+	if _, err := dev.Submit(frame); err != nil {
+		t.Fatalf("pipelined submit: %v", err)
+	}
+	dev.WaitIdle()
+	if got := dev.SurfaceImage().Pix; !bytes.Equal(got, want) {
+		t.Fatal("pipelined parallel render differs from serial render")
+	}
+	if dev.rasterPool != pool {
+		t.Fatal("pipelined submit did not reuse existing rasterPool")
+	}
+	dev.Close()
+	if !pool.stopped.Load() {
+		t.Fatal("expected rasterPool to stop on Close after pipelined execution")
+	}
+}
+
+func TestGPUSoftwareRasterPoolSteadyStateAllocs(t *testing.T) {
+	ir := buildRasterPoolProgram()
+	uniforms := packF32s(0.9, 0.8, 0.7, 1.0)
+	layout := []GPUVertexBufferLayout{{Stride: 32, Attributes: []GPUVertexAttribute{
+		{Format: GPUVertexFloat32x4, Offset: 0, Location: 0},
+		{Format: GPUVertexFloat32x4, Offset: 16, Location: 1},
+	}}}
+	emit := func(out []float32, x, y, z float32) []float32 {
+		return append(out, x, y, z, 1, x*0.5+0.5, y*0.5+0.5, 0.4, 1)
+	}
+	serialDev, serialFrame := setupRasterTiledDraws(t, 240, 135, 1, 33, ir, uniforms, 32, layout, emit)
+	defer serialDev.Close()
+	if _, err := serialDev.Submit(serialFrame); err != nil {
+		t.Fatal(err)
+	}
+
+	dev, frame := setupRasterTiledDraws(t, 240, 135, 4, 33, ir, uniforms, 32, layout, emit)
+	defer dev.Close()
+	// Warm up the persistent worker pool, batch slices, and pass scratch buffers.
+	for range 2 {
+		if _, err := dev.Submit(frame); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !bytes.Equal(dev.SurfaceImage().Pix, serialDev.SurfaceImage().Pix) {
+		t.Fatal("parallel 33-draw tiled render differs from serial render")
+	}
+	allocs := testing.AllocsPerRun(5, func() {
+		if _, err := dev.Submit(frame); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("steady-state 33-draw parallel frame allocated %.1f times, want 0", allocs)
+	}
+}
+
+func TestGPUSoftwareRasterPoolCloseAndCleanup(t *testing.T) {
+	ir := buildRasterPoolProgram()
+	uniforms := packF32s(0.9, 0.8, 0.7, 1.0)
+	layout := []GPUVertexBufferLayout{{Stride: 32, Attributes: []GPUVertexAttribute{
+		{Format: GPUVertexFloat32x4, Offset: 0, Location: 0},
+		{Format: GPUVertexFloat32x4, Offset: 16, Location: 1},
+	}}}
+	emit := func(out []float32, x, y, z float32) []float32 {
+		return append(out, x, y, z, 1, x*0.5+0.5, y*0.5+0.5, 0.4, 1)
+	}
+
+	t.Run("CloseAndReuseAfterClose", func(t *testing.T) {
+		dev, frame := setupRasterTiledDraws(t, 160, 120, 4, 4, ir, uniforms, 32, layout, emit)
+		if _, err := dev.Submit(frame); err != nil {
+			t.Fatal(err)
+		}
+		first := dev.SurfaceImage().Pix
+		pool := dev.rasterPool
+		if pool == nil || len(pool.workers) != 4 {
+			t.Fatalf("expected 4-worker rasterPool after parallel draw, got %v", pool)
+		}
+		dev.Close()
+		dev.Close() // idempotent
+		if dev.rasterPool != nil {
+			t.Fatal("expected rasterPool to be cleared on Close")
+		}
+		if !pool.stopped.Load() {
+			t.Fatal("expected rasterPool workers to stop on Close")
+		}
+		// Submitting after Close lazily creates a fresh pool and renders identical pixels.
+		if _, err := dev.Submit(frame); err != nil {
+			t.Fatal(err)
+		}
+		if got := dev.SurfaceImage().Pix; !bytes.Equal(got, first) {
+			t.Fatal("render after Close differs from initial render")
+		}
+		pool2 := dev.rasterPool
+		if pool2 == nil || pool2 == pool {
+			t.Fatal("expected a new rasterPool after Submit following Close")
+		}
+		dev.Close()
+		if !pool2.stopped.Load() {
+			t.Fatal("expected recreated rasterPool to stop on Close")
+		}
+	})
+
+	t.Run("GCCleanupWithoutClose", func(t *testing.T) {
+		var pool *rasterPool
+		func() {
+			dev, frame := setupRasterTiledDraws(t, 160, 120, 4, 4, ir, uniforms, 32, layout, emit)
+			if _, err := dev.Submit(frame); err != nil {
+				t.Fatal(err)
+			}
+			pool = dev.rasterPool
+			if pool == nil {
+				t.Fatal("expected rasterPool to be created")
+			}
+		}()
+		deadline := time.Now().Add(3 * time.Second)
+		for !pool.stopped.Load() && time.Now().Before(deadline) {
+			runtime.GC()
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !pool.stopped.Load() {
+			t.Fatal("rasterPool was not stopped by runtime.AddCleanup after GPUSoftwareDevice became unreachable")
+		}
+	})
+}
+
+func BenchmarkGPUSoftwareSmallFrameManyDraws(b *testing.B) {
+	ir := buildRasterPoolProgram()
+	uniforms := packF32s(0.9, 0.8, 0.7, 1.0)
+	layout := []GPUVertexBufferLayout{{Stride: 32, Attributes: []GPUVertexAttribute{
+		{Format: GPUVertexFloat32x4, Offset: 0, Location: 0},
+		{Format: GPUVertexFloat32x4, Offset: 16, Location: 1},
+	}}}
+	emit := func(out []float32, x, y, z float32) []float32 {
+		return append(out, x, y, z, 1, x*0.5+0.5, y*0.5+0.5, 0.4, 1)
+	}
+	for _, workers := range []int{1, 0} {
+		name := "serial"
+		if workers == 0 {
+			name = "parallel"
+		}
+		b.Run(fmt.Sprintf("%s/240x135/33draws", name), func(b *testing.B) {
+			dev, frame := setupRasterTiledDraws(b, 240, 135, workers, 33, ir, uniforms, 32, layout, emit)
+			defer dev.Close()
+			if _, err := dev.Submit(frame); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				if _, err := dev.Submit(frame); err != nil {
+					b.Fatal(err)
+				}
 			}
 		})
 	}

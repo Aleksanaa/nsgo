@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -240,6 +241,9 @@ type GPUSoftwareDevice struct {
 
 	// rasterWorkers is how many goroutines shade a draw's fragments, each owning interleaved bands of rows; zero means GOMAXPROCS. Tests set it to compare a parallel render with a serial one.
 	rasterWorkers int
+	rasterPool    *rasterPool
+	rasterCleanup runtime.Cleanup
+	drawScratch   softDrawScratch
 }
 
 // NewGPUSoftwareDevice creates a software GPU device for a surface of width x height pixels.
@@ -336,10 +340,20 @@ func (d *GPUSoftwareDevice) WaitIdle() {
 	d.inFlightWG.Wait()
 }
 
-// Close flushes pending work and stops any pipelined worker goroutine.
+// Close flushes pending work and stops any pipelined and raster worker goroutines.
 func (d *GPUSoftwareDevice) Close() {
 	d.WaitIdle()
 	d.SetPipelined(false)
+	d.mu.Lock()
+	pool := d.rasterPool
+	cleanup := d.rasterCleanup
+	d.rasterPool = nil
+	d.rasterCleanup = runtime.Cleanup{}
+	d.mu.Unlock()
+	if pool != nil {
+		cleanup.Stop()
+		pool.stop()
+	}
 }
 
 // LastError returns the most recent execution error recorded by d.
@@ -1271,7 +1285,9 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 	if pass.IsCompute {
 		return d.execComputePass(pass)
 	}
-	var colorTargets []softColorTarget
+	s := &d.drawScratch
+	defer s.resetPass()
+	colorTargets := s.colorTargets[:0]
 	var depthPix []float32
 	var stencilPix []uint8
 	var dsFormat GPUTextureFormat
@@ -1295,6 +1311,7 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			clearColorBuffer(ct.color, ct.format, [4]float32{float32(r), float32(g), float32(b), float32(a)})
 		}
 		colorTargets = append(colorTargets, ct)
+		s.colorTargets = colorTargets
 		if targetW == 0 {
 			targetW, targetH, passSamples = ct.width, ct.height, ct.samples
 		}
@@ -1346,6 +1363,7 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			clearColorBuffer(ct.color, ct.format, [4]float32{float32(r), float32(g), float32(b), float32(a)})
 		}
 		colorTargets = append(colorTargets, ct)
+		s.colorTargets = colorTargets
 		if targetW == 0 {
 			targetW, targetH, passSamples = ct.width, ct.height, ct.samples
 		} else if ct.width != targetW || ct.height != targetH {
@@ -1416,30 +1434,19 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 	vpMinD, vpMaxD := float32(0), float32(1)
 	scX, scY, scW, scH := int32(0), int32(0), int32(targetW), int32(targetH)
 	var pipe *softPipeline
-	bindGroups := map[uint32]softBoundGroup{}
-	type vbSlot struct {
-		buf    *softBuffer
-		offset uint64
+	if s.bindGroups == nil {
+		s.bindGroups = map[uint32]softBoundGroup{}
 	}
-	vbufs := map[uint32]vbSlot{}
+	bindGroups := s.bindGroups
+	if s.vbufs == nil {
+		s.vbufs = map[uint32]softVBSlot{}
+	}
+	vbufs := s.vbufs
 	var idxBuf *softBuffer
 	var idxFmt GPUIndexFormat
 	var idxOff uint64
 	blendConst := [4]float32{0, 0, 0, 0}
 	var stencilRef uint8
-
-	// Reusable scratch slices across draws inside a pass.
-	var (
-		scratchAttrs        []irVal
-		scratchVLocals      []irVal
-		scratchFLocals      []irVal
-		scratchVaryings     []irVal
-		scratchBindVal      []irVal
-		scratchBindHit      []bool
-		v0Out, v1Out, v2Out shadedVertex
-		scratchClipA        []shadedVertex
-		scratchClipB        []shadedVertex
-	)
 
 	draw := func(indexed bool, count, instances, first, firstInst uint32, baseVertex int32) error {
 		if pipe == nil || pipe.combined == nil || pipe.combined.VertexFunc.Block == nil {
@@ -1450,65 +1457,66 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 		}
 		prog := pipe.combined
 		nb := len(prog.Bindings)
-		if cap(scratchBindVal) < nb {
-			scratchBindVal = make([]irVal, nb)
-			scratchBindHit = make([]bool, nb)
+		if cap(s.bindVal) < nb {
+			s.bindVal = make([]irVal, nb)
+			s.bindHit = make([]bool, nb)
 		} else {
-			scratchBindVal = scratchBindVal[:nb]
-			scratchBindHit = scratchBindHit[:nb]
-			clear(scratchBindHit)
+			s.bindVal = s.bindVal[:nb]
+			s.bindHit = s.bindHit[:nb]
+			clear(s.bindHit)
 		}
 		nv := len(prog.Varyings)
-		if cap(scratchVaryings) < nv {
-			scratchVaryings = make([]irVal, nv)
+		if cap(s.varyings) < nv {
+			s.varyings = make([]irVal, nv)
 		} else {
-			scratchVaryings = scratchVaryings[:nv]
+			s.varyings = s.varyings[:nv]
 		}
-		if cap(v0Out.varyings) < nv {
-			v0Out.varyings = make([]irVal, nv)
-			v1Out.varyings = make([]irVal, nv)
-			v2Out.varyings = make([]irVal, nv)
+		if cap(s.v0.varyings) < nv {
+			s.v0.varyings = make([]irVal, nv)
+			s.v1.varyings = make([]irVal, nv)
+			s.v2.varyings = make([]irVal, nv)
 		} else {
-			v0Out.varyings = v0Out.varyings[:nv]
-			v1Out.varyings = v1Out.varyings[:nv]
-			v2Out.varyings = v2Out.varyings[:nv]
+			s.v0.varyings = s.v0.varyings[:nv]
+			s.v1.varyings = s.v1.varyings[:nv]
+			s.v2.varyings = s.v2.varyings[:nv]
 		}
-		scratchClipA = ensureClipVertexBuf(scratchClipA, nv)
-		scratchClipB = ensureClipVertexBuf(scratchClipB, nv)
+		s.clipA = ensureClipVertexBuf(s.clipA, nv)
+		s.clipB = ensureClipVertexBuf(s.clipB, nv)
 		na := len(prog.Attributes)
-		if cap(scratchAttrs) < na {
-			scratchAttrs = make([]irVal, na)
+		if cap(s.attrs) < na {
+			s.attrs = make([]irVal, na)
 		} else {
-			scratchAttrs = scratchAttrs[:na]
+			s.attrs = s.attrs[:na]
 		}
 		vLocalN := na + nv + 1 + len(prog.VertexFunc.Block.LocalVars)
-		if cap(scratchVLocals) < vLocalN {
-			scratchVLocals = make([]irVal, vLocalN)
+		if cap(s.vLocals) < vLocalN {
+			s.vLocals = make([]irVal, vLocalN)
 		} else {
-			scratchVLocals = scratchVLocals[:vLocalN]
+			s.vLocals = s.vLocals[:vLocalN]
 		}
 		fLocalN := nv + 1 + len(prog.FragmentOutputs)
 		if prog.FragmentFunc.Block != nil {
 			fLocalN += len(prog.FragmentFunc.Block.LocalVars)
 		}
-		if cap(scratchFLocals) < fLocalN {
-			scratchFLocals = make([]irVal, fLocalN)
+		if cap(s.fLocals) < fLocalN {
+			s.fLocals = make([]irVal, fLocalN)
 		} else {
-			scratchFLocals = scratchFLocals[:fLocalN]
+			s.fLocals = s.fLocals[:fLocalN]
 		}
 
-		ctx := &softDrawCtx{
+		ctx := &s.ctx
+		*ctx = softDrawCtx{
 			dev:            d,
 			prog:           prog,
 			pipe:           pipe,
 			bindGroups:     bindGroups,
-			bindingCache:   scratchBindVal,
-			bindingCached:  scratchBindHit,
-			vertLocals:     scratchVLocals,
-			fragLocals:     scratchFLocals,
-			interpVaryings: scratchVaryings,
-			clipBufA:       scratchClipA,
-			clipBufB:       scratchClipB,
+			bindingCache:   s.bindVal,
+			bindingCached:  s.bindHit,
+			vertLocals:     s.vLocals,
+			fragLocals:     s.fLocals,
+			interpVaryings: s.varyings,
+			clipBufA:       s.clipA,
+			clipBufB:       s.clipB,
 			colorTargets:   colorTargets,
 			depthPix:       depthPix,
 			stencilPix:     stencilPix,
@@ -1522,16 +1530,15 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			blendConst: blendConst,
 			stencilRef: stencilRef,
 			sp:         pipe.prog,
+			callStack:  s.callStack[:0],
 		}
-		flush := d.startRasterWorkers(ctx, nb, nv, fLocalN)
-		if flush != nil {
-			// Also on an error return, so the triangles before it are drawn as a serial raster would have drawn them.
-			defer flush()
-		}
+		activeWorkers := d.beginRasterDraw(ctx, nb, nv, fLocalN)
+		// Also on an error return, so the triangles before it are drawn as a serial raster would have drawn them, and worker draw references are always cleared.
+		defer d.finishRasterDraw(ctx, activeWorkers)
 		raster := func(v0, v1, v2 shadedVertex) {
 			ctx.rasterTriangle(v0, v1, v2)
 			if ctx.batch != nil && len(ctx.batch.tris) >= rasterBatchTris {
-				flush()
+				d.rasterPool.flush(ctx, activeWorkers)
 			}
 		}
 		fetchIndex := func(i uint32) (uint32, error) {
@@ -1557,7 +1564,7 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 
 		fetchAttrs := func(vertIdx, instOffset uint32) []irVal {
 			for i, at := range prog.Attributes {
-				scratchAttrs[i] = zeroIRVal(at)
+				s.attrs[i] = zeroIRVal(at)
 			}
 			for _, am := range pipe.attrs {
 				vb, ok := vbufs[am.slotIdx]
@@ -1576,9 +1583,9 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 				if off+am.format.ByteSize() > uint64(len(vb.buf.data)) {
 					continue
 				}
-				scratchAttrs[am.irIdx] = decodeVertexAttr(vb.buf.data[off:], am.format)
+				s.attrs[am.irIdx] = decodeVertexAttr(vb.buf.data[off:], am.format)
 			}
-			return scratchAttrs
+			return s.attrs
 		}
 
 		for inst := range instances {
@@ -1604,10 +1611,10 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 					if t%2 == 1 {
 						i1, i2 = i2, i1
 					}
-					ctx.runVertexInto(&v0Out, fetchAttrs(i0, inst), i0, instID)
-					ctx.runVertexInto(&v1Out, fetchAttrs(i1, inst), i1, instID)
-					ctx.runVertexInto(&v2Out, fetchAttrs(i2, inst), i2, instID)
-					raster(v0Out, v1Out, v2Out)
+					ctx.runVertexInto(&s.v0, fetchAttrs(i0, inst), i0, instID)
+					ctx.runVertexInto(&s.v1, fetchAttrs(i1, inst), i1, instID)
+					ctx.runVertexInto(&s.v2, fetchAttrs(i2, inst), i2, instID)
+					raster(s.v0, s.v1, s.v2)
 				}
 			default: // TriangleList
 				for t := uint32(0); t+2 < count; t += 3 {
@@ -1623,10 +1630,10 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 					if err != nil {
 						return err
 					}
-					ctx.runVertexInto(&v0Out, fetchAttrs(i0, inst), i0, instID)
-					ctx.runVertexInto(&v1Out, fetchAttrs(i1, inst), i1, instID)
-					ctx.runVertexInto(&v2Out, fetchAttrs(i2, inst), i2, instID)
-					raster(v0Out, v1Out, v2Out)
+					ctx.runVertexInto(&s.v0, fetchAttrs(i0, inst), i0, instID)
+					ctx.runVertexInto(&s.v1, fetchAttrs(i1, inst), i1, instID)
+					ctx.runVertexInto(&s.v2, fetchAttrs(i2, inst), i2, instID)
+					raster(s.v0, s.v1, s.v2)
 				}
 			}
 		}
@@ -1656,7 +1663,7 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			if !ok {
 				return fmt.Errorf("gpu: unknown vertex buffer %d", cmd.ID)
 			}
-			vbufs[cmd.Slot] = vbSlot{buf: b, offset: cmd.Offset}
+			vbufs[cmd.Slot] = softVBSlot{buf: b, offset: cmd.Offset}
 		case GPUCmdSetIndexBuffer:
 			b, ok := d.buffers[cmd.ID]
 			if !ok {
@@ -1744,8 +1751,8 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 	return nil
 }
 
-// startRasterWorkers sets ctx up to batch its triangles for parallel rasterization and returns the function that rasterizes the batch, or nil when the draw rasterizes serially: on a small target, with one worker, or when its shaders write storage, whose order across fragments is observable.
-func (d *GPUSoftwareDevice) startRasterWorkers(ctx *softDrawCtx, nb, nv, fLocalN int) func() {
+// beginRasterDraw sets ctx up to batch its triangles for the device's persistent raster worker pool and returns the active worker count (> 1), or 1 when the draw rasterizes serially: on a small target, with one worker, or when its shaders write storage, whose order across fragments is observable.
+func (d *GPUSoftwareDevice) beginRasterDraw(ctx *softDrawCtx, nb, nv, fLocalN int) int {
 	workers := d.rasterWorkers
 	if workers <= 0 {
 		workers = 1
@@ -1758,40 +1765,209 @@ func (d *GPUSoftwareDevice) startRasterWorkers(ctx *softDrawCtx, nb, nv, fLocalN
 	}
 	workers = min(workers, (ctx.targetH+rasterBandRows-1)/rasterBandRows)
 	if workers <= 1 {
-		return nil
+		return 1
 	}
-	batch := &rasterBatch{nv: nv}
-	ctx.batch = batch
-	workerCtxs := make([]*softDrawCtx, workers)
-	for k := range workerCtxs {
-		w := *ctx
-		w.batch = nil
-		w.bands, w.band = workers, k
-		w.bindingCache = make([]irVal, nb)
-		w.bindingCached = make([]bool, nb)
-		w.fragLocals = make([]irVal, fLocalN)
-		w.interpVaryings = make([]irVal, nv)
-		w.callStack = nil
-		// Vertex shading and clipping stay on the draw's goroutine.
-		w.vertLocals, w.clipBufA, w.clipBufB = nil, nil, nil
-		workerCtxs[k] = &w
+	pool := d.rasterPool
+	if pool == nil {
+		pool = &rasterPool{}
+		d.rasterPool = pool
+		d.rasterCleanup = runtime.AddCleanup(d, (*rasterPool).stop, pool)
 	}
-	return func() {
-		if len(batch.tris) == 0 {
-			return
+	pool.ensureWorkers(workers)
+	pool.batch.nv = nv
+	pool.batch.reset()
+	pool.bindingsReady = false
+	ctx.batch = &pool.batch
+	for k := range workers {
+		pool.workers[k].prepare(ctx, workers, k, nb, nv, fLocalN)
+	}
+	return workers
+}
+
+// finishRasterDraw flushes any remaining batched triangles, clears per-draw references from active workers, and returns the draw's call stack to the device's scratch storage.
+func (d *GPUSoftwareDevice) finishRasterDraw(ctx *softDrawCtx, activeWorkers int) {
+	if activeWorkers > 1 && d.rasterPool != nil {
+		d.rasterPool.flush(ctx, activeWorkers)
+		for k := range activeWorkers {
+			d.rasterPool.workers[k].clearDrawRefs()
 		}
-		var wg sync.WaitGroup
-		for _, w := range workerCtxs {
-			wg.Go(func() {
-				for i := range batch.tris {
-					v0, v1, v2 := batch.triangle(i)
-					w.rasterClippedTriangle(v0, v1, v2)
-				}
-			})
-		}
-		wg.Wait()
-		batch.reset()
+		ctx.batch = nil
 	}
+	d.drawScratch.callStack = ctx.callStack[:0]
+}
+
+type softVBSlot struct {
+	buf    *softBuffer
+	offset uint64
+}
+
+// softDrawScratch holds per-device scratch buffers reused across render passes and draws so steady-state draws allocate none.
+type softDrawScratch struct {
+	ctx          softDrawCtx
+	colorTargets []softColorTarget
+	bindGroups   map[uint32]softBoundGroup
+	vbufs        map[uint32]softVBSlot
+	attrs        []irVal
+	vLocals      []irVal
+	fLocals      []irVal
+	varyings     []irVal
+	bindVal      []irVal
+	bindHit      []bool
+	callStack    []irVal
+	v0, v1, v2   shadedVertex
+	clipA        []shadedVertex
+	clipB        []shadedVertex
+}
+
+func (s *softDrawScratch) resetPass() {
+	clear(s.bindGroups)
+	clear(s.vbufs)
+	clear(s.colorTargets)
+	s.colorTargets = s.colorTargets[:0]
+	clear(s.bindVal)
+	s.ctx = softDrawCtx{}
+}
+
+type rasterWorker struct {
+	wake chan bool
+	ctx  softDrawCtx
+}
+
+func (w *rasterWorker) prepare(base *softDrawCtx, workers, band, nb, nv, fLocalN int) {
+	bindingCache := w.ctx.bindingCache
+	bindingCached := w.ctx.bindingCached
+	fragLocals := w.ctx.fragLocals
+	interpVaryings := w.ctx.interpVaryings
+	callStack := w.ctx.callStack
+
+	if cap(bindingCache) < nb {
+		bindingCache = make([]irVal, nb)
+		bindingCached = make([]bool, nb)
+	} else {
+		bindingCache = bindingCache[:nb]
+		bindingCached = bindingCached[:nb]
+		clear(bindingCached)
+	}
+	if cap(fragLocals) < fLocalN {
+		fragLocals = make([]irVal, fLocalN)
+	} else {
+		fragLocals = fragLocals[:fLocalN]
+	}
+	if cap(interpVaryings) < nv {
+		interpVaryings = make([]irVal, nv)
+	} else {
+		interpVaryings = interpVaryings[:nv]
+	}
+	callStack = callStack[:0]
+
+	w.ctx = *base
+	w.ctx.batch = nil
+	w.ctx.bands = workers
+	w.ctx.band = band
+	w.ctx.bindingCache = bindingCache
+	w.ctx.bindingCached = bindingCached
+	w.ctx.fragLocals = fragLocals
+	w.ctx.interpVaryings = interpVaryings
+	w.ctx.callStack = callStack
+	// Vertex shading and clipping stay on the draw's goroutine.
+	w.ctx.vertLocals = nil
+	w.ctx.clipBufA = nil
+	w.ctx.clipBufB = nil
+}
+
+// clearDrawRefs drops references to the device, textures, buffers, pipelines, and bind groups so an idle pool neither retains destroyed GPU resources nor keeps GPUSoftwareDevice alive past GC.
+func (w *rasterWorker) clearDrawRefs() {
+	clear(w.ctx.bindingCache)
+	clear(w.ctx.bindingCached)
+	w.ctx.dev = nil
+	w.ctx.prog = nil
+	w.ctx.pipe = nil
+	w.ctx.bindGroups = nil
+	w.ctx.colorTargets = nil
+	w.ctx.depthPix = nil
+	w.ctx.stencilPix = nil
+	w.ctx.sp = nil
+}
+
+// rasterPool holds a device's persistent rasterization worker goroutines, their reusable fragment-shading contexts, and the shared triangle batch. It holds no pointer back to GPUSoftwareDevice while idle so runtime.AddCleanup can stop its goroutines if a device is dropped without Close.
+type rasterPool struct {
+	batch         rasterBatch
+	workers       []*rasterWorker // workers[0] runs on the draw goroutine; workers[1..] own persistent goroutines
+	bindingsReady bool
+	wg            sync.WaitGroup
+	exitWG        sync.WaitGroup
+	stopOnce      sync.Once
+	stopped       atomic.Bool
+}
+
+func (p *rasterPool) ensureWorkers(n int) {
+	for len(p.workers) < n {
+		w := &rasterWorker{}
+		if len(p.workers) > 0 {
+			w.wake = make(chan bool, 1)
+			p.exitWG.Add(1)
+			go p.workerLoop(w)
+		}
+		p.workers = append(p.workers, w)
+	}
+}
+
+func (p *rasterPool) workerLoop(w *rasterWorker) {
+	defer p.exitWG.Done()
+	for <-w.wake {
+		b := &p.batch
+		for i := range b.tris {
+			v0, v1, v2 := b.triangle(i)
+			w.ctx.rasterClippedTriangle(v0, v1, v2)
+		}
+		p.wg.Done()
+	}
+}
+
+func (p *rasterPool) flush(ctx *softDrawCtx, workers int) {
+	if len(p.batch.tris) == 0 {
+		return
+	}
+	if !p.bindingsReady {
+		// Decode uniform buffer bindings once on the draw goroutine before waking workers so each worker does not repeat decodeBytes on the same uniform data.
+		vm := irVM{ctx: ctx}
+		for i, b := range ctx.prog.Bindings {
+			if b.Kind == shaderir.BindingUniformBuffer && !ctx.bindingCached[i] {
+				vm.evalBinding(i)
+			}
+		}
+		for k := range workers {
+			w := p.workers[k]
+			copy(w.ctx.bindingCache, ctx.bindingCache)
+			copy(w.ctx.bindingCached, ctx.bindingCached)
+		}
+		p.bindingsReady = true
+	}
+	if workers > 1 {
+		p.wg.Add(workers - 1)
+		for k := 1; k < workers; k++ {
+			p.workers[k].wake <- true
+		}
+	}
+	w0 := p.workers[0]
+	for i := range p.batch.tris {
+		v0, v1, v2 := p.batch.triangle(i)
+		w0.ctx.rasterClippedTriangle(v0, v1, v2)
+	}
+	if workers > 1 {
+		p.wg.Wait()
+	}
+	p.batch.reset()
+}
+
+func (p *rasterPool) stop() {
+	p.stopOnce.Do(func() {
+		for i := 1; i < len(p.workers); i++ {
+			p.workers[i].wake <- false
+		}
+		p.exitWG.Wait()
+		p.stopped.Store(true)
+	})
 }
 
 func (d *GPUSoftwareDevice) flushSwapchain() {
@@ -2050,7 +2226,7 @@ const rasterParallelMinPixels = 128 * 128
 
 // rasterBatch is a draw's clipped triangles waiting for the raster workers, which run each over all of them in order, each on its own rows, so that every pixel sees the triangles in submission order and the result matches a serial raster.
 type rasterBatch struct {
-	tris     [][3]shadedVertex
+	tris     [][3][4]float32
 	varyings []irVal
 	nv       int
 }
@@ -2060,22 +2236,23 @@ func (b *rasterBatch) add(v0, v1, v2 shadedVertex) {
 	b.varyings = append(b.varyings, v0.varyings[:b.nv]...)
 	b.varyings = append(b.varyings, v1.varyings[:b.nv]...)
 	b.varyings = append(b.varyings, v2.varyings[:b.nv]...)
-	b.tris = append(b.tris, [3]shadedVertex{{pos: v0.pos}, {pos: v1.pos}, {pos: v2.pos}})
+	b.tris = append(b.tris, [3][4]float32{v0.pos, v1.pos, v2.pos})
 }
 
 func (b *rasterBatch) reset() {
+	clear(b.varyings)
 	b.tris = b.tris[:0]
 	b.varyings = b.varyings[:0]
 }
 
 // triangle returns batched triangle i with its varyings.
 func (b *rasterBatch) triangle(i int) (v0, v1, v2 shadedVertex) {
-	t := b.tris[i]
+	p := b.tris[i]
 	base := i * 3 * b.nv
-	t[0].varyings = b.varyings[base : base+b.nv : base+b.nv]
-	t[1].varyings = b.varyings[base+b.nv : base+2*b.nv : base+2*b.nv]
-	t[2].varyings = b.varyings[base+2*b.nv : base+3*b.nv : base+3*b.nv]
-	return t[0], t[1], t[2]
+	v0 = shadedVertex{pos: p[0], varyings: b.varyings[base : base+b.nv : base+b.nv]}
+	v1 = shadedVertex{pos: p[1], varyings: b.varyings[base+b.nv : base+2*b.nv : base+2*b.nv]}
+	v2 = shadedVertex{pos: p[2], varyings: b.varyings[base+2*b.nv : base+3*b.nv : base+3*b.nv]}
+	return v0, v1, v2
 }
 
 type shadedVertex struct {
