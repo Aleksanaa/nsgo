@@ -83,3 +83,33 @@ func TestBareSimulatorTestCleanupUsesGeneratedBundleID(t *testing.T) {
 		t.Fatalf("cleanup actions = %v", actions)
 	}
 }
+
+func TestBareIOSDeviceTestCleanupUsesGeneratedBundleID(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "library")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, err := loadForTest(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := iosDeviceTest{udid: "fixture-phone", name: "iPhone", id: testProject(p).ID}
+	calls := 0
+	ctx := withProcessRunner(t, func(ctx context.Context, cmd processCommand) ([]byte, error) {
+		want := []string{"devicectl", "device", "uninstall", "app", "--device", "fixture-phone", "dev.nsgo.library.nsgotest"}
+		if cmd.name != "xcrun" || !slices.Equal(cmd.args, want) {
+			t.Fatalf("cleanup ran %s %q, want xcrun %q", cmd.name, cmd.args, want)
+		}
+		if _, ok := ctx.Deadline(); !ok || ctx.Err() != nil {
+			t.Fatalf("cleanup context has no active deadline: %v", ctx.Err())
+		}
+		calls++
+		return nil, nil
+	})
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	d.close(cancelled)
+	if calls != 1 {
+		t.Fatalf("cleanup calls = %d, want 1", calls)
+	}
+}

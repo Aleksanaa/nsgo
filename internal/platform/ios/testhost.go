@@ -25,22 +25,54 @@ type host struct{}
 
 func (host) Main(run func() int) {
 	sceneReady = make(chan struct{})
+	// devicectl on an iPhone and simctl in a simulator bridge the app's output but not its exit code: the tool's token marks where this run's output starts and what it exits with, as Android's host marks its log, even when the app ends before simctl attaches to it.
+	token := os.Getenv("NSGO_TEST_RUN")
+	if token == "" {
+		// Launched outside nsgo test (such as from the home screen if a test build was left behind): show a short notice instead of running the suite behind a blank window.
+		runner = newSurface(testBuildNotice, Options{ID: "dev.nsgo.test"})
+		scenes = []*surface{runner}
+		runUIKit(Options{})
+		return
+	}
 	runner = newSurface(nil, Options{ID: "dev.nsgo.test"})
 	scenes = []*surface{runner}
 	testInputFilter = scriptedTestInputAllowed
-	// devicectl on an iPhone and simctl in a simulator bridge the app's output but not its exit code: the tool's token marks where this run's output starts and what it exits with, as Android's host marks its log, even when the app ends before simctl attaches to it.
-	token, marked := os.LookupEnv("NSGO_TEST_RUN")
-	if marked {
-		fmt.Printf("nsgo-test-start %s\n", token)
-	}
+	fmt.Printf("nsgo-test-start %s\n", token)
 	go func() {
 		code := run()
-		if marked {
-			fmt.Printf("nsgo-test-exit %s %d\n", token, code)
-		}
+		fmt.Printf("nsgo-test-exit %s %d\n", token, code)
 		os.Exit(code)
 	}()
 	runUIKit(Options{})
+}
+
+func testBuildNotice(cx *core.Scope) core.Node {
+	env := cx.Env()
+	return core.View{
+		StyleFunc: func() core.Style {
+			bg, fg := core.RGB(0xffffff), core.RGB(0x1c1c1e)
+			if env.Dark() {
+				bg, fg = core.RGB(0x000000), core.RGB(0xf2f2f7)
+			}
+			return core.Style{
+				FlexGrow:       1,
+				JustifyContent: core.JustifyCenter,
+				AlignItems:     core.AlignCenter,
+				Padding:        core.All(24),
+				Background:     bg,
+				Color:          fg,
+			}
+		},
+		Children: []core.Node{
+			core.Text{
+				Content: "NSGo test build, run it with nsgo test",
+				Style: core.Style{
+					FontSize:  16,
+					TextAlign: core.TextAlignCenter,
+				},
+			},
+		},
+	}
 }
 
 func (host) Open(root func(cx *core.Scope) core.Node, o testhost.Options) (testhost.Surface, error) {

@@ -279,6 +279,94 @@ func TestSimulatorCloseUninstallsTheTestBuild(t *testing.T) {
 	}
 }
 
+func TestIOSDeviceCloseUninstallsTheTestBuild(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "calls")
+	// Simulate an already-uninstalled app on the second call to confirm close ignores uninstall errors.
+	checkXcrun(t, "echo \"$*\" >> '"+log+"'\nif [ -f '"+log+".gone' ]; then echo 'app is not installed' >&2; exit 1; fi\ntouch '"+log+".gone'\n")
+	d := iosDeviceTest{udid: "phone-udid", name: "iPhone", id: "dev.example.app.nsgotest"}
+	d.close(t.Context())
+	d.close(t.Context())
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "devicectl device uninstall app --device phone-udid dev.example.app.nsgotest\ndevicectl device uninstall app --device phone-udid dev.example.app.nsgotest\n"
+	if string(data) != want {
+		t.Fatalf("xcrun calls:\n%s\nwant:\n%s", data, want)
+	}
+}
+
+func TestIOSDeviceCloseIsBounded(t *testing.T) {
+	checkXcrun(t, "exec sleep 30\n")
+	start := time.Now()
+	(iosDeviceTest{udid: "phone-udid", name: "iPhone", id: "dev.example.app.nsgotest", cleanupTimeout: 200 * time.Millisecond}).close(t.Context())
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("device cleanup took %v after its deadline", elapsed)
+	}
+}
+
+func TestIOSDeviceTestRunAndTimeoutInterruptsLauncher(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		timeout    time.Duration
+		wantCode   int
+		wantError  string
+		wantOutput string
+	}{
+		{
+			name: "pass",
+			body: `[ "$1 $2 $3 $4 $5 $6 $7 $8" = "devicectl device process launch --console --terminate-existing --device phone-udid" ] || exit 9
+[ "$9" = "dev.example.app.nsgotest" ] || exit 8
+printf 'nsgo-test-start %s\n--- PASS: TestFast (0.00s)\nnsgo-test-exit %s 0\n' "$DEVICECTL_CHILD_NSGO_TEST_RUN" "$DEVICECTL_CHILD_NSGO_TEST_RUN"
+`,
+			timeout:    2 * time.Second,
+			wantCode:   0,
+			wantOutput: "--- PASS: TestFast",
+		},
+		{
+			name: "fail",
+			body: `printf 'nsgo-test-start %s\n--- FAIL: TestBroken (0.00s)\nnsgo-test-exit %s 1\n' "$DEVICECTL_CHILD_NSGO_TEST_RUN" "$DEVICECTL_CHILD_NSGO_TEST_RUN"
+`,
+			timeout:    2 * time.Second,
+			wantCode:   1,
+			wantOutput: "--- FAIL: TestBroken",
+		},
+		{
+			name: "timeout sends interrupt",
+			body: `pid=""
+trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; echo interrupted; exit 130' INT
+printf 'nsgo-test-start %s\n=== RUN   TestSlow\n' "$DEVICECTL_CHILD_NSGO_TEST_RUN"
+sleep 30 &
+pid=$!
+wait "$pid"
+`,
+			timeout:    200 * time.Millisecond,
+			wantCode:   -1,
+			wantError:  "the test took over 200ms",
+			wantOutput: "interrupted",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkXcrun(t, tc.body)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			var output strings.Builder
+			start := time.Now()
+			d := iosDeviceTest{udid: "phone-udid", name: "iPhone", id: "dev.example.app.nsgotest", timeout: tc.timeout, launchTimeout: 2 * time.Second}
+			code, err := d.run(ctx, []string{"-test.run=^TestFast$"}, nil, &output)
+			if code != tc.wantCode || tc.wantError == "" && err != nil || tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {
+				t.Fatalf("code=%d err=%v, want code=%d error=%q; output:\n%s", code, err, tc.wantCode, tc.wantError, output.String())
+			}
+			if !strings.Contains(output.String(), tc.wantOutput) {
+				t.Fatalf("output lost %q:\n%s", tc.wantOutput, output.String())
+			}
+			if elapsed := time.Since(start); elapsed > 3*time.Second {
+				t.Fatalf("device test took %v", elapsed)
+			}
+		})
+	}
+}
+
 // The device's log can hand a test's result line to its exit mark after the
 // stream ended, as a test that skipped on Android does: the run must report
 // the skip the log kept instead of failing with an exit code of 0.
