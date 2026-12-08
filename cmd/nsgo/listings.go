@@ -23,6 +23,7 @@ const (
 
 	storeTargetAppStore = "appstore"
 	storeTargetPlay     = "play"
+	storeTargetSteam    = "steam"
 
 	// Official App Store Connect character and media limits.
 	appStoreTitleMax           = 30
@@ -192,7 +193,7 @@ type googlePlayLocaleData struct {
 	Icon             string              // absolute file path
 }
 
-// publishOptions are nsgo publish's store listing flags.
+// publishOptions are nsgo publish's store listing and Steam flags.
 type publishOptions struct {
 	store       string
 	listings    string
@@ -200,17 +201,34 @@ type publishOptions struct {
 	platform    string
 	version     string
 	track       string
+	target      string
 	playRelease playListingReleaseOptions
+	steam       steamPublishFlags
 
 	// Injectable API clients for testing store uploads.
 	appStoreClient   *appStoreClient
 	googlePlayClient *googlePlayClient
 }
 
-// publishWithContext validates and uploads the store listings of the app at path to App Store Connect and Google Play.
+// publishWithContext validates and uploads store listings to App Store Connect
+// and Google Play, or Steam depots when -store steam is selected.
 func publishWithContext(ctx context.Context, o publishOptions, path string) error {
+	if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
+		if o.listings != "" || o.platform != "" || o.track != "" || o.playRelease != (playListingReleaseOptions{}) {
+			return errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run")
+		}
+		return publishSteam(ctx, steamPublishOptions{
+			targets:           splitList(o.target),
+			version:           o.version,
+			dryRun:            o.dryRun,
+			steamPublishFlags: o.steam,
+		}, path)
+	}
+	if o.steam != (steamPublishFlags{}) {
+		return errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam")
+	}
 	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.track == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, -target android for an App Bundle, or games, ios, macos, itch or miniprogram")
+		return errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, -store steam for Steam depots, -target android for an App Bundle, or games, ios, macos, itch or miniprogram")
 	}
 	targets, err := parseStoreTargets(o.store)
 	if err != nil {
@@ -366,12 +384,14 @@ func parseStoreTargets(raw string) ([]string, error) {
 				seen[storeTargetPlay] = true
 				out = append(out, storeTargetPlay)
 			}
+		case storeTargetSteam:
+			return nil, errors.New("publish: -store steam uploads Steam depots separately from App Store and Google Play listings")
 		default:
-			return nil, fmt.Errorf("publish: unknown -store %q; use appstore, play or all", part)
+			return nil, fmt.Errorf("publish: unknown -store %q; use appstore, play, all or steam", part)
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("publish: -store must name appstore, play or all")
+		return nil, errors.New("publish: -store must name appstore, play, all or steam")
 	}
 	return out, nil
 }

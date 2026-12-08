@@ -146,6 +146,7 @@ build:
 # release: { github: me/hello }  # the GitHub repository the install scripts and updates install from, else the Git remote origin's; tag_prefix: v by default
 # updates: { key: <public key> }  # how the app updates, by platform and channel: see Updates
 # store: { dir: store }           # store listings directory (YAML and Markdown per language)
+# steam: { app_id: 480, depots: { macos_universal: 481, windows_x64: 482, linux_x64: 483 } }  # Steamworks App ID (for native dev) and target-to-depot IDs for nsgo publish -store steam
 # registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # custom registries for nsgo add @name/item
 # plugins: { github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx: { limits: default } }  # tools go.mod declares that join build, dev, check and test, with their settings: see Plugins
 # web: { url: https://example.com/, description: One or two sentences, image: assets/share.jpg, locale: en_US }  # static index.html description, canonical link, Open Graph and Twitter card metadata

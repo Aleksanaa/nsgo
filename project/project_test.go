@@ -984,3 +984,39 @@ compliance:
 		})
 	}
 }
+
+func TestLoadSteamDepots(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, `name: Game
+steam:
+  app_id: 480
+  depots:
+    macos_universal: 481
+    windows_x64: 482
+    linux_x64: 483
+`)
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Steam.AppID != 480 || cfg.Steam.Depots["macos_universal"] != 481 || cfg.Steam.Depots["windows_x64"] != 482 || cfg.Steam.Depots["linux_x64"] != 483 {
+		t.Fatalf("Steam = %+v", cfg.Steam)
+	}
+
+	for _, tc := range []struct {
+		name, yaml, want string
+	}{
+		{"non-desktop target", "depots: {android_arm64: 481}", "not a desktop target"},
+		{"bare os target", "depots: {macos: 481}", "not a desktop target"},
+		{"zero depot id", "depots: {linux_x64: 0}", "depot ID must be positive"},
+		{"duplicate depot id", "depots: {windows_x64: 481, linux_x64: 481}", "both use depot 481"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			writeYAML(t, d, "name: Game\nsteam:\n  app_id: 480\n  "+tc.yaml+"\n")
+			if _, err := project.Load(d); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}

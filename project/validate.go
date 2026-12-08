@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"mime"
 	"net"
 	"net/url"
@@ -1385,3 +1386,30 @@ func subpackagePatternsOverlap(a, b string) bool {
 }
 
 func hasSubpackageGlob(s string) bool { return strings.ContainsAny(s, "*?[") }
+
+var steamDepotTargets = []string{
+	"macos_universal", "macos_arm64", "macos_x64",
+	"windows_x64", "windows_arm64",
+	"linux_x64", "linux_arm64",
+}
+
+func (c *Config) validateSteam() error {
+	if len(c.Steam.Depots) == 0 {
+		return nil
+	}
+	byDepot := make(map[uint32]string, len(c.Steam.Depots))
+	for _, target := range slices.Sorted(maps.Keys(c.Steam.Depots)) {
+		if !slices.Contains(steamDepotTargets, target) {
+			return fmt.Errorf("steam.depots.%s: %q is not a desktop target; use %s", target, target, strings.Join(steamDepotTargets, ", "))
+		}
+		id := c.Steam.Depots[target]
+		if id == 0 {
+			return fmt.Errorf("steam.depots.%s: depot ID must be positive", target)
+		}
+		if prev, dup := byDepot[id]; dup {
+			return fmt.Errorf("steam.depots: %s and %s both use depot %d", prev, target, id)
+		}
+		byDepot[id] = target
+	}
+	return nil
+}

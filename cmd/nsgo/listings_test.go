@@ -958,7 +958,7 @@ func TestStoreListingsCredentialsAndAPIErrors(t *testing.T) {
 	})
 
 	t.Run("unknown store target", func(t *testing.T) {
-		err := publishWithContext(t.Context(), publishOptions{store: "steam"}, appDir)
+		err := publishWithContext(t.Context(), publishOptions{store: "epic"}, appDir)
 		if err == nil || !strings.Contains(err.Error(), "unknown -store") {
 			t.Fatalf("got %v, want unknown -store error", err)
 		}

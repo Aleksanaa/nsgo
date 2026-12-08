@@ -666,8 +666,10 @@ const MinUpdatesInterval = time.Hour
 
 // SteamConfig is nsgo.yaml's steam section.
 type SteamConfig struct {
-	// AppID is the Steamworks App ID for native development outside Steam.
+	// AppID is the Steamworks App ID for native development outside Steam and SteamPipe uploads.
 	AppID uint32 `yaml:"app_id"`
+	// Depots maps concrete desktop build targets (such as macos_universal, windows_x64, linux_x64) to Steamworks depot IDs.
+	Depots map[string]uint32 `yaml:"depots"`
 }
 
 // StoreConfig is nsgo.yaml's store section: where store listing files live.
@@ -978,6 +980,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateUpdates(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateSteam(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := ValidateLinuxDeps("linux", c.Linux.Depends, c.Linux.Recommends); err != nil {

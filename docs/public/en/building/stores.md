@@ -204,8 +204,26 @@ mobile:
 
 ## Steam depots
 
-```sh
-nsgo build -channel steam -target macos_universal,windows_x64,linux_x64
+Configure your Steamworks App ID and target-to-depot map in `nsgo.yaml`:
+
+```yaml
+steam:
+  app_id: 480
+  depots:
+    macos_universal: 481
+    windows_x64: 482
+    linux_x64: 483
 ```
 
-Upload each `dist/<name>-<version>-<target>` folder to its depot. Steam handles updates. Linux x64 depots bring GTK 4 for the Steam Linux Runtime; keep `nsgo-gtk/` beside the launcher. For local testing, set `steam: {app_id: 480}` with your App ID.
+Build the depots, then upload them through SteamPipe:
+
+```sh
+nsgo build -channel steam -target macos_universal,windows_x64,linux_x64
+nsgo publish -store steam -branch beta -live
+```
+
+- Set `STEAM_USERNAME` to your Steam build account. Authenticate with a cached Steam Guard session (`steamcmd +login <user> +quit`), or pass `STEAM_CONFIG_VDF` (base64-encoded `config.vdf`, raw VDF text, or a path to `config.vdf`) in CI. If `steamcmd` is not on `PATH`, `nsgo` downloads and caches it for the host.
+- `-live` sets `SetLive` on a non-default `-branch` (Steam does not allow setting the `default` branch live from `steamcmd`; omit `-live` and promote it in Steamworks).
+- `-dry-run` writes `app_build_<appid>.vdf` and `depot_build_<depotid>.vdf` under `dist/steam/` and prints the `steamcmd` command without credentials. `-preview` sets `Preview 1` to validate with `steamcmd` without uploading.
+- `-target`, `-version`, `-output`, and `-desc` override the selected depots, version, build output directory, and SteamPipe build description.
+- Linux x64 depots bring GTK 4 for the Steam Linux Runtime; keep `nsgo-gtk/` beside `steam-launch.sh`. Steam handles updates. For local testing, `steam.app_id` alone writes `steam_appid.txt` during `nsgo dev`.
