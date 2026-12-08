@@ -83,6 +83,8 @@ func (host) Open(root func(cx *core.Scope) core.Node, o testhost.Options) (testh
 	}
 	test := &testOpen{options: o}
 	onMainSync(func() {
+		// The tests run unattended, often minutes after the build began: Auto-Lock would lock a device and suspend the app mid-test.
+		pinAwake()
 		// A previous test may have resized its window. Each test starts with the scene's actual size again.
 		space := runner.window.Send(sel("windowScene")).Send(sel("coordinateSpace"))
 		runner.window.Send(selSetFrame, objc.Send[apple.CGRect](space, selBounds))

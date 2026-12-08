@@ -19,6 +19,14 @@ type awakeKey struct {
 var awake struct {
 	holds   map[awakeKey]bool // whether each hold keeps the display on
 	display int
+	// pinned keeps the idle timer off whatever the holds do: the test host's, for the life of its process (pinAwake).
+	pinned bool
+}
+
+// pinAwake turns the idle timer off until the process exits, on the main thread: the test host's, so Auto-Lock does not lock a device and suspend the app mid-test while nobody touches it.
+func pinAwake() {
+	awake.pinned = true
+	setIdleTimer(true)
 }
 
 func (s *surface) keepAwake(id uint32, req driver.KeepAwake) {
@@ -47,7 +55,7 @@ func (s *surface) releaseAwake(id uint32) {
 	delete(awake.holds, key)
 	if display {
 		awake.display--
-		if awake.display == 0 {
+		if awake.display == 0 && !awake.pinned {
 			setIdleTimer(false)
 		}
 	}
@@ -62,7 +70,8 @@ func (s *surface) releaseAllAwake() {
 	}
 }
 
-func setIdleTimer(disabled bool) {
+// setIdleTimer sets UIApplication's idleTimerDisabled; a variable so a test can watch what the holds set.
+var setIdleTimer = func(disabled bool) {
 	app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
 	app.Send(sel("setIdleTimerDisabled:"), disabled)
 }
