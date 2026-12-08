@@ -639,3 +639,81 @@ func TestGPUTimingQueriesSoftwareAndHeadlessView(t *testing.T) {
 		}
 	})
 }
+
+func TestTextureFormatByteSize(t *testing.T) {
+	depthCases := []struct {
+		format     gpu.TextureFormat
+		w, h       uint32
+		wantBytes  uint64
+		wantBlockW uint32
+		wantBlockH uint32
+	}{
+		{gpu.FormatDepth24Plus, 512, 512, 512 * 512 * 4, 1, 1},
+		{gpu.FormatDepth24PlusStencil8, 512, 512, 512 * 512 * 4, 1, 1},
+		{gpu.FormatDepth32Float, 512, 512, 512 * 512 * 4, 1, 1},
+		{gpu.FormatStencil8, 512, 512, 512 * 512 * 1, 1, 1},
+		// Large dimensions must use 64-bit arithmetic without overflowing uint32.
+		{gpu.FormatDepth32Float, 65536, 32768, uint64(65536) * uint64(32768) * 4, 1, 1},
+	}
+	for _, tc := range depthCases {
+		t.Run(tc.format.String(), func(t *testing.T) {
+			if got := tc.format.ByteSize(tc.w, tc.h); got != tc.wantBytes {
+				t.Errorf("%s.ByteSize(%d, %d) = %d, want %d", tc.format, tc.w, tc.h, got, tc.wantBytes)
+			}
+			if got := tc.format.ByteSize(0, tc.h); got != 0 {
+				t.Errorf("%s.ByteSize(0, %d) = %d, want 0", tc.format, tc.h, got)
+			}
+			if got := tc.format.ByteSize(tc.w, 0); got != 0 {
+				t.Errorf("%s.ByteSize(%d, 0) = %d, want 0", tc.format, tc.w, got)
+			}
+			if got := tc.format.BytesPerBlock(); got != 0 {
+				t.Errorf("%s.BytesPerBlock() = %d, want 0", tc.format, got)
+			}
+			bw, bh := tc.format.BlockSize()
+			if bw != tc.wantBlockW || bh != tc.wantBlockH {
+				t.Errorf("%s.BlockSize() = (%d, %d), want (%d, %d)", tc.format, bw, bh, tc.wantBlockW, tc.wantBlockH)
+			}
+		})
+	}
+
+	// Non-depth and invalid formats.
+	otherCases := []struct {
+		name      string
+		format    gpu.TextureFormat
+		w, h      uint32
+		wantBytes uint64
+	}{
+		{"Undefined", gpu.FormatUndefined, 512, 512, 0},
+		{"Unknown", gpu.TextureFormat(255), 512, 512, 0},
+		{"R8Unorm", gpu.FormatR8Unorm, 16, 8, 128},
+		{"RG8Unorm", gpu.FormatRG8Unorm, 16, 8, 256},
+		{"R16Unorm", gpu.FormatR16Unorm, 16, 8, 256},
+		{"RG16Unorm", gpu.FormatRG16Unorm, 16, 8, 512},
+		{"RGBA8Unorm", gpu.FormatRGBA8Unorm, 512, 512, 512 * 512 * 4},
+		{"RGBA8UnormSRGB", gpu.FormatRGBA8UnormSRGB, 16, 8, 512},
+		{"BGRA8Unorm", gpu.FormatBGRA8Unorm, 16, 8, 512},
+		{"BGRA8UnormSRGB", gpu.FormatBGRA8UnormSRGB, 16, 8, 512},
+		{"RG11B10Float", gpu.FormatRG11B10Float, 16, 8, 512},
+		{"R32Float", gpu.FormatR32Float, 16, 8, 512},
+		{"RGB10A2Unorm", gpu.FormatRGB10A2Unorm, 16, 8, 512},
+		{"RGBA16Float", gpu.FormatRGBA16Float, 16, 8, 1024},
+		{"RGBA32Float", gpu.FormatRGBA32Float, 16, 8, 2048},
+		{"BC1_RoundedBlocks", gpu.FormatBC1RGBAUnorm, 5, 5, 2 * 2 * 8},
+		{"BC7_ExactBlocks", gpu.FormatBC7RGBAUnorm, 8, 4, 2 * 1 * 16},
+	}
+	for _, tc := range otherCases {
+		if got := tc.format.ByteSize(tc.w, tc.h); got != tc.wantBytes {
+			t.Errorf("%s.ByteSize(%d, %d) = %d, want %d", tc.name, tc.w, tc.h, got, tc.wantBytes)
+		}
+	}
+
+	// Every defined non-undefined TextureFormat must report a non-zero ByteSize for non-zero dimensions.
+	for raw := gpu.FormatUndefined + 1; ; raw++ {
+		if raw.String() == "Unknown" {
+			break
+		}
+		if got := raw.ByteSize(4, 4); got == 0 {
+			t.Errorf("%s.ByteSize(4, 4) = 0, want > 0", raw)
+		}
+	}
+}

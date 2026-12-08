@@ -275,12 +275,14 @@ func (f TextureFormat) BlockSize() (width, height uint32) {
 	return driver.GPUTextureFormat(f).BlockSize()
 }
 
-// BytesPerBlock returns the byte size of one texel block (or one texel for uncompressed color formats; 0 for depth or undefined formats).
+// BytesPerBlock returns the byte size of one texel block (or one texel for uncompressed color formats; 0 for depth, stencil, or undefined formats).
 func (f TextureFormat) BytesPerBlock() uint32 {
 	return driver.GPUTextureFormat(f).BytesPerBlock()
 }
 
 // ByteSize returns the tightly-packed byte size of a 2D texture level of width x height texels in format f.
+// Depth, stencil, and depth-stencil formats are not byte-addressable on all backends, so ByteSize returns an allocation estimate: 4 bytes per texel for FormatDepth24Plus, FormatDepth24PlusStencil8, and FormatDepth32Float, and 1 byte per texel for FormatStencil8.
+// It returns 0 for FormatUndefined (or unknown formats) or when width or height is 0.
 func (f TextureFormat) ByteSize(width, height uint32) uint64 {
 	return driver.GPUTextureFormat(f).ByteSize(width, height)
 }

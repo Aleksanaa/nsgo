@@ -175,7 +175,7 @@ func (f GPUTextureFormat) BlockSize() (width, height uint32) {
 	}
 }
 
-// BytesPerBlock returns the encoded byte size of one texel block. For uncompressed color formats it equals BytesPerPixel; for depth/undefined it is 0.
+// BytesPerBlock returns the encoded byte size of one texel block. For uncompressed color formats it equals BytesPerPixel; for depth, stencil, or undefined formats it is 0.
 func (f GPUTextureFormat) BytesPerBlock() uint32 {
 	switch f {
 	case GPUFormatBC1RGBAUnorm, GPUFormatBC1RGBAUnormSRGB, GPUFormatETC2RGB8Unorm:
@@ -190,11 +190,34 @@ func (f GPUTextureFormat) BytesPerBlock() uint32 {
 	}
 }
 
-// ByteSize returns the tightly-packed byte size required for a 2D image of width x height texels in format f (0 for depth or undefined formats).
+// depthStencilBytesPerTexel returns the estimated GPU storage size per texel
+// for depth, stencil, and combined depth-stencil formats. These formats are not
+// directly byte-addressable on all backends, so BytesPerPixel and BytesPerBlock
+// return 0 while ByteSize uses this estimate for memory accounting.
+func (f GPUTextureFormat) depthStencilBytesPerTexel() uint32 {
+	switch f {
+	case GPUFormatDepth24Plus, GPUFormatDepth24PlusStencil8, GPUFormatDepth32Float:
+		return 4
+	case GPUFormatStencil8:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// ByteSize returns the tightly-packed byte size required for a 2D texture level of width x height texels in format f.
+// Depth, stencil, and depth-stencil formats are not directly byte-addressable on all backends, so ByteSize returns an allocation estimate (4 bytes per texel for GPUFormatDepth24Plus, GPUFormatDepth24PlusStencil8, and GPUFormatDepth32Float; 1 byte per texel for GPUFormatStencil8).
+// It returns 0 for undefined/unknown formats or when width or height is 0.
 func (f GPUTextureFormat) ByteSize(width, height uint32) uint64 {
+	if width == 0 || height == 0 {
+		return 0
+	}
 	bw, bh := f.BlockSize()
 	bpb := f.BytesPerBlock()
-	if bw == 0 || bh == 0 || bpb == 0 || width == 0 || height == 0 {
+	if bpb == 0 {
+		bpb = f.depthStencilBytesPerTexel()
+	}
+	if bw == 0 || bh == 0 || bpb == 0 {
 		return 0
 	}
 	blocksX := (uint64(width) + uint64(bw) - 1) / uint64(bw)
