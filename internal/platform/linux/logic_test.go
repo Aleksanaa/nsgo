@@ -1868,3 +1868,50 @@ func scrollByWindow(eng *engine.Engine) (*window, *view) {
 	}
 	return w, scroll
 }
+
+func TestOverlayPopupBlocksClickThroughAndFindsPopupInput(t *testing.T) {
+	visible := driver.ViewStyle{Opacity: 1}
+	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}}}
+	behindBtn := &view{
+		id: 2, kind: driver.KindView, parent: root, style: visible,
+		events: 1 << driver.EventPress,
+		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 200, Height: 200}},
+	}
+	popup := &view{
+		id: 3, kind: driver.KindView, parent: root, style: visible,
+		props:  driver.ViewProps{BeyondWindow: true},
+		events: 1 << driver.EventPressOutside,
+		frame:  driver.Bounds{Origin: driver.Point{X: 50, Y: 50}, Size: driver.Size{Width: 160, Height: 160}},
+	}
+	input := &view{
+		id: 4, kind: driver.KindInput, parent: popup, style: visible,
+		frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 120, Height: 30}},
+	}
+	clearBtn := &view{
+		id: 5, kind: driver.KindView, parent: popup, style: visible,
+		events: 1 << driver.EventPress,
+		frame:  driver.Bounds{Origin: driver.Point{X: 110, Y: 15}, Size: driver.Size{Width: 20, Height: 20}},
+	}
+	popup.children = []*view{input, clearBtn}
+	root.children = []*view{behindBtn, popup}
+
+	// Unmatched click on padding inside the overlay popup must not click through to behindBtn.
+	if got := hit(root, driver.Point{X: 100, Y: 150}, func(v *view) bool { return v.events.Has(driver.EventPress) }); got != nil {
+		t.Fatalf("hit on overlay popup padding leaked through to %v, want nil", got.id)
+	}
+
+	// Click on the KindInput inside the popup identifies that field for focusing.
+	if got := popupInputTarget(popup, driver.Point{X: 80, Y: 70}); got != input {
+		t.Fatalf("popupInputTarget on input = %v, want input (%d)", got, input.id)
+	}
+
+	// Click on the pressable clear button above the input yields nil so the button press runs.
+	if got := popupInputTarget(popup, driver.Point{X: 165, Y: 75}); got != nil {
+		t.Fatalf("popupInputTarget on clearBtn = %v, want nil", got)
+	}
+
+	// Click outside the popup still reaches behindBtn.
+	if got := hit(root, driver.Point{X: 30, Y: 30}, func(v *view) bool { return v.events.Has(driver.EventPress) }); got != behindBtn {
+		t.Fatalf("hit outside popup = %v, want behindBtn (%d)", got, behindBtn.id)
+	}
+}

@@ -108,6 +108,7 @@ type twoFinger struct {
 // pointer GTK was connected with.
 
 func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) {
+	p := overlayPopups[data]
 	w, x, y := popupInput(data, x, y)
 	if w == nil || w.closing || w.ignoreTestInput() {
 		return
@@ -119,13 +120,26 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 	at := driver.Point{X: driver.Points(x), Y: driver.Points(y)}
 	button := gtkGestureSingleGetCurrentButton(gesture)
 	device := gtkGestureGetDevice(gesture)
-	if w.beginWindowResize(button, device, at) {
+	if p == nil && w.beginWindowResize(button, device, at) {
 		w.lastPointer, w.pressConsumed, w.pressedDown, w.panning, w.windowMove, w.dragOut.from = at, true, false, nil, nil, nil
 		return
 	}
-	// Presses on a field, a page or a video's controls are theirs, even
-	// where they bubble up here.
-	if w.nativeAt(gtkWidgetPick(w.surface, x, y, gtkPickDefault)) {
+	if p != nil {
+		// Presses on a popup painter never reach native widgets in w.surface:
+		// focus a KindInput inside the popup itself, and never let a native
+		// widget behind the popup in w.surface swallow the popup's press.
+		if target := popupInputTarget(p.v, at); target != nil {
+			if button == 1 && !target.input.Disabled {
+				w.focusEntry(target)
+			}
+			w.pressConsumed, w.pressedDown, w.dragOut.from = true, false, nil
+			return
+		}
+	} else if w.nativeAt(gtkWidgetPick(w.surface, x, y, gtkPickDefault)) {
+		// Presses on a field, a page or a video's controls in w.surface are
+		// theirs, even where they bubble up here; still notify open popups
+		// listening for presses outside them.
+		w.pressOutside(at)
 		w.pressConsumed, w.pressedDown, w.dragOut.from = true, false, nil
 		return
 	}
@@ -134,6 +148,24 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 		gtkWidgetGrabFocus(w.surface)
 	}
 	w.pointerDown(at, button, device, gtkEventControllerGetCurrentEventState(gesture), int(n))
+}
+
+// popupInputTarget returns the KindInput inside popup overlay v when a press
+// at root-view coordinates at hits that field rather than a pressable control
+// above it (such as a clear button).
+func popupInputTarget(popup *view, at driver.Point) *view {
+	if popup == nil {
+		return nil
+	}
+	target := hit(popup, at, func(v *view) bool {
+		return v.kind == driver.KindInput || v.events.Has(driver.EventPress) ||
+			v.events.Has(driver.EventLongPress) || v.events.Has(driver.EventPressDown) ||
+			v.events.Has(driver.EventPressUp)
+	})
+	if target != nil && target.kind == driver.KindInput {
+		return target
+	}
+	return nil
 }
 
 // onEntry reports whether surface point at is on the field v, the topmost field there.

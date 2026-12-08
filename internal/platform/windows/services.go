@@ -502,7 +502,9 @@ func (v *view) PointerChildren(local driver.Point) (driver.Point, []*view) {
 	return v.contentPoint(local), v.children
 }
 
-func (v *view) PointerModal() bool { return v.kind == driver.KindModal }
+func (v *view) PointerModal() bool {
+	return v.kind == driver.KindModal || v.props.BeyondWindow || v.events.Has(driver.EventPressOutside)
+}
 
 func (v *view) ScrollbarContains(local driver.Point) bool {
 	if in := v.field; v.kind == driver.KindInput && in != nil && in.multiline() {
