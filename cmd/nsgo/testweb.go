@@ -43,12 +43,29 @@ go.argv = ["test"].concat(JSON.parse(query.get("args") || "[]"));
 go.env = JSON.parse(query.get("env") || "{}");
 go.env.NSGO_BASE = new URL(".", document.baseURI).href;
 go.exit = (code) => nsgoTest(JSON.stringify({ op: "exit", code }));
-WebAssembly.instantiateStreaming(fetch("app.wasm"), go.importObject)
+const mark = (name) => {
+  const entry = performance.mark?.(name);
+  return entry && typeof entry.startTime === "number" ? entry.startTime : performance.now();
+};
+const timings = { fetchStart: mark("nsgo:wasm-fetch-start"), responseEnd: 0, compileEnd: 0, mainStart: 0 };
+fetch("app.wasm")
+  .then((response) => {
+    const body = response.body.pipeThrough(new TransformStream({
+      flush() { timings.responseEnd = mark("nsgo:wasm-response-end"); },
+    }));
+    return WebAssembly.instantiateStreaming(
+      new Response(body, { headers: { "Content-Type": "application/wasm" } }), go.importObject,
+    );
+  })
   .then((r) => {
+    if (!timings.responseEnd) timings.responseEnd = mark("nsgo:wasm-response-end");
+    timings.compileEnd = mark("nsgo:wasm-compile-end");
+    timings.mainStart = mark("nsgo:main-start");
     globalThis.__nsgoWasm = {
       module: r.module,
       exec: new URL("wasm_exec.js", document.baseURI).href,
       worker: new URL("nsgo-worker.js", document.baseURI).href,
+      timings,
       ...wasmHelpers,
     };
     go.env.NSGO_WASM = "__nsgoWasm";

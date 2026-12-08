@@ -189,7 +189,7 @@ nsgo dev -release -fps
 
 `-fps` shows frame and update times. Measure with `-release`, which builds as `nsgo build` does.
 
-For startup time, subtract `core.ProcessStart()` from when your first frame shows.
+For startup time, subtract `core.ProcessStart()` from when your first frame shows. On the web, `web.LoadTimings()` breaks down the loader's fetch, response, compile and `main` start milestones from the page's time origin.
 
 ## Languages and appearance
 

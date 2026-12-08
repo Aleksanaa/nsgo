@@ -298,6 +298,9 @@ type WebConfig struct {
 	Locale string `yaml:"locale"`
 	// Orientation is the installed web app's manifest orientation: any, portrait or landscape.
 	Orientation string `yaml:"orientation"`
+	// Compress selects the client-decoded compressed wasm copy for static
+	// hosts without encoding negotiation: gzip (default), brotli, or off.
+	Compress string `yaml:"compress"`
 }
 
 // MiniProgramConfig is nsgo.yaml's miniprogram section.
@@ -807,6 +810,11 @@ func (c *Config) Validate() error {
 	case "", "any", "portrait", "landscape":
 	default:
 		return fmt.Errorf("nsgo.yaml: web.orientation is %q; use any, portrait or landscape", c.Web.Orientation)
+	}
+	switch c.Web.Compress {
+	case "", "gzip", "brotli", "off":
+	default:
+		return fmt.Errorf("nsgo.yaml: web.compress is %q; use gzip, brotli or off", c.Web.Compress)
 	}
 	if err := c.validateLaunchScreen(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)

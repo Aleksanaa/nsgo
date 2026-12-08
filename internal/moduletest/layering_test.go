@@ -45,6 +45,7 @@ var layers = []struct {
 	{"internal/keystroke", nil},
 	{"internal/appstartup", nil},
 	{"internal/processstart", nil},
+	{"internal/webload", nil},
 	// The contract between the nsgo tool and its plugins is the standard library's JSON alone.
 	{"toolplugin", nil},
 	{"internal/cldr/", nil},
@@ -127,7 +128,7 @@ var layers = []struct {
 	{"base/", []string{"core", "base/", "i18n"}},
 	{"mobile/locales", []string{"core", "i18n"}},
 	{"mobile", []string{"core"}},
-	{"web", []string{"core"}},
+	{"web", []string{"core", "internal/webload"}},
 	// Audio holds iOS's audio session for a library's own output beside the backends' players.
 	{"audio", []string{"core", "internal/audiosession"}},
 	{"audio/stream", []string{"audio"}},

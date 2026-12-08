@@ -27,7 +27,7 @@ func TestWebWasmCompressedCopies(t *testing.T) {
 	if err := os.WriteFile(path, wasm, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeWebWasmCopies(path, wasm); err != nil {
+	if _, err := writeWebWasmCopies(path, wasm, ""); err != nil {
 		t.Fatal(err)
 	}
 	handler := webFiles(dir)

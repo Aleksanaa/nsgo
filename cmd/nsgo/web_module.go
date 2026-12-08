@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -34,23 +35,51 @@ var wasmEncodings = [...]wasmEncoding{
 	}},
 }
 
+// wasmCopies names the client-decoded compressed module files written beside
+// the plain wasm for static hosts that do not negotiate Content-Encoding.
+type wasmCopies struct {
+	gzipPath   string
+	gzipSize   int64
+	brotliPath string
+	brotliSize int64
+}
+
 // writeWebWasmCopies leaves smaller representations beside the original
-// module for servers that negotiate content encoding.
-func writeWebWasmCopies(path string, data []byte) error {
+// module: .br and .gz for servers that negotiate content encoding, and
+// .gzip or .brotli for static hosts where the loader decodes the response.
+func writeWebWasmCopies(path string, data []byte, compress string) (wasmCopies, error) {
+	var copies wasmCopies
+	base := filepath.Base(path)
 	for _, encoding := range wasmEncodings {
 		var out bytes.Buffer
 		writer := encoding.compress(&out)
 		_, err := writer.Write(data)
 		if err := errors.Join(err, writer.Close()); err != nil {
-			return err
+			return wasmCopies{}, err
 		}
-		if out.Len() < len(data) {
-			if err := os.WriteFile(path+encoding.extension, out.Bytes(), 0o644); err != nil {
-				return err
+		if out.Len() >= len(data) {
+			continue
+		}
+		compressed := out.Bytes()
+		if err := os.WriteFile(path+encoding.extension, compressed, 0o644); err != nil {
+			return wasmCopies{}, err
+		}
+		switch {
+		case encoding.name == "gzip" && (compress == "" || compress == "gzip"):
+			if err := os.WriteFile(path+".gzip", compressed, 0o644); err != nil {
+				return wasmCopies{}, err
 			}
+			copies.gzipPath = base + ".gzip"
+			copies.gzipSize = int64(len(compressed))
+		case encoding.name == "br" && compress == "brotli":
+			if err := os.WriteFile(path+".brotli", compressed, 0o644); err != nil {
+				return wasmCopies{}, err
+			}
+			copies.brotliPath = base + ".brotli"
+			copies.brotliSize = int64(len(compressed))
 		}
 	}
-	return nil
+	return copies, nil
 }
 
 // webFiles serves the module's encoded representation at its original URL

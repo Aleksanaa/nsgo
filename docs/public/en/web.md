@@ -14,7 +14,9 @@ nsgo build -target web
 Serve the folder over HTTP. File names carry content hashes, so cache them forever; revalidate `index.html`, `nsgo.json` and `manifest.webmanifest`.
 
 - A strict Content Security Policy works: `script-src 'self' 'wasm-unsafe-eval'`, with no inline styles needed on modern browsers.
-- Serve `.wasm` as `application/wasm`, and its precompressed `.br` and `.gz` with the matching `Content-Encoding`.
+- `index.html` preloads the WebAssembly module (`<link rel="preload" as="fetch" crossorigin>`) and `modulepreload`s the loader so the download starts with the page.
+- A release writes `.wasm.gzip` beside `.wasm` and decodes it in the browser with `DecompressionStream`, so static hosts that do not negotiate `Content-Encoding` still transfer the compressed module. Hosts that also send `Content-Encoding: gzip` keep working; `.wasm.br` and `.wasm.gz` remain for servers that negotiate encoding on `.wasm`.
+- Choose the client-decoded copy with `web.compress` in `nsgo.yaml`: `gzip` (default), `brotli` (uses `DecompressionStream("br")` where available and falls back to plain `.wasm`), or `off`.
 
 ## Headings and links
 
@@ -43,6 +45,10 @@ core.Group{
 	pageContent,
 }
 ```
+
+## Load timings
+
+`web.LoadTimings()` returns the browser loader's startup milestones (`FetchStart`, `ResponseEnd`, `CompileEnd` and `MainStart`), each as a `time.Duration` since the page's time origin (`core.ProcessStart()`), from the `performance.mark`s the loader sets. It returns the zero value on non-web targets.
 
 ## Serve assets from a CDN
 

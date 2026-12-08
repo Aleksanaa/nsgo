@@ -2013,6 +2013,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		if app.Host, err = write("host.js", data); err != nil {
 			return err
 		}
+		page["Host"] = app.Host
 	}
 	if dev {
 		if err := copyResources(p, dir); err != nil {
@@ -2029,16 +2030,35 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 			return err
 		}
 		stage(ctx, "compressing the web module")
-		if err := writeWebWasmCopies(path, data); err != nil {
+		copies, err := writeWebWasmCopies(path, data, p.Web.Compress)
+		if err != nil {
 			return err
 		}
-		publish(app.Wasm)
+		app.WasmGzip, app.WasmGzipSize = copies.gzipPath, copies.gzipSize
+		app.WasmBrotli, app.WasmBrotliSize = copies.brotliPath, copies.brotliSize
+		if app.WasmGzip != "" {
+			publish(app.WasmGzip)
+		} else {
+			if app.WasmBrotli != "" {
+				publish(app.WasmBrotli)
+			}
+			publish(app.Wasm)
+		}
 		if app.Resources, err = copyHashedResources(p, dir); err != nil {
 			return err
 		}
 		for _, name := range app.Resources {
 			publish(name)
 		}
+	}
+	switch {
+	case app.WasmGzip != "":
+		page["WasmPreload"] = app.WasmGzip
+	case app.WasmBrotli != "":
+		page["WasmPreload"] = app.WasmBrotli
+	default:
+		page["WasmPreload"] = app.Wasm
+		page["WasmPreloadType"] = "application/wasm"
 	}
 	if img != nil {
 		if page["Icon"], err = write("icon.png", scaledPNG(img, 256)); err != nil {
@@ -2120,17 +2140,21 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 // webApp is a site's nsgo.json, which names the files of the app for the
 // loader, relative to itself.
 type webApp struct {
-	UpdateChannel string `json:"updateChannel,omitempty"`
-	Version       string `json:"version,omitempty"`
-	Release       bool   `json:"release,omitempty"`
-	Base          string `json:"base,omitempty"`
-	Wasm          string `json:"wasm"`
-	WasmSize      int64  `json:"wasmSize"`
-	Exec          string `json:"exec"`
-	Worker        string `json:"worker,omitempty"`
-	Loader        string `json:"loader"`
-	Host          string `json:"host,omitempty"`
-	Storage       string `json:"storage,omitempty"`
+	UpdateChannel  string `json:"updateChannel,omitempty"`
+	Version        string `json:"version,omitempty"`
+	Release        bool   `json:"release,omitempty"`
+	Base           string `json:"base,omitempty"`
+	Wasm           string `json:"wasm"`
+	WasmSize       int64  `json:"wasmSize"`
+	WasmGzip       string `json:"wasmGzip,omitempty"`
+	WasmGzipSize   int64  `json:"wasmGzipSize,omitempty"`
+	WasmBrotli     string `json:"wasmBrotli,omitempty"`
+	WasmBrotliSize int64  `json:"wasmBrotliSize,omitempty"`
+	Exec           string `json:"exec"`
+	Worker         string `json:"worker,omitempty"`
+	Loader         string `json:"loader"`
+	Host           string `json:"host,omitempty"`
+	Storage        string `json:"storage,omitempty"`
 	// Scripts are the scripts the plugins have the page's realm run, in
 	// order: the loader runs them in the realm before the app starts, so a
 	// Content-Security-Policy needs no 'unsafe-eval'
@@ -2294,6 +2318,18 @@ var indexHTML = template.Must(template.New("index").Parse(`<!doctype html>
 {{- if .DarkImage}}
 <link rel="preload" as="image" href="{{.DarkImage}}" media="(prefers-color-scheme: dark)">
 {{- end}}
+{{- end}}
+{{- if .WasmPreload}}
+<link rel="preload" href="{{.WasmPreload}}" as="fetch"{{if .WasmPreloadType}} type="{{.WasmPreloadType}}"{{end}} crossorigin>
+{{- end}}
+{{- if .Module}}
+<link rel="modulepreload" href="{{.Module}}">
+{{- end}}
+{{- if .Loader}}
+<link rel="modulepreload" href="{{.Loader}}">
+{{- end}}
+{{- if .Host}}
+<link rel="modulepreload" href="{{.Host}}">
 {{- end}}
 <link rel="stylesheet" href="{{.Style}}">
 <script src="{{.Exec}}"></script>

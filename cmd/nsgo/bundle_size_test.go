@@ -208,7 +208,7 @@ func TestExamplesHelloCoreFeatures(t *testing.T) {
 }
 
 func TestZipMethodFor(t *testing.T) {
-	for _, stored := range []string{"app.wasm.br", "app.wasm.gz", "icon.png", "photo.JPG", "font.woff2", "a.zip"} {
+	for _, stored := range []string{"app.wasm.br", "app.wasm.brotli", "app.wasm.gz", "app.wasm.gzip", "icon.png", "photo.JPG", "font.woff2", "a.zip"} {
 		if got := zipMethodFor(stored); got != zip.Store {
 			t.Errorf("zipMethodFor(%q) = %d, want Store", stored, got)
 		}

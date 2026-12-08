@@ -40,7 +40,7 @@ func registerBestDeflate(zw *zip.Writer) {
 // zip.Deflate for everything else.
 func zipMethodFor(name string) uint16 {
 	switch strings.ToLower(path.Ext(name)) {
-	case ".br", ".gz", ".png", ".jpg", ".jpeg", ".webp", ".zip", ".woff2":
+	case ".br", ".brotli", ".gz", ".gzip", ".png", ".jpg", ".jpeg", ".webp", ".zip", ".woff2":
 		return zip.Store
 	}
 	return zip.Deflate

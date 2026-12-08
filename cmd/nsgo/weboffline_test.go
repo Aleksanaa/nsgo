@@ -128,6 +128,10 @@ func main() {
 	var oldDownloads atomic.Int64
 	oldFiles := http.StripPrefix("/game/", http.FileServer(http.Dir(oldDir)))
 	newFiles := http.StripPrefix("/game/", http.FileServer(http.Dir(newDir)))
+	oldModule := oldApp.WasmGzip
+	if oldModule == "" {
+		oldModule = oldApp.Wasm
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if disconnected.Load() {
 			conn, _, err := http.NewResponseController(w).Hijack()
@@ -147,7 +151,7 @@ func main() {
 			newFiles.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/game/"+oldApp.Wasm {
+		if r.URL.Path == "/game/"+oldModule {
 			oldDownloads.Add(1)
 		}
 		oldFiles.ServeHTTP(w, r)
@@ -229,6 +233,9 @@ func main() {
 		t.Fatalf("expected one installed offline cache, got %q", initialCache)
 	}
 	downloads := oldDownloads.Load()
+	if downloads == 0 {
+		t.Fatalf("first visit never downloaded %s", oldModule)
+	}
 	returning, returningID := open("/game/index.html?second=1")
 	wait(returning, `document.body?.innerText`, "Release 1.0.0!")
 	if got := oldDownloads.Load(); got != downloads {

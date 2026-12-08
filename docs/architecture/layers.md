@@ -98,6 +98,7 @@ nsgo
 │   ├── internal/crashreport             Crash output and pending report files
 │   ├── internal/appstartup              Packaged startup identities shared by the tool and runtime
 │   ├── internal/processstart            Process launch timestamp, with no backend dependency
+│   ├── internal/webload                 Web loader startup timing marks, with no backend dependency
 │   ├── internal/mimeinfo                Fixed extension/MIME table shared by the tool and runtime
 │   ├── internal/keystroke               Shortcut stroke splitting shared by the tool, base/terminal and runtime
 │   ├── internal/driver                  Mount items, events, TextEngine, shared values

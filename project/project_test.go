@@ -52,6 +52,25 @@ func TestLoadWebStorage(t *testing.T) {
 	}
 }
 
+func TestLoadWebCompress(t *testing.T) {
+	dir := t.TempDir()
+	for _, compress := range []string{"", "gzip", "brotli", "off", "zstd"} {
+		yaml := "name: My Game\n"
+		if compress != "" {
+			yaml += "web:\n  compress: " + compress + "\n"
+		}
+		writeYAML(t, dir, yaml)
+		cfg, err := project.Load(dir)
+		if compress == "zstd" {
+			if err == nil || !strings.Contains(err.Error(), "web.compress") {
+				t.Fatalf("invalid compress: %v", err)
+			}
+		} else if err != nil || cfg.Web.Compress != compress {
+			t.Fatalf("web.compress %q: config = %v, error = %v", compress, cfg, err)
+		}
+	}
+}
+
 func TestLoadDefaults(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, "name: My Game\n")

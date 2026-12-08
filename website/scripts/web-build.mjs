@@ -51,7 +51,7 @@ export function buildWeb({ app, name, output }) {
     rmSync(scratch, { recursive: true, force: true });
   }
 
-  const { wasm, ...config } = JSON.parse(readFileSync(path.join(output, 'nsgo.json'), 'utf8'));
+  const { wasm, wasmGzip, wasmGzipSize, wasmBrotli, wasmBrotliSize, ...config } = JSON.parse(readFileSync(path.join(output, 'nsgo.json'), 'utf8'));
   const wasmPath = path.join(output, wasm);
   const size = statSync(wasmPath).size;
   const { codec, bytes } = compressWasm(readFileSync(wasmPath));
@@ -60,7 +60,7 @@ export function buildWeb({ app, name, output }) {
   config.streamSize = bytes.length;
   writeFileSync(path.join(output, config.stream), bytes);
   rmSync(wasmPath);
-  for (const ext of ['.br', '.gz']) rmSync(`${wasmPath}${ext}`, { force: true });
+  for (const ext of ['.br', '.gz', '.gzip', '.brotli']) rmSync(`${wasmPath}${ext}`, { force: true });
   writeFileSync(path.join(output, 'nsgo.json'), `${JSON.stringify(config, null, 2)}\n`);
   console.log(`${name} ready: ${wasm} ${mb(size)} (${mb(bytes.length)} zstd)`);
   return config;
