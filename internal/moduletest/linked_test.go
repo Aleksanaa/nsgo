@@ -786,3 +786,101 @@ func TestMiniProgramAutomationIsGated(t *testing.T) {
 		}
 	}
 }
+
+// TestGPUShaderTranslatorImports verifies that package gpu imports only the
+// shader translators its target platform can run, while nsgotest, nsgocheck and
+// nsgo_allshaders import all four translators (and nsgo_noshader imports none).
+func TestGPUShaderTranslatorImports(t *testing.T) {
+	const (
+		mslPkg  = modulePath + "/internal/shaderir/msl"
+		hlslPkg = modulePath + "/internal/shaderir/hlsl"
+		glslPkg = modulePath + "/internal/shaderir/glsl"
+		wgslPkg = modulePath + "/internal/shaderir/wgsl"
+	)
+	allTranslators := []string{mslPkg, hlslPkg, glslPkg, wgslPkg}
+	dir := filepath.Join(moduleRoot, "gpu")
+
+	cases := []struct {
+		name, goos, goarch, tags string
+		want                     []string
+	}{
+		{name: "web_release", goos: "js", goarch: "wasm", want: []string{glslPkg, wgslPkg}},
+		{name: "web_dev", goos: "js", goarch: "wasm", tags: "nsgodev", want: []string{glslPkg, wgslPkg}},
+		{name: "minigame_webgl", goos: "js", goarch: "wasm", tags: "nsgominiprogram,nsgominigame", want: []string{glslPkg}},
+		{name: "miniprogram_noshader", goos: "js", goarch: "wasm", tags: "nsgominiprogram,nsgo_noshader"},
+		{name: "harmonyos", goos: "js", goarch: "wasm", tags: "nsgoharmony", want: []string{glslPkg}},
+		{name: "darwin", goos: "darwin", goarch: "arm64", want: []string{mslPkg}},
+		{name: "ios", goos: "ios", goarch: "arm64", want: []string{mslPkg}},
+		{name: "windows", goos: "windows", goarch: "amd64", want: []string{hlslPkg}},
+		{name: "linux", goos: "linux", goarch: "amd64", want: []string{glslPkg}},
+		{name: "android", goos: "android", goarch: "arm64", want: []string{glslPkg}},
+		{name: "web_allshaders", goos: "js", goarch: "wasm", tags: "nsgo_allshaders", want: allTranslators},
+		{name: "web_nsgocheck", goos: "js", goarch: "wasm", tags: "nsgocheck", want: allTranslators},
+		{name: "web_nsgotest", goos: "js", goarch: "wasm", tags: "nsgotest", want: allTranslators},
+		{name: "darwin_allshaders", goos: "darwin", goarch: "arm64", tags: "nsgo_allshaders", want: allTranslators},
+		{name: "noshader_overrides_allshaders", goos: "darwin", goarch: "arm64", tags: "nsgo_noshader,nsgo_allshaders"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := build.Default
+			ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = tc.goos, tc.goarch, false
+			ctx.BuildTags = nil
+			if tc.tags != "" {
+				ctx.BuildTags = strings.Split(tc.tags, ",")
+			}
+			p, err := ctx.ImportDir(dir, 0)
+			if err != nil {
+				t.Fatalf("ImportDir(gpu, %s/%s tags=%q): %v", tc.goos, tc.goarch, tc.tags, err)
+			}
+			for _, pkg := range allTranslators {
+				got := slices.Contains(p.Imports, pkg)
+				want := slices.Contains(tc.want, pkg)
+				if got != want {
+					t.Errorf("gpu on %s/%s (tags=%q) imports %s = %t, want %t", tc.goos, tc.goarch, tc.tags, pkg, got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestGPUAppShaderTranslatorLinks builds testdata/gpuapp (which compiles WGSL
+// pipelines through gpu.PipelineCache) and verifies that Go's linker keeps only
+// the shader translators each target can run, while nsgo_allshaders links all four.
+func TestGPUAppShaderTranslatorLinks(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	const (
+		mslPkg  = modulePath + "/internal/shaderir/msl"
+		hlslPkg = modulePath + "/internal/shaderir/hlsl"
+		glslPkg = modulePath + "/internal/shaderir/glsl"
+		wgslPkg = modulePath + "/internal/shaderir/wgsl"
+	)
+	allTranslators := []string{mslPkg, hlslPkg, glslPkg, wgslPkg}
+	appDir := moduleRoot + "/testdata/gpuapp"
+
+	for _, tc := range []struct {
+		name, goos, goarch, tags string
+		want                     []string
+	}{
+		{name: "web", goos: "js", goarch: "wasm", want: []string{glslPkg, wgslPkg}},
+		{name: "minigame_webgl", goos: "js", goarch: "wasm", tags: "nsgominiprogram,nsgominigame", want: []string{glslPkg}},
+		{name: "darwin_arm64", goos: "darwin", goarch: "arm64", want: []string{mslPkg}},
+		{name: "windows_amd64", goos: "windows", goarch: "amd64", want: []string{hlslPkg}},
+		{name: "linux_amd64", goos: "linux", goarch: "amd64", want: []string{glslPkg}},
+		{name: "android_arm64", goos: "android", goarch: "arm64", want: []string{glslPkg}},
+		{name: "web_allshaders", goos: "js", goarch: "wasm", tags: "nsgo_allshaders", want: allTranslators},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			linked := linkedPackagesOf(t, appDir, tc.goos, tc.goarch, tc.tags)
+			for _, pkg := range allTranslators {
+				got := linked[pkg]
+				want := slices.Contains(tc.want, pkg)
+				if got != want {
+					t.Errorf("gpuapp on %s/%s (tags=%q) links %s = %t, want %t", tc.goos, tc.goarch, tc.tags, pkg, got, want)
+				}
+			}
+		})
+	}
+}
