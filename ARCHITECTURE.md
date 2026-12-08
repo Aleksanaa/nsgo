@@ -65,6 +65,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `examples/gallery-miniprogram` | — | The gallery for mini programs: the components they show, on `base` in `ui`'s look, small enough for their 2 MB package, with tests |
 | `examples/minigame` | — | Catch the Star, the smallest mini game: a star to tap for 20 seconds, the best score in storage and no network, built for WeChat and Douyin, with tests |
 | `examples/orbit` | — | Six live native views on a ring in perspective, one animated angle turning the cards, a floor dial shader and the header, with tests |
+| `examples/feed` | — | An adaptive Material 3 community reader UI showcasing fade-through destinations, spring-swiped category tabs with a frame-clock indicator, layered parallax push/pop page transitions, a resizable master-detail split, and an interactive drag-to-dismiss bottom sheet, with tests |
 | `examples/widgets` | — | A counter whose macOS and iOS widgets show its count in each family, and whose Live Activity changes it, with tests |
 | `examples/keyboard` | — | A companion app and cross-platform Pinyin demo input method (`examples/keyboard/cmd/keyboard`) packaged for iOS, macOS and Linux, with `nsgotest.StartKeyboard` tests |
 | `examples/appclip` | — | A café whose iOS App Clip, a package of its own, orders at the table its link names, with tests |

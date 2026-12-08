@@ -1,0 +1,6 @@
+name: Feed
+id: dev.oneo.nsgo.feed
+version: 0.1.0
+
+dev:
+  target: native
