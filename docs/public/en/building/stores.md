@@ -663,6 +663,26 @@ nsgo publish status -store play -track production -json
 - Google Play lists every track's releases with version codes, status, staged rollout fraction and release notes locales, discarding its read-only edit without committing. `-track` limits the query to one track.
 - `-watch` polls on `-interval` (default `30s`) with an optional `-timeout`. `-until` implies `-watch` and waits for `processed`, `testflight-ready`, `approved`, `ready-for-sale`, `completed` (Play), or `change`, exiting 0 when reached and non-zero on timeout or a terminal failure (`REJECTED`, `METADATA_REJECTED`, `INVALID_BINARY`, `DEVELOPER_REJECTED`, `UNRESOLVED_ISSUES`, `FAILED`, `INVALID`, `halted`).
 - `-json` writes a versioned (`version: 1`) JSON object to standard output while keeping watch progress on standard error.
+## Store reports
+
+Download sales, financial, statistics and analytics reports from either store as decompressed TSV or CSV files:
+
+```sh
+# App Store Connect (requires NSGO_APP_STORE_KEY/KEY_ID/ISSUER and vendor number)
+nsgo publish reports -store appstore -report sales -vendor 12345678 -date 2026-03-01
+nsgo publish reports -store appstore -report finance -vendor 12345678 -date 2026-02 -region ZZ
+nsgo publish reports -store appstore -report analytics -app dev.example.app -output reports/
+
+# Google Play (reads the developer Cloud Storage bucket with the Play service account)
+nsgo publish reports -store play -report earnings -bucket pubsite_prod_rev_1234567890 -date 2026-02
+nsgo publish reports -store play -report installs -bucket pubsite_prod_rev_1234567890 -date 2026-02 -dimension country
+nsgo publish reports -store play -report earnings -bucket pubsite_prod_rev_1234567890 -list -json
+```
+
+- `-output` accepts a file path, a directory, or `-` for standard output (saving a Play financial archive to a `.zip` path keeps the raw archive). `-json` writes a JSON summary of written or listed reports.
+- App Store Connect uses `NSGO_APP_STORE_VENDOR_NUMBER` (or `-vendor`) for `sales` and `finance`, and creates an `ONGOING` analytics report request once when missing before downloading its instances on subsequent runs (`-list` stays read-only and never creates a request).
+- Google Play uses `NSGO_PLAY_REPORTS_BUCKET` (or `-bucket`, accepting `gs://...` URIs from Play Console -> Download reports) or `NSGO_PLAY_DEVELOPER_ID` (`pubsite_prod_rev_<id>`). Grant the service account **View app information and download bulk reports (read-only)** under Play Console -> Users and permissions -> Account permissions.
+
 ## Store asset packs
 
 Large assets can download separately from the base app, on Android and iOS:

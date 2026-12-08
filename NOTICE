@@ -67,7 +67,8 @@ Google Play Games Configuration API workflow in cmd/nsgo/publish_gameservices.go
 the Google Play track status reader in cmd/nsgo/publish_status.go, the Google
 Play one-time products, subscriptions and regional pricing sync in
 cmd/nsgo/publish_play_iap.go, the Google Play customer review listing,
-filtering, pagination and reply rules in cmd/nsgo/publish_reviews.go, and the
+filtering, pagination and reply rules in cmd/nsgo/publish_reviews.go, the Google
+Play Cloud Storage reports workflow in cmd/nsgo/publish_reports.go, and the
 Google Play App Bundle preflight checks in cmd/nsgo/playpreflight and
 cmd/nsgo/publish_preflight.go follow GPC, https://github.com/yasserstudio/gpc,
 under the MIT License:
@@ -109,7 +110,8 @@ normalization and response workflows in cmd/nsgo/publish_reviews.go, the
 performance metrics, diagnostic signatures, TestFlight feedback/crash summaries
 and phased release pause workflow in cmd/nsgo/publish_vitals.go, the App Store
 Connect in-app purchase, subscription, pricing, review screenshot and submission
-workflows in cmd/nsgo/publish_appstore_iap.go, and the Apple web-session
+workflows in cmd/nsgo/publish_appstore_iap.go, the sales, finance and analytics
+reports workflows in cmd/nsgo/publish_reports.go, and the Apple web-session
 agreements workflow in cmd/nsgo/publish_appstore_agreements.go
 follow App Store Connect CLI, https://github.com/rorkai/App-Store-Connect-CLI,
 under the MIT License:

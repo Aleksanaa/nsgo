@@ -69,6 +69,8 @@
 //	                                                      promote an existing Google Play release between tracks without uploading
 //	nsgo publish vitals -store play|appstore|all [-track TRACK] [-crash-threshold F] [-anr-threshold F] [-watch [-interval D] [-on-breach halt|pause]] [-json] [dir]
 //	                                                      read post-release crash and performance metrics, gate on thresholds (exit 7), or watch and halt/pause a rollout
+//	nsgo publish reports -store appstore|play -report NAME [-date D] [-output PATH] [-json] [-list] [flags] [dir]
+//	                                                      download sales, finance, stats or analytics reports from App Store Connect or Google Play
 //	nsgo publish reviews [-store appstore|play|all] [-rating R] [-version V|current] [-territory T] [-language L] [-since D] [-until D] [-unreplied] [-sort S] [-limit N] [-json] [dir]
 //	                                                      list customer reviews from App Store Connect and Google Play
 //	nsgo publish reviews get -store appstore|play -id ID [-json] [dir]
@@ -386,6 +388,10 @@ func main() {
 			err = publishPlayPromoteCmd(ctx, args[1:])
 			break
 		}
+		if len(args) > 0 && args[0] == "reports" {
+			err = publishReports(ctx, args[1:])
+			break
+		}
 		var code int
 		code, err = runStorePublish(ctx, args, os.Stdout)
 		if err != nil && ctx.Err() == nil {
@@ -460,6 +466,7 @@ func usage() {
   nsgo publish reviews [-store appstore|play|all] [-rating R] [-version V|current] [-territory T] [-language L] [-since D] [-until D] [-unreplied] [-sort S] [-limit N] [-json] [dir]
   nsgo publish reviews get|reply|delete-reply [flags] [dir]
   nsgo publish vitals -store play|appstore|all [-track TRACK] [-crash-threshold F] [-anr-threshold F] [-watch [-interval D] [-on-breach halt|pause]] [-json] [dir]
+  nsgo publish reports -store appstore|play -report NAME [-date D] [-output PATH] [-json] [-list] [flags] [dir]
   Google Play commits also take -changes-not-sent-for-review; store publish commands take -json and exit 0-7.
 
 dev and build take -name, -id and -version, which replace nsgo.yaml's

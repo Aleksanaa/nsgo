@@ -54,6 +54,7 @@ func TestCommandsRefuseTrailingArguments(t *testing.T) {
 		{[]string{"i18n", "missing-app", "-source", "en"}, "directory: nsgo i18n -source"},
 		{[]string{"publish", "missing-app", "-store", "all"}, "directory: nsgo publish -store"},
 		{[]string{"publish", "vitals", "missing-app", "-store", "play"}, "directory: nsgo publish vitals -store"},
+		{[]string{"publish", "reports", "missing-app", "-store", "appstore"}, "directory: nsgo publish reports -store"},
 		{[]string{"build", "first", "second"}, "takes one path"},
 		{[]string{"dev", "first", "second"}, "takes one path"},
 		{[]string{"mcp", "first", "second"}, "takes one path"},

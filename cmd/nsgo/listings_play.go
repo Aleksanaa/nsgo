@@ -34,6 +34,7 @@ const (
 	defaultGooglePlayTokenURL         = "https://oauth2.googleapis.com/token"
 	googlePlayPublisherScope          = "https://www.googleapis.com/auth/androidpublisher"
 	googlePlayReportingScope          = "https://www.googleapis.com/auth/playdeveloperreporting"
+	googlePlayReportsScope            = "https://www.googleapis.com/auth/devstorage.read_only"
 	googlePlayServiceAccountEnvVar    = "NSGO_PLAY_SERVICE_ACCOUNT"
 	googleAppCredentialsEnvVar        = "GOOGLE_APPLICATION_CREDENTIALS"
 )
