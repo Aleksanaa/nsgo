@@ -681,9 +681,14 @@ type App struct {
 }
 
 type trayRecord struct {
-	id      uint32
-	title   string
-	removed bool
+	id       uint32
+	title    string
+	tooltip  string
+	icon     []byte
+	template bool
+	view     uint32
+	visible  bool
+	removed  bool
 }
 
 type modalWait struct {

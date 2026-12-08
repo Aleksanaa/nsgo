@@ -142,6 +142,7 @@ func (a *App) openSurface(config SurfaceConfig, t *core.Tree, main bool) *Surfac
 	if !main {
 		model = &App{
 			t: a.t, owner: a, Clock: a.Clock, tree: t, root: a.root, env: a.env, start: a.start,
+			size:  driver.Size{Width: config.Width, Height: config.Height},
 			views: map[driver.NodeID]*View{}, edits: map[driver.NodeID]uint32{},
 			ImageCacheLimit: a.ImageCacheLimit,
 		}

@@ -235,6 +235,13 @@ func (t *target) surfaceEvent(surface uint32, ev driver.Event) {
 		if !t.live {
 			return
 		}
+	case driver.EventTrayVisible:
+		t.mu.Lock()
+		if t.lost == "" {
+			t.updates = append(t.updates, targetUpdate{surface: surface, event: ev})
+		}
+		t.mu.Unlock()
+		return
 	default:
 		return
 	}
@@ -470,6 +477,10 @@ func (t *target) drain() bool {
 			default:
 				t.applySurface(u)
 			}
+			continue
+		}
+		if u.event.Kind == driver.EventTrayVisible {
+			t.a.setTrayVisibleRecord(u.event.Count, u.event.Finished)
 			continue
 		}
 		a := t.a

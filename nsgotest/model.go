@@ -1307,10 +1307,22 @@ func (a *App) apply(b *driver.MountBatch) {
 			if tray == nil {
 				break
 			}
-			if _, exists := a.trays[tray.ID]; !exists {
+			rec, exists := a.trays[tray.ID]
+			if !exists {
 				a.trayOrder = append(a.trayOrder, tray.ID)
+				rec.visible = true
 			}
-			a.trays[tray.ID] = trayRecord{id: tray.ID, title: tray.Title, removed: tray.Removed}
+			rec.id = tray.ID
+			rec.title = tray.Title
+			rec.tooltip = tray.Tooltip
+			rec.icon = slices.Clone(tray.Icon)
+			rec.template = tray.Template
+			rec.view = tray.View
+			rec.removed = tray.Removed
+			if tray.Removed {
+				rec.visible = false
+			}
+			a.trays[tray.ID] = rec
 		case driver.ItemTrayMenu:
 			if a.popupID != 0 {
 				a.postTo(a.popupTree, driver.Event{Kind: driver.EventMenuClosed, Count: a.popupID})

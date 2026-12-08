@@ -283,6 +283,71 @@ func (a *App) ChooseDockMenu(path ...string) {
 	}
 }
 
+// Tray records a live tray icon's state as the app last mounted it.
+type Tray struct {
+	// ID identifies the tray icon, matching SurfaceConfig.Tray and WindowRequest.Anchor.
+	ID uint32
+	// Title is text beside the icon on macOS; Tooltip shows on hover.
+	Title, Tooltip string
+	// Icon is a copy of the icon PNG bytes last mounted, or nil when none was set.
+	Icon     []byte
+	Template bool
+	// HasView reports whether the tray icon was opened with TrayOptions.View.
+	HasView bool
+	// Visible reports whether the tray icon is currently visible.
+	Visible bool
+	// Surface is the tray icon's open view surface when HasView is true, nil otherwise.
+	Surface *Surface
+}
+
+// Trays returns the live tray icons in the order they were opened. Removed icons are omitted.
+func (a *App) Trays() []Tray {
+	a.t.Helper()
+	a.Settle()
+	var out []Tray
+	for _, id := range a.trayOrder {
+		rec, exists := a.trays[id]
+		if !exists || rec.removed {
+			continue
+		}
+		out = append(out, a.traySnapshot(rec))
+	}
+	return out
+}
+
+// Tray returns the live tray icon selector names, index:N in the order live icons were opened or title:Title for a tray's title, and fails the test unless exactly one matches.
+func (a *App) Tray(selector string) Tray {
+	a.t.Helper()
+	a.Settle()
+	return a.traySnapshot(a.trays[a.trayID(selector)])
+}
+
+func (a *App) traySnapshot(rec trayRecord) Tray {
+	var surface *Surface
+	if rec.view != 0 {
+		if s := a.surfaceModels[rec.view]; s != nil && !s.closed {
+			surface = s
+		}
+	}
+	return Tray{
+		ID:       rec.id,
+		Title:    rec.title,
+		Tooltip:  rec.tooltip,
+		Icon:     slices.Clone(rec.icon),
+		Template: rec.template,
+		HasView:  rec.view != 0,
+		Visible:  rec.visible,
+		Surface:  surface,
+	}
+}
+
+func (a *App) setTrayVisibleRecord(id uint32, visible bool) {
+	if rec, exists := a.trays[id]; exists && !rec.removed {
+		rec.visible = visible
+		a.trays[id] = rec
+	}
+}
+
 // ClickTray reports a primary or secondary click on a tray icon. selector is index:N in the order icons were opened, or title:Title for a tray's title. Headless clicks have no icon bounds unless bounds supplies one rectangle. The click's menu, when any, can be chosen with ChoosePopup.
 func (a *App) ClickTray(selector string, button core.MouseButton, bounds ...core.Bounds) {
 	a.t.Helper()
@@ -295,6 +360,7 @@ func (a *App) ClickTray(selector string, button core.MouseButton, bounds ...core
 	if a.target != nil {
 		a.t.Skip("nsgotest: ClickTray runs headless only until a tray test-host surface is available")
 	}
+	a.Settle()
 	id := a.trayID(selector)
 	var data any
 	if len(bounds) == 1 {
@@ -313,7 +379,10 @@ func (a *App) SetTrayVisible(selector string, visible bool) {
 	if a.target != nil {
 		a.t.Skip("nsgotest: SetTrayVisible runs headless only until a tray test-host surface is available")
 	}
-	a.dispatch(driver.Event{Kind: driver.EventTrayVisible, Count: a.trayID(selector), Finished: visible})
+	a.Settle()
+	id := a.trayID(selector)
+	a.setTrayVisibleRecord(id, visible)
+	a.dispatch(driver.Event{Kind: driver.EventTrayVisible, Count: id, Finished: visible})
 }
 
 // trayID finds the open tray icon selector names, index:N in the order icons were opened or title:Title, and fails the test unless exactly one matches.
