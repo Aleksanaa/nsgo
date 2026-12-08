@@ -100,6 +100,33 @@ nsgo publish promote -from internal -to production -rollout 0.1 -dry-run
 
 Promotion copies the source track's active release (its version codes, release notes, name and in-app update priority) to the target track, or substitutes localized notes from `-listings`. It refuses before committing when the source track has no active release, when the target already holds that version code, or when the target holds a staged rollout without `-replace-staged`.
 
+### Track testers and closed tracks
+
+Declare Google Groups per track under `google_play.testers` in `store/listing.yaml`:
+
+```yaml
+version: 1
+google_play:
+  testers:
+    internal:
+      - qa-team@googlegroups.com
+    closed-beta:
+      - beta-testers@googlegroups.com
+```
+
+When `nsgo publish -target android -track closed-beta` runs, it creates the custom closed testing track (`CLOSED_TESTING`) if it does not yet exist and updates its Google Groups in the same edit as the release. Subsequent runs make no tester write when the groups already match. Pass `-dry-run` to validate the bundle, release notes and tester declarations without reading credentials or uploading.
+
+### Internal App Sharing
+
+Upload a built `.aab` to Internal App Sharing to get a Play download link without assigning a track or raising the version code:
+
+```sh
+nsgo publish -target android -internal-sharing
+nsgo publish -target android -internal-sharing -json path/to/app.aab
+```
+
+The command prints the download URL to standard output (`-json` writes `packageName`, `versionCode`, `downloadUrl`, `sha256` and `certificateFingerprint`). Add `-dry-run` to validate the bundle without uploading.
+
 ### Google Play preflight
 
 Every `nsgo publish -target android` upload runs offline preflight checks on the `.aab` before contacting Google Play, refusing errors and printing warnings. Run the checks standalone:

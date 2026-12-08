@@ -46,10 +46,12 @@
 //	                                                      upload a signed channel APK and release notes to Android stores outside Google Play
 //	nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
 //	                                                      write SteamPipe VDFs and upload built Steam depots through steamcmd
-//	nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [dir | bundle.aab]
-//	                                                      upload an Android App Bundle and commit a Play track release
-//	nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [dir]
+//	nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [-dry-run] [dir | bundle.aab]
+//	                                                      upload an Android App Bundle and commit a Play track release (creating declared closed tracks and syncing testers)
+//	nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [dir]
 //	                                                      change a staged release without uploading
+//	nsgo publish -target android -internal-sharing [-json] [-dry-run] [dir | bundle.aab]
+//	                                                      upload an Android App Bundle to Google Play Internal App Sharing and print its download URL
 //	nsgo publish preflight [manifest|permissions|signing] [-json] [-scanners NAMES] [-fail-on LEVEL] [-previous FILE] [-target-sdk N] [dir | bundle.aab]
 //	                                                      run Google Play preflight checks on an App Bundle offline (or compare Play signing keys)
 //	nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]
@@ -349,7 +351,7 @@ func main() {
 		fs.StringVar(&o.store, "store", "", "publish to comma-separated `stores`: appstore, play, microsoft or all; appgallery, xiaomi, oppo, vivo or taptap for Android channel APKs; steam for Steam depots")
 		fs.StringVar(&o.listings, "listings", "", "the store listings `directory` holding listing.yaml and locale subdirectories (default: nsgo.yaml's store.dir, else store)")
 		fs.StringVar(&o.dataSafety, "data-safety", "", "Google Play Data safety CSV `file` exported from Play Console (default: store.data_safety, listing.yaml's google_play.data_safety, or data_safety.csv in the store listings directory)")
-		fs.BoolVar(&o.dryRun, "dry-run", false, "validate listings, Data safety CSV, channel APKs, Microsoft Store diff, or SteamPipe VDFs without uploading or committing")
+		fs.BoolVar(&o.dryRun, "dry-run", false, "validate listings, Google Play publish inputs, Data safety CSV, channel APKs, Microsoft Store diff, or SteamPipe VDFs without uploading or committing")
 		fs.StringVar(&o.androidChannel, "android-channel", "", "the android.channels `name` whose APK to upload (default: the store name)")
 		fs.StringVar(&o.releaseNotes, "release-notes", "", "a text or Markdown `file` of release notes for Android channel store uploads")
 		fs.StringVar(&o.platform, "platform", "", "the App Store Connect `platform`: ios, macos, tvos or visionos (default: listing.yaml's app_store.platform, else ios)")
@@ -363,6 +365,8 @@ func main() {
 		var play playPublishOptions
 		var rollout *float64
 		fs.StringVar(&o.track, "track", "", "the Google Play `track`: with -target android, the track to publish to or manage; with -store, the track to update release notes on (default: listing.yaml's google_play.track)")
+		fs.BoolVar(&play.internalSharing, "internal-sharing", false, "upload an Android App Bundle to Google Play Internal App Sharing without assigning a track")
+		fs.BoolVar(&play.jsonOut, "json", false, "print machine-readable JSON output for -internal-sharing")
 		fs.Func("rollout", "staged rollout `fraction`, strictly between 0 and 1 (e.g. 0.1 for 10%); for -target android or -store microsoft", func(s string) error {
 			f, err := strconv.ParseFloat(s, 64)
 			if err == nil {
@@ -404,18 +408,20 @@ func main() {
 		case "android":
 			rest := o
 			rest.track, rest.listings, rest.dataSafety = "", "", ""
+			rest.dryRun = false
 			rest.playRelease.changesNotSentForReview = false
 			if rest != (publishOptions{}) {
-				err = errors.New("publish: -target android takes -track, Google Play release flags and an App Bundle or project directory")
+				err = errors.New("publish: -target android takes -track or -internal-sharing, Google Play release flags and an App Bundle or project directory")
 				break
 			}
 			play.fraction = rollout
 			play.track, play.listings, play.dataSafety = o.track, o.listings, o.dataSafety
+			play.dryRun = o.dryRun
 			play.changesNotSentForReview = o.playRelease.changesNotSentForReview
 			err = publishPlay(ctx, play, fs.Arg(0))
 		case "":
 			if play != (playPublishOptions{}) {
-				err = errors.New("publish: -rollout-action, -release-name and -in-app-update-priority require -target android")
+				err = errors.New("publish: -rollout-action, -release-name, -in-app-update-priority, -internal-sharing and -json require -target android")
 				break
 			}
 			o.rollout = rollout
@@ -471,8 +477,9 @@ func usage() {
   nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
   nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
   nsgo publish ios|macos <file>
-  nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [dir | bundle.aab]
-  nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [dir]
+  nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [-dry-run] [dir | bundle.aab]
+  nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [-dry-run] [dir]
+  nsgo publish -target android -internal-sharing [-json] [-dry-run] [dir | bundle.aab]
   nsgo publish preflight [manifest|permissions|signing] [-json] [-scanners NAMES] [-fail-on LEVEL] [-previous FILE] [-target-sdk N] [dir | bundle.aab]
   nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]
   Google Play commits also take -changes-not-sent-for-review.

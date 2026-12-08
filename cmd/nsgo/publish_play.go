@@ -23,12 +23,25 @@ type playPublishOptions struct {
 	fraction                                  *float64
 	priority                                  *int
 	changesNotSentForReview                   bool
+	internalSharing                           bool
+	jsonOut                                   bool
+	dryRun                                    bool
 	client                                    *googlePlayClient
+	stdout                                    io.Writer
 }
 
 func validPlayFraction(f float64) bool { return f > 0 && f < 1 }
 
 func (o playPublishOptions) validate() error {
+	if o.internalSharing {
+		if o.track != "" || o.action != "" || o.fraction != nil || o.priority != nil || o.name != "" || o.listings != "" || o.changesNotSentForReview {
+			return errors.New("publish: -internal-sharing cannot be combined with -track, rollout, release, -listings or -changes-not-sent-for-review flags")
+		}
+		return nil
+	}
+	if o.jsonOut {
+		return errors.New("publish: -json requires -internal-sharing")
+	}
 	if o.fraction != nil && !validPlayFraction(*o.fraction) {
 		return errors.New("publish: -rollout must be strictly between 0 and 1 (e.g. 0.1 for 10%); use complete for 100%")
 	}
@@ -57,8 +70,14 @@ func (o playPublishOptions) validate() error {
 
 func publishPlay(ctx context.Context, o playPublishOptions, path string) error {
 	o.track = strings.TrimSpace(o.track)
+	if o.internalSharing {
+		if err := o.validate(); err != nil {
+			return err
+		}
+		return publishPlayInternalSharing(ctx, o, path)
+	}
 	if o.track == "" {
-		return errors.New("publish: -target android requires -track")
+		return errors.New("publish: -target android requires -track or -internal-sharing")
 	}
 	if err := o.validate(); err != nil {
 		return err
@@ -67,6 +86,10 @@ func publishPlay(ctx context.Context, o playPublishOptions, path string) error {
 		p, err := load(path)
 		if err != nil {
 			return err
+		}
+		if o.dryRun {
+			reportPlayRolloutDryRun(p.ID, o)
+			return nil
 		}
 		client, err := playPublishClient(ctx, o.client)
 		if err != nil {
@@ -79,52 +102,39 @@ func publishPlay(ctx context.Context, o playPublishOptions, path string) error {
 		reportPlayReview(o.changesNotSentForReview)
 		return nil
 	}
-	path, project, err := playBundlePath(path)
+	path, project, identity, bundle, size, err := openPlayBundle(path)
 	if err != nil {
 		return err
-	}
-	bundle, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("open the App Bundle from nsgo build -target android -channel store: %w", err)
 	}
 	defer bundle.Close()
-	info, err := bundle.Stat()
+	if err := runPlayUploadPreflight(bundle, size, rel(path), project); err != nil {
+		return err
+	}
+	cfg, err := loadPlayBundleConfig(o.listings, project, identity.Package, o.track)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("expected an App Bundle file at %s", rel(path))
-	}
-	identity, err := apk.ReadBundleIdentity(bundle, info.Size())
-	if err != nil {
-		return fmt.Errorf("read App Bundle %s: %w", rel(path), err)
-	}
-	if project != nil && identity.Package != project.ID {
-		return fmt.Errorf("App Bundle package %q differs from the project's ID %q", identity.Package, project.ID)
-	}
-	if err := runPlayUploadPreflight(bundle, info.Size(), rel(path), project); err != nil {
-		return err
-	}
-	notes, listingsDir, manifestDataSafety, err := loadPlayBundleListings(o.listings, project, identity.Package)
+	dataSafety, err := resolveAndLoadPlayDataSafety(o.dataSafety, cfg.dataSafety, cfg.listingsDir, "", project)
 	if err != nil {
 		return err
 	}
-	dataSafety, err := resolveAndLoadPlayDataSafety(o.dataSafety, manifestDataSafety, listingsDir, "", project)
-	if err != nil {
-		return err
+	if o.dryRun {
+		reportPlayBundleDryRun(identity, path, o, cfg)
+		return nil
 	}
 	client, err := playPublishClient(ctx, o.client)
 	if err != nil {
 		return err
 	}
-	if err := uploadGooglePlayBundle(ctx, client, identity, bundle, info.Size(), o, notes); err != nil {
+	uploadResult, err := uploadGooglePlayBundleWithTesters(ctx, client, identity, bundle, size, o, cfg.notes, cfg.testers)
+	if err != nil {
 		return err
 	}
 	result := ""
 	switch {
 	case o.fraction != nil:
 		result = fmt.Sprintf(" (staged rollout at %g)", *o.fraction)
-	case o.track == "production" || strings.HasSuffix(o.track, ":production"):
+	case isProductionTrack(o.track):
 		result = " (full rollout, 100%)"
 	}
 	done("committed %s version code %d to Google Play track %s%s", identity.Package, identity.VersionCode, o.track, result)
@@ -133,6 +143,7 @@ func publishPlay(ctx context.Context, o playPublishOptions, path string) error {
 			return err
 		}
 	}
+	reportPlayTestingChanges(uploadResult)
 	reportPlayReview(o.changesNotSentForReview)
 	return nil
 }
@@ -198,44 +209,6 @@ func playBundlePath(path string) (string, *project, error) {
 	return found, p, nil
 }
 
-func loadPlayBundleListings(dir string, p *project, pkg string) ([]playReleaseNote, string, string, error) {
-	if dir == "" && p == nil {
-		return nil, "", "", nil // An explicit AAB has no associated project or listings directory.
-	}
-	optional := dir == "" && p.Store.Dir == ""
-	dir = resolveStoreListingsDir(dir, ".", p)
-	listings, err := loadStoreListings(dir, p)
-	if err != nil {
-		if optional && errors.Is(err, os.ErrNotExist) {
-			var pathErr *os.PathError
-			if errors.As(err, &pathErr) && pathErr.Path == filepath.Join(dir, "listing.yaml") {
-				return nil, dir, "", nil
-			}
-		}
-		return nil, "", "", err
-	}
-	if id := listings.Manifest.GooglePlay.PackageName; id != "" && id != pkg {
-		return nil, "", "", fmt.Errorf("Google Play listings package %q differs from the App Bundle package %q", id, pkg)
-	}
-	notes := listings.playReleaseNotes()
-	seen := make(map[string]bool, len(notes))
-	var errs []string
-	for _, note := range notes {
-		if !validGooglePlayLocales[note.Language] {
-			return nil, "", "", fmt.Errorf("unsupported Google Play release notes locale %q", note.Language)
-		}
-		if seen[note.Language] {
-			return nil, "", "", fmt.Errorf("duplicate Google Play release notes locale %q", note.Language)
-		}
-		seen[note.Language] = true
-		validateOptionalLen(&errs, note.Language+"/listing.yaml", "google_play release_notes", note.Text, googlePlayReleaseNotesMax)
-	}
-	if len(errs) > 0 {
-		return nil, "", "", errors.New(strings.Join(errs, "\n"))
-	}
-	return notes, listings.Dir, listings.DataSafety, nil
-}
-
 type playTrack struct {
 	ID       string        `json:"track"`
 	Releases []playRelease `json:"releases"`
@@ -263,41 +236,49 @@ func (r playRelease) staged() bool {
 
 // uploadGooglePlayBundle checks the track before uploading, then commits the
 // bundle and its release notes in the same edit.
-func uploadGooglePlayBundle(ctx context.Context, c *googlePlayClient, app apk.BundleIdentity, bundle io.ReaderAt, size int64, o playPublishOptions, notes []playReleaseNote) (err error) {
+func uploadGooglePlayBundle(ctx context.Context, c *googlePlayClient, app apk.BundleIdentity, bundle io.ReaderAt, size int64, o playPublishOptions, notes []playReleaseNote) error {
+	_, err := uploadGooglePlayBundleWithTesters(ctx, c, app, bundle, size, o, notes, playTrackTesters{})
+	return err
+}
+
+// uploadGooglePlayBundleWithTesters checks or creates the track before uploading,
+// commits the bundle and its release notes, and applies any declared track testers
+// idempotently in the same edit.
+func uploadGooglePlayBundleWithTesters(ctx context.Context, c *googlePlayClient, app apk.BundleIdentity, bundle io.ReaderAt, size int64, o playPublishOptions, notes []playReleaseNote, testers playTrackTesters) (res playBundleUploadResult, err error) {
 	if err := o.validate(); err != nil {
-		return err
+		return playBundleUploadResult{}, err
 	}
 	editID, editPath, err := c.openEdit(ctx, app.Package)
 	if err != nil {
-		return err
+		return playBundleUploadResult{}, err
 	}
 	defer c.discardFailedEdit(ctx, editPath, &err)
-	current, err := readGooglePlayTrack(ctx, c, editPath, o.track)
+	current, created, err := ensureGooglePlayTrack(ctx, c, editPath, o.track, testers.declared)
 	if err != nil {
-		return err
+		return playBundleUploadResult{}, err
 	}
 	var highest int64
 	for _, release := range current.Releases {
 		if o.fraction != nil && release.staged() {
-			return fmt.Errorf("Google Play track %q already has a staged release; finish it before starting another", o.track)
+			return playBundleUploadResult{}, fmt.Errorf("Google Play track %q already has a staged release; finish it before starting another", o.track)
 		}
 		for _, code := range release.VersionCodes {
 			n, err := strconv.ParseInt(code, 10, 64)
 			if err != nil || n <= 0 {
-				return fmt.Errorf("Google Play track %q returned an invalid version code %q", o.track, code)
+				return playBundleUploadResult{}, fmt.Errorf("Google Play track %q returned an invalid version code %q", o.track, code)
 			}
 			highest = max(highest, n)
 		}
 	}
 	if app.VersionCode <= highest {
-		return fmt.Errorf("bundle version code %d must exceed Google Play track %q's highest version code %d", app.VersionCode, o.track, highest)
+		return playBundleUploadResult{}, fmt.Errorf("bundle version code %d must exceed Google Play track %q's highest version code %d", app.VersionCode, o.track, highest)
 	}
 	uploaded, err := c.uploadBundle(ctx, app.Package, editID, bundle, size)
 	if err != nil {
-		return fmt.Errorf("upload App Bundle to Google Play: %w", err)
+		return playBundleUploadResult{}, fmt.Errorf("upload App Bundle to Google Play: %w", err)
 	}
 	if uploaded != app.VersionCode {
-		return fmt.Errorf("Google Play returned version code %d for bundle version code %d", uploaded, app.VersionCode)
+		return playBundleUploadResult{}, fmt.Errorf("Google Play returned version code %d for bundle version code %d", uploaded, app.VersionCode)
 	}
 	release := playRelease{
 		VersionCodes:        []string{strconv.FormatInt(uploaded, 10)},
@@ -317,9 +298,25 @@ func uploadGooglePlayBundle(ctx context.Context, c *googlePlayClient, app apk.Bu
 	}
 	current.Releases = append(current.Releases, release)
 	if err := c.writeTrack(ctx, editPath, current); err != nil {
-		return err
+		return playBundleUploadResult{}, err
 	}
-	return c.commitEdit(ctx, editPath, o.changesNotSentForReview)
+	var testersUpdated bool
+	if testers.declared {
+		testersUpdated, err = syncGooglePlayTesters(ctx, c, editPath, current.ID, testers.groups)
+		if err != nil {
+			return playBundleUploadResult{}, err
+		}
+	}
+	if err := c.commitEdit(ctx, editPath, o.changesNotSentForReview); err != nil {
+		return playBundleUploadResult{}, err
+	}
+	return playBundleUploadResult{
+		trackID:        current.ID,
+		trackCreated:   created,
+		testersApplied: testers.declared,
+		testersUpdated: testersUpdated,
+		testerCount:    len(testers.groups),
+	}, nil
 }
 
 // updateGooglePlayRollout changes the only staged release in place. Increase,

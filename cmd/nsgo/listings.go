@@ -85,13 +85,14 @@ type appStoreManifestConfig struct {
 }
 
 type googlePlayManifestConfig struct {
-	PackageName     string `yaml:"package_name"`
-	DefaultLanguage string `yaml:"default_language"`
-	ContactEmail    string `yaml:"contact_email"`
-	ContactWebsite  string `yaml:"contact_website"`
-	ContactPhone    string `yaml:"contact_phone"`
-	Track           string `yaml:"track"`
-	DataSafety      string `yaml:"data_safety"`
+	PackageName     string              `yaml:"package_name"`
+	DefaultLanguage string              `yaml:"default_language"`
+	ContactEmail    string              `yaml:"contact_email"`
+	ContactWebsite  string              `yaml:"contact_website"`
+	ContactPhone    string              `yaml:"contact_phone"`
+	Track           string              `yaml:"track"`
+	DataSafety      string              `yaml:"data_safety"`
+	Testers         map[string][]string `yaml:"testers"`
 }
 
 // storeKeywords accepts either a comma-separated string or a YAML list of keywords.
@@ -892,6 +893,7 @@ func (l *storeListings) validate(targets []string) error {
 				addErr("listing.yaml: google_play.track %q contains invalid characters", l.Manifest.GooglePlay.Track)
 			}
 		}
+		validatePlayTesters(&errs, "listing.yaml", l.Manifest.GooglePlay.Testers)
 
 		seenPlayLocales := map[string]string{}
 		for _, loc := range l.Locales {

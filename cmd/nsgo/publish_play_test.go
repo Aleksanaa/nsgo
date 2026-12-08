@@ -1078,7 +1078,7 @@ func TestPlayPublishCommand(t *testing.T) {
 	}{
 		{[]string{"-target", "android", "--track", "internal", "missing.aab"}, "open the App Bundle"},
 		{[]string{"-target", "android"}, "requires -track"},
-		{[]string{"-target", "android", "-track", "internal", "-dry-run"}, "-target android takes -track"},
+		{[]string{"-target", "android", "-track", "internal", "-platform", "ios"}, "-target android takes -track"},
 		{[]string{"-target", "android", "-track", "internal", "-store", "play"}, "-target android takes -track"},
 		{[]string{"-target", "android", "-track", "production", "-rollout", "NaN", "missing.aab"}, "strictly between 0 and 1"},
 		{[]string{"-target", "android", "-track", "production", "-rollout-action", "increase"}, "increase requires -rollout"},
