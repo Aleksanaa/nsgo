@@ -260,6 +260,9 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 	if err := addIOSStoreKit(ctx, p, sys, app, simulator); err != nil {
 		return "", err
 	}
+	if err := addIOSAgeRange(ctx, p, sys, app, simulator); err != nil {
+		return "", err
+	}
 	if widgets {
 		if err := addIOSWidgets(ctx, p, app, simulator); err != nil {
 			return "", err
@@ -628,10 +631,15 @@ func writeIOSSigningProject(p *project, sys *appleOS, app, work, team string) (s
 	}
 	if p.clipParent == "" {
 		if ents := p.xcodeEntitlements(len(extensions) > 0, data["Clip"] != ""); len(ents) > 0 {
-			if err := os.WriteFile(filepath.Join(work, "App.entitlements"), encodePlist(ents), 0o644); err != nil {
-				return "", err
+			if sys != iOS {
+				delete(ents, declaredAgeRangeEntitlement)
 			}
-			data["Entitlements"] = "App.entitlements"
+			if len(ents) > 0 {
+				if err := os.WriteFile(filepath.Join(work, "App.entitlements"), encodePlist(ents), 0o644); err != nil {
+					return "", err
+				}
+				data["Entitlements"] = "App.entitlements"
+			}
 		}
 	}
 	if data["Clip"] != "" {
@@ -716,6 +724,9 @@ func (p *project) xcodeEntitlements(widgets, clip bool) map[string]any {
 	}
 	if p.Apple.SignInWithApple {
 		ents[signInWithAppleEntitlement] = signInWithApple()
+	}
+	if p.IOS.DeclaredAgeRange {
+		ents[declaredAgeRangeEntitlement] = true
 	}
 	if clip {
 		ents["com.apple.developer.associated-appclip-app-identifiers"] = []any{"$(AppIdentifierPrefix)" + p.AppClip.ID}

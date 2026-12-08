@@ -1083,6 +1083,8 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.post(driver.Event{Kind: driver.EventSignInWithApple, Count: it.Count, Index: int(state)})
 		case driver.ItemPurchase:
 			a.purchase(it.Count, *it.Purchase())
+		case driver.ItemAgeRange:
+			a.ageRange(it.Count, *it.AgeRange())
 		case driver.ItemPermission:
 			a.permission(&it)
 		case driver.ItemPickImages:

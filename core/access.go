@@ -72,6 +72,8 @@ const (
 	AccessSignInWithApple = "signInWithApple"
 	// AccessPurchases is in-app purchases: the store's products, buying them, their transactions and updates.
 	AccessPurchases = "purchases"
+	// AccessAgeRange is the platform's declared age range and supervision signals (RequestAgeRange).
+	AccessAgeRange = "ageRange"
 	// AccessSecrets is the app's secure store (Scope.Secrets), with Resource the service of a refused item.
 	AccessSecrets = "secrets"
 	// AccessPermissions is checking, asking for and opening the settings of the system's permissions, by the permission's key (AccessRequest.Resource), and guiding the user to give them.
@@ -179,6 +181,7 @@ const (
 	serviceBiometrics         service = "biometrics"
 	serviceSignInWithApple    service = "signInWithApple"
 	servicePurchases          service = "purchases"
+	serviceAgeRange           service = "ageRange"
 	serviceSecrets            service = "secrets"
 	servicePermissions        service = "permissions"
 	serviceHost               service = "host"
@@ -243,6 +246,8 @@ func serviceRuleOf(kind service) (serviceRule, bool) {
 		return serviceRule{permission: AccessSignInWithApple}, true
 	case servicePurchases:
 		return serviceRule{permission: AccessPurchases}, true
+	case serviceAgeRange:
+		return serviceRule{permission: AccessAgeRange}, true
 	case serviceSecrets:
 		return serviceRule{permission: AccessSecrets}, true
 	case servicePermissions:

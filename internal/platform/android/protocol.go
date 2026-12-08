@@ -633,9 +633,17 @@ const capWebSubresources = 2
 // capNowPlaying is the fifth capability byte's bit for a runtime that reads extNowPlaying and publishes through a MediaSession (Protocol.CAP_NOW_PLAYING): one built before it leaves the bit clear and reports Env.CanShowNowPlaying false.
 const capNowPlaying = 4
 
+// capAgeSignals is the fifth capability byte's bit for a runtime that reads extAgeSignals with Play's Age Signals SDK on the classpath (Protocol.CAP_AGE_SIGNALS): one built before it or without the SDK leaves the bit clear and reports Env.CanRequestAgeRange false.
+const capAgeSignals = 8
+
 // nowPlayingSupported reports whether a runtime with these third and fifth capability bytes publishes Now Playing: it reads extNowPlaying, an extended message, only when it also reads extended messages.
 func nowPlayingSupported(third, fifth byte) bool {
 	return fifth&capNowPlaying != 0 && third&capExtendedMessages != 0
+}
+
+// ageSignalsSupported reports whether a runtime with these third and fifth capability bytes answers extAgeSignals.
+func ageSignalsSupported(third, fifth byte) bool {
+	return fifth&capAgeSignals != 0 && third&capExtendedMessages != 0
 }
 
 // readFifthCapabilities reads the fifth capability byte, which ends the environment after the fourth, whose bits are all taken; a runtime built before it, which ends at the fourth, reads as having none of its bits. Its bits: capWebSnapshot, capWebSubresources and capNowPlaying.

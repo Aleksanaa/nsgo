@@ -56,6 +56,7 @@ type Env struct {
 	miniSignIn              *Signal[bool]
 	miniAPIs                *Signal[MiniProgramAPI]
 	purchases               *Signal[bool]
+	ageRange                *Signal[bool]
 	canRequestReview        *Signal[bool]
 	gameServices            *Signal[bool]
 	cloudStorage            *Signal[bool]
@@ -180,6 +181,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		miniSignIn:          f(),
 		miniAPIs:            NewSignal(cx, MiniProgramAPI(0)),
 		purchases:           f(),
+		ageRange:            f(),
 		canRequestReview:    f(),
 		gameServices:        f(),
 		cloudStorage:        f(),
@@ -447,6 +449,7 @@ func (e *Env) applyGroup(group driver.EnvLazy, v Environment, seed bool) {
 	}
 	if group&driver.EnvLazyStore != 0 {
 		setBool(e.purchases, v.Purchases)
+		setBool(e.ageRange, v.AgeRange)
 		setBool(e.canRequestReview, v.CanRequestReview)
 		setBool(e.gameServices, v.CanUseGameServices)
 	}
@@ -727,6 +730,12 @@ func (e *Env) HasMiniProgramAPI(api MiniProgramAPI) bool {
 func (e *Env) CanPurchase() bool {
 	e.resolve(driver.EnvLazyStore)
 	return e.purchases.Get()
+}
+
+// CanRequestAgeRange reports whether RequestAgeRange reaches a platform age-signals API here: Apple Declared Age Range on iOS 26+ when nsgo.yaml sets ios.declared_age_range, or Google Play Age Signals on Android when packaged.
+func (e *Env) CanRequestAgeRange() bool {
+	e.resolve(driver.EnvLazyStore)
+	return e.ageRange.Get()
 }
 
 // CanRequestReview reports whether Scope.RequestReview can ask the platform's store for an in-app rating prompt here.

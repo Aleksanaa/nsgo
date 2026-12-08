@@ -25,6 +25,8 @@ var (
 	andDiskSpaceReplies  driver.Service[func(*surface, *reader)]
 	andNowPlaying        driver.Service[func(*surface, uint32, *driver.NowPlayingUpdate)]
 	andNowPlayingCmd     driver.Service[func(*surface, *reader)]
+	andAgeSignals        driver.Service[func(*surface, uint32, uint32)]
+	andAgeSignalsReply   driver.Service[func(*surface, []byte)]
 	andAudioStage        driver.Service[func(*surface, uint32, *driver.MountBatch)]
 	andAudioLimit        driver.Service[func(*surface, uint32, *driver.MountBatch) *driver.MountBatch]
 	andAudioReport       driver.Service[func(*surface, *reader)]
@@ -91,6 +93,12 @@ func (*surface) EnableNowPlaying() {
 	andNowPlayingCmd.Enable((*surface).nowPlayingCommand)
 }
 
+// EnableAgeRange implements driver.AgeRangeEnabler.
+func (*surface) EnableAgeRange() {
+	andAgeSignals.Enable((*surface).ageSignals)
+	andAgeSignalsReply.Enable((*surface).ageSignalsReply)
+}
+
 // EnableAudio implements driver.AudioEnabler.
 func (s *surface) EnableAudio() {
 	s.enableImageLoad()
@@ -130,6 +138,7 @@ func (*overlay) EnableCamera()         { (*surface)(nil).EnableCamera() }
 func (*overlay) EnableDiscovery()      { (*surface)(nil).EnableDiscovery() }
 func (*overlay) EnableDiskSpace()      { (*surface)(nil).EnableDiskSpace() }
 func (*overlay) EnableNowPlaying()     { (*surface)(nil).EnableNowPlaying() }
+func (*overlay) EnableAgeRange()       { (*surface)(nil).EnableAgeRange() }
 func (o *overlay) EnableAudio()        { o.s.EnableAudio() }
 func (*overlay) EnableSensors()        { (*surface)(nil).EnableSensors() }
 func (*overlay) EnableSpeak()          { (*surface)(nil).EnableSpeak() }

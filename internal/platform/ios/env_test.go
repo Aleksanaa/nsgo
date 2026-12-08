@@ -14,6 +14,7 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 		camera:        true,
 		signInApple:   true,
 		purchases:     true,
+		ageRange:      true,
 		notifications: true,
 		gpu:           true,
 	}
@@ -47,6 +48,9 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 	if !tv.Purchases {
 		t.Error("tvOS: Purchases = false, want true")
 	}
+	if tv.AgeRange {
+		t.Error("tvOS: AgeRange = true, want false (tvOS has no DeclaredAgeRange)")
+	}
 	if tv.ScheduledNotifications {
 		t.Error("tvOS: ScheduledNotifications = true, want false")
 	}
@@ -63,7 +67,7 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 	applyCapabilities(&phone, driver.IdiomPhone, allProbed)
 
 	if !phone.Speech || !phone.Speak || !phone.Audio || !phone.Camera || !phone.ScanCode ||
-		!phone.HasWebView || !phone.SignInWithApple || !phone.Purchases || !phone.ScheduledNotifications ||
+		!phone.HasWebView || !phone.SignInWithApple || !phone.Purchases || !phone.AgeRange || !phone.ScheduledNotifications ||
 		!phone.GPU || !phone.AudioPlaybackControls || !phone.CanSendInput {
 		t.Errorf("iOS phone capabilities = %+v, want all probed iOS capabilities true", phone)
 	}

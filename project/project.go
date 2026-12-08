@@ -88,6 +88,8 @@ type Config struct {
 	MiniGame MiniGameConfig `yaml:"minigame"`
 	// Apple is the macOS and iOS targets' configuration.
 	Apple AppleConfig `yaml:"apple"`
+	// IOS is the iOS target's configuration.
+	IOS IOSConfig `yaml:"ios"`
 	// Cloud configures cloud storage entitlements, such as Apple iCloud key-value
 	// store and ubiquity containers.
 	Cloud CloudConfig `yaml:"cloud"`
@@ -389,6 +391,12 @@ type AppleConfig struct {
 	// Privacy adds the app's required-reason APIs, tracking settings and
 	// collected data to PrivacyInfo.xcprivacy.
 	Privacy PrivacySettings `yaml:"privacy"`
+}
+
+// IOSConfig is nsgo.yaml's ios section.
+type IOSConfig struct {
+	// DeclaredAgeRange claims com.apple.developer.declared-age-range and bundles NSGo's Declared Age Range helper framework into iOS packages (iOS 26+).
+	DeclaredAgeRange bool `yaml:"declared_age_range"`
 }
 
 // PrivacySettings holds Apple PrivacyInfo.xcprivacy declarations.

@@ -289,6 +289,13 @@ func signForStore(ctx context.Context, p *project, sys *appleOS, app string) err
 	if err := p.claimSignInWithApple(entitlements, entitlements); err != nil {
 		return err
 	}
+	if sys == iOS {
+		if err := p.claimDeclaredAgeRange(entitlements, entitlements); err != nil {
+			return err
+		}
+	} else {
+		delete(entitlements, declaredAgeRangeEntitlement)
+	}
 	if err := p.claimAppLinks(entitlements, entitlements); err != nil {
 		return err
 	}

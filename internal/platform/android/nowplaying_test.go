@@ -66,7 +66,7 @@ func TestNowPlayingCapabilityAndProtocol(t *testing.T) {
 	}
 	viewSrc := string(view)
 	// An app without android.media_playback still publishes through the session.
-	if !strings.Contains(viewSrc, "Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING);") {
+	if !regexp.MustCompile(`d\.writeByte\([^;]*Protocol\.CAP_WEB_SUBRESOURCES \| Protocol\.CAP_NOW_PLAYING\b[^;]*\);`).Match(view) {
 		t.Fatal("NsgoView.java does not advertise Protocol.CAP_NOW_PLAYING unconditionally")
 	}
 	if !strings.Contains(viewSrc, "Protocol.EXT_NOW_PLAYING") {

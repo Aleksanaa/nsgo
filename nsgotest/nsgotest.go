@@ -445,6 +445,9 @@ type App struct {
 	RefundError              error
 	// transactions numbers the transactions the model's store makes.
 	transactions int
+	// AgeRangeRequests records the age-gate slices passed to core.RequestAgeRange where the environment says AgeRange, oldest first. AgeRangeAnswer answers each request; without it an empty AgeRange (AgeUnknown) is returned.
+	AgeRangeRequests [][]int
+	AgeRangeAnswer   func(gates []int) (core.AgeRange, error)
 	// Permissions is each permission's status as the platform answers it, PermissionNotAsked for one it does not hold; a request while not asked makes it PermissionAnswers' for it, the user granting it when that has none. Start makes both maps. Under `nsgo test -target` the platform answers a permission's requests, asking the user where it does, unless the test answers it: once PermissionAnswers has an answer for it, NotificationAnswer one for notifications, or GrantPermission turned it on, the model answers its requests as headless, from the next step or settle on, and the platform never sees them. PermissionSettings are the permissions whose settings the app opened, oldest first, and Guide the permission a guide shows, "" for none: GrantPermission and CloseGuide end it.
 	Permissions        map[core.Permission]core.PermissionStatus
 	PermissionAnswers  map[core.Permission]core.PermissionStatus

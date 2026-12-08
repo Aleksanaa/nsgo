@@ -165,6 +165,8 @@ final class Protocol {
                 return true;
             case EXT_NOW_PLAYING:
                 return true;
+            case EXT_AGE_SIGNALS:
+                return true;
             default:
                 return false;
         }
@@ -267,8 +269,12 @@ final class Protocol {
     static final int EXT_DATA_SYNC = 15;
     /** Publishes or clears Now Playing metadata, artwork and supported commands (NowPlaying, nowplaying.go). */
     static final int EXT_NOW_PLAYING = 16;
+    /** Requests the user's age signals through Play's Age Signals reflection hook (AgeSignals), answered by AGE_SIGNALS_REPLY. */
+    static final int EXT_AGE_SIGNALS = 17;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_NOW_PLAYING and publishes through a MediaSession (capNowPlaying in protocol.go). */
     static final int CAP_NOW_PLAYING = 4;
+    /** The environment's fifth capability byte's bit for a runtime that reads EXT_AGE_SIGNALS with Play's Age Signals SDK present (capAgeSignals in protocol.go). */
+    static final int CAP_AGE_SIGNALS = 8;
     static final int CAP_PLAY_UPDATES = 128;
     /** The environment's third capability byte's bit for a device that plays timed vibration patterns (capHapticPatterns in protocol.go). */
     static final int CAP_HAPTIC_PATTERNS = 16;
@@ -374,6 +380,8 @@ final class Protocol {
     static final int DATA_SYNC_REPORT = 43;
     /** A media command from NowPlaying's MediaSession: revision, MediaCommandKind byte and seek position in ms. */
     static final int NOW_PLAYING_COMMAND = 44;
+    /** Answers EXT_AGE_SIGNALS with JSON (AgeSignals, agesignals.go). */
+    static final int AGE_SIGNALS_REPLY = 45;
 
     // What EXT_NOW_PLAYING asks, as nowplaying.go has them.
     static final int NOW_PLAYING_CLEAR = 0;

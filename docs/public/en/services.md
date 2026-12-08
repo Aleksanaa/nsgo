@@ -166,3 +166,24 @@ mobile.RequestOverlayPermission(cx, func(p core.OverlayPermission) {
 	}
 })
 ```
+
+## Age signals
+
+`core.RequestAgeRange` asks the platform for the device account's age range and verification or supervision status without collecting a birth date:
+
+```go
+if cx.Env().CanRequestAgeRange() {
+	core.RequestAgeRange(cx, []int{13, 16}, func(r core.AgeRange, err error) {
+		if err != nil || r.Declined {
+			return
+		}
+		if r.Lower >= 16 && r.Supervision == core.AgeSupervisionNone {
+			enableChat()
+		}
+	})
+}
+```
+
+- On iOS 26+, opt in with `ios.declared_age_range: true` in `nsgo.yaml`, which bundles the Declared Age Range helper framework and claims `com.apple.developer.declared-age-range`. Pass 1 to 3 strictly increasing age gates; a user who refuses to share returns `r.Declined == true`. Earlier iOS versions and apps without the setting report `errors.ErrUnsupported`.
+- On Android, add `com.google.android.play:age-signals` (and keep `com.google.android.play.agesignals.**` and `com.google.android.gms.tasks.**` if shrinking) so the runtime's reflection hook reaches Google Play Age Signals, returning `Lower`, `Upper` (0 for open), `Declared`, `Supervision` and `InstallID`. Without the dependency it reports `errors.ErrUnsupported`.
+- Other platforms report `errors.ErrUnsupported`. In headless tests, set `nsgotest.Environment(core.Environment{AgeRange: true})` and `App.AgeRangeAnswer`.

@@ -807,7 +807,6 @@ web:
 		}
 	}
 }
-
 func TestLoadWebOrientation(t *testing.T) {
 	for _, want := range []string{"", "any", "portrait", "landscape"} {
 		dir := t.TempDir()
@@ -823,5 +822,17 @@ func TestLoadWebOrientation(t *testing.T) {
 		if cfg.Web.Orientation != want {
 			t.Errorf("Web.Orientation = %q, want %q", cfg.Web.Orientation, want)
 		}
+	}
+}
+
+func TestLoadIOSDeclaredAgeRange(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "name: App\nios:\n  declared_age_range: true\n")
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.IOS.DeclaredAgeRange {
+		t.Fatal("IOS.DeclaredAgeRange = false, want true")
 	}
 }

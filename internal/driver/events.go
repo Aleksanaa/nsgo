@@ -341,6 +341,8 @@ const (
 	EventOverlayArea
 	// EventOverlayPlaced says where a platform that places overlays itself (OverlayPlacedByPlatform) put overlay ID: Point its origin in the root view, Index the side of its anchor it went on (OverlaySideBottom, ...) and Size its size there, less than the overlay's where the screen had no room for it, which the core then lays it out in. It has no EventMask bit.
 	EventOverlayPlaced
+	// EventAgeRange answers ItemAgeRange Count with Data, an *AgeRangeAnswer. It has no EventMask bit.
+	EventAgeRange
 )
 
 // EventOverlayArea's Index.

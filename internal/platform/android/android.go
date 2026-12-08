@@ -151,6 +151,8 @@ const (
 	msgDataSyncReport = 43
 	// msgNowPlayingCommand is a media transport command from NowPlaying's MediaSession: revision, MediaCommandKind byte and seek position in ms.
 	msgNowPlayingCommand = 44
+	// msgAgeSignalsReply answers extAgeSignals with JSON (AgeSignals.java, agesignals.go).
+	msgAgeSignalsReply = 45
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -179,6 +181,8 @@ const (
 	extDataSync = 15
 	// extNowPlaying publishes or clears Now Playing metadata, artwork and supported commands (nowplaying.go, NowPlaying.java).
 	extNowPlaying = 16
+	// extAgeSignals requests age signals through Play's Age Signals reflection hook (agesignals.go, AgeSignals.java), answered by msgAgeSignalsReply.
+	extAgeSignals = 17
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -250,6 +254,8 @@ type surface struct {
 	dataSync atomic.Bool
 	// nowPlayingCap is set once the runtime's environment says it reads extNowPlaying (capNowPlaying).
 	nowPlayingCap atomic.Bool
+	// ageSignalsCap is set once the runtime's environment says it reads extAgeSignals with Play's Age Signals SDK present (capAgeSignals).
+	ageSignalsCap atomic.Bool
 	nowPlaying    nowPlayingState
 	// perf measures the surface when an app or test asks (-fps).
 	perf *performance
@@ -619,6 +625,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.dataSync.Store(fourth&capDataSync != 0)
 			env.NowPlaying = nowPlayingSupported(third, fifth)
 			s.nowPlayingCap.Store(env.NowPlaying)
+			env.AgeRange = ageSignalsSupported(third, fifth)
+			s.ageSignalsCap.Store(env.AgeRange)
 			// The bulk hello waits for the first environment, which says whether the runtime reads extended messages: one that does not keeps both sides on complete messages (errNoExtendedMessages).
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
 				_ = s.sendExtended(extBulk, func(*writer) {})
@@ -714,6 +722,10 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		case msgNowPlayingCommand:
 			if fn, ok := andNowPlayingCmd.Get(); ok {
 				fn(s, &r)
+			}
+		case msgAgeSignalsReply:
+			if fn, ok := andAgeSignalsReply.Get(); ok {
+				fn(s, payload)
 			}
 		case msgDNS:
 			servers := make([]string, r.u32())
@@ -1317,7 +1329,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 			it.Kind == driver.ItemOpenDirectory || it.Kind == driver.ItemReleaseDirectory ||
 			it.Kind == driver.ItemRenderDrawing ||
 			it.Kind == driver.ItemDiskSpace || it.Kind == driver.ItemDiscovery ||
-			it.Kind == driver.ItemNowPlaying ||
+			it.Kind == driver.ItemNowPlaying || it.Kind == driver.ItemAgeRange ||
 			it.Kind == driver.ItemPermission && it.Permission().Name == driver.PermissionLocalNetwork
 	}
 	if slices.ContainsFunc(b.Items, outsideBatch) {
@@ -1346,6 +1358,10 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 			case driver.ItemNowPlaying:
 				if fn, ok := andNowPlaying.Get(); ok {
 					fn(s, it.Count, it.NowPlaying())
+				}
+			case driver.ItemAgeRange:
+				if fn, ok := andAgeSignals.Get(); ok {
+					fn(s, v.id, it.Count)
 				}
 			case driver.ItemPermission:
 				driver.AnswerPermission(it.Count, *it.Permission(), func(string) int { return driver.PermissionNotGated }, func(ev driver.Event) { s.dispatchTo(v.id, ev) })

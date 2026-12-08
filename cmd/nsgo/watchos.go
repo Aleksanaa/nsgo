@@ -487,6 +487,7 @@ func signWatchStore(ctx context.Context, p *project, stubApp, watchApp string) e
 	stubEnts["application-identifier"] = signedAppID(stubAppID, p.ID)
 	for _, key := range []string{
 		signInWithAppleEntitlement,
+		declaredAgeRangeEntitlement,
 		associatedDomainsEntitlement,
 		kvStoreEntitlement,
 		icloudContainersEntitlement,

@@ -1221,6 +1221,7 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.Speech = env.Speech
 	previous.Speak = env.Speak
 	previous.Purchases = env.Purchases
+	previous.AgeRange = env.AgeRange
 	previous.CanRequestReview = env.CanRequestReview
 	previous.CanUseGameServices = env.CanUseGameServices
 	previous.CloudStorage = env.CloudStorage

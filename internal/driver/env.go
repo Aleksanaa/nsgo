@@ -118,6 +118,8 @@ type Environment struct {
 	MiniProgramAPIs MiniProgramAPI
 	// Purchases says ItemPurchase reaches the platform's store here.
 	Purchases bool
+	// AgeRange says ItemAgeRange reaches the platform's age-signals API here (Apple Declared Age Range on iOS 26+ when bundled, or Google Play Age Signals on Android when packaged).
+	AgeRange bool
 	// CanRequestReview says ItemRequestReview can ask the platform's store to show an in-app rating prompt.
 	CanRequestReview bool
 	// CloudStorage says package cloud has a cloud storage backend available here: an Apple device signed into iCloud, Android with Google Play Games saved games, or a test app whose in-memory cloud store is enabled.
@@ -209,7 +211,7 @@ const (
 	EnvLazyAudio                             // Audio, AudioSchedule, AudioPlaybackControls
 	EnvLazySpeech                            // Speech, Speak
 	EnvLazyMedia                             // NowPlaying, HapticPatterns
-	EnvLazyStore                             // Purchases, CanRequestReview, CanUseGameServices
+	EnvLazyStore                             // Purchases, AgeRange, CanRequestReview, CanUseGameServices
 	EnvLazyCloud                             // CloudStorage
 	EnvLazyNotifications                     // ScheduledNotifications, NotificationActions, NotificationReply, NotificationSound
 	EnvLazyQuickLook                         // CanQuickLook
@@ -255,6 +257,7 @@ func (e *Environment) MergeLazy(group EnvLazy, src Environment) {
 	}
 	if group&EnvLazyStore != 0 {
 		e.Purchases = src.Purchases
+		e.AgeRange = src.AgeRange
 		e.CanRequestReview = src.CanRequestReview
 		e.CanUseGameServices = src.CanUseGameServices
 	}
@@ -418,6 +421,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.MiniProgramSignIn == other.MiniProgramSignIn &&
 		e.MiniProgramAPIs == other.MiniProgramAPIs &&
 		e.Purchases == other.Purchases &&
+		e.AgeRange == other.AgeRange &&
 		e.CanRequestReview == other.CanRequestReview &&
 		e.CloudStorage == other.CloudStorage &&
 		e.CanUseGameServices == other.CanUseGameServices &&

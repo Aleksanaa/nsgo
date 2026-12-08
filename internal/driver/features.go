@@ -193,6 +193,11 @@ type PurchaseEnabler interface {
 	EnablePurchases()
 }
 
+// AgeRangeEnabler is implemented by backends whose platform age-signal handling (ItemAgeRange) links on demand.
+type AgeRangeEnabler interface {
+	EnableAgeRange()
+}
+
 // NowPlayingEnabler is implemented by backends whose Now Playing media controls (ItemNowPlaying) link on demand.
 type NowPlayingEnabler interface {
 	EnableNowPlaying()

@@ -141,6 +141,7 @@ var itemNames = map[ItemKind]string{
 	ItemSystemGestures:  "system-gestures",
 	ItemCursorPoint:     "cursor-point",
 	ItemIdleTime:        "idle-time",
+	ItemAgeRange:        "age-range",
 	ItemEditMenu:        "edit-menu",
 	ItemImageCacheLimit: "image-cache-limit",
 	ItemAppClipOverlay:  "app-clip-overlay",
@@ -194,6 +195,8 @@ func (it *MountItem) TraceLine() string {
 		fmt.Fprintf(&b, " %d %s %q", it.Count, s.Command, s.Text)
 	case ItemPurchase:
 		fmt.Fprintf(&b, " %d %s", it.Count, it.Purchase().Command)
+	case ItemAgeRange:
+		fmt.Fprintf(&b, " %d %v", it.Count, it.AgeRange().Gates)
 	case ItemImageCacheLimit:
 		fmt.Fprintf(&b, " %d", it.Bytes)
 	}

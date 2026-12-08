@@ -12,6 +12,7 @@ type capabilities struct {
 	camera        bool
 	signInApple   bool
 	purchases     bool
+	ageRange      bool
 	notifications bool
 	gpu           bool
 }
@@ -36,6 +37,7 @@ func applyCapabilities(env *driver.Environment, idiom driver.Idiom, c capabiliti
 	env.HasWebView = !tv
 	env.SignInWithApple = c.signInApple
 	env.Purchases = c.purchases
+	env.AgeRange = !tv && c.ageRange
 	// tvOS's center shows badges only.
 	env.ScheduledNotifications = !tv && c.notifications
 	env.NotificationActions = !tv && c.notifications

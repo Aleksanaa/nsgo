@@ -866,6 +866,7 @@ func (iosEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 		}
 		if group&driver.EnvLazyStore != 0 {
 			env.Purchases = apple.PurchasesAvailable()
+			env.AgeRange = !tv && apple.AgeRangeAvailable()
 			env.CanRequestReview = !tv && apple.ReviewAvailable()
 			env.CanUseGameServices = apple.GameServicesAvailable()
 			iosProbed.Or(uint32(driver.EnvLazyStore))
@@ -934,11 +935,12 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	var lazyMask driver.EnvLazy
 	isTV := idiom == driver.IdiomTV
 
-	var purchasesOK, reviewOK, gameOK bool
+	var purchasesOK, ageRangeOK, reviewOK, gameOK bool
 	if lazy && probed&driver.EnvLazyStore == 0 {
 		lazyMask |= driver.EnvLazyStore
 	} else {
 		purchasesOK = apple.PurchasesAvailable()
+		ageRangeOK = !onTV() && apple.AgeRangeAvailable()
 		reviewOK = !onTV() && apple.ReviewAvailable()
 		gameOK = apple.GameServicesAvailable()
 	}
@@ -1019,6 +1021,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		camera:        cameraAvailable(),
 		signInApple:   apple.AppleSignInAvailable(),
 		purchases:     purchasesOK,
+		ageRange:      ageRangeOK,
 		notifications: notifOK,
 		gpu:           gpuOK,
 	})
@@ -1512,6 +1515,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemPurchase:
 			if handle, ok := purchases.Get(); ok {
+				handle(s, it)
+			}
+			continue
+		case driver.ItemAgeRange:
+			if handle, ok := ageRanges.Get(); ok {
 				handle(s, it)
 			}
 			continue

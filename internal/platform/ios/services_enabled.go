@@ -57,6 +57,7 @@ var (
 	renderDrawings      driver.Service[func(*surface, uint32, *driver.RenderDrawingRequest)]
 	releaseOffscreens   driver.Service[func(uint64)]
 	purchases           driver.Service[func(*surface, *driver.MountItem)]
+	ageRanges           driver.Service[func(*surface, *driver.MountItem)]
 	notifications       driver.Service[func(*surface, *driver.MountItem)]
 	biometrics          driver.Service[func(*surface, *driver.MountItem)]
 	speaks              driver.Service[func(*surface, *driver.MountItem)]
@@ -164,6 +165,20 @@ func (*surface) EnableOffscreen() { releaseOffscreens.Enable(apple.ReleaseOffscr
 func (*surface) EnablePurchases() {
 	purchases.Enable(func(s *surface, it *driver.MountItem) {
 		apple.HandlePurchase(it, s.activeWindowScene(), s.engine.Dispatch)
+	})
+}
+
+// EnableAgeRange implements driver.AgeRangeEnabler.
+func (*surface) EnableAgeRange() {
+	ageRanges.Enable(func(s *surface, it *driver.MountItem) {
+		presentation := s.topController()
+		if presentation == 0 {
+			presentation = s.viewController()
+		}
+		if presentation == 0 {
+			presentation = s.activeWindowScene()
+		}
+		apple.HandleAgeRange(it, presentation, s.engine.Dispatch)
 	})
 }
 

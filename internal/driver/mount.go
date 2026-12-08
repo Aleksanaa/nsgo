@@ -437,6 +437,8 @@ const (
 	ItemSetClipboardFiles
 	// ItemIdleTime asks for the time since the user's last input in any app and receives EventIdleTime with the same Count.
 	ItemIdleTime
+	// ItemAgeRange asks the platform for the user's age range and verification or supervision status (AgeRange); the platform answers with EventAgeRange carrying Count and Data an *AgeRangeAnswer. Sent only where the environment says AgeRange.
+	ItemAgeRange
 )
 
 // EditAction is an editing action of an input's touch edit menu (ItemEditMenu, EventEditAction).
@@ -703,6 +705,7 @@ func (m MountItem) AppleSignIn() *AppleSignInRequest {
 }
 func (m MountItem) Speak() *SpeakRequest           { v, _ := m.Payload.(*SpeakRequest); return v }
 func (m MountItem) Purchase() *PurchaseRequest     { v, _ := m.Payload.(*PurchaseRequest); return v }
+func (m MountItem) AgeRange() *AgeRangeRequest     { v, _ := m.Payload.(*AgeRangeRequest); return v }
 func (m MountItem) Notification() *Notification    { v, _ := m.Payload.(*Notification); return v }
 func (m MountItem) Permission() *PermissionRequest { v, _ := m.Payload.(*PermissionRequest); return v }
 func (m MountItem) Awake() *KeepAwake              { v, _ := m.Payload.(*KeepAwake); return v }
