@@ -12,6 +12,8 @@ import (
 // queued VideoContext commands.
 type videoState struct {
 	src          string
+	gen          uint32
+	config       *driver.VideoConfig
 	paused       bool
 	made         bool
 	repeat       bool
@@ -54,9 +56,27 @@ func (m *mounter) setVideo(v *view, c *driver.VideoConfig) {
 		v.video = &videoState{}
 	}
 	vd := v.video
+	vd.gen++
+	vd.config = c
+	gen := vd.gen
 	url := ""
 	if c.Source != "" {
-		url = m.h.imageURL(driver.ImageSource{URI: c.Source})
+		src := driver.ImageSource{URI: c.Source}
+		if !m.h.loadAsset(src, func(err error) {
+			if m.view(v.id) != v || v.video != vd || vd.gen != gen {
+				return
+			}
+			if err != nil {
+				m.videoError(v.id, err.Error())
+				return
+			}
+			m.setVideo(v, vd.config)
+			m.flushVideos()
+			m.flush()
+		}) {
+			return
+		}
+		url = m.h.imageURL(src)
 	}
 	sourceChanged := url != vd.src
 	playChanged := !vd.made || sourceChanged || c.Paused != vd.paused

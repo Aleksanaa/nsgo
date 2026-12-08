@@ -374,18 +374,34 @@ func (s *surface) openFile(f *driver.SharedFile, count uint32) {
 
 func (s *surface) imageInfo(it *driver.MountItem) {
 	ev := driver.Event{Kind: driver.EventImageInfo, Count: it.Count}
-	s.call("getImageInfo", map[string]any{"src": s.imageURL(it.Image().Source)}, func(res js.Value, ok bool) {
-		var w, h js.Value
-		if ok && res.Type() == js.TypeObject {
-			w, h = res.Get("width"), res.Get("height")
+	src := it.Image().Source
+	fetch := func() {
+		s.call("getImageInfo", map[string]any{"src": s.imageURL(src)}, func(res js.Value, ok bool) {
+			var w, h js.Value
+			if ok && res.Type() == js.TypeObject {
+				w, h = res.Get("width"), res.Get("height")
+			}
+			if w.Type() == js.TypeNumber && h.Type() == js.TypeNumber {
+				ev.Size = driver.Size{Width: driver.Points(w.Float()), Height: driver.Points(h.Float())}
+			} else {
+				ev.Text = hostError(res, "the image did not load").Error()
+			}
+			s.engine.Dispatch(ev)
+		})
+	}
+	if asset, ok := assetRelPath(src); ok && s.assetNeed != nil {
+		if !s.assetNeed(asset, func(err error) {
+			if err != nil {
+				ev.Text = err.Error()
+				s.engine.Dispatch(ev)
+				return
+			}
+			fetch()
+		}) {
+			return
 		}
-		if w.Type() == js.TypeNumber && h.Type() == js.TypeNumber {
-			ev.Size = driver.Size{Width: driver.Points(w.Float()), Height: driver.Points(h.Float())}
-		} else {
-			ev.Text = hostError(res, "the image did not load").Error()
-		}
-		s.engine.Dispatch(ev)
-	})
+	}
+	fetch()
 }
 
 // statusBar sets the navigation bar's text, which the status bar takes.

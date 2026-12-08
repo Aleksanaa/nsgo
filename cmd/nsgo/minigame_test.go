@@ -33,16 +33,16 @@ func TestMiniGameSizeLimits(t *testing.T) {
 	cases := []struct {
 		name string
 		mg   miniGamePlatform
-		z    miniGameSizes
+		z    packageSizes
 		want string
 	}{
-		{"fits", wechat, miniGameSizes{main: 3 * mb, module: 20 * mb}, ""},
-		{"main", wechat, miniGameSizes{main: 5 * mb, module: mb}, "the main package is"},
-		{"wechat module has no subpackage limit", wechat, miniGameSizes{main: mb, module: 25 * mb}, ""},
-		{"wechat total", wechat, miniGameSizes{main: mb, module: 20 * mb, subpackages: map[string]int64{"levels": 10 * mb}}, "in all its packages"},
-		{"douyin module", douyin, miniGameSizes{main: mb, module: 21 * mb}, "the module's subpackage (nsgo-app)"},
-		{"douyin subpackage", douyin, miniGameSizes{main: mb, module: mb, subpackages: map[string]int64{"a": mb, "b": 21 * mb}}, "subpackage b is"},
-		{"douyin total", douyin, miniGameSizes{main: mb, module: 15 * mb, subpackages: map[string]int64{"a": 5 * mb}}, "in all its packages"},
+		{"fits", wechat, packageSizes{main: 3 * mb, module: 20 * mb}, ""},
+		{"main", wechat, packageSizes{main: 5 * mb, module: mb}, "the main package is"},
+		{"wechat module has no subpackage limit", wechat, packageSizes{main: mb, module: 25 * mb}, ""},
+		{"wechat total", wechat, packageSizes{main: mb, module: 20 * mb, subpackages: map[string]int64{"levels": 10 * mb}}, "in all its packages"},
+		{"douyin module", douyin, packageSizes{main: mb, module: 21 * mb}, "the module's subpackage (nsgo-app)"},
+		{"douyin subpackage", douyin, packageSizes{main: mb, module: mb, subpackages: map[string]int64{"a": mb, "b": 21 * mb}}, "subpackage b is"},
+		{"douyin total", douyin, packageSizes{main: mb, module: 15 * mb, subpackages: map[string]int64{"a": 5 * mb}}, "in all its packages"},
 	}
 	for _, c := range cases {
 		err := c.mg.checkSizes(c.z)
@@ -114,7 +114,7 @@ func TestMeasureMiniGameSplitsPackages(t *testing.T) {
 	write("resources/a.png", 1000)
 	write("nsgo-app/app.wasm.br", 5000)
 	write("subpackages/levels/resources/l1.yaml", 300)
-	z := measureMiniGame(dir)
+	z := measurePackages(dir)
 	if z.main != 1100 || z.module != 5000 || z.subpackages["levels"] != 300 || z.total() != 6400 {
 		t.Fatalf("sizes = %+v", z)
 	}

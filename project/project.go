@@ -303,6 +303,8 @@ type MiniProgramConfig struct {
 	AppID              map[string]string `yaml:"appid"`
 	CustomNavigation   bool              `yaml:"custom_navigation"`
 	WeChatSpeechPlugin string            `yaml:"wechat_speech_plugin"`
+	// Subpackages move resources out of the main package, which the platforms hold to 2 MB, into subpackages of their own, each loaded before the app starts or the first time something reads one of its files.
+	Subpackages []Subpackage `yaml:"subpackages"`
 }
 
 // MiniGameConfig is nsgo.yaml's minigame section.
@@ -316,33 +318,33 @@ type MiniGameConfig struct {
 	// WebGL decides whether the game's screen draws through WebGL 2 with the shader compilers built in. Unset, the build decides from the packages the game links: package gpu, or a package outside NSGo's that calls one of core's shader compilers. False keeps the 2D screen and builds with nsgo_noshader whatever the game links; true takes WebGL 2 where the host has it even for a game that compiles no shader.
 	WebGL *bool `yaml:"webgl"`
 	// Subpackages move resources out of the main package, which the platforms hold to 4 MB, into subpackages of their own, each loaded before the game starts or the first time something reads one of its files.
-	Subpackages []MiniGameSubpackage `yaml:"subpackages"`
+	Subpackages []Subpackage `yaml:"subpackages"`
 	// FriendRanking declares the open data context NSGo's friend ranking draws in (game.json's openDataContext), which package miniprogram's ShowRanking needs. The platforms then forbid toDataURL and toTempFilePath on the game's own canvases, so it is off unless a game shows a ranking.
 	FriendRanking bool `yaml:"friend_ranking"`
 }
 
-// MiniGameSubpackage is one of nsgo.yaml's minigame.subpackages.
-type MiniGameSubpackage struct {
-	// Name names the subpackage in game.json and its folder, subpackages/<name>/: letters, digits, _ and -, starting with a letter or digit, at most 64 characters.
+// Subpackage is one of nsgo.yaml's miniprogram.subpackages or minigame.subpackages.
+type Subpackage struct {
+	// Name names the subpackage in app.json or game.json and its folder, subpackages/<name>/: letters, digits, _ and -, starting with a letter or digit, at most 64 characters.
 	Name string `yaml:"name"`
 	// Resources are the files it holds, as paths under resources/: a file, a folder and everything in it, or a path.Match pattern, which also takes everything in a folder it matches.
 	Resources []string `yaml:"resources"`
-	// Preload loads the subpackage before the game's Go code starts, as the module's own subpackage loads; otherwise it loads the first time something reads one of its files.
+	// Preload loads the subpackage before the app's Go code starts, as the module's own subpackage loads; otherwise it loads the first time something reads one of its files.
 	Preload bool `yaml:"preload"`
 }
 
 // Matches reports whether rel, a slash-separated path under resources/, is one of s's resources.
-func (s MiniGameSubpackage) Matches(rel string) bool {
+func (s Subpackage) Matches(rel string) bool {
 	for _, pattern := range s.Resources {
-		if MatchMiniGameResource(pattern, rel) {
+		if MatchSubpackageResource(pattern, rel) {
 			return true
 		}
 	}
 	return false
 }
 
-// MatchMiniGameResource reports whether rel, a slash-separated path under resources/, is pattern or lies in a folder pattern names or matches.
-func MatchMiniGameResource(pattern, rel string) bool {
+// MatchSubpackageResource reports whether rel, a slash-separated path under resources/, is pattern or lies in a folder pattern names or matches.
+func MatchSubpackageResource(pattern, rel string) bool {
 	pattern = strings.TrimSuffix(pattern, "/")
 	for p := rel; ; {
 		if ok, _ := path.Match(pattern, p); ok {
@@ -826,7 +828,10 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("nsgo.yaml: minigame.orientation %q must be portrait or landscape", c.MiniGame.Orientation)
 	}
-	if err := validateMiniGameSubpackages(c.MiniGame.Subpackages); err != nil {
+	if err := validateSubpackages("minigame.subpackages", c.MiniGame.Subpackages); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := validateSubpackages("miniprogram.subpackages", c.MiniProgram.Subpackages); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if c.MiniProgram.WeChatSpeechPlugin != "" {

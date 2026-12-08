@@ -1,4 +1,4 @@
-//go:build js && wasm && nsgominigame
+//go:build js && wasm
 
 package miniprogram
 
@@ -8,7 +8,7 @@ import (
 	"syscall/js"
 )
 
-// gameAssets finds a mini game's resources in its packages through the runtime's bridge, and loads the subpackage one is in the first time a reader needs it. nsgo.yaml's minigame.subpackages move resources into subpackages at build time (cmd/nsgo/minigame_subpackages.go), and the runtime's config.js maps each moved resource to its subpackage: those marked preload are loaded before Go starts, the others on the first read of any of their files, by the asset reader (ReadAsset, sounds, fonts), an image (image views and canvas images) or a player. The runtime loads a subpackage once whoever asks, and a load that fails is tried again on the next read; every reader waiting for it gets the failure as its error.
+// gameAssets finds a mini program's or mini game's resources in its packages through the runtime's bridge, and loads the subpackage one is in the first time a reader needs it. nsgo.yaml's miniprogram.subpackages and minigame.subpackages move resources into subpackages at build time (cmd/nsgo/minigame_subpackages.go), and the runtime's config.js maps each moved resource to its subpackage: those marked preload are loaded before Go starts, the others on the first read of any of their files, by the asset reader (ReadAsset, sounds, fonts), an image (image views, canvas images and ImageSize/PrefetchImage), a video or a player. The runtime loads a subpackage once whoever asks, and a load that fails is tried again on the next read; every reader waiting for it gets the failure as its error.
 type gameAssets struct {
 	// bridge is nsgoMP.
 	bridge js.Value

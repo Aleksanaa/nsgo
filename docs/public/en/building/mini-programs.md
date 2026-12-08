@@ -27,11 +27,17 @@ Set each platform's AppID in `nsgo.yaml`. Without one, WeChat previews with a to
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # resources kept out of the 2 MB main package
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## Limits
 
-- **2 MB.** The compressed app must fit in 2 MB. A few screens on `base` fit, as [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram) does; apps using `ui` do not yet. `build` tells you.
+- **2 MB.** The compressed module, the main package and each resource subpackage must each fit in 2 MB. A few screens on `base` fit, as [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram) does; apps using `ui` do not yet. `build` names what is too large. Move big resources into `miniprogram.subpackages` by file, folder or `path.Match` pattern under `resources/`: a subpackage loads the first time the app reads one of its files (`Scope.ReadAsset`, images, videos or bundled fonts), or before the app starts with `preload: true`.
 - **Unavailable**: web views, custom native components, shaders and `gpu`.
 - **Canvases**: QQ, Alipay and Douyin send a canvas as a picture each time it changes, so animation stutters. WeChat draws animated canvases live.
 - **Tested on WeChat only.** On Alipay, going back, keyframes and the keyboard's height do not work yet.

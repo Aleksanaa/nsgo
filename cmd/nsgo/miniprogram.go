@@ -5,6 +5,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -157,12 +158,41 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 		warnIn(ctx, "the module with -automation's agent is %s compressed, past the %s %s's package holds; builds without -automation leave the agent out",
 			formatSize(int64(len(module))), formatSize(packageLimit), mp.title)
 	}
+	// What an earlier build or a packing tool wrote would count against the limits; the project file stays, keeping the AppID a developer tool wrote.
+	for _, name := range []string{"nsgo", miniprogramSubpackage, "resources", subpackagesDir} {
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
 	stage(ctx, "writing the project")
 	if err := writeMiniProgram(p, mp, dir, module); err != nil {
 		return err
 	}
-	if main := dirSize(dir) - dirSize(filepath.Join(dir, miniprogramSubpackage)); main > packageLimit {
-		warnIn(ctx, "the main package is %s, past %s's %s: move resources the app does not need out", formatSize(main), mp.title, formatSize(packageLimit))
+	return mp.checkSizes(measurePackages(dir))
+}
+
+// checkSizes refuses a mini program whose main package or any resource subpackage passes packageLimit after the layout, naming the main package's biggest resources and miniprogram.subpackages.
+func (mp miniProgramPlatform) checkSizes(z packageSizes) error {
+	if z.main > packageLimit {
+		msg := fmt.Sprintf("the main package is %s, past the %s a %s mini program's main package holds", formatSize(z.main), formatSize(packageLimit), mp.title)
+		if len(z.biggest) == 0 {
+			return errors.New(msg)
+		}
+		names := make([]string, len(z.biggest))
+		for i, f := range z.biggest {
+			names[i] = fmt.Sprintf("%s (%s)", f.path, formatSize(f.size))
+		}
+		return fmt.Errorf("%s; its biggest resources are %s: move resources into subpackages with nsgo.yaml's miniprogram.subpackages, each a name and the resources it takes, preload: true for those the app shows first", msg, strings.Join(names, ", "))
+	}
+	names := make([]string, 0, len(z.subpackages))
+	for name := range z.subpackages {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if n := z.subpackages[name]; n > packageLimit {
+			return fmt.Errorf("subpackage %s is %s, past the %s a %s mini program's subpackage holds", name, formatSize(n), formatSize(packageLimit), mp.title)
+		}
 	}
 	return nil
 }
@@ -222,12 +252,26 @@ func buildMiniProgramModule(ctx context.Context, p *project, wasm string, env, t
 // miniprogramConfig is nsgo/config.js: what the runtime starts the app
 // with.
 type miniprogramConfig struct {
-	Platform         string            `json:"platform"`
-	Wasm             string            `json:"wasm"`
-	Subpackage       string            `json:"subpackage"`
-	CustomNavigation bool              `json:"customNavigation"`
-	SpeechPlugin     string            `json:"speechPlugin,omitempty"`
-	Env              map[string]string `json:"env"`
+	Platform         string               `json:"platform"`
+	Wasm             string               `json:"wasm"`
+	Subpackage       string               `json:"subpackage"`
+	Subpackages      []resourceSubpackage `json:"subpackages"`
+	Assets           map[string]string    `json:"assets"`
+	CustomNavigation bool                 `json:"customNavigation"`
+	SpeechPlugin     string               `json:"speechPlugin,omitempty"`
+	Env              map[string]string    `json:"env"`
+}
+
+// writeSubpackagePage writes the stub page a mini program subpackage folder must declare.
+func (mp miniProgramPlatform) writeSubpackagePage(sub string) error {
+	for name, text := range map[string]string{
+		"index.js": "Page({})\n", "index.json": "{}\n", "index." + mp.markup: "<view />\n", "index." + mp.style: "",
+	} {
+		if err := writeFile(filepath.Join(sub, name), []byte(text)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeMiniProgram writes the runtime, module and project files for mp to
@@ -269,8 +313,30 @@ func writeMiniProgram(p *project, mp miniProgramPlatform, dir string, module []b
 	if err := writeFile(filepath.Join(dir, "nsgo", "wasm_exec.js"), miniprogramExec(exec)); err != nil {
 		return err
 	}
+	sub := filepath.Join(dir, miniprogramSubpackage)
+	if err := writeFile(filepath.Join(sub, "app.wasm.br"), module); err != nil {
+		return err
+	}
+	// A subpackage holds at least one page.
+	if err := mp.writeSubpackagePage(sub); err != nil {
+		return err
+	}
+	if err := copyResources(p, filepath.Join(dir, "resources")); err != nil {
+		return err
+	}
+	layout, err := layoutResourceSubpackages(dir, "miniprogram.subpackages", p.MiniProgram.Subpackages, mp.writeSubpackagePage)
+	if err != nil {
+		return err
+	}
 	cfg := miniprogramConfig{Platform: mp.name, Wasm: "/" + miniprogramSubpackage + "/app.wasm.br", Subpackage: miniprogramSubpackage,
+		Subpackages: layout.subpackages, Assets: layout.assets,
 		CustomNavigation: p.MiniProgram.CustomNavigation, Env: map[string]string{}}
+	if cfg.Subpackages == nil {
+		cfg.Subpackages = []resourceSubpackage{}
+	}
+	if cfg.Assets == nil {
+		cfg.Assets = map[string]string{}
+	}
 	if mp.name == "wechat" && strings.TrimSpace(p.MiniProgram.WeChatSpeechPlugin) != "" {
 		cfg.SpeechPlugin = wechatSpeechPluginName
 	}
@@ -284,22 +350,7 @@ func writeMiniProgram(p *project, mp miniProgramPlatform, dir string, module []b
 	if err := writeFile(filepath.Join(dir, "nsgo", "config.js"), fmt.Appendf(nil, "module.exports = %s\n", data)); err != nil {
 		return err
 	}
-	sub := filepath.Join(dir, miniprogramSubpackage)
-	if err := writeFile(filepath.Join(sub, "app.wasm.br"), module); err != nil {
-		return err
-	}
-	// A subpackage holds at least one page.
-	for name, text := range map[string]string{
-		"index.js": "Page({})\n", "index.json": "{}\n", "index." + mp.markup: "<view />\n", "index." + mp.style: "",
-	} {
-		if err := writeFile(filepath.Join(sub, name), []byte(text)); err != nil {
-			return err
-		}
-	}
-	if err := copyResources(p, filepath.Join(dir, "resources")); err != nil {
-		return err
-	}
-	files := map[string]any{"app.json": mp.app(p)}
+	files := map[string]any{"app.json": mp.app(p, layout)}
 	if project := mp.projectFile(p, dir); project != nil {
 		files[mp.project] = project
 	}
@@ -339,15 +390,28 @@ func (mp miniProgramPlatform) rewrite(name string, data []byte) (string, []byte)
 	return name, data
 }
 
-// app is mp's app.json: the page, the module's subpackage, loaded with
-// it, and the window, colored for the app's appearance.
-func (mp miniProgramPlatform) app(p *project) map[string]any {
+// app is mp's app.json: the page, the module's subpackage and nsgo.yaml's
+// resource subpackages (preloaded ones listed in preloadRule too), and the
+// window, colored for the app's appearance.
+func (mp miniProgramPlatform) app(p *project, layout resourceLayout) map[string]any {
 	dark := p.Appearance == "dark"
 	back := map[bool]string{false: "#ffffff", true: "#000000"}[dark]
+	subPackages := []any{map[string]any{"root": miniprogramSubpackage, "name": miniprogramSubpackage, "pages": []string{"index"}}}
+	preload := []string{miniprogramSubpackage}
+	for _, s := range layout.subpackages {
+		subPackages = append(subPackages, map[string]any{
+			"root":  strings.TrimSuffix(s.Root, "/"),
+			"name":  s.Name,
+			"pages": []string{"index"},
+		})
+		if s.Preload {
+			preload = append(preload, s.Name)
+		}
+	}
 	app := map[string]any{
 		"pages":       []string{"pages/index/index"},
-		"subPackages": []any{map[string]any{"root": miniprogramSubpackage, "name": miniprogramSubpackage, "pages": []string{"index"}}},
-		"preloadRule": map[string]any{"pages/index/index": map[string]any{"network": "all", "packages": []string{miniprogramSubpackage}}},
+		"subPackages": subPackages,
+		"preloadRule": map[string]any{"pages/index/index": map[string]any{"network": "all", "packages": preload}},
 	}
 	if mp.name == "alipay" {
 		window := map[string]any{"defaultTitle": p.Name, "titleBarColor": back, "backgroundColor": back}

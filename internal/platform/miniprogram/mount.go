@@ -78,6 +78,10 @@ type host interface {
 	// imageMaskURL is a CSS-usable URL (https/http or data URI) for a tinted
 	// image's mask-image layer.
 	imageMaskURL(src driver.ImageSource) string
+	// loadAsset reports true when src can be loaded now; otherwise it loads the
+	// subpackage holding src and calls done once it has (with the surface's lock
+	// held), with nil on success or the subpackage's error on failure.
+	loadAsset(src driver.ImageSource, done func(error)) bool
 	supportsPixelImages() bool
 	// imagePixels writes a version into an image view (recoloring opaque pixels
 	// when tint != 0), or releases it for nil.
@@ -149,6 +153,8 @@ type view struct {
 	picture      bool
 	image        *driver.ImageConfig
 	imageNatural driver.Size
+	imageGen     uint32
+	imageSent    bool
 	pixelImage   *driver.ImageConfig
 	pixelTint    driver.Color
 	pixelCSS     string
@@ -630,6 +636,8 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 				m.o.op("im", v.id).str("").str("").str("")
 			}
 			v.image, v.imageNatural = nil, driver.Size{}
+			v.imageGen++
+			v.imageSent = false
 			v.pixelImage = it.Image()
 			m.placePixelImage(v)
 			break
@@ -730,12 +738,16 @@ func samplingCSS(sampling driver.ImageSampling) string {
 
 // sendImage emits the "im" op for an encoded image view, including a CSS mask
 // layer when TintColor is non-zero so opaque pixels recolor without leaking
-// untinted pixels.
+// untinted pixels. If the image is an asset in an unloaded subpackage, it loads
+// the subpackage first and emits the op (or reports the subpackage's error)
+// once the load completes.
 func (m *mounter) sendImage(v *view) {
 	c := v.image
 	if c == nil {
 		return
 	}
+	v.imageGen++
+	gen := v.imageGen
 	mode := "aspectFill"
 	switch c.ResizeMode {
 	case driver.Contain, driver.ScaleDown:
@@ -745,11 +757,30 @@ func (m *mounter) sendImage(v *view) {
 	case driver.Center:
 		mode = "center"
 	}
+	inline := imageInlineCSS(c)
 	src := ""
 	if c.Source.URI != "" || len(c.Source.Data) > 0 {
+		if !m.h.loadAsset(c.Source, func(err error) {
+			if m.view(v.id) != v || v.image == nil || v.imageGen != gen {
+				return
+			}
+			if err != nil {
+				m.send(v, driver.Event{Kind: driver.EventError, Text: err.Error()})
+				m.send(v, driver.Event{Kind: driver.EventLoadEnd})
+				return
+			}
+			m.sendImage(v)
+			m.flush()
+		}) {
+			if v.imageSent {
+				v.imageSent = false
+				m.o.op("im", v.id).str("").str(mode).str(inline)
+			}
+			return
+		}
 		src = m.h.imageURL(c.Source)
 	}
-	inline := imageInlineCSS(c)
+	v.imageSent = src != ""
 	if v.style.TintColor != 0 && src != "" {
 		maskURL := m.h.imageMaskURL(c.Source)
 		if maskURL == "" {

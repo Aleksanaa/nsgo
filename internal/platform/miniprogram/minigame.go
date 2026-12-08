@@ -51,6 +51,7 @@ func Run(app engine.App, opts Options) {
 	s.m.focusChanged = gm.focusChanged
 	assets := gameAssets{bridge: bridge}
 	s.assetPath = assets.path
+	s.assetRoots = assets.roots
 	s.assetNeed = assets.need
 	s.assetReady = assets.ready
 	s.onImageLoad = gm.invalidate
@@ -92,6 +93,9 @@ func (gm *game) submit([]byte) {
 	gm.syncKeyboard()
 	gm.invalidate()
 }
+
+// loadAsset overrides surface.loadAsset: a mini game paints images directly on the screen canvas through surface.canvasImage, which handles subpackage loading itself, rather than emitting <image> ops.
+func (*game) loadAsset(driver.ImageSource, func(error)) bool { return true }
 
 // paint is a canvas's drawing changing, which the screen paints in place.
 func (gm *game) paint(driver.NodeID, *driver.Drawing, []driver.DrawOp, driver.Size, float64, bool) string {

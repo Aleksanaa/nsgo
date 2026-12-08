@@ -12,7 +12,7 @@ import (
 	"syscall/js"
 )
 
-// assetReader reads the app's packaged files for core.Scope.ReadAsset through the host's FileSystemManager, asynchronously with readFile and no encoding, so the bytes arrive as an ArrayBuffer. It looks for a path under each root in turn and answers fs.ErrNotExist when none has it. Mini programs read from the package's resources/ folder alone, where the build copies them and where imageURL points asset: paths; a mini game, whose resources may be in subpackages, sets locate instead (minigame_assets.go).
+// assetReader reads the app's packaged files for core.Scope.ReadAsset through the host's FileSystemManager, asynchronously with readFile and no encoding, so the bytes arrive as an ArrayBuffer. It looks for a path under each root in turn and answers fs.ErrNotExist when none has it. Both mini programs and mini games set locate (minigame_assets.go) so resources laid out in subpackages are loaded on first read before reading from their folder.
 type assetReader struct {
 	// api is the platform's APIs, with WeChat's names (nsgoMP.api).
 	api js.Value

@@ -76,11 +76,13 @@ type surface struct {
 	tinted map[tintKey]js.Value
 	// files are images of bytes written for <image> to load, by key.
 	files map[string]string
-	// assetPath, when set, is the package path of an asset: path's file; nil reads them all from resources/. A mini game's resources may be in its subpackages too.
+	// assetPath, when set, is the package path of an asset: path's file; nil reads them all from resources/. Both mini programs' and mini games' resources may be in subpackages too.
 	assetPath func(p string) string
+	// assetRoots, when set, returns the package folders (with and without a leading slash) that hold an asset: path's file.
+	assetRoots func(p string) []string
 	// assetReady, when set, reports whether an asset: path can be loaded now, loading nothing: a failed image waits no longer for its backoff once the subpackage holding it has loaded.
 	assetReady func(p string) bool
-	// assetNeed, when set, reports whether an asset: path can be loaded now, and otherwise loads what holds it and calls done once it has, with the error that kept it from loading (a mini game's subpackages, minigame_assets.go).
+	// assetNeed, when set, reports whether an asset: path can be loaded now, and otherwise loads what holds it and calls done once it has, with the error that kept it from loading (minigame_assets.go).
 	assetNeed func(p string, done func(error)) bool
 	// sharedShown is set as the screen painter draws the open data context's shared canvas (package miniprogram's RankingImage), which changes on its own, so a mini game paints its screen again on the next frame.
 	sharedShown bool
@@ -760,8 +762,8 @@ func (s *surface) canvasImage(src driver.ImageSource, id driver.NodeID) *canvasI
 	})
 	im.img.Set("onload", im.onload)
 	im.img.Set("onerror", im.onerror)
-	if path, ok := strings.CutPrefix(src.URI, "asset:"); ok && len(src.Data) == 0 {
-		im.asset = strings.TrimPrefix(path, "/")
+	if path, ok := assetRelPath(src); ok {
+		im.asset = path
 	}
 	if im.asset != "" && s.assetNeed != nil {
 		ready := s.assetNeed(im.asset, func(err error) {
@@ -801,9 +803,38 @@ func (s *surface) retryImage(key string, im *canvasImage) {
 	}
 }
 
-// imageURL is where an <image> loads src: the package's resources for
-// asset: paths, a file written in the user's data for bytes, and URLs as
-// they are.
+// assetRelPath returns the path under resources/ of an asset: source with no inline bytes.
+func assetRelPath(src driver.ImageSource) (string, bool) {
+	if len(src.Data) > 0 {
+		return "", false
+	}
+	p, ok := strings.CutPrefix(src.URI, "asset:")
+	if !ok {
+		return "", false
+	}
+	p = strings.TrimPrefix(p, "/")
+	return p, p != ""
+}
+
+// loadAsset implements host: returns true when src can be loaded now; otherwise loads the subpackage holding src and calls done with s.mu held once it completes.
+func (s *surface) loadAsset(src driver.ImageSource, done func(error)) bool {
+	if s.assetNeed == nil {
+		return true
+	}
+	asset, ok := assetRelPath(src)
+	if !ok {
+		return true
+	}
+	return s.assetNeed(asset, func(err error) {
+		s.mu.Lock()
+		defer s.unlock()
+		done(err)
+	})
+}
+
+// imageURL is where an <image> loads src: the package's resources (or its
+// subpackage's) for asset: paths, a file written in the user's data for bytes,
+// and URLs as they are.
 func (s *surface) imageURL(src driver.ImageSource) string {
 	if len(src.Data) > 0 {
 		key := src.Key()
@@ -857,7 +888,7 @@ func (s *surface) imageMaskURL(src driver.ImageSource) string {
 		if data, ok := s.readResource(p); ok {
 			return dataURI(data)
 		}
-		return "/resources/" + strings.TrimPrefix(p, "/")
+		return s.imageURL(src)
 	}
 	return src.URI
 }

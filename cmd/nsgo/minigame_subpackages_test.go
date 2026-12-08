@@ -30,7 +30,7 @@ func miniGameSubpackagesOf(t *testing.T, mg miniGamePlatform, data []byte) []str
 }
 
 // miniGameTestProject is a project whose resources hold files, each of the given size, and whose minigame.subpackages are subs.
-func miniGameTestProject(t *testing.T, files map[string]int, subs ...projectcfg.MiniGameSubpackage) *project {
+func miniGameTestProject(t *testing.T, files map[string]int, subs ...projectcfg.Subpackage) *project {
 	t.Helper()
 	p := &project{Dir: t.TempDir(), Name: "Demo", ID: "dev.demo"}
 	for name, n := range files {
@@ -69,8 +69,8 @@ func TestMiniGameSubpackagesLayout(t *testing.T) {
 				"sprites/monsters/ch2_a.png":  300,
 				"sprites/monsters/shared.png": 50,
 			},
-				projectcfg.MiniGameSubpackage{Name: "shared", Resources: []string{"sprites/chars/", "audio"}, Preload: true},
-				projectcfg.MiniGameSubpackage{Name: "chapter1", Resources: []string{"sprites/monsters/ch1_*"}},
+				projectcfg.Subpackage{Name: "shared", Resources: []string{"sprites/chars/", "audio"}, Preload: true},
+				projectcfg.Subpackage{Name: "chapter1", Resources: []string{"sprites/monsters/ch1_*"}},
 			)
 			p.LaunchScreen = &projectcfg.LaunchScreen{Background: "#0b1020", Progress: "#f2c14e"}
 			dir := t.TempDir()
@@ -108,8 +108,8 @@ func TestMiniGameSubpackagesLayout(t *testing.T) {
 					t.Errorf("assets[%s] = %q, want %q", k, cfg.Assets[k], v)
 				}
 			}
-			if len(cfg.Subpackages) != 2 || cfg.Subpackages[0] != (miniGameSubpackage{"shared", "subpackages/shared/", true, 1220 + int64(len("module.exports = {}\n"))}) ||
-				cfg.Subpackages[1] != (miniGameSubpackage{"chapter1", "subpackages/chapter1/", false, 300 + int64(len("module.exports = {}\n"))}) {
+			if len(cfg.Subpackages) != 2 || cfg.Subpackages[0] != (resourceSubpackage{"shared", "subpackages/shared/", true, 1220 + int64(len("module.exports = {}\n"))}) ||
+				cfg.Subpackages[1] != (resourceSubpackage{"chapter1", "subpackages/chapter1/", false, 300 + int64(len("module.exports = {}\n"))}) {
 				t.Errorf("config subpackages = %+v", cfg.Subpackages)
 			}
 			if cfg.ModuleBytes != dirSize(filepath.Join(dir, "nsgo-app")) || cfg.Loader != (minigameLoader{"#0b1020", "#f2c14e"}) {
@@ -119,7 +119,7 @@ func TestMiniGameSubpackagesLayout(t *testing.T) {
 				t.Errorf("layout = %+v", layout)
 			}
 			// Measured after the layout, the subpackages leave the main package.
-			z := measureMiniGame(dir)
+			z := measurePackages(dir)
 			if z.subpackages["shared"] != cfg.Subpackages[0].Bytes || z.subpackages["chapter1"] != cfg.Subpackages[1].Bytes {
 				t.Errorf("sizes = %+v", z)
 			}
@@ -145,11 +145,11 @@ func TestMiniGameSubpackagesLayoutRefusals(t *testing.T) {
 	mg, _ := miniGamePlatformOf("minigame_wechat")
 	for _, tc := range []struct {
 		name string
-		subs []projectcfg.MiniGameSubpackage
+		subs []projectcfg.Subpackage
 		want string
 	}{
-		{"two take a file", []projectcfg.MiniGameSubpackage{{Name: "a", Resources: []string{"lv*"}}, {Name: "b", Resources: []string{"*.png"}}}, "resources/lv1.png is in two"},
-		{"takes nothing", []projectcfg.MiniGameSubpackage{{Name: "a", Resources: []string{"lv1.png", "missing/"}}}, `a: "missing/" takes no file`},
+		{"two take a file", []projectcfg.Subpackage{{Name: "a", Resources: []string{"lv*"}}, {Name: "b", Resources: []string{"*.png"}}}, "resources/lv1.png is in two"},
+		{"takes nothing", []projectcfg.Subpackage{{Name: "a", Resources: []string{"lv1.png", "missing/"}}}, `a: "missing/" takes no file`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := miniGameTestProject(t, map[string]int{"lv1.png": 10, "lv2.yaml": 10}, tc.subs...)
@@ -169,7 +169,7 @@ func TestMiniGameMainPackageErrorNamesResources(t *testing.T) {
 	if _, err := writeMiniGame(miniGameTestProject(t, files), mg, dir, []byte("module"), false); err != nil {
 		t.Fatal(err)
 	}
-	err := mg.checkSizes(measureMiniGame(dir))
+	err := mg.checkSizes(measurePackages(dir))
 	if err == nil {
 		t.Fatal("a 4.5 MB main package passed")
 	}
@@ -179,21 +179,21 @@ func TestMiniGameMainPackageErrorNamesResources(t *testing.T) {
 		}
 	}
 	dir = t.TempDir()
-	p := miniGameTestProject(t, files, projectcfg.MiniGameSubpackage{Name: "monsters", Resources: []string{"monsters"}})
+	p := miniGameTestProject(t, files, projectcfg.Subpackage{Name: "monsters", Resources: []string{"monsters"}})
 	if _, err := writeMiniGame(p, mg, dir, []byte("module"), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := mg.checkSizes(measureMiniGame(dir)); err != nil {
+	if err := mg.checkSizes(measurePackages(dir)); err != nil {
 		t.Fatalf("with the monsters in a subpackage: %v", err)
 	}
 	// Douyin holds a subpackage to 20 MB, counted after the layout.
 	douyin, _ := miniGamePlatformOf("minigame_douyin")
 	dir = t.TempDir()
-	p = miniGameTestProject(t, map[string]int{"big/a.bin": 21 * mb}, projectcfg.MiniGameSubpackage{Name: "big", Resources: []string{"big"}})
+	p = miniGameTestProject(t, map[string]int{"big/a.bin": 21 * mb}, projectcfg.Subpackage{Name: "big", Resources: []string{"big"}})
 	if _, err := writeMiniGame(p, douyin, dir, []byte("module"), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := douyin.checkSizes(measureMiniGame(dir)); err == nil || !strings.Contains(err.Error(), "subpackage big is") {
+	if err := douyin.checkSizes(measurePackages(dir)); err == nil || !strings.Contains(err.Error(), "subpackage big is") {
 		t.Fatalf("a 21 MB Douyin subpackage: %v", err)
 	}
 }

@@ -134,6 +134,6 @@ build:
 # store: { dir: store }     # 商店列表目录（按语言存放的 YAML 和 Markdown）
 # registries: { "@acme": https://nsgo.acme.example/registry.yaml, "@team": tools/registry.yaml }  # 供 nsgo add @名称/条目 使用的自定义注册表
 # plugins: { github.com/nsgo-dev/nsgo-tsx/cmd/nsgo-tsx: { limits: default } }  # go.mod 声明的、加入 build、dev、check 和 test 的工具及其设置：见“插件”
-# miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false }  # 小程序的设置
+# miniprogram: { appid: { wechat: wx0123456789abcdef, alipay: "2021000000000000" }, custom_navigation: false, subpackages: [{ name: art, resources: [art], preload: false }] }  # 小程序的设置
 # minigame: { appid: { wechat: wx0123456789abcdef }, orientation: landscape, ios_high_performance: false, webgl: false, subpackages: [{ name: levels, resources: [levels], preload: false }] }  # 小游戏的设置
 ```

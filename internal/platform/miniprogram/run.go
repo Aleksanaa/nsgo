@@ -31,15 +31,23 @@ func Run(app engine.App, opts Options) {
 	if id == "" {
 		id = "default"
 	}
+	assets := gameAssets{bridge: bridge}
+	s.assetPath = assets.path
+	s.assetRoots = assets.roots
+	s.assetNeed = assets.need
+	s.assetReady = assets.ready
+	reader := &assetReader{api: s.api, locate: assets.locate}
 	updater := s.initUpdates(opts)
 	s.engine = engine.Start(s, app, engine.Options{
 		Size: size, Environment: s.env, Appearance: opts.Appearance, AuthoredFontSizes: opts.AuthoredFontSizes,
 		Updater:   updater,
 		Storage:   engine.NewStorage(&storage{api: s.api, prefix: "nsgo:" + id + ":"}),
 		Secrets:   s.secretsStore(),
-		ReadAsset: newAssetReader(s.api, packageResourceRoots...).read,
+		ReadAsset: reader.read,
 	})
-	s.registerFonts(opts.Fonts)
+	if len(opts.Fonts) > 0 {
+		go s.registerFonts(opts.Fonts, reader.read)
+	}
 	s.registerAutomation()
 	s.bridge.Set("event", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		s.event(args)

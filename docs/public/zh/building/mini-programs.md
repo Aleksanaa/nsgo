@@ -27,11 +27,17 @@ nsgo dev -target miniprogram_wechat
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # 放到 2 MB 主包之外的资源
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## 限制
 
-- **2 MB**：应用压缩后不能超过 2 MB。基于 `base` 的几个页面放得下，比如 [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram)；用 `ui` 的应用暂时放不下。`build` 会提示。
+- **2 MB**：压缩后的模块、主包以及每个资源分包各不能超过 2 MB。基于 `base` 的几个页面放得下，比如 [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram)；用 `ui` 的应用暂时放不下。超出时 `build` 会指出是什么太大。用 `miniprogram.subpackages` 按 `resources/` 下的文件、目录或模式把大资源移出主包：分包在应用第一次读取其中文件（`Scope.ReadAsset`、图片、视频或打包字体）时加载，设置 `preload: true` 则在应用启动前加载。
 - **不可用**：网页视图、自定义原生组件、着色器和 `gpu`。
 - **画布**：QQ、支付宝和抖音的画布每次变化都以图片发送，动画会卡顿。微信能实时绘制带动画的画布。
 - **只在微信上测试过**。支付宝暂不支持返回、关键帧动画和键盘高度。

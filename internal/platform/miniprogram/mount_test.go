@@ -2,6 +2,7 @@ package miniprogram
 
 import (
 	"encoding/json"
+	"errors"
 	"image"
 	"slices"
 	"strings"
@@ -22,6 +23,8 @@ type fakeHost struct {
 	pixelTints  []driver.Color
 	clipboard   []string
 	maskURL     string
+	assetPaths  map[string]string
+	onLoadAsset func(driver.ImageSource, func(error)) bool
 	paints      []fakePaint
 	// canvasNodes has canvases draw on canvas nodes, those in nodes once their component handed them over; loading has an image a drawing draws load.
 	canvasNodes bool
@@ -50,7 +53,11 @@ func (h *fakeHost) dispatch(ev driver.Event)     { h.events = append(h.events, e
 func (h *fakeHost) service(it *driver.MountItem) { h.services = append(h.services, it.Kind) }
 func (h *fakeHost) imageURL(src driver.ImageSource) string {
 	if p, ok := strings.CutPrefix(src.URI, "asset:"); ok {
-		return "/resources/" + strings.TrimPrefix(p, "/")
+		rel := strings.TrimPrefix(p, "/")
+		if resolved, ok := h.assetPaths[rel]; ok {
+			return resolved
+		}
+		return "/resources/" + rel
 	}
 	return "img"
 }
@@ -59,6 +66,12 @@ func (h *fakeHost) imageMaskURL(src driver.ImageSource) string {
 		return h.maskURL
 	}
 	return h.imageURL(src)
+}
+func (h *fakeHost) loadAsset(src driver.ImageSource, done func(error)) bool {
+	if h.onLoadAsset != nil {
+		return h.onLoadAsset(src, done)
+	}
+	return true
 }
 func (h *fakeHost) supportsPixelImages() bool { return h.pixelImages }
 func (h *fakeHost) imagePixels(_ driver.NodeID, pixels *image.RGBA, tint driver.Color) {
@@ -747,4 +760,128 @@ func TestImageTintColorEmitsMaskAndRefreshesOnLoadAndResize(t *testing.T) {
 	if len(h.pixelTints) != 2 || h.pixelTints[0] != 0 || h.pixelTints[1] != driver.RGBA(0x00ff00, 0.5) {
 		t.Fatalf("pixel tints = %v", h.pixelTints)
 	}
+}
+
+func TestImageAndVideoSubpackageLoading(t *testing.T) {
+	t.Run("image waits for subpackage then emits im", func(t *testing.T) {
+		var pending func(error)
+		loaded := false
+		h := &fakeHost{
+			assetPaths: map[string]string{"sprites/hero.png": "/subpackages/art/resources/sprites/hero.png"},
+			onLoadAsset: func(src driver.ImageSource, done func(error)) bool {
+				if loaded || !strings.HasPrefix(src.URI, "asset:") {
+					return true
+				}
+				pending = done
+				return false
+			},
+		}
+		m := newMounter(h)
+		m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 1, View: driver.KindImage},
+			frame(1, 0, 0, 100, 50),
+			{Kind: driver.ItemImage, ID: 1, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:sprites/hero.png"}, ResizeMode: driver.Contain}},
+		}})
+		if ims := h.ops("im"); len(ims) != 0 {
+			t.Fatalf("emitted im before subpackage loaded: %v", ims)
+		}
+		if pending == nil {
+			t.Fatal("loadAsset was not asked to load the subpackage")
+		}
+		loaded = true
+		pending(nil)
+		ims := h.ops("im")
+		if len(ims) != 1 || ims[0] != `[1,"/subpackages/art/resources/sprites/hero.png","aspectFit",""]` {
+			t.Fatalf("im ops after subpackage load = %v", ims)
+		}
+	})
+
+	t.Run("image reports subpackage error", func(t *testing.T) {
+		var pending func(error)
+		h := &fakeHost{
+			onLoadAsset: func(_ driver.ImageSource, done func(error)) bool {
+				pending = done
+				return false
+			},
+		}
+		m := newMounter(h)
+		m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 1, View: driver.KindImage},
+			{Kind: driver.ItemEvents, ID: 1, Events: 1<<driver.EventError | 1<<driver.EventLoadEnd},
+			{Kind: driver.ItemImage, ID: 1, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:sprites/hero.png"}}},
+		}})
+		pending(errors.New("miniprogram: subpackage art, which holds sprites/hero.png, did not load: network"))
+		if ims := h.ops("im"); len(ims) != 0 {
+			t.Fatalf("emitted im on failed subpackage: %v", ims)
+		}
+		if len(h.events) != 2 || h.events[0].Kind != driver.EventError || !strings.Contains(h.events[0].Text, "subpackage art") || h.events[1].Kind != driver.EventLoadEnd {
+			t.Fatalf("events = %+v, want EventError with subpackage error + EventLoadEnd", h.events)
+		}
+	})
+
+	t.Run("deleted or replaced image ignores stale callback", func(t *testing.T) {
+		var pending func(error)
+		h := &fakeHost{
+			onLoadAsset: func(src driver.ImageSource, done func(error)) bool {
+				if src.URI == "asset:slow.png" {
+					pending = done
+					return false
+				}
+				return true
+			},
+		}
+		m := newMounter(h)
+		m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 1, View: driver.KindImage},
+			{Kind: driver.ItemEvents, ID: 1, Events: 1<<driver.EventError | 1<<driver.EventLoadEnd},
+			{Kind: driver.ItemImage, ID: 1, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:slow.png"}}},
+		}})
+		m.mount(&driver.MountBatch{Items: []driver.MountItem{
+			{Kind: driver.ItemImage, ID: 1, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:fast.png"}}},
+		}})
+		pending(errors.New("late failure"))
+		if len(h.events) != 0 {
+			t.Fatalf("stale callback dispatched events: %+v", h.events)
+		}
+		if ims := h.ops("im"); len(ims) != 1 || !strings.Contains(ims[0], "/resources/fast.png") {
+			t.Fatalf("im ops = %v", ims)
+		}
+	})
+
+	t.Run("video waits for subpackage and reports error", func(t *testing.T) {
+		var pending func(error)
+		loaded := false
+		h := &fakeHost{
+			assetPaths: map[string]string{"clips/intro.mp4": "/subpackages/media/resources/clips/intro.mp4"},
+			onLoadAsset: func(_ driver.ImageSource, done func(error)) bool {
+				if loaded {
+					return true
+				}
+				pending = done
+				return false
+			},
+		}
+		m := newMounter(h)
+		m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 1, View: driver.KindVideo},
+			{Kind: driver.ItemEvents, ID: 1, Events: 1 << driver.EventError},
+			{Kind: driver.ItemVideo, ID: 1, Payload: &driver.VideoConfig{Source: "asset:clips/intro.mp4"}},
+		}})
+		if vds := h.ops("vd"); len(vds) != 0 {
+			t.Fatalf("emitted vd before subpackage loaded: %v", vds)
+		}
+		pending(errors.New("subpackage media failed"))
+		if len(h.events) != 1 || h.events[0].Kind != driver.EventError || !strings.Contains(h.events[0].Text, "subpackage media failed") {
+			t.Fatalf("video failure events = %+v", h.events)
+		}
+		// Retry mount and succeed.
+		m.mount(&driver.MountBatch{Items: []driver.MountItem{
+			{Kind: driver.ItemVideo, ID: 1, Payload: &driver.VideoConfig{Source: "asset:clips/intro.mp4"}},
+		}})
+		loaded = true
+		pending(nil)
+		if vds := h.ops("vd"); len(vds) != 1 || !strings.Contains(vds[0], "/subpackages/media/resources/clips/intro.mp4") {
+			t.Fatalf("vd ops after subpackage load = %v", vds)
+		}
+	})
 }

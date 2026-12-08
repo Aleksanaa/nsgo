@@ -1247,43 +1247,43 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// miniGameSubpackageName is a subpackage's name in nsgo.yaml's minigame.subpackages, which names its folder and its game.json entry.
-var miniGameSubpackageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+// subpackageName is a subpackage's name in nsgo.yaml's miniprogram.subpackages or minigame.subpackages, which names its folder and its manifest entry.
+var subpackageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
-// reservedMiniGameSubpackage is the subpackage the build puts the module in.
-const reservedMiniGameSubpackage = "nsgo-app"
+// reservedSubpackage is the subpackage the build puts the module in.
+const reservedSubpackage = "nsgo-app"
 
-// validateMiniGameSubpackages refuses minigame.subpackages whose names are not valid or repeat, whose resources are empty, outside resources/ or not valid patterns, and two subpackages that name the same files where that shows without the files: the same path, one path in another's folder, or a pattern that takes another's path. The build refuses a file two patterns take when it lays the files out.
-func validateMiniGameSubpackages(subs []MiniGameSubpackage) error {
+// validateSubpackages refuses miniprogram.subpackages or minigame.subpackages whose names are not valid or repeat, whose resources are empty, outside resources/ or not valid patterns, and two subpackages that name the same files where that shows without the files: the same path, one path in another's folder, or a pattern that takes another's path. The build refuses a file two patterns take when it lays the files out.
+func validateSubpackages(key string, subs []Subpackage) error {
 	type owned struct{ sub, pattern string }
 	var all []owned
 	names := map[string]string{}
 	for i, s := range subs {
-		if !miniGameSubpackageName.MatchString(s.Name) {
-			return fmt.Errorf("minigame.subpackages[%d]: name %q must be letters, digits, _ and -, starting with a letter or digit, at most 64 characters", i, s.Name)
+		if !subpackageName.MatchString(s.Name) {
+			return fmt.Errorf("%s[%d]: name %q must be letters, digits, _ and -, starting with a letter or digit, at most 64 characters", key, i, s.Name)
 		}
-		if strings.EqualFold(s.Name, reservedMiniGameSubpackage) {
-			return fmt.Errorf("minigame.subpackages[%d]: name %q is the module's own subpackage", i, s.Name)
+		if strings.EqualFold(s.Name, reservedSubpackage) {
+			return fmt.Errorf("%s[%d]: name %q is the module's own subpackage", key, i, s.Name)
 		}
 		// Folder names may not differ only in case: macOS and Windows file systems would merge them.
 		if prev, ok := names[strings.ToLower(s.Name)]; ok {
-			return fmt.Errorf("minigame.subpackages: %q and %q name the same subpackage", prev, s.Name)
+			return fmt.Errorf("%s: %q and %q name the same subpackage", key, prev, s.Name)
 		}
 		names[strings.ToLower(s.Name)] = s.Name
 		if len(s.Resources) == 0 {
-			return fmt.Errorf("minigame.subpackages %s: resources is empty; list the files, folders or patterns under resources/ it holds", s.Name)
+			return fmt.Errorf("%s %s: resources is empty; list the files, folders or patterns under resources/ it holds", key, s.Name)
 		}
 		seen := map[string]bool{}
 		for _, entry := range s.Resources {
 			pattern := strings.TrimSuffix(entry, "/")
 			if pattern == "." || pattern == "" || !fs.ValidPath(pattern) || strings.ContainsAny(pattern, "\\:\x00\r\n") {
-				return fmt.Errorf("minigame.subpackages %s: resources entry %q must be a path under resources/ with forward slashes, without .. or a leading /", s.Name, entry)
+				return fmt.Errorf("%s %s: resources entry %q must be a path under resources/ with forward slashes, without .. or a leading /", key, s.Name, entry)
 			}
 			if _, err := path.Match(pattern, ""); err != nil {
-				return fmt.Errorf("minigame.subpackages %s: resources entry %q is not a valid pattern: %v", s.Name, entry, err)
+				return fmt.Errorf("%s %s: resources entry %q is not a valid pattern: %v", key, s.Name, entry, err)
 			}
 			if seen[pattern] {
-				return fmt.Errorf("minigame.subpackages %s: resources lists %q twice", s.Name, entry)
+				return fmt.Errorf("%s %s: resources lists %q twice", key, s.Name, entry)
 			}
 			seen[pattern] = true
 			all = append(all, owned{s.Name, pattern})
@@ -1294,20 +1294,20 @@ func validateMiniGameSubpackages(subs []MiniGameSubpackage) error {
 			if a.sub == b.sub {
 				continue
 			}
-			if miniGamePatternsOverlap(a.pattern, b.pattern) || miniGamePatternsOverlap(b.pattern, a.pattern) {
-				return fmt.Errorf("minigame.subpackages: %s's %q and %s's %q take the same files; a resource goes in one subpackage", a.sub, a.pattern, b.sub, b.pattern)
+			if subpackagePatternsOverlap(a.pattern, b.pattern) || subpackagePatternsOverlap(b.pattern, a.pattern) {
+				return fmt.Errorf("%s: %s's %q and %s's %q take the same files; a resource goes in one subpackage", key, a.sub, a.pattern, b.sub, b.pattern)
 			}
 		}
 	}
 	return nil
 }
 
-// miniGamePatternsOverlap reports whether a takes b's files where that shows from the patterns alone: b is a path a takes, or a is a path in folder b. Two patterns that both take some file show only against the files.
-func miniGamePatternsOverlap(a, b string) bool {
-	if !hasMiniGameGlob(b) && MatchMiniGameResource(a, b) {
+// subpackagePatternsOverlap reports whether a takes b's files where that shows from the patterns alone: b is a path a takes, or a is a path in folder b. Two patterns that both take some file show only against the files.
+func subpackagePatternsOverlap(a, b string) bool {
+	if !hasSubpackageGlob(b) && MatchSubpackageResource(a, b) {
 		return true
 	}
-	return !hasMiniGameGlob(b) && strings.HasPrefix(a, b+"/")
+	return !hasSubpackageGlob(b) && strings.HasPrefix(a, b+"/")
 }
 
-func hasMiniGameGlob(s string) bool { return strings.ContainsAny(s, "*?[") }
+func hasSubpackageGlob(s string) bool { return strings.ContainsAny(s, "*?[") }
