@@ -107,11 +107,12 @@ type Env struct {
 	canRenderDrawings *Signal[bool]
 	secureRandom      *Signal[bool]
 	// systemDark is the system's appearance, which a forced one hides.
-	systemDark   bool
-	material     *Signal[WindowMaterial]
-	appleKeys    *Signal[bool]
-	keyCodeNames *Signal[map[string]string]
-	tokens       *Signal[hostColors]
+	systemDark       bool
+	material         *Signal[WindowMaterial]
+	appleKeys        *Signal[bool]
+	hardwareKeyboard *Signal[bool]
+	keyCodeNames     *Signal[map[string]string]
+	tokens           *Signal[hostColors]
 	// geometry is the fold geometry Tree.Resize sets; shown is it with each region's safe area.
 	geometry             *Signal[Geometry]
 	shown                *Memo[Geometry]
@@ -239,6 +240,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		secureRandom:              NewSignal(cx, true),
 		appearance:                NewSignal(cx, AppearanceSystem),
 		appleKeys:                 f(),
+		hardwareKeyboard:          f(),
 		keyCodeNames:              NewSignalFunc(cx, map[string]string(nil), maps.Equal[map[string]string]),
 		material:                  NewSignal(cx, WindowMaterialNone),
 		clear:                     f(),
@@ -381,6 +383,7 @@ func (e *Env) set(v Environment) {
 	e.version.Set(v.OSVersion)
 	e.displayServer.Set(v.DisplayServer)
 	e.appleKeys.Set(!v.Simulated && (v.OS == OSMacOS || v.OS == OSIOS) || v.AppleKeyboard)
+	e.hardwareKeyboard.Set(hasHardwareKeyboard(v))
 	e.idiom.Set(v.Idiom)
 	e.pointer.Set(pointerOf(v))
 	e.lifecycle.Set(v.Lifecycle)
@@ -1072,6 +1075,26 @@ func (e *Env) LaunchedAtLogin() bool { return e.launchedAtLogin.Get() }
 // AppleKeys reports whether shortcuts follow Apple's conventions: "mod"
 // is Command and labels use ⌘.
 func (e *Env) AppleKeys() bool { return e.appleKeys.Get() }
+
+// HardwareKeyboard reports whether a physical keyboard is connected: always
+// true on desktop platforms and Mac-idiom runs, following hardware keyboard
+// attachment on iOS, iPadOS, tvOS and Android, and true on the web where
+// navigator.keyboard is available or after a non-virtual keydown has been seen.
+func (e *Env) HardwareKeyboard() bool { return e.hardwareKeyboard.Get() }
+
+func hasHardwareKeyboard(v Environment) bool {
+	if v.HardwareKeyboard {
+		return true
+	}
+	if v.Simulated {
+		return false
+	}
+	switch v.OS {
+	case OSMacOS, OSWindows, OSLinux:
+		return true
+	}
+	return v.Idiom == IdiomMac
+}
 
 // WindowMaterial returns the material behind the window's content, or
 // WindowMaterialNone when the window is opaque: the core's part of

@@ -570,7 +570,7 @@ func newWindow(opts Options, embedded bool) *window {
 		textClosed: make(chan struct{}),
 
 		actionRefs: map[uintptr]menuRef{},
-		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, CustomCursor: true, Gamepads: true},
+		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, CustomCursor: true, HardwareKeyboard: true, Gamepads: true},
 		components: opts.Components,
 		epoch:      time.Now(),
 		embedded:   embedded,

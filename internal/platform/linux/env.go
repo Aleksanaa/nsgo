@@ -287,6 +287,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		CanReadIdleTime:     canReadIdleTime(),
 		CanWatchPointer:     canWatchPointer(),
 		CustomCursor:        true,
+		HardwareKeyboard:    true,
 
 		// A window or panel cleared of its background shows through only while the display composites (look.go).
 		WindowTransparent: w.transparent && displayComposites(),

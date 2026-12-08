@@ -20,6 +20,7 @@ func TestWindowEnvironmentReportsStayIncremental(t *testing.T) {
 		{ThermalState: ThermalFair},
 		{LowPowerMode: LowPowerOn},
 		{Battery: Battery{Level: 0.5, State: BatteryCharging}},
+		{HardwareKeyboard: true},
 		{NativeWindow: NativeHandle{Kind: NativeHandleX11, Handle: 9}},
 		{PortalParent: "wayland:abc-123"},
 	} {
@@ -42,16 +43,17 @@ func TestWindowEnvironmentReportsReachTheirReaders(t *testing.T) {
 			Text{TestID: "maximized", ContentFunc: func() string { return fmt.Sprint(e.Maximized()) }},
 			Text{TestID: "lifecycle", ContentFunc: func() string { return e.Lifecycle().String() }},
 			Text{TestID: "titlebar", ContentFunc: func() string { return fmt.Sprint(e.TitleBar().Top) }},
+			Text{TestID: "hwkb", ContentFunc: func() string { return fmt.Sprint(e.HardwareKeyboard()) }},
 		}}
 	})
 	h.commit()
-	env := Environment{WindowFrame: WindowFrame{X: 20}, Maximized: true, Lifecycle: LifecycleBackground, TitleBar: Edges{Top: 24}}
+	env := Environment{WindowFrame: WindowFrame{X: 20}, Maximized: true, Lifecycle: LifecycleBackground, TitleBar: Edges{Top: 24}, HardwareKeyboard: true}
 	h.tree.SetEnvironment(env)
 	if h.tree.full {
 		t.Fatal("the window's report forced a full resolve")
 	}
 	h.commit()
-	for id, want := range map[string]string{"frame": "20", "maximized": "true", "lifecycle": LifecycleBackground.String(), "titlebar": "24"} {
+	for id, want := range map[string]string{"frame": "20", "maximized": "true", "lifecycle": LifecycleBackground.String(), "titlebar": "24", "hwkb": "true"} {
 		if got := h.find(id).text.content; got != want {
 			t.Errorf("%s shows %q, want %q", id, got, want)
 		}
@@ -165,5 +167,64 @@ func TestEnvCanUseCloudStorage(t *testing.T) {
 	h.commit()
 	if got := h.find("cloud").text.content; got != "yes" {
 		t.Fatalf("updated CanUseCloudStorage = %q, want yes", got)
+	}
+}
+
+func TestEnvHardwareKeyboard(t *testing.T) {
+	if (Environment{HardwareKeyboard: true}).Equal(Environment{HardwareKeyboard: false}) {
+		t.Fatal("Environment.Equal ignored HardwareKeyboard")
+	}
+
+	var seen []bool
+	h := newHost(t, Size{Width: 400, Height: 300}, func(cx *Scope) Node {
+		cx.Effect(func() {
+			seen = append(seen, cx.Env().HardwareKeyboard())
+		})
+		return Text{
+			TestID: "kb",
+			ContentFunc: func() string {
+				if cx.Env().HardwareKeyboard() {
+					return "attached"
+				}
+				return "none"
+			},
+		}
+	})
+	h.commit()
+
+	for _, tc := range []struct {
+		name string
+		env  Environment
+		want bool
+	}{
+		{"default phone", Environment{}, false},
+		{"iPad detached", Environment{OS: OSIOS, Idiom: IdiomTablet, HardwareKeyboard: false}, false},
+		{"iPad attached", Environment{OS: OSIOS, Idiom: IdiomTablet, HardwareKeyboard: true}, true},
+		{"iPad detached again", Environment{OS: OSIOS, Idiom: IdiomTablet, HardwareKeyboard: false}, false},
+		{"Android tablet attached", Environment{OS: OSAndroid, Idiom: IdiomTablet, HardwareKeyboard: true}, true},
+		{"Android tablet detached", Environment{OS: OSAndroid, Idiom: IdiomTablet, HardwareKeyboard: false}, false},
+		{"macOS desktop", Environment{OS: OSMacOS, Idiom: IdiomDesktop}, true},
+		{"Windows desktop", Environment{OS: OSWindows, Idiom: IdiomDesktop}, true},
+		{"Linux desktop", Environment{OS: OSLinux, Idiom: IdiomDesktop}, true},
+		{"iOS app on Mac", Environment{OS: OSIOS, Idiom: IdiomMac}, true},
+		{"simulated mini program on macOS", Environment{OS: OSMacOS, Idiom: IdiomPhone, Simulated: true}, false},
+		{"web before keydown", Environment{OS: OSWeb, Idiom: IdiomDesktop, HardwareKeyboard: false}, false},
+		{"web after keydown", Environment{OS: OSWeb, Idiom: IdiomDesktop, HardwareKeyboard: true}, true},
+	} {
+		h.tree.SetEnvironment(tc.env)
+		h.commit()
+		wantText := "none"
+		if tc.want {
+			wantText = "attached"
+		}
+		if got := h.root.Env().HardwareKeyboard(); got != tc.want {
+			t.Errorf("%s: HardwareKeyboard() = %v, want %v", tc.name, got, tc.want)
+		}
+		if got := h.find("kb").text.content; got != wantText {
+			t.Errorf("%s: rendered %q, want %q", tc.name, got, wantText)
+		}
+	}
+	if len(seen) < 4 {
+		t.Fatalf("HardwareKeyboard effect ran %d times (%v), expected reactive updates on attach/detach", len(seen), seen)
 	}
 }

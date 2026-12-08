@@ -651,6 +651,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.fetchNoRedirect.Store(fourth&capFetchNoRedirect != 0)
 			s.dataSync.Store(fourth&capDataSync != 0)
 			env.NowPlaying = nowPlayingSupported(third, fifth)
+			env.HardwareKeyboard = fifth&capHardwareKeyboard != 0
 			s.nowPlayingCap.Store(env.NowPlaying)
 			env.AgeRange = ageSignalsSupported(third, fifth)
 			s.ageSignalsCap.Store(env.AgeRange)

@@ -292,6 +292,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		CanReadIdleTime:     true,
 		CanWatchPointer:     true,
 		CustomCursor:        true,
+		HardwareKeyboard:    true,
 
 		// The toast notifier's schedule, with daily and weekly repeats chained while the app runs and rearmed on launch.
 		ScheduledNotifications: true,

@@ -1587,6 +1587,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		CanReadIdleTime:     true,
 		CanWatchPointer:     true,
 		CustomCursor:        true,
+		HardwareKeyboard:    true,
 
 		// The center serves only an app in a bundle.
 		ScheduledNotifications: notifOK,

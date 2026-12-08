@@ -183,6 +183,11 @@ type Environment struct {
 	Simulated bool
 	// AppleKeyboard says a browser or a mini program runs on an Apple platform, where "mod" is Command as on macOS and iOS.
 	AppleKeyboard bool
+	// HardwareKeyboard says a physical keyboard is connected: true on desktop
+	// platforms, following hardware keyboard attachment on iOS, iPadOS, tvOS and
+	// Android, and on the web where navigator.keyboard is available or after a
+	// non-virtual keydown has been seen.
+	HardwareKeyboard bool
 	// KeyCodeNames maps physical positions to unmodified key names on the current keyboard layout, where the platform provides the map.
 	KeyCodeNames map[string]string
 	// HeaderHeight and LargeHeaderHeight are the heights of the system
@@ -525,6 +530,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.Pointer == other.Pointer &&
 		e.Simulated == other.Simulated &&
 		e.AppleKeyboard == other.AppleKeyboard &&
+		e.HardwareKeyboard == other.HardwareKeyboard &&
 		maps.Equal(e.KeyCodeNames, other.KeyCodeNames) &&
 		e.HeaderHeight == other.HeaderHeight &&
 		e.LargeHeaderHeight == other.LargeHeaderHeight &&

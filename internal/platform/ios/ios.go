@@ -1040,15 +1040,16 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		Lazy:                      lazyMask,
 	}
 	applyCapabilities(&env, idiom, capabilities{
-		speech:        apple.SpeechAvailable(),
-		speak:         apple.SpeakAvailable(),
-		audio:         apple.AudioAvailable(),
-		camera:        cameraAvailable(),
-		signInApple:   apple.AppleSignInAvailable(),
-		purchases:     purchasesOK,
-		ageRange:      ageRangeOK,
-		notifications: notifOK,
-		gpu:           gpuOK,
+		speech:           apple.SpeechAvailable(),
+		speak:            apple.SpeakAvailable(),
+		audio:            apple.AudioAvailable(),
+		camera:           cameraAvailable(),
+		signInApple:      apple.AppleSignInAvailable(),
+		purchases:        purchasesOK,
+		ageRange:         ageRangeOK,
+		notifications:    notifOK,
+		gpu:              gpuOK,
+		hardwareKeyboard: hardwareKeyboardAttached(),
 	})
 	env.HapticPatterns = hapticsOK
 	env.CanUseGameServices = gameOK
@@ -1161,6 +1162,8 @@ func (s *surface) observe() {
 			}
 		})
 	}
+	on(apple.Global(gameControllerPath, "GCKeyboardDidConnectNotification"), refresh)
+	on(apple.Global(gameControllerPath, "GCKeyboardDidDisconnectNotification"), refresh)
 }
 
 // uiWindow is the window the surface shows in, 0 while it is in none.

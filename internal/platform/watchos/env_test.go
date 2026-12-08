@@ -37,7 +37,7 @@ func TestBuildEnvironmentWatchOSCapabilities(t *testing.T) {
 	// watchOS has no audio playback, speech recognition, camera, code scanner, WebKit, StoreKit/Apple sign-in bridge, scheduled notifications, or custom cursors.
 	if env.Audio || env.Speech || env.Camera || env.ScanCode ||
 		env.HasWebView || env.SignInWithApple || env.Purchases || env.ScheduledNotifications ||
-		env.CustomCursor || env.ScreenColor || env.CanSendInput ||
+		env.CustomCursor || env.HardwareKeyboard || env.ScreenColor || env.CanSendInput ||
 		env.CanSetWindowLevel || env.CanPlaceWindows || env.CanSetWindowWorkspaces {
 		t.Errorf("watchOS reported unsupported capabilities as true: %+v", env)
 	}

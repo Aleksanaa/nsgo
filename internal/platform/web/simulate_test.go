@@ -17,19 +17,20 @@ func TestSimulate(t *testing.T) {
 		idiom     driver.Idiom
 		pointer   driver.Pointer
 		simulated bool
+		hwkb      bool
 	}{
-		{driver.OSIOS, driver.OSIOS, driver.IdiomPhone, driver.PointerCoarse, true},
-		{driver.OSAndroid, driver.OSAndroid, driver.IdiomPhone, driver.PointerCoarse, true},
-		{driver.OSMacOS, driver.OSMacOS, driver.IdiomDesktop, driver.PointerFine, true},
-		{driver.OSWindows, driver.OSWindows, driver.IdiomDesktop, driver.PointerFine, true},
-		{driver.OSLinux, driver.OSLinux, driver.IdiomDesktop, driver.PointerFine, true},
-		{driver.OSWeb, driver.OSWeb, driver.IdiomTablet, driver.PointerFine, false},
-		{"", driver.OSWeb, driver.IdiomTablet, driver.PointerFine, false},
+		{driver.OSIOS, driver.OSIOS, driver.IdiomPhone, driver.PointerCoarse, true, false},
+		{driver.OSAndroid, driver.OSAndroid, driver.IdiomPhone, driver.PointerCoarse, true, false},
+		{driver.OSMacOS, driver.OSMacOS, driver.IdiomDesktop, driver.PointerFine, true, true},
+		{driver.OSWindows, driver.OSWindows, driver.IdiomDesktop, driver.PointerFine, true, true},
+		{driver.OSLinux, driver.OSLinux, driver.IdiomDesktop, driver.PointerFine, true, true},
+		{driver.OSWeb, driver.OSWeb, driver.IdiomTablet, driver.PointerFine, false, false},
+		{"", driver.OSWeb, driver.IdiomTablet, driver.PointerFine, false, false},
 	} {
 		env := driver.Environment{OS: driver.OSWeb, Idiom: driver.IdiomTablet, Pointer: driver.PointerFine}
 		simulate(&env, tc.os)
-		if env.OS != tc.want || env.Idiom != tc.idiom || env.Pointer != tc.pointer || env.Simulated != tc.simulated {
-			t.Errorf("%q: OS %q, idiom %v, pointer %v, simulated %v", tc.os, env.OS, env.Idiom, env.Pointer, env.Simulated)
+		if env.OS != tc.want || env.Idiom != tc.idiom || env.Pointer != tc.pointer || env.Simulated != tc.simulated || env.HardwareKeyboard != tc.hwkb {
+			t.Errorf("%q: OS %q, idiom %v, pointer %v, simulated %v, hwkb %v", tc.os, env.OS, env.Idiom, env.Pointer, env.Simulated, env.HardwareKeyboard)
 		}
 	}
 }

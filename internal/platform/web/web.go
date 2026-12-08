@@ -3216,6 +3216,10 @@ func (s *surface) listen() {
 	// Captured, so shortcuts come before what has focus.
 	s.doc.Call("addEventListener", "keydown", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		e := args[0]
+		if !s.watch.hardwareKeyboard && isHardwareKeyDown(e.Get("key").String(), e.Get("code").String(), e.Get("isComposing").Bool(), s.env.KeyboardHeight) {
+			s.watch.hardwareKeyboard = true
+			s.updateEnv()
+		}
 		if e.Get("key").String() == "Escape" {
 			if lose, ok := webPointerLockLose.Get(); ok && lose(s) {
 				e.Call("preventDefault")

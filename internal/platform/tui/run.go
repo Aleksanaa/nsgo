@@ -68,7 +68,7 @@ func terminalEnvironment() driver.Environment {
 	if locale == "" || locale == "C" || locale == "POSIX" {
 		locale = "en"
 	}
-	return driver.Environment{OS: osname, Idiom: driver.IdiomDesktop, Pointer: driver.PointerFine, Simulated: true, Dark: true, FontScale: 1, PixelRatio: 1, Locale: locale, Lifecycle: driver.LifecycleActive, HardwareConcurrency: runtime.NumCPU()}
+	return driver.Environment{OS: osname, Idiom: driver.IdiomDesktop, Pointer: driver.PointerFine, HardwareKeyboard: true, Simulated: true, Dark: true, FontScale: 1, PixelRatio: 1, Locale: locale, Lifecycle: driver.LifecycleActive, HardwareConcurrency: runtime.NumCPU()}
 }
 
 func openScreen() (tcell.Screen, error) {

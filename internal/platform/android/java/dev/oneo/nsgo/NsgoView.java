@@ -1856,10 +1856,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             Protocol.writeString(d, first.openedURL);
             // The third capability byte's bits are all taken: a fourth ends the environment, where readEnvironment reads it only if a runtime wrote it. Its bits: Protocol.CAP_EXTENDED_SENSORS, Protocol.CAP_AUTH_SESSION, Protocol.CAP_VIDEO_PIP, Protocol.CAP_CAPTURE, Protocol.CAP_FOLDER_HANDLES, Protocol.CAP_FOLDER_PERSIST, Protocol.CAP_FETCH_NO_REDIRECT and Protocol.CAP_DATA_SYNC.
             d.writeByte(Protocol.CAP_EXTENDED_SENSORS | Protocol.CAP_AUTH_SESSION | Protocol.CAP_VIDEO_PIP | Protocol.CAP_CAPTURE | Protocol.CAP_FOLDER_HANDLES | Protocol.CAP_FOLDER_PERSIST | Protocol.CAP_FETCH_NO_REDIRECT | Protocol.CAP_DATA_SYNC);
-            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES, Protocol.CAP_NOW_PLAYING, Protocol.CAP_AGE_SIGNALS, Protocol.CAP_ATTEST and Protocol.CAP_TRIM_MEMORY.
+            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES, Protocol.CAP_NOW_PLAYING, Protocol.CAP_AGE_SIGNALS, Protocol.CAP_ATTEST, Protocol.CAP_TRIM_MEMORY and Protocol.CAP_HARDWARE_KEYBOARD.
             d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING | Protocol.CAP_TRIM_MEMORY
                     | (AgeSignals.isSdkPresent() ? Protocol.CAP_AGE_SIGNALS : 0)
-                    | (Attestation.isAvailable(getContext()) ? Protocol.CAP_ATTEST : 0));
+                    | (Attestation.isAvailable(getContext()) ? Protocol.CAP_ATTEST : 0)
+                    | (hasHardwareKeyboard(config) ? Protocol.CAP_HARDWARE_KEYBOARD : 0));
             // Current interface orientation (one bit of Protocol.ORIENTATION_*, or 0 on TV / without a display).
             d.writeByte(interfaceOrientation(config, idiom));
             // System accessibility preferences beyond the first byte: closed captions, mono audio and Switch Access.
@@ -1922,6 +1923,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (id == null || id.isEmpty()) return false;
         String lower = id.toLowerCase(java.util.Locale.ROOT);
         return lower.contains("switchaccess") || lower.contains("universalswitch");
+    }
+
+    /** Whether config reports an attached, unhidden physical QWERTY keyboard. */
+    static boolean hasHardwareKeyboard(Configuration config) {
+        return config != null
+                && config.keyboard == Configuration.KEYBOARD_QWERTY
+                && config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO;
     }
 
     private void listenPower() {

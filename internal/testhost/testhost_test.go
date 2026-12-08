@@ -12,7 +12,7 @@ func TestPinFullEnvironment(t *testing.T) {
 		OS: driver.OSMacOS, Idiom: driver.IdiomDesktop, SafeArea: driver.Edges{Top: 20},
 		Dark: true, ReduceMotion: true, IncreaseContrast: true,
 		Captions: true, MonoAudio: true, DifferentiateWithoutColor: true, DimFlashingLights: true, SwitchControl: true,
-		Camera: true, ScanCode: true, CameraPreview: true, HapticPatterns: true,
+		Camera: true, ScanCode: true, CameraPreview: true, HapticPatterns: true, HardwareKeyboard: true,
 		ThermalState: driver.ThermalSerious, LowPowerMode: driver.LowPowerOn,
 		Battery:         driver.Battery{Level: 0.9, State: driver.BatteryUnplugged},
 		LaunchedAtLogin: true, FrontmostApp: driver.FrontmostAppInfo{ID: "com.apple.Terminal", PID: 7}, CanReadFrontmostApp: true,
@@ -30,7 +30,7 @@ func TestPinFullEnvironment(t *testing.T) {
 	full := driver.Environment{
 		Dark: true, ReduceMotion: true, IncreaseContrast: true,
 		Captions: true, MonoAudio: true, DifferentiateWithoutColor: true, DimFlashingLights: true, SwitchControl: true,
-		Camera: true, ScanCode: true, CameraPreview: true, HapticPatterns: true,
+		Camera: true, ScanCode: true, CameraPreview: true, HapticPatterns: true, HardwareKeyboard: true,
 		ThermalState: driver.ThermalCritical, LowPowerMode: driver.LowPowerOn,
 		Battery:         driver.Battery{Level: 0.2, State: driver.BatteryCharging},
 		LaunchedAtLogin: true, FrontmostApp: driver.FrontmostAppInfo{ID: "editor", FullScreen: true}, CanReadFrontmostApp: true,

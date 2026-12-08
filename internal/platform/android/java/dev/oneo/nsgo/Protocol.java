@@ -287,6 +287,8 @@ final class Protocol {
     static final int CAP_ATTEST = 16;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_TRIM_MEMORY (capTrimMemory in protocol.go). */
     static final int CAP_TRIM_MEMORY = 32;
+    /** The environment's fifth capability byte's bit for a device with an attached, unhidden physical QWERTY keyboard (capHardwareKeyboard in protocol.go). */
+    static final int CAP_HARDWARE_KEYBOARD = 64;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;

@@ -20,6 +20,21 @@ import (
 // keyboardMargin is how far above the keyboard an input is kept.
 const keyboardMargin = 8
 
+const gameControllerPath = "/System/Library/Frameworks/GameController.framework/GameController"
+
+// hardwareKeyboardAttached reports whether a physical keyboard is connected
+// (GCKeyboard.coalescedKeyboard != nil).
+func hardwareKeyboardAttached() bool {
+	if apple.Global(gameControllerPath, "GCKeyboardDidConnectNotification") == 0 {
+		return false
+	}
+	cls := apple.Class("GCKeyboard")
+	if cls == 0 || !objc.Send[bool](objc.ID(cls), sel("respondsToSelector:"), sel("coalescedKeyboard")) {
+		return false
+	}
+	return objc.ID(cls).Send(sel("coalescedKeyboard")) != 0
+}
+
 // keyboardWindow receives the window on the active responder chain, on the main thread.
 var keyboardWindow objc.ID
 

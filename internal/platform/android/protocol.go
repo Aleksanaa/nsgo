@@ -582,8 +582,11 @@ func readResize(r *reader) (driver.Size, driver.Geometry, *driver.Environment) {
 
 // readEnvironment reads the environment NsgoView.environment writes.
 func readEnvironment(r *reader) driver.Environment {
-	env, _, _ := readEnvironmentCapabilities(r)
-	_ = readFifthCapabilities(r)
+	env, third, _ := readEnvironmentCapabilities(r)
+	fifth := readFifthCapabilities(r)
+	env.NowPlaying = nowPlayingSupported(third, fifth)
+	env.AgeRange = ageSignalsSupported(third, fifth)
+	env.HardwareKeyboard = fifth&capHardwareKeyboard != 0
 	env.InterfaceOrientation = readInterfaceOrientation(r)
 	readAccessibilityFlags(r, &env)
 	return env
@@ -645,6 +648,11 @@ const capAttest = 16
 // capTrimMemory is the fifth capability byte's bit for a runtime that reads extTrimMemory (Protocol.CAP_TRIM_MEMORY).
 const capTrimMemory = 32
 
+// capHardwareKeyboard is the fifth capability byte's bit for a device whose
+// Configuration reports an attached, unhidden QWERTY keyboard
+// (Protocol.CAP_HARDWARE_KEYBOARD): one built before it leaves the bit clear
+// and reports Env.HardwareKeyboard false.
+const capHardwareKeyboard = 64
 // nowPlayingSupported reports whether a runtime with these third and fifth capability bytes publishes Now Playing: it reads extNowPlaying, an extended message, only when it also reads extended messages.
 func nowPlayingSupported(third, fifth byte) bool {
 	return fifth&capNowPlaying != 0 && third&capExtendedMessages != 0
@@ -677,7 +685,7 @@ func readMemoryPressure(r *reader) (driver.MemoryPressure, bool) {
 	return 0, false
 }
 
-// readFifthCapabilities reads the fifth capability byte, which ends the environment after the fourth, whose bits are all taken; a runtime built before it, which ends at the fourth, reads as having none of its bits. Its bits: capWebSnapshot, capWebSubresources, capNowPlaying, capAgeSignals, capAttest and capTrimMemory.
+// readFifthCapabilities reads the fifth capability byte, which ends the environment after the fourth, whose bits are all taken; a runtime built before it, which ends at the fourth, reads as having none of its bits. Its bits: capWebSnapshot, capWebSubresources, capNowPlaying, capAgeSignals, capAttest, capTrimMemory and capHardwareKeyboard.
 func readFifthCapabilities(r *reader) byte {
 	if len(r.buf) > 0 {
 		return r.byte()

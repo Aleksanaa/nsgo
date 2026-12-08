@@ -34,6 +34,8 @@ type watch struct {
 	batteryCharge bool
 	batteryKnown  bool
 	batteryClosed bool
+	// hardwareKeyboard records that a non-virtual keydown has been seen.
+	hardwareKeyboard bool
 }
 
 // rtlLanguages are the languages written right to left.
@@ -406,6 +408,7 @@ func (s *surface) environment() driver.Environment {
 		HasWebView:           true,
 		CustomCursor:         true,
 		AppleKeyboard:        apple,
+		HardwareKeyboard:     webHardwareKeyboard(navigatorKeyboardAvailable(g), w.hardwareKeyboard),
 		Idiom:                driver.IdiomPhone,
 		InterfaceOrientation: webInterfaceOrientation(g.Get("screen")),
 		FullScreen:           s.browserFullscreen(),
@@ -487,16 +490,28 @@ func webDeviceMemoryGB(nav js.Value) float32 {
 	return float32(f)
 }
 
+// navigatorKeyboardAvailable reports whether the browser exposes the Keyboard
+// API (navigator.keyboard with getLayoutMap).
+func navigatorKeyboardAvailable(g js.Value) bool {
+	nav := g.Get("navigator")
+	if !nav.Truthy() {
+		return false
+	}
+	kb := nav.Get("keyboard")
+	return kb.Truthy() && kb.Get("getLayoutMap").Type() == js.TypeFunction
+}
 // simulate has env report os (Options.OS) as the platform it runs on, its idiom a phone for iOS and Android and a desktop otherwise. The web, or none, leaves env the browser's.
 func simulate(env *driver.Environment, os driver.OS) {
 	if os == "" || os == driver.OSWeb {
 		return
 	}
 	env.OS, env.Simulated, env.Idiom, env.Pointer = os, true, driver.IdiomDesktop, driver.PointerFine
+	env.HardwareKeyboard = true
 	if os == driver.OSIOS || os == driver.OSAndroid {
 		env.Idiom = driver.IdiomPhone
 		env.Pointer = driver.PointerCoarse
 		env.CustomCursor = false
+		env.HardwareKeyboard = false
 	}
 }
 

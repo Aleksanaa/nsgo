@@ -144,3 +144,53 @@ func TestKeysComeUpAsThePageLosesThem(t *testing.T) {
 	// This test owns the surface's engine; browser listeners last until the per-test page closes, as in the backend's other browser tests.
 	s.engine.Close()
 }
+
+func TestHardwareKeyboardKeyDownUpdatesEnv(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("no document here: run with nsgo test -target web")
+	}
+	mount := doc.Call("createElement", "div")
+	mount.Set("id", "nsgo-hwkb")
+	setStyle(mount, map[string]string{"width": "200px", "height": "200px"})
+	doc.Get("body").Call("appendChild", mount)
+	defer mount.Call("remove")
+
+	var mu sync.Mutex
+	var envVal bool
+	s := open(func(cx *core.Scope) core.Node {
+		cx.Effect(func() {
+			v := cx.Env().HardwareKeyboard()
+			mu.Lock()
+			envVal = v
+			mu.Unlock()
+		})
+		return core.View{TestID: "root"}
+	}, Options{Mount: "#nsgo-hwkb"}, nil)
+	defer s.engine.Close()
+
+	// Virtual keydown (empty code) does not flip watch.hardwareKeyboard.
+	doc.Call("dispatchEvent", js.Global().Get("KeyboardEvent").New("keydown", map[string]any{
+		"key": "a", "code": "", "bubbles": true, "cancelable": true,
+	}))
+	if s.watch.hardwareKeyboard {
+		t.Fatal("virtual keydown flipped watch.hardwareKeyboard")
+	}
+
+	// Physical keydown flips watch.hardwareKeyboard and propagates to Env.
+	doc.Call("dispatchEvent", js.Global().Get("KeyboardEvent").New("keydown", map[string]any{
+		"key": "a", "code": "KeyA", "bubbles": true, "cancelable": true,
+	}))
+	if !s.watch.hardwareKeyboard || !s.env.HardwareKeyboard {
+		t.Fatalf("after physical keydown: watch=%v env=%v, want true", s.watch.hardwareKeyboard, s.env.HardwareKeyboard)
+	}
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		got := envVal
+		mu.Unlock()
+		if got {
+			return
+		}
+	}
+	t.Fatal("Env.HardwareKeyboard() did not update after physical keydown")
+}

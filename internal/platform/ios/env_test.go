@@ -74,6 +74,31 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 	if phone.CustomCursor {
 		t.Error("iOS phone: CustomCursor = true, want false")
 	}
+	if phone.HardwareKeyboard {
+		t.Error("iOS phone without keyboard: HardwareKeyboard = true, want false")
+	}
+
+	var pad driver.Environment
+	pad.OS = driver.OSIOS
+	pad.Idiom = driver.IdiomTablet
+	withKB := allProbed
+	withKB.hardwareKeyboard = true
+	applyCapabilities(&pad, driver.IdiomTablet, withKB)
+	if !pad.HardwareKeyboard {
+		t.Error("iPad with keyboard: HardwareKeyboard = false, want true")
+	}
+	applyCapabilities(&pad, driver.IdiomTablet, allProbed)
+	if pad.HardwareKeyboard {
+		t.Error("iPad after detach: HardwareKeyboard = true, want false")
+	}
+
+	var onMac driver.Environment
+	onMac.OS = driver.OSIOS
+	onMac.Idiom = driver.IdiomMac
+	applyCapabilities(&onMac, driver.IdiomMac, allProbed)
+	if !onMac.HardwareKeyboard {
+		t.Error("IdiomMac: HardwareKeyboard = false, want true")
+	}
 }
 
 func TestTypeScaleForIdiom(t *testing.T) {
