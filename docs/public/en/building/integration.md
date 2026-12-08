@@ -132,7 +132,7 @@ app_clip:
 - `mobile.OpenedURL` reads the link that opened it; `mobile.IsAppClip` says whether code runs as one.
 - The clip may be up to 15 MB (100 MB from iOS 17 when only links open it); a clip with `ui` is about 11 MB.
 - `nsgo dev -target ios_simulator -clip https://example.com/order?table=12` runs it alone.
-- App Clips need a paid Apple Developer team. For the App Store, sign the clip with `sign.clip_profile`.
+- App Clips need a paid Apple Developer team. For the App Store, sign the clip with `sign.clip_profile` and publish its default experience from [`store/` listings](stores.md#app-clip-experiences).
 - `mobile.ShowAppClipOverlay` recommends the full app.
 
 To hand data to the full app, share an App Group; both then use the same `cx.DataDir()` and `cx.Storage()`:

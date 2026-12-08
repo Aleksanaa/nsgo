@@ -1148,7 +1148,7 @@ func (c *appStoreClient) replaceReviewAttachments(ctx context.Context, reviewDet
 		return err
 	}
 	for _, f := range files {
-		if err := c.uploadMediaAsset(ctx, "appStoreReviewAttachments", "/v1/appStoreReviewAttachments",
+		if _, err := c.uploadMediaAsset(ctx, "appStoreReviewAttachments", "/v1/appStoreReviewAttachments",
 			"appStoreReviewDetail", "appStoreReviewDetails", reviewDetailID, f, ""); err != nil {
 			return fmt.Errorf("review attachment %s: %w", filepath.Base(f), err)
 		}

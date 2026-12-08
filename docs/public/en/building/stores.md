@@ -271,6 +271,30 @@ nsgo publish games -store play -game-id 123456789012
 - On App Store Connect, `nsgo publish games` enables Game Center when missing, uploads localization images, and stages unreleased achievements, leaderboards and sets for review with the next App Store version (`app_store.stage_releases: false` turns staging off).
 - Google removed image upload from the published Games Configuration API; Play Games icons are uploaded in Play Console. Set `google_play.id` on an item when pinning or renaming an existing Play Games ID.
 
+### App Clip experiences
+
+For an iOS app with [`app_clip`](integration.md#app-clips), add `app_store.app_clip` in `store/listing.yaml` and each locale's `listing.yaml`:
+
+```yaml
+# store/listing.yaml
+version: 1
+app_store:
+  app_clip:
+    # bundle_id: dev.example.hello.Clip  # defaults to nsgo.yaml's app_clip.id
+    action: OPEN                         # OPEN, VIEW or PLAY
+    # advanced_experiences: clip-advanced.yaml
+```
+
+```yaml
+# store/en-US/listing.yaml
+app_store:
+  app_clip:
+    subtitle: Order coffee in seconds    # up to 56 characters
+    header_image: clip/header.png        # 1800x1200 PNG or JPEG, no transparency
+```
+
+`nsgo publish -store appstore` attaches the default experience to the App Store version and reconciles its action, localizations and header images idempotently; unchanged runs make no App Clip writes. `-dry-run` validates the action, subtitle length and header image dimensions and alpha channel before any request. `advanced_experiences` optionally points to a `version: 1` YAML file under `store/` listing `experiences` (`link`, `action`, `default_language`, `is_powered_by`, `business_category`, `header_image`, `place` and `localizations`).
+
 ### Store compliance
 
 Track each store's questionnaires; a store build reminds you of those still `false`:

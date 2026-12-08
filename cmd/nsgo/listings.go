@@ -75,16 +75,17 @@ type microsoftStoreManifestConfig struct {
 }
 
 type appStoreManifestConfig struct {
-	BundleID            string `yaml:"bundle_id"`
-	AppID               string `yaml:"app_id"`
-	Platform            string `yaml:"platform"`
-	Version             string `yaml:"version"`
-	Copyright           string `yaml:"copyright"`
-	PrimaryCategory     string `yaml:"primary_category"`
-	SecondaryCategory   string `yaml:"secondary_category"`
-	PhasedRelease       *bool  `yaml:"phased_release"`
-	ReleaseType         string `yaml:"release_type"`
-	EarliestReleaseDate string `yaml:"earliest_release_date"`
+	BundleID            string                `yaml:"bundle_id"`
+	AppID               string                `yaml:"app_id"`
+	Platform            string                `yaml:"platform"`
+	Version             string                `yaml:"version"`
+	Copyright           string                `yaml:"copyright"`
+	PrimaryCategory     string                `yaml:"primary_category"`
+	SecondaryCategory   string                `yaml:"secondary_category"`
+	PhasedRelease       *bool                 `yaml:"phased_release"`
+	ReleaseType         string                `yaml:"release_type"`
+	EarliestReleaseDate string                `yaml:"earliest_release_date"`
+	AppClip             appStoreAppClipConfig `yaml:"app_clip"`
 }
 
 type googlePlayManifestConfig struct {
@@ -170,18 +171,19 @@ type microsoftStoreLocaleOverride struct {
 }
 
 type appStoreLocaleOverride struct {
-	Locale           string              `yaml:"locale"`
-	Title            string              `yaml:"title"`
-	Subtitle         string              `yaml:"subtitle"`
-	Description      string              `yaml:"description"`
-	Keywords         storeKeywords       `yaml:"keywords"`
-	ReleaseNotes     string              `yaml:"release_notes"`
-	PromotionalText  string              `yaml:"promotional_text"`
-	SupportURL       string              `yaml:"support_url"`
-	MarketingURL     string              `yaml:"marketing_url"`
-	PrivacyPolicyURL string              `yaml:"privacy_policy_url"`
-	Screenshots      map[string][]string `yaml:"screenshots"`
-	Previews         map[string][]string `yaml:"previews"`
+	Locale           string                        `yaml:"locale"`
+	Title            string                        `yaml:"title"`
+	Subtitle         string                        `yaml:"subtitle"`
+	Description      string                        `yaml:"description"`
+	Keywords         storeKeywords                 `yaml:"keywords"`
+	ReleaseNotes     string                        `yaml:"release_notes"`
+	PromotionalText  string                        `yaml:"promotional_text"`
+	SupportURL       string                        `yaml:"support_url"`
+	MarketingURL     string                        `yaml:"marketing_url"`
+	PrivacyPolicyURL string                        `yaml:"privacy_policy_url"`
+	Screenshots      map[string][]string           `yaml:"screenshots"`
+	Previews         map[string][]string           `yaml:"previews"`
+	AppClip          appStoreAppClipLocaleOverride `yaml:"app_clip"`
 }
 
 type googlePlayLocaleOverride struct {
@@ -198,10 +200,11 @@ type googlePlayLocaleOverride struct {
 
 // storeListings holds the parsed, resolved store metadata ready for validation and upload.
 type storeListings struct {
-	Dir        string
-	Manifest   storeManifest
-	DataSafety string
-	Locales    []resolvedLocaleListing
+	Dir             string
+	Manifest        storeManifest
+	DataSafety      string
+	Locales         []resolvedLocaleListing
+	AppClipAdvanced []resolvedAppClipAdvancedExperience
 }
 
 type resolvedLocaleListing struct {
@@ -240,6 +243,7 @@ type appStoreLocaleData struct {
 	PrivacyPolicyURL string
 	Screenshots      map[string][]string // display type -> absolute file paths
 	Previews         map[string][]string // preview type -> absolute file paths
+	AppClip          appStoreAppClipLocaleData
 }
 
 type googlePlayLocaleData struct {
@@ -725,6 +729,9 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 		if manifest.AppStore.Copyright == "" {
 			manifest.AppStore.Copyright = p.Copyright
 		}
+		if p.AppClip != nil && strings.TrimSpace(manifest.AppStore.AppClip.BundleID) == "" {
+			manifest.AppStore.AppClip.BundleID = p.AppClip.ID
+		}
 		if manifest.GooglePlay.PackageName == "" {
 			manifest.GooglePlay.PackageName = p.ID
 		}
@@ -732,10 +739,23 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 			manifest.MicrosoftStore.AppID = p.Windows.Store.AppID
 		}
 	}
+	manifest.AppStore.AppClip.BundleID = strings.TrimSpace(manifest.AppStore.AppClip.BundleID)
+	manifest.AppStore.AppClip.Action = strings.ToUpper(strings.TrimSpace(manifest.AppStore.AppClip.Action))
+	manifest.AppStore.AppClip.AdvancedExperiences = strings.TrimSpace(manifest.AppStore.AppClip.AdvancedExperiences)
 	if manifest.AppStore.Platform == "" {
 		manifest.AppStore.Platform = "ios"
 	}
 
+	var appClipAdvanced []resolvedAppClipAdvancedExperience
+	if manifest.AppStore.AppClip.AdvancedExperiences != "" {
+		var err error
+		appClipAdvanced, err = loadAppClipAdvancedExperiences(absDir, manifest.AppStore.AppClip.AdvancedExperiences)
+		if err != nil {
+			return nil, fmt.Errorf("%s: app_store.app_clip.advanced_experiences: %w", rel(manifestPath), err)
+		}
+	}
+
+	nonLocaleDirs := appClipNonLocaleDirs(absDir, manifest.AppStore.AppClip.AdvancedExperiences, appClipAdvanced)
 	entries, err := os.ReadDir(absDir)
 	if err != nil {
 		return nil, fmt.Errorf("store listings: %w", err)
@@ -757,6 +777,9 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 				if slices.ContainsFunc(reviewAttachmentPaths, func(att string) bool {
 					return strings.HasPrefix(att, localeDir+string(filepath.Separator))
 				}) {
+					continue
+				}
+				if nonLocaleDirs[locale] {
 					continue
 				}
 				return nil, validationError(fmt.Errorf("%s: missing listing.yaml in locale directory %q", rel(localeDir), locale))
@@ -812,6 +835,10 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 		if err != nil {
 			return nil, validationError(fmt.Errorf("%s/listing.yaml: app_store.previews: %w", locale, err))
 		}
+		ascClipHeader, err := resolveOptionalMediaPath(absDir, localeDir, lf.AppStore.AppClip.HeaderImage)
+		if err != nil {
+			return nil, fmt.Errorf("%s/listing.yaml: app_store.app_clip.header_image: %w", locale, err)
+		}
 		playScreenshots, err := resolveMediaMap(absDir, localeDir, lf.GooglePlay.Screenshots)
 		if err != nil {
 			return nil, validationError(fmt.Errorf("%s/listing.yaml: google_play.screenshots: %w", locale, err))
@@ -845,6 +872,10 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 				PrivacyPolicyURL: strings.TrimSpace(firstNonEmpty(lf.AppStore.PrivacyPolicyURL, lf.PrivacyPolicyURL)),
 				Screenshots:      ascScreenshots,
 				Previews:         ascPreviews,
+				AppClip: appStoreAppClipLocaleData{
+					Subtitle:    normalizeListingText(lf.AppStore.AppClip.Subtitle),
+					HeaderImage: ascClipHeader,
+				},
 			},
 			GooglePlay: googlePlayLocaleData{
 				Locale:           playLocale,
@@ -875,10 +906,11 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 	}
 	sort.Slice(locales, func(i, j int) bool { return locales[i].Locale < locales[j].Locale })
 	return &storeListings{
-		Dir:        absDir,
-		Manifest:   manifest,
-		DataSafety: manifestDataSafety,
-		Locales:    locales,
+		Dir:             absDir,
+		Manifest:        manifest,
+		DataSafety:      manifestDataSafety,
+		Locales:         locales,
+		AppClipAdvanced: appClipAdvanced,
 	}, nil
 }
 
@@ -987,6 +1019,7 @@ func (l *storeListings) validate(targets []string) error {
 				}
 			}
 		}
+		l.validateAppClip(&errs)
 	}
 
 	if wantPlay {

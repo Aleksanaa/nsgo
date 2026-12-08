@@ -504,6 +504,12 @@ func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, 
 			}
 		}
 	}
+	// 6. Sync App Clip default experience and optional advanced experiences on iOS.
+	if platform == "IOS" && listings.hasAppClip() {
+		if err := client.syncAppClip(ctx, appID, versionID, listings); err != nil {
+			return appStoreListingsResult{}, err
+		}
+	}
 	return appStoreListingsResult{
 		AppID:     appID,
 		BundleID:  listings.Manifest.AppStore.BundleID,
@@ -671,7 +677,7 @@ func (c *appStoreClient) uploadScreenshots(ctx context.Context, verLocID string,
 			}
 		}
 		for _, filePath := range files {
-			if err := c.uploadMediaAsset(ctx, "appScreenshots", "/v1/appScreenshots", "appScreenshotSet", "appScreenshotSets", setID, filePath, ""); err != nil {
+			if _, err := c.uploadMediaAsset(ctx, "appScreenshots", "/v1/appScreenshots", "appScreenshotSet", "appScreenshotSets", setID, filePath, ""); err != nil {
 				return err
 			}
 		}
@@ -722,7 +728,7 @@ func (c *appStoreClient) uploadPreviews(ctx context.Context, verLocID string, pr
 		}
 		for _, filePath := range files {
 			mimeType := previewMIMEType(filePath)
-			if err := c.uploadMediaAsset(ctx, "appPreviews", "/v1/appPreviews", "appPreviewSet", "appPreviewSets", setID, filePath, mimeType); err != nil {
+			if _, err := c.uploadMediaAsset(ctx, "appPreviews", "/v1/appPreviews", "appPreviewSet", "appPreviewSets", setID, filePath, mimeType); err != nil {
 				return err
 			}
 		}
@@ -746,10 +752,10 @@ func (c *appStoreClient) deleteExistingMedia(ctx context.Context, listPath, item
 	return nil
 }
 
-func (c *appStoreClient) uploadMediaAsset(ctx context.Context, resType, endpoint, relName, relType, setID, filePath, mimeType string) error {
+func (c *appStoreClient) uploadMediaAsset(ctx context.Context, resType, endpoint, relName, relType, setID, filePath, mimeType string) (string, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	attrs := map[string]any{
 		"fileName": filepath.Base(filePath),
@@ -758,17 +764,18 @@ func (c *appStoreClient) uploadMediaAsset(ctx context.Context, resType, endpoint
 	if mimeType != "" {
 		attrs["mimeType"] = mimeType
 	}
-	reserveBody := map[string]any{
-		"data": map[string]any{
-			"type":       resType,
-			"attributes": attrs,
-			"relationships": map[string]any{
-				relName: map[string]any{
-					"data": map[string]string{"type": relType, "id": setID},
-				},
-			},
-		},
+	reserveData := map[string]any{
+		"type":       resType,
+		"attributes": attrs,
 	}
+	if relName != "" {
+		reserveData["relationships"] = map[string]any{
+			relName: map[string]any{
+				"data": map[string]string{"type": relType, "id": setID},
+			},
+		}
+	}
+	reserveBody := map[string]any{"data": reserveData}
 	var reserved struct {
 		Data struct {
 			ID         string `json:"id"`
@@ -778,7 +785,13 @@ func (c *appStoreClient) uploadMediaAsset(ctx context.Context, resType, endpoint
 		} `json:"data"`
 	}
 	if err := c.doJSON(ctx, http.MethodPost, endpoint, reserveBody, &reserved); err != nil {
-		return err
+		return "", err
+	}
+	if reserved.Data.ID == "" {
+		return "", fmt.Errorf("App Store Connect returned no ID for %s (%s)", resType, filepath.Base(filePath))
+	}
+	if len(data) > 0 && len(reserved.Data.Attributes.UploadOperations) == 0 {
+		return "", fmt.Errorf("App Store Connect returned no upload operations for %s (%s)", resType, filepath.Base(filePath))
 	}
 	for _, op := range reserved.Data.Attributes.UploadOperations {
 		method := op.Method
@@ -787,12 +800,12 @@ func (c *appStoreClient) uploadMediaAsset(ctx context.Context, resType, endpoint
 		}
 		end := op.Offset + op.Length
 		if op.Offset < 0 || op.Length < 0 || end > int64(len(data)) {
-			return fmt.Errorf("App Store Connect returned out-of-range upload chunk [%d:%d] for %s (%d bytes)", op.Offset, end, filepath.Base(filePath), len(data))
+			return "", fmt.Errorf("App Store Connect returned out-of-range upload chunk [%d:%d] for %s (%d bytes)", op.Offset, end, filepath.Base(filePath), len(data))
 		}
 		chunk := data[op.Offset:end]
 		req, err := http.NewRequestWithContext(ctx, method, op.URL, bytes.NewReader(chunk))
 		if err != nil {
-			return err
+			return "", err
 		}
 		for _, h := range op.RequestHeaders {
 			req.Header.Set(h.Name, h.Value)
@@ -801,14 +814,14 @@ func (c *appStoreClient) uploadMediaAsset(ctx context.Context, resType, endpoint
 		if err != nil {
 			wrapped := fmt.Errorf("upload %s: %w", filepath.Base(filePath), err)
 			if errors.Is(err, context.Canceled) {
-				return wrapped
+				return "", wrapped
 			}
-			return networkError(storeTargetAppStore, wrapped)
+			return "", networkError(storeTargetAppStore, wrapped)
 		}
 		respBytes, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return apiError(storeTargetAppStore, resp.StatusCode, http.StatusText(resp.StatusCode),
+			return "", apiError(storeTargetAppStore, resp.StatusCode, http.StatusText(resp.StatusCode),
 				fmt.Errorf("upload %s failed with HTTP %d: %s", filepath.Base(filePath), resp.StatusCode, strings.TrimSpace(string(respBytes))))
 		}
 	}
@@ -824,7 +837,10 @@ func (c *appStoreClient) uploadMediaAsset(ctx context.Context, resType, endpoint
 			},
 		},
 	}
-	return c.doJSON(ctx, http.MethodPatch, endpoint+"/"+url.PathEscape(reserved.Data.ID), commitBody, nil)
+	if err := c.doJSON(ctx, http.MethodPatch, endpoint+"/"+url.PathEscape(reserved.Data.ID), commitBody, nil); err != nil {
+		return "", err
+	}
+	return reserved.Data.ID, nil
 }
 
 func previewMIMEType(path string) string {
