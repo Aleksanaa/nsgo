@@ -1200,6 +1200,7 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.WindowFrame = env.WindowFrame
 	previous.Maximized = env.Maximized
 	previous.NativeWindow = env.NativeWindow
+	previous.PortalParent = env.PortalParent
 	previous.Lifecycle = env.Lifecycle
 	previous.TitleBar = env.TitleBar
 	previous.ThermalState = env.ThermalState

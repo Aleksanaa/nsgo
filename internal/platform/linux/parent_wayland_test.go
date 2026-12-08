@@ -5,6 +5,8 @@ package linux
 import (
 	"testing"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // The compositor's export answers every request that waited for it and stays for the surface's later ones; the timeout that follows changes nothing.
@@ -39,5 +41,74 @@ func TestWaylandExportIgnoresGoneWindows(t *testing.T) {
 	waylandExportedCallback(1, uintptr(unsafe.Pointer(cstr("late"))), w.handle)
 	if called || w.wlParent != "" {
 		t.Fatalf("called %v, cached %q", called, w.wlParent)
+	}
+}
+
+// Clearing the cached export on unmap or close drops the handle and surface, clears in-flight state, and answers any pending waiters with empty; an empty handle or a closing window is ignored (#2869).
+func TestWaylandExportClearsOnUnmapAndIgnoresEmptyOrClosing(t *testing.T) {
+	w := &window{wlParentExporting: 0x1234}
+	w.handle = registerWindow(w)
+	defer windowHandles.Delete(w.handle)
+
+	// An empty C string handle does not cache a malformed "wayland:" prefix.
+	waylandExportedCallback(0x1234, uintptr(unsafe.Pointer(cstr(""))), w.handle)
+	if w.wlParent != "" || w.wlParentSurface != 0 || w.wlParentExporting != 0 {
+		t.Fatalf("empty handle cached %q surface %#x exporting %#x", w.wlParent, w.wlParentSurface, w.wlParentExporting)
+	}
+
+	// A valid handle caches and clears wlParentExporting.
+	w.wlParentExporting = 0x1234
+	waylandExportedCallback(0x1234, uintptr(unsafe.Pointer(cstr("handle-1"))), w.handle)
+	if w.wlParent != "wayland:handle-1" || w.wlParentSurface != 0x1234 || w.wlParentExporting != 0 {
+		t.Fatalf("cached %q surface %#x exporting %#x", w.wlParent, w.wlParentSurface, w.wlParentExporting)
+	}
+
+	// Unmapping clears the cached handle and answers pending waiters with "".
+	var got []string
+	w.wlParentExporting = 0x1234
+	w.wlParentWaiters = append(w.wlParentWaiters, func(parent string) { got = append(got, parent) })
+	w.clearWaylandParent()
+	if w.wlParent != "" || w.wlParentSurface != 0 || w.wlParentExporting != 0 || w.wlParentWaiters != nil {
+		t.Fatalf("after clear: cached %q surface %#x exporting %#x waiters %d", w.wlParent, w.wlParentSurface, w.wlParentExporting, len(w.wlParentWaiters))
+	}
+	if len(got) != 1 || got[0] != "" {
+		t.Fatalf("waiters after clear got %q, want [\"\"]", got)
+	}
+
+	// A late callback for a closing window is ignored.
+	w.closing = true
+	waylandExportedCallback(0x1234, uintptr(unsafe.Pointer(cstr("late-closing"))), w.handle)
+	if w.wlParent != "" || w.wlParentSurface != 0 {
+		t.Fatalf("closing window cached %q surface %#x", w.wlParent, w.wlParentSurface)
+	}
+}
+
+// PortalParent follows the same ownership rules as NativeHandle, formatting X11 XIDs as "x11:<hex>" and excluding hidden primaries, embedded views, tray icons, layer-shell panels and closing windows (#2869).
+func TestPortalParentEligibilityAndX11Format(t *testing.T) {
+	x11 := driver.NativeHandle{Kind: driver.NativeHandleX11, Handle: 0x1a2b3c}
+	for _, tc := range []struct {
+		name string
+		w    *window
+		want string
+	}{
+		{"window", &window{win: 1, kind: driver.SurfaceWindow}, "x11:1a2b3c"},
+		{"panel", &window{win: 1, kind: driver.SurfacePanel}, "x11:1a2b3c"},
+		{"platform main", &window{win: 1, primary: true, opts: Options{PlatformMain: true}, kind: driver.SurfaceWindow}, "x11:1a2b3c"},
+		{"hidden primary", &window{win: 1, primary: true, opts: Options{Hidden: true}, kind: driver.SurfaceWindow}, ""},
+		{"embedded", &window{win: 1, embedded: true, kind: driver.SurfaceWindow}, ""},
+		{"tray icon", &window{win: 1, kind: driver.SurfaceTrayIcon}, ""},
+		{"closing", &window{win: 1, closing: true, kind: driver.SurfaceWindow}, ""},
+		{"no gtk window", &window{kind: driver.SurfaceWindow}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.w.portalParent(x11); got != tc.want {
+				t.Fatalf("portalParent = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	// A docked layer-shell panel has no xdg_toplevel role and must not attempt xdg-foreign export.
+	docked := &window{win: 1, kind: driver.SurfacePanel, dockLayer: true}
+	if got := docked.waylandToplevel(); got != 0 {
+		t.Fatalf("layer-shell panel waylandToplevel = %#x, want 0", got)
 	}
 }

@@ -214,6 +214,9 @@ func Frame(cx *core.Scope) WindowFrame { return cx.Env().WindowFrame() }
 // NativeWindow returns the identity on its platform of the window or panel cx's view is in, as Window.NativeHandle returns it for a window the app holds, tracked. It reaches the main window the platform opens for nsgo.Run(Root) on Windows and Linux, which has no Window, so MainWindow returns nil there. It returns false in the app's own scope where that is no window, in a view a host embeds, before the platform reported the handle and where the platform has none.
 func NativeWindow(cx *core.Scope) (NativeHandle, bool) { return cx.Env().NativeWindow() }
 
+// PortalParent returns the XDG desktop portal parent_window identifier of the window or panel cx's view is in, as Window.PortalParent returns it for a window the app holds, tracked: "x11:<xid>" on X11 and "wayland:<handle>" on Wayland once the compositor has exported the mapped toplevel through xdg-foreign. It returns "" in the app's own scope where that is no window, in a view a host embeds, before the platform reported the handle, while hidden on Wayland, and where neither applies.
+func PortalParent(cx *core.Scope) string { return cx.Env().PortalParent() }
+
 // Monitors returns the displays and their bounds in desktop screen coordinates.
 func Monitors(cx *core.Scope) []core.DisplayInfo { return cx.Env().Displays() }
 

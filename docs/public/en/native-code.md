@@ -40,10 +40,13 @@ core.Native{
 
 ### A window's handle
 
-`desktop.NativeWindow(cx)` gives the window's system handle once it exists: an `NSWindow` and its window number on macOS, an `HWND` on Windows, an XID on X11. Wayland, phones and the web have none.
+`desktop.NativeWindow(cx)` gives the window's system handle once it exists: an `NSWindow` and its window number on macOS, an `HWND` on Windows, an XID on X11. Wayland, phones and the web have none. For XDG desktop portal requests on Linux, `desktop.PortalParent(cx)` (or `w.PortalParent()`) returns `x11:<xid>` on X11 and `wayland:<handle>` on Wayland once the window maps, and `""` elsewhere.
 
 ```go
 cx.Effect(func() {
+	if parent := desktop.PortalParent(cx); parent != "" {
+		portalParent = parent // "x11:<xid>" or "wayland:<handle>" for XDG portals
+	}
 	h, ok := desktop.NativeWindow(cx) // or w.NativeHandle() for a window the app opened
 	if !ok {
 		return // not created yet, closed, or no handle on this platform
@@ -53,8 +56,6 @@ cx.Effect(func() {
 		excluded = append(excluded, uint32(h.Handle)) // a CGWindowID for SCContentFilter
 	case desktop.NativeHandleWin32:
 		hwnd = h.Handle // for IGraphicsCaptureItemInterop.CreateForWindow
-	case desktop.NativeHandleX11:
-		parent = fmt.Sprintf("x11:%x", h.Handle) // an XDG portal's parent_window
 	}
 })
 ```

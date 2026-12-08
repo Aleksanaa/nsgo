@@ -28,9 +28,9 @@ var (
 	})
 )
 
-// waylandToplevel is the GdkToplevel of the window's surface on a Wayland display, 0 elsewhere or before it is realized.
+// waylandToplevel is the GdkToplevel of the window's surface on a Wayland display, 0 elsewhere, for a layer-shell panel (which has no xdg_toplevel role), or before it is realized.
 func (w *window) waylandToplevel() uintptr {
-	if w.win == 0 && w.surface == 0 {
+	if w.dockLayer || (w.win == 0 && w.surface == 0) {
 		return 0
 	}
 	display := gdkDisplayGetDefault()
@@ -46,13 +46,48 @@ func (w *window) waylandToplevel() uintptr {
 
 // waylandParent is the exported handle of the window's toplevel, "wayland:" and the compositor's handle, once an export has finished for its current surface.
 func (w *window) waylandParent() string {
+	if w.wlParent == "" {
+		return ""
+	}
 	if surface := w.waylandToplevel(); surface != 0 && surface == w.wlParentSurface {
 		return w.wlParent
 	}
 	return ""
 }
 
-// withPortalParent runs fn on GTK's thread with the window's portal parent: at once on X11, or when it has no surface to export, and on Wayland once the compositor has exported the toplevel, which GTK keeps for the surface's life, so later requests have it at once.
+// exportWaylandParent asks the Wayland compositor's xdg-foreign exporter for a handle on this window's mapped toplevel and keeps it while the window stays mapped.
+func (w *window) exportWaylandParent() {
+	if !w.hasOwnPortalWindow() {
+		return
+	}
+	surface := w.waylandToplevel()
+	if surface == 0 {
+		return
+	}
+	if w.wlParentSurface == surface && w.wlParent != "" {
+		return
+	}
+	if w.wlParentExporting == surface {
+		return
+	}
+	w.wlParentExporting = surface
+	if gdkWaylandExportHandle(surface, cbWaylandExported, w.handle, 0) == 0 {
+		if w.wlParentExporting == surface {
+			w.wlParentExporting = 0
+		}
+		w.finishWaylandParent("")
+	}
+}
+
+// clearWaylandParent drops the cached Wayland export when the window unmaps or closes, since GTK destroys the toplevel's xdg-foreign export on hide.
+func (w *window) clearWaylandParent() {
+	w.wlParent = ""
+	w.wlParentSurface = 0
+	w.wlParentExporting = 0
+	w.finishWaylandParent("")
+}
+
+// withPortalParent runs fn on GTK's thread with the window's portal parent: at once on X11, or when it has no surface to export, and on Wayland once the compositor has exported the toplevel, which GTK keeps while the surface stays mapped, so later requests have it at once.
 func (w *window) withPortalParent(fn func(parent string)) {
 	if parent := w.portalParentWindow(); parent != "" {
 		fn(parent)
@@ -63,15 +98,24 @@ func (w *window) withPortalParent(fn func(parent string)) {
 		fn("")
 		return
 	}
+	alreadyExporting := w.wlParentExporting == surface
 	w.wlParentWaiters = append(w.wlParentWaiters, fn)
 	if len(w.wlParentWaiters) > 1 {
 		return
 	}
-	if gdkWaylandExportHandle(surface, cbWaylandExported, w.handle, 0) == 0 {
-		w.finishWaylandParent("")
-		return
+	if !alreadyExporting {
+		w.wlParentExporting = surface
+		if gdkWaylandExportHandle(surface, cbWaylandExported, w.handle, 0) == 0 {
+			if w.wlParentExporting == surface {
+				w.wlParentExporting = 0
+			}
+			w.finishWaylandParent("")
+			return
+		}
 	}
-	time.AfterFunc(waylandParentTimeout, func() { w.post(func() { w.finishWaylandParent("") }) })
+	if len(w.wlParentWaiters) > 0 {
+		time.AfterFunc(waylandParentTimeout, func() { w.post(func() { w.finishWaylandParent("") }) })
+	}
 }
 
 // finishWaylandParent answers the requests waiting for the export, once.
@@ -85,9 +129,30 @@ func (w *window) finishWaylandParent(parent string) {
 
 func waylandExportedCallback(toplevel, handle, data uintptr) {
 	w := windowOf(data)
-	if w == nil || handle == 0 {
+	if w == nil || w.closing {
 		return
 	}
-	w.wlParent, w.wlParentSurface = "wayland:"+goString(handle), toplevel
+	if w.wlParentExporting == toplevel {
+		w.wlParentExporting = 0
+	}
+	if handle == 0 {
+		return
+	}
+	exported := goString(handle)
+	if exported == "" {
+		return
+	}
+	if w.win != 0 && (gtkWidgetGetMapped(w.win) == 0 || gtkNativeGetSurface(w.win) != toplevel) {
+		w.finishWaylandParent("")
+		return
+	}
+	if w.win == 0 && w.surface != 0 && gtkWidgetGetMapped(w.surface) == 0 {
+		w.finishWaylandParent("")
+		return
+	}
+	w.wlParent, w.wlParentSurface = "wayland:"+exported, toplevel
 	w.finishWaylandParent(w.wlParent)
+	if w.engine != nil {
+		w.updateEnvironment()
+	}
 }

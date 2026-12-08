@@ -47,6 +47,8 @@ type Environment struct {
 	WindowFrame WindowFrame
 	// NativeWindow is the surface's own window's handle on its platform (core.Window.NativeHandle); none for a surface in no window of its own, as an embedded view's, a tray icon's and the app's own surface where that is hidden or no window, but the handle of the main window the platform opens for a root view on Windows and Linux (their Options.PlatformMain), which is the app's own surface there.
 	NativeWindow NativeHandle
+	// PortalParent is the surface's own window's XDG desktop portal parent_window identifier (core.Window.PortalParent): "x11:<xid>" on X11, or "wayland:<handle>" on Wayland once the compositor has exported the mapped toplevel through xdg-foreign; "" elsewhere or for a surface in no window of its own.
+	PortalParent string
 	// KeyboardHeight is how much of the bottom the software keyboard
 	// covers; KeyboardDuration is how long it takes to move.
 	KeyboardHeight   Points
@@ -377,6 +379,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.Minimized == other.Minimized &&
 		e.WindowFrame == other.WindowFrame &&
 		e.NativeWindow == other.NativeWindow &&
+		e.PortalParent == other.PortalParent &&
 		e.KeyboardHeight == other.KeyboardHeight &&
 		e.KeyboardDuration == other.KeyboardDuration &&
 		e.Dark == other.Dark &&

@@ -1542,6 +1542,101 @@ func TestPlatformMainWindowNativeHandle(t *testing.T) {
 	}
 }
 
+// A window's portal parent is what its platform reports with its environment, tracked: empty before the report, never the app's or another window's, and empty again once the window closes or where it is nil (#2869).
+func TestWindowPortalParentFollowsItsPlatform(t *testing.T) {
+	var win, panel *Window
+	var seen []string
+	w := newWindows(t, func(cx *Scope) {
+		cx.SetShutdownMode(ShutdownOnExplicit)
+		win = cx.OpenWindow(WindowOptions{}, func(cx *Scope) Node { return View{} })
+		panel = cx.OpenPanel(PanelOptions{}, func(cx *Scope) Node { return View{} })
+		cx.Effect(func() {
+			seen = append(seen, win.PortalParent())
+		})
+	})
+	if got := win.PortalParent(); got != "" {
+		t.Fatalf("a window reports portal parent %q before its platform did", got)
+	}
+	const parent = "wayland:exported-handle-1"
+	win.t.SetEnvironment(Environment{PortalParent: parent})
+	w.commit()
+	if got := win.PortalParent(); got != parent {
+		t.Fatalf("the window reports portal parent %q, want %q", got, parent)
+	}
+	if got := panel.PortalParent(); got != "" {
+		t.Errorf("a panel reports its sibling's portal parent %q", got)
+	}
+	if !slices.Equal(seen, []string{"", parent}) {
+		t.Fatalf("an effect reading PortalParent saw %q", seen)
+	}
+
+	// Clearing the handle (such as hiding a window on Wayland) and re-exporting it updates readers.
+	win.t.SetEnvironment(Environment{})
+	w.commit()
+	const reexported = "wayland:exported-handle-2"
+	win.t.SetEnvironment(Environment{PortalParent: reexported})
+	w.commit()
+	if !slices.Equal(seen, []string{"", parent, "", reexported}) {
+		t.Fatalf("an effect reading PortalParent across hide/show saw %q", seen)
+	}
+
+	// A window opened later starts empty, even if the app's own surface reported one.
+	w.app.SetEnvironment(Environment{PortalParent: "x11:1a2b"})
+	late := w.root.OpenWindow(WindowOptions{}, func(cx *Scope) Node { return View{} })
+	w.commit()
+	if got := late.PortalParent(); got != "" {
+		t.Errorf("a window opened later inherits portal parent %q", got)
+	}
+
+	win.Close()
+	w.commit()
+	if got := win.PortalParent(); got != "" {
+		t.Errorf("a closed window still reports portal parent %q", got)
+	}
+	if got := (*Window)(nil).PortalParent(); got != "" {
+		t.Errorf("a nil window reports portal parent %q", got)
+	}
+}
+
+// A platform-owned main window reads its portal parent from the same environment as its view. A second window must not inherit it (#2869).
+func TestPlatformMainWindowPortalParent(t *testing.T) {
+	var main *Window
+	var rootView, second *Scope
+	var seen []string
+	w := newPlatformMain(t, func(cx *Scope) Node {
+		rootView = cx
+		main = cx.MainWindow()
+		cx.OpenWindow(WindowOptions{Width: 200, Height: 100}, func(cx *Scope) Node {
+			second = cx
+			return View{}
+		})
+		cx.Effect(func() {
+			seen = append(seen, main.PortalParent())
+		})
+		return View{}
+	})
+	if got := main.PortalParent(); got != "" {
+		t.Fatalf("the main window reports portal parent %q before its platform did", got)
+	}
+	const parent = "wayland:main-handle"
+	w.app.SetEnvironment(Environment{OS: OSLinux, PortalParent: parent})
+	w.commit()
+	if got := main.PortalParent(); got != parent || rootView.Env().PortalParent() != parent {
+		t.Fatalf("the main window reports %q and env %q, want %q", got, rootView.Env().PortalParent(), parent)
+	}
+	if !slices.Equal(seen, []string{"", parent}) {
+		t.Fatalf("an effect reading PortalParent saw %q", seen)
+	}
+	if got := second.Env().PortalParent(); got != "" {
+		t.Errorf("a window opened beside the platform main reports its portal parent %q", got)
+	}
+	main.Close()
+	w.commit()
+	if got := main.PortalParent(); got != "" {
+		t.Fatalf("the main window still exposes portal parent %q after close", got)
+	}
+}
+
 // A window and a panel open out of captures as their options ask, SetWindowExcludedFromCapture changes it later, and Env reports whether it takes effect as the environment says (#2826).
 func TestWindowExcludedFromCapture(t *testing.T) {
 	var cx *Scope

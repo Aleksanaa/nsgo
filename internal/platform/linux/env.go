@@ -200,6 +200,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		}
 	}
 	front, followed := frontmostApp()
+	native := w.nativeWindow()
 	return driver.Environment{
 		LaunchedAtLogin:   w.opts.LaunchedAtLogin,
 		DeviceName:        deviceName,
@@ -230,7 +231,8 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		FullScreen:        w.chrome.fullScreen,
 		Minimized:         minimized,
 		WindowFrame:       frame,
-		NativeWindow:      w.nativeWindow(),
+		NativeWindow:      native,
+		PortalParent:      w.portalParent(native),
 		CanDockPanels:     w.canDockPanels(),
 		Lifecycle:         w.lifecycle(),
 		LowPowerMode:      lowPowerMode(),
@@ -595,7 +597,9 @@ func mappedCallback(widget, data uintptr) {
 	if w == nil || w.closing {
 		return
 	}
-	if gtkWidgetGetMapped(w.surface) != 0 && w.watchedRoot == 0 {
+	if gtkWidgetGetMapped(w.surface) == 0 {
+		w.clearWaylandParent()
+	} else if w.watchedRoot == 0 {
 		if root := w.rootWindow(); root != 0 {
 			w.watchedRoot = root
 			// The host's window may outlive this surface. GTK disconnects these broadcasts when either endpoint goes.

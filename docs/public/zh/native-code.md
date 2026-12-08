@@ -40,10 +40,13 @@ core.Native{
 
 ### 窗口句柄
 
-`desktop.NativeWindow(cx)` 在窗口创建后给出它的系统句柄：macOS 上是 `NSWindow` 和窗口编号，Windows 上是 `HWND`，X11 上是 XID。Wayland、手机和 Web 没有句柄。
+`desktop.NativeWindow(cx)` 在窗口创建后给出它的系统句柄：macOS 上是 `NSWindow` 和窗口编号，Windows 上是 `HWND`，X11 上是 XID。Wayland、手机和 Web 没有句柄。在 Linux 上发起 XDG 桌面门户请求时，`desktop.PortalParent(cx)`（或 `w.PortalParent()`）在 X11 上返回 `x11:<xid>`，在 Wayland 上于窗口映射后通过 xdg-foreign 返回 `wayland:<handle>`，其他场景返回 `""`。
 
 ```go
 cx.Effect(func() {
+	if parent := desktop.PortalParent(cx); parent != "" {
+		portalParent = parent // "x11:<xid>" or "wayland:<handle>" for XDG portals
+	}
 	h, ok := desktop.NativeWindow(cx) // or w.NativeHandle() for a window the app opened
 	if !ok {
 		return // not created yet, closed, or no handle on this platform
@@ -53,8 +56,6 @@ cx.Effect(func() {
 		excluded = append(excluded, uint32(h.Handle)) // a CGWindowID for SCContentFilter
 	case desktop.NativeHandleWin32:
 		hwnd = h.Handle // for IGraphicsCaptureItemInterop.CreateForWindow
-	case desktop.NativeHandleX11:
-		parent = fmt.Sprintf("x11:%x", h.Handle) // an XDG portal's parent_window
 	}
 })
 ```

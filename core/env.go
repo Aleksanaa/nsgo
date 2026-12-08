@@ -25,6 +25,7 @@ type Env struct {
 	minimized               *Signal[bool]
 	windowFrame             *Signal[WindowFrame]
 	nativeWindow            *Signal[NativeHandle]
+	portalParent            *Signal[string]
 	keyboard                *Signal[Points]
 	keyboardDuration        *Signal[time.Duration]
 	dark, reduce, reader    *Signal[bool]
@@ -141,6 +142,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		minimized:           f(),
 		windowFrame:         NewSignal(cx, WindowFrame{}),
 		nativeWindow:        NewSignal(cx, NativeHandle{}),
+		portalParent:        NewSignal(cx, ""),
 		keyboard:            NewSignal(cx, Points(0)),
 		keyboardDuration:    NewSignal(cx, 250*time.Millisecond),
 		dark:                f(),
@@ -299,6 +301,7 @@ func (e *Env) set(v Environment) {
 	e.minimized.Set(v.Minimized)
 	e.windowFrame.Set(v.WindowFrame)
 	e.nativeWindow.Set(v.NativeWindow)
+	e.portalParent.Set(v.PortalParent)
 	e.keyboard.Set(v.KeyboardHeight)
 	e.keyCodeNames.Set(maps.Clone(v.KeyCodeNames))
 	e.keyboardDuration.Set(v.KeyboardDuration)
@@ -556,6 +559,9 @@ func (e *Env) NativeWindow() (NativeHandle, bool) {
 	h := e.nativeWindow.Get()
 	return h, h.Kind != NativeHandleNone
 }
+
+// PortalParent returns the XDG desktop portal parent_window identifier of the window cx is in, tracked, or "" where none applies: the core's part of desktop.PortalParent and Window.PortalParent, which apps use.
+func (e *Env) PortalParent() string { return e.portalParent.Get() }
 
 // CanSetWindowLevel reports whether SetWindowLevel stacks the scope's desktop window: the core's part of desktop.CanSetWindowLevel, which apps use.
 func (e *Env) CanSetWindowLevel() bool { return e.level.Get() }

@@ -348,10 +348,11 @@ type window struct {
 	watchingTimeZone bool
 	lastWidth        driver.Points
 	lastHeight       driver.Points
-	// wlParent is the Wayland export of wlParentSurface, the portals' parent handle; wlParentWaiters wait for an export in flight (parent_wayland.go).
-	wlParent        string
-	wlParentSurface uintptr
-	wlParentWaiters []func(string)
+	// wlParent is the Wayland export of wlParentSurface, the portals' parent handle; wlParentExporting tracks an export in flight for a surface, and wlParentWaiters wait for it (parent_wayland.go).
+	wlParent          string
+	wlParentSurface   uintptr
+	wlParentExporting uintptr
+	wlParentWaiters   []func(string)
 	// previewRequests counts QuickLook's requests and closes, so one waiting for its parent opens only while it is the latest.
 	previewRequests uint64
 	// resized is a commit the main thread stopped waiting for during a busy allocation. The next allocation observes its completion before waiting for the newer size.
@@ -1108,6 +1109,7 @@ func (w *window) shutdown(forced bool) {
 	}
 	w.closePopups()
 	w.closing = true
+	w.clearWaylandParent()
 	w.restoreMenuFocus()
 	w.shieldScroll.reset()
 	if forced {

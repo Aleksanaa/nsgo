@@ -86,9 +86,14 @@ func (w *window) x11Window() (display, xid uintptr, ok bool) {
 	return display, xid, true
 }
 
-// nativeWindow is the surface's own GtkWindow's identity (core.Window.NativeHandle), the primary's too where it is the main window (Options.PlatformMain): its XID where GDK draws on X11, once GTK realized the window, as it does when the window first maps, whose handler reads the environment again, so a window opened hidden has none until it first shows. Wayland gives a toplevel no global ID, only an xdg-foreign handle exported on request, so it has none there; neither has the hidden primary of an app that opens its windows itself, a view a host embeds, in the host's window, or a tray icon's surface.
+// hasOwnPortalWindow reports whether w is an open window or panel of its own that exposes a native handle or portal parent identifier (not the hidden primary of an app that opens its windows itself, an embedded view in a host's window, or a tray icon's surface).
+func (w *window) hasOwnPortalWindow() bool {
+	return !w.embedded && !w.closing && w.win != 0 && !(w.primary && w.opts.Hidden) && (w.kind == driver.SurfaceWindow || w.kind == driver.SurfacePanel)
+}
+
+// nativeWindow is the surface's own GtkWindow's identity (core.Window.NativeHandle), the primary's too where it is the main window (Options.PlatformMain): its XID where GDK draws on X11, once GTK realized the window, as it does when the window first maps, whose handler reads the environment again, so a window opened hidden has none until it first shows. Wayland gives a toplevel no global ID, only an xdg-foreign handle exported on request (portalParent), so NativeHandle has none there; neither has the hidden primary of an app that opens its windows itself, a view a host embeds, in the host's window, or a tray icon's surface.
 func (w *window) nativeWindow() driver.NativeHandle {
-	if w.embedded || w.win == 0 || (w.primary && w.opts.Hidden) || (w.kind != driver.SurfaceWindow && w.kind != driver.SurfacePanel) {
+	if !w.hasOwnPortalWindow() {
 		return driver.NativeHandle{}
 	}
 	if bindX11Panels(); !x11PanelsReady {
@@ -107,6 +112,17 @@ func (w *window) nativeWindow() driver.NativeHandle {
 		return driver.NativeHandle{}
 	}
 	return driver.NativeHandle{Kind: driver.NativeHandleX11, Handle: xid}
+}
+
+// portalParent is the surface's own window's XDG desktop portal parent_window identifier (core.Window.PortalParent): "x11:<xid>" on X11 once realized, or "wayland:<handle>" on Wayland once the compositor has exported the mapped toplevel through xdg-foreign; "" where neither applies.
+func (w *window) portalParent(native driver.NativeHandle) string {
+	if !w.hasOwnPortalWindow() {
+		return ""
+	}
+	if native.Kind == driver.NativeHandleX11 {
+		return formatX11ParentWindow(uint64(native.Handle))
+	}
+	return w.waylandParent()
 }
 
 // leaveUnmanaged makes a panel's X window override-redirect before it first maps, so that no window manager ever manages it; false where GDK does not draw on X11, as on Wayland, whose compositor focuses the panel as it shows.

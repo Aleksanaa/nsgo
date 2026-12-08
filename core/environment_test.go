@@ -21,6 +21,7 @@ func TestWindowEnvironmentReportsStayIncremental(t *testing.T) {
 		{LowPowerMode: LowPowerOn},
 		{Battery: Battery{Level: 0.5, State: BatteryCharging}},
 		{NativeWindow: NativeHandle{Kind: NativeHandleX11, Handle: 9}},
+		{PortalParent: "wayland:abc-123"},
 	} {
 		h.tree.SetEnvironment(env)
 		if h.tree.full {

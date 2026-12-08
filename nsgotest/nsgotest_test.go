@@ -1586,6 +1586,25 @@ func TestNativeWindowHandleIsEachWindowsOwn(t *testing.T) {
 	if h, ok := desktop.NativeWindow(main); ok {
 		t.Errorf("the main window reports Settings' handle %+v", h)
 	}
+
+	a.SetEnvironment(core.Environment{OS: core.OSLinux, PortalParent: "wayland:app-only"})
+	for name, cx := range map[string]*core.Scope{"the app's own scope": app, "the main window": main, "Settings": settings} {
+		if got := desktop.PortalParent(cx); got != "" {
+			t.Errorf("%s reports portal parent %q from the app's environment", name, got)
+		}
+	}
+
+	const parent = "wayland:settings-handle"
+	a.SetWindowEnvironment("Settings", func(env *core.Environment) { env.PortalParent = parent })
+	if got := desktop.PortalParent(settings); got != parent {
+		t.Errorf("Settings reports portal parent %q, want %q", got, parent)
+	}
+	if got := desktop.CurrentWindow(settings).PortalParent(); got != parent {
+		t.Errorf("Settings Window.PortalParent() = %q, want %q", got, parent)
+	}
+	if got := desktop.PortalParent(main); got != "" {
+		t.Errorf("the main window reports Settings' portal parent %q", got)
+	}
 }
 
 // A window the app opens transparent, shadowless and off the taskbar is recorded so, and the main window's changes to them reach Window.
