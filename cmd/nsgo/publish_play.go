@@ -102,6 +102,9 @@ func publishPlay(ctx context.Context, o playPublishOptions, path string) error {
 	if project != nil && identity.Package != project.ID {
 		return fmt.Errorf("App Bundle package %q differs from the project's ID %q", identity.Package, project.ID)
 	}
+	if err := runPlayUploadPreflight(bundle, info.Size(), rel(path), project); err != nil {
+		return err
+	}
 	notes, err := loadPlayBundleNotes(o.listings, project, identity.Package)
 	if err != nil {
 		return err

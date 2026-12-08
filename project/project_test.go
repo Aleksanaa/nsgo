@@ -949,3 +949,38 @@ func TestAndroidPlayGamesServerClientID(t *testing.T) {
 		t.Fatalf("Load invalid ServerClientID = %v, want android.play_games.server_client_id error", err)
 	}
 }
+
+func TestGooglePlayComplianceAcknowledged(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, `name: App
+compliance:
+  google_play:
+    data_safety: true
+    acknowledged:
+      cleartext-traffic: "Connects to local LAN devices over plain HTTP"
+      restricted-read_media_images: "Approved Play Console declaration"
+`)
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatalf("Load valid acknowledged config: %v", err)
+	}
+	if got := cfg.Compliance.GooglePlay.Acknowledged["cleartext-traffic"]; got != "Connects to local LAN devices over plain HTTP" {
+		t.Fatalf("acknowledged[cleartext-traffic] = %q", got)
+	}
+
+	for _, tc := range []struct {
+		name, yaml, want string
+	}{
+		{"empty reason", "cleartext-traffic: \"   \"", "needs a reason"},
+		{"multiline reason", "cleartext-traffic: \"line1\\nline2\"", "single line"},
+		{"invalid rule id", "\"bad rule\": \"reason\"", "invalid rule ID"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			writeYAML(t, d, "name: App\ncompliance:\n  google_play:\n    acknowledged:\n      "+tc.yaml+"\n")
+			if _, err := project.Load(d); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}

@@ -364,6 +364,23 @@ func (c *Config) validateWeb() error {
 	return nil
 }
 
+var preflightRulePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+func (c *Config) validateCompliance() error {
+	for rule, reason := range c.Compliance.GooglePlay.Acknowledged {
+		if !preflightRulePattern.MatchString(rule) {
+			return fmt.Errorf("compliance.google_play.acknowledged has invalid rule ID %q", rule)
+		}
+		if strings.TrimSpace(reason) == "" {
+			return fmt.Errorf("compliance.google_play.acknowledged.%s needs a reason", rule)
+		}
+		if strings.ContainsAny(reason, "\r\n") {
+			return fmt.Errorf("compliance.google_play.acknowledged.%s reason must be a single line", rule)
+		}
+	}
+	return nil
+}
+
 func (c *Config) validateLaunchScreen() error {
 	s := c.LaunchScreen
 	if s == nil {

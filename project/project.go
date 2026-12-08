@@ -573,9 +573,10 @@ type AppStoreCompliance struct {
 	AgeRating *bool `yaml:"age_rating"`
 }
 
-// GooglePlayCompliance holds Google Play questionnaire progress.
+// GooglePlayCompliance holds Google Play questionnaire progress and preflight acknowledgements.
 type GooglePlayCompliance struct {
-	DataSafety *bool `yaml:"data_safety"`
+	DataSafety   *bool             `yaml:"data_safety"`
+	Acknowledged map[string]string `yaml:"acknowledged"`
 }
 
 // SteamCompliance holds Steamworks questionnaire progress.
@@ -815,6 +816,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.validateLicenses(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateCompliance(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if c.ID == "" {

@@ -71,6 +71,29 @@ nsgo publish -target android -track production -rollout-action resume
 nsgo publish -target android -track production -rollout-action complete
 ```
 
+### Google Play preflight
+
+Every `nsgo publish -target android` upload runs offline preflight checks on the `.aab` before contacting Google Play, refusing errors and printing warnings. Run the checks standalone:
+
+```sh
+nsgo publish preflight [dir | bundle.aab]                  # manifest, native libs (16 KB alignment, 64-bit), permissions, policy, signing
+nsgo publish preflight -json [dir | bundle.aab]            # machine-readable JSON findings on stdout
+nsgo publish preflight manifest [dir | bundle.aab]         # manifest scanner only
+nsgo publish preflight permissions [dir | bundle.aab]      # restricted and sensitive permissions only
+nsgo publish preflight -previous prev.aab [dir | bundle.aab]  # also compare the upload signing certificate offline
+nsgo publish preflight signing [dir | bundle.aab]          # compare Play signing certificates of the two latest releases (requires Play credentials)
+```
+
+To acknowledge an expected finding with a reason, list its rule ID under `compliance.google_play.acknowledged` in `nsgo.yaml`:
+
+```yaml
+compliance:
+  google_play:
+    data_safety: true
+    acknowledged:
+      restricted-read_media_images: "Approved gallery access declaration in Play Console"
+```
+
 ## Store listings
 
 Keep titles, descriptions, release notes and screenshots in the repository, under `store/`:
