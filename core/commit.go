@@ -91,16 +91,18 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.updateRelationStyles()
 		t.commitRound()
 		if t.remounting {
-			if n := t.focus; n != nil && n.input != nil && !n.deleted && n.hidden {
-				// Remount dropped ItemFocus for this hidden editor, so the new
+			if n := t.focus; n != nil && (n.input != nil || !n.created) && !n.deleted && n.hidden {
+				// Remount dropped ItemFocus for this hidden view, so the new
 				// native tree will never focus or report a blur for it.
 				t.setState(n, stateFocused, false)
-				if s := n.input.suggest; s != nil && n.owner != nil && !n.owner.Disposed() {
-					n.owner.Post(func() {
-						if !n.deleted {
-							s.focus(false)
-						}
-					})
+				if n.input != nil {
+					if s := n.input.suggest; s != nil && n.owner != nil && !n.owner.Disposed() {
+						n.owner.Post(func() {
+							if !n.deleted {
+								s.focus(false)
+							}
+						})
+					}
 				}
 				t.blurRemoved(n, false)
 				t.focus, t.blurredHidden, t.focusMoved = nil, nil, true
@@ -131,7 +133,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		// applies the rest.
 		starts := make([]driver.MountItem, 0, len(t.shaderStarts))
 		for _, id := range t.shaderStarts {
-			if n := t.nodes[id]; n != nil && !n.deleted {
+			if n := t.nodes[id]; n != nil && !n.deleted && n.created {
 				starts = append(starts, driver.MountItem{Kind: driver.ItemShaderTransition, ID: id})
 			}
 		}
@@ -1122,8 +1124,12 @@ func (t *Tree) emit(n *node) bool {
 			continue
 		}
 		if c.dirty || c.dirtyKids || t.fullRound {
+			wasCreated := c.created
 			if t.emit(c) {
 				kidsMoved = true
+			}
+			if !wasCreated && c.created {
+				n.childrenDirty = true
 			}
 		}
 	}
@@ -1291,6 +1297,11 @@ func (t *Tree) emitParts(n *node) bool {
 			in.shown = in.value
 			add(driver.MountItem{Kind: driver.ItemInputValue, ID: n.id, Value: in.value, Count: in.count})
 		}
+		if first && in.deferredSelection != nil {
+			sel := *in.deferredSelection
+			in.deferredSelection = nil
+			t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSelection, ID: n.id, Selection: sel})
+		}
 		if first && !t.remounting && in.autoFocus && !n.hidden && t.mayMoveFocus(n.owner) {
 			t.command(driver.ItemFocus, n)
 		}
@@ -1398,6 +1409,23 @@ func (t *Tree) emitParts(n *node) bool {
 			add(driver.MountItem{Kind: driver.ItemScrollContent, ID: n.id, Size: fitted})
 		}
 		t.emitScrollBy(n, false)
+		if first {
+			if sc.deferredZoom != nil {
+				z := sc.deferredZoom
+				anim := sc.deferredZoomAnim
+				sc.deferredZoom, sc.deferredZoomAnim = nil, false
+				t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemZoomTo, ID: n.id, Payload: z, Animated: anim})
+			}
+			if sc.deferredScroll {
+				anim := sc.deferredScrollAnim
+				p := sc.deferredOffset
+				sc.deferredScroll, sc.deferredScrollAnim = false, false
+				if sc.to == nil {
+					sc.issue(true, anim, p)
+					t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemScrollTo, ID: n.id, Point: p, Animated: anim})
+				}
+			}
+		}
 		t.emitScrollTo(n)
 	}
 	if sc := n.screen; sc != nil && sc.native && t.nav != nil {
@@ -1811,6 +1839,9 @@ func (t *Tree) insertedElsewhere(c, p *node) bool {
 		return false
 	}
 	for n != nil && !n.deleted {
+		if t.deferHidden(n) {
+			return false
+		}
 		switch {
 		case n == t.view || n.accessory != nil || n.pip != nil || n.headerView:
 			return true

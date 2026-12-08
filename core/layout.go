@@ -626,8 +626,9 @@ func (t *Tree) layout() {
 	if relaid := t.relayoutBoundaries(); relaid {
 		t.layoutRuns++
 		if !t.view.layoutDirty {
-			if anchored(t.view) {
-				t.placeHoisted(t.view) // anchors may have moved
+			if t.hoistedDirty || anchored(t.view) {
+				t.hoistedDirty = false
+				t.placeHoisted(t.view) // anchors or hidden states may have changed
 			}
 			if len(t.frames) > 0 {
 				t.placeFrames() // so may frames
@@ -653,6 +654,7 @@ func (t *Tree) layout() {
 	t.setFrame(t.view, Bounds{Size: t.size})
 	t.syncFrames(t.view)
 	t.placeFollowers(true)
+	t.hoistedDirty = false
 	t.placeHoisted(t.view)
 	if len(t.frames) > 0 {
 		t.placeFrames()
@@ -727,6 +729,12 @@ func (t *Tree) syncFrames(n *node) {
 		if shown {
 			c.hidden = hidden
 			t.mark(c)
+			if !hidden && !c.created {
+				t.reorder(n)
+			}
+			if len(t.view.hosted) > 0 {
+				t.hoistedDirty = true
+			}
 		}
 		if c.hidden {
 			f = Bounds{}

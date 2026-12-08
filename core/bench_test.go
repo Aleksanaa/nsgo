@@ -385,3 +385,72 @@ func BenchmarkListHeterogeneousScroll(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkDisplayNonePanels mounts 8 tab panels (1 visible, 7 DisplayNone,
+// ~3,200 nodes total) and commits startup plus any paced frames, comparing
+// deferred DisplayNone view creation against eager creation (#3540).
+func BenchmarkDisplayNonePanels(b *testing.B) {
+	build := func(*Scope) Node {
+		panels := make([]Node, 8)
+		for p := range panels {
+			rows := make([]Node, 100)
+			for r := range rows {
+				rows[r] = View{Style: Style{Direction: Row, Height: Pt(24), Gap: 4}, Children: []Node{
+					View{Style: Style{Width: Pt(16), Height: Pt(16), Background: RGB(0x3366ff)}},
+					Text{Content: fmt.Sprintf("panel %d row %d", p, r)},
+					View{Style: Style{Width: Pt(40), Height: Pt(16)}},
+				}}
+			}
+			st := Style{FlexGrow: 1}
+			if p > 0 {
+				st = Style{Display: DisplayNone}
+			}
+			panels[p] = View{Style: st, Children: []Node{
+				Scroll{Style: Style{FlexGrow: 1}, Children: rows},
+			}}
+		}
+		return View{Style: Style{FlexGrow: 1}, Children: panels}
+	}
+	for _, mode := range []string{"deferred", "eager"} {
+		b.Run(mode, func(b *testing.B) {
+			var totalItems, totalCreates, totalFrames int
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				clock := NewManualClock(time.Unix(0, 0))
+				frameWanted := false
+				root := NewRoot(RootOptions{
+					Post:         func(func()) {},
+					Clock:        clock,
+					RequestFrame: func() { frameWanted = true },
+				})
+				tree := NewTree(root, ApproxTextEngine{})
+				if mode == "eager" {
+					tree.SetViewPacing(false)
+				}
+				tree.Resize(Size{Width: 400, Height: 600}, Geometry{})
+				tree.Mount(build)
+				if batch := tree.Commit(); batch != nil {
+					totalItems += len(batch.Items)
+					totalCreates += created(batch)
+				}
+				for tree.Pacing() {
+					if frameWanted {
+						frameWanted = false
+						root.RunFrame()
+					}
+					totalFrames++
+					if batch := tree.Commit(); batch != nil {
+						totalItems += len(batch.Items)
+						totalCreates += created(batch)
+					}
+				}
+				root.Dispose()
+			}
+			b.StopTimer()
+			b.ReportMetric(float64(totalCreates)/float64(b.N), "creates/op")
+			b.ReportMetric(float64(totalItems)/float64(b.N), "items/op")
+			b.ReportMetric(float64(totalFrames)/float64(b.N), "frames/op")
+		})
+	}
+}

@@ -12,7 +12,7 @@ func (t *Tree) Remount() {
 		if n == nil {
 			continue
 		}
-		n.created = false
+		n.created, n.pace = false, 0
 		n.sent = sent{viewStyle: &defaultViewStyle, props: &zeroViewProps}
 		n.flags &^= flagSentVSOwned
 		if n.deleted {
@@ -58,6 +58,8 @@ func (t *Tree) Remount() {
 			t.rebind(n, b)
 		}
 	}
+	clear(t.waiting)
+	t.waiting = t.waiting[:0]
 	t.directionSent = false
 	if t.focus != nil && !t.focus.deleted {
 		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemFocus, ID: t.focus.id})

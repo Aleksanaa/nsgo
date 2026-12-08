@@ -561,6 +561,9 @@ func (t *Tree) markShaderInputs() {
 		return
 	}
 	for _, n := range t.pictured {
+		if !n.created {
+			continue
+		}
 		fx := n.fx
 		if !fx.pictures() {
 			continue

@@ -502,6 +502,9 @@ func (t *Tree) placeHoisted(host *node) {
 				t.keysChanged = true
 			}
 			t.mark(n)
+			if !hidden && !n.created {
+				t.reorder(host)
+			}
 		}
 		if n.hidden {
 			t.setFrame(n, Bounds{})

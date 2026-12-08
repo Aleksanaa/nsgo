@@ -173,6 +173,7 @@ type Tree struct {
 	// full has the next commit resolve and compare every node; fullRound
 	// the round running; checking is set during checkCommit's verification pass.
 	full, fullRound, checking bool
+	hoistedDirty              bool
 	// boundaries are the relayout boundaries a change inside marked.
 	boundaries []*node
 	canvases   []*node
@@ -826,13 +827,14 @@ type inputNode struct {
 	reported        Size // the content size last reported
 	reportedOK      bool
 	// Multiline scrolling and app-drawn scroll bar (scrollbars.go).
-	ownBar         ScrollbarMaker
-	hideIndicator  bool
-	barHost        *node
-	bar            *Signal[ScrollbarMaker]
-	scroll         scrollTracker
-	platformScroll Size // non-zero when platform reported its exact scrollable content size
-	onScroll       func(ScrollEvent)
+	ownBar            ScrollbarMaker
+	hideIndicator     bool
+	barHost           *node
+	bar               *Signal[ScrollbarMaker]
+	scroll            scrollTracker
+	platformScroll    Size // non-zero when platform reported its exact scrollable content size
+	onScroll          func(ScrollEvent)
+	deferredSelection *TextRange // selection queued while hidden before first creation
 }
 
 // scrollTracker tracks a scrollable view's offset and unapplied scroll commands.
@@ -931,6 +933,12 @@ type scrollNode struct {
 	// measured (markEdgeScrolls).
 	effects EdgeEffects
 	edges   [4]driver.ScrollEdge
+	// Deferred scroll/zoom commands queued while hidden before first creation.
+	deferredScroll     bool
+	deferredScrollAnim bool
+	deferredOffset     Point
+	deferredZoom       *driver.ZoomRequest
+	deferredZoomAnim   bool
 }
 
 // pendingScroll is a scroll the core sent and the platform has not shown

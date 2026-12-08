@@ -23,6 +23,11 @@ func TestTooltipDescriptionOmitsHiddenContent(t *testing.T) {
 	if got := h.find("trigger").sent.props.Description; got != "Writes the document" {
 		t.Fatalf("tooltip description = %q", got)
 	}
+	if h.find("alert").created {
+		t.Fatal("closed tooltip created its native view before showing")
+	}
+	h.tree.within(h.tree.root, func() { h.find("trigger").tip.focus(true) })
+	h.commit()
 	if p := h.find("alert").sent.props; !p.ElementsHidden || p.Accessible != driver.AccessibleNo || p.LiveRegion != LiveRegionNone || p.Role != RoleNone {
 		t.Fatalf("tooltip announcement props = %+v", p)
 	}
@@ -93,12 +98,17 @@ func TestMovingContentIntoAndOutOfTooltipUpdatesItsAccessibility(t *testing.T) {
 		content = NewElement(cx, View{})
 		text = NewElement(cx, Text{Content: "Status", Role: RoleStatus})
 		content.Insert(text, nil)
-		root.Insert(NewElement(cx, View{Tooltip: tip}), nil)
+		root.Insert(NewElement(cx, View{TestID: "trigger", Tooltip: tip}), nil)
 		root.Insert(content, nil)
 		return root
 	})
 	h.commit()
 	tip.Insert(content, nil)
+	h.commit()
+	if content.n.sent.parent != nil {
+		t.Fatal("moved tooltip content stayed attached to root while tooltip was closed")
+	}
+	h.tree.within(h.tree.root, func() { h.find("trigger").tip.focus(true) })
 	h.commit()
 	if p := text.n.sent.props; !p.ElementsHidden || p.LiveRegion != LiveRegionNone || p.Role != RoleNone {
 		t.Fatalf("moved tooltip text is exposed: %+v", p)

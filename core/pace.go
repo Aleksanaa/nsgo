@@ -75,6 +75,11 @@ func (t *Tree) SetViewPacing(on bool) {
 		for _, n := range t.waiting {
 			t.makeNow(n)
 		}
+		for _, n := range t.nodes {
+			if n != nil && !n.deleted && !n.created && n.hidden && !t.detached(n) {
+				t.makeNow(n)
+			}
+		}
 	}
 }
 
@@ -95,9 +100,23 @@ func (t *Tree) paceLeft() bool {
 	return t.views.paced < paceViews && t.rt.clock.Now().Sub(t.views.started) < paceViewsTime
 }
 
+// deferHidden reports whether uncreated node n defers creating its native
+// view because it or an ancestor is DisplayNone (or otherwise hidden before
+// first display). When view pacing is turned off (as in test hosts), every
+// mounted view is created eagerly.
+func (t *Tree) deferHidden(n *node) bool {
+	return !t.views.off && !n.created && n.hidden && n.pace != paceNow
+}
+
 // holdView reports whether c, about to be made in p, waits, putting it in
-// Tree.waiting.
+// Tree.waiting when it should pace over frames.
 func (t *Tree) holdView(p, c *node) bool {
+	if t.deferHidden(c) {
+		if c.pace == paceWaiting {
+			c.pace = 0
+		}
+		return true
+	}
 	if t.views.off || c.pace == paceNow || !t.views.all && t.views.made < paceAfter || neverPaced(t, c) || !pacesIn(p) {
 		return false
 	}
@@ -198,13 +217,14 @@ func (t *Tree) makeCommanded() {
 			continue
 		}
 		n := t.nodes[it.ID]
-		if n != nil && (n.deleted || t.detached(n)) && n.scroll != nil &&
+		if n != nil && (n.deleted || t.detached(n) || t.deferHidden(n)) && n.scroll != nil &&
 			(it.Kind == driver.ItemScrollTo || it.Kind == driver.ItemScrollBy) {
 			sc := n.scroll
-			last := len(sc.pending) - 1
-			sc.offset = sc.pending[last].before
-			sc.pending = sc.pending[:last]
-			sc.issued--
+			if last := len(sc.pending) - 1; last >= 0 {
+				sc.offset = sc.pending[last].before
+				sc.pending = sc.pending[:last]
+				sc.issued--
+			}
 		}
 	}
 	for _, it := range t.commands {
@@ -222,6 +242,67 @@ func (t *Tree) makeCommanded() {
 			if it.Kind == driver.ItemFocus && n.input != nil && n.hidden {
 				continue
 			}
+			if t.deferHidden(n) {
+				switch it.Kind {
+				case driver.ItemFocus, driver.ItemBlur, driver.ItemAccessibilityFocus,
+					driver.ItemEditMenu, driver.ItemPointerLock, driver.ItemStickyCells:
+					continue
+				case driver.ItemScrollTo:
+					if sc := n.scroll; sc != nil {
+						sc.deferredScroll = true
+						sc.deferredScrollAnim = it.Animated
+						sc.deferredOffset = it.Point
+						if !it.Animated {
+							sc.offset = it.Point
+						}
+					}
+					continue
+				case driver.ItemScrollBy:
+					if sc := n.scroll; sc != nil {
+						if !sc.deferredScroll {
+							sc.deferredOffset = sc.offset
+						}
+						sc.deferredOffset.X += it.Point.X
+						sc.deferredOffset.Y += it.Point.Y
+						sc.deferredScroll = true
+						sc.deferredScrollAnim = false
+						sc.offset.X += it.Point.X
+						sc.offset.Y += it.Point.Y
+					}
+					continue
+				case driver.ItemZoomTo:
+					if sc := n.scroll; sc != nil {
+						if z := it.Zoom(); z != nil {
+							cp := *z
+							sc.deferredZoom = &cp
+							sc.deferredZoomAnim = it.Animated
+							sc.zoom = cp.Scale
+						}
+					}
+					continue
+				case driver.ItemSelection:
+					if in := n.input; in != nil {
+						sel := it.Selection
+						in.deferredSelection = &sel
+					}
+					continue
+				}
+			} else {
+				switch it.Kind {
+				case driver.ItemScrollTo:
+					if sc := n.scroll; sc != nil {
+						sc.deferredScroll = false
+					}
+				case driver.ItemZoomTo:
+					if sc := n.scroll; sc != nil {
+						sc.deferredZoom = nil
+					}
+				case driver.ItemSelection:
+					if in := n.input; in != nil {
+						in.deferredSelection = nil
+					}
+				}
+			}
 			if !n.created {
 				t.makeNow(n)
 			}
@@ -235,7 +316,7 @@ func (t *Tree) makeCommanded() {
 	}
 	clear(t.commands[len(kept):])
 	t.commands = kept
-	if t.focus != nil && !t.focus.created && !t.detached(t.focus) && !(t.remounting && t.focus.input != nil && t.focus.hidden) {
+	if t.focus != nil && !t.focus.created && !t.detached(t.focus) && !t.deferHidden(t.focus) && !(t.remounting && t.focus.input != nil && t.focus.hidden) {
 		t.makeNow(t.focus)
 	}
 }
@@ -262,6 +343,10 @@ func (t *Tree) syncPaced() {
 		rank = rank[:0]
 		for _, n := range t.waiting {
 			if n.created || n.deleted || n.pace != paceWaiting {
+				continue
+			}
+			if t.deferHidden(n) {
+				n.pace = 0
 				continue
 			}
 			// Its parent not made, or gone: it waits again as its parent

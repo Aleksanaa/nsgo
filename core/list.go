@@ -316,9 +316,17 @@ func (t *Tree) pace(ln *listNode) bool {
 }
 
 // paceLater has the next display frame commit again while views wait to
-// be made (pace.go) or lists to bind rows.
+// be made (pace.go) or lists to bind rows, cancelling any pending frame
+// once nothing waits.
 func (t *Tree) paceLater() {
-	if t.paceStop != nil || !t.pacing() {
+	if !t.pacing() {
+		if t.paceStop != nil {
+			t.paceStop()
+			t.paceStop = nil
+		}
+		return
+	}
+	if t.paceStop != nil {
 		return
 	}
 	t.paceStop = t.root.RequestAnimationFrame(func(time.Time) {
@@ -333,7 +341,7 @@ func (t *Tree) pacing() bool {
 		return true
 	}
 	for _, l := range t.lists {
-		if !l.deleted && len(l.list.waiting) > 0 {
+		if !l.deleted && !l.hidden && len(l.list.waiting) > 0 {
 			return true
 		}
 	}
@@ -1255,7 +1263,7 @@ func (t *Tree) sendSticky() {
 	clear(t.stuckIn)
 	t.stuckIn = t.stuckIn[:0]
 	for v := range views {
-		if t.detached(v) {
+		if t.detached(v) || t.deferHidden(v) {
 			continue
 		}
 		sc := v.scroll

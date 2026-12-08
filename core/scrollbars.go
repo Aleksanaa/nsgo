@@ -129,6 +129,9 @@ func (t *Tree) layoutInputBars() {
 			bar.hidden = p.hidden
 			bar.layoutDirty = true
 			t.mark(bar)
+			if !bar.hidden && !bar.created {
+				t.reorder(p)
+			}
 		}
 		if !bar.layoutDirty && bar.frame.Size == size && bar.fill != nil && *bar.fill == size {
 			continue
