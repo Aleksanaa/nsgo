@@ -71,6 +71,17 @@ nsgo publish -target android -track production -rollout-action resume
 nsgo publish -target android -track production -rollout-action complete
 ```
 
+不必重新上传即可在一次编辑中把已有版本提升到另一个轨道：
+
+```sh
+nsgo publish promote -from internal -to production -rollout 0.1
+nsgo publish promote -from internal -to production -rollout 0.1 -listings store
+nsgo publish promote -from internal -to production -rollout 0.1 -replace-staged
+nsgo publish promote -from internal -to production -rollout 0.1 -dry-run
+```
+
+提升操作会把源轨道当前活跃发布（版本号、更新说明、发布名称与应用内更新优先级）复制到目标轨道，或通过 `-listings` 替换为本地化的更新说明。若源轨道没有活跃发布、目标轨道已包含该版本号，或目标轨道存在分阶段发布且未指定 `-replace-staged`，会在提交前拒绝并删除该编辑。
+
 ## 商店信息
 
 把标题、描述、更新说明和截图放在仓库的 `store/` 下：

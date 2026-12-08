@@ -52,6 +52,8 @@
 //	                                                      change a staged release without uploading
 //	nsgo publish preflight [manifest|permissions|signing] [-json] [-scanners NAMES] [-fail-on LEVEL] [-previous FILE] [-target-sdk N] [dir | bundle.aab]
 //	                                                      run Google Play preflight checks on an App Bundle offline (or compare Play signing keys)
+//	nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]
+//	                                                      promote an existing Google Play release between tracks without uploading
 //	nsgo X [args]                                        run an extension: the module's go.mod tool X with
 //	                                                      go tool, else nsgo-X on PATH
 //
@@ -337,6 +339,10 @@ func main() {
 			err = publishPreflight(ctx, args[1:])
 			break
 		}
+		if len(args) > 0 && args[0] == "promote" {
+			err = publishPlayPromoteCmd(ctx, args[1:])
+			break
+		}
 		fs := flag.NewFlagSet("publish", flag.ExitOnError)
 		var o publishOptions
 		target := fs.String("target", "", "publish an Android App Bundle to Google Play with `android`, or comma-separated desktop targets with -store steam")
@@ -468,6 +474,7 @@ func usage() {
   nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [-data-safety FILE] [dir | bundle.aab]
   nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [dir]
   nsgo publish preflight [manifest|permissions|signing] [-json] [-scanners NAMES] [-fail-on LEVEL] [-previous FILE] [-target-sdk N] [dir | bundle.aab]
+  nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]
   Google Play commits also take -changes-not-sent-for-review.
 
 dev and build take -name, -id and -version, which replace nsgo.yaml's

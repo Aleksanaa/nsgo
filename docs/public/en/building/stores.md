@@ -89,6 +89,17 @@ nsgo publish -target android -track production -rollout-action resume
 nsgo publish -target android -track production -rollout-action complete
 ```
 
+Promote an existing release between tracks in one edit without uploading again:
+
+```sh
+nsgo publish promote -from internal -to production -rollout 0.1
+nsgo publish promote -from internal -to production -rollout 0.1 -listings store
+nsgo publish promote -from internal -to production -rollout 0.1 -replace-staged
+nsgo publish promote -from internal -to production -rollout 0.1 -dry-run
+```
+
+Promotion copies the source track's active release (its version codes, release notes, name and in-app update priority) to the target track, or substitutes localized notes from `-listings`. It refuses before committing when the source track has no active release, when the target already holds that version code, or when the target holds a staged rollout without `-replace-staged`.
+
 ### Google Play preflight
 
 Every `nsgo publish -target android` upload runs offline preflight checks on the `.aab` before contacting Google Play, refusing errors and printing warnings. Run the checks standalone:
@@ -161,6 +172,7 @@ nsgo publish -store xiaomi path/to/app-xiaomi.apk
 | `oppo` | `NSGO_OPPO_CLIENT_ID`, `NSGO_OPPO_CLIENT_SECRET` | Uploads APK and submits update for review |
 | `vivo` | `NSGO_VIVO_ACCESS_KEY`, `NSGO_VIVO_ACCESS_SECRET` | Uploads APK and submits update for review |
 | `taptap` | None | Reports manual upload with the signed APK path |
+
 ## Store listings
 
 Keep titles, descriptions, release notes and screenshots in the repository, under `store/`:

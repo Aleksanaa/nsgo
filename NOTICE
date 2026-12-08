@@ -59,9 +59,10 @@ cmd/nsgo/dsstore.go, which lays out disk images' Finder windows, comes from
 MyGo, https://github.com/egoist/mygo, Copyright (c) 2026 MyGo contributors,
 licensed under the MIT License. cmd/nsgo/install follows NSH's install scripts.
 
-The Google Play staged rollout workflow in cmd/nsgo/publish_play.go, the
-Google Play Games Configuration API workflow in cmd/nsgo/publish_gameservices.go,
-and the Google Play App Bundle preflight checks in cmd/nsgo/playpreflight and
+The Google Play staged rollout and track promotion workflows in
+cmd/nsgo/publish_play.go and cmd/nsgo/publish_play_promote.go, the Google Play
+Games Configuration API workflow in cmd/nsgo/publish_gameservices.go, and the
+Google Play App Bundle preflight checks in cmd/nsgo/playpreflight and
 cmd/nsgo/publish_preflight.go follow GPC, https://github.com/yasserstudio/gpc,
 under the MIT License:
 
