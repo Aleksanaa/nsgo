@@ -3,6 +3,9 @@
 package macos
 
 import (
+	"context"
+	"os"
+	"os/exec"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -51,6 +54,17 @@ func TestTraySuppressClickSpendsMark(t *testing.T) {
 
 // TestTrayOnClickShowAtPanelBlurGuard verifies that a HideOnBlur panel opened from a tray's OnClick (with ShowAt or Toggle) closes when the icon is clicked again and does not reopen (#2875).
 func TestTrayOnClickShowAtPanelBlurGuard(t *testing.T) {
+	// Run in a dedicated process so pumping NSRunLoop cannot fire timers left on the main run loop by earlier unit tests in the package.
+	if os.Getenv("NSGO_TEST_TRAY_BLUR_PROCESS") != t.Name() {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+		cmd.Env = append(os.Environ(), "NSGO_TEST_TRAY_BLUR_PROCESS="+t.Name(), "HOME="+t.TempDir())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return
+	}
 	onMain(func() {
 		loadAppKit()
 		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
