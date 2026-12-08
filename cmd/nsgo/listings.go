@@ -75,14 +75,16 @@ type microsoftStoreManifestConfig struct {
 }
 
 type appStoreManifestConfig struct {
-	BundleID          string `yaml:"bundle_id"`
-	AppID             string `yaml:"app_id"`
-	Platform          string `yaml:"platform"`
-	Version           string `yaml:"version"`
-	Copyright         string `yaml:"copyright"`
-	PrimaryCategory   string `yaml:"primary_category"`
-	SecondaryCategory string `yaml:"secondary_category"`
-	PhasedRelease     *bool  `yaml:"phased_release"`
+	BundleID            string `yaml:"bundle_id"`
+	AppID               string `yaml:"app_id"`
+	Platform            string `yaml:"platform"`
+	Version             string `yaml:"version"`
+	Copyright           string `yaml:"copyright"`
+	PrimaryCategory     string `yaml:"primary_category"`
+	SecondaryCategory   string `yaml:"secondary_category"`
+	PhasedRelease       *bool  `yaml:"phased_release"`
+	ReleaseType         string `yaml:"release_type"`
+	EarliestReleaseDate string `yaml:"earliest_release_date"`
 }
 
 type googlePlayManifestConfig struct {
@@ -307,7 +309,7 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 		return nil, usageError(errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam"))
 	}
 	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return nil, usageError(errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or appstore, games, ios, macos, status, itch or miniprogram"))
+		return nil, usageError(errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or appstore, games, ios, macos, review, status, itch or miniprogram"))
 	}
 	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
 		return nil, publishPlayDataSafety(ctx, o, path)
@@ -701,6 +703,17 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rel(manifestPath), err)
 	}
+	var reviewAttachmentPaths []string
+	if reviewRaw, err := os.ReadFile(filepath.Join(absDir, appStoreReviewFileName)); err == nil {
+		var rm reviewManifest
+		if decodeStrictYAML(reviewRaw, &rm) == nil {
+			for _, att := range rm.Attachments {
+				if resolved, err := resolveSafeListingFile(absDir, att, "attachments"); err == nil && resolved != "" {
+					reviewAttachmentPaths = append(reviewAttachmentPaths, resolved)
+				}
+			}
+		}
+	}
 	// Apply defaults from nsgo.yaml when present.
 	if p != nil {
 		if manifest.AppStore.BundleID == "" {
@@ -739,6 +752,11 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				if manifestDataSafety != "" && strings.HasPrefix(manifestDataSafety, localeDir+string(filepath.Separator)) {
+					continue
+				}
+				if slices.ContainsFunc(reviewAttachmentPaths, func(att string) bool {
+					return strings.HasPrefix(att, localeDir+string(filepath.Separator))
+				}) {
 					continue
 				}
 				return nil, validationError(fmt.Errorf("%s: missing listing.yaml in locale directory %q", rel(localeDir), locale))
@@ -900,6 +918,9 @@ func (l *storeListings) validate(targets []string) error {
 		}
 		if strings.TrimSpace(l.Manifest.AppStore.Version) == "" {
 			addErr("listing.yaml: app_store.version is required")
+		}
+		if err := validateAppStoreReleaseSchedule(l.Manifest.AppStore.ReleaseType, l.Manifest.AppStore.EarliestReleaseDate); err != nil {
+			addErr("listing.yaml: %v", err)
 		}
 
 		seenASCLocales := map[string]string{}

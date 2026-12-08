@@ -207,7 +207,8 @@ Keep titles, descriptions, release notes and screenshots in the repository, unde
 
 ```text
 store/
-  listing.yaml              # version: 1, default_locale, app_store and google_play settings
+  listing.yaml              # version: 1, default_locale, app_store (including release_type) and google_play settings
+  review.yaml               # optional version: 1 App Review contact, notes, attachments and demo_account_required
   data_safety.csv           # Google Play Data safety CSV export (optional)
   en-US/
     listing.yaml            # version: 1, title, subtitle, short_description, keywords, URLs, media
@@ -294,7 +295,34 @@ nsgo publish ios path/to/Hello.ipa
 nsgo publish macos path/to/Hello.pkg
 ```
 
-The tool checks the build number and reports processing for TestFlight. Raise `build_number` for each upload. Submit for review in App Store Connect.
+The tool checks the build number and reports processing for TestFlight. Raise `build_number` for each upload.
+
+Once App Store Connect finishes processing the build and `nsgo publish -store appstore` has updated the version's metadata, submit the version for App Review:
+
+```sh
+nsgo publish review -dry-run          # check readiness and show what would be attached, set and submitted
+nsgo publish review                   # attach the processed build, write review details and release type, and submit
+nsgo publish review -build 42         # pick a specific build number
+nsgo publish review -cancel           # withdraw a submission that is still waiting for review
+```
+
+Keep App Review details in `store/review.yaml` and set `app_store.release_type` (`manual`, `after_approval`, or `scheduled` with an RFC 3339 `earliest_release_date`) in `store/listing.yaml`:
+
+```yaml
+version: 1
+contact:
+  first_name: Jane
+  last_name: Doe
+  email: review@example.com
+  phone: "+1 555 010 1234"
+demo_account_required: false
+notes: "Sign in to test cloud sync."
+# attachments:
+#   - attachments/walkthrough.mp4
+```
+
+- When `demo_account_required: true`, set `NSGO_APP_STORE_DEMO_USER` and `NSGO_APP_STORE_DEMO_PASSWORD` in the environment; `review.yaml` refuses credential fields and the password is never printed.
+- Readiness checks run before any write and name every missing item (build, export compliance, review contact, localizations, screenshots or age rating). Re-running against a version already waiting for or in review reports its state and changes nothing.
 
 Once App Review approves a version, release a manually held version or control its 7-day phased release (1%, 2%, 5%, 10%, 20%, 50%, 100%) from any OS:
 
