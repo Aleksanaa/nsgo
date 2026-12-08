@@ -99,6 +99,41 @@ nsgo publish -store play -track production -version-code 10400
 
 `-dry-run` checks lengths, locales and media without uploading. App Store Connect uses `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER`, or the notarization key.
 
+### Game Center and Play Games
+
+Declare achievements, leaderboards and optional Game Center leaderboard sets once in `store/games.yaml` (`version: 1`):
+
+```yaml
+version: 1
+default_locale: en-US
+google_play:
+  game_id: "123456789012"
+achievements:
+  - id: first_win
+    points: 10
+    image: icons/first-win.png
+    locales:
+      en-US: { name: First Victory, before_earned: Win your first match., after_earned: You won your first match! }
+      zh-Hans: { name: 首次胜利, before_earned: 赢得你的第一场比赛。, after_earned: 你赢得了第一场比赛！ }
+leaderboards:
+  - id: high_scores
+    sort_order: desc
+    score_format: integer
+    locales:
+      en-US: { name: High Scores, suffix: points, suffix_singular: point }
+      zh-Hans: { name: 最高分, suffix: 分, suffix_singular: 分 }
+```
+
+```sh
+nsgo publish games -dry-run                       # validate IDs, points, formats, locales and images
+nsgo publish games -store appstore,play           # create or update achievements and leaderboards idempotently
+nsgo publish games -store play -game-id 123456789012
+```
+
+- Uses the same App Store Connect key and Google Play credentials as store listings (`gamesConfiguration v1configuration` uses the `androidpublisher` scope already requested). `-game-id` or `NSGO_PLAY_GAME_ID` overrides `google_play.game_id`.
+- On App Store Connect, `nsgo publish games` enables Game Center when missing, uploads localization images, and stages unreleased achievements, leaderboards and sets for review with the next App Store version (`app_store.stage_releases: false` turns staging off).
+- Google removed image upload from the published Games Configuration API; Play Games icons are uploaded in Play Console. Set `google_play.id` on an item when pinning or renaming an existing Play Games ID.
+
 ### Store compliance
 
 Track each store's questionnaires; a store build reminds you of those still `false`:

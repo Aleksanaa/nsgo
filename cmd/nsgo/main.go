@@ -34,6 +34,8 @@
 //	                                                      preview or upload a built mini game or mini program with WeChat's or Douyin's tool
 //	nsgo publish ios|macos <file>
 //	                                                      upload a signed IPA or PKG to App Store Connect
+//	nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
+//	                                                      validate and sync Game Center and Google Play Games achievements and leaderboards from YAML
 //	nsgo publish -store appstore|play|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [dir]
 //	                                                      validate and upload store listings from YAML and Markdown files
 //	nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [dir | bundle.aab]
@@ -308,6 +310,10 @@ func main() {
 			err = publishApple(ctx, args[0], args[1:])
 			break
 		}
+		if len(args) > 0 && args[0] == "games" {
+			err = publishGamesCommand(ctx, args[1:])
+			break
+		}
 		fs := flag.NewFlagSet("publish", flag.ExitOnError)
 		var o publishOptions
 		target := fs.String("target", "", "publish an Android App Bundle to Google Play with `android`")
@@ -409,6 +415,7 @@ func usage() {
   nsgo publish itch -target web,macos_arm64 [dir]
   nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
   nsgo publish -store appstore|play|all [-listings DIR] [-dry-run] [-platform P] [-version V] [-track T] [-version-code N] [dir]
+  nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
   nsgo publish ios|macos <file>
   nsgo publish -target android -track TRACK [-rollout FRACTION] [-release-name NAME] [-in-app-update-priority N] [-listings DIR] [dir | bundle.aab]
   nsgo publish -target android -track TRACK -rollout-action increase|halt|resume|complete [-rollout FRACTION] [dir]

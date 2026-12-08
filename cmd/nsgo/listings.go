@@ -210,7 +210,7 @@ type publishOptions struct {
 // publishWithContext validates and uploads the store listings of the app at path to App Store Connect and Google Play.
 func publishWithContext(ctx context.Context, o publishOptions, path string) error {
 	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.track == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, -target android for an App Bundle, or ios, macos, itch or miniprogram")
+		return errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, -target android for an App Bundle, or games, ios, macos, itch or miniprogram")
 	}
 	targets, err := parseStoreTargets(o.store)
 	if err != nil {

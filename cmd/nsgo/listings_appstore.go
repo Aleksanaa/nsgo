@@ -201,6 +201,13 @@ func (c *appStoreClient) doJSON(ctx context.Context, method, path string, reqBod
 	return nil
 }
 
+type appStoreError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *appStoreError) Error() string { return e.Message }
+
 func parseAppStoreError(method, path string, status int, raw []byte) error {
 	what := fmt.Sprintf("App Store Connect %s %s (HTTP %d)", method, path, status)
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
@@ -224,13 +231,13 @@ func parseAppStoreError(method, path string, status int, raw []byte) error {
 			}
 		}
 		if len(parts) > 0 {
-			return fmt.Errorf("%s: %s", what, strings.Join(parts, "; "))
+			return &appStoreError{StatusCode: status, Message: fmt.Sprintf("%s: %s", what, strings.Join(parts, "; "))}
 		}
 	}
 	if body := strings.TrimSpace(string(raw)); body != "" {
-		return fmt.Errorf("%s: %s", what, body)
+		return &appStoreError{StatusCode: status, Message: fmt.Sprintf("%s: %s", what, body)}
 	}
-	return errors.New(what)
+	return &appStoreError{StatusCode: status, Message: what}
 }
 
 type ascResource struct {

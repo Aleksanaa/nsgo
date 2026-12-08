@@ -55,6 +55,7 @@ if cx.Env().CanUseGameServices() {
 ```
 
 - `LoadScores` reads leaderboards; `ShowAchievements` and `ShowLeaderboard` open the system screens.
+- Keep Game Center and Google Play Games achievement and leaderboard definitions in `store/games.yaml` and sync them to both stores with `nsgo publish games` ([App stores](building/stores.md#game-center-and-play-games)).
 - Android needs the Play Games Services v2 library and the project ID in its manifest:
 
 ```xml
