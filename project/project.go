@@ -286,6 +286,14 @@ type WebConfig struct {
 	Base string `yaml:"base"`
 	// Storage is localstorage (default) or indexeddb.
 	Storage string `yaml:"storage"`
+	// URL is the canonical http or https URL of the published site (canonical link, og:url, and base for og:image).
+	URL string `yaml:"url"`
+	// Description is the page's static description for search engines and link previews.
+	Description string `yaml:"description"`
+	// Image is the share preview image (PNG, JPEG, WebP or GIF), relative to nsgo.yaml.
+	Image string `yaml:"image"`
+	// Locale is the Open Graph locale, such as en_US or zh_CN.
+	Locale string `yaml:"locale"`
 }
 
 // MiniProgramConfig is nsgo.yaml's miniprogram section.
@@ -711,7 +719,9 @@ func Load(dir string) (*Config, error) {
 		return nil, fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.Validate(); err != nil {
-		return nil, err
+		// Reserve os.ErrNotExist for a missing nsgo.yaml so callers that fall
+		// back to a bare directory do not hide missing assets named in it.
+		return nil, fmt.Errorf("%s", err)
 	}
 	return c, nil
 }
@@ -778,10 +788,8 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("nsgo.yaml: appearance is %q; use light, dark or leave it out", c.Appearance)
 	}
-	switch c.Web.Storage {
-	case "", "localstorage", "indexeddb":
-	default:
-		return fmt.Errorf("nsgo.yaml: web.storage is %q; use localstorage or indexeddb", c.Web.Storage)
+	if err := c.validateWeb(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateLaunchScreen(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)

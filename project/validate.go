@@ -38,6 +38,9 @@ var (
 	domainPattern     = regexp.MustCompile(`^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$`)
 	widgetKindPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	appGroupPattern   = regexp.MustCompile(`^group\.[A-Za-z0-9][A-Za-z0-9.-]*$`)
+	webLocalePattern  = regexp.MustCompile(`^[A-Za-z]{2,3}(?:_[A-Za-z]{4})?(?:_(?:[A-Za-z]{2}|[0-9]{3}))?$`)
+
+	webImageExts = []string{".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
 	widgetFamilies = []string{"small", "medium", "large", "extra_large", "circular", "rectangular", "inline"}
 
@@ -292,6 +295,62 @@ func (c *Config) validateLicenses() error {
 	for _, module := range c.Licenses.Allow {
 		if module == "" || len(strings.Fields(module)) != 1 || strings.TrimSpace(module) != module {
 			return fmt.Errorf("licenses.allow needs exact module paths, got %q", module)
+		}
+	}
+	return nil
+}
+
+// ValidateWebURL checks that raw is empty or an absolute http or https URL
+// suitable for canonical and Open Graph links.
+func ValidateWebURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	if strings.Contains(raw, "\\") || strings.IndexFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return fmt.Errorf("web.url %q must be an absolute http or https URL", raw)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Fragment != "" {
+		return fmt.Errorf("web.url %q must be an absolute http or https URL", raw)
+	}
+	return nil
+}
+
+// ValidateWebLocale checks that raw is empty or an Open Graph locale such as
+// en_US or zh_CN.
+func ValidateWebLocale(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	if !webLocalePattern.MatchString(raw) {
+		return fmt.Errorf("web.locale %q must be an Open Graph locale such as en_US or zh_CN", raw)
+	}
+	return nil
+}
+
+func (c *Config) validateWeb() error {
+	switch c.Web.Storage {
+	case "", "localstorage", "indexeddb":
+	default:
+		return fmt.Errorf("web.storage is %q; use localstorage or indexeddb", c.Web.Storage)
+	}
+	if err := ValidateWebURL(c.Web.URL); err != nil {
+		return err
+	}
+	if err := ValidateWebLocale(c.Web.Locale); err != nil {
+		return err
+	}
+	if c.Web.Image != "" {
+		c.Web.Image = c.Resolve(c.Web.Image)
+		info, err := os.Stat(c.Web.Image)
+		if err != nil {
+			return fmt.Errorf("web.image: %w", err)
+		}
+		if info.IsDir() {
+			return fmt.Errorf("web.image: %s is a directory", rel(c.Web.Image))
+		}
+		if ext := strings.ToLower(filepath.Ext(c.Web.Image)); !slices.Contains(webImageExts, ext) {
+			return fmt.Errorf("web.image: %s is not %s", rel(c.Web.Image), strings.Join(webImageExts, ", "))
 		}
 	}
 	return nil

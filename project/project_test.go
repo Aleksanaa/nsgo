@@ -679,3 +679,115 @@ func TestVersionCode(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadWebMetadata(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "assets", "share.jpg")
+	if err := os.MkdirAll(filepath.Dir(imgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(imgPath, []byte("stub"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeYAML(t, dir, `name: My Game
+web:
+  url: https://example.com/game/
+  description: One or two sentences.
+  image: assets/share.jpg
+  locale: zh_CN
+`)
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Web.URL != "https://example.com/game/" {
+		t.Errorf("Web.URL = %q, want %q", cfg.Web.URL, "https://example.com/game/")
+	}
+	if cfg.Web.Description != "One or two sentences." {
+		t.Errorf("Web.Description = %q, want %q", cfg.Web.Description, "One or two sentences.")
+	}
+	if cfg.Web.Image != imgPath {
+		t.Errorf("Web.Image = %q, want %q", cfg.Web.Image, imgPath)
+	}
+	if cfg.Web.Locale != "zh_CN" {
+		t.Errorf("Web.Locale = %q, want %q", cfg.Web.Locale, "zh_CN")
+	}
+
+	// Missing image file fails Load (and therefore nsgo check), without
+	// matching os.ErrNotExist (which callers reserve for a missing nsgo.yaml).
+	missingDir := t.TempDir()
+	writeYAML(t, missingDir, "name: App\nweb:\n  image: assets/missing.jpg\n")
+	if _, err := project.Load(missingDir); err == nil || !strings.Contains(err.Error(), "web.image") || errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing image error = %v, want non-ErrNotExist web.image error", err)
+	}
+
+	// Directory as web.image fails.
+	dirImage := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dirImage, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeYAML(t, dirImage, "name: App\nweb:\n  image: assets\n")
+	if _, err := project.Load(dirImage); err == nil || !strings.Contains(err.Error(), "web.image") {
+		t.Fatalf("directory image error = %v, want web.image error", err)
+	}
+
+	// Unsupported extension fails.
+	badExtDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badExtDir, "share.svg"), []byte("<svg/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeYAML(t, badExtDir, "name: App\nweb:\n  image: share.svg\n")
+	if _, err := project.Load(badExtDir); err == nil || !strings.Contains(err.Error(), "web.image") {
+		t.Fatalf("svg image error = %v, want web.image error", err)
+	}
+
+	// Invalid web.url values (relative, non-http, missing host, fragment, whitespace).
+	for _, badURL := range []string{
+		"/game/",
+		"game/",
+		"example.com",
+		"//example.com/",
+		"ftp://example.com/",
+		"https://",
+		"https://:8080/",
+		"https://example.com/#top",
+		"https://example.com/my game/",
+		`https://example.com\game`,
+	} {
+		badDir := t.TempDir()
+		writeYAML(t, badDir, "name: App\nweb:\n  url: "+badURL+"\n")
+		if _, err := project.Load(badDir); err == nil || !strings.Contains(err.Error(), "web.url") {
+			t.Errorf("web.url %q: error = %v, want web.url error", badURL, err)
+		}
+	}
+
+	// Valid http and https URLs pass.
+	for _, okURL := range []string{
+		"https://example.com",
+		"https://example.com/",
+		"https://example.com/game/",
+		"http://localhost:8080/",
+	} {
+		okDir := t.TempDir()
+		writeYAML(t, okDir, "name: App\nweb:\n  url: "+okURL+"\n")
+		if _, err := project.Load(okDir); err != nil {
+			t.Errorf("web.url %q: unexpected error %v", okURL, err)
+		}
+	}
+
+	// Invalid web.locale values fail; valid Open Graph locales pass.
+	for _, badLocale := range []string{"en-US", "zh-Hans", "bad locale", "123_45"} {
+		badDir := t.TempDir()
+		writeYAML(t, badDir, "name: App\nweb:\n  locale: "+badLocale+"\n")
+		if _, err := project.Load(badDir); err == nil || !strings.Contains(err.Error(), "web.locale") {
+			t.Errorf("web.locale %q: error = %v, want web.locale error", badLocale, err)
+		}
+	}
+	for _, okLocale := range []string{"en", "en_US", "zh_CN", "zh_Hans_CN", "es_419"} {
+		okDir := t.TempDir()
+		writeYAML(t, okDir, "name: App\nweb:\n  locale: "+okLocale+"\n")
+		if _, err := project.Load(okDir); err != nil {
+			t.Errorf("web.locale %q: unexpected error %v", okLocale, err)
+		}
+	}
+}

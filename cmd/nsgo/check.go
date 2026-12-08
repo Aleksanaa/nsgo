@@ -28,6 +28,11 @@ func check(ctx context.Context, p *project, target string, jobs int) error {
 		return err
 	}
 	defer unlock()
+	if !p.bare {
+		if err := p.checkWebMeta(); err != nil {
+			return err
+		}
+	}
 	if err := checkModuleComponents(ctx, p); err != nil {
 		return err
 	}

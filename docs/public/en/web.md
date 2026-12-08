@@ -23,7 +23,19 @@ Serve the folder over HTTP. File names carry content hashes, so cache them forev
 
 ## Page metadata
 
-`web.Head` sets the page's title and description while it shows:
+For search results and link previews, set static metadata in `nsgo.yaml`:
+
+```yaml
+web:
+  url: https://example.com/
+  description: Your saved notes, offline and synced.
+  image: assets/share.jpg
+  locale: en_US
+```
+
+`nsgo build -target web` writes `<meta name="description">`, `<link rel="canonical">`, Open Graph tags (`og:title` and `og:site_name` from `name`, `og:description`, `og:url`, `og:image` with its type and dimensions, `og:locale`) and Twitter card tags (`summary_large_image` when `web.image` is set, otherwise `summary`) into `index.html`, copying `web.image` (PNG, JPEG, WebP or GIF) with a content hash and making `og:image` absolute when `web.url` is set. `web.description` is also written to `manifest.webmanifest`. `nsgo check` reports a relative `web.url`, an invalid `web.locale` or a missing or unreadable `web.image`. Without these fields, `index.html` is unchanged.
+
+`web.Head` updates the page's title and description while a view shows:
 
 ```go
 core.Group{
@@ -31,8 +43,6 @@ core.Group{
 	pageContent,
 }
 ```
-
-Prerender pages at deploy time for link previews.
 
 ## Serve assets from a CDN
 

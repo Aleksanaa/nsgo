@@ -123,6 +123,7 @@ type webManifest struct {
 	// other languages, by BCP 47 tag.
 	NameLocalized      map[string]string `json:"name_localized,omitempty"`
 	ShortNameLocalized map[string]string `json:"short_name_localized,omitempty"`
+	Description        string            `json:"description,omitempty"`
 	StartURL           string            `json:"start_url"`
 	Display            string            `json:"display"`
 	BackgroundColor    string            `json:"background_color,omitempty"`
@@ -150,7 +151,7 @@ func appearanceColor(appearance string) string {
 // writeWebManifest writes dir/manifest.webmanifest for p with its icons.
 func writeWebManifest(p *project, dir string, icons []webIcon) error {
 	color := appearanceColor(p.Appearance)
-	m := webManifest{ID: p.ID, Name: p.Name, ShortName: p.Name, StartURL: ".", Display: "standalone",
+	m := webManifest{ID: p.ID, Name: p.Name, ShortName: p.Name, Description: strings.TrimSpace(p.Web.Description), StartURL: ".", Display: "standalone",
 		BackgroundColor: color, ThemeColor: color, Icons: icons}
 	// An installed app's splash screen is its launch screen.
 	if s := p.LaunchScreen; s != nil && s.Background != "" {

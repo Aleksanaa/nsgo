@@ -2053,6 +2053,11 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		return err
 	}
 	page["Launch"] = launch
+	meta, err := p.webPageMeta(base, write)
+	if err != nil {
+		return err
+	}
+	page["Meta"] = meta
 	if !dev {
 		var icons []webIcon
 		for _, size := range []int{192, 512} {
@@ -2213,6 +2218,44 @@ var indexHTML = template.Must(template.New("index").Parse(`<!doctype html>
 <title>{{.Name}}</title>
 {{- if .Base}}
 <base href="{{.Base}}">
+{{- end}}
+{{- with .Meta}}
+{{- if .Description}}
+<meta name="description" content="{{.Description}}">
+{{- end}}
+{{- if .URL}}
+<link rel="canonical" href="{{.URL}}">
+{{- end}}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{.Title}}">
+<meta property="og:title" content="{{.Title}}">
+{{- if .Description}}
+<meta property="og:description" content="{{.Description}}">
+{{- end}}
+{{- if .URL}}
+<meta property="og:url" content="{{.URL}}">
+{{- end}}
+{{- if .Image}}
+<meta property="og:image" content="{{.Image}}">
+{{- if .ImageType}}
+<meta property="og:image:type" content="{{.ImageType}}">
+{{- end}}
+{{- if and .ImageWidth .ImageHeight}}
+<meta property="og:image:width" content="{{.ImageWidth}}">
+<meta property="og:image:height" content="{{.ImageHeight}}">
+{{- end}}
+{{- end}}
+{{- if .Locale}}
+<meta property="og:locale" content="{{.Locale}}">
+{{- end}}
+<meta name="twitter:card" content="{{.TwitterCard}}">
+<meta name="twitter:title" content="{{.Title}}">
+{{- if .Description}}
+<meta name="twitter:description" content="{{.Description}}">
+{{- end}}
+{{- if .Image}}
+<meta name="twitter:image" content="{{.Image}}">
+{{- end}}
 {{- end}}
 {{- if .Appearance}}
 <meta name="color-scheme" content="{{.Appearance}}">
