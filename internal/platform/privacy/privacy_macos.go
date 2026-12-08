@@ -164,7 +164,8 @@ func platformStatus(name string) int {
 func platformAsks(name string) bool {
 	switch name {
 	case driver.PermissionMicrophone, driver.PermissionCamera, driver.PermissionContacts,
-		driver.PermissionCalendars, driver.PermissionReminders, driver.PermissionPhotos, driver.PermissionBluetooth:
+		driver.PermissionCalendars, driver.PermissionReminders, driver.PermissionPhotos,
+		driver.PermissionBluetooth, driver.PermissionTracking:
 		return false
 	}
 	if _, ok := driver.AutomationTarget(name); ok {
@@ -260,3 +261,7 @@ func bundleDeclares(executable, key string) bool {
 	info, err := os.ReadFile(executable[:end] + ".app/Contents/Info.plist")
 	return err == nil && strings.Contains(string(info), key)
 }
+
+// whenAppActive invokes fn immediately on macOS, where ATTrackingManager has no
+// UIApplicationStateActive gate.
+func whenAppActive(fn func()) { fn() }

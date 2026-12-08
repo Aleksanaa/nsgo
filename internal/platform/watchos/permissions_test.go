@@ -179,6 +179,7 @@ func TestWatchPermissionsNotificationsAndStatic(t *testing.T) {
 		{driver.PermissionAccessibility, driver.PermissionUnavailable},
 		{driver.PermissionScreenRecording, driver.PermissionUnavailable},
 		{driver.PermissionAutomation + ":com.apple.finder", driver.PermissionUnavailable},
+		{driver.PermissionTracking, driver.PermissionUnavailable},
 		{driver.PermissionContacts, driver.PermissionUnknown},
 		{driver.PermissionLocalNetwork, driver.PermissionUnknown},
 		{"no-such-permission", driver.PermissionUnavailable},

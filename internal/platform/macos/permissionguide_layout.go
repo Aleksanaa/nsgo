@@ -29,6 +29,7 @@ var privacyAnchors = map[string]string{
 	driver.PermissionBluetooth:           "Privacy_Bluetooth",
 	driver.PermissionMediaLibrary:        "Privacy_Media",
 	driver.PermissionLocalNetwork:        "Privacy_LocalNetwork",
+	driver.PermissionTracking:            "Privacy",
 	driver.PermissionLocation:            "Privacy_LocationServices",
 	driver.PermissionBackgroundLocation:  "Privacy_LocationServices",
 	driver.PermissionMotion:              "Privacy_Motion",

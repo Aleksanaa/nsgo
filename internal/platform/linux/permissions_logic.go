@@ -283,6 +283,9 @@ func (c *linuxPermissionController) isDenied(name string) bool {
 
 // check returns the current permission status for name without prompting.
 func (c *linuxPermissionController) check(name string) int {
+	if name == driver.PermissionTracking {
+		return driver.PermissionUnavailable
+	}
 	if !c.needsSandboxQuery(name) {
 		return driver.PermissionNotGated
 	}
@@ -501,6 +504,12 @@ func (c *linuxPermissionController) resolveMicrophoneFallback() int {
 // status. The returned cancel function suppresses any pending completion and
 // cancels the underlying portal request if still in flight.
 func (c *linuxPermissionController) ask(name string, done func(int)) (cancel func()) {
+	if name == driver.PermissionTracking {
+		if done != nil {
+			done(driver.PermissionUnavailable)
+		}
+		return func() {}
+	}
 	if !c.needsSandboxQuery(name) {
 		if done != nil {
 			done(driver.PermissionNotGated)

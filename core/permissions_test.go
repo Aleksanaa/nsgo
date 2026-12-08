@@ -173,7 +173,7 @@ func TestPermissionStatusStrings(t *testing.T) {
 			t.Errorf("%d: %q allowed %v, want %q %v", c.s, c.s.String(), c.s.Allowed(), c.name, c.allowed)
 		}
 	}
-	if len(core.Permissions()) != 21 {
+	if len(core.Permissions()) != 22 {
 		t.Errorf("%d permissions", len(core.Permissions()))
 	}
 }
@@ -297,6 +297,42 @@ func TestLocalNetworkPermission(t *testing.T) {
 	scope.OpenPermissionSettings(core.PermissionLocalNetwork, func(ok bool) { opened = append(opened, ok) })
 	app.Settle()
 	if !slices.Equal(opened, []bool{true}) || !slices.Equal(app.PermissionSettings, []core.Permission{core.PermissionLocalNetwork}) {
+		t.Errorf("opened %v, settings %v", opened, app.PermissionSettings)
+	}
+}
+
+func TestTrackingPermission(t *testing.T) {
+	if !slices.Contains(core.Permissions(), core.PermissionTracking) || core.PermissionTracking != "tracking" {
+		t.Fatalf("Permissions() %v lacks %q", core.Permissions(), core.PermissionTracking)
+	}
+	var scope *core.Scope
+	var refused []core.PermissionStatus
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.Show{When: func() bool { return true }, Then: func(cx *core.Scope) core.Node {
+			cx.ProvideAccess(refuseKey{core.PermissionTracking})
+			cx.RequestPermission(core.PermissionTracking, func(s core.PermissionStatus) { refused = append(refused, s) })
+			return core.View{}
+		}}
+	})
+	if !slices.Equal(refused, []core.PermissionStatus{core.PermissionUnavailable}) {
+		t.Errorf("code its Access refuses heard %v", refused)
+	}
+	var got []core.PermissionStatus
+	answer := func(s core.PermissionStatus) { got = append(got, s) }
+	app.PermissionAnswers[core.PermissionTracking] = core.PermissionGranted
+	scope.PermissionStatus(core.PermissionTracking, answer)
+	scope.RequestPermission(core.PermissionTracking, answer)
+	scope.PermissionStatus(core.PermissionTracking, answer)
+	app.Settle()
+	want := []core.PermissionStatus{core.PermissionNotAsked, core.PermissionGranted, core.PermissionGranted}
+	if !slices.Equal(got, want) {
+		t.Errorf("statuses %v, want %v", got, want)
+	}
+	var opened []bool
+	scope.OpenPermissionSettings(core.PermissionTracking, func(ok bool) { opened = append(opened, ok) })
+	app.Settle()
+	if !slices.Equal(opened, []bool{true}) || !slices.Equal(app.PermissionSettings, []core.Permission{core.PermissionTracking}) {
 		t.Errorf("opened %v, settings %v", opened, app.PermissionSettings)
 	}
 }

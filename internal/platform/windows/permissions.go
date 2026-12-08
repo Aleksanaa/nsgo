@@ -56,6 +56,9 @@ func consentStatus(machine, user, app string, packaged bool) int {
 
 // permissionStatus is whether the app has the permission name, and whether the device's switch, which only an administrator changes, keeps it.
 func permissionStatus(name string) (status int, byDevice bool) {
+	if name == driver.PermissionTracking {
+		return driver.PermissionUnavailable, false
+	}
 	c, ok := windowsCapabilities[name]
 	if !ok {
 		return driver.PermissionNotGated, false

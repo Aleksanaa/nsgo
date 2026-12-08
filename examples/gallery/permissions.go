@@ -42,6 +42,8 @@ func permissionTitle(tr locales.Messages, p core.Permission) string {
 		return tr.PermissionBluetooth()
 	case core.PermissionLocalNetwork:
 		return tr.PermissionLocalNetwork()
+	case core.PermissionTracking:
+		return tr.PermissionTracking()
 	case core.PermissionLocation:
 		return tr.PermissionLocation()
 	case core.PermissionBackgroundLocation:

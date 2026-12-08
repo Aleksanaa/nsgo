@@ -88,6 +88,7 @@ func TestMiniProgramPermissionScopeMapping(t *testing.T) {
 		driver.PermissionPhotos,
 		driver.PermissionMediaLibrary,
 		driver.PermissionLocalNetwork,
+		driver.PermissionTracking,
 		driver.PermissionLocation,
 		driver.PermissionBackgroundLocation,
 		driver.PermissionMotion,

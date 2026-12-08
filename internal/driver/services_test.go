@@ -46,7 +46,7 @@ func TestAnswerPermission(t *testing.T) {
 			t.Errorf("PhonePermission(%q) = %d, want PermissionUnknown", kept, PhonePermission(kept))
 		}
 	}
-	for _, macOnly := range []string{PermissionAutomation, PermissionAutomation + ":com.apple.finder"} {
+	for _, macOnly := range []string{PermissionAutomation, PermissionAutomation + ":com.apple.finder", PermissionTracking} {
 		if PhonePermission(macOnly) != PermissionUnavailable {
 			t.Errorf("PhonePermission(%q) = %d, want PermissionUnavailable", macOnly, PhonePermission(macOnly))
 		}

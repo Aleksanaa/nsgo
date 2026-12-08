@@ -711,3 +711,28 @@ func TestSandboxedPermissionAskCancelSuppressesCallback(t *testing.T) {
 		t.Fatal("callback ran after cancel")
 	}
 }
+
+func TestTrackingPermissionUnavailableOnLinux(t *testing.T) {
+	for _, sb := range []linuxSandbox{
+		{kind: linuxSandboxNone, appID: "dev.nsgo.test"},
+		{kind: linuxSandboxFlatpak, appID: "dev.nsgo.test"},
+	} {
+		ctrl := newLinuxPermissionController(sb, nil)
+		for _, cmd := range []driver.PermissionCommand{driver.PermissionCheck, driver.PermissionAsk, driver.PermissionGuide} {
+			var events []driver.Event
+			ctrl.handle(1, driver.PermissionRequest{Command: cmd, Name: driver.PermissionTracking}, func(ev driver.Event) {
+				events = append(events, ev)
+			})
+			if len(events) != 1 || events[0].Index != driver.PermissionUnavailable {
+				t.Fatalf("sandbox=%v cmd=%v: events=%+v, want PermissionUnavailable", sb.kind, cmd, events)
+			}
+		}
+		var events []driver.Event
+		ctrl.handle(2, driver.PermissionRequest{Command: driver.PermissionOpenSettings, Name: driver.PermissionTracking}, func(ev driver.Event) {
+			events = append(events, ev)
+		})
+		if len(events) != 1 || events[0].Finished {
+			t.Fatalf("sandbox=%v open settings: events=%+v, want Finished=false", sb.kind, events)
+		}
+	}
+}

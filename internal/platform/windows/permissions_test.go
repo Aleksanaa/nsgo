@@ -31,6 +31,12 @@ func TestConsentStatus(t *testing.T) {
 	if status, _ := permissionStatus(driver.PermissionAccessibility); status != driver.PermissionNotGated {
 		t.Errorf("Accessibility on Windows: %d", status)
 	}
+	if status, _ := permissionStatus(driver.PermissionTracking); status != driver.PermissionUnavailable {
+		t.Errorf("Tracking on Windows: %d, want PermissionUnavailable", status)
+	}
+	if got := permissionPage(driver.PermissionTracking); got != "" {
+		t.Errorf("tracking settings page: %q, want empty", got)
+	}
 	if got := permissionPage(driver.PermissionNotifications); got != "ms-settings:notifications" {
 		t.Errorf("notifications settings page: %q", got)
 	}

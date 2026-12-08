@@ -17,7 +17,7 @@ cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) {
 })
 ```
 
-`core.Permissions()` lists them: microphone, camera, contacts, calendars, reminders, photos, Bluetooth, media library, local network, location, motion and notifications, plus macOS's Accessibility, Screen Recording, Input Monitoring, Full Disk Access and Automation. Face ID and Touch ID are [biometrics](accounts.md#biometrics).
+`core.Permissions()` lists them: microphone, camera, contacts, calendars, reminders, photos, Bluetooth, media library, local network, tracking, location, motion and notifications, plus macOS's Accessibility, Screen Recording, Input Monitoring, Full Disk Access and Automation. Face ID and Touch ID are [biometrics](accounts.md#biometrics).
 
 | Status | Meaning |
 | --- | --- |
@@ -47,6 +47,7 @@ apple:
     NSBluetoothAlwaysUsageDescription: Finds your headphones.
     NSAppleMusicUsageDescription: Plays your library.                            # iOS
     NSLocalNetworkUsageDescription: Finds your computer to sync with.            # iOS, macOS 15
+    NSUserTrackingUsageDescription: Measures ad campaigns across apps.           # iOS 14+, tvOS 14+, macOS 11+
     NSAppleEventsUsageDescription: Reveals files in Finder.                      # macOS Automation
 android:
   permissions:
@@ -79,6 +80,20 @@ cx.RequestPermission(core.PermissionLocalNetwork, func(s core.PermissionStatus) 
 ```
 
 It needs `NSLocalNetworkUsageDescription`.
+
+## App Tracking Transparency
+
+On iOS 14+, tvOS 14+ and macOS 11+, `core.PermissionTracking` wraps `ATTrackingManager`:
+
+```go
+cx.RequestPermission(core.PermissionTracking, func(s core.PermissionStatus) {
+	if s.Allowed() {
+		enableAttribution()
+	}
+})
+```
+
+It needs `NSUserTrackingUsageDescription` in `apple.info` (translatable through the app's catalogs). On iOS and tvOS, a request made before the app is active waits until the app becomes active before showing the system prompt, and concurrent requests share one prompt. Other platforms report `PermissionUnavailable`.
 
 ## Opening the settings
 

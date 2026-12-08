@@ -17,12 +17,13 @@ import (
 
 // The frameworks that keep the permissions phones and Macs share, loaded as one is first asked about.
 const (
-	avFoundationPath  = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
-	contactsPath      = "/System/Library/Frameworks/Contacts.framework/Contacts"
-	eventKitPath      = "/System/Library/Frameworks/EventKit.framework/EventKit"
-	photosPath        = "/System/Library/Frameworks/Photos.framework/Photos"
-	coreBluetoothPath = "/System/Library/Frameworks/CoreBluetooth.framework/CoreBluetooth"
-	coreLocationPath  = "/System/Library/Frameworks/CoreLocation.framework/CoreLocation"
+	avFoundationPath            = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
+	contactsPath                = "/System/Library/Frameworks/Contacts.framework/Contacts"
+	eventKitPath                = "/System/Library/Frameworks/EventKit.framework/EventKit"
+	photosPath                  = "/System/Library/Frameworks/Photos.framework/Photos"
+	coreBluetoothPath           = "/System/Library/Frameworks/CoreBluetooth.framework/CoreBluetooth"
+	coreLocationPath            = "/System/Library/Frameworks/CoreLocation.framework/CoreLocation"
+	appTrackingTransparencyPath = "/System/Library/Frameworks/AppTrackingTransparency.framework/AppTrackingTransparency"
 )
 
 // The statuses of TCC as AVFoundation, Contacts, EventKit, Photos and CoreBluetooth number them; MediaPlayer swaps denied and restricted, which tell the same.
@@ -30,6 +31,11 @@ const (
 	tccNotDetermined = 0
 	tccAuthorized    = 3
 	tccLimited       = 4
+
+	attNotDetermined = 0
+	attRestricted    = 1
+	attDenied        = 2
+	attAuthorized    = 3
 
 	cnEntityTypeContacts = 0
 
@@ -48,11 +54,56 @@ const (
 var (
 	frameworks sync.Map // path → whether it loaded
 	// contactStore, eventStore and centralManager are kept: a request dies with its store, and CoreBluetooth asks while its manager lives.
-	requestMu      sync.Mutex
-	contactStore   objc.ID
-	eventStore     objc.ID
-	centralManager objc.ID
+	requestMu        sync.Mutex
+	contactStore     objc.ID
+	eventStore       objc.ID
+	centralManager   objc.ID
+	trackingRequests trackingRequester
 )
+
+// trackingRequester serializes App Tracking Transparency requests because iOS
+// drops concurrent calls to ATTrackingManager and ignores requests made before
+// the app is active.
+type trackingRequester struct {
+	mu      sync.Mutex
+	pending bool
+	waiters []func(int)
+}
+
+func (r *trackingRequester) request(
+	answer func(int),
+	whenActive func(func()),
+	currentStatus func() int,
+	prompt func(func(int)),
+) {
+	r.mu.Lock()
+	r.waiters = append(r.waiters, answer)
+	if r.pending {
+		r.mu.Unlock()
+		return
+	}
+	r.pending = true
+	r.mu.Unlock()
+
+	finish := func(status int) {
+		r.mu.Lock()
+		waiters := r.waiters
+		r.waiters = nil
+		r.pending = false
+		r.mu.Unlock()
+		for _, w := range waiters {
+			w(status)
+		}
+	}
+
+	whenActive(func() {
+		if st := currentStatus(); st != driver.PermissionNotAsked {
+			finish(st)
+			return
+		}
+		prompt(finish)
+	})
+}
 
 func sel(name string) objc.SEL { return objc.RegisterName(name) }
 
@@ -114,6 +165,19 @@ func fromTCCLimited(v int) int {
 	return fromTCC(v)
 }
 
+// fromTrackingStatus maps ATTrackingManagerAuthorizationStatus to driver.Permission*.
+func fromTrackingStatus(v uint) int {
+	switch v {
+	case attNotDetermined:
+		return driver.PermissionNotAsked
+	case attRestricted, attDenied:
+		return driver.PermissionDenied
+	case attAuthorized:
+		return driver.PermissionGranted
+	}
+	return driver.PermissionUnknown
+}
+
 func granted(ok bool) int {
 	if ok {
 		return driver.PermissionGranted
@@ -163,6 +227,12 @@ func Status(name string) int {
 			return driver.PermissionUnknown
 		}
 		return fromTCC(objc.Send[int](cb, sel("authorization")))
+	case driver.PermissionTracking:
+		mgr := trackingManager()
+		if mgr == 0 {
+			return driver.PermissionUnavailable
+		}
+		return fromTrackingStatus(objc.Send[uint](mgr, sel("trackingAuthorizationStatus")))
 	case driver.PermissionLocation, driver.PermissionBackgroundLocation:
 		return locationStatus(name == driver.PermissionBackgroundLocation)
 	}
@@ -173,6 +243,10 @@ func Status(name string) int {
 func Request(name string, answer func(status int)) {
 	if platformAsks(name) {
 		answer(platformRequest(name))
+		return
+	}
+	if name == driver.PermissionTracking {
+		requestTracking(answer)
 		return
 	}
 	st := Status(name)
@@ -292,6 +366,8 @@ func usageKey(name string) string {
 		return "NSBluetoothAlwaysUsageDescription"
 	case driver.PermissionMediaLibrary:
 		return "NSAppleMusicUsageDescription"
+	case driver.PermissionTracking:
+		return "NSUserTrackingUsageDescription"
 	}
 	if _, ok := driver.AutomationTarget(name); ok {
 		return "NSAppleEventsUsageDescription"
@@ -341,6 +417,52 @@ func photoLibraryClass() objc.ID {
 		return 0
 	}
 	return class("PHPhotoLibrary")
+}
+
+// trackingManager is ATTrackingManager, 0 where the system lacks AppTrackingTransparency (before iOS 14, tvOS 14 or macOS 11).
+func trackingManager() objc.ID {
+	if !loaded(appTrackingTransparencyPath) {
+		return 0
+	}
+	mgr := class("ATTrackingManager")
+	if !responds(mgr, "trackingAuthorizationStatus") {
+		return 0
+	}
+	return mgr
+}
+
+// requestTracking handles App Tracking Transparency authorization, checking the
+// Info.plist usage description before asking and deferring until the app is
+// active on iOS/tvOS.
+func requestTracking(answer func(status int)) {
+	mgr := trackingManager()
+	if mgr == 0 {
+		answer(driver.PermissionUnavailable)
+		return
+	}
+	if key := usageKey(driver.PermissionTracking); !DeclaresUsage(key) {
+		log.Printf("nsgo: requesting %s needs %s in the app's Info.plist (nsgo.yaml's apple.info)", driver.PermissionTracking, key)
+		answer(driver.PermissionUnavailable)
+		return
+	}
+	if st := fromTrackingStatus(objc.Send[uint](mgr, sel("trackingAuthorizationStatus"))); st != driver.PermissionNotAsked {
+		answer(st)
+		return
+	}
+	if !responds(mgr, "requestTrackingAuthorizationWithCompletionHandler:") {
+		answer(driver.PermissionUnavailable)
+		return
+	}
+	trackingRequests.request(
+		answer,
+		whenAppActive,
+		func() int { return Status(driver.PermissionTracking) },
+		func(done func(int)) {
+			block := objcblock.New(func(_ objc.Block, status uint) { done(fromTrackingStatus(status)) })
+			mgr.Send(sel("requestTrackingAuthorizationWithCompletionHandler:"), block)
+			block.Release()
+		},
+	)
 }
 
 // locationStatus reads CLLocationManager's authorization status without asking, matching apple/sensors.go.

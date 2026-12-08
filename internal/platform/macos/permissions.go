@@ -27,6 +27,9 @@ func (s *surface) permission(id uint32, r driver.PermissionRequest) {
 		if r.Name == driver.PermissionLocalNetwork && apple.OSVersion().Major < 15 {
 			u = ""
 		}
+		if r.Name == driver.PermissionTracking && apple.OSVersion().Major < 11 {
+			u = ""
+		}
 		e.Dispatch(driver.Event{Kind: driver.EventPermission, Count: id, Finished: u != "" && openSystemURL(u)})
 	case driver.PermissionGuide:
 		s.guidePermission(id, r)

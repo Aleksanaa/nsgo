@@ -20,6 +20,7 @@ const (
 	PermissionBluetooth       = "bluetooth"
 	PermissionMediaLibrary    = "media-library"
 	PermissionLocalNetwork    = "local-network"
+	PermissionTracking        = "tracking"
 	// The sensors' permissions, which core asks the sensor service for (ItemSensor) rather than sending ItemPermission, except to open their settings or guide.
 	PermissionLocation            = "location"
 	PermissionBackgroundLocation  = "background-location"

@@ -17,7 +17,7 @@ cx.RequestPermission(core.PermissionCamera, func(s core.PermissionStatus) {
 })
 ```
 
-`core.Permissions()` 列出全部权限：麦克风、摄像头、通讯录、日历、提醒事项、照片、蓝牙、媒体库、本地网络、位置、运动和通知，以及 macOS 的辅助功能、屏幕录制、输入监控、完全磁盘访问和自动化。面容 ID 和触控 ID 属于[生物识别](accounts.md#生物识别)。
+`core.Permissions()` 列出全部权限：麦克风、摄像头、通讯录、日历、提醒事项、照片、蓝牙、媒体库、本地网络、跟踪、位置、运动和通知，以及 macOS 的辅助功能、屏幕录制、输入监控、完全磁盘访问和自动化。面容 ID 和触控 ID 属于[生物识别](accounts.md#生物识别)。
 
 | 状态 | 含义 |
 | --- | --- |
@@ -47,6 +47,7 @@ apple:
     NSBluetoothAlwaysUsageDescription: Finds your headphones.
     NSAppleMusicUsageDescription: Plays your library.                            # iOS
     NSLocalNetworkUsageDescription: Finds your computer to sync with.            # iOS, macOS 15
+    NSUserTrackingUsageDescription: Measures ad campaigns across apps.           # iOS 14+, tvOS 14+, macOS 11+
     NSAppleEventsUsageDescription: Reveals files in Finder.                      # macOS Automation
 android:
   permissions:
@@ -79,6 +80,20 @@ cx.RequestPermission(core.PermissionLocalNetwork, func(s core.PermissionStatus) 
 ```
 
 它需要 `NSLocalNetworkUsageDescription`。
+
+## 应用跟踪透明度
+
+在 iOS 14+、tvOS 14+ 和 macOS 11+ 上，`core.PermissionTracking` 封装了 `ATTrackingManager`：
+
+```go
+cx.RequestPermission(core.PermissionTracking, func(s core.PermissionStatus) {
+	if s.Allowed() {
+		enableAttribution()
+	}
+})
+```
+
+它需要在 `apple.info` 中声明 `NSUserTrackingUsageDescription`（可通过应用文案目录翻译）。在 iOS 和 tvOS 上，应用尚未激活时发出的请求会等到应用变为活跃状态后再显示系统提示，并发请求共享同一次提示。其他平台返回 `PermissionUnavailable`。
 
 ## 打开设置
 
