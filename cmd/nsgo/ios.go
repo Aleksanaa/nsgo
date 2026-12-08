@@ -976,6 +976,10 @@ func pickIOSDevice(sys *appleOS, devices []iosDevice, wanted string) (iosDevice,
 
 // withDeveloperMode rejects a device that cannot run development builds.
 func withDeveloperMode(d iosDevice) (iosDevice, error) {
+	// devicectl reports Developer Mode only for a connected device, so a paired one that has dropped off says nothing about it.
+	if !d.DeveloperMode && !d.Connected {
+		return iosDevice{}, fmt.Errorf("%s is paired but not connected: unlock it and connect it by cable or to this Mac's network", d.Name)
+	}
 	if !d.DeveloperMode {
 		return iosDevice{}, fmt.Errorf("developer mode is off on %s: turn it on in Settings > Privacy & Security > Developer Mode", d.Name)
 	}

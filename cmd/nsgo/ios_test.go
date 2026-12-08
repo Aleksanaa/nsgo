@@ -229,6 +229,13 @@ func TestPickIOSDevice(t *testing.T) {
 	if _, err := pickIOSDevice(iOS, []iosDevice{off}, ""); err == nil || !strings.Contains(err.Error(), "Developer Mode") {
 		t.Errorf("pick developer mode off: %v, want an error about Developer Mode", err)
 	}
+	// A paired device that has dropped off reports no Developer Mode status, which is not Developer Mode being off.
+	away := iosDevice{Name: "Away", Platform: "iOS", UDID: "00008160-222222222222222", Paired: true}
+	for _, wanted := range []string{"", "Away"} {
+		if _, err := pickIOSDevice(iOS, []iosDevice{away}, wanted); err == nil || !strings.Contains(err.Error(), "not connected") || strings.Contains(err.Error(), "Developer Mode") {
+			t.Errorf("pick %q disconnected: %v, want an error about connecting it", wanted, err)
+		}
+	}
 	if _, err := pickIOSDevice(iOS, []iosDevice{{Name: "Unpaired", Platform: "iOS"}}, ""); err == nil || !strings.Contains(err.Error(), "no iPhone") {
 		t.Errorf("pick unpaired: %v, want an error about no iPhone", err)
 	}
