@@ -142,12 +142,16 @@ func confirmRunning(m Manifest, w dialogWords) bool {
 func showFailure(name string, err error) {
 	user32.NewProc("MessageBoxW").Call(0, ptr(wide(err.Error())), ptr(wide(name)), 0x10)
 }
-func showFinished(m Manifest, w dialogWords) (bool, error) {
+func showFinished(m Manifest, w dialogWords, open func() error) error {
 	d := dialog(m.Name, m.Name, w.Done, w)
-	d.button(8, w.Close)
-	d.button(100, w.Open)
+	d.button(finishCloseID, w.Close)
+	d.button(finishOpenID, w.Open)
+	handler := finishedDialogHandler{open: open}
+	d.callback(func(hwnd uintptr, notification uint32, wparam, lparam, data uintptr) uintptr {
+		return handler.notify(notification, wparam)
+	})
 	selected, _, err := d.show()
-	return selected == 100, err
+	return handler.finish(selected, err)
 }
 func runProgress(m Manifest, w dialogWords, fn func(func(uint64, uint64)) error) error {
 	d := dialog(m.Name, m.Name, w.Working, w)
