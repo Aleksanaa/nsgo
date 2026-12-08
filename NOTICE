@@ -68,7 +68,9 @@ the Google Play track status reader in cmd/nsgo/publish_status.go, the Google
 Play one-time products, subscriptions and regional pricing sync in
 cmd/nsgo/publish_play_iap.go, the Google Play customer review listing,
 filtering, pagination and reply rules in cmd/nsgo/publish_reviews.go, the Google
-Play Cloud Storage reports workflow in cmd/nsgo/publish_reports.go, and the
+Play Cloud Storage reports workflow in cmd/nsgo/publish_reports.go, the Google
+Play listing media validation and incremental image sync in
+cmd/nsgo/listings_media.go and cmd/nsgo/listings_play.go, and the
 Google Play App Bundle preflight checks in cmd/nsgo/playpreflight and
 cmd/nsgo/publish_preflight.go follow GPC, https://github.com/yasserstudio/gpc,
 under the MIT License:
@@ -114,8 +116,10 @@ workflows in cmd/nsgo/publish_appstore_iap.go, the sales, finance and analytics
 reports workflows in cmd/nsgo/publish_reports.go, the Apple web session flow
 (SRP, two-factor authentication, session cache, provider selection and Developer
 Portal session bootstrap) in cmd/nsgo/apple_web_session.go, the App Store App
-Privacy publishing flow in cmd/nsgo/publish_appstore_privacy.go, and the Apple
-web-session agreements workflow in cmd/nsgo/publish_appstore_agreements.go
+Privacy publishing flow in cmd/nsgo/publish_appstore_privacy.go, the screenshot
+dimension catalog, PNG alpha validation and incremental media set sync and
+reordering in cmd/nsgo/listings_media.go and cmd/nsgo/listings_appstore.go, and
+the Apple web-session agreements workflow in cmd/nsgo/publish_appstore_agreements.go
 follow App Store Connect CLI, https://github.com/rorkai/App-Store-Connect-CLI,
 under the MIT License:
 

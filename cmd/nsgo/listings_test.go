@@ -102,13 +102,13 @@ google_play:
 		"store/zh-Hans/release_notes.md": "优化搜索速度并修复深色模式边框。\n",
 	})
 	mediaFiles := map[string][]byte{
-		"store/en-US/screenshots/iphone-1.png":   []byte("\x89PNG\r\n\x1a\nen-iphone-1"),
-		"store/en-US/previews/demo.mp4":          []byte("ftypmp42-en-preview-bytes"),
-		"store/en-US/screenshots/phone-1.png":    []byte("\x89PNG\r\n\x1a\nen-phone-1"),
-		"store/en-US/screenshots/feature.png":    []byte("\x89PNG\r\n\x1a\nen-feature"),
-		"store/en-US/screenshots/icon.png":       []byte("\x89PNG\r\n\x1a\nen-icon"),
-		"store/zh-Hans/screenshots/iphone-1.png": []byte("\x89PNG\r\n\x1a\nzh-iphone-1"),
-		"store/zh-Hans/screenshots/phone-1.png":  []byte("\x89PNG\r\n\x1a\nzh-phone-1"),
+		"store/en-US/screenshots/iphone-1.png":   makeMediaTestPNG(t, 1290, 2796, false, 1),
+		"store/en-US/previews/demo.mp4":          makeTestMP4(886, 1920, 20.0, 30.0, 1),
+		"store/en-US/screenshots/phone-1.png":    makeMediaTestPNG(t, 1080, 1920, false, 2),
+		"store/en-US/screenshots/feature.png":    makeMediaTestPNG(t, 1024, 500, false, 3),
+		"store/en-US/screenshots/icon.png":       makeMediaTestPNG(t, 512, 512, true, 4),
+		"store/zh-Hans/screenshots/iphone-1.png": makeMediaTestPNG(t, 1290, 2796, false, 5),
+		"store/zh-Hans/screenshots/phone-1.png":  makeMediaTestPNG(t, 1080, 1920, false, 6),
 	}
 	for relPath, content := range mediaFiles {
 		full := filepath.Join(root, filepath.FromSlash(relPath))
@@ -488,6 +488,18 @@ func TestStoreListingsUploadTwoLanguagesEndToEnd(t *testing.T) {
 		case r.Method == http.MethodPatch && r.URL.Path == editPrefix+"/edit-42/details":
 			_ = json.NewDecoder(r.Body).Decode(&playDetails)
 			_ = json.NewEncoder(w).Encode(playDetails)
+
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, editPrefix+"/edit-42/listings/"):
+			key := strings.TrimPrefix(r.URL.Path, editPrefix+"/edit-42/listings/")
+			if key == "en-US/phoneScreenshots" || key == "zh-CN/phoneScreenshots" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"images": []map[string]any{
+						{"id": "old-play-img", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+					},
+				})
+			} else {
+				_ = json.NewEncoder(w).Encode(map[string]any{"images": []any{}})
+			}
 
 		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, editPrefix+"/edit-42/listings/"):
 			lang := strings.TrimPrefix(r.URL.Path, editPrefix+"/edit-42/listings/")
@@ -938,6 +950,7 @@ func TestStoreListingsDryRunNeedsNoCredentials(t *testing.T) {
 	t.Setenv("NSGO_NOTARY_KEY_ID", "")
 	t.Setenv("NSGO_NOTARY_ISSUER", "")
 	t.Setenv("NSGO_PLAY_SERVICE_ACCOUNT", "")
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
 
 	if err := publishWithContext(t.Context(), publishOptions{
 		store:  "all",

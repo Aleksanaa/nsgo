@@ -461,6 +461,7 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 			googlePlayClient: o.googlePlayClient,
 			appleWebClient:   o.appleWebClient,
 			appleWebOptions:  o.appleWebOptions,
+			out:              o.output,
 		}, path)
 		if err != nil {
 			return out, err
@@ -523,6 +524,7 @@ type storePublishOptions struct {
 	webAgreementsStrict bool
 	appleWebClient      *appleWebClient
 	appleWebOptions     appleWebClientOptions
+	out                 io.Writer
 }
 
 func publishStandaloneAppPrivacy(ctx context.Context, o storePublishOptions, path string) error {
@@ -921,6 +923,11 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 			}
 		}
 		if listings.HasListings {
+			plans, err := planStoreListingsMedia(ctx, listings, o)
+			if err != nil {
+				return out, err
+			}
+			printMediaPlans(o.out, plans)
 			done("validated %d store listing locale(s) for %s (%s)", len(listings.Locales), strings.Join(o.stores, ", "), rel(listings.Dir))
 		}
 		if dataSafety != nil {
@@ -1080,6 +1087,54 @@ func peekPlayListingPackage(listingsDir string) string {
 		return ""
 	}
 	return strings.TrimSpace(m.GooglePlay.PackageName)
+}
+
+// planStoreListingsMedia builds the per-set media plan for -dry-run. When a store
+// client or explicit credentials are available, it reads the remote media sets
+// without mutating them; otherwise it returns the validated offline plan.
+func planStoreListingsMedia(ctx context.Context, listings *storeListings, o storePublishOptions) ([]mediaSetPlan, error) {
+	var plans []mediaSetPlan
+	for _, store := range o.stores {
+		switch store {
+		case storeTargetAppStore:
+			client := o.appStoreClient
+			if client == nil && hasAppStoreCredentialsEnv() {
+				var err error
+				client, err = newAppStoreClientFromEnv()
+				if err != nil {
+					return nil, err
+				}
+			}
+			if client != nil {
+				storePlans, err := planAppStoreListingsMedia(ctx, listings, client)
+				if err != nil {
+					return nil, err
+				}
+				plans = append(plans, storePlans...)
+			} else {
+				plans = append(plans, buildOfflineMediaPlans(listings, []string{storeTargetAppStore})...)
+			}
+		case storeTargetPlay:
+			client := o.googlePlayClient
+			if client == nil && hasExplicitGooglePlayCredentialsEnv() {
+				var err error
+				client, err = newGooglePlayClientFromEnv(ctx)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if client != nil {
+				storePlans, err := planGooglePlayListingsMedia(ctx, listings, client)
+				if err != nil {
+					return nil, err
+				}
+				plans = append(plans, storePlans...)
+			} else {
+				plans = append(plans, buildOfflineMediaPlans(listings, []string{storeTargetPlay})...)
+			}
+		}
+	}
+	return plans, nil
 }
 
 func resolveStoreListingsDir(dir, baseDir string, p *project) string {
@@ -1534,7 +1589,7 @@ func (l *storeListings) validate(targets []string) error {
 					addErr("%s: app_store screenshots[%s] has %d files (max %d)", prefix, displayType, len(files), appStoreMaxScreenshots)
 				}
 				for _, f := range files {
-					if err := validateMediaFile(f, []string{".png", ".jpg", ".jpeg"}); err != nil {
+					if err := validateAppStoreScreenshot(f, displayType); err != nil {
 						addErr("%s: app_store screenshots[%s]: %v", prefix, displayType, err)
 					}
 				}
@@ -1548,7 +1603,7 @@ func (l *storeListings) validate(targets []string) error {
 					addErr("%s: app_store previews[%s] has %d files (max %d)", prefix, previewType, len(files), appStoreMaxPreviews)
 				}
 				for _, f := range files {
-					if err := validateMediaFile(f, []string{".mp4", ".mov", ".m4v"}); err != nil {
+					if err := validateAppStorePreview(f, previewType); err != nil {
 						addErr("%s: app_store previews[%s]: %v", prefix, previewType, err)
 					}
 				}
@@ -1610,18 +1665,18 @@ func (l *storeListings) validate(targets []string) error {
 					addErr("%s: google_play screenshots[%s] has %d files (max %d)", prefix, imgType, len(files), googlePlayMaxScreenshots)
 				}
 				for _, f := range files {
-					if err := validateMediaFile(f, []string{".png", ".jpg", ".jpeg"}); err != nil {
+					if err := validateGooglePlayImage(f, imgType); err != nil {
 						addErr("%s: google_play screenshots[%s]: %v", prefix, imgType, err)
 					}
 				}
 			}
 			if g.FeatureGraphic != "" {
-				if err := validateMediaFile(g.FeatureGraphic, []string{".png", ".jpg", ".jpeg"}); err != nil {
+				if err := validateGooglePlayImage(g.FeatureGraphic, "featureGraphic"); err != nil {
 					addErr("%s: google_play feature_graphic: %v", prefix, err)
 				}
 			}
 			if g.Icon != "" {
-				if err := validateMediaFile(g.Icon, []string{".png"}); err != nil {
+				if err := validateGooglePlayImage(g.Icon, "icon"); err != nil {
 					addErr("%s: google_play icon: %v", prefix, err)
 				}
 			}

@@ -62,6 +62,11 @@ func newAppStoreClientFromEnv() (*appStoreClient, error) {
 	}, nil
 }
 
+func hasAppStoreCredentialsEnv() bool {
+	return strings.TrimSpace(os.Getenv(appStoreKeyEnv[0])) != "" ||
+		strings.TrimSpace(os.Getenv(notaryKeyEnv[0])) != ""
+}
+
 func appStoreCredentialsFromEnv() (key, keyID, issuer string, err error) {
 	if v := strings.TrimSpace(os.Getenv(appStoreKeyEnv[0])); v != "" {
 		keyID = strings.TrimSpace(os.Getenv(appStoreKeyEnv[1]))
@@ -572,13 +577,13 @@ func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, 
 
 		// 4. Upload screenshots for this localization.
 		if len(a.Screenshots) > 0 {
-			if err := client.uploadScreenshots(ctx, verLocID, a.Screenshots); err != nil {
+			if err := client.uploadScreenshots(ctx, a.Locale, verLocID, a.Screenshots); err != nil {
 				return appStoreListingsResult{}, fmt.Errorf("%s screenshots: %w", a.Locale, err)
 			}
 		}
 		// 5. Upload app previews for this localization.
 		if len(a.Previews) > 0 {
-			if err := client.uploadPreviews(ctx, verLocID, a.Previews); err != nil {
+			if err := client.uploadPreviews(ctx, a.Locale, verLocID, a.Previews); err != nil {
 				return appStoreListingsResult{}, fmt.Errorf("%s previews: %w", a.Locale, err)
 			}
 		}
@@ -714,79 +719,240 @@ func (c *appStoreClient) createVersion(ctx context.Context, appID, platform, ver
 	return created.Data.ID, nil
 }
 
-func (c *appStoreClient) uploadScreenshots(ctx context.Context, verLocID string, screenshots map[string][]string) error {
-	var setsResp ascListResponse
-	if err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/v1/appStoreVersionLocalizations/%s/appScreenshotSets", url.PathEscape(verLocID)), nil, &setsResp); err != nil {
-		return err
+type ascMediaSetSpec struct {
+	mediaKind string
+	setType   string
+	setAttr   string
+	itemType  string
+	relName   string
+	maxItems  int
+	isPreview bool
+}
+
+var (
+	ascScreenshotSetSpec = ascMediaSetSpec{
+		mediaKind: "screenshots",
+		setType:   "appScreenshotSets",
+		setAttr:   "screenshotDisplayType",
+		itemType:  "appScreenshots",
+		relName:   "appScreenshotSet",
+		maxItems:  appStoreMaxScreenshots,
 	}
+	ascPreviewSetSpec = ascMediaSetSpec{
+		mediaKind: "previews",
+		setType:   "appPreviewSets",
+		setAttr:   "previewType",
+		itemType:  "appPreviews",
+		relName:   "appPreviewSet",
+		maxItems:  appStoreMaxPreviews,
+		isPreview: true,
+	}
+)
+
+// planAppStoreListingsMedia inspects remote App Store Connect media sets without mutating them.
+func planAppStoreListingsMedia(ctx context.Context, listings *storeListings, client *appStoreClient) ([]mediaSetPlan, error) {
+	hasMedia := false
+	for _, loc := range listings.Locales {
+		if len(loc.AppStore.Screenshots) > 0 || len(loc.AppStore.Previews) > 0 {
+			hasMedia = true
+			break
+		}
+	}
+	if !hasMedia {
+		return nil, nil
+	}
+	platform, ok := normalizeAppStorePlatform(listings.Manifest.AppStore.Platform)
+	if !ok {
+		return nil, fmt.Errorf("unsupported App Store platform %q", listings.Manifest.AppStore.Platform)
+	}
+	appID := strings.TrimSpace(listings.Manifest.AppStore.AppID)
+	if appID == "" {
+		var apps ascListResponse
+		q := "/v1/apps?filter[bundleId]=" + url.QueryEscape(listings.Manifest.AppStore.BundleID)
+		if err := client.doJSON(ctx, http.MethodGet, q, nil, &apps); err != nil {
+			return nil, err
+		}
+		if len(apps.Data) == 0 {
+			return nil, fmt.Errorf("App Store Connect: no app found for bundle ID %q", listings.Manifest.AppStore.BundleID)
+		}
+		appID = apps.Data[0].ID
+	}
+
+	var existingVerLocs map[string]string
+	q := fmt.Sprintf("/v1/apps/%s/appStoreVersions?filter[platform]=%s&filter[versionString]=%s",
+		url.PathEscape(appID), url.QueryEscape(platform), url.QueryEscape(listings.Manifest.AppStore.Version))
+	var verResp ascListResponse
+	if err := client.doJSON(ctx, http.MethodGet, q, nil, &verResp); err != nil {
+		return nil, err
+	}
+	if len(verResp.Data) > 0 {
+		var err error
+		existingVerLocs, err = client.listLocalizations(ctx, fmt.Sprintf("/v1/appStoreVersions/%s/appStoreVersionLocalizations", url.PathEscape(verResp.Data[0].ID)))
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var plans []mediaSetPlan
+	for _, loc := range listings.Locales {
+		a := loc.AppStore
+		verLocID := existingVerLocs[a.Locale]
+		if len(a.Screenshots) > 0 {
+			p, err := client.planMediaSets(ctx, a.Locale, verLocID, a.Screenshots, ascScreenshotSetSpec)
+			if err != nil {
+				return nil, fmt.Errorf("%s screenshots: %w", a.Locale, err)
+			}
+			plans = append(plans, p...)
+		}
+		if len(a.Previews) > 0 {
+			p, err := client.planMediaSets(ctx, a.Locale, verLocID, a.Previews, ascPreviewSetSpec)
+			if err != nil {
+				return nil, fmt.Errorf("%s previews: %w", a.Locale, err)
+			}
+			plans = append(plans, p...)
+		}
+	}
+	return plans, nil
+}
+
+func (c *appStoreClient) planMediaSets(ctx context.Context, locale, verLocID string, media map[string][]string, spec ascMediaSetSpec) ([]mediaSetPlan, error) {
 	sets := map[string]string{}
+	if verLocID != "" {
+		var err error
+		sets, err = c.listMediaSets(ctx, verLocID, spec)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var plans []mediaSetPlan
+	for _, key := range sortedMapKeys(media) {
+		files := media[key]
+		if len(files) == 0 {
+			continue
+		}
+		hashes, err := computeLocalMD5s(files)
+		if err != nil {
+			return nil, err
+		}
+		var remote []ascRemoteMediaItem
+		if setID, ok := sets[key]; ok {
+			remote, err = c.listMediaSetItems(ctx, setID, spec)
+			if err != nil {
+				return nil, err
+			}
+		}
+		plan := planAppStoreMediaSet(locale, spec.mediaKind, key, files, hashes, remote, spec.maxItems)
+		plans = append(plans, plan.Summary)
+	}
+	return plans, nil
+}
+
+func (c *appStoreClient) uploadScreenshots(ctx context.Context, locale, verLocID string, screenshots map[string][]string) error {
+	return c.syncMediaSets(ctx, locale, verLocID, screenshots, ascScreenshotSetSpec)
+}
+
+func (c *appStoreClient) uploadPreviews(ctx context.Context, locale, verLocID string, previews map[string][]string) error {
+	return c.syncMediaSets(ctx, locale, verLocID, previews, ascPreviewSetSpec)
+}
+
+func (c *appStoreClient) listMediaSets(ctx context.Context, verLocID string, spec ascMediaSetSpec) (map[string]string, error) {
+	var setsResp ascListResponse
+	path := fmt.Sprintf("/v1/appStoreVersionLocalizations/%s/%s", url.PathEscape(verLocID), spec.setType)
+	if err := c.doJSON(ctx, http.MethodGet, path, nil, &setsResp); err != nil {
+		return nil, err
+	}
+	sets := make(map[string]string, len(setsResp.Data))
 	for _, s := range setsResp.Data {
-		if dt, _ := s.Attributes["screenshotDisplayType"].(string); dt != "" {
+		if dt, _ := s.Attributes[spec.setAttr].(string); dt != "" {
 			sets[dt] = s.ID
 		}
 	}
-	for _, displayType := range sortedMapKeys(screenshots) {
-		files := screenshots[displayType]
-		if len(files) == 0 {
-			continue
-		}
-		setID, ok := sets[displayType]
-		if !ok {
-			body := map[string]any{
-				"data": map[string]any{
-					"type": "appScreenshotSets",
-					"attributes": map[string]any{
-						"screenshotDisplayType": displayType,
-					},
-					"relationships": map[string]any{
-						"appStoreVersionLocalization": map[string]any{
-							"data": map[string]string{"type": "appStoreVersionLocalizations", "id": verLocID},
-						},
-					},
-				},
-			}
-			var created ascSingleResponse
-			if err := c.doJSON(ctx, http.MethodPost, "/v1/appScreenshotSets", body, &created); err != nil {
-				return err
-			}
-			setID = created.Data.ID
-		} else {
-			if err := c.deleteExistingMedia(ctx, fmt.Sprintf("/v1/appScreenshotSets/%s/appScreenshots", url.PathEscape(setID)), "/v1/appScreenshots"); err != nil {
-				return err
-			}
-		}
-		for _, filePath := range files {
-			if _, err := c.uploadMediaAsset(ctx, "appScreenshots", "/v1/appScreenshots", "appScreenshotSet", "appScreenshotSets", setID, filePath, ""); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return sets, nil
 }
 
-func (c *appStoreClient) uploadPreviews(ctx context.Context, verLocID string, previews map[string][]string) error {
-	var setsResp ascListResponse
-	if err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/v1/appStoreVersionLocalizations/%s/appPreviewSets", url.PathEscape(verLocID)), nil, &setsResp); err != nil {
-		return err
+func (c *appStoreClient) listMediaSetItems(ctx context.Context, setID string, spec ascMediaSetSpec) ([]ascRemoteMediaItem, error) {
+	var existing ascListResponse
+	path := fmt.Sprintf("/v1/%s/%s/%s", spec.setType, url.PathEscape(setID), spec.itemType)
+	if err := c.doJSON(ctx, http.MethodGet, path, nil, &existing); err != nil {
+		return nil, err
 	}
-	sets := map[string]string{}
-	for _, s := range setsResp.Data {
-		if pt, _ := s.Attributes["previewType"].(string); pt != "" {
-			sets[pt] = s.ID
+	out := make([]ascRemoteMediaItem, 0, len(existing.Data))
+	for _, item := range existing.Data {
+		if item.ID == "" {
+			continue
+		}
+		fileName, _ := item.Attributes["fileName"].(string)
+		checksum, _ := item.Attributes["sourceFileChecksum"].(string)
+		out = append(out, ascRemoteMediaItem{
+			ID:       item.ID,
+			FileName: fileName,
+			Checksum: strings.ToLower(strings.TrimSpace(checksum)),
+			Failed:   ascMediaDeliveryFailed(item.Attributes, spec.isPreview),
+		})
+	}
+	return out, nil
+}
+
+func ascMediaDeliveryFailed(attrs map[string]any, isPreview bool) bool {
+	if isPreview {
+		if video, ok := attrs["videoDeliveryState"].(map[string]any); ok {
+			if state, _ := video["state"].(string); state != "" {
+				return strings.EqualFold(state, "FAILED")
+			}
 		}
 	}
-	for _, previewType := range sortedMapKeys(previews) {
-		files := previews[previewType]
+	if delivery, ok := attrs["assetDeliveryState"].(map[string]any); ok {
+		if state, _ := delivery["state"].(string); state != "" {
+			return strings.EqualFold(state, "FAILED")
+		}
+	}
+	return false
+}
+
+func computeLocalMD5s(files []string) ([]string, error) {
+	hashes := make([]string, len(files))
+	for i, f := range files {
+		sum, err := fileMD5Hex(f)
+		if err != nil {
+			return nil, err
+		}
+		hashes[i] = sum
+	}
+	return hashes, nil
+}
+
+func (c *appStoreClient) syncMediaSets(ctx context.Context, locale, verLocID string, media map[string][]string, spec ascMediaSetSpec) error {
+	sets, err := c.listMediaSets(ctx, verLocID, spec)
+	if err != nil {
+		return err
+	}
+	for _, key := range sortedMapKeys(media) {
+		files := media[key]
 		if len(files) == 0 {
 			continue
 		}
-		setID, ok := sets[previewType]
-		if !ok {
+		hashes, err := computeLocalMD5s(files)
+		if err != nil {
+			return err
+		}
+		setID, exists := sets[key]
+		var remote []ascRemoteMediaItem
+		if exists {
+			remote, err = c.listMediaSetItems(ctx, setID, spec)
+			if err != nil {
+				return err
+			}
+		}
+		plan := planAppStoreMediaSet(locale, spec.mediaKind, key, files, hashes, remote, spec.maxItems)
+		if exists && len(plan.ToUpload) == 0 && len(plan.DeleteBeforeUpload) == 0 && len(plan.DeleteAfterUpload) == 0 && !plan.NeedsReorder {
+			continue
+		}
+		if !exists {
 			body := map[string]any{
 				"data": map[string]any{
-					"type": "appPreviewSets",
+					"type": spec.setType,
 					"attributes": map[string]any{
-						"previewType": previewType,
+						spec.setAttr: key,
 					},
 					"relationships": map[string]any{
 						"appStoreVersionLocalization": map[string]any{
@@ -796,18 +962,48 @@ func (c *appStoreClient) uploadPreviews(ctx context.Context, verLocID string, pr
 				},
 			}
 			var created ascSingleResponse
-			if err := c.doJSON(ctx, http.MethodPost, "/v1/appPreviewSets", body, &created); err != nil {
+			if err := c.doJSON(ctx, http.MethodPost, "/v1/"+spec.setType, body, &created); err != nil {
 				return err
 			}
 			setID = created.Data.ID
-		} else {
-			if err := c.deleteExistingMedia(ctx, fmt.Sprintf("/v1/appPreviewSets/%s/appPreviews", url.PathEscape(setID)), "/v1/appPreviews"); err != nil {
+		}
+
+		itemBasePath := "/v1/" + spec.itemType
+		for _, item := range plan.DeleteBeforeUpload {
+			if err := c.doJSON(ctx, http.MethodDelete, itemBasePath+"/"+url.PathEscape(item.ID), nil, nil); err != nil {
 				return err
 			}
 		}
-		for _, filePath := range files {
-			mimeType := previewMIMEType(filePath)
-			if _, err := c.uploadMediaAsset(ctx, "appPreviews", "/v1/appPreviews", "appPreviewSet", "appPreviewSets", setID, filePath, mimeType); err != nil {
+		for _, slotIdx := range plan.ToUpload {
+			filePath := plan.Slots[slotIdx].FilePath
+			mimeType := ""
+			if spec.isPreview {
+				mimeType = previewMIMEType(filePath)
+			}
+			id, err := c.uploadMediaAsset(ctx, spec.itemType, itemBasePath, spec.relName, spec.setType, setID, filePath, mimeType)
+			if err != nil {
+				return err
+			}
+			plan.Slots[slotIdx].KeptID = id
+		}
+		for _, item := range plan.DeleteAfterUpload {
+			if err := c.doJSON(ctx, http.MethodDelete, itemBasePath+"/"+url.PathEscape(item.ID), nil, nil); err != nil {
+				return err
+			}
+		}
+		if plan.NeedsReorder {
+			ordered := make([]map[string]string, 0, len(plan.Slots))
+			for _, slot := range plan.Slots {
+				if slot.KeptID == "" {
+					continue
+				}
+				ordered = append(ordered, map[string]string{
+					"type": spec.itemType,
+					"id":   slot.KeptID,
+				})
+			}
+			relPath := fmt.Sprintf("/v1/%s/%s/relationships/%s", spec.setType, url.PathEscape(setID), spec.itemType)
+			if err := c.doJSON(ctx, http.MethodPatch, relPath, map[string]any{"data": ordered}, nil); err != nil {
 				return err
 			}
 		}

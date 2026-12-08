@@ -474,6 +474,8 @@ func TestPlayStoreListingsUploadWithDataSafety(t *testing.T) {
 				_, _ = io.WriteString(w, `{"track":"production","releases":[{"status":"completed","versionCodes":["140"]}]}`)
 			case r.Method == http.MethodPatch && r.URL.Path == editPrefix+"/edit-1/details":
 				_, _ = io.WriteString(w, `{}`)
+			case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, editPrefix+"/edit-1/listings/"):
+				_, _ = io.WriteString(w, `{"images":[]}`)
 			case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, editPrefix+"/edit-1/listings/"):
 				_, _ = io.WriteString(w, `{}`)
 			case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, editPrefix+"/edit-1/listings/"):

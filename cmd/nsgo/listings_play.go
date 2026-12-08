@@ -114,6 +114,11 @@ type googleServiceAccount struct {
 	TokenURI    string `json:"token_uri"`
 }
 
+func hasExplicitGooglePlayCredentialsEnv() bool {
+	return strings.TrimSpace(os.Getenv(googlePlayServiceAccountEnvVar)) != "" ||
+		strings.TrimSpace(os.Getenv(googleAppCredentialsEnvVar)) != ""
+}
+
 func newGooglePlayClientFromEnv(ctx context.Context) (*googlePlayClient, error) {
 	return googlePlayClientFromEnv(ctx, nil)
 }
@@ -849,29 +854,17 @@ func uploadGooglePlayListingsResult(ctx context.Context, listings *storeListings
 			if len(files) == 0 {
 				continue
 			}
-			imgTypeEsc := url.PathEscape(imgType)
-			if err := client.doJSON(ctx, http.MethodDelete, fmt.Sprintf("%s/listings/%s/%s", editBase, langEsc, imgTypeEsc), nil, nil); err != nil {
+			if err := client.syncPlayImageSet(ctx, pkg, editID, editBase, g.Locale, "screenshots", imgType, files); err != nil {
 				return googlePlayListingsResult{}, err
-			}
-			for _, f := range files {
-				if err := client.uploadImage(ctx, pkg, editID, g.Locale, imgType, f); err != nil {
-					return googlePlayListingsResult{}, err
-				}
 			}
 		}
 		if g.FeatureGraphic != "" {
-			if err := client.doJSON(ctx, http.MethodDelete, fmt.Sprintf("%s/listings/%s/featureGraphic", editBase, langEsc), nil, nil); err != nil {
-				return googlePlayListingsResult{}, err
-			}
-			if err := client.uploadImage(ctx, pkg, editID, g.Locale, "featureGraphic", g.FeatureGraphic); err != nil {
+			if err := client.syncPlayImageSet(ctx, pkg, editID, editBase, g.Locale, "featureGraphic", "featureGraphic", []string{g.FeatureGraphic}); err != nil {
 				return googlePlayListingsResult{}, err
 			}
 		}
 		if g.Icon != "" {
-			if err := client.doJSON(ctx, http.MethodDelete, fmt.Sprintf("%s/listings/%s/icon", editBase, langEsc), nil, nil); err != nil {
-				return googlePlayListingsResult{}, err
-			}
-			if err := client.uploadImage(ctx, pkg, editID, g.Locale, "icon", g.Icon); err != nil {
+			if err := client.syncPlayImageSet(ctx, pkg, editID, editBase, g.Locale, "icon", "icon", []string{g.Icon}); err != nil {
 				return googlePlayListingsResult{}, err
 			}
 		}
@@ -901,6 +894,152 @@ func uploadGooglePlayListingsResult(ctx context.Context, listings *storeListings
 		ChangesNotSentForReview: o.changesNotSentForReview,
 		Locales:                 locales,
 	}, nil
+}
+
+func (c *googlePlayClient) listImages(ctx context.Context, editBase, language, imageType string) ([]playRemoteImage, error) {
+	path := fmt.Sprintf("%s/listings/%s/%s", editBase, url.PathEscape(language), url.PathEscape(imageType))
+	var resp struct {
+		Images []playRemoteImage `json:"images"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, path, nil, &resp)
+	if err != nil {
+		if playErr, ok := errors.AsType[*googlePlayError](err); ok && playErr.StatusCode == http.StatusNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return resp.Images, nil
+}
+
+func (c *googlePlayClient) deleteAllImages(ctx context.Context, editBase, language, imageType string) error {
+	path := fmt.Sprintf("%s/listings/%s/%s", editBase, url.PathEscape(language), url.PathEscape(imageType))
+	return c.doJSON(ctx, http.MethodDelete, path, nil, nil)
+}
+
+func (c *googlePlayClient) deleteImage(ctx context.Context, editBase, language, imageType, imageID string) error {
+	path := fmt.Sprintf("%s/listings/%s/%s/%s", editBase, url.PathEscape(language), url.PathEscape(imageType), url.PathEscape(imageID))
+	return c.doJSON(ctx, http.MethodDelete, path, nil, nil)
+}
+
+func computeLocalSHA256s(files []string) ([]string, error) {
+	hashes := make([]string, len(files))
+	for i, f := range files {
+		sum, err := fileSHA256Hex(f)
+		if err != nil {
+			return nil, err
+		}
+		hashes[i] = sum
+	}
+	return hashes, nil
+}
+
+func (c *googlePlayClient) syncPlayImageSet(ctx context.Context, pkg, editID, editBase, language, mediaKind, imageType string, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	hashes, err := computeLocalSHA256s(files)
+	if err != nil {
+		return err
+	}
+	remote, err := c.listImages(ctx, editBase, language, imageType)
+	if err != nil {
+		return err
+	}
+	plan := planGooglePlayImageSet(language, mediaKind, imageType, files, hashes, remote)
+	if len(plan.ToDelete) == 0 && len(plan.ToUpload) == 0 {
+		return nil
+	}
+	if plan.DeleteAll {
+		if err := c.deleteAllImages(ctx, editBase, language, imageType); err != nil {
+			return err
+		}
+	} else {
+		for _, img := range plan.ToDelete {
+			if img.ID == "" {
+				continue
+			}
+			if err := c.deleteImage(ctx, editBase, language, imageType, img.ID); err != nil {
+				return err
+			}
+		}
+	}
+	for _, f := range plan.ToUpload {
+		if err := c.uploadImage(ctx, pkg, editID, language, imageType, f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// planGooglePlayListingsMedia opens a temporary edit to inspect remote images and
+// discards the edit without committing or mutating any store state.
+func planGooglePlayListingsMedia(ctx context.Context, listings *storeListings, client *googlePlayClient) ([]mediaSetPlan, error) {
+	hasMedia := false
+	for _, loc := range listings.Locales {
+		g := loc.GooglePlay
+		if len(g.Screenshots) > 0 || g.FeatureGraphic != "" || g.Icon != "" {
+			hasMedia = true
+			break
+		}
+	}
+	if !hasMedia {
+		return nil, nil
+	}
+	pkg := listings.Manifest.GooglePlay.PackageName
+	_, editBase, err := client.openEdit(ctx, pkg)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_ = client.doJSON(cleanup, http.MethodDelete, editBase, nil, nil)
+	}()
+
+	var plans []mediaSetPlan
+	for _, loc := range listings.Locales {
+		g := loc.GooglePlay
+		for _, imgType := range sortedMapKeys(g.Screenshots) {
+			files := g.Screenshots[imgType]
+			if len(files) == 0 {
+				continue
+			}
+			hashes, err := computeLocalSHA256s(files)
+			if err != nil {
+				return nil, err
+			}
+			remote, err := client.listImages(ctx, editBase, g.Locale, imgType)
+			if err != nil {
+				return nil, err
+			}
+			plans = append(plans, planGooglePlayImageSet(g.Locale, "screenshots", imgType, files, hashes, remote).Summary)
+		}
+		if g.FeatureGraphic != "" {
+			files := []string{g.FeatureGraphic}
+			hashes, err := computeLocalSHA256s(files)
+			if err != nil {
+				return nil, err
+			}
+			remote, err := client.listImages(ctx, editBase, g.Locale, "featureGraphic")
+			if err != nil {
+				return nil, err
+			}
+			plans = append(plans, planGooglePlayImageSet(g.Locale, "featureGraphic", "featureGraphic", files, hashes, remote).Summary)
+		}
+		if g.Icon != "" {
+			files := []string{g.Icon}
+			hashes, err := computeLocalSHA256s(files)
+			if err != nil {
+				return nil, err
+			}
+			remote, err := client.listImages(ctx, editBase, g.Locale, "icon")
+			if err != nil {
+				return nil, err
+			}
+			plans = append(plans, planGooglePlayImageSet(g.Locale, "icon", "icon", files, hashes, remote).Summary)
+		}
+	}
+	return plans, nil
 }
 
 type playListingReleaseOptions struct {

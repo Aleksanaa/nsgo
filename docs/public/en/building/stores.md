@@ -261,7 +261,7 @@ nsgo publish -store play -track production -version-code 10400
 nsgo publish -data-safety store/data_safety.csv   # validate and upload only Google Play's Data safety CSV
 ```
 
-`-dry-run` checks lengths, locales, media, declarations and Google Play's Data safety CSV without writing; when App Store Connect credentials are set, it prints the diff against live declarations. App Store Connect uses `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER`, or the notarization key.
+`-dry-run` validates lengths, locales, media (dimensions, orientation, format, color space, alpha channels where refused, and preview duration, frame rate and file size), declarations and Google Play's Data safety CSV and prints the per-set media plan without writing; when store credentials are set, it diffs against live declarations and remote media checksums read-only. Real uploads compare checksums (App Store `sourceFileChecksum` MD5, Google Play `sha256`), skipping unchanged media, uploading only new or changed files, deleting removed ones, and preserving set order. App Store Connect uses `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER`, or the notarization key.
 
 ### Google Play Data safety
 
