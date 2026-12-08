@@ -457,6 +457,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.assets.close()
 			s.folders.close()
 			s.downloads.close()
+			s.secrets.close()
 			s.closeAudioOutputs()
 			s.out.Close()
 			s.envMu.Lock()

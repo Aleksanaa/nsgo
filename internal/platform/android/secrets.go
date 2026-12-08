@@ -4,6 +4,7 @@ package android
 
 import (
 	"errors"
+	"io"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -22,14 +23,16 @@ const (
 type secretWaits struct {
 	mu      sync.Mutex
 	last    uint32
+	closed  bool
 	waiting map[uint32]chan secretAnswer
 }
 
-// secretAnswer is Java's answer: the value, whether there was one, and its failure, "" for none.
+// secretAnswer is Java's answer: the value, whether there was one, and its failure, "" for none, or gone when the pipe closed first.
 type secretAnswer struct {
 	value []byte
 	found bool
 	err   string
+	gone  bool
 }
 
 // keystore is the surface's driver.SecretStore.
@@ -40,6 +43,10 @@ func (k keystore) askSecret(op byte, item driver.SecretItem, value string) (secr
 	w := &k.s.secrets
 	ch := make(chan secretAnswer, 1)
 	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return secretAnswer{}, io.ErrClosedPipe
+	}
 	w.last++
 	n := w.last
 	if w.waiting == nil {
@@ -47,14 +54,22 @@ func (k keystore) askSecret(op byte, item driver.SecretItem, value string) (secr
 	}
 	w.waiting[n] = ch
 	w.mu.Unlock()
-	k.s.send(msgSecret, func(w *writer) {
+	if err := k.s.send(msgSecret, func(w *writer) {
 		w.u32(n)
 		w.byte(op)
 		w.str(item.Service)
 		w.str(item.Account)
 		w.str(value)
-	})
+	}); err != nil {
+		w.mu.Lock()
+		delete(w.waiting, n)
+		w.mu.Unlock()
+		return secretAnswer{}, err
+	}
 	a := <-ch
+	if a.gone {
+		return a, io.ErrClosedPipe
+	}
 	if a.err != "" {
 		return a, errors.New("android keystore: " + a.err)
 	}
@@ -74,6 +89,18 @@ func (s *surface) secretReply(r *reader) {
 	w.mu.Unlock()
 	if ch != nil {
 		ch <- a
+	}
+}
+
+// close wakes secret requests when the runtime's pipe closes.
+func (w *secretWaits) close() {
+	w.mu.Lock()
+	w.closed = true
+	waiting := w.waiting
+	w.waiting = nil
+	w.mu.Unlock()
+	for _, ch := range waiting {
+		ch <- secretAnswer{gone: true}
 	}
 }
 
