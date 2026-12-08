@@ -413,6 +413,31 @@ nsgo publish -store play -products store/products.yaml            # sync product
 - IDs, locales, character limits, base plan periods and offer phases are validated before any request; a second run with no changes sends no writes.
 - Google Play has no API for license testers: to test purchases without being charged, add tester email addresses in **Play Console › Setup › License testing** and choose the test license response there.
 
+## Customer reviews
+
+List customer reviews across App Store Connect and Google Play with the same store credentials:
+
+```sh
+nsgo publish reviews -rating 1,2 -version current -json
+nsgo publish reviews -store appstore -territory US,GB -since 2026-12-01 -unreplied
+nsgo publish reviews -store play -language en -translate-to en -limit 20
+nsgo publish reviews get -store appstore -id REVIEW_ID -json
+```
+
+Post or update a developer reply, or delete a reply on App Store Connect:
+
+```sh
+nsgo publish reviews reply -store appstore -id REVIEW_ID -text "Fixed in 1.4.1."
+nsgo publish reviews reply -store play -id REVIEW_ID -text "Fixed in 1.4.1." -dry-run
+nsgo publish reviews delete-reply -response RESPONSE_ID
+nsgo publish reviews delete-reply -id REVIEW_ID
+```
+
+- `-version current` uses `nsgo.yaml`'s `version` (or `store/listing.yaml`'s `app_store.version`). On App Store Connect, `-platform` narrows the version lookup (`ios`, `macos`, `tvos`, `visionos`).
+- `-rating` accepts comma-separated star values or ranges (`1,2`, `1-2`); `-since` and `-until` accept `YYYY-MM-DD` or RFC 3339 timestamps; `-sort` takes `newest` (default), `oldest`, `rating` or `-rating`.
+- Replies are validated before reading credentials or sending a request: at most 5,970 characters on App Store Connect and 350 characters on Google Play. `-dry-run` validates without making network requests.
+- Google Play's Android Publisher API returns only the last week of reviews with text and does not support deleting replies (send another `reply` to replace one).
+
 ### Store compliance
 
 Track each store's questionnaires; a store build reminds you of those still `false`:

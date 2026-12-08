@@ -67,6 +67,14 @@
 //	                                                      run Google Play preflight checks on an App Bundle offline (or compare Play signing keys)
 //	nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]
 //	                                                      promote an existing Google Play release between tracks without uploading
+//	nsgo publish reviews [-store appstore|play|all] [-rating R] [-version V|current] [-territory T] [-language L] [-since D] [-until D] [-unreplied] [-sort S] [-limit N] [-json] [dir]
+//	                                                      list customer reviews from App Store Connect and Google Play
+//	nsgo publish reviews get -store appstore|play -id ID [-json] [dir]
+//	                                                      fetch one customer review by ID
+//	nsgo publish reviews reply -store appstore|play -id ID -text TEXT [-dry-run] [-json] [dir]
+//	                                                      post or update a developer reply to a review
+//	nsgo publish reviews delete-reply (-response ID | -id REVIEW_ID) [-dry-run] [-json] [dir]
+//	                                                      delete a developer reply on App Store Connect
 //	nsgo X [args]                                        run an extension: the module's go.mod tool X with
 //	                                                      go tool, else nsgo-X on PATH
 //
@@ -348,6 +356,10 @@ func main() {
 			err = publishAppStoreReview(ctx, args[1:])
 			break
 		}
+		if len(args) > 0 && args[0] == "reviews" {
+			err = publishReviews(ctx, args[1:])
+			break
+		}
 		if len(args) > 0 && args[0] == "status" {
 			err = publishStatus(ctx, args[1:])
 			break
@@ -436,6 +448,8 @@ func usage() {
   nsgo publish -target android -internal-sharing [-json] [-dry-run] [dir | bundle.aab]
   nsgo publish preflight [manifest|permissions|signing] [-json] [-scanners NAMES] [-fail-on LEVEL] [-previous FILE] [-target-sdk N] [dir | bundle.aab]
   nsgo publish promote -from TRACK -to TRACK [-rollout FRACTION] [-replace-staged] [-listings DIR] [-dry-run] [dir]
+  nsgo publish reviews [-store appstore|play|all] [-rating R] [-version V|current] [-territory T] [-language L] [-since D] [-until D] [-unreplied] [-sort S] [-limit N] [-json] [dir]
+  nsgo publish reviews get|reply|delete-reply [flags] [dir]
   Google Play commits also take -changes-not-sent-for-review; store publish commands take -json and exit 0-7.
 
 dev and build take -name, -id and -version, which replace nsgo.yaml's

@@ -65,9 +65,11 @@ publish exit codes and JSON output contract in cmd/nsgo/publish_output.go, the
 Google Play Games Configuration API workflow in cmd/nsgo/publish_gameservices.go,
 the Google Play track status reader in cmd/nsgo/publish_status.go, the Google
 Play one-time products, subscriptions and regional pricing sync in
-cmd/nsgo/publish_play_iap.go, and the Google Play App Bundle preflight checks
-in cmd/nsgo/playpreflight and cmd/nsgo/publish_preflight.go follow GPC,
-https://github.com/yasserstudio/gpc, under the MIT License:
+cmd/nsgo/publish_play_iap.go, the Google Play customer review listing,
+filtering, pagination and reply rules in cmd/nsgo/publish_reviews.go, and the
+Google Play App Bundle preflight checks in cmd/nsgo/playpreflight and
+cmd/nsgo/publish_preflight.go follow GPC, https://github.com/yasserstudio/gpc,
+under the MIT License:
 
 MIT License
 
@@ -101,9 +103,11 @@ the age rating, content rights, encryption declaration and EULA workflows in
 cmd/nsgo/publish_appstore_declarations.go, the territory availability, price
 schedule and pre-order workflows in cmd/nsgo/publish_appstore_pricing.go, the
 TestFlight distribution workflow, preflight checks and HTTP 422 diagnostics in
-cmd/nsgo/publish_testflight.go, and the Apple web-session agreements workflow
-in cmd/nsgo/publish_appstore_agreements.go follow App Store Connect CLI,
-https://github.com/rorkai/App-Store-Connect-CLI, under the MIT License:
+cmd/nsgo/publish_testflight.go, the customer review listing, territory
+normalization and response workflows in cmd/nsgo/publish_reviews.go, and the
+Apple web-session agreements workflow in cmd/nsgo/publish_appstore_agreements.go
+follow App Store Connect CLI, https://github.com/rorkai/App-Store-Connect-CLI,
+under the MIT License:
 
 MIT License
 
