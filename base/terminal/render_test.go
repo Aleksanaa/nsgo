@@ -203,6 +203,29 @@ func TestTerminalCursorBlink(t *testing.T) {
 	app.WaitUntil(time.Second, func() bool { return len(terminalCanvas(t, app).Drawing.Slots) == 0 })
 }
 
+func TestTerminalSetCursorBlinkView(t *testing.T) {
+	term := protocolTerminal(t, Options{Conn: newRecordingConn(), Cursor: CursorBlock, CursorBlink: false})
+	th := DarkTheme()
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return View{Terminal: term, TestID: "term", Label: "Terminal", AutoFocus: true, Theme: th, DarkTheme: th, Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
+	}, nsgotest.Size(320, 160))
+
+	if slots := len(terminalCanvas(t, app).Drawing.Slots); slots != 0 {
+		t.Fatalf("initial animated slots=%d, want 0", slots)
+	}
+	term.SetCursorBlink(true)
+	app.WaitUntil(time.Second, func() bool { return len(terminalCanvas(t, app).Drawing.Slots) > 0 })
+
+	term.SetCursor(CursorBar)
+	app.Settle()
+	if slots := len(terminalCanvas(t, app).Drawing.Slots); slots == 0 {
+		t.Fatal("SetCursor dropped live cursor blink")
+	}
+
+	term.SetCursorBlink(false)
+	app.WaitUntil(time.Second, func() bool { return len(terminalCanvas(t, app).Drawing.Slots) == 0 })
+}
+
 func TestGraphicsPixels(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return core.Canvas{TestID: "graphics", Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}, Draw: func(d *core.Drawing, _ core.Size) {

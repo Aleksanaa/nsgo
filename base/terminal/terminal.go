@@ -721,8 +721,22 @@ func (t *Terminal) Feed(data []byte) { t.write(data) }
 // shows it now.
 func (t *Terminal) SetCursor(s CursorStyle) {
 	t.mu.Lock()
+	t.opts.Cursor = s
 	if t.term != nil {
 		t.term.SetDefaultCursor(vtCursor(s), t.opts.CursorBlink)
+		t.term.Write([]byte("\x1b[0 q"))
+	}
+	t.mu.Unlock()
+	t.redraw()
+}
+
+// SetCursorBlink changes whether the cursor programs reset to blinks, as
+// Options.CursorBlink, and applies it now.
+func (t *Terminal) SetCursorBlink(blink bool) {
+	t.mu.Lock()
+	t.opts.CursorBlink = blink
+	if t.term != nil {
+		t.term.SetDefaultCursor(vtCursor(t.opts.Cursor), blink)
 		t.term.Write([]byte("\x1b[0 q"))
 	}
 	t.mu.Unlock()

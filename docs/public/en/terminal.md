@@ -33,7 +33,7 @@ return terminal.View{
 - `Font`, `Theme` and `DarkTheme` set the font and colors.
 - `MinimumContrast: 4.5` keeps text readable on any background.
 - `Padding` and `PaddingColor` set the space around the grid.
-- `Options.Cursor` and `CursorBlink` set the cursor.
+- `Options.Cursor` and `CursorBlink` set the initial cursor; `Terminal.SetCursor` and `Terminal.SetCursorBlink` update them on a running terminal.
 - By default, a mounted `View` derives its columns and rows from its pixel size. Set `Cols` or `Rows` on `View`, or call `Ref.SetGridSize(cols, rows)`, to apply an explicit grid size to the view and its backing PTY; zero returns that axis to automatic sizing.
 
 ## Search and command marks

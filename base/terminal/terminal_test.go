@@ -480,3 +480,98 @@ func TestExplicitPTYGridSize(t *testing.T) {
 	app.Key("enter")
 	app.WaitUntil(5*time.Second, func() bool { return strings.Contains(term.Text(), wantAuto) })
 }
+
+func TestTerminalSetCursorBlink(t *testing.T) {
+	term := protocolTerminal(t, Options{Cursor: CursorBlock, CursorBlink: false})
+	cursor := func() vt.Cursor {
+		t.Helper()
+		term.mu.Lock()
+		defer term.mu.Unlock()
+		term.rs.Update(term.term)
+		return term.rs.Cursor()
+	}
+	check := func(label string, wantStyle vt.CursorStyle, wantBlink bool) {
+		t.Helper()
+		c := cursor()
+		if c.Style != wantStyle || c.Blinking != wantBlink {
+			t.Fatalf("%s: cursor style=%d blinking=%v, want style=%d blinking=%v", label, c.Style, c.Blinking, wantStyle, wantBlink)
+		}
+	}
+
+	check("initial", vt.CursorBlock, false)
+
+	term.SetCursorBlink(true)
+	check("after SetCursorBlink(true)", vt.CursorBlock, true)
+
+	// Subsequent SetCursor must preserve the live blink state.
+	term.SetCursor(CursorBar)
+	check("after SetCursor(CursorBar)", vt.CursorBar, true)
+
+	// Subsequent SetCursorBlink must preserve the live cursor style.
+	term.SetCursorBlink(false)
+	check("after SetCursorBlink(false)", vt.CursorBar, false)
+
+	// Program overrides and resets via DECSCUSR 0 restore the latest live defaults.
+	term.Feed([]byte("\x1b[3 q"))
+	check("after program blinking underline", vt.CursorUnderline, true)
+	term.Feed([]byte("\x1b[0 q"))
+	check("after program reset", vt.CursorBar, false)
+
+	// Live toggle overrides program DEC mode 12 changes as well.
+	term.Feed([]byte("\x1b[?12h"))
+	check("after DEC mode 12 on", vt.CursorBar, true)
+	term.SetCursorBlink(false)
+	check("after SetCursorBlink(false) over DEC mode 12", vt.CursorBar, false)
+
+	term.SetCursor(CursorUnderline)
+	check("after SetCursor(CursorUnderline)", vt.CursorUnderline, false)
+
+	term.SetCursorBlink(true)
+	check("after SetCursorBlink(true) with underline", vt.CursorUnderline, true)
+
+	// Calling setters on a closed terminal must not panic.
+	if err := term.Close(); err != nil {
+		t.Fatal(err)
+	}
+	<-term.Done()
+	term.SetCursorBlink(false)
+	term.SetCursor(CursorBlock)
+}
+
+func TestTerminalSetCursorBlinkConcurrent(t *testing.T) {
+	term := protocolTerminal(t, Options{Cursor: CursorBlock, CursorBlink: false})
+	mirror, err := term.NewMirror()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mirror.Close()
+
+	var wg sync.WaitGroup
+	wg.Add(4)
+	go func() {
+		defer wg.Done()
+		for i := range 100 {
+			term.SetCursorBlink(i%2 == 0)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		styles := []CursorStyle{CursorBlock, CursorBar, CursorUnderline}
+		for i := range 100 {
+			term.SetCursor(styles[i%len(styles)])
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 100 {
+			term.Feed([]byte("a\x1b[0 q"))
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 100 {
+			_, _ = mirror.Frame()
+		}
+	}()
+	wg.Wait()
+}

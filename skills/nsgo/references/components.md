@@ -26,7 +26,7 @@ Use `ReadClipboardItems` and `WriteClipboardItems` to save and restore native cl
 ## Using them well
 
 - Give a text attachment's span `Content` for selections to copy in its place; empty content omits it ([text](https://nsgo.dev/docs/text.md#runs-and-links)).
-- For terminal rendering, `Options.CursorBlink` enables the default blink; programs may override it.
+- For terminal rendering, `Options.CursorBlink` enables the default blink and `Terminal.SetCursorBlink` toggles it on a running terminal; programs may override it.
 - `widget.Update` publishes the same timeline to Apple widgets and Android App Widgets. Android standalone APKs/AABs generate providers from `widgets` in YAML; use registered URL schemes for `Entry.URL` and `Style.Link`, `Image` for portable artwork, and allow background transitions to follow Android's inexact alarm schedule. [Widgets](https://nsgo.dev/docs/widgets.md).
 - `base/terminal` renders Kitty RGB/RGBA/PNG images with `Options.ImageLimit` (zero: 64 MiB; negative: disabled), search colors through `Theme.Search`, `SearchText`, `SearchSelected`, `SearchSelectedText`, and Alt/Option-click cursor movement in an active OSC 133 command input. Apps provide shell integration markers; NSGo installs no scripts. [Terminal](https://nsgo.dev/docs/components.md#terminal)
 - On Windows and Linux, `cx.AuthSession` with `AuthSessionOptions.Scheme` needs the same `url_schemes` declaration in `nsgo.yaml`; leave `Scheme` empty for loopback. Keep PKCE and state validation in the app, give browser sessions a timeout or cancel button, and use distinct callback paths for simultaneous sessions.
