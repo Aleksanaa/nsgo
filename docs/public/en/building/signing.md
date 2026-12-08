@@ -25,6 +25,7 @@ sign:
 
 - Passwords come from the environment: `NSGO_KEYSTORE_PASSWORD`, `NSGO_KEY_PASSWORD` and `NSGO_CERTIFICATE_PASSWORD`.
 - `-team` signs an iPhone build; `-profile`, `-macos-profile` and the other `-…-profile` flags override the profiles.
+- iOS, tvOS, watchOS and their extensions sign with explicit `keychain-access-groups` (`<TEAM>.<bundle id>` by default, plus any entries in `apple.keychain_access_groups`), never copying a provisioning profile's `<TEAM>.*` wildcard; development builds signed through Xcode and distribution IPAs signed with a profile claim the same groups, validated against the profile.
 - An Apple Watch app builds as a watch-only IPA; give the watch app its own profile with `sign.watch_profile`, or use a wildcard profile.
 
 ## Sign Windows packages

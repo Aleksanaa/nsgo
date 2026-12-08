@@ -781,6 +781,9 @@ func signIOSWidgets(ctx context.Context, p *project, app, identity string) error
 		return fmt.Errorf("sign.widgets_profile does not grant the app group %s", p.appGroup())
 	}
 	entitlements["com.apple.security.application-groups"] = []any{p.appGroup()}
+	if err := p.claimKeychainAccessGroups(entitlements, entitlements, id, "sign.widgets_profile"); err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(appex, "embedded.mobileprovision"), data, 0o644); err != nil {
 		return err
 	}

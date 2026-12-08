@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -391,8 +392,10 @@ func TestPBXString(t *testing.T) {
 // Sign in with Apple's entitlement goes into what Xcode and a provisioning profile sign with only when nsgo.yaml asks for it, and a profile that does not grant it refuses the build.
 func TestSignInWithAppleEntitlement(t *testing.T) {
 	p := &project{ID: "dev.example.hello"}
-	if ents := p.xcodeEntitlements(false, false); len(ents) != 0 {
-		t.Errorf("an app asking for nothing claims %v", ents)
+	if ents := p.xcodeEntitlements(false, false); ents[signInWithAppleEntitlement] != nil {
+		t.Errorf("an app asking for nothing claims Sign in with Apple: %v", ents)
+	} else if groups, _ := ents[keychainAccessGroupsEntitlement].([]any); !slices.Equal(groups, []any{"$(AppIdentifierPrefix)dev.example.hello"}) {
+		t.Errorf("default keychain-access-groups = %v", groups)
 	}
 	granted := map[string]any{signInWithAppleEntitlement: []any{"Default"}, "application-identifier": "TEAM.dev.example.hello"}
 	if err := p.claimSignInWithApple(granted, granted); err != nil {

@@ -148,7 +148,7 @@ func TestAppClipSharedStorage(t *testing.T) {
 						}
 					}
 					if bundle.clipParent == "" {
-						if ents := bundle.xcodeEntitlements(false, false); len(ents) != 0 {
+						if ents := bundle.xcodeEntitlements(false, false); ents["com.apple.security.application-groups"] != nil {
 							t.Errorf("non-iOS signing claims the clip group: %v", ents)
 						}
 						if err := bundle.checkIOSAppGroup(bundle.xcodeEntitlements(false, true), "Xcode"); err != nil {

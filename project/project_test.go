@@ -855,3 +855,41 @@ func TestLoadIOSDeclaredAgeRange(t *testing.T) {
 		t.Fatal("IOS.DeclaredAgeRange = false, want true")
 	}
 }
+
+func TestLoadAppleKeychainAccessGroups(t *testing.T) {
+	for _, tc := range []struct {
+		name, groups, wantErr string
+	}{
+		{"bare", "[dev.example.shared, dev.example.app]", ""},
+		{"placeholder", "['$(AppIdentifierPrefix)dev.example.shared']", ""},
+		{"explicit team", "[ABCDE12345.dev.example.shared]", ""},
+		{"wildcard migration", "['*']", ""},
+		{"placeholder wildcard", "['$(AppIdentifierPrefix)*']", ""},
+		{"team wildcard", "['ABCDE12345.*']", ""},
+		{"empty entry", "['']", "not a keychain access group"},
+		{"whitespace", "['dev.example.a b']", "not a keychain access group"},
+		{"embedded wildcard", "['dev.example.*']", "not a keychain access group"},
+		{"placeholder plus team wildcard", "['$(AppIdentifierPrefix)ABCDE12345.*']", "not a keychain access group"},
+		{"trailing dot", "['dev.example.']", "not a keychain access group"},
+		{"empty prefix", "['$(AppIdentifierPrefix)']", "not a keychain access group"},
+		{"duplicate", "[dev.example.shared, '$(AppIdentifierPrefix)dev.example.shared']", "listed twice"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeYAML(t, dir, "name: App\nid: dev.example.app\napple:\n  keychain_access_groups: "+tc.groups+"\n")
+			cfg, err := project.Load(dir)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Load error = %v, want substring %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if len(cfg.Apple.KeychainAccessGroups) == 0 {
+				t.Fatal("KeychainAccessGroups is empty")
+			}
+		})
+	}
+}

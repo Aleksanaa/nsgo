@@ -385,6 +385,14 @@ type AppleConfig struct {
 	// default. Setting it explicitly with app_clip also shares persistent data
 	// and storage with the App Clip.
 	AppGroup string `yaml:"app_group"`
+	// KeychainAccessGroups are the keychain access groups an iOS, tvOS or
+	// watchOS bundle claims in its keychain-access-groups entitlement in
+	// addition to its own <TEAM>.<bundle id> (added first unless listed).
+	// Entries may be bare suffixes (dev.example.shared),
+	// $(AppIdentifierPrefix)-prefixed, or explicit <TEAM>.<group> values; "*"
+	// (or <TEAM>.*) keeps access to the team wildcard group during a migration
+	// from earlier wildcard-signed IPAs.
+	KeychainAccessGroups []string `yaml:"keychain_access_groups"`
 	// SignInWithApple claims com.apple.developer.applesignin for iOS, tvOS and
 	// Mac App Store packages.
 	SignInWithApple bool `yaml:"sign_in_with_apple"`
@@ -923,6 +931,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateWidgets(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateKeychainAccessGroups(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateAppClip(); err != nil {

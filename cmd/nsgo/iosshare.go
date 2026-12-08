@@ -193,6 +193,9 @@ func signIOSShare(ctx context.Context, p *project, app, identity string) error {
 	}
 	entitlements["application-identifier"] = signedAppID(appID, id)
 	entitlements["com.apple.security.application-groups"] = []any{p.appGroup()}
+	if err := p.claimKeychainAccessGroups(entitlements, entitlements, id, "sign.share_profile"); err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(appex, "embedded.mobileprovision"), data, 0o644); err != nil {
 		return err
 	}

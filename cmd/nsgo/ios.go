@@ -307,7 +307,13 @@ func buildIOSApp(ctx context.Context, p *project, sys *appleOS, dir string, simu
 // It has no team prefix, as the simulator needs none, so that items stay
 // readable whichever team, if any, builds the app.
 func (p *project) simulatedEntitlements() map[string]any {
-	return map[string]any{"application-identifier": p.ID}
+	ents := map[string]any{"application-identifier": p.ID}
+	if len(p.Apple.KeychainAccessGroups) > 0 {
+		if groups := p.simulatorKeychainAccessGroups(p.ID); len(groups) > 0 {
+			ents[keychainAccessGroupsEntitlement] = groups
+		}
+	}
+	return ents
 }
 
 // appleLinkFlags is the -extldflags of an Apple app's executable with
@@ -654,12 +660,14 @@ func writeIOSSigningProject(p *project, sys *appleOS, app, work, team string) (s
 		}
 	}
 	for _, extension := range extensions {
-		// Each extension signs as a target of its own, and shares the app group with the app.
+		// Each extension signs as a target of its own, shares the app group with the app, and claims its explicit keychain access groups.
 		info, err := os.ReadFile(filepath.Join(app, "PlugIns", extension.Name+".appex", "Info.plist"))
 		if err != nil {
 			return "", err
 		}
-		for name, content := range map[string][]byte{extension.Name + "-Info.plist": info, extension.Name + ".entitlements": encodePlist(p.groupEntitlements())} {
+		extEnts := p.groupEntitlements()
+		extEnts[keychainAccessGroupsEntitlement] = p.xcodeKeychainAccessGroups(extension.ID)
+		for name, content := range map[string][]byte{extension.Name + "-Info.plist": info, extension.Name + ".entitlements": encodePlist(extEnts)} {
 			if err := os.WriteFile(filepath.Join(work, name), content, 0o644); err != nil {
 				return "", err
 			}
@@ -713,11 +721,13 @@ func iosProjectData(p *project, sys *appleOS, team string) map[string]any {
 	return data
 }
 
-// xcodeEntitlements are the claims Xcode's automatic signing registers: widget or App Clip groups, clip association, Associated Domains, Sign in with Apple and iCloud when cloud/icloud asks for it.
+// xcodeEntitlements are the claims Xcode's automatic signing registers: explicit keychain access groups matching store builds, widget or App Clip groups, clip association, Associated Domains, Sign in with Apple and iCloud when cloud/icloud asks for it.
 func (p *project) xcodeEntitlements(widgets, clip bool) map[string]any {
-	ents := map[string]any{}
+	ents := map[string]any{
+		keychainAccessGroupsEntitlement: p.xcodeKeychainAccessGroups(p.ID),
+	}
 	if widgets || clip && p.clipStorageGroup() != "" {
-		ents = p.groupEntitlements()
+		maps.Copy(ents, p.groupEntitlements())
 	}
 	if domains := p.appLinkDomains(); len(domains) > 0 {
 		ents[associatedDomainsEntitlement] = domains

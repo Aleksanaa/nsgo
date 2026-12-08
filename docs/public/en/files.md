@@ -131,8 +131,8 @@ go func() {
 
 | Platform | Where a secret is kept |
 | --- | --- |
-| macOS | A generic password of the login keychain: `kSecAttrService` is the service, `kSecAttrAccount` the account |
-| iOS, tvOS, watchOS | A generic password of the keychain, the same way |
+| macOS | A generic password of the login keychain: `kSecAttrService` is the service, `kSecAttrAccount` the account; setting `AccessGroup` moves the item to the data protection keychain |
+| iOS, tvOS, watchOS | A generic password of the data protection keychain under an explicit `kSecAttrAccessGroup` (`<TEAM>.<bundle id>` on devices, `<bundle id>` on simulators, unless `AccessGroup` is set) |
 | Windows | A generic credential of the Credential Manager whose target is `service/account`, at most 2560 bytes |
 | Linux | An item of the Secret Service (GNOME Keyring, KWallet) with `service` and `account` attributes; unavailable where the session runs none |
 | Android | Encrypted with an AES key of the Android Keystore, in the app's private files, outside backups; reads also fall back to values `expo-secure-store` encrypted into its `SecureStore` `SharedPreferences` |
@@ -147,5 +147,7 @@ s.Service = "app:no-auth" // the service an earlier build used
 s.Accessible = core.SecretAfterFirstUnlockThisDeviceOnly
 err := s.Set("refresh-token", token)
 ```
+
+On iOS, tvOS and watchOS, both development builds (`nsgo dev` / `nsgo build -run`) and signed store IPAs claim the same explicit `keychain-access-groups` (`<TEAM>.<bundle id>` by default, plus any groups declared in `apple.keychain_access_groups`), so installing a development build over a TestFlight or App Store build keeps stored secrets readable. Apps already shipped with an earlier NSGo IPA that copied the profile's `<TEAM>.*` wildcard can include `"*"` in `apple.keychain_access_groups` for a transition release; `cx.Secrets()` moves existing items from `<TEAM>.*` into `<TEAM>.<bundle id>` on first access and removes the wildcard copies so `"*"` can be dropped in a later release.
 
 Tests keep secrets in memory, in `app.Secrets`.

@@ -481,6 +481,13 @@ func signWatchStore(ctx context.Context, p *project, stubApp, watchApp string) e
 	if err := watchProject.claimCloudEntitlements(watchEnts, watchEnts, watchTeam); err != nil {
 		return err
 	}
+	watchProfileName := "sign.profile"
+	if p.Sign.WatchProfile != "" {
+		watchProfileName = "sign.watch_profile"
+	}
+	if err := watchProject.claimKeychainAccessGroups(watchEnts, watchEnts, watchID, watchProfileName); err != nil {
+		return err
+	}
 
 	// The iOS watch-only stub (watchapp2-container) declares no capabilities of
 	// its own; strip capability entitlements that belong to the watch app.
@@ -493,6 +500,7 @@ func signWatchStore(ctx context.Context, p *project, stubApp, watchApp string) e
 		icloudContainersEntitlement,
 		icloudServicesEntitlement,
 		"com.apple.security.application-groups",
+		keychainAccessGroupsEntitlement,
 	} {
 		delete(stubEnts, key)
 	}

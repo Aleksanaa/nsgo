@@ -202,6 +202,9 @@ func signIOSClip(ctx context.Context, p *project, app, identity string) error {
 		return err
 	}
 	entitlements["application-identifier"] = signedAppID(appID, id)
+	if err := p.clipProject().claimKeychainAccessGroups(entitlements, entitlements, id, "sign.clip_profile"); err != nil {
+		return err
+	}
 	if _, ok := entitlements["com.apple.developer.parent-application-identifiers"]; !ok {
 		return fmt.Errorf("sign.clip_profile is not an App Clip's: its App ID must be the clip of %s", p.ID)
 	}
@@ -246,6 +249,7 @@ func (p *project) xcodeClipEntitlements() map[string]any {
 	ents := map[string]any{
 		"com.apple.developer.on-demand-install-capable":      true,
 		"com.apple.developer.parent-application-identifiers": []any{"$(AppIdentifierPrefix)" + p.clipParent},
+		keychainAccessGroupsEntitlement:                      p.xcodeKeychainAccessGroups(p.ID),
 	}
 	if p.clipStorageGroup() != "" {
 		ents["com.apple.security.application-groups"] = []any{p.appGroup()}

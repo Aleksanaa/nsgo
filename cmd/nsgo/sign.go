@@ -206,6 +206,134 @@ func keychainAccessGroups(v any) []any {
 	return groups
 }
 
+// hasAppleTeamPrefix reports whether s starts with a 10-character Apple Team ID
+// followed by a dot, as in "ABCDE12345.dev.example.app".
+func hasAppleTeamPrefix(s string) bool {
+	if len(s) < 12 || s[10] != '.' {
+		return false
+	}
+	for i := range 10 {
+		c := s[i]
+		if !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// resolvedKeychainAccessGroups expands declared apple.keychain_access_groups
+// for bundleID using team ("$(AppIdentifierPrefix)" when team is empty, for
+// Xcode's automatic signing). The bundle's own <team>.<bundleID> is placed
+// first unless declared already lists it, so the default group matches Xcode.
+func resolvedKeychainAccessGroups(declared []string, team, bundleID string) []any {
+	prefix := "$(AppIdentifierPrefix)"
+	if team != "" {
+		prefix = team + "."
+	}
+	self := prefix + bundleID
+	var out []any
+	hasSelf := false
+	add := func(g string) {
+		if slices.Contains(out, any(g)) {
+			return
+		}
+		if g == self || (team == "" && hasAppleTeamPrefix(g) && g[11:] == bundleID) {
+			hasSelf = true
+		}
+		out = append(out, g)
+	}
+	for _, raw := range declared {
+		switch {
+		case strings.HasPrefix(raw, "$(AppIdentifierPrefix)"):
+			add(prefix + strings.TrimPrefix(raw, "$(AppIdentifierPrefix)"))
+		case hasAppleTeamPrefix(raw) || (team != "" && strings.HasPrefix(raw, team+".")):
+			add(raw)
+		default:
+			add(prefix + raw)
+		}
+	}
+	if !hasSelf {
+		out = append([]any{self}, out...)
+	}
+	return out
+}
+
+// xcodeKeychainAccessGroups returns the keychain-access-groups entitlement
+// Xcode expands with $(AppIdentifierPrefix) for bundleID.
+func (p *project) xcodeKeychainAccessGroups(bundleID string) []any {
+	return resolvedKeychainAccessGroups(p.Apple.KeychainAccessGroups, "", bundleID)
+}
+
+// simulatorKeychainAccessGroups returns the teamless keychain-access-groups
+// list embedded in a simulator executable when apple.keychain_access_groups is
+// declared.
+func (p *project) simulatorKeychainAccessGroups(bundleID string) []any {
+	out := []any{bundleID}
+	for _, raw := range p.Apple.KeychainAccessGroups {
+		s := strings.TrimPrefix(raw, "$(AppIdentifierPrefix)")
+		if hasAppleTeamPrefix(s) {
+			s = s[11:]
+		}
+		if s == "" || s == "*" || slices.Contains(out, any(s)) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// keychainGroupAllowed reports whether a provisioning profile's
+// keychain-access-groups entries permit group, honoring trailing '*' wildcards
+// such as "TEAM.*".
+func keychainGroupAllowed(group string, granted []any) bool {
+	for _, item := range granted {
+		allowed, ok := item.(string)
+		if !ok || allowed == "" {
+			continue
+		}
+		if allowed == group {
+			return true
+		}
+		if prefix, wild := strings.CutSuffix(allowed, "*"); wild && strings.HasPrefix(group, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// claimKeychainAccessGroups replaces any profile-copied keychain-access-groups
+// in ents with the explicit list the app declares (defaulting to
+// ["<TEAM>.<bundleID>"], matching Xcode) after checking that granted permits
+// every entry.
+func (p *project) claimKeychainAccessGroups(ents, granted map[string]any, bundleID, profile string) error {
+	team := teamIDFromEntitlements(granted)
+	if team == "" {
+		team = teamIDFromEntitlements(ents)
+	}
+	want := resolvedKeychainAccessGroups(p.Apple.KeychainAccessGroups, team, bundleID)
+	self := team + "." + bundleID
+	if team == "" {
+		if appID, _ := ents["application-identifier"].(string); appID != "" {
+			self = appID
+			want = []any{self}
+		}
+	}
+	allowedRaw, hasAllowed := granted[keychainAccessGroupsEntitlement]
+	allowed, _ := allowedRaw.([]any)
+	for _, item := range want {
+		g := item.(string)
+		if hasAllowed {
+			if !keychainGroupAllowed(g, allowed) {
+				return fmt.Errorf("%s does not grant keychain access group %s", profile, g)
+			}
+		} else if g != self {
+			return fmt.Errorf("%s does not grant keychain access group %s", profile, g)
+		}
+	}
+	ents[keychainAccessGroupsEntitlement] = want
+	return nil
+}
+
 // macSignArgs are codesign's arguments signing path with sign.identity:
 // for notarization with the hardened runtime and a secure timestamp, which
 // the notary service requires of every executable.
@@ -300,6 +428,9 @@ func signForStore(ctx context.Context, p *project, sys *appleOS, app string) err
 		return err
 	}
 	if err := p.claimCloudEntitlements(entitlements, entitlements, teamIDFromEntitlements(entitlements)); err != nil {
+		return err
+	}
+	if err := p.claimKeychainAccessGroups(entitlements, entitlements, p.ID, "the provisioning profile"); err != nil {
 		return err
 	}
 	identity := p.Sign.Identity

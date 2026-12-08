@@ -39,6 +39,8 @@ var (
 	widgetKindPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	appGroupPattern   = regexp.MustCompile(`^group\.[A-Za-z0-9][A-Za-z0-9.-]*$`)
 	webLocalePattern  = regexp.MustCompile(`^[A-Za-z]{2,3}(?:_[A-Za-z]{4})?(?:_(?:[A-Za-z]{2}|[0-9]{3}))?$`)
+	keychainGroupPart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$`)
+	appleTeamPrefix   = regexp.MustCompile(`^[A-Z0-9]{10}\.`)
 
 	webImageExts = []string{".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
@@ -675,6 +677,28 @@ func (c *Config) validateWidgets() error {
 	}
 	if g := c.Apple.AppGroup; g != "" && !appGroupPattern.MatchString(g) {
 		return fmt.Errorf("apple.app_group %q is not an app group, as group.com.example.app", g)
+	}
+	return nil
+}
+
+func (c *Config) validateKeychainAccessGroups() error {
+	seen := make(map[string]bool, len(c.Apple.KeychainAccessGroups))
+	for i, raw := range c.Apple.KeychainAccessGroups {
+		if raw == "" || strings.ContainsAny(raw, " \t\r\n\x00") {
+			return fmt.Errorf("apple.keychain_access_groups[%d]: %q is not a keychain access group", i, raw)
+		}
+		trimmed, hasVar := strings.CutPrefix(raw, "$(AppIdentifierPrefix)")
+		suffix := trimmed
+		if !hasVar && appleTeamPrefix.MatchString(trimmed) {
+			suffix = trimmed[11:]
+		}
+		if suffix != "*" && !keychainGroupPart.MatchString(suffix) {
+			return fmt.Errorf("apple.keychain_access_groups[%d]: %q is not a keychain access group, as dev.example.shared or ABCDE12345.dev.example.shared", i, raw)
+		}
+		if seen[trimmed] {
+			return fmt.Errorf("apple.keychain_access_groups[%d]: %q is listed twice", i, raw)
+		}
+		seen[trimmed] = true
 	}
 	return nil
 }

@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -136,5 +138,226 @@ macos:
 				t.Fatalf("entitlements = %#v, want %#v", gotEnts, tc.want)
 			}
 		})
+	}
+}
+
+func TestSignForStoreDropsWildcardKeychainAccessGroupsAndMatchesXcode(t *testing.T) {
+	const (
+		team     = "LXCL4Z68GU"
+		bundleID = "ai.yldm.kando.mobile"
+	)
+	expandXcode := func(groups []any) []any {
+		out := make([]any, len(groups))
+		for i, g := range groups {
+			out[i] = strings.ReplaceAll(g.(string), "$(AppIdentifierPrefix)", team+".")
+		}
+		return out
+	}
+
+	for _, tc := range []struct {
+		name     string
+		sys      *appleOS
+		declared []string
+		profile  []any
+		want     []any
+		wantErr  string
+	}{
+		{
+			name:    "iOS default replaces profile wildcard and com.apple.token",
+			sys:     iOS,
+			profile: []any{team + ".*", "com.apple.token"},
+			want:    []any{team + "." + bundleID},
+		},
+		{
+			name:    "tvOS default replaces profile wildcard",
+			sys:     tvOS,
+			profile: []any{team + ".*", "com.apple.token"},
+			want:    []any{team + "." + bundleID},
+		},
+		{
+			name:     "declared bare shared group keeps bundle group first",
+			sys:      iOS,
+			declared: []string{"ai.yldm.shared"},
+			profile:  []any{team + ".*", "com.apple.token"},
+			want:     []any{team + "." + bundleID, team + ".ai.yldm.shared"},
+		},
+		{
+			name:     "wildcard migration entry stays second after bundle group",
+			sys:      iOS,
+			declared: []string{"*"},
+			profile:  []any{team + ".*", "com.apple.token"},
+			want:     []any{team + "." + bundleID, team + ".*"},
+		},
+		{
+			name:     "explicitly ordered self group preserves order",
+			sys:      iOS,
+			declared: []string{"ai.yldm.shared", bundleID},
+			profile:  []any{team + ".*"},
+			want:     []any{team + ".ai.yldm.shared", team + "." + bundleID},
+		},
+		{
+			name:     "ungranted group fails validation",
+			sys:      iOS,
+			declared: []string{"OTHER12345.ai.yldm.shared"},
+			profile:  []any{team + ".*", "com.apple.token"},
+			wantErr:  "does not grant keychain access group OTHER12345.ai.yldm.shared",
+		},
+		{
+			name:    "wrong team wildcard in profile fails validation",
+			sys:     iOS,
+			profile: []any{"OTHER12345.*"},
+			wantErr: "does not grant keychain access group " + team + "." + bundleID,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := &project{Dir: dir, Name: "Kando", ID: bundleID, Version: "1.0.0"}
+			p.Apple.KeychainAccessGroups = tc.declared
+			p.Sign.Identity = "Apple Distribution: Example (" + team + ")"
+			p.Sign.Profile = filepath.Join(dir, "AppStore.mobileprovision")
+			profileData := encodePlist(map[string]any{
+				"Name": "AppStore",
+				"Entitlements": map[string]any{
+					"application-identifier":              team + "." + bundleID,
+					"com.apple.developer.team-identifier": team,
+					keychainAccessGroupsEntitlement:       tc.profile,
+				},
+			})
+			if err := os.WriteFile(p.Sign.Profile, profileData, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			app := filepath.Join(dir, "Kando.app")
+			if err := os.MkdirAll(app, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var gotEnts map[string]any
+			ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
+				if cmd.name != "codesign" {
+					t.Fatalf("unexpected command %s %q", cmd.name, cmd.args)
+				}
+				if i := slices.Index(cmd.args, "--entitlements"); i >= 0 {
+					data, err := os.ReadFile(cmd.args[i+1])
+					if err != nil {
+						t.Fatal(err)
+					}
+					v, err := decodePlist(data)
+					if err != nil {
+						t.Fatal(err)
+					}
+					gotEnts, _ = v.(map[string]any)
+				}
+				return nil, nil
+			})
+			err := signForStore(ctx, p, tc.sys, app)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("signForStore error = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("signForStore: %v", err)
+			}
+			gotGroups, _ := gotEnts[keychainAccessGroupsEntitlement].([]any)
+			if !reflect.DeepEqual(gotGroups, tc.want) {
+				t.Fatalf("store keychain-access-groups = %#v, want %#v", gotGroups, tc.want)
+			}
+			// Compare against Xcode automatic signing entitlements for the same project.
+			xcodeEnts := p.xcodeEntitlements(false, false)
+			xcodeGroups, _ := xcodeEnts[keychainAccessGroupsEntitlement].([]any)
+			if expanded := expandXcode(xcodeGroups); !reflect.DeepEqual(expanded, gotGroups) {
+				t.Fatalf("expanded Xcode keychain-access-groups = %#v, want store %#v", expanded, gotGroups)
+			}
+		})
+	}
+}
+
+func TestIOSExtensionsDropWildcardKeychainAccessGroups(t *testing.T) {
+	const (
+		team     = "LXCL4Z68GU"
+		bundleID = "ai.yldm.kando.mobile"
+	)
+	dir := t.TempDir()
+	p := &project{
+		Dir:     dir,
+		Name:    "Kando",
+		ID:      bundleID,
+		Version: "1.0.0",
+		Widgets: []widgetKind{{Kind: "status"}},
+		AppClip: &appClip{Name: "Kando Clip", ID: bundleID + ".Clip"},
+	}
+	p.Apple.ShareTypes = []string{"public.url"}
+	p.Sign.Identity = "Apple Distribution: Example (" + team + ")"
+
+	writeProf := func(name, appID string, extra map[string]any) string {
+		ents := map[string]any{
+			"application-identifier":                appID,
+			"com.apple.developer.team-identifier":   team,
+			"com.apple.security.application-groups": []any{p.appGroup()},
+			keychainAccessGroupsEntitlement:         []any{team + ".*", "com.apple.token"},
+		}
+		maps.Copy(ents, extra)
+		path := filepath.Join(dir, name+".mobileprovision")
+		if err := os.WriteFile(path, encodePlist(map[string]any{"Name": name, "Entitlements": ents}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	p.Sign.Profile = writeProf("app", team+"."+bundleID, map[string]any{
+		"com.apple.developer.associated-appclip-app-identifiers": []any{team + "." + p.AppClip.ID},
+	})
+	p.Sign.WidgetsProfile = writeProf("widgets", team+"."+bundleID+".widgets", nil)
+	p.Sign.ShareProfile = writeProf("share", team+"."+bundleID+".share", nil)
+	p.Sign.ClipProfile = writeProf("clip", team+"."+p.AppClip.ID, map[string]any{
+		"com.apple.developer.parent-application-identifiers": []any{team + "." + bundleID},
+	})
+	p.Sign.AssetPacksProfile = writeProf("assets", team+"."+bundleID+".assetdownloader", nil)
+
+	app := filepath.Join(dir, "Kando.app")
+	for _, sub := range []string{
+		iosWidgetsAppex(app),
+		iosSharePath(app),
+		iosClipApp(p, app),
+		assetDownloaderAppex(app),
+	} {
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	gotByTarget := map[string][]any{}
+	ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
+		if cmd.name != "codesign" {
+			t.Fatalf("unexpected command %s %q", cmd.name, cmd.args)
+		}
+		target := cmd.args[len(cmd.args)-1]
+		if i := slices.Index(cmd.args, "--entitlements"); i >= 0 {
+			data, err := os.ReadFile(cmd.args[i+1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			v, err := decodePlist(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ents := v.(map[string]any)
+			groups, _ := ents[keychainAccessGroupsEntitlement].([]any)
+			gotByTarget[target] = groups
+		}
+		return nil, nil
+	})
+	if err := signForStore(ctx, p, iOS, app); err != nil {
+		t.Fatalf("signForStore: %v", err)
+	}
+	for target, want := range map[string][]any{
+		app:                       {team + "." + bundleID},
+		iosWidgetsAppex(app):      {team + "." + bundleID + ".widgets"},
+		iosSharePath(app):         {team + "." + bundleID + ".share"},
+		iosClipApp(p, app):        {team + "." + p.AppClip.ID},
+		assetDownloaderAppex(app): {team + "." + bundleID + ".assetdownloader"},
+	} {
+		if !reflect.DeepEqual(gotByTarget[target], want) {
+			t.Errorf("%s keychain-access-groups = %#v, want %#v", filepath.Base(target), gotByTarget[target], want)
+		}
 	}
 }

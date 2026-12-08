@@ -129,6 +129,13 @@ func signMacStoreApp(ctx context.Context, p *project, app string) (string, error
 		if err := p.claimCloudEntitlements(ents, granted, team); err != nil {
 			return "", err
 		}
+		if len(p.Apple.KeychainAccessGroups) > 0 {
+			if _, has := ents[keychainAccessGroupsEntitlement]; !has {
+				if err := p.claimKeychainAccessGroups(ents, granted, p.ID, "the provisioning profile"); err != nil {
+					return "", err
+				}
+			}
+		}
 		if err := os.WriteFile(filepath.Join(app, "Contents", "embedded.provisionprofile"), data, 0o644); err != nil {
 			return "", err
 		}

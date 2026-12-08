@@ -37,7 +37,7 @@ const (
 type Secrets struct {
 	// Service names the items with the account: kSecAttrService on Apple platforms, the first part of the generic credential's target "Service/Account" on Windows, the service attribute on Linux. Scope.Secrets sets it to the app's ID (App().ID), else its executable's name.
 	Service string
-	// AccessGroup is the keychain access group of the items on Apple platforms, "" for the app's default. On macOS one keeps the items in the data protection keychain rather than the login keychain, which needs a signed app whose keychain-access-groups entitlement lists the group.
+	// AccessGroup is the keychain access group of the items on Apple platforms, "" for the app's default (the login keychain on macOS; the bundle's explicit application-identifier on iOS, tvOS and watchOS). On macOS setting one keeps the items in the data protection keychain rather than the login keychain, which needs a signed app whose keychain-access-groups entitlement lists the group.
 	AccessGroup string
 	// Accessible is when iOS, tvOS and watchOS, and macOS's data protection keychain (AccessGroup), let the app read an item it writes; macOS's login keychain ignores it, as other platforms do.
 	Accessible SecretAccessible
