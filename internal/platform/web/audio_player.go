@@ -51,7 +51,7 @@ func (p *webAudioPlayer) apply(r *driver.AudioRequest) {
 	case driver.AudioResume:
 		p.resume()
 	case driver.AudioPause:
-		p.pause()
+		p.pauseWith(driver.AudioPauseApp)
 	case driver.AudioSeek:
 		p.seek(r.Position)
 	case driver.AudioSet:
@@ -145,7 +145,7 @@ func (p *webAudioPlayer) preload() bool {
 	})
 	p.listen("pause", func() {
 		if p.wanted && el.Get("paused").Bool() && !el.Get("ended").Bool() {
-			p.paused()
+			p.paused(driver.AudioPauseSystem)
 		}
 	})
 	p.listen("seeked", p.progress)
@@ -460,24 +460,25 @@ func (p *webAudioPlayer) stopNode() {
 	p.node, p.gain = js.Undefined(), js.Undefined()
 }
 
-func (p *webAudioPlayer) pause() {
+func (p *webAudioPlayer) pauseWith(reason driver.AudioPauseReason) {
 	if p.failed || p.ended {
 		return
 	}
-	p.paused()
+	p.paused(reason)
 	if p.el.Truthy() {
 		p.el.Call("pause")
 	}
 	p.stopNode()
 }
 
-func (p *webAudioPlayer) paused() {
+func (p *webAudioPlayer) paused(reason driver.AudioPauseReason) {
 	p.generation++
 	p.readPosition()
 	p.wanted, p.playing = false, false
 	p.stopTimer()
 	p.buffer(false)
-	p.report(driver.AudioPaused)
+	p.audio.report(p.id, driver.AudioEvent{Phase: driver.AudioPaused, PauseReason: reason, Duration: p.duration, Position: p.position,
+		Seeks: p.seeks, Laps: p.laps, Buffering: p.buffering})
 }
 
 func (p *webAudioPlayer) seek(position time.Duration) {

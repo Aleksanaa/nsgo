@@ -21,6 +21,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	_ "github.com/nsgo-dev/nsgo/desktop/locales"
+	"github.com/nsgo-dev/nsgo/internal/audiosession"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
@@ -904,6 +905,16 @@ func (iosEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 			env.HapticPatterns = !tv && hapticPatternsAvailable()
 			iosProbed.Or(uint32(driver.EnvLazyMedia))
 		}
+		if group&driver.EnvLazyAudio != 0 {
+			ok := !tv && apple.AudioAvailable()
+			env.Audio = ok
+			env.AudioSchedule = ok
+			env.AudioPlaybackControls = ok
+			if ok {
+				env.OtherAudioPlaying = audiosession.OtherAudioPlaying()
+			}
+			iosProbed.Or(uint32(driver.EnvLazyAudio))
+		}
 	})
 }
 
@@ -996,6 +1007,15 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		}
 	}
 
+	var otherAudio bool
+	if !isTV {
+		if lazy && probed&driver.EnvLazyAudio == 0 {
+			lazyMask |= driver.EnvLazyAudio
+		} else {
+			otherAudio = audiosession.OtherAudioPlaying()
+		}
+	}
+
 	env := driver.Environment{
 		DeviceName:          deviceName,
 		DeviceModel:         deviceModel,
@@ -1052,6 +1072,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		hardwareKeyboard: hardwareKeyboardAttached(),
 	})
 	env.HapticPatterns = hapticsOK
+	env.OtherAudioPlaying = otherAudio
 	env.CanUseGameServices = gameOK
 	env.HeaderHeight, env.LargeHeaderHeight = s.headers[0], s.headers[1]
 	return env

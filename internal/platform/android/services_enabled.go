@@ -104,6 +104,11 @@ func (s *surface) EnableAudio() {
 	s.enableImageLoad()
 	andAudioStage.Enable((*surface).stageAudio)
 	andAudioLimit.Enable(func(s *surface, surfaceID uint32, b *driver.MountBatch) *driver.MountBatch {
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemAudio && it.Audio() != nil && it.Audio().Command == driver.AudioObserve {
+				s.observeAudio(surfaceID)
+			}
+		}
 		return s.soundVoices.limit(surfaceID, withoutAudioLatencyReads(b, func(ev driver.Event) { s.dispatchTo(surfaceID, ev) }))
 	})
 	andAudioReport.Enable((*surface).audioReport)

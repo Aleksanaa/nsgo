@@ -32,7 +32,7 @@ final class AudioPlayer {
     private String sourceError = "", sourceMessage = "";
     private MediaPlayer player;
     private boolean prepareWanted, prepared, wanted, playing, loop, ended;
-    private boolean pendingSeek, seeking, listeningForRoute;
+    private boolean pendingSeek, seeking, listeningForRoute, transientLoss;
     private float volume, rate;
     private long position, duration;
     // One seek is in flight. The newest request waits, so its completion
@@ -86,10 +86,11 @@ final class AudioPlayer {
 
     void play(boolean playbackAllowed) {
         if (!playbackAllowed) {
-            if (wanted || playing) pause();
-            else report(Audio.PAUSED, false);
+            if (wanted || playing) pause(Audio.PAUSE_SYSTEM);
+            else report(Audio.PAUSED, false, Audio.PAUSE_SYSTEM);
             return;
         }
+        transientLoss = false;
         wanted = true;
         preload();
         if (prepared) start();
@@ -176,7 +177,7 @@ final class AudioPlayer {
             if (!player.isPlaying()) player.start();
             applyRate();
             if (!playing) {
-                playing = true;
+                setPlaying(true);
                 watchRoute();
                 report(Audio.PLAYING, false);
                 scheduleProgress();
@@ -186,9 +187,24 @@ final class AudioPlayer {
         }
     }
 
+    private void setPlaying(boolean active) {
+        if (playing == active) return;
+        playing = active;
+        audio.playerPlayingChanged(active ? 1 : -1);
+    }
+
     void pause() {
+        pause(Audio.PAUSE_APP, true);
+    }
+
+    void pause(int reason) {
+        pause(reason, true);
+    }
+
+    private void pause(int reason, boolean abandonFocus) {
         if (!wanted && !playing) return;
         wanted = false;
+        if (abandonFocus) transientLoss = false;
         if (playing) {
             try {
                 player.pause();
@@ -198,9 +214,9 @@ final class AudioPlayer {
                 return;
             }
         }
-        playing = false;
-        releaseOutput();
-        report(Audio.PAUSED, false);
+        setPlaying(false);
+        releaseOutput(abandonFocus);
+        report(Audio.PAUSED, false, reason);
     }
 
     void seek(long target) {
@@ -277,9 +293,10 @@ final class AudioPlayer {
             return;
         }
         ended = true;
-        wanted = playing = false;
+        wanted = false;
+        setPlaying(false);
         position = duration;
-        releaseOutput();
+        releaseOutput(true);
         report(Audio.ENDED, false);
     }
 
@@ -309,7 +326,19 @@ final class AudioPlayer {
                 .setAudioAttributes(attributes)
                 .setWillPauseWhenDucked(true)
                 .setOnAudioFocusChangeListener(change -> {
-                    if (change < 0 && focus != null) pause();
+                    if (focus == null) return;
+                    if (change == AudioManager.AUDIOFOCUS_LOSS) {
+                        pause(Audio.PAUSE_SYSTEM, true);
+                        audio.reportInterruption(owner, Audio.INTERRUPTION_BEGAN, false);
+                    } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                            || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                        transientLoss = true;
+                        pause(Audio.PAUSE_SYSTEM, false);
+                        audio.reportInterruption(owner, Audio.INTERRUPTION_BEGAN, false);
+                    } else if (change == AudioManager.AUDIOFOCUS_GAIN && transientLoss) {
+                        transientLoss = false;
+                        audio.reportInterruption(owner, Audio.INTERRUPTION_ENDED, true);
+                    }
                 }, media)
                 .build();
         if (manager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false;
@@ -328,9 +357,9 @@ final class AudioPlayer {
         listeningForRoute = true;
     }
 
-    private void releaseOutput() {
+    private void releaseOutput(boolean abandonFocus) {
         media.removeCallbacks(progress);
-        if (focus != null) {
+        if (abandonFocus && focus != null) {
             AudioManager manager = context.getSystemService(AudioManager.class);
             if (manager != null) manager.abandonAudioFocusRequest(focus);
             focus = null;
@@ -343,13 +372,15 @@ final class AudioPlayer {
 
     void close() {
         media.removeCallbacks(timeout);
-        releaseOutput();
+        transientLoss = false;
+        releaseOutput(true);
         if (player != null) {
             MediaPlayer p = player;
             player = null;
             p.release();
         }
-        wanted = playing = prepared = seeking = prepareWanted = false;
+        setPlaying(false);
+        wanted = prepared = seeking = prepareWanted = false;
     }
 
     private void fail(String code, String message) {
@@ -361,7 +392,11 @@ final class AudioPlayer {
     }
 
     private void report(int phase, boolean buffering) {
+        report(phase, buffering, 0);
+    }
+
+    private void report(int phase, boolean buffering, int extra) {
         audio.report(owner, id, phase, duration * 1000, position * 1000, 0,
-                appliedSeeks, laps, buffering, "", "");
+                appliedSeeks, laps, buffering, "", "", 0, extra);
     }
 }

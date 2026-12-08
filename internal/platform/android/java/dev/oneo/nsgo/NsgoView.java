@@ -824,6 +824,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (!visible) {
             if (!audioInBackground()) pauseAudio();
             pauseHiddenVideos();
+        } else {
+            environment();
+            Audio shared = (primary == null ? this : primary).audio;
+            if (shared != null) shared.refreshOtherAudio();
         }
     }
 
@@ -1695,6 +1699,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     canvasImages.trim();
                 });
                 break;
+            case Protocol.EXT_AUDIO_OBSERVE: {
+                int from = message.readInt();
+                ui.post(() -> {
+                    if (hostStopped) return;
+                    if (audio == null) audio = new Audio(getContext(), this::write);
+                    audio.observe(from);
+                });
+                break;
+            }
             default:
                 Log.w(TAG, "unknown extended message " + kind);
         }
@@ -1856,8 +1869,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             Protocol.writeString(d, first.openedURL);
             // The third capability byte's bits are all taken: a fourth ends the environment, where readEnvironment reads it only if a runtime wrote it. Its bits: Protocol.CAP_EXTENDED_SENSORS, Protocol.CAP_AUTH_SESSION, Protocol.CAP_VIDEO_PIP, Protocol.CAP_CAPTURE, Protocol.CAP_FOLDER_HANDLES, Protocol.CAP_FOLDER_PERSIST, Protocol.CAP_FETCH_NO_REDIRECT and Protocol.CAP_DATA_SYNC.
             d.writeByte(Protocol.CAP_EXTENDED_SENSORS | Protocol.CAP_AUTH_SESSION | Protocol.CAP_VIDEO_PIP | Protocol.CAP_CAPTURE | Protocol.CAP_FOLDER_HANDLES | Protocol.CAP_FOLDER_PERSIST | Protocol.CAP_FETCH_NO_REDIRECT | Protocol.CAP_DATA_SYNC);
-            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES, Protocol.CAP_NOW_PLAYING, Protocol.CAP_AGE_SIGNALS, Protocol.CAP_ATTEST, Protocol.CAP_TRIM_MEMORY and Protocol.CAP_HARDWARE_KEYBOARD.
-            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING | Protocol.CAP_TRIM_MEMORY
+            // The fourth's bits are all taken too: a fifth ends the environment. Its bits: Protocol.CAP_WEB_SNAPSHOT, Protocol.CAP_WEB_SUBRESOURCES, Protocol.CAP_NOW_PLAYING, Protocol.CAP_AGE_SIGNALS, Protocol.CAP_ATTEST, Protocol.CAP_TRIM_MEMORY, Protocol.CAP_HARDWARE_KEYBOARD and Protocol.CAP_AUDIO_EVENTS.
+            d.writeByte(Protocol.CAP_WEB_SNAPSHOT | Protocol.CAP_WEB_SUBRESOURCES | Protocol.CAP_NOW_PLAYING | Protocol.CAP_TRIM_MEMORY | Protocol.CAP_AUDIO_EVENTS
                     | (AgeSignals.isSdkPresent() ? Protocol.CAP_AGE_SIGNALS : 0)
                     | (Attestation.isAvailable(getContext()) ? Protocol.CAP_ATTEST : 0)
                     | (hasHardwareKeyboard(config) ? Protocol.CAP_HARDWARE_KEYBOARD : 0));
@@ -1870,6 +1883,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             d.writeByte((captions ? Protocol.A11Y_CAPTIONS : 0)
                     | (monoAudio ? Protocol.A11Y_MONO_AUDIO : 0)
                     | (switchControl ? Protocol.A11Y_SWITCH_CONTROL : 0));
+            // Optional trailing audio state byte: whether another app's music is active (AudioManager.isMusicActive).
+            d.writeByte(Audio.otherAudioPlaying(getContext()) ? 1 : 0);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

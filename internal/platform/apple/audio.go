@@ -52,11 +52,12 @@ type Audio struct {
 	idle          *time.Timer
 	idleAt        time.Time
 	unwatchEngine func()
-	// interruptions is the observer of AVAudioSessionInterruptionNotification, 0 until AVFoundation loaded.
-	interruptions objc.ID
 	// mono mixes sounds and players down to mono (main thread); engineMono tracks the main mixer's current output format (sound queue).
 	mono, engineMono bool
-	closed           bool
+	// observing says system audio observers (iOS session notifications or macOS CoreAudio default-device listener) are installed; stopObservers tears them down on Close.
+	observing     bool
+	stopObservers []func()
+	closed        bool
 }
 
 // decodedSound is a sound decoded into memory, its buffer and format retained.
@@ -205,7 +206,11 @@ func (a *Audio) Handle(id uint32, r *driver.AudioRequest) {
 		})
 		return
 	}
-	a.watchInterruptions()
+	if r.Command == driver.AudioObserve {
+		a.watchSystemEvents()
+		return
+	}
+	a.watchSystemEvents()
 	switch r.Command {
 	case driver.AudioLoad:
 		a.load(id, *r)
@@ -235,22 +240,72 @@ func (a *Audio) Handle(id uint32, r *driver.AudioRequest) {
 	}
 }
 
-// watchInterruptions has an interruption of the audio session pause the players as it begins, once. Only iOS posts AVAudioSessionInterruptionNotification. The players stay paused as the interruption ends, even when its options say they may resume: the core has them paused by the system, as for a call, and the app's Play resumes them, as after the app left the foreground (docs/architecture/audio.md).
-func (a *Audio) watchInterruptions() {
-	if a.interruptions != 0 {
+// notificationUint reads an unsigned integer value from a notification's userInfo dictionary.
+func notificationUint(note objc.ID, key string) (uint, bool) {
+	info := note.Send(sel("userInfo"))
+	if info == 0 {
+		return 0, false
+	}
+	number := info.Send(selObjectForKey, avName(key))
+	if number == 0 {
+		return 0, false
+	}
+	return objc.Send[uint](number, sel("unsignedIntegerValue")), true
+}
+
+// watchSystemEvents observes AVAudioSession interruptions, route changes and secondary-audio silence hints on the main queue (posted by iOS, and exercisable by macOS tests via NSNotificationCenter), plus platform-specific watchers (CoreAudio default output device on macOS, initial secondary-audio hint on iOS).
+func (a *Audio) watchSystemEvents() {
+	if a.observing {
 		return
 	}
+	a.observing = true
 	center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	queue := objc.ID(Class("NSOperationQueue")).Send(selMainQueue)
-	block := objcblock.New(func(_ objc.Block, note objc.ID) {
-		if !a.closed && interruptionBegan(note) {
-			a.endSoundVoices()
-			a.PausePlayers()
-		}
-	})
-	// A nil object observes the shared AVAudioSession's.
-	a.interruptions = center.Send(selAddObserver, avName("AVAudioSessionInterruptionNotification"), objc.ID(0), queue, block).Send(sel("retain"))
-	block.Release()
+	a.stopObservers = append(a.stopObservers,
+		Observe(center, avName("AVAudioSessionInterruptionNotification"), func(note objc.ID) {
+			if a.closed {
+				return
+			}
+			kind, ok := notificationUint(note, "AVAudioSessionInterruptionTypeKey")
+			if !ok {
+				return
+			}
+			opts, _ := notificationUint(note, "AVAudioSessionInterruptionOptionKey")
+			ev, valid := parseAudioInterruption(kind, opts)
+			if !valid {
+				return
+			}
+			if ev.Kind == driver.AudioInterruptionBegan {
+				a.endSoundVoices()
+				a.PausePlayers()
+			}
+			a.report(0, driver.AudioEvent{Phase: driver.AudioInterrupted, Interruption: ev})
+		}),
+		Observe(center, avName("AVAudioSessionRouteChangeNotification"), func(note objc.ID) {
+			if a.closed {
+				return
+			}
+			reason, ok := notificationUint(note, "AVAudioSessionRouteChangeReasonKey")
+			if !ok {
+				return
+			}
+			if change, valid := parseAudioRouteReason(reason); valid {
+				a.report(0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: change})
+			}
+		}),
+		Observe(center, avName("AVAudioSessionSilenceSecondaryAudioHintNotification"), func(note objc.ID) {
+			if a.closed {
+				return
+			}
+			hint, ok := notificationUint(note, "AVAudioSessionSilenceSecondaryAudioHintTypeKey")
+			if !ok {
+				return
+			}
+			if playing, valid := parseSecondaryAudioHint(hint); valid {
+				a.report(0, driver.AudioEvent{Phase: driver.AudioOtherAudio, OtherAudio: playing})
+			}
+		}),
+	)
+	a.watchPlatformEvents()
 }
 
 // interruptionBegan reports whether note, an AVAudioSessionInterruptionNotification, says the interruption began rather than ended.
@@ -264,16 +319,62 @@ func interruptionBegan(note objc.ID) bool {
 	return kind != 0 && objc.Send[uint](kind, sel("unsignedIntegerValue")) == began
 }
 
+// parseAudioInterruption maps AVAudioSessionInterruptionTypeKey and AVAudioSessionInterruptionOptionKey values to a driver.AudioInterruption.
+func parseAudioInterruption(kind, options uint) (driver.AudioInterruption, bool) {
+	const (
+		ended        = 0 // AVAudioSessionInterruptionTypeEnded
+		began        = 1 // AVAudioSessionInterruptionTypeBegan
+		shouldResume = 1 // AVAudioSessionInterruptionOptionShouldResume
+	)
+	switch kind {
+	case began:
+		return driver.AudioInterruption{Kind: driver.AudioInterruptionBegan}, true
+	case ended:
+		return driver.AudioInterruption{Kind: driver.AudioInterruptionEnded, ShouldResume: options&shouldResume != 0}, true
+	}
+	return driver.AudioInterruption{}, false
+}
+
+// parseAudioRouteReason maps an AVAudioSessionRouteChangeReasonKey value to a driver.AudioRouteChange.
+func parseAudioRouteReason(reason uint) (driver.AudioRouteChange, bool) {
+	const (
+		newDeviceAvailable   = 1 // AVAudioSessionRouteChangeReasonNewDeviceAvailable
+		oldDeviceUnavailable = 2 // AVAudioSessionRouteChangeReasonOldDeviceUnavailable
+	)
+	switch reason {
+	case newDeviceAvailable:
+		return driver.AudioRouteNewDevice, true
+	case oldDeviceUnavailable:
+		return driver.AudioRouteDeviceUnavailable, true
+	}
+	return 0, false
+}
+
+// parseSecondaryAudioHint maps an AVAudioSessionSilenceSecondaryAudioHintTypeKey value to whether other audio is playing.
+func parseSecondaryAudioHint(hint uint) (bool, bool) {
+	const (
+		end   = 0 // AVAudioSessionSilenceSecondaryAudioHintTypeEnd
+		begin = 1 // AVAudioSessionSilenceSecondaryAudioHintTypeBegin
+	)
+	switch hint {
+	case begin:
+		return true, true
+	case end:
+		return false, true
+	}
+	return false, false
+}
+
 // PausePlayers pauses the players playing, as the system would: what an iOS app does as it leaves the foreground, as NSH's do, and as an interruption begins.
 func (a *Audio) PausePlayers() {
 	for _, p := range a.players {
 		switch {
 		case p.playing:
-			p.pause()
+			p.pauseWith(driver.AudioPauseSystem)
 		case p.wantsPlay:
 			// A play waiting for the load waits no more.
 			p.wantsPlay = false
-			p.report(driver.AudioEvent{Phase: driver.AudioPaused, Position: p.position, Seeks: p.seeks, Laps: p.laps})
+			p.report(driver.AudioEvent{Phase: driver.AudioPaused, PauseReason: driver.AudioPauseSystem, Position: p.position, Seeks: p.seeks, Laps: p.laps})
 		}
 	}
 }
@@ -317,11 +418,10 @@ func (a *Audio) Close() {
 		v.format.Send(sel("release"))
 	}
 	a.letSoundsGo()
-	if a.interruptions != 0 {
-		objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter")).Send(sel("removeObserver:"), a.interruptions)
-		a.interruptions.Send(sel("release"))
-		a.interruptions = 0
+	for _, stop := range a.stopObservers {
+		stop()
 	}
+	a.stopObservers = nil
 }
 
 // --- Sounds ------------------------------------------------------------------
@@ -1109,7 +1209,7 @@ func (p *audioPlayer) apply(r *driver.AudioRequest) {
 			p.wantsPlay = true
 		}
 	case driver.AudioPause:
-		p.pause()
+		p.pauseWith(driver.AudioPauseApp)
 	case driver.AudioSeek:
 		p.seeks++
 		p.ended = false
@@ -1461,23 +1561,25 @@ func (p *audioPlayer) start() {
 	p.report(driver.AudioEvent{Phase: driver.AudioPlaying})
 }
 
-// pause pauses the player, reporting where it stopped.
-func (p *audioPlayer) pause() {
-	p.wantsPlay, p.endedDuringSeek = false, false
+// pauseWith pauses the player, reporting where it stopped and why.
+func (p *audioPlayer) pauseWith(reason driver.AudioPauseReason) {
+	wasPlaying := p.playing
+	p.playing, p.wantsPlay, p.endedDuringSeek = false, false, false
 	if p.player != 0 {
 		p.player.Send(sel("pause"))
 	}
-	if p.playing {
-		p.paused()
+	if wasPlaying {
+		p.paused(reason)
 	}
 }
 
 // paused reports that the player stopped playing, the app's pause or the system's.
-func (p *audioPlayer) paused() {
+func (p *audioPlayer) paused(reason driver.AudioPauseReason) {
 	p.playing = false
 	p.letGo()
 	e := p.progress(p.now())
 	e.Phase = driver.AudioPaused
+	e.PauseReason = reason
 	p.report(e)
 }
 
@@ -1511,13 +1613,13 @@ func (p *audioPlayer) stopped() {
 						p.reachedEnd()
 						return
 					}
-					p.paused()
+					p.paused(driver.AudioPauseSystem)
 				}
 			})
 		})
 		return
 	}
-	p.paused()
+	p.paused(driver.AudioPauseSystem)
 }
 
 // reachedEnd reports the end, with a seek for streams or systems where the native queue could not be prepared.

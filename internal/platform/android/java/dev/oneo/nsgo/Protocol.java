@@ -171,6 +171,8 @@ final class Protocol {
                 return true;
             case EXT_TRIM_MEMORY:
                 return true;
+            case EXT_AUDIO_OBSERVE:
+                return true;
             default:
                 return false;
         }
@@ -279,6 +281,8 @@ final class Protocol {
     static final int EXT_ATTEST = 18;
     /** Drops unkept entries from the runtime's canvas image cache after memory pressure handlers return. */
     static final int EXT_TRIM_MEMORY = 19;
+    /** Starts observing audio route changes, interruptions and other-app music state on a surface (audio.go, Audio.observe). */
+    static final int EXT_AUDIO_OBSERVE = 20;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_NOW_PLAYING and publishes through a MediaSession (capNowPlaying in protocol.go). */
     static final int CAP_NOW_PLAYING = 4;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_AGE_SIGNALS with Play's Age Signals SDK present (capAgeSignals in protocol.go). */
@@ -289,6 +293,8 @@ final class Protocol {
     static final int CAP_TRIM_MEMORY = 32;
     /** The environment's fifth capability byte's bit for a device with an attached, unhidden physical QWERTY keyboard (capHardwareKeyboard in protocol.go). */
     static final int CAP_HARDWARE_KEYBOARD = 64;
+    /** The environment's fifth capability byte's bit for a runtime that reads EXT_AUDIO_OBSERVE and reports audio events (capAudioEvents in protocol.go). */
+    static final int CAP_AUDIO_EVENTS = 128;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;

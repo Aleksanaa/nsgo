@@ -74,6 +74,8 @@ func (a *App) audio(id uint32, r driver.AudioRequest) {
 	case driver.AudioSetMono:
 		a.AudioMono = r.Mono
 		return
+	case driver.AudioObserve:
+		return
 	case driver.AudioReadLatency:
 		report(driver.AudioEvent{Phase: driver.AudioLatency, Latency: a.AudioOutputLatency})
 		return
@@ -189,7 +191,7 @@ func (a *App) audio(id uint32, r driver.AudioRequest) {
 	case driver.AudioPause:
 		if p.Playing {
 			p.Playing = false
-			progress(driver.AudioPaused)
+			report(driver.AudioEvent{Phase: driver.AudioPaused, PauseReason: driver.AudioPauseApp, Position: p.Position, Duration: p.Duration, Seeks: p.seeks, Laps: p.laps})
 		}
 	case driver.AudioSeek:
 		p.seeks++
@@ -332,4 +334,57 @@ func (a *App) playAudio(d time.Duration) {
 			report(driver.AudioProgress)
 		}
 	}
+}
+
+// InterruptAudio simulates a system audio interruption (Began or Ended with ShouldResume) and settles. On Began, playing players pause with core.AudioPauseSystem and active sound playbacks end.
+func (a *App) InterruptAudio(ev core.AudioInterruption) {
+	a.t.Helper()
+	if ev.Kind == core.AudioInterruptionBegan {
+		for _, p := range a.audioPlaybacks {
+			a.endPlayback(p)
+		}
+		a.audioPlaybacks = nil
+		for _, p := range a.Players {
+			if !p.Playing {
+				continue
+			}
+			p.Playing = false
+			a.post(driver.Event{Kind: driver.EventAudio, Count: p.id, Data: &driver.AudioEvent{
+				Phase: driver.AudioPaused, PauseReason: driver.AudioPauseSystem,
+				Position: p.Position, Duration: p.Duration, Seeks: p.seeks, Laps: p.laps,
+			}})
+		}
+	}
+	a.post(driver.Event{Kind: driver.EventAudio, Data: &driver.AudioEvent{
+		Phase:        driver.AudioInterrupted,
+		Interruption: driver.AudioInterruption{Kind: driver.AudioInterruptionKind(ev.Kind), ShouldResume: ev.ShouldResume},
+	}})
+	a.Settle()
+}
+
+// ChangeAudioRoute simulates an audio output route change (DeviceUnavailable or NewDevice) and settles.
+func (a *App) ChangeAudioRoute(change core.AudioRouteChange) {
+	a.t.Helper()
+	a.post(driver.Event{Kind: driver.EventAudio, Data: &driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: driver.AudioRouteChange(change)}})
+	a.Settle()
+}
+
+// SetOtherAudioPlaying simulates another app starting or stopping background audio (iOS secondaryAudioShouldBeSilencedHint, Android AudioManager.isMusicActive) and settles.
+func (a *App) SetOtherAudioPlaying(playing bool) {
+	a.t.Helper()
+	if a.env != nil {
+		a.env.OtherAudioPlaying = playing
+	}
+	a.post(driver.Event{Kind: driver.EventAudio, Data: &driver.AudioEvent{Phase: driver.AudioOtherAudio, OtherAudio: playing}})
+	a.Settle()
+}
+
+// AllowAudio simulates the web's first trusted user gesture unlocking audio output and settles.
+func (a *App) AllowAudio() {
+	a.t.Helper()
+	if a.env != nil {
+		a.env.AudioRequiresGesture = false
+	}
+	a.post(driver.Event{Kind: driver.EventAudio, Data: &driver.AudioEvent{Phase: driver.AudioAllowed}})
+	a.Settle()
 }

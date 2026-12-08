@@ -589,6 +589,7 @@ func readEnvironment(r *reader) driver.Environment {
 	env.HardwareKeyboard = fifth&capHardwareKeyboard != 0
 	env.InterfaceOrientation = readInterfaceOrientation(r)
 	readAccessibilityFlags(r, &env)
+	env.OtherAudioPlaying = readAudioEnvironmentTail(r)
 	return env
 }
 
@@ -653,6 +654,17 @@ const capTrimMemory = 32
 // (Protocol.CAP_HARDWARE_KEYBOARD): one built before it leaves the bit clear
 // and reports Env.HardwareKeyboard false.
 const capHardwareKeyboard = 64
+
+// capAudioEvents is the fifth capability byte's bit for a runtime that reads extAudioObserve and reports audio interruptions, route changes, other-app audio and player pause reasons (Protocol.CAP_AUDIO_EVENTS).
+const capAudioEvents = 128
+
+// readAudioEnvironmentTail reads the optional trailing byte after the accessibility preferences byte that reports AudioManager.isMusicActive (OtherAudioPlaying).
+func readAudioEnvironmentTail(r *reader) bool {
+	if len(r.buf) > 0 {
+		return r.byte() != 0
+	}
+	return false
+}
 // nowPlayingSupported reports whether a runtime with these third and fifth capability bytes publishes Now Playing: it reads extNowPlaying, an extended message, only when it also reads extended messages.
 func nowPlayingSupported(third, fifth byte) bool {
 	return fifth&capNowPlaying != 0 && third&capExtendedMessages != 0

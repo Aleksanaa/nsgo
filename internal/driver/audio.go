@@ -58,9 +58,11 @@ const (
 	AudioPlaybackResume
 	// AudioSetMono mixes the engine's audio output down to mono when Mono is true.
 	AudioSetMono
+	// AudioObserve starts observing system audio interruptions, route changes, other-app audio, and (on the web) the first allowed user gesture.
+	AudioObserve
 )
 
-var audioCommandNames = [...]string{"load", "play", "stop", "unload", "open", "preload", "resume", "pause", "seek", "set", "close", "read-latency", "playback-set", "playback-stop", "playback-pause", "playback-resume", "set-mono"}
+var audioCommandNames = [...]string{"load", "play", "stop", "unload", "open", "preload", "resume", "pause", "seek", "set", "close", "read-latency", "playback-set", "playback-stop", "playback-pause", "playback-resume", "set-mono", "observe"}
 
 // String returns the command's name, as traces print it: load, play, ...
 func (c AudioCommand) String() string {
@@ -132,7 +134,85 @@ const (
 	AudioLatency
 	// AudioPlaybackEnded reports a sound playback's completion, stop, eviction, or failure to start.
 	AudioPlaybackEnded
+	// AudioInterrupted reports a system audio interruption beginning or ending (Interruption).
+	AudioInterrupted
+	// AudioRouteChanged reports an audio output route change (RouteChange).
+	AudioRouteChanged
+	// AudioOtherAudio reports whether another app's audio is playing (OtherAudio).
+	AudioOtherAudio
+	// AudioAllowed reports that the platform (the web, after the first trusted user gesture) now allows audio playback.
+	AudioAllowed
 )
+
+// AudioInterruptionKind says whether a system audio interruption began or ended.
+type AudioInterruptionKind uint8
+
+const (
+	// AudioInterruptionBegan: the system interrupted audio (a call, Siri, audio focus loss, or a browser interruption).
+	AudioInterruptionBegan AudioInterruptionKind = iota + 1
+	// AudioInterruptionEnded: the interruption ended; AudioInterruption.ShouldResume says the system recommends resuming playback.
+	AudioInterruptionEnded
+)
+
+// String returns "began", "ended", or "none".
+func (k AudioInterruptionKind) String() string {
+	switch k {
+	case AudioInterruptionBegan:
+		return "began"
+	case AudioInterruptionEnded:
+		return "ended"
+	}
+	return "none"
+}
+
+// AudioInterruption describes a system audio interruption reported to audio.OnInterruption.
+type AudioInterruption struct {
+	Kind AudioInterruptionKind
+	// ShouldResume is true on AudioInterruptionEnded when the system advises resuming playback.
+	ShouldResume bool
+}
+
+// AudioRouteChange reports why the audio output route changed.
+type AudioRouteChange uint8
+
+const (
+	// AudioRouteDeviceUnavailable: the active output device went away (headphones unplugged, Bluetooth disconnected, or Android becoming noisy).
+	AudioRouteDeviceUnavailable AudioRouteChange = iota + 1
+	// AudioRouteNewDevice: a new audio output device became available or the default output changed.
+	AudioRouteNewDevice
+)
+
+// String returns "device-unavailable", "new-device", or "none".
+func (c AudioRouteChange) String() string {
+	switch c {
+	case AudioRouteDeviceUnavailable:
+		return "device-unavailable"
+	case AudioRouteNewDevice:
+		return "new-device"
+	}
+	return "none"
+}
+
+// AudioPauseReason says why an audio player paused.
+type AudioPauseReason uint8
+
+const (
+	// AudioPauseApp: the app paused the player.
+	AudioPauseApp AudioPauseReason = iota + 1
+	// AudioPauseSystem: the system paused the player (interruption, audio focus loss, lost route, or leaving the foreground).
+	AudioPauseSystem
+)
+
+// String returns "app", "system", or "none".
+func (r AudioPauseReason) String() string {
+	switch r {
+	case AudioPauseApp:
+		return "app"
+	case AudioPauseSystem:
+		return "system"
+	}
+	return "none"
+}
 
 // The errors a sound or a player fails with, named as NSH's, which follow the web's MediaError.
 const (
@@ -159,6 +239,14 @@ type AudioEvent struct {
 	Buffering bool
 	// Seeks counts the AudioSeeks the player applied and Laps the times a looping one started over, so the core drops a report from before the last seek and lets the position go back only with one of them.
 	Seeks, Laps uint32
+	// PauseReason is AudioPaused's: AudioPauseApp or AudioPauseSystem (zero lets core infer from whether the app asked to pause).
+	PauseReason AudioPauseReason
+	// Interruption is AudioInterrupted's.
+	Interruption AudioInterruption
+	// RouteChange is AudioRouteChanged's.
+	RouteChange AudioRouteChange
+	// OtherAudio is AudioOtherAudio's: whether another app's audio is playing.
+	OtherAudio bool
 	// Error is one of the Audio errors and Message the platform's words.
 	Error, Message string
 }

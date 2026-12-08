@@ -91,6 +91,10 @@ type Environment struct {
 	AudioSchedule bool
 	// AudioPlaybackControls says sound playbacks can be addressed and report when they end.
 	AudioPlaybackControls bool
+	// AudioRequiresGesture says the platform (the web) blocks audio output until a trusted user gesture.
+	AudioRequiresGesture bool
+	// OtherAudioPlaying says another app is playing audio the system advises silencing secondary music for (iOS secondaryAudioShouldBeSilencedHint, Android AudioManager.isMusicActive).
+	OtherAudioPlaying bool
 	// HapticPatterns reports support for playing timed haptic events.
 	HapticPatterns bool
 	// ClipboardItems says the clipboard supports native representations and a change count.
@@ -273,6 +277,7 @@ func (e *Environment) MergeLazy(group EnvLazy, src Environment) {
 		e.Audio = src.Audio
 		e.AudioSchedule = src.AudioSchedule
 		e.AudioPlaybackControls = src.AudioPlaybackControls
+		e.OtherAudioPlaying = src.OtherAudioPlaying
 	}
 	if group&EnvLazySpeech != 0 {
 		e.Speech = src.Speech
@@ -482,6 +487,8 @@ func (e Environment) Equal(other Environment) bool {
 		e.GPU == other.GPU &&
 		e.AudioSchedule == other.AudioSchedule &&
 		e.AudioPlaybackControls == other.AudioPlaybackControls &&
+		e.AudioRequiresGesture == other.AudioRequiresGesture &&
+		e.OtherAudioPlaying == other.OtherAudioPlaying &&
 		e.HapticPatterns == other.HapticPatterns &&
 		e.ClipboardItems == other.ClipboardItems &&
 		e.ClipboardFiles == other.ClipboardFiles &&

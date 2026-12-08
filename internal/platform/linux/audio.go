@@ -39,7 +39,11 @@ type linuxAudio struct {
 	latencyReads []latencyRead
 	// retired holds closed players' pipelines that were seeking: tearing down a flushing seek at once can block or contend with GStreamer's streaming thread, so a seeking pipeline goes once its seek finishes or times out.
 	retired []retiredStream
-	mono    bool
+	mono bool
+	// deviceMonitor watches GStreamer's Audio/Sink device provider for route changes.
+	deviceMonitor uintptr
+	monitorBus    uintptr
+	monitorWatch  uint32
 }
 
 type retiredStream struct {
@@ -127,6 +131,8 @@ func (w *window) audioCommand(id uint32, req *driver.AudioRequest) {
 	switch req.Command {
 	case driver.AudioSetMono:
 		a.setMono(req.Mono)
+	case driver.AudioObserve:
+		a.watchRoute()
 	case driver.AudioLoad:
 		a.load(w, id, *req)
 	case driver.AudioPlay:
@@ -356,9 +362,73 @@ func (a *linuxAudio) unload(id uint32) {
 }
 
 var (
-	audioTickOnce sync.Once
-	audioTickCB   uintptr
+	audioTickOnce  sync.Once
+	audioTickCB    uintptr
+	audioRouteOnce sync.Once
+	audioRouteCB   uintptr
 )
+
+func audioRouteCallback() uintptr {
+	audioRouteOnce.Do(func() { audioRouteCB = purego.NewCallback(audioRouteBusMessage) })
+	return audioRouteCB
+}
+
+func audioRouteBusMessage(_, msg, handle uintptr) int32 {
+	root := windowOf(handle)
+	if root == nil || root.closing || root.audio == nil || msg == 0 {
+		return 0
+	}
+	kind := (*gstMessageHeader)(cPointer(msg)).kind
+	switch kind {
+	case gstMessageDeviceAdded, gstMessageDeviceChanged:
+		root.audioReport(0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: driver.AudioRouteNewDevice})
+	case gstMessageDeviceRemoved:
+		root.audioReport(0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: driver.AudioRouteDeviceUnavailable})
+	}
+	return 1
+}
+
+func (a *linuxAudio) watchRoute() {
+	if a.deviceMonitor != 0 || gstDeviceMonitorNew == nil {
+		return
+	}
+	mon := gstDeviceMonitorNew()
+	if mon == 0 {
+		return
+	}
+	gstDeviceMonitorAddFilter(mon, cstr("Audio/Sink"), 0)
+	bus := gstDeviceMonitorGetBus(mon)
+	if bus == 0 {
+		gstObjectUnref(mon)
+		return
+	}
+	watch := gstBusAddWatch(bus, audioRouteCallback(), a.root.handle)
+	if gstDeviceMonitorStart(mon) == 0 {
+		if watch != 0 {
+			gSourceRemove(watch)
+		}
+		gstObjectUnref(bus)
+		gstObjectUnref(mon)
+		return
+	}
+	a.deviceMonitor, a.monitorBus, a.monitorWatch = mon, bus, watch
+}
+
+func (a *linuxAudio) stopRouteWatch() {
+	if a.monitorWatch != 0 {
+		gSourceRemove(a.monitorWatch)
+		a.monitorWatch = 0
+	}
+	if a.deviceMonitor != 0 {
+		gstDeviceMonitorStop(a.deviceMonitor)
+		gstObjectUnref(a.deviceMonitor)
+		a.deviceMonitor = 0
+	}
+	if a.monitorBus != 0 {
+		gstObjectUnref(a.monitorBus)
+		a.monitorBus = 0
+	}
+}
 
 func audioTickCallback() uintptr {
 	audioTickOnce.Do(func() { audioTickCB = purego.NewCallback(audioTick) })
@@ -431,6 +501,7 @@ func (w *window) closeAudio() {
 			freePlayerPipeline(r.stream, r.bus)
 		}
 		a.retired = nil
+		a.stopRouteWatch()
 		if a.timer != 0 {
 			gSourceRemove(a.timer)
 		}

@@ -23,9 +23,15 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 - `audio.Voice` sets each playback's `Volume`, `Rate` and `Pan`. `Play` returns an `audio.Playback` handle to adjust settings, `Pause`, `Resume` or `Stop` that playback, and observe `Paused` and `Ended`.
 - `audio.SetMonoOutput(cx, true)` mixes sounds, players and `audio.Output` down to mono, summing left and right equally to both channels and ignoring voice pan. On Windows and Android, `audio.Player` stays stereo while `Sound` and `audio.Output` mix down to mono.
-- `audio.NewPlayer` streams long audio, with `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` and `SetMuted`.
+- `audio.NewPlayer` streams long audio, with `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` and `SetMuted`. `PlayerOptions.OnPause` and `Player.PauseReason()` distinguish an app pause (`audio.PauseApp`) from a system pause (`audio.PauseSystem`, such as a phone call or leaving the foreground).
 - WAV, AAC and MP3 play on Apple platforms, Windows, Android and the web; Linux uses GStreamer. `cx.Env().CanPlayAudio()` says whether audio works.
-- Browsers play only after the user presses something: load ahead, then play from a press.
+- Browsers play only after the user presses something: load ahead, then check `audio.Allowed(cx)` or wait for `audio.OnAllowed(cx, fn)` (true at once outside the web; runs once after the first trusted gesture on the web).
+
+### Interruptions, route changes and other apps' audio
+
+- `audio.OnInterruption(cx, fn)` reports system audio interruptions (`audio.InterruptionBegan` and `audio.InterruptionEnded`, with `ShouldResume`) on iOS, Android and the web.
+- `audio.OnRouteChange(cx, fn)` reports output route changes (`audio.DeviceUnavailable` when headphones are unplugged, `audio.NewDevice` when a new output connects or becomes default) on iOS, macOS, Android, Windows and Linux.
+- `audio.OtherAudioPlaying(cx)` (reactive) and `audio.OnOtherAudioChange(cx, fn)` report whether another app is playing music on iOS and Android (`false` elsewhere), so a game can mute its soundtrack while keeping sound effects.
 
 ### Authenticated and seekable streams
 

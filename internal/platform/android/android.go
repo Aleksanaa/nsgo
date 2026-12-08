@@ -192,6 +192,8 @@ const (
 	extAttest = 18
 	// extTrimMemory asks Java to drop unkept entries from CanvasImages after memory pressure handlers return.
 	extTrimMemory = 19
+	// extAudioObserve starts observing audio route changes, interruptions and other-app music state on a surface (audio.go, Audio.java).
+	extAudioObserve = 20
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -251,6 +253,8 @@ type surface struct {
 	webSubresources atomic.Bool
 	// webSnapshots is set once the runtime's environment says it renders a web view's page for a WebSnapshot command (capWebSnapshot); until then Go answers snapshots unavailable.
 	webSnapshots atomic.Bool
+	// audioEvents is set once the runtime's environment says it reads extAudioObserve (capAudioEvents).
+	audioEvents atomic.Bool
 	// videoPiP is set once the runtime's environment says it answers native video PiP commands (capVideoPiP); until then Go reports PiP unsupported.
 	videoPiP atomic.Bool
 	// folderHandles is set once the runtime's environment says it keeps opened document descriptors across folder reads (capFolderHandles).
@@ -637,8 +641,10 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			fifth := readFifthCapabilities(&r)
 			env.InterfaceOrientation = readInterfaceOrientation(&r)
 			readAccessibilityFlags(&r, &env)
+			env.OtherAudioPlaying = readAudioEnvironmentTail(&r)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
 			s.webSnapshots.Store(fifth&capWebSnapshot != 0)
+			s.audioEvents.Store(fifth&capAudioEvents != 0 && third&capExtendedMessages != 0)
 			s.extendedMessages.Store(third&capExtendedMessages != 0)
 			s.fetchToFile.Store(third&capFetchToFile != 0)
 			s.playUpdates.Store(third&capPlayUpdates != 0)

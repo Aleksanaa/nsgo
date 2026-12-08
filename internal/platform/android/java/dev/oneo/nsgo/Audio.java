@@ -1,10 +1,18 @@
 package dev.oneo.nsgo;
 
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.SoundPool;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
@@ -17,9 +25,12 @@ import java.io.DataOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /** One engine's SoundPool and players. Sound commands use the UI thread and players own a media looper. */
@@ -31,7 +42,13 @@ final class Audio {
             SET_MONO = 16;
     // The driver's AudioPhase.
     static final int LOADED = 0, OPENED = 1, PLAYING = 2, PAUSED = 3, PROGRESS = 4,
-            BUFFER = 5, ENDED = 6, FAILURE = 7, PLAYBACK_ENDED = 9;
+            BUFFER = 5, ENDED = 6, FAILURE = 7, PLAYBACK_ENDED = 9,
+            INTERRUPTED = 10, ROUTE_CHANGED = 11, OTHER_AUDIO = 12;
+    // The driver's AudioPauseReason, AudioInterruptionKind and AudioRouteChange.
+    static final int PAUSE_APP = 1, PAUSE_SYSTEM = 2;
+    static final int INTERRUPTION_BEGAN = 1, INTERRUPTION_ENDED = 2;
+    static final int ROUTE_DEVICE_UNAVAILABLE = 1, ROUTE_NEW_DEVICE = 2;
+    private static final long NOISY_DEDUP_NANOS = 500_000_000L;
     private static final int MAX_VOICES = 32;
     /** SoundPool truncates decoded 16-bit PCM after 1 MiB. */
     private static final long MAX_SAMPLE_BYTES = 1L << 20;
@@ -95,10 +112,110 @@ final class Audio {
     private HandlerThread playerThread;
     private Handler media;
     private boolean mono;
+    private final AtomicInteger playingPlayers = new AtomicInteger();
+    private volatile boolean observing;
+    private volatile int observerOwner = 0;
+    private BroadcastReceiver noisyReceiver;
+    private AudioDeviceCallback deviceCallback;
+    private AudioManager.AudioPlaybackCallback playbackCallback;
+    private final HashSet<Integer> outputDeviceIds = new HashSet<>();
+    private long lastUnavailableNanos;
+    private boolean lastOtherAudio;
 
     Audio(Context context, Downloads.Writer out) {
         this.context = context.getApplicationContext();
         this.out = out;
+    }
+
+    static boolean otherAudioPlaying(Context context) {
+        AudioManager am = context.getSystemService(AudioManager.class);
+        return am != null && am.isMusicActive();
+    }
+
+    void observe(int owner) {
+        observerOwner = owner;
+        if (observing) {
+            refreshOtherAudio();
+            return;
+        }
+        observing = true;
+        AudioManager am = context.getSystemService(AudioManager.class);
+        noisyReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context ignored, Intent intent) {
+                if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
+                    long now = SystemClock.elapsedRealtimeNanos();
+                    if (now - lastUnavailableNanos > NOISY_DEDUP_NANOS) {
+                        lastUnavailableNanos = now;
+                        reportExtra(observerOwner, 0, ROUTE_CHANGED, ROUTE_DEVICE_UNAVAILABLE);
+                    }
+                }
+            }
+        };
+        IntentFilter noisyFilter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(noisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            context.registerReceiver(noisyReceiver, noisyFilter);
+        }
+        if (am != null) {
+            outputDeviceIds.clear();
+            for (AudioDeviceInfo dev : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                if (dev.isSink()) outputDeviceIds.add(dev.getId());
+            }
+            deviceCallback = new AudioDeviceCallback() {
+                @Override
+                public void onAudioDevicesAdded(AudioDeviceInfo[] added) {
+                    boolean addedSink = false;
+                    for (AudioDeviceInfo dev : added) {
+                        if (dev.isSink() && outputDeviceIds.add(dev.getId())) addedSink = true;
+                    }
+                    if (addedSink) reportExtra(observerOwner, 0, ROUTE_CHANGED, ROUTE_NEW_DEVICE);
+                }
+
+                @Override
+                public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
+                    boolean removedSink = false;
+                    for (AudioDeviceInfo dev : removed) {
+                        if (dev.isSink() && outputDeviceIds.remove(dev.getId())) removedSink = true;
+                    }
+                    if (removedSink) {
+                        lastUnavailableNanos = SystemClock.elapsedRealtimeNanos();
+                        reportExtra(observerOwner, 0, ROUTE_CHANGED, ROUTE_DEVICE_UNAVAILABLE);
+                    }
+                }
+            };
+            am.registerAudioDeviceCallback(deviceCallback, ui);
+            playbackCallback = new AudioManager.AudioPlaybackCallback() {
+                @Override
+                public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
+                    refreshOtherAudio();
+                }
+            };
+            am.registerAudioPlaybackCallback(playbackCallback, ui);
+        }
+        lastOtherAudio = otherAudioPlaying(context);
+        reportExtra(observerOwner, 0, OTHER_AUDIO, lastOtherAudio ? 1 : 0);
+    }
+
+    void refreshOtherAudio() {
+        if (!observing) return;
+        boolean active = otherAudioPlaying(context);
+        if (active && playingPlayers.get() > 0 && !lastOtherAudio) return;
+        if (active != lastOtherAudio) {
+            lastOtherAudio = active;
+            reportExtra(observerOwner, 0, OTHER_AUDIO, active ? 1 : 0);
+        }
+    }
+
+    void playerPlayingChanged(int delta) {
+        int count = playingPlayers.addAndGet(delta);
+        if (count == 0 && observing) ui.post(this::refreshOtherAudio);
+    }
+
+    void reportInterruption(int owner, int kind, boolean shouldResume) {
+        int target = observing ? observerOwner : owner;
+        reportExtra(target, 0, INTERRUPTED, kind | (shouldResume ? 0x80 : 0));
     }
 
     void command(int owner, boolean playbackAllowed, DataInputStream in) throws IOException {
@@ -162,7 +279,7 @@ final class Audio {
                 player(id, p -> p.play(playbackAllowed));
                 break;
             case PAUSE:
-                player(id, AudioPlayer::pause);
+                player(id, p -> p.pause(PAUSE_APP));
                 break;
             case SEEK: {
                 long position = in.readLong();
@@ -438,7 +555,7 @@ final class Audio {
     }
 
     void pauseSurface(int owner) {
-        eachPlayer(owner, AudioPlayer::pause);
+        eachPlayer(owner, p -> p.pause(PAUSE_SYSTEM));
     }
 
     private void eachPlayer(int owner, Consumer<AudioPlayer> action) {
@@ -459,6 +576,20 @@ final class Audio {
     }
 
     void close() {
+        if (observing) {
+            observing = false;
+            if (noisyReceiver != null) {
+                try { context.unregisterReceiver(noisyReceiver); } catch (IllegalArgumentException ignored) {}
+                noisyReceiver = null;
+            }
+            AudioManager am = context.getSystemService(AudioManager.class);
+            if (am != null) {
+                if (deviceCallback != null) am.unregisterAudioDeviceCallback(deviceCallback);
+                if (playbackCallback != null) am.unregisterAudioPlaybackCallback(playbackCallback);
+            }
+            deviceCallback = null;
+            playbackCallback = null;
+        }
         for (int i = sounds.size() - 1; i >= 0; i--) unload(sounds.keyAt(i));
         if (pool != null) { pool.release(); pool = null; }
         if (inspectors != null) inspectors.shutdownNow();
@@ -478,11 +609,20 @@ final class Audio {
 
     void report(int owner, int id, int phase, long duration, long position, long bytes,
             int seeks, int laps, boolean buffering, String code, String message) {
-        report(owner, id, phase, duration, position, bytes, seeks, laps, buffering, code, message, 0);
+        report(owner, id, phase, duration, position, bytes, seeks, laps, buffering, code, message, 0, 0);
     }
 
     void report(int owner, int id, int phase, long duration, long position, long bytes,
             int seeks, int laps, boolean buffering, String code, String message, int playback) {
+        report(owner, id, phase, duration, position, bytes, seeks, laps, buffering, code, message, playback, 0);
+    }
+
+    void reportExtra(int owner, int id, int phase, int extra) {
+        report(owner, id, phase, 0, 0, 0, 0, 0, false, "", "", 0, extra);
+    }
+
+    void report(int owner, int id, int phase, long duration, long position, long bytes,
+            int seeks, int laps, boolean buffering, String code, String message, int playback, int extra) {
         ByteArrayOutputStream data = new ByteArrayOutputStream(64);
         DataOutputStream d = new DataOutputStream(data);
         try {
@@ -498,6 +638,7 @@ final class Audio {
             d.writeBoolean(buffering);
             Protocol.writeString(d, code);
             Protocol.writeString(d, message);
+            if (extra != 0 || phase == OTHER_AUDIO) d.writeByte(extra);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

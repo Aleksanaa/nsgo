@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -40,7 +41,9 @@ type windowAudio struct {
 	output          *soundOutput
 	voiceTimer      *time.Timer
 	voiceGeneration uint64
-	mono            bool
+	mono        bool
+	routeEnum   *comObject
+	routeNotify *wasapiNotifier
 }
 
 func (w *window) audioCommand(id uint32, r *driver.AudioRequest) {
@@ -54,6 +57,8 @@ func (w *window) audioCommand(id uint32, r *driver.AudioRequest) {
 	switch r.Command {
 	case driver.AudioSetMono:
 		a.setMono(r.Mono)
+	case driver.AudioObserve:
+		a.watchRoute()
 	case driver.AudioLoad:
 		a.load(id, r.Source, r.MaxBytes, r.MaxDecodedBytes, r.MaxDuration)
 	case driver.AudioPlay:
@@ -96,9 +101,68 @@ func (w *window) closeAudio() {
 	for _, p := range a.players {
 		p.close()
 	}
+	a.closeRouteWatch()
 	a.closeOutput()
 	for _, sound := range a.sounds {
 		coTaskMemFree.Call(uintptr(sound.data))
+	}
+}
+
+func (a *windowAudio) watchRoute() {
+	if a.routeEnum != nil {
+		return
+	}
+	if err := initCOM(); err != nil {
+		return
+	}
+	var enum *comObject
+	hr, _, _ := coCreateInstance.Call(
+		uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)),
+		0,
+		clsctxAll,
+		uintptr(unsafe.Pointer(&iidMMDeviceEnumerator)),
+		uintptr(unsafe.Pointer(&enum)),
+	)
+	if failed(hr) || enum == nil {
+		return
+	}
+	var currentID string
+	var dev *comObject
+	if hr := enum.call(mmEnumGetDefaultAudioEndpoint, mmFlowRender, mmRoleConsole, uintptr(unsafe.Pointer(&dev))); !failed(hr) && dev != nil {
+		var idPtr *uint16
+		if hr := dev.call(mmDeviceGetID, uintptr(unsafe.Pointer(&idPtr))); !failed(hr) && idPtr != nil {
+			currentID = wideString(idPtr)
+			coTaskMemFree.Call(uintptr(unsafe.Pointer(idPtr)))
+		}
+		dev.release()
+	}
+	notifier := newWASAPIRouteNotifier(currentID, func(change driver.AudioRouteChange) {
+		a.w.post(func() {
+			if a.w.audio == a {
+				a.report(0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: change})
+			}
+		})
+	})
+	if hr := enum.call(mmEnumRegisterEndpointNotificationCallback, notifier.ptr()); failed(hr) {
+		notifier.closeAndRelease()
+		enum.release()
+		return
+	}
+	a.routeEnum = enum
+	a.routeNotify = notifier
+}
+
+func (a *windowAudio) closeRouteWatch() {
+	if a.routeEnum != nil && a.routeNotify != nil {
+		a.routeEnum.call(mmEnumUnregisterEndpointNotificationCallback, a.routeNotify.ptr())
+	}
+	if a.routeNotify != nil {
+		a.routeNotify.closeAndRelease()
+		a.routeNotify = nil
+	}
+	if a.routeEnum != nil {
+		a.routeEnum.release()
+		a.routeEnum = nil
 	}
 }
 

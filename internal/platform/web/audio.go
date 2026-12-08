@@ -30,6 +30,9 @@ type webAudio struct {
 	// clockGo and clockAt anchor the output context's currentTime to the Go clock, so that voices scheduled in different turns keep their spacing, which currentTime alone quantizes to its render callbacks.
 	clockGo time.Time
 	clockAt float64
+	// outputStateChange observes AudioContext statechange for "interrupted" transitions.
+	outputStateChange js.Func
+	interrupted       bool
 }
 
 type webSound struct {
@@ -64,6 +67,10 @@ func (s *surface) activateAudio(event js.Value) {
 		return
 	}
 	s.audioGesture = true
+	if !s.audioAllowedSent {
+		s.audioAllowedSent = true
+		s.engine.Dispatch(driver.Event{Kind: driver.EventAudio, Data: &driver.AudioEvent{Phase: driver.AudioAllowed}})
+	}
 	if s.audio != nil {
 		s.audio.activate()
 	}
@@ -134,6 +141,7 @@ func (a *webAudio) resumeOutput() {
 	}
 	if !a.output.Truthy() {
 		a.output = js.Global().Get("AudioContext").New()
+		a.watchOutputState()
 	}
 	if a.output.Get("state").String() != "running" {
 		then(a.output.Call("resume"), func(js.Value) {}, func(js.Value) {
@@ -680,8 +688,54 @@ func (a *webAudio) close() {
 		a.master.Call("disconnect")
 	}
 	if a.output.Truthy() {
+		if a.outputStateChange.Truthy() {
+			a.output.Call("removeEventListener", "statechange", a.outputStateChange)
+			a.outputStateChange.Release()
+			a.outputStateChange = js.Func{}
+		}
 		a.output.Call("close").Call("catch", ignore)
 	}
 	a.output, a.master, a.decoder = js.Undefined(), js.Undefined(), js.Undefined()
 	a.clockGo = time.Time{}
+	a.interrupted = false
+}
+
+func (a *webAudio) watchOutputState() {
+	if !a.output.Truthy() || a.outputStateChange.Truthy() {
+		return
+	}
+	a.outputStateChange = js.FuncOf(func(js.Value, []js.Value) any {
+		if !a.output.Truthy() {
+			return nil
+		}
+		a.handleOutputState(a.output.Get("state").String())
+		return nil
+	})
+	a.output.Call("addEventListener", "statechange", a.outputStateChange)
+}
+
+func (a *webAudio) handleOutputState(state string) {
+	if state == "interrupted" {
+		if a.interrupted {
+			return
+		}
+		a.interrupted = true
+		for _, p := range a.players {
+			if p.playing || p.wanted {
+				p.pauseWith(driver.AudioPauseSystem)
+			}
+		}
+		a.report(0, driver.AudioEvent{
+			Phase:        driver.AudioInterrupted,
+			Interruption: driver.AudioInterruption{Kind: driver.AudioInterruptionBegan},
+		})
+		return
+	}
+	if a.interrupted && (state == "running" || state == "suspended") {
+		a.interrupted = false
+		a.report(0, driver.AudioEvent{
+			Phase:        driver.AudioInterrupted,
+			Interruption: driver.AudioInterruption{Kind: driver.AudioInterruptionEnded, ShouldResume: state == "running"},
+		})
+	}
 }

@@ -481,7 +481,8 @@ func (p *linuxPlayer) pause() {
 		p.streamPlaying = false
 	}
 	p.buffer(false)
-	p.report(driver.AudioPaused)
+	p.owner.audioReport(p.id, driver.AudioEvent{Phase: driver.AudioPaused, PauseReason: driver.AudioPauseApp,
+		Position: p.position, Duration: p.duration, Seeks: p.appliedSeeks, Laps: p.laps})
 }
 
 func (p *linuxPlayer) applySeek() {

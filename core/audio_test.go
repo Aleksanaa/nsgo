@@ -707,3 +707,157 @@ func TestExplicitScopeOwnsAudioPlayerAndSound(t *testing.T) {
 		t.Fatalf("LoadSound on disposed scope emitted %v", cmds)
 	}
 }
+
+func TestAudioInterruptionsRoutesOtherAudioAndAllowed(t *testing.T) {
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.tree.SetEnvironment(Environment{Audio: true, AudioRequiresGesture: true, OtherAudioPlaying: true})
+	h.commit()
+
+	var (
+		interruptions []AudioInterruption
+		routes        []AudioRouteChange
+		otherChanges  []bool
+		otherTracked  []bool
+		allowedCount  int
+		allowedTrack  []bool
+	)
+	child := cx.Child()
+	child.OnAudioInterruption(func(ev AudioInterruption) { interruptions = append(interruptions, ev) })
+	child.OnAudioRouteChange(func(c AudioRouteChange) { routes = append(routes, c) })
+	child.OnOtherAudioChange(func(playing bool) { otherChanges = append(otherChanges, playing) })
+	child.OnAudioAllowed(func() { allowedCount++ })
+	child.Effect(func() { otherTracked = append(otherTracked, child.OtherAudioPlaying()) })
+	child.Effect(func() { allowedTrack = append(allowedTrack, child.AudioAllowed()) })
+
+	// Only one AudioObserve command is sent for the surface.
+	if cmds := audioCommands(h.commit()); !slices.Equal(cmds, []string{"0 observe"}) {
+		t.Fatalf("observe commands = %v, want [0 observe]", cmds)
+	}
+	if !cx.OtherAudioPlaying() || cx.AudioAllowed() || allowedCount != 0 {
+		t.Fatalf("initial state: other=%v allowed=%v count=%d", cx.OtherAudioPlaying(), cx.AudioAllowed(), allowedCount)
+	}
+
+	// Interruption began + ended with ShouldResume.
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioInterrupted, Interruption: driver.AudioInterruption{Kind: driver.AudioInterruptionBegan}})
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioInterrupted, Interruption: driver.AudioInterruption{Kind: driver.AudioInterruptionEnded, ShouldResume: true}})
+	if want := []AudioInterruption{{Kind: AudioInterruptionBegan}, {Kind: AudioInterruptionEnded, ShouldResume: true}}; !slices.Equal(interruptions, want) {
+		t.Fatalf("interruptions = %+v, want %+v", interruptions, want)
+	}
+
+	// Route changes.
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: driver.AudioRouteDeviceUnavailable})
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: driver.AudioRouteNewDevice})
+	if want := []AudioRouteChange{AudioRouteDeviceUnavailable, AudioRouteNewDevice}; !slices.Equal(routes, want) {
+		t.Fatalf("routes = %+v, want %+v", routes, want)
+	}
+
+	// OtherAudioPlaying updates and deduplicates; unrelated SetEnvironment does not clobber it.
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioOtherAudio, OtherAudio: false})
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioOtherAudio, OtherAudio: false})
+	h.tree.SetEnvironment(Environment{Audio: true, AudioRequiresGesture: true, OtherAudioPlaying: true, Dark: true})
+	if cx.OtherAudioPlaying() {
+		t.Fatal("unrelated SetEnvironment clobbered OtherAudioPlaying")
+	}
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioOtherAudio, OtherAudio: true})
+	if want := []bool{false, true}; !slices.Equal(otherChanges, want) {
+		t.Fatalf("otherChanges = %v, want %v", otherChanges, want)
+	}
+	if want := []bool{true, false, true}; !slices.Equal(otherTracked, want) {
+		t.Fatalf("otherTracked = %v, want %v", otherTracked, want)
+	}
+
+	// AudioAllowed fires OnAudioAllowed once, and subsequent OnAudioAllowed runs in a later turn.
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioAllowed})
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioAllowed})
+	if !cx.AudioAllowed() || allowedCount != 1 {
+		t.Fatalf("after allowed: allowed=%v count=%d", cx.AudioAllowed(), allowedCount)
+	}
+	if want := []bool{false, true}; !slices.Equal(allowedTrack, want) {
+		t.Fatalf("allowedTrack = %v, want %v", allowedTrack, want)
+	}
+	lateAllowed := 0
+	child.OnAudioAllowed(func() { lateAllowed++ })
+	if lateAllowed != 0 {
+		t.Fatal("already-allowed OnAudioAllowed ran synchronously")
+	}
+	h.drain()
+	if lateAllowed != 1 {
+		t.Fatalf("lateAllowed = %d, want 1", lateAllowed)
+	}
+
+	// Disposing child removes its handlers.
+	child.Dispose()
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioInterrupted, Interruption: driver.AudioInterruption{Kind: driver.AudioInterruptionBegan}})
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: driver.AudioRouteDeviceUnavailable})
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioOtherAudio, OtherAudio: false})
+	if len(interruptions) != 2 || len(routes) != 2 || len(otherChanges) != 2 {
+		t.Fatalf("disposed child still received events: %d %d %d", len(interruptions), len(routes), len(otherChanges))
+	}
+
+	// Restricted scope without AccessAudio sees false and receives no callbacks.
+	denied := cx.Child()
+	denied.ProvideAccess(audioAccess{})
+	deniedFired := false
+	denied.OnAudioInterruption(func(AudioInterruption) { deniedFired = true })
+	denied.OnAudioRouteChange(func(AudioRouteChange) { deniedFired = true })
+	denied.OnOtherAudioChange(func(bool) { deniedFired = true })
+	denied.OnAudioAllowed(func() { deniedFired = true })
+	h.drain()
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioInterrupted, Interruption: driver.AudioInterruption{Kind: driver.AudioInterruptionBegan}})
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioRouteChanged, RouteChange: driver.AudioRouteDeviceUnavailable})
+	reportAudio(h, 0, driver.AudioEvent{Phase: driver.AudioOtherAudio, OtherAudio: true})
+	if denied.AudioAllowed() || denied.OtherAudioPlaying() || deniedFired {
+		t.Fatalf("denied scope received audio access: allowed=%v other=%v fired=%v", denied.AudioAllowed(), denied.OtherAudioPlaying(), deniedFired)
+	}
+}
+
+func TestAudioPlayerPauseReason(t *testing.T) {
+	var cx *Scope
+	h := newAudioHost(t, func(c *Scope) Node { cx = c; return View{} })
+	var reasons []AudioPauseReason
+	p := cx.NewAudioPlayer(AudioSource{URI: "asset:music.m4a"}, AudioPlayerOptions{
+		OnPause: func(r AudioPauseReason) { reasons = append(reasons, r) },
+	})
+	p.Preload()
+	id := audioItems(h.commit())[0].Count
+	reportAudio(h, id, driver.AudioEvent{Phase: driver.AudioOpened, Duration: 10 * time.Second})
+	if p.State() != AudioPlayerPaused || p.PauseReason() != 0 || len(reasons) != 0 {
+		t.Fatalf("after preload: state=%v reason=%v reasons=%v", p.State(), p.PauseReason(), reasons)
+	}
+
+	// Playing then explicit app Pause reports AudioPauseApp.
+	p.Play(nil)
+	h.commit()
+	reportAudio(h, id, driver.AudioEvent{Phase: driver.AudioPlaying})
+	p.Pause()
+	h.commit()
+	reportAudio(h, id, driver.AudioEvent{Phase: driver.AudioPaused, PauseReason: driver.AudioPauseApp, Position: time.Second})
+	if p.State() != AudioPlayerPaused || p.PauseReason() != AudioPauseApp {
+		t.Fatalf("after app pause: state=%v reason=%v", p.State(), p.PauseReason())
+	}
+
+	// Playing then system pause reports AudioPauseSystem; Play clears PauseReason.
+	p.Play(nil)
+	h.commit()
+	reportAudio(h, id, driver.AudioEvent{Phase: driver.AudioPlaying})
+	if p.PauseReason() != 0 {
+		t.Fatalf("while playing: reason=%v, want 0", p.PauseReason())
+	}
+	reportAudio(h, id, driver.AudioEvent{Phase: driver.AudioPaused, PauseReason: driver.AudioPauseSystem, Position: 2 * time.Second})
+	if p.State() != AudioPlayerPaused || p.PauseReason() != AudioPauseSystem {
+		t.Fatalf("after system pause: state=%v reason=%v", p.State(), p.PauseReason())
+	}
+
+	// A backend omitting PauseReason while wanted is true is still classified as AudioPauseSystem.
+	p.Play(nil)
+	h.commit()
+	reportAudio(h, id, driver.AudioEvent{Phase: driver.AudioPlaying})
+	reportAudio(h, id, driver.AudioEvent{Phase: driver.AudioPaused, Position: 3 * time.Second})
+	if p.PauseReason() != AudioPauseSystem {
+		t.Fatalf("inferred system pause reason=%v, want system", p.PauseReason())
+	}
+	if want := []AudioPauseReason{AudioPauseApp, AudioPauseSystem, AudioPauseSystem}; !slices.Equal(reasons, want) {
+		t.Fatalf("OnPause reasons = %v, want %v", reasons, want)
+	}
+}

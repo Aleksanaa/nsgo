@@ -463,6 +463,9 @@ func (e *Env) applyGroup(group driver.EnvLazy, v Environment, seed bool) {
 	if group&driver.EnvLazyAudio != 0 {
 		setBool(e.audio, v.Audio)
 		setBool(e.audioSchedule, v.Audio && v.AudioSchedule)
+		if seed && e.owner != nil && e.owner.rt.audio != nil {
+			e.owner.rt.audio.otherAudio.seed(v.OtherAudioPlaying)
+		}
 	}
 	if group&driver.EnvLazyMedia != 0 {
 		setBool(e.hapticPatterns, v.HapticPatterns)

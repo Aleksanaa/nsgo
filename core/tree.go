@@ -1180,14 +1180,40 @@ func (t *Tree) SetEnvironment(env Environment) {
 	// In one batch, so what reads the environment sees all of it new.
 	rt := t.rt
 	rt.check()
+	var notifyOtherAudio, otherAudioVal, notifyAllowed bool
 	rt.batch++
 	e.set(t.reported)
 	if t == rt.tree {
 		e.network.setEnvironment(t.reported.Network)
+		if st := rt.audio; st != nil {
+			if !t.reported.AudioRequiresGesture {
+				if !st.allowed.GetUntracked() {
+					st.allowed.Set(true)
+					notifyAllowed = true
+				} else if len(st.allowedHandlers) > 0 {
+					notifyAllowed = true
+				}
+			} else if !previous.AudioRequiresGesture && t.reported.AudioRequiresGesture {
+				st.allowed.Set(false)
+			}
+			if t.reported.OtherAudioPlaying != previous.OtherAudioPlaying && st.otherAudio.GetUntracked() != t.reported.OtherAudioPlaying {
+				otherAudioVal = t.reported.OtherAudioPlaying
+				st.otherAudio.Set(otherAudioVal)
+				notifyOtherAudio = true
+			}
+		}
 	}
 	rt.batch--
 	if rt.batch == 0 && !rt.flushing {
 		rt.flush()
+	}
+	if st := rt.audio; st != nil {
+		if notifyAllowed {
+			st.notifyAllowed()
+		}
+		if notifyOtherAudio {
+			st.notifyOtherAudio(otherAudioVal)
+		}
 	}
 	// Modals and system headers are placed by the safe area.
 	if e.safe.GetUntracked() != safe || e.headers != headers {
@@ -1222,6 +1248,8 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.Audio = env.Audio
 	previous.AudioSchedule = env.AudioSchedule
 	previous.AudioPlaybackControls = env.AudioPlaybackControls
+	previous.AudioRequiresGesture = env.AudioRequiresGesture
+	previous.OtherAudioPlaying = env.OtherAudioPlaying
 	previous.Speech = env.Speech
 	previous.Speak = env.Speak
 	previous.Purchases = env.Purchases

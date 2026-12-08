@@ -1594,3 +1594,110 @@ func TestMonoOutputRendersEqualChannelsOffline(t *testing.T) {
 		})
 	}
 }
+
+func TestAudioSystemEventParsers(t *testing.T) {
+	if ev, ok := parseAudioInterruption(1, 0); !ok || ev.Kind != driver.AudioInterruptionBegan || ev.ShouldResume {
+		t.Fatalf("began = (%+v, %v)", ev, ok)
+	}
+	if ev, ok := parseAudioInterruption(0, 0); !ok || ev.Kind != driver.AudioInterruptionEnded || ev.ShouldResume {
+		t.Fatalf("ended no resume = (%+v, %v)", ev, ok)
+	}
+	if ev, ok := parseAudioInterruption(0, 1); !ok || ev.Kind != driver.AudioInterruptionEnded || !ev.ShouldResume {
+		t.Fatalf("ended should resume = (%+v, %v)", ev, ok)
+	}
+	if _, ok := parseAudioInterruption(9, 0); ok {
+		t.Fatal("unknown interruption kind accepted")
+	}
+
+	if c, ok := parseAudioRouteReason(1); !ok || c != driver.AudioRouteNewDevice {
+		t.Fatalf("new device = (%v, %v)", c, ok)
+	}
+	if c, ok := parseAudioRouteReason(2); !ok || c != driver.AudioRouteDeviceUnavailable {
+		t.Fatalf("old device unavailable = (%v, %v)", c, ok)
+	}
+	if _, ok := parseAudioRouteReason(3); ok {
+		t.Fatal("category change should not emit route change")
+	}
+
+	if playing, ok := parseSecondaryAudioHint(1); !ok || !playing {
+		t.Fatalf("hint begin = (%v, %v)", playing, ok)
+	}
+	if playing, ok := parseSecondaryAudioHint(0); !ok || playing {
+		t.Fatalf("hint end = (%v, %v)", playing, ok)
+	}
+	if _, ok := parseSecondaryAudioHint(2); ok {
+		t.Fatal("unknown hint accepted")
+	}
+
+	if c, ok := classifyMacRouteChange(10, 10, true); ok {
+		t.Fatalf("same device emitted %v", c)
+	}
+	if c, ok := classifyMacRouteChange(10, 20, false); !ok || c != driver.AudioRouteDeviceUnavailable {
+		t.Fatalf("dead previous device = (%v, %v)", c, ok)
+	}
+	if c, ok := classifyMacRouteChange(10, 0, true); !ok || c != driver.AudioRouteDeviceUnavailable {
+		t.Fatalf("no next device = (%v, %v)", c, ok)
+	}
+	if c, ok := classifyMacRouteChange(10, 20, true); !ok || c != driver.AudioRouteNewDevice {
+		t.Fatalf("alive previous device switched to new = (%v, %v)", c, ok)
+	}
+}
+
+func TestPlayerPauseReasonAppAndSystem(t *testing.T) {
+	ta := newTestAudio(t)
+	ta.send(0, driver.AudioRequest{Command: driver.AudioObserve})
+	playing(ta, 1)
+	ta.send(1, driver.AudioRequest{Command: driver.AudioPause})
+	if e := ta.wait(1, driver.AudioPaused, 2*time.Second, nil); e.PauseReason != driver.AudioPauseApp {
+		t.Fatalf("app pause reason = %v, want app", e.PauseReason)
+	}
+	ta.send(1, driver.AudioRequest{Command: driver.AudioResume})
+	ta.wait(1, driver.AudioPlaying, 2*time.Second, nil)
+	onMain(func() { ta.audio.PausePlayers() })
+	if e := ta.wait(1, driver.AudioPaused, 2*time.Second, nil); e.PauseReason != driver.AudioPauseSystem {
+		t.Fatalf("system pause reason = %v, want system", e.PauseReason)
+	}
+}
+
+func TestAudioSessionNotificationsReportSystemEvents(t *testing.T) {
+	postNote := func(name, key string, value uint) {
+		number := objc.ID(Class("NSNumber")).Send(sel("numberWithUnsignedInteger:"), value)
+		info := objc.ID(Class("NSMutableDictionary")).Send(sel("dictionary"))
+		info.Send(sel("setObject:forKey:"), number, avName(key))
+		center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center.Send(sel("postNotificationName:object:userInfo:"), avName(name), objc.ID(0), info)
+	}
+	ta := newTestAudio(t)
+	ta.send(0, driver.AudioRequest{Command: driver.AudioObserve})
+
+	onMain(func() { interrupt(1, 0) })
+	if e := ta.wait(0, driver.AudioInterrupted, time.Second, nil); e.Interruption.Kind != driver.AudioInterruptionBegan || e.Interruption.ShouldResume {
+		t.Fatalf("began event = %+v", e)
+	}
+	onMain(func() { interrupt(0, 1) })
+	if e := ta.wait(0, driver.AudioInterrupted, time.Second, nil); e.Interruption.Kind != driver.AudioInterruptionEnded || !e.Interruption.ShouldResume {
+		t.Fatalf("ended event = %+v", e)
+	}
+
+	onMain(func() { postNote("AVAudioSessionRouteChangeNotification", "AVAudioSessionRouteChangeReasonKey", 2) })
+	if e := ta.wait(0, driver.AudioRouteChanged, time.Second, nil); e.RouteChange != driver.AudioRouteDeviceUnavailable {
+		t.Fatalf("unavailable route = %+v", e)
+	}
+	onMain(func() { postNote("AVAudioSessionRouteChangeNotification", "AVAudioSessionRouteChangeReasonKey", 1) })
+	if e := ta.wait(0, driver.AudioRouteChanged, time.Second, nil); e.RouteChange != driver.AudioRouteNewDevice {
+		t.Fatalf("new device route = %+v", e)
+	}
+
+	onMain(func() {
+		postNote("AVAudioSessionSilenceSecondaryAudioHintNotification", "AVAudioSessionSilenceSecondaryAudioHintTypeKey", 1)
+	})
+	if e := ta.wait(0, driver.AudioOtherAudio, time.Second, nil); !e.OtherAudio {
+		t.Fatalf("other audio begin = %+v", e)
+	}
+	onMain(func() {
+		postNote("AVAudioSessionSilenceSecondaryAudioHintNotification", "AVAudioSessionSilenceSecondaryAudioHintTypeKey", 0)
+	})
+	if e := ta.wait(0, driver.AudioOtherAudio, time.Second, nil); e.OtherAudio {
+		t.Fatalf("other audio end = %+v", e)
+	}
+}

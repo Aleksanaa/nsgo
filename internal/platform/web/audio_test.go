@@ -864,3 +864,104 @@ func TestWebAudioPlaybackPauseResumeAndMono(t *testing.T) {
 	}
 	a.handle(1, &driver.AudioRequest{Command: driver.AudioStop})
 }
+
+func TestWebAudioAllowedAfterTrustedClickAndInterruption(t *testing.T) {
+	doc := js.Global().Get("document")
+	mount := doc.Call("createElement", "div")
+	mount.Set("id", "nsgo-audio-allowed-test")
+	setStyle(mount, map[string]string{"width": "200px", "height": "200px"})
+	doc.Get("body").Call("appendChild", mount)
+	defer mount.Call("remove")
+
+	var (
+		scope       *core.Scope
+		allowedRuns int
+		allowedLog  []bool
+	)
+	s := open(func(cx *core.Scope) core.Node {
+		scope = cx
+		cx.Effect(func() {
+			allowedLog = append(allowedLog, cx.AudioAllowed())
+		})
+		cx.OnAudioAllowed(func() {
+			allowedRuns++
+		})
+		return core.View{Style: core.Style{Width: core.Pt(100), Height: core.Pt(100)}}
+	}, Options{Mount: "#nsgo-audio-allowed-test"}, nil)
+	defer s.engine.Close()
+
+	host := &testSurface{s: s}
+	host.Sync()
+	var allowedNow bool
+	scope.Post(func() { allowedNow = scope.AudioAllowed() })
+	host.Sync()
+	if allowedNow || allowedRuns != 0 {
+		t.Fatalf("before gesture: allowed=%v runs=%d, want false and 0", allowedNow, allowedRuns)
+	}
+
+	// An untrusted synthetic click must not unlock audio.
+	mount.Call("click")
+	host.Sync()
+	scope.Post(func() { allowedNow = scope.AudioAllowed() })
+	host.Sync()
+	if allowedNow || allowedRuns != 0 {
+		t.Fatalf("untrusted click unlocked audio: allowed=%v runs=%d", allowedNow, allowedRuns)
+	}
+
+	// A synthesized trusted click unlocks audio and runs OnAllowed exactly once.
+	if err := host.Press(driver.Point{X: 20, Y: 20}, 0, driver.Modifiers{}); err != nil {
+		t.Fatal(err)
+	}
+	audioWait(t, "audio allowed after trusted click", func() bool {
+		host.Sync()
+		return allowedRuns == 1
+	})
+	scope.Post(func() { allowedNow = scope.AudioAllowed() })
+	host.Sync()
+	if !allowedNow || allowedRuns != 1 {
+		t.Fatalf("after first trusted click: allowed=%v runs=%d, want true and 1", allowedNow, allowedRuns)
+	}
+
+	// A second trusted click must not run OnAllowed again.
+	if err := host.Press(driver.Point{X: 20, Y: 20}, 0, driver.Modifiers{}); err != nil {
+		t.Fatal(err)
+	}
+	host.Sync()
+	if allowedRuns != 1 {
+		t.Fatalf("after second trusted click: runs=%d, want 1", allowedRuns)
+	}
+	if want := []bool{false, true}; !slices.Equal(allowedLog, want) {
+		t.Fatalf("allowedLog = %v, want %v", allowedLog, want)
+	}
+
+	// AudioContext statechange to "interrupted" pauses playing players as system and reports Began/Ended.
+	var events []driver.AudioEvent
+	a := newWebAudio(doc, func(e driver.Event) { events = append(events, *e.Data.(*driver.AudioEvent)) }, true)
+	defer a.close()
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioOpen, Volume: 1, Rate: 1,
+		Source: driver.ImageSource{Data: audioWAV(time.Second)}})
+	a.players[1].playing = true
+	a.players[1].wanted = true
+	a.handleOutputState("interrupted")
+	a.handleOutputState("running")
+	var gotPaused driver.AudioPauseReason
+	var interruptions []driver.AudioInterruption
+	for _, ev := range events {
+		switch ev.Phase {
+		case driver.AudioPaused:
+			gotPaused = ev.PauseReason
+		case driver.AudioInterrupted:
+			interruptions = append(interruptions, ev.Interruption)
+		}
+	}
+	if gotPaused != driver.AudioPauseSystem {
+		t.Fatalf("interrupted player pause reason = %v, want system", gotPaused)
+	}
+	wantInt := []driver.AudioInterruption{
+		{Kind: driver.AudioInterruptionBegan},
+		{Kind: driver.AudioInterruptionEnded, ShouldResume: true},
+	}
+	if !slices.Equal(interruptions, wantInt) {
+		t.Fatalf("interruptions = %+v, want %+v", interruptions, wantInt)
+	}
+}

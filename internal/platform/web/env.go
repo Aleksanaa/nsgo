@@ -387,6 +387,7 @@ func (s *surface) environment() driver.Environment {
 		CanLockPointer:        webCanLockPointer(s.doc),
 		CanRenderDrawings:     true,
 		AudioPlaybackControls: webAudioAvailable(),
+		AudioRequiresGesture:  webAudioAvailable() && !s.audioGesture,
 		HapticPatterns:        hapticPatternsAvailable(nav),
 		GPU:                   webGPUAvailable(),
 		// Scheduled notifications are kept in memory while the page runs where Notification is available.

@@ -163,6 +163,8 @@ func (a *gameAudio) handle(id uint32, r *driver.AudioRequest) {
 	switch r.Command {
 	case driver.AudioSetMono:
 		a.setMono(r.Mono)
+	case driver.AudioObserve:
+		return
 	case driver.AudioLoad:
 		a.load(id, r.Source, r.MaxBytes, r.MaxDecodedBytes, r.MaxDuration)
 	case driver.AudioPlay:

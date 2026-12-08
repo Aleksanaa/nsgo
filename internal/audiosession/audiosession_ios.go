@@ -151,3 +151,15 @@ func applySession(from, to Level) error {
 	}
 	return nil
 }
+
+// OtherAudioPlaying reports AVAudioSession.sharedInstance.secondaryAudioShouldBeSilencedHint: true when another app is playing audio that Apple advises silencing background music for.
+func OtherAudioPlaying() bool {
+	if constant("AVAudioSessionCategoryAmbient") == 0 {
+		return false
+	}
+	shared := objc.ID(objc.GetClass("AVAudioSession")).Send(sel("sharedInstance"))
+	if shared == 0 {
+		return false
+	}
+	return objc.Send[bool](shared, sel("secondaryAudioShouldBeSilencedHint"))
+}

@@ -708,15 +708,17 @@ func (o *wasapiOutput) Close() {
 	<-o.done
 }
 
-// wasapiNotifier implements IMMNotificationClient so default playback device switches, removals and state changes wake the worker to pause and interrupt.
+// wasapiNotifier implements IMMNotificationClient so default playback device switches, removals and state changes wake the worker to pause and interrupt, or report route changes to audio.OnRouteChange.
 type wasapiNotifier struct {
-	vtbl   *[8]uintptr
-	refs   atomic.Int32
-	closed atomic.Bool
-	owner  *wasapiOutput
+	vtbl    *[8]uintptr
+	refs    atomic.Int32
+	closed  atomic.Bool
+	owner   *wasapiOutput
+	onRoute func(driver.AudioRouteChange)
 
-	mu       sync.Mutex
-	deviceID string
+	mu            sync.Mutex
+	deviceID      string
+	unavailableID string
 }
 
 var (
@@ -744,6 +746,16 @@ func initWASAPINotifyVtbl() {
 func newWASAPINotifier(owner *wasapiOutput) *wasapiNotifier {
 	initWASAPINotifyVtbl()
 	n := &wasapiNotifier{vtbl: &wasapiNotifyVtbl, owner: owner}
+	n.refs.Store(1)
+	wasapiNotifiersMu.Lock()
+	wasapiNotifiers[n] = struct{}{}
+	wasapiNotifiersMu.Unlock()
+	return n
+}
+
+func newWASAPIRouteNotifier(initialID string, onRoute func(driver.AudioRouteChange)) *wasapiNotifier {
+	initWASAPINotifyVtbl()
+	n := &wasapiNotifier{vtbl: &wasapiNotifyVtbl, onRoute: onRoute, deviceID: initialID}
 	n.refs.Store(1)
 	wasapiNotifiersMu.Lock()
 	wasapiNotifiers[n] = struct{}{}
@@ -818,7 +830,20 @@ func wasapiNotifyDeviceStateChanged(n *wasapiNotifier, deviceID *uint16, newStat
 	if n.closed.Load() || uint32(newState) == mmDeviceStateActive || deviceID == nil {
 		return sOK
 	}
-	if current := n.getDeviceID(); current != "" && wideString(deviceID) == current {
+	id := wideString(deviceID)
+	if n.onRoute != nil {
+		n.mu.Lock()
+		match := n.deviceID != "" && id == n.deviceID && n.unavailableID != id
+		if match {
+			n.unavailableID = id
+		}
+		n.mu.Unlock()
+		if match {
+			n.onRoute(driver.AudioRouteDeviceUnavailable)
+		}
+		return sOK
+	}
+	if current := n.getDeviceID(); current != "" && id == current {
 		n.signalSwitch()
 	}
 	return sOK
@@ -832,7 +857,20 @@ func wasapiNotifyDeviceRemoved(n *wasapiNotifier, deviceID *uint16) uintptr {
 	if n.closed.Load() || deviceID == nil {
 		return sOK
 	}
-	if current := n.getDeviceID(); current != "" && wideString(deviceID) == current {
+	id := wideString(deviceID)
+	if n.onRoute != nil {
+		n.mu.Lock()
+		match := n.deviceID != "" && id == n.deviceID && n.unavailableID != id
+		if match {
+			n.unavailableID = id
+		}
+		n.mu.Unlock()
+		if match {
+			n.onRoute(driver.AudioRouteDeviceUnavailable)
+		}
+		return sOK
+	}
+	if current := n.getDeviceID(); current != "" && id == current {
 		n.signalSwitch()
 	}
 	return sOK
@@ -845,6 +883,26 @@ func wasapiNotifyDefaultDeviceChanged(n *wasapiNotifier, flow, role uintptr, dev
 	var nextID string
 	if deviceID != nil {
 		nextID = wideString(deviceID)
+	}
+	if n.onRoute != nil {
+		n.mu.Lock()
+		prev := n.deviceID
+		if nextID == prev {
+			n.mu.Unlock()
+			return sOK
+		}
+		prevUnavail := prev != "" && n.unavailableID == prev
+		n.deviceID = nextID
+		n.unavailableID = ""
+		n.mu.Unlock()
+		if nextID == "" {
+			if !prevUnavail {
+				n.onRoute(driver.AudioRouteDeviceUnavailable)
+			}
+		} else if !prevUnavail {
+			n.onRoute(driver.AudioRouteNewDevice)
+		}
+		return sOK
 	}
 	if current := n.getDeviceID(); current == "" || nextID != current {
 		n.signalSwitch()

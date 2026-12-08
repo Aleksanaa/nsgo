@@ -252,7 +252,10 @@ func (p *winAudioPlayer) pause() {
 	}
 	p.stopTicker()
 	p.setBuffering(false)
-	p.reportPosition(driver.AudioPaused)
+	if p.opened && !p.seekQueued && !p.seeking {
+		p.position = max(0, seconds(finite(p.media.getDouble(meGetCurrentTime))))
+	}
+	p.report(driver.AudioEvent{Phase: driver.AudioPaused, PauseReason: driver.AudioPauseApp, Position: p.position, Duration: p.duration, Seeks: p.seeks, Laps: p.laps})
 }
 
 func (p *winAudioPlayer) seek() {

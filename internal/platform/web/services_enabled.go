@@ -93,11 +93,19 @@ func (*surface) EnableClipboardImages() { webClipboardImages.Enable((*surface).s
 // EnableAudio implements driver.AudioEnabler.
 func (*surface) EnableAudio() {
 	webAudios.Enable(func(s *surface, it *driver.MountItem) {
-		if s.audio == nil && (it.Audio().Command == driver.AudioLoad || it.Audio().Command == driver.AudioOpen || it.Audio().Command == driver.AudioReadLatency) {
+		r := it.Audio()
+		if r.Command == driver.AudioObserve {
+			if s.audioGesture && !s.audioAllowedSent {
+				s.audioAllowedSent = true
+				s.engine.Dispatch(driver.Event{Kind: driver.EventAudio, Data: &driver.AudioEvent{Phase: driver.AudioAllowed}})
+			}
+			return
+		}
+		if s.audio == nil && (r.Command == driver.AudioLoad || r.Command == driver.AudioOpen || r.Command == driver.AudioReadLatency) {
 			s.audio = newWebAudio(s.doc, s.engine.Dispatch, s.audioGesture)
 		}
 		if s.audio != nil {
-			s.audio.handle(it.Count, it.Audio())
+			s.audio.handle(it.Count, r)
 		}
 	})
 	webAudioActivate.Enable((*surface).activateAudio)

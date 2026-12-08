@@ -212,6 +212,15 @@ func (f *audioFiles) remove(key audioKey, file *audioFile) {
 	}
 }
 
+func (s *surface) observeAudio(surface uint32) {
+	if !s.audioEvents.Load() {
+		return
+	}
+	_ = s.sendExtended(extAudioObserve, func(w *writer) {
+		w.u32(surface)
+	})
+}
+
 func (s *surface) audioReport(r *reader) {
 	key := audioKey{r.u32(), r.u32()}
 	report := &driver.AudioEvent{
@@ -225,6 +234,22 @@ func (s *surface) audioReport(r *reader) {
 		Buffering: r.byte() != 0,
 		Error:     r.str(),
 		Message:   r.str(),
+	}
+	if len(r.buf) > 0 {
+		extra := r.byte()
+		switch report.Phase {
+		case driver.AudioPaused:
+			report.PauseReason = driver.AudioPauseReason(extra)
+		case driver.AudioInterrupted:
+			report.Interruption = driver.AudioInterruption{
+				Kind:         driver.AudioInterruptionKind(extra & 0x7f),
+				ShouldResume: extra&0x80 != 0,
+			}
+		case driver.AudioRouteChanged:
+			report.RouteChange = driver.AudioRouteChange(extra)
+		case driver.AudioOtherAudio:
+			report.OtherAudio = extra != 0
+		}
 	}
 	switch report.Phase {
 	case driver.AudioLoaded, driver.AudioFailure:

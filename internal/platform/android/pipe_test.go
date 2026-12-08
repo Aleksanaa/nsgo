@@ -45,6 +45,9 @@ func TestJavaAudioPhasesMatchDriver(t *testing.T) {
 		"PROGRESS": driver.AudioProgress, "BUFFER": driver.AudioBuffer,
 		"ENDED": driver.AudioEnded, "FAILURE": driver.AudioFailure,
 		"PLAYBACK_ENDED": driver.AudioPlaybackEnded,
+		"INTERRUPTED":    driver.AudioInterrupted,
+		"ROUTE_CHANGED":  driver.AudioRouteChanged,
+		"OTHER_AUDIO":    driver.AudioOtherAudio,
 	} {
 		match := regexp.MustCompile(`\b` + name + ` = (\d+)`).FindSubmatch(data)
 		if match == nil {

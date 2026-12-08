@@ -18,16 +18,20 @@ import (
 )
 
 const (
-	soundRate           = 48000
-	soundFrameBytes     = 2 * 4
-	soundCaps           = "audio/x-raw,format=F32LE,layout=interleaved,channels=2,rate=48000"
-	gstStateNull        = 1
-	gstStatePaused      = 3
-	gstStatePlaying     = 4
-	gstMessageError     = 1 << 1
-	gstClockLost        = 1 << 10
-	gstLatency          = 1 << 19
-	gstMessageAsyncDone = 1 << 21
+	soundRate               = 48000
+	soundFrameBytes         = 2 * 4
+	soundCaps               = "audio/x-raw,format=F32LE,layout=interleaved,channels=2,rate=48000"
+	gstStateNull            = 1
+	gstStatePaused          = 3
+	gstStatePlaying         = 4
+	gstMessageError         = 1 << 1
+	gstClockLost            = 1 << 10
+	gstLatency              = 1 << 19
+	gstMessageAsyncDone     = 1 << 21
+	gstMessageExtended      = 1 << 31
+	gstMessageDeviceAdded   = gstMessageExtended + 1
+	gstMessageDeviceRemoved = gstMessageExtended + 2
+	gstMessageDeviceChanged = gstMessageExtended + 7
 )
 
 var (
@@ -71,6 +75,12 @@ var (
 	gstQueryParseSeeking     func(uintptr, *int32, *int32, *int64, *int64)
 	gstCapsFromString        func(*byte) uintptr
 	gObjectSetPtr            func(uintptr, *byte, uintptr, uintptr)
+	gstDeviceMonitorNew       func() uintptr
+	gstDeviceMonitorAddFilter func(uintptr, *byte, uintptr) uint32
+	gstDeviceMonitorGetBus    func(uintptr) uintptr
+	gstDeviceMonitorStart     func(uintptr) int32
+	gstDeviceMonitorStop      func(uintptr)
+	gstBusAddWatch            func(uintptr, uintptr, uintptr) uint32
 )
 
 // loadSound initializes GStreamer once, without starting any output.
@@ -129,6 +139,22 @@ func loadSound() bool {
 			bind(&gstQueryNewSeeking, "gst_query_new_seeking")
 			bind(&gstQueryParseSeeking, "gst_query_parse_seeking")
 			bind(&gstCapsFromString, "gst_caps_from_string")
+			tryBind := func(fn any, name string) bool {
+				sym, err := purego.Dlsym(gst, name)
+				if err != nil || sym == 0 {
+					return false
+				}
+				purego.RegisterLibFunc(fn, gst, name)
+				return true
+			}
+			if !(tryBind(&gstDeviceMonitorNew, "gst_device_monitor_new") &&
+				tryBind(&gstDeviceMonitorAddFilter, "gst_device_monitor_add_filter") &&
+				tryBind(&gstDeviceMonitorGetBus, "gst_device_monitor_get_bus") &&
+				tryBind(&gstDeviceMonitorStart, "gst_device_monitor_start") &&
+				tryBind(&gstDeviceMonitorStop, "gst_device_monitor_stop") &&
+				tryBind(&gstBusAddWatch, "gst_bus_add_watch")) {
+				gstDeviceMonitorNew = nil
+			}
 			purego.RegisterLibFunc(&gstAppSrcPushBuffer, app, "gst_app_src_push_buffer")
 			purego.RegisterLibFunc(&gstAppSrcEndOfStream, app, "gst_app_src_end_of_stream")
 			purego.RegisterLibFunc(&gstAppSinkTryPullSample, app, "gst_app_sink_try_pull_sample")

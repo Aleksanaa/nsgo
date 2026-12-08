@@ -146,32 +146,33 @@ type surface struct {
 	effects      map[*view]bool
 	effectStyled bool
 	// glass manages Liquid Glass via HTML-in-Canvas + WebGL 2 (glass.go).
-	glass        *glassStage
-	measure      js.Value   // a hidden element text is measured in
-	measureCSS   *cssBox    // its style
-	widths       textWidths // texts measured on a canvas
-	paragraphs   map[paragraphKey]*paragraphStyle
-	classes      classSheet
-	cursorURLs   map[string]string
-	css          cssText       // the buffer CSS for a class is built in
-	dom          dom           // frames and texts applied in bulk (dom.go)
-	parked       js.Value      // a hidden, inert element removed views wait in
-	measuring    *preparedText // the text measure holds
-	measureSpans spanClasses   // the classes of its spans
-	measureLang  string        // measure's lang attribute
-	metrics      js.Value      // a canvas's 2D context, for fonts' metrics
-	engine       *engine.Engine
-	updates      webUpdates
-	audio        *webAudio
-	audioGesture bool
-	views        []*view // index is NodeID
-	pointerLock  webPointerLock
-	press        press
-	touch        fingers
-	covers       []covered // what the modals made inert, oldest first
-	history      history
-	pageHead     pageHeadState
-	screen       browserScreen
+	glass            *glassStage
+	measure          js.Value   // a hidden element text is measured in
+	measureCSS       *cssBox    // its style
+	widths           textWidths // texts measured on a canvas
+	paragraphs       map[paragraphKey]*paragraphStyle
+	classes          classSheet
+	cursorURLs       map[string]string
+	css              cssText       // the buffer CSS for a class is built in
+	dom              dom           // frames and texts applied in bulk (dom.go)
+	parked           js.Value      // a hidden, inert element removed views wait in
+	measuring        *preparedText // the text measure holds
+	measureSpans     spanClasses   // the classes of its spans
+	measureLang      string        // measure's lang attribute
+	metrics          js.Value      // a canvas's 2D context, for fonts' metrics
+	engine           *engine.Engine
+	updates          webUpdates
+	audio            *webAudio
+	audioGesture     bool
+	audioAllowedSent bool
+	views            []*view // index is NodeID
+	pointerLock      webPointerLock
+	press            press
+	touch            fingers
+	covers           []covered // what the modals made inert, oldest first
+	history          history
+	pageHead         pageHeadState
+	screen           browserScreen
 	// whole is set when the app fills the page; an app in an element of
 	// it takes the page's keys only after a press in it, pressedIn, or
 	// while the focus is in it, as another app on the page has them
@@ -3165,6 +3166,19 @@ func canMove() bool {
 // ignore is a promise rejection handler doing nothing.
 var ignore = js.FuncOf(func(js.Value, []js.Value) any { return nil })
 
+func (s *surface) handleAudioGesture(event js.Value) {
+	if !event.Get("isTrusted").Bool() {
+		return
+	}
+	if activation := js.Global().Get("navigator").Get("userActivation"); activation.Truthy() && !activation.Get("isActive").Bool() {
+		return
+	}
+	s.audioGesture = true
+	if fn, ok := webAudioActivate.Get(); ok {
+		fn(s, event)
+	}
+}
+
 // listen follows presses on the whole page: the nearest pressable view
 // takes a press, unless a text field holds it first. The document's
 // listeners see presses outside views and Escape anywhere.
@@ -3173,9 +3187,7 @@ func (s *surface) listen() {
 	s.listenCanvasRecovery(&ls)
 	for _, name := range []string{"pointerup", "touchend", "click"} {
 		ls.on(s.host, name, func(e js.Value) {
-			if fn, ok := webAudioActivate.Get(); ok {
-				fn(s, e)
-			}
+			s.handleAudioGesture(e)
 		})
 	}
 	ls.on(js.Global(), "pagehide", func(e js.Value) {
@@ -3228,9 +3240,7 @@ func (s *surface) listen() {
 			}
 		}
 		if s.owns() {
-			if act, ok := webAudioActivate.Get(); ok {
-				act(s, args[0])
-			}
+			s.handleAudioGesture(args[0])
 			if !modifierKey(args[0].Get("key").String()) {
 				s.engine.InputModality(driver.ModalityKeyboard)
 			}
@@ -3251,9 +3261,7 @@ func (s *surface) listen() {
 	s.doc.Call("addEventListener", "pointerdown", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		s.pressedIn = s.host.Call("contains", args[0].Get("target")).Bool()
 		if s.pressedIn {
-			if act, ok := webAudioActivate.Get(); ok {
-				act(s, args[0])
-			}
+			s.handleAudioGesture(args[0])
 			s.engine.InputModality(driver.ModalityPointer)
 		}
 		s.pressOutside(args[0])

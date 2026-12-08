@@ -565,3 +565,103 @@ func TestSoundPlaybackPauseResumeEvictionAndMono(t *testing.T) {
 		t.Fatal("SetMonoOutput(false) did not reach the backend")
 	}
 }
+
+func TestAudioInterruptionsRoutesOtherAudioAndAllowed(t *testing.T) {
+	var (
+		player        *audio.Player
+		sound         *audio.Sound
+		interruptions []audio.Interruption
+		pauseReasons  []audio.PauseReason
+		routes        []audio.RouteChange
+		otherChanges  []bool
+		otherNow      bool
+		allowedNow    bool
+		allowedRuns   int
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		audio.OnInterruption(cx, func(ev audio.Interruption) { interruptions = append(interruptions, ev) })
+		audio.OnRouteChange(cx, func(change audio.RouteChange) { routes = append(routes, change) })
+		audio.OnOtherAudioChange(cx, func(playing bool) { otherChanges = append(otherChanges, playing) })
+		audio.OnAllowed(cx, func() { allowedRuns++ })
+		cx.Effect(func() { otherNow = audio.OtherAudioPlaying(cx) })
+		cx.Effect(func() { allowedNow = audio.Allowed(cx) })
+		audio.LoadSound(cx, audio.Source{URI: "asset:sfx.wav"}, func(s *audio.Sound, err error) {
+			if err != nil {
+				t.Error(err)
+			}
+			sound = s
+		})
+		player = audio.NewPlayer(cx, audio.Source{URI: "asset:bgm.m4a"}, audio.PlayerOptions{
+			OnPause: func(reason audio.PauseReason) { pauseReasons = append(pauseReasons, reason) },
+		})
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{Audio: true, AudioRequiresGesture: true, OtherAudioPlaying: true}), func(a *nsgotest.App) {
+		a.AudioDurations = map[string]time.Duration{"asset:sfx.wav": time.Second, "asset:bgm.m4a": time.Minute}
+	})
+
+	if allowedNow || allowedRuns != 0 || !otherNow {
+		t.Fatalf("initial: allowed=%v runs=%d other=%v", allowedNow, allowedRuns, otherNow)
+	}
+
+	// First user gesture unlocks audio and invokes OnAllowed once.
+	app.AllowAudio()
+	app.AllowAudio()
+	if !allowedNow || allowedRuns != 1 {
+		t.Fatalf("after AllowAudio: allowed=%v runs=%d", allowedNow, allowedRuns)
+	}
+
+	// Start playback and simulate an interruption (phone call / Siri) beginning and ending with ShouldResume.
+	pb := sound.Play(audio.Voice{Loop: true})
+	player.Play(nil)
+	app.Settle()
+	app.InterruptAudio(audio.Interruption{Kind: audio.InterruptionBegan})
+	if player.State() != audio.PlayerPaused || player.PauseReason() != audio.PauseSystem || !pb.Ended() {
+		t.Fatalf("after interruption began: state=%v reason=%v playbackEnded=%v", player.State(), player.PauseReason(), pb.Ended())
+	}
+	app.InterruptAudio(audio.Interruption{Kind: audio.InterruptionEnded, ShouldResume: true})
+	if want := []audio.Interruption{{Kind: audio.InterruptionBegan}, {Kind: audio.InterruptionEnded, ShouldResume: true}}; !slices.Equal(interruptions, want) {
+		t.Fatalf("interruptions = %+v, want %+v", interruptions, want)
+	}
+
+	// Resume and explicitly pause from the app to confirm PauseApp vs PauseSystem.
+	player.Play(nil)
+	app.Settle()
+	player.Pause()
+	app.Settle()
+	if player.PauseReason() != audio.PauseApp {
+		t.Fatalf("after app Pause: reason=%v, want app", player.PauseReason())
+	}
+	if want := []audio.PauseReason{audio.PauseSystem, audio.PauseApp}; !slices.Equal(pauseReasons, want) {
+		t.Fatalf("pauseReasons = %v, want %v", pauseReasons, want)
+	}
+
+	// Route changes: headphones unplugged, then plugged in.
+	app.ChangeAudioRoute(audio.DeviceUnavailable)
+	app.ChangeAudioRoute(audio.NewDevice)
+	if want := []audio.RouteChange{audio.DeviceUnavailable, audio.NewDevice}; !slices.Equal(routes, want) {
+		t.Fatalf("routes = %v, want %v", routes, want)
+	}
+
+	// Other app stops and starts music.
+	app.SetOtherAudioPlaying(false)
+	if otherNow {
+		t.Fatal("OtherAudioPlaying stayed true after stopping")
+	}
+	app.SetOtherAudioPlaying(true)
+	if !otherNow || !slices.Equal(otherChanges, []bool{false, true}) {
+		t.Fatalf("otherNow=%v otherChanges=%v", otherNow, otherChanges)
+	}
+}
+
+func TestAudioAllowedImmediatelyOutsideWeb(t *testing.T) {
+	var allowed bool
+	runs := 0
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		allowed = audio.Allowed(cx)
+		audio.OnAllowed(cx, func() { runs++ })
+		return core.View{}
+	}, playsAudio)
+	if !allowed || runs != 1 {
+		t.Fatalf("outside web: allowed=%v runs=%d, want true and 1", allowed, runs)
+	}
+}
