@@ -25,6 +25,8 @@ func RegisterFont(data []byte) error { return windows.RegisterFont(data) }
 // The drawing must have resolved its view paints and animation slots.
 // macOS, Windows and Linux are supported; other targets return ErrNoPlayer.
 func Render(d *core.Drawing, size core.Size, scale float64) (*image.RGBA, error) {
+	// Render bypasses core, which enables canvas shading before an ItemRenderDrawing of a drawing that shades, so it enables it itself: until then the player draws shaded ops plain.
+	windows.EnableCanvasShaders()
 	return windows.RenderDrawing(d, size, scale)
 }
 

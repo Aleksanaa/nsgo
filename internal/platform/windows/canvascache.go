@@ -55,7 +55,8 @@ func (c *canvasCache) setDrawing(d *driver.Drawing) {
 	if d == nil {
 		return
 	}
-	c.shaded = d.Shaded() && shadeCanvas != nil
+	_, hasCanvasShaders := shadeCanvas.Get()
+	c.shaded = d.Shaded() && hasCanvasShaders
 	for _, op := range d.Ops {
 		if op.Kind == driver.DrawAtlas {
 			c.atlas = true

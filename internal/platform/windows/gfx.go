@@ -36,6 +36,10 @@ type gfx struct {
 	brush      *comObject
 	brushColor driver.Color
 	brushSet   bool
+	// canvasShade holds per-device Direct3D canvas shader state, set and
+	// released lazily by canvasshade.go so apps without canvas shaders link none of it.
+	canvasShade        any
+	releaseCanvasShade func()
 }
 
 var (
@@ -116,6 +120,11 @@ func newGfx() (*gfx, error) {
 }
 
 func (g *gfx) release() {
+	if g.releaseCanvasShade != nil {
+		g.releaseCanvasShade()
+		g.releaseCanvasShade = nil
+		g.canvasShade = nil
+	}
 	releaseAll(&g.brush, &g.record, &g.bake, &g.dc, &g.device, &g.factory, &g.d3d)
 	g.brushSet = false
 }

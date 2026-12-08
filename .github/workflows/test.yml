@@ -683,6 +683,8 @@ jobs:
         run: go tool nsgo test -ldflags '-s=false -w=false' ./internal/platform/apple -- -count=1
       - name: Test widget and Live Activity recording
         run: go tool nsgo test -run '^(TestWidgetTimelines|TestLiveActivityRecords|TestUnavailableWidgetServices)$' ./nsgotest
+      - name: Test windowless canvas shaders
+        run: go tool nsgo test -run '^TestWindowless(Shader|ConcurrentShader)' ./nsgotest -- -count=1
       - name: Test main-thread failure propagation
         run: go tool nsgo test -run '^TestOnMainExitPropagation$' ./internal/platform/macos -- -race
       - name: Test public unified-log diagnostics
@@ -986,6 +988,8 @@ jobs:
         run: go tool nsgo test -run '^TestVideoControlsReportAndHoldPlayback$' ./internal/platform/windows
       - name: Test widget and Live Activity recording
         run: go tool nsgo test -run '^(TestWidgetTimelines|TestLiveActivityRecords|TestUnavailableWidgetServices)$' ./nsgotest
+      - name: Test windowless canvas shaders
+        run: go tool nsgo test -run '^TestWindowless(Shader|ConcurrentShader)' ./nsgotest -- -count=1
       - name: Test native focus, styles, activation and label relationships
         run: go tool nsgo test -run '^(TestRefFocusUsesNativeKeyboardStops|TestNativeLabeledByProvider)$' ./internal/platform/windows
       - name: Test typing after a RichEdit input leaves read-only

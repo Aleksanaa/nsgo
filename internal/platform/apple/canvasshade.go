@@ -29,22 +29,21 @@ import (
 // process on a goroutine, as a shader view's does; a canvas that drew
 // before its program was ready draws again once it is.
 
-// shadeCanvas runs a shaded op, set by EnableCanvasShaders: nil leaves
+// shadeCanvas runs a shaded op, set by EnableCanvasShaders: unset leaves
 // DrawShader out and draws shaded images plain.
-var shadeCanvas func(p *player, op *driver.DrawOp) bool
+var shadeCanvas driver.Service[func(p *player, op *driver.DrawOp) bool]
 
 // EnableCanvasShaders links the Metal path of canvas ops that shade with
 // programs.
 func EnableCanvasShaders() {
-	if shadeCanvas == nil {
-		shadeCanvas = (*player).shade
-	}
+	shadeCanvas.Enable((*player).shade)
 }
 
 // shaded runs op through its program when it shades with one, reporting
 // whether it did; a false report draws an image op plain.
 func (p *player) shaded(op *driver.DrawOp) bool {
-	return shadeCanvas != nil && canvasshade.Shades(p.drawing, op) && shadeCanvas(p, op)
+	fn, ok := shadeCanvas.Get()
+	return ok && canvasshade.Shades(p.drawing, op) && fn(p, op)
 }
 
 var (

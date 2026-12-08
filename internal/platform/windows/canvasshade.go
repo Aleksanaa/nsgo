@@ -22,22 +22,25 @@ import (
 // frame rather than from a command list, so each pass renders at the
 // pixels the frame shows.
 
-// shadeCanvas runs a shaded op, set by EnableCanvasShaders: nil leaves
+// shadeCanvas runs a shaded op, set by EnableCanvasShaders: unset leaves
 // DrawShader out and draws shaded images plain.
-var shadeCanvas func(c *canvasPlayer, op *driver.DrawOp) bool
+var shadeCanvas driver.Service[func(c *canvasPlayer, op *driver.DrawOp) bool]
+
+// EnableCanvasShaders links the Direct3D path of canvas ops that shade with
+// programs.
+func EnableCanvasShaders() {
+	shadeCanvas.Enable((*canvasPlayer).shade)
+}
 
 // EnableCanvasShaders implements driver.CanvasShaderEnabler: it links
 // the Direct3D path of canvas ops that shade with programs.
-func (*window) EnableCanvasShaders() {
-	if shadeCanvas == nil {
-		shadeCanvas = (*canvasPlayer).shade
-	}
-}
+func (*window) EnableCanvasShaders() { EnableCanvasShaders() }
 
 // shaded runs op through its program when it shades with one, reporting
 // whether it did; a false report draws an image op plain.
 func (c *canvasPlayer) shaded(op *driver.DrawOp) bool {
-	return shadeCanvas != nil && canvasshade.Shades(c.drawing, op) && shadeCanvas(c, op)
+	fn, ok := shadeCanvas.Get()
+	return ok && canvasshade.Shades(c.drawing, op) && fn(c, op)
 }
 
 // Vtable indexes and values the canvas passes use besides shader.go's.
@@ -85,40 +88,58 @@ float4 nsgoCanvasPixel(NsgoCanvasOut i) : SV_Target {
 }
 `
 
-// d3dCanvasProgram is a program compiled for canvas passes on the device
-// of a generation.
+// d3dCanvasProgram is a program compiled for canvas passes on one gfx device.
 type d3dCanvasProgram struct {
 	vs, ps, layout, cb *comObject
 	offsets            []int
 	types              []shaderir.BasicType
 	size               int
 	textures           int
-	generation         uint64
 	failed             bool
 }
 
-var (
-	d3dCanvasPrograms = map[*driver.ShaderProgram]*d3dCanvasProgram{}
-	// canvasBlend blends premultiplied colors source over and
-	// canvasRaster culls nothing, made in canvasStatesGeneration.
-	canvasBlend, canvasRaster *comObject
-	canvasStatesGeneration    uint64
-)
+// d3dCanvasState holds the Direct3D objects canvas shader passes keep for one
+// gfx device: compiled programs, shared blend/rasterizer states, and the pass
+// render target. Keeping them on gfx lets windowless RenderDrawing calls run
+// independently and concurrently without mixing COM objects across devices.
+type d3dCanvasState struct {
+	programs      map[*driver.ShaderProgram]*d3dCanvasProgram
+	blend, raster *comObject
+	target        passTarget
+}
 
-// canvasProgram returns prog compiled for canvas passes, or nil.
+func (g *gfx) canvasShadeState() *d3dCanvasState {
+	if s, ok := g.canvasShade.(*d3dCanvasState); ok && s != nil {
+		return s
+	}
+	s := &d3dCanvasState{programs: map[*driver.ShaderProgram]*d3dCanvasProgram{}}
+	g.canvasShade = s
+	g.releaseCanvasShade = s.release
+	return s
+}
+
+func (s *d3dCanvasState) release() {
+	for _, p := range s.programs {
+		if p != nil {
+			releaseAll(&p.vs, &p.ps, &p.layout, &p.cb)
+		}
+	}
+	clear(s.programs)
+	releaseAll(&s.blend, &s.raster, &s.target.bmp, &s.target.rtv, &s.target.tex)
+	s.target = passTarget{}
+}
+
+// canvasProgram returns prog compiled for canvas passes on g, or nil.
 func (g *gfx) canvasProgram(prog *driver.ShaderProgram) *d3dCanvasProgram {
-	p := d3dCanvasPrograms[prog]
-	if p != nil && p.generation == gfxGeneration {
+	cs := g.canvasShadeState()
+	if p := cs.programs[prog]; p != nil {
 		if p.failed {
 			return nil
 		}
 		return p
 	}
-	if p != nil {
-		releaseAll(&p.vs, &p.ps, &p.layout, &p.cb)
-	}
-	p = &d3dCanvasProgram{generation: gfxGeneration, failed: true}
-	d3dCanvasPrograms[prog] = p
+	p := &d3dCanvasProgram{failed: true}
+	cs.programs[prog] = p
 	ir := prog.IR
 	src := hlsl.Fragment(ir, "nsgoShader", 0, 0) + canvasStage
 	vs, ok := compileHLSL(src, "nsgoCanvasVertex", "vs_5_0")
@@ -162,10 +183,10 @@ func (g *gfx) canvasProgram(prog *driver.ShaderProgram) *d3dCanvasProgram {
 // canvasStates makes the blend and rasterizer states canvas passes draw
 // with, once per device; false when it cannot.
 func (g *gfx) canvasStates() bool {
-	if canvasBlend != nil && canvasStatesGeneration == gfxGeneration {
+	cs := g.canvasShadeState()
+	if cs.blend != nil {
 		return true
 	}
-	releaseAll(&canvasBlend, &canvasRaster)
 	const blendOne, blendInvSrcAlpha, blendOpAdd = 2, 6, 1
 	var bd d3d11BlendDesc
 	bd.renderTarget[0] = d3d11RenderTargetBlendDesc{blendEnable: 1, srcBlend: blendOne, destBlend: blendInvSrcAlpha,
@@ -173,12 +194,11 @@ func (g *gfx) canvasStates() bool {
 		renderTargetWriteMask: 0xf}
 	const fillSolid, cullNone = 3, 1
 	rd := d3d11RasterizerDesc{fillMode: fillSolid, cullMode: cullNone, depthClipEnable: 1}
-	if failed(g.d3d.call(d3dCreateBlendStateCanvas, uintptr(unsafe.Pointer(&bd)), uintptr(unsafe.Pointer(&canvasBlend)))) ||
-		failed(g.d3d.call(d3dCreateRasterizerCanvas, uintptr(unsafe.Pointer(&rd)), uintptr(unsafe.Pointer(&canvasRaster)))) {
-		releaseAll(&canvasBlend, &canvasRaster)
+	if failed(g.d3d.call(d3dCreateBlendStateCanvas, uintptr(unsafe.Pointer(&bd)), uintptr(unsafe.Pointer(&cs.blend)))) ||
+		failed(g.d3d.call(d3dCreateRasterizerCanvas, uintptr(unsafe.Pointer(&rd)), uintptr(unsafe.Pointer(&cs.raster)))) {
+		releaseAll(&cs.blend, &cs.raster)
 		return false
 	}
-	canvasStatesGeneration = gfxGeneration
 	return true
 }
 
@@ -314,15 +334,12 @@ type passTarget struct {
 	dc            *comObject
 	w, h          uint32
 	scale         float32
-	generation    uint64
 }
-
-var canvasTarget passTarget
 
 // target returns the pass target w by h, as Direct2D's bitmap at scale
 // pixels a DIP for dc, or nil.
 func (t *passTarget) target(g *gfx, dc *comObject, w, h uint32, scale float32) *passTarget {
-	if t.tex != nil && t.w == w && t.h == h && t.scale == scale && t.dc == dc && t.generation == gfxGeneration {
+	if t.tex != nil && t.w == w && t.h == h && t.scale == scale && t.dc == dc {
 		return t
 	}
 	releaseAll(&t.bmp, &t.rtv, &t.tex)
@@ -347,7 +364,7 @@ func (t *passTarget) target(g *gfx, dc *comObject, w, h uint32, scale float32) *
 		releaseAll(&t.rtv, &t.tex)
 		return nil
 	}
-	t.dc, t.w, t.h, t.scale, t.generation = dc, w, h, scale, gfxGeneration
+	t.dc, t.w, t.h, t.scale = dc, w, h, scale
 	return t
 }
 
@@ -356,9 +373,10 @@ func (t *passTarget) target(g *gfx, dc *comObject, w, h uint32, scale float32) *
 // DIP, or nil.
 func (c *canvasPlayer) renderPass(prog *d3dCanvasProgram, w, h uint32, vertices []float32, count int, uniforms []byte, srvs []uintptr, scale float32) *comObject {
 	g, dc := c.p.g, c.p.dc
+	cs := g.canvasShadeState()
 	var vb *comObject
 	defer releaseAll(&vb)
-	t := canvasTarget.target(g, dc, w, h, scale)
+	t := cs.target.target(g, dc, w, h, scale)
 	if t == nil {
 		return nil
 	}
@@ -386,8 +404,8 @@ func (c *canvasPlayer) renderPass(prog *d3dCanvasProgram, w, h uint32, vertices 
 	var clear [4]float32
 	ctx.call(ctxClearRenderTargetView, r, uintptr(unsafe.Pointer(&clear[0])))
 	var blendFactor [4]float32
-	ctx.call(ctxOMSetBlendStateCanvas, canvasBlend.ptr(), uintptr(unsafe.Pointer(&blendFactor[0])), 0xffffffff)
-	ctx.call(ctxRSSetStateCanvas, canvasRaster.ptr())
+	ctx.call(ctxOMSetBlendStateCanvas, cs.blend.ptr(), uintptr(unsafe.Pointer(&blendFactor[0])), 0xffffffff)
+	ctx.call(ctxRSSetStateCanvas, cs.raster.ptr())
 	ctx.call(ctxIASetInputLayout, prog.layout.ptr())
 	ctx.call(ctxIASetPrimitiveTopology, d3dTriangleList)
 	vbp, stride, offset := vb.ptr(), uint32(canvasshade.Floats*4), uint32(0)

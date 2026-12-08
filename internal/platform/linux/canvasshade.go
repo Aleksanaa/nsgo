@@ -6,7 +6,9 @@ import (
 	"image"
 	"log"
 	"math"
+	"runtime"
 	"strconv"
+	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -18,49 +20,55 @@ import (
 )
 
 // A canvas op that shades with a program (canvasshade) renders its pass
-// with OpenGL 3.3 or OpenGL ES 3.0 in a context of the display's own,
-// which draws to no window, into a framebuffer of the pass's size, reads
-// the pixels back and paints them into the Cairo context in its device
-// pixels, under the clip, the alpha, the operator and the shadow the
-// player keeps. The context is the process's, made through GDK so that
-// GDK knows which context is current; the one current before a pass is
-// current again after it.
+// with OpenGL 3.3 or OpenGL ES 3.0 into a framebuffer of the pass's size,
+// reads the pixels back and paints them into the Cairo context in its
+// device pixels, under the clip, the alpha, the operator and the shadow
+// the player keeps. Windowed canvases use a display context made through
+// GDK so that GDK knows which context is current (restoring the previous
+// context after each pass); windowless RenderDrawing calls use a
+// dedicated headless EGL context on its own OS-thread-locked goroutine so
+// they need no GTK display and can run concurrently.
 
-// shadeCanvas runs a shaded op, set by EnableCanvasShaders: nil leaves
+// shadeCanvas runs a shaded op, set by EnableCanvasShaders: unset leaves
 // DrawShader out and draws shaded images plain.
-var shadeCanvas func(p *canvasPlayer, op *driver.DrawOp) bool
+var shadeCanvas driver.Service[func(p *canvasPlayer, op *driver.DrawOp) bool]
+
+// EnableCanvasShaders links the OpenGL path of canvas ops that shade with
+// programs.
+func EnableCanvasShaders() {
+	shadeCanvas.Enable((*canvasPlayer).shade)
+}
 
 // EnableCanvasShaders implements driver.CanvasShaderEnabler: it links the
 // GL path of canvas ops that shade with programs.
-func (*window) EnableCanvasShaders() {
-	if shadeCanvas == nil {
-		shadeCanvas = (*canvasPlayer).shade
-	}
-}
+func (*window) EnableCanvasShaders() { EnableCanvasShaders() }
 
 // shaded runs op through its program when it shades with one, reporting
 // whether it did; a false report draws an image op plain.
 func (p *canvasPlayer) shaded(op *driver.DrawOp) bool {
-	return shadeCanvas != nil && canvasshade.Shades(p.drawing, op) && shadeCanvas(p, op)
+	fn, ok := shadeCanvas.Get()
+	return ok && canvasshade.Shades(p.drawing, op) && fn(p, op)
+}
+
+// canvasGLState holds the GL objects owned by one OpenGL context (either
+// GDK's display context or the headless EGL worker's context).
+type canvasGLState struct {
+	es       bool
+	vao      uint32
+	vbo      uint32
+	ubo      uint32
+	fbo      uint32
+	draw     uint32 // the framebuffer's texture
+	w, h     int32  // its size
+	programs map[*driver.ShaderProgram]*canvasGLProgram
+	textures map[*picture]*canvasGLTexture
+	pass     uint64
 }
 
 var (
 	canvasGLTried bool
 	canvasGLCtx   uintptr // the GdkGLContext, 0 without one
-	canvasGLES    bool
-	canvasGLVAO   uint32
-	canvasGLVBO   uint32
-	canvasGLUBO   uint32
-	canvasGLFBO   uint32
-	canvasGLDraw  uint32 // the framebuffer's texture
-	canvasGLW     int32  // its size
-	canvasGLH     int32
-	// canvasPrograms are the programs linked for passes, 0 when one failed.
-	canvasPrograms = map[*driver.ShaderProgram]*canvasGLProgram{}
-	// canvasTextures are the textures of the pictures passes read, by the
-	// picture, and the pass that used each last.
-	canvasTextures = map[*picture]*canvasGLTexture{}
-	canvasPass     uint64
+	gdkCanvasGL   canvasGLState
 
 	gdkDisplayCreateGLContext func(display uintptr, err *uintptr) uintptr
 	gdkGLContextSetAllowedAPI func(ctx uintptr, apis uint32)
@@ -68,7 +76,25 @@ var (
 	gdkGLContextMakeCurrent   func(ctx uintptr)
 	gdkGLContextGetCurrent    func() uintptr
 	gdkGLContextClearCurrent  func()
+
+	headlessCanvasGLOnce sync.Once
+	headlessCanvasGLCh   chan canvasGLJob
 )
+
+type canvasGLJob struct {
+	prog        *driver.ShaderProgram
+	w, h        int32
+	vertices    []float32
+	vertexCount int
+	pass        *canvasshade.Pass
+	sources     []*shadeSource
+	reply       chan canvasGLReply
+}
+
+type canvasGLReply struct {
+	rgba []byte
+	ok   bool
+}
 
 // More of GL's enumerations.
 const (
@@ -99,6 +125,23 @@ type canvasGLTexture struct {
 	used uint64
 }
 
+func (s *canvasGLState) init(es bool) {
+	s.es = es
+	s.programs = map[*driver.ShaderProgram]*canvasGLProgram{}
+	s.textures = map[*picture]*canvasGLTexture{}
+	glGenVertexArrays(1, &s.vao)
+	glBindVertexArray(s.vao)
+	glGenBuffers(1, &s.vbo)
+	glBindBuffer(glArrayBuffer, s.vbo)
+	const stride = canvasshade.Floats * 4
+	for i, n := range [4]int32{2, 2, 2, 4} {
+		glEnableVertexAttribArray(uint32(i))
+		glVertexAttribPointer(uint32(i), n, glFloat, 0, stride, uintptr([4]int{0, 8, 16, 24}[i]))
+	}
+	glGenBuffers(1, &s.ubo)
+	glGenFramebuffers(1, &s.fbo)
+}
+
 // canvasGL makes the display's context current once it exists, making it
 // the first time, and returns a function making the one current before
 // current again; nil where there is none.
@@ -122,7 +165,7 @@ func canvasGL() func() {
 }
 
 func newCanvasGL() uintptr {
-	if !loadGL() || !loadGPU() || gdkDisplayGetDefault == nil {
+	if gtkLib == 0 || gdkDisplayGetDefault == nil || !loadGL() || !loadGPU() {
 		return 0
 	}
 	display := gdkDisplayGetDefault()
@@ -154,24 +197,120 @@ func newCanvasGL() uintptr {
 	}
 	prev := gdkGLContextGetCurrent()
 	gdkGLContextMakeCurrent(ctx)
-	canvasGLES = gdkGLContextGetUseES(ctx) != 0
-	glGenVertexArrays(1, &canvasGLVAO)
-	glBindVertexArray(canvasGLVAO)
-	glGenBuffers(1, &canvasGLVBO)
-	glBindBuffer(glArrayBuffer, canvasGLVBO)
-	const stride = canvasshade.Floats * 4
-	for i, n := range [4]int32{2, 2, 2, 4} {
-		glEnableVertexAttribArray(uint32(i))
-		glVertexAttribPointer(uint32(i), n, glFloat, 0, stride, uintptr([4]int{0, 8, 16, 24}[i]))
-	}
-	glGenBuffers(1, &canvasGLUBO)
-	glGenFramebuffers(1, &canvasGLFBO)
+	gdkCanvasGL.init(gdkGLContextGetUseES(ctx) != 0)
 	if prev != 0 {
 		gdkGLContextMakeCurrent(prev)
 	} else {
 		gdkGLContextClearCurrent()
 	}
 	return ctx
+}
+
+// startHeadlessCanvasGL lazily starts the OS-thread-locked headless EGL
+// worker used by windowless RenderDrawing calls, returning its job channel
+// or nil when EGL/OpenGL is unavailable on this host.
+func startHeadlessCanvasGL() chan canvasGLJob {
+	headlessCanvasGLOnce.Do(func() {
+		if !loadEGLHeadless() {
+			return
+		}
+		ch := make(chan canvasGLJob)
+		started := make(chan bool, 1)
+		go func() {
+			runtime.LockOSThread()
+			dpy, ctx, _, es := openHeadlessCanvasEGL()
+			if dpy == 0 || ctx == 0 {
+				runtime.UnlockOSThread()
+				started <- false
+				return
+			}
+			var state canvasGLState
+			state.init(es)
+			started <- true
+			for job := range ch {
+				rgba, ok := state.renderPass(job.prog, job.w, job.h, job.vertices, job.vertexCount, job.pass, job.sources, false)
+				job.reply <- canvasGLReply{rgba: rgba, ok: ok}
+			}
+		}()
+		if <-started {
+			headlessCanvasGLCh = ch
+		}
+	})
+	return headlessCanvasGLCh
+}
+
+// openHeadlessCanvasEGL creates an offscreen OpenGL 3.3 Core or OpenGL ES 3.0
+// EGL context without GTK or a windowing display, allowing software
+// rasterizers such as Mesa's llvmpipe so headless tests run on CI.
+func openHeadlessCanvasEGL() (dpy, ctx, pbuffer uintptr, es bool) {
+	tryDisplay := func(cand uintptr) (uintptr, uintptr, bool) {
+		if cand == 0 || eglInitialize(cand, nil, nil) == 0 {
+			return 0, 0, false
+		}
+		choose := func(api uint32, renderable int32) (uintptr, bool) {
+			if eglBindAPI(api) == 0 {
+				return 0, false
+			}
+			var (
+				config uintptr
+				n      int32
+			)
+			for _, attribs := range [][]int32{
+				{eglRenderableType, renderable, eglSurfaceType, eglPbufferBit, eglNone},
+				{eglRenderableType, renderable, eglNone},
+			} {
+				if eglChooseConfig(cand, &attribs[0], &config, 1, &n) != 0 && n >= 1 {
+					return config, true
+				}
+			}
+			return 0, false
+		}
+		var (
+			c     uintptr
+			useES bool
+		)
+		config, ok := choose(eglOpenGLAPI, eglOpenGLBit)
+		if ok {
+			c = eglCreateContext(cand, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+		}
+		if c == 0 {
+			useES = true
+			if config, ok = choose(eglOpenGLESAPI, eglOpenGLES3Bit); ok {
+				c = eglCreateContext(cand, config, 0, &[]int32{eglContextMajorVersion, 3, eglNone}[0])
+			}
+		}
+		if c == 0 {
+			return 0, 0, false
+		}
+		// EGL_KHR_surfaceless_context needs no surface; a driver without it takes a 1x1 pbuffer.
+		if eglMakeCurrent(cand, 0, 0, c) != 0 {
+			return c, 0, useES
+		}
+		pb := eglCreatePbufferSurface(cand, config, &[]int32{eglWidth, 1, eglHeight, 1, eglNone}[0])
+		if pb == 0 || eglMakeCurrent(cand, pb, pb, c) == 0 {
+			if pb != 0 {
+				eglDestroySurface(cand, pb)
+			}
+			eglDestroyContext(cand, c)
+			return 0, 0, false
+		}
+		return c, pb, useES
+	}
+	var surfaceless uintptr
+	if eglGetPlatformDisplayEXT != nil {
+		surfaceless = eglGetPlatformDisplayEXT(eglPlatformSurfacelessMesa, 0, nil)
+		if c, pb, useES := tryDisplay(surfaceless); c != 0 {
+			return surfaceless, c, pb, useES
+		}
+	}
+	def := eglGetDisplay(0)
+	if def != 0 && def != surfaceless {
+		if c, pb, useES := tryDisplay(def); c != 0 {
+			return def, c, pb, useES
+		}
+	}
+	log.Printf("nsgo: canvas shader: headless EGL unavailable (error %#x)", eglHeadlessError())
+	return 0, 0, 0, false
 }
 
 // gErrorMessage returns a GError's message, or "".
@@ -215,15 +354,15 @@ void main() {
 }
 `
 
-// canvasProgram returns p linked in the canvas context, made current, or
-// nil when it does not link.
-func canvasProgram(p *driver.ShaderProgram) *canvasGLProgram {
-	if c, ok := canvasPrograms[p]; ok {
+// program returns p linked in s's current context, or nil when it does
+// not link.
+func (s *canvasGLState) program(p *driver.ShaderProgram) *canvasGLProgram {
+	if c, ok := s.programs[p]; ok {
 		return c
 	}
-	canvasPrograms[p] = nil
+	s.programs[p] = nil
 	head := "#version 330 core\n"
-	if canvasGLES {
+	if s.es {
 		head = "#version 300 es\nprecision highp float;\nprecision highp int;\n"
 	}
 	ir := p.IR
@@ -276,7 +415,7 @@ func canvasProgram(p *driver.ShaderProgram) *canvasGLProgram {
 	if idx := glGetUniformBlockIdx(prog, cstr("NsgoUniforms")); idx != glInvalidIndex {
 		glUniformBlockBind(prog, idx, 0)
 	}
-	canvasPrograms[p] = c
+	s.programs[p] = c
 	return c
 }
 
@@ -316,13 +455,13 @@ func (p *canvasPlayer) shadeSource(src driver.ImageSource) *shadeSource {
 	return &shadeSource{pic: s.pic, w: s.pic.width, h: s.pic.height, points: natural(s)}
 }
 
-// texture binds s's texture to the active unit, uploading it unless the
-// picture's is kept; a texture it made for this pass alone goes with
-// done.
-func (s *shadeSource) texture() (done func()) {
-	if s.pic != nil {
-		if t := canvasTextures[s.pic]; t != nil {
-			t.used = canvasPass
+// bindTexture binds src's texture to the active unit, uploading it unless
+// cache is true and the picture's texture is kept; a texture made for
+// this pass alone goes with done.
+func (st *canvasGLState) bindTexture(s *shadeSource, cache bool) (done func()) {
+	if cache && s.pic != nil {
+		if t := st.textures[s.pic]; t != nil {
+			t.used = st.pass
 			glBindTexture(glTexture2D, t.id)
 			return func() {}
 		}
@@ -344,25 +483,98 @@ func (s *shadeSource) texture() (done func()) {
 	glTexParameteri(glTexture2D, glMagFilter, glNearest)
 	glTexParameteri(glTexture2D, glWrapS, glClampToEdge)
 	glTexParameteri(glTexture2D, glWrapT, glClampToEdge)
-	if s.pic == nil {
+	if !cache || s.pic == nil {
 		return func() { glDeleteTextures(1, &id) }
 	}
-	canvasTextures[s.pic] = &canvasGLTexture{id: id, used: canvasPass}
+	st.textures[s.pic] = &canvasGLTexture{id: id, used: st.pass}
 	return func() {}
 }
 
-// trimCanvasTextures lets go of the textures no pass read for a while,
-// as their pictures may be gone.
-func trimCanvasTextures() {
-	for pic, t := range canvasTextures {
-		if canvasPass-t.used > 120 || len(canvasTextures) > 64 && t.used != canvasPass {
+// trimTextures lets go of the textures no pass read for a while, as their
+// pictures may be gone.
+func (st *canvasGLState) trimTextures() {
+	for pic, t := range st.textures {
+		if st.pass-t.used > 120 || len(st.textures) > 64 && t.used != st.pass {
 			glDeleteTextures(1, &t.id)
-			delete(canvasTextures, pic)
+			delete(st.textures, pic)
 		}
 	}
 }
 
+// renderPass runs one canvas shader pass in st's current GL context and
+// returns its w by h premultiplied RGBA pixels.
+func (st *canvasGLState) renderPass(progDef *driver.ShaderProgram, w, h int32, vertices []float32, vertexCount int, pass *canvasshade.Pass, sources []*shadeSource, cacheTextures bool) ([]byte, bool) {
+	if w <= 0 || h <= 0 || len(vertices) == 0 || vertexCount == 0 {
+		return nil, false
+	}
+	prog := st.program(progDef)
+	if prog == nil {
+		return nil, false
+	}
+	st.pass++
+	sizes := make([][2]float64, prog.count)
+	for i := range prog.count {
+		glActiveTexture(glTexture0 + uint32(i))
+		var src *shadeSource
+		if i < len(sources) {
+			src = sources[i]
+		}
+		if src == nil || src.w <= 0 || src.h <= 0 {
+			glBindTexture(glTexture2D, 0)
+			continue
+		}
+		defer st.bindTexture(src, cacheTextures)()
+		sizes[i] = [2]float64{float64(src.w), float64(src.h)}
+	}
+	lanes := pass.Lanes(prog.count, func(i int) (float64, float64) { return sizes[i][0], sizes[i][1] })
+	buf := make([]byte, max(prog.size, 16))
+	shaderir.PutLanes(buf, prog.offsets, prog.types, lanes, 4)
+
+	glBindFramebuffer(glFramebuffer, st.fbo)
+	if st.draw == 0 || st.w < w || st.h < h {
+		if st.draw != 0 {
+			glDeleteTextures(1, &st.draw)
+		}
+		st.w, st.h = max(st.w, w), max(st.h, h)
+		glActiveTexture(glTexture0 + uint32(prog.count))
+		glGenTextures(1, &st.draw)
+		glBindTexture(glTexture2D, st.draw)
+		glTexImage2D(glTexture2D, 0, glRGBA, st.w, st.h, 0, glRGBA, glUnsignedByte, nil)
+		glTexParameteri(glTexture2D, glMinFilter, glNearest)
+		glTexParameteri(glTexture2D, glMagFilter, glNearest)
+		glFramebufferTexture2D(glFramebuffer, glColorAttachment0, glTexture2D, st.draw, 0)
+	}
+	if glCheckFramebufferStatus(glFramebuffer) != glFramebufferComplete {
+		glBindFramebuffer(glFramebuffer, 0)
+		return nil, false
+	}
+	glViewport(0, 0, w, h)
+	glDisable(glScissorTest)
+	glDisable(glDepthTest)
+	glClearColor(0, 0, 0, 0)
+	glClear(glColorBuffer)
+	glEnable(glBlend)
+	glBlendFuncSeparate(glOne, glOneMinusSrcAlpha, glOne, glOneMinusSrcAlpha)
+	glUseProgram(prog.prog)
+	glBindBuffer(glUniformBuffer, st.ubo)
+	glBufferData(glUniformBuffer, len(buf), unsafe.Pointer(&buf[0]), glDynamicDraw)
+	glBindBufferBase(glUniformBuffer, 0, st.ubo)
+	glBindVertexArray(st.vao)
+	glBindBuffer(glArrayBuffer, st.vbo)
+	glBufferData(glArrayBuffer, len(vertices)*4, unsafe.Pointer(&vertices[0]), glStreamDraw)
+	glDrawArrays(glTriangles, 0, int32(vertexCount))
+	glPixelStorei(glPackAlignment, 4)
+	rgba := make([]byte, int(w)*int(h)*4)
+	glReadPixels(0, 0, w, h, glRGBA, glUnsignedByte, unsafe.Pointer(&rgba[0]))
+	glBindFramebuffer(glFramebuffer, 0)
+	if cacheTextures {
+		st.trimTextures()
+	}
+	return rgba, true
+}
+
 var (
+	canvasShadeCairoOnce        sync.Once
 	cairoSurfaceGetDeviceScale  func(surface uintptr, x, y *float64)
 	cairoSurfaceGetDeviceOffset func(surface uintptr, x, y *float64)
 	cairoGetTarget              func(cr uintptr) uintptr
@@ -370,23 +582,26 @@ var (
 )
 
 func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
-	if cairoSurfaceGetDeviceScale == nil {
+	canvasShadeCairoOnce.Do(func() {
 		purego.RegisterLibFunc(&cairoSurfaceGetDeviceScale, cairoLib, "cairo_surface_get_device_scale")
 		purego.RegisterLibFunc(&cairoSurfaceGetDeviceOffset, cairoLib, "cairo_surface_get_device_offset")
 		purego.RegisterLibFunc(&cairoGetTarget, cairoLib, "cairo_get_target")
 		purego.RegisterLibFunc(&cairoClipExtents, cairoLib, "cairo_clip_extents")
+	})
+	var headlessCh chan canvasGLJob
+	if p.w != nil {
+		restore := canvasGL()
+		if restore == nil {
+			return false
+		}
+		defer restore()
+	} else {
+		headlessCh = startHeadlessCanvasGL()
+		if headlessCh == nil {
+			return false
+		}
 	}
-	restore := canvasGL()
-	if restore == nil {
-		return false
-	}
-	defer restore()
 	sh := driver.PaintShader(op.Shader)
-	prog := canvasProgram(sh.Program)
-	if prog == nil {
-		return false
-	}
-	canvasPass++
 	var first *shadeSource
 	var size canvasshade.Image
 	if op.Kind != driver.DrawShader {
@@ -426,9 +641,9 @@ func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
 		return true
 	}
 	w, h := int32(pass.Bounds.Dx()), int32(pass.Bounds.Dy())
-	sizes := make([][2]float64, prog.count)
-	for i := range prog.count {
-		glActiveTexture(glTexture0 + uint32(i))
+	texCount := sh.Program.IR.TextureCount
+	sources := make([]*shadeSource, texCount)
+	for i := range texCount {
 		src := first
 		if i > 0 || first == nil {
 			src = nil
@@ -436,55 +651,30 @@ func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
 				src = p.shadeSource(pass.Images[i])
 			}
 		}
-		if src == nil {
-			glBindTexture(glTexture2D, 0)
-			continue
-		}
-		defer src.texture()()
-		sizes[i] = [2]float64{float64(src.w), float64(src.h)}
+		sources[i] = src
 	}
-	lanes := pass.Lanes(prog.count, func(i int) (float64, float64) { return sizes[i][0], sizes[i][1] })
-	buf := make([]byte, max(prog.size, 16))
-	shaderir.PutLanes(buf, prog.offsets, prog.types, lanes, 4)
 	vertices := pass.Pack(nil, true)
-
-	glBindFramebuffer(glFramebuffer, canvasGLFBO)
-	if canvasGLDraw == 0 || canvasGLW < w || canvasGLH < h {
-		if canvasGLDraw != 0 {
-			glDeleteTextures(1, &canvasGLDraw)
+	var rgba []byte
+	if p.w != nil {
+		rgba, ok = gdkCanvasGL.renderPass(sh.Program, w, h, vertices, len(pass.Vertices), &pass, sources, true)
+	} else {
+		reply := make(chan canvasGLReply, 1)
+		headlessCh <- canvasGLJob{
+			prog:        sh.Program,
+			w:           w,
+			h:           h,
+			vertices:    vertices,
+			vertexCount: len(pass.Vertices),
+			pass:        &pass,
+			sources:     sources,
+			reply:       reply,
 		}
-		canvasGLW, canvasGLH = max(canvasGLW, w), max(canvasGLH, h)
-		glActiveTexture(glTexture0 + uint32(prog.count))
-		glGenTextures(1, &canvasGLDraw)
-		glBindTexture(glTexture2D, canvasGLDraw)
-		glTexImage2D(glTexture2D, 0, glRGBA, canvasGLW, canvasGLH, 0, glRGBA, glUnsignedByte, nil)
-		glTexParameteri(glTexture2D, glMinFilter, glNearest)
-		glTexParameteri(glTexture2D, glMagFilter, glNearest)
-		glFramebufferTexture2D(glFramebuffer, glColorAttachment0, glTexture2D, canvasGLDraw, 0)
+		res := <-reply
+		rgba, ok = res.rgba, res.ok
 	}
-	if glCheckFramebufferStatus(glFramebuffer) != glFramebufferComplete {
+	if !ok {
 		return false
 	}
-	glViewport(0, 0, w, h)
-	glDisable(glScissorTest)
-	glDisable(glDepthTest)
-	glClearColor(0, 0, 0, 0)
-	glClear(glColorBuffer)
-	glEnable(glBlend)
-	glBlendFuncSeparate(glOne, glOneMinusSrcAlpha, glOne, glOneMinusSrcAlpha)
-	glUseProgram(prog.prog)
-	glBindBuffer(glUniformBuffer, canvasGLUBO)
-	glBufferData(glUniformBuffer, len(buf), unsafe.Pointer(&buf[0]), glDynamicDraw)
-	glBindBufferBase(glUniformBuffer, 0, canvasGLUBO)
-	glBindVertexArray(canvasGLVAO)
-	glBindBuffer(glArrayBuffer, canvasGLVBO)
-	glBufferData(glArrayBuffer, len(vertices)*4, unsafe.Pointer(&vertices[0]), glStreamDraw)
-	glDrawArrays(glTriangles, 0, int32(len(pass.Vertices)))
-	glPixelStorei(glPackAlignment, 4)
-	rgba := make([]byte, int(w)*int(h)*4)
-	glReadPixels(0, 0, w, h, glRGBA, glUnsignedByte, unsafe.Pointer(&rgba[0]))
-	glBindFramebuffer(glFramebuffer, 0)
-	trimCanvasTextures()
 
 	// The framebuffer's first row is the pass's top; Cairo's surface is
 	// BGRA and its own memory, which a recording context may keep.
