@@ -819,6 +819,29 @@ func TestWebMCPEndToEnd(t *testing.T) {
 	read("set_count", map[string]any{"count": 3})
 	show(`text:"Count: 3"`)
 
+	// App-defined MCP resources appear in resources/list and read live state on the graph goroutine.
+	resources, err := session.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hasCounter bool
+	for _, res := range resources.Resources {
+		if res.URI == "app://counter" && res.Name == "counter" && res.MIMEType == "text/plain" {
+			hasCounter = true
+			break
+		}
+	}
+	if !hasCounter {
+		t.Fatalf("nsgo mcp -target web did not list app://counter: %+v", resources.Resources)
+	}
+	counterRes, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "app://counter"})
+	if err != nil || len(counterRes.Contents) != 1 || counterRes.Contents[0].Text != "Count: 3" {
+		t.Fatalf("read app://counter: %+v, %v", counterRes, err)
+	}
+	if _, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "app://missing"}); err == nil {
+		t.Fatal("nsgo mcp -target web read an unknown resource")
+	}
+
 	if snapshot := read(automation.Snapshot, nil); !strings.Contains(snapshot, `- button "Add"`) || !strings.Contains(snapshot, "id=add") {
 		t.Fatalf("snapshot:\n%s", snapshot)
 	}

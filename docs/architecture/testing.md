@@ -49,7 +49,7 @@ The headless software GPU model keeps devices per surface, selecting both the de
 
 Headless `Settle` drains a snapshot of the post queue and commits on each pass. It repeats until a quiet pass, yielding to the page before returning on WebAssembly, or stops after as many passes as frames in the two-second settle budget (without advancing the clock). Unlike NSH's timed quiet wait, this bound does not depend on how long a commit takes. When it is reached, the log names the busiest recorded poster's call site and pending callbacks stay queued for another settle.
 
-To test an app-registered MCP tool, call `automation.Call` for a `Handler` or `automation.CallAsync` for a `Start` inside `App.Post`. A result callback can send to a buffered channel while the test goroutine settles the graph or drives it with `App.WaitUntil`. Neither the graph post nor the result callback should wait for the test goroutine.
+To test an app-registered MCP tool, call `automation.Call` for a `Handler` or `automation.CallAsync` for a `Start` inside `App.Post`. To test an app-registered MCP resource, call `automation.ReadResource` inside `App.Post`. A result callback can send to a buffered channel while the test goroutine settles the graph or drives it with `App.WaitUntil`. Neither the graph post nor the result callback should wait for the test goroutine.
 
 Steps (`steps.go`, `pointer.go`) act as a user does and send what a platform sends, to the views that report it. A step whose selector matches no view, more than one it would act on, or a disabled one, fails the test. Before a step, alerts the last one left unanswered get their default answer: the cancel button, else dismissed when cancelable, else the step fails; `App.OnAlert` answers them instead.
 

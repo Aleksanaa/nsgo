@@ -309,3 +309,279 @@ func TestAppAutomationToolAgent(t *testing.T) {
 		}
 	})
 }
+
+func TestAppAutomationResource(t *testing.T) {
+	var cx, owner *core.Scope
+	var regText, regBin, regEmpty, regOverride, regBoth, regErr, regPanic error
+	var state *core.Signal[string]
+	app := Start(t, func(scope *core.Scope) core.Node {
+		cx = scope
+		state = core.NewSignal(cx, "initial")
+		owner = cx.Child()
+		regText = automation.RegisterResource(owner, automation.Resource{
+			URI:         "app://state",
+			Name:        "state",
+			Description: "Current state",
+			MIMEType:    "text/plain",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Text: "state=" + state.Get()}, nil
+			},
+		})
+		regBin = automation.RegisterResource(owner, automation.Resource{
+			URI:      "app://bytes",
+			Name:     "bytes",
+			MIMEType: "application/octet-stream",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Blob: []byte{0xde, 0xad, 0xbe, 0xef}}, nil
+			},
+		})
+		regEmpty = automation.RegisterResource(owner, automation.Resource{
+			URI:      "app://empty",
+			Name:     "empty",
+			MIMEType: "text/plain",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{}, nil
+			},
+		})
+		regOverride = automation.RegisterResource(owner, automation.Resource{
+			URI:      "app://dynamic",
+			Name:     "dynamic",
+			MIMEType: "text/plain",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Text: `{"ok":true}`, MIMEType: "application/json"}, nil
+			},
+		})
+		regBoth = automation.RegisterResource(owner, automation.Resource{
+			URI:  "app://both",
+			Name: "both",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Text: "x", Blob: []byte{1}}, nil
+			},
+		})
+		regErr = automation.RegisterResource(owner, automation.Resource{
+			URI:  "app://fail",
+			Name: "fail",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{}, errors.New("boom")
+			},
+		})
+		regPanic = automation.RegisterResource(owner, automation.Resource{
+			URI:  "app://panic",
+			Name: "panic",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				panic("read exploded")
+			},
+		})
+		return core.Text{ContentFunc: state.Get}
+	})
+	for _, err := range []error{regText, regBin, regEmpty, regOverride, regBoth, regErr, regPanic} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(scope *core.Scope, uri string) (automation.ResourceContent, error) {
+		t.Helper()
+		var content automation.ResourceContent
+		var err error
+		app.Post(func() { content, err = automation.ReadResource(scope, t.Context(), uri) })
+		app.Settle()
+		return content, err
+	}
+	if got, err := read(cx, "app://state"); err != nil || got.Text != "state=initial" || got.Blob != nil || got.MIMEType != "text/plain" {
+		t.Fatalf("read app://state: %+v, %v", got, err)
+	}
+	app.Post(func() { state.Set("updated") })
+	app.Settle()
+	if got, err := read(cx, "app://state"); err != nil || got.Text != "state=updated" {
+		t.Fatalf("read updated app://state: %+v, %v", got, err)
+	}
+	if got, err := read(cx, "app://bytes"); err != nil || string(got.Blob) != "\xde\xad\xbe\xef" || got.Text != "" || got.MIMEType != "application/octet-stream" {
+		t.Fatalf("read app://bytes: %+v, %v", got, err)
+	}
+	if got, err := read(cx, "app://empty"); err != nil || got.Text != "" || got.Blob != nil || got.MIMEType != "text/plain" {
+		t.Fatalf("read app://empty: %+v, %v", got, err)
+	}
+	if got, err := read(cx, "app://dynamic"); err != nil || got.Text != `{"ok":true}` || got.MIMEType != "application/json" {
+		t.Fatalf("read app://dynamic: %+v, %v", got, err)
+	}
+	if _, err := read(cx, "app://both"); err == nil || !strings.Contains(err.Error(), "both Text and Blob") {
+		t.Fatalf("both Text and Blob: %v", err)
+	}
+	if _, err := read(cx, "app://fail"); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("handler error: %v", err)
+	}
+	if _, err := read(cx, "app://panic"); err == nil || !strings.Contains(err.Error(), "read exploded") {
+		t.Fatalf("handler panic: %v", err)
+	}
+	if _, err := read(cx, "app://unknown"); !errors.Is(err, protocol.ErrUnknownAppResource) {
+		t.Fatalf("unknown URI: %v", err)
+	}
+
+	var dup, badURI, noName, noRead error
+	app.Post(func() {
+		dup = automation.RegisterResource(cx, automation.Resource{
+			URI: "app://state", Name: "dup",
+			Read: func(context.Context) (automation.ResourceContent, error) { return automation.ResourceContent{}, nil },
+		})
+		badURI = automation.RegisterResource(cx, automation.Resource{
+			URI: "/relative", Name: "rel",
+			Read: func(context.Context) (automation.ResourceContent, error) { return automation.ResourceContent{}, nil },
+		})
+		noName = automation.RegisterResource(cx, automation.Resource{
+			URI: "app://noname", Name: "",
+			Read: func(context.Context) (automation.ResourceContent, error) { return automation.ResourceContent{}, nil },
+		})
+		noRead = automation.RegisterResource(cx, automation.Resource{
+			URI: "app://noread", Name: "noread",
+		})
+	})
+	app.Settle()
+	if dup == nil || badURI == nil || noName == nil || noRead == nil {
+		t.Fatalf("invalid registrations: dup=%v badURI=%v noName=%v noRead=%v", dup, badURI, noName, noRead)
+	}
+
+	var isolated error
+	other := Start(t, func(scope *core.Scope) core.Node {
+		_, isolated = automation.ReadResource(scope, t.Context(), "app://state")
+		return core.Text{}
+	})
+	other.Settle()
+	if !errors.Is(isolated, protocol.ErrUnknownAppResource) {
+		t.Fatalf("another graph found app://state: %v", isolated)
+	}
+
+	app.Post(owner.Dispose)
+	app.Settle()
+	if _, err := read(cx, "app://state"); !errors.Is(err, protocol.ErrUnknownAppResource) {
+		t.Fatalf("app://state survived owner disposal: %v", err)
+	}
+}
+
+func TestAppAutomationResourceAgent(t *testing.T) {
+	if onTarget() {
+		t.Skip("exercises the agent directly against the headless graph")
+	}
+	g := newAgent()
+	t.Cleanup(g.close)
+	g.tick.Do(func() {})
+	enabled, prevAgent := devtools.Enabled, devtools.Automation
+	devtools.Enabled, devtools.Automation = true, g
+	t.Cleanup(func() { devtools.Enabled, devtools.Automation = enabled, prevAgent })
+
+	var owner *core.Scope
+	var label *core.Signal[string]
+	var key *core.Key[string]
+	app := Start(t, func(cx *core.Scope) core.Node {
+		owner = cx.Child()
+		label = core.NewSignal(cx, "hello")
+		key = core.NewKey("resource owner", "wrong scope")
+		owner.Post(func() { key.Provide(cx, "owning scope") })
+		return core.Text{ContentFunc: label.Get}
+	})
+	app.Settle()
+
+	doReq := func(method string, params any) protocol.Answer {
+		t.Helper()
+		var raw json.RawMessage
+		if params != nil {
+			raw, _ = json.Marshal(params)
+		}
+		req, _ := json.Marshal(protocol.Request{ID: 11, Method: method, Params: raw})
+		done := make(chan []byte, 1)
+		go func() { done <- g.Do(req) }()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			app.Settle()
+			select {
+			case resp := <-done:
+				var a protocol.Answer
+				if err := json.Unmarshal(resp, &a); err != nil || a.ID != 11 {
+					t.Fatalf("agent reply: %+v, %v", a, err)
+				}
+				return a
+			default:
+				if time.Now().After(deadline) {
+					t.Fatalf("%s timed out", method)
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+
+	// An app with no resources returns an empty list and NoMatch on read.
+	empty := doReq(protocol.ListAppResources, nil)
+	if empty.Error != nil {
+		t.Fatalf("empty list: %+v", empty.Error)
+	}
+	var listed []protocol.AppResource
+	if err := json.Unmarshal(empty.Result, &listed); err != nil || len(listed) != 0 {
+		t.Fatalf("empty list result: %s, %v", empty.Result, err)
+	}
+	if miss := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://missing"}); miss.Error == nil || miss.Error.Code != protocol.NoMatch {
+		t.Fatalf("missing resource: %+v", miss)
+	}
+	if bad := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{}); bad.Error == nil || bad.Error.Code != protocol.InvalidRequest {
+		t.Fatalf("empty URI: %+v", bad)
+	}
+
+	// Register resources on the owning scope; Read runs on the graph goroutine under owner.
+	var regErr1, regErr2 error
+	app.Post(func() {
+		regErr1 = automation.RegisterResource(owner, automation.Resource{
+			URI:         "app://guide",
+			Name:        "guide",
+			Description: "Agent guide",
+			MIMEType:    "text/markdown",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Text: key.Use(owner) + ":" + label.Get()}, nil
+			},
+		})
+		regErr2 = automation.RegisterResource(owner, automation.Resource{
+			URI:      "app://bin",
+			Name:     "bin",
+			MIMEType: "application/octet-stream",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Blob: []byte{1, 2, 3}}, nil
+			},
+		})
+	})
+	app.Settle()
+	if regErr1 != nil || regErr2 != nil {
+		t.Fatalf("register resources: %v, %v", regErr1, regErr2)
+	}
+
+	listAns := doReq(protocol.ListAppResources, nil)
+	if listAns.Error != nil {
+		t.Fatalf("list resources: %+v", listAns.Error)
+	}
+	if err := json.Unmarshal(listAns.Result, &listed); err != nil || len(listed) != 2 {
+		t.Fatalf("list resources: %s, %v", listAns.Result, err)
+	}
+	if listed[0].URI != "app://bin" || listed[1].URI != "app://guide" || listed[1].Description != "Agent guide" || listed[1].MIMEType != "text/markdown" {
+		t.Fatalf("listed resources: %+v", listed)
+	}
+
+	readAns := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://guide"})
+	if readAns.Error != nil {
+		t.Fatalf("read app://guide: %+v", readAns.Error)
+	}
+	var content protocol.AppResourceContent
+	if err := json.Unmarshal(readAns.Result, &content); err != nil || content.URI != "app://guide" || content.MIMEType != "text/markdown" || content.Text != "owning scope:hello" || content.Blob != nil {
+		t.Fatalf("read app://guide content: %+v, %v", content, err)
+	}
+
+	binAns := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://bin"})
+	if binAns.Error != nil {
+		t.Fatalf("read app://bin: %+v", binAns.Error)
+	}
+	var binContent protocol.AppResourceContent
+	if err := json.Unmarshal(binAns.Result, &binContent); err != nil || string(binContent.Blob) != "\x01\x02\x03" || binContent.Text != "" {
+		t.Fatalf("read app://bin content: %+v, %v", binContent, err)
+	}
+
+	app.Post(owner.Dispose)
+	app.Settle()
+	if after := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://guide"}); after.Error == nil || after.Error.Code != protocol.NoMatch {
+		t.Fatalf("disposed resource remained readable: %+v", after)
+	}
+}

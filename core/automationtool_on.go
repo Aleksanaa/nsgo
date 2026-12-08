@@ -16,13 +16,19 @@ import (
 )
 
 type automationToolRegistry struct {
-	tools map[string]ownedAutomationTool
+	tools     map[string]ownedAutomationTool
+	resources map[string]ownedAutomationResource
 }
 
 type ownedAutomationTool struct {
 	scope    *Scope
 	tool     AutomationTool
 	deferred *deferredAutomationTool
+}
+
+type ownedAutomationResource struct {
+	scope    *Scope
+	resource AutomationResource
 }
 
 // RegisterAutomationTool is automation's registration for a graph and scope.
@@ -242,4 +248,106 @@ func (s *devSurface) AutomationTools() []automation.AppTool {
 
 func (s *devSurface) CallAutomationToolAsync(ctx context.Context, name string, args json.RawMessage, done func(json.RawMessage, error)) {
 	CallAutomationToolAsync(s.t.root, ctx, name, args, done)
+}
+
+// RegisterAutomationResource is automation's resource registration for a graph and scope.
+func RegisterAutomationResource(cx *Scope, resource AutomationResource) error {
+	if cx == nil || cx.Disposed() {
+		return errors.New("automation: registration needs a live scope")
+	}
+	cx.rt.check()
+	if err := automation.ValidateAppResource(automation.AppResource{
+		URI:         resource.URI,
+		Name:        resource.Name,
+		Description: resource.Description,
+		MIMEType:    resource.MIMEType,
+	}); err != nil {
+		return err
+	}
+	if resource.Read == nil {
+		return fmt.Errorf("automation: resource %q needs a Read function", resource.URI)
+	}
+	r := &cx.rt.automation
+	if _, exists := r.resources[resource.URI]; exists {
+		return fmt.Errorf("automation: resource %q is already registered", resource.URI)
+	}
+	if r.resources == nil {
+		r.resources = map[string]ownedAutomationResource{}
+	}
+	r.resources[resource.URI] = ownedAutomationResource{scope: cx, resource: resource}
+	cx.addCleanup(func() {
+		delete(r.resources, resource.URI)
+	})
+	return nil
+}
+
+// ReadAutomationResource is automation's synchronous resource read on the graph goroutine.
+func ReadAutomationResource(cx *Scope, ctx context.Context, uri string) (AutomationResourceContent, error) {
+	if err := ctx.Err(); err != nil {
+		return AutomationResourceContent{}, err
+	}
+	if cx == nil || cx.Disposed() {
+		return AutomationResourceContent{}, errors.New("automation: read needs a live scope")
+	}
+	cx.rt.check()
+	if cx.rt.aborted {
+		return AutomationResourceContent{}, errors.New("automation: app graph has stopped")
+	}
+	registered, ok := cx.rt.automation.resources[uri]
+	if !ok {
+		return AutomationResourceContent{}, fmt.Errorf("%w: %q", automation.ErrUnknownAppResource, uri)
+	}
+	var content AutomationResourceContent
+	var err error
+	registered.scope.rt.run(registered.scope, func() {
+		defer catchAutomationResourcePanic(registered.resource.URI, &err)
+		content, err = registered.resource.Read(ctx)
+	})
+	if err != nil {
+		return AutomationResourceContent{}, err
+	}
+	if content.Blob != nil && content.Text != "" {
+		return AutomationResourceContent{}, fmt.Errorf("automation: resource %q returned both Text and Blob", uri)
+	}
+	if content.Blob != nil {
+		content.Blob = bytes.Clone(content.Blob)
+	}
+	if content.MIMEType == "" {
+		content.MIMEType = registered.resource.MIMEType
+	}
+	return content, nil
+}
+
+func catchAutomationResourcePanic(uri string, err *error) {
+	if failure := recover(); failure != nil {
+		*err = fmt.Errorf("automation: resource %q panicked: %v", uri, failure)
+	}
+}
+
+func (s *devSurface) AutomationResources() []automation.AppResource {
+	resources := s.t.rt.automation.resources
+	out := make([]automation.AppResource, 0, len(resources))
+	for _, uri := range slices.Sorted(maps.Keys(resources)) {
+		r := resources[uri].resource
+		out = append(out, automation.AppResource{
+			URI:         uri,
+			Name:        r.Name,
+			Description: r.Description,
+			MIMEType:    r.MIMEType,
+		})
+	}
+	return out
+}
+
+func (s *devSurface) ReadAutomationResource(ctx context.Context, uri string) (automation.AppResourceContent, error) {
+	content, err := ReadAutomationResource(s.t.root, ctx, uri)
+	if err != nil {
+		return automation.AppResourceContent{}, err
+	}
+	return automation.AppResourceContent{
+		URI:      uri,
+		MIMEType: content.MIMEType,
+		Text:     content.Text,
+		Blob:     content.Blob,
+	}, nil
 }

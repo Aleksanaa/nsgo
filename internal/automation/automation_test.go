@@ -65,3 +65,57 @@ func TestWindowGraphRoundTrip(t *testing.T) {
 		t.Fatalf("round trip: %+v (%s)", got, data)
 	}
 }
+
+func TestValidateAppResource(t *testing.T) {
+	for _, valid := range []AppResource{
+		{URI: "app://skill", Name: "skill", Description: "Instructions", MIMEType: "text/markdown"},
+		{URI: "file:///tmp/state.json", Name: "state"},
+		{URI: "nsgo:info", Name: "info"},
+	} {
+		if err := ValidateAppResource(valid); err != nil {
+			t.Errorf("ValidateAppResource(%+v) = %v, want nil", valid, err)
+		}
+	}
+	for _, invalid := range []AppResource{
+		{URI: "", Name: "empty"},
+		{URI: "/relative/path", Name: "rel"},
+		{URI: "plain", Name: "plain"},
+		{URI: "app:", Name: "no-body"},
+		{URI: "://bad", Name: "bad"},
+		{URI: " app://spaced", Name: "spaced"},
+		{URI: "app://valid", Name: ""},
+		{URI: "app://valid", Name: "   "},
+	} {
+		if err := ValidateAppResource(invalid); err == nil {
+			t.Errorf("ValidateAppResource(%+v) = nil, want error", invalid)
+		}
+	}
+}
+
+func TestAppResourceContentRoundTrip(t *testing.T) {
+	cases := []struct {
+		name    string
+		in      AppResourceContent
+		wantNil bool
+	}{
+		{name: "text", in: AppResourceContent{URI: "app://doc", MIMEType: "text/plain", Text: "hello"}, wantNil: true},
+		{name: "empty-text", in: AppResourceContent{URI: "app://empty", MIMEType: "text/plain", Text: ""}, wantNil: true},
+		{name: "blob", in: AppResourceContent{URI: "app://bin", MIMEType: "application/octet-stream", Blob: []byte{1, 2, 3}}, wantNil: false},
+		{name: "empty-blob", in: AppResourceContent{URI: "app://empty-bin", MIMEType: "application/octet-stream", Blob: []byte{}}, wantNil: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := json.Marshal(tc.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got AppResourceContent
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.URI != tc.in.URI || got.MIMEType != tc.in.MIMEType || got.Text != tc.in.Text || (got.Blob == nil) != tc.wantNil || string(got.Blob) != string(tc.in.Blob) {
+				t.Fatalf("round trip: got %+v (blob nil=%v), want %+v (raw %s)", got, got.Blob == nil, tc.in, data)
+			}
+		})
+	}
+}

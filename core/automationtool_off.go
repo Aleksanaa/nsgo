@@ -22,3 +22,11 @@ func CallAutomationTool(*Scope, context.Context, string, json.RawMessage) (json.
 func CallAutomationToolAsync(_ *Scope, _ context.Context, _ string, _ json.RawMessage, done func(json.RawMessage, error)) {
 	done(nil, errors.ErrUnsupported)
 }
+
+// RegisterAutomationResource is automation's resource registration, inactive in this build.
+func RegisterAutomationResource(*Scope, AutomationResource) error { return nil }
+
+// ReadAutomationResource is automation's resource read, unavailable in this build.
+func ReadAutomationResource(*Scope, context.Context, string) (AutomationResourceContent, error) {
+	return AutomationResourceContent{}, errors.ErrUnsupported
+}

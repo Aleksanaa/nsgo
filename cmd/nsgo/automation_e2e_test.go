@@ -376,4 +376,22 @@ func exerciseAppMCPTool(t *testing.T, h *automationHub, fixtureDir string) {
 	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &value); err != nil || value["count"] != 3 {
 		t.Fatalf("set_count returned %+v, %v", value, err)
 	}
+	resources, err := cs.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundResource := false
+	for _, res := range resources.Resources {
+		if res.URI == "app://counter" && res.Name == "counter" {
+			foundResource = true
+			break
+		}
+	}
+	if !foundResource {
+		t.Fatalf("nsgo mcp did not list app://counter: %+v", resources.Resources)
+	}
+	counterRes, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: "app://counter"})
+	if err != nil || len(counterRes.Contents) != 1 || counterRes.Contents[0].Text != "Count: 3" {
+		t.Fatalf("read app://counter: %+v, %v", counterRes, err)
+	}
 }

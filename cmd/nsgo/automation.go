@@ -139,6 +139,16 @@ func (h *automationHub) answer(req automation.Request) automation.Answer {
 			return automation.Reply(req.ID, []automation.AppTool{}, nil)
 		}
 		return a
+	case automation.ListAppResources:
+		if !h.calls.TryLock() {
+			return automation.Reply(req.ID, nil, automation.Errorf(automation.Timeout, "the app is answering another request"))
+		}
+		defer h.calls.Unlock()
+		a := h.relay(req, 0, 2*automation.AppToolListTimeout)
+		if a.Error != nil && a.Error.Code == automation.NoApp {
+			return automation.Reply(req.ID, []automation.AppResource{}, nil)
+		}
+		return a
 	case automation.Logs:
 		var p automation.LogsParams
 		if len(req.Params) > 0 {

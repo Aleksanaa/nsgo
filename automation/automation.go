@@ -1,4 +1,4 @@
-// Package automation exposes tools from a Go app or library to nsgo mcp.
+// Package automation exposes tools and read-only resources from a Go app or library to nsgo mcp.
 package automation
 
 import (
@@ -42,4 +42,28 @@ func Call(cx *core.Scope, ctx context.Context, name string, args json.RawMessage
 // accessing graph state from done.
 func CallAsync(cx *core.Scope, ctx context.Context, name string, args json.RawMessage, done func(json.RawMessage, error)) {
 	core.CallAutomationToolAsync(cx, ctx, name, args, done)
+}
+
+// Resource describes an app-owned read-only MCP resource. URI must be a valid
+// absolute URI (with a scheme) and Name must be non-empty. Read runs on the
+// owning scope's graph goroutine and must not wait for work posted back to the
+// graph.
+type Resource = core.AutomationResource
+
+// ResourceContent is the text or binary content returned by Resource.Read.
+// Leave Blob nil for text (including empty text), or set Blob for binary data
+// and leave Text empty. MIMEType overrides the resource's MIMEType when non-empty.
+type ResourceContent = core.AutomationResourceContent
+
+// RegisterResource gives a read-only resource to cx's graph until cx is cleaned
+// up. URIs are unique on the graph. Call it on the graph goroutine.
+// Registration is active in automation and test builds.
+func RegisterResource(cx *core.Scope, resource Resource) error {
+	return core.RegisterAutomationResource(cx, resource)
+}
+
+// ReadResource reads a registered resource on cx's graph and returns its
+// content. Call it on the graph goroutine, such as inside nsgotest.App.Post.
+func ReadResource(cx *core.Scope, ctx context.Context, uri string) (ResourceContent, error) {
+	return core.ReadAutomationResource(cx, ctx, uri)
 }

@@ -37,6 +37,17 @@ func App(app *core.Scope) {
 	}); err != nil {
 		panic(err)
 	}
+	if err := automation.RegisterResource(app, automation.Resource{
+		URI:         "app://counter",
+		Name:        "counter",
+		Description: "Current counter value",
+		MIMEType:    "text/plain",
+		Read: func(context.Context) (automation.ResourceContent, error) {
+			return automation.ResourceContent{Text: "Count: " + strconv.Itoa(count.Get())}, nil
+		},
+	}); err != nil {
+		panic(err)
+	}
 	answer := core.NewSignal(app, "none")
 	ask := func(cx *core.Scope) {
 		base.ShowAlertDialog(cx, base.AlertDialog{Title: "Keep going?", Actions: []core.AlertAction{{Label: "Yes"}, {Label: "No", Role: core.AlertCancel}}},

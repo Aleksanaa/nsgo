@@ -269,6 +269,26 @@ Start: func(ctx context.Context, _ json.RawMessage, reply func(any, error)) {
 
 Tools exist only in `dev -automation` and tests. In tests, call them with `automation.Call`.
 
+### App-defined MCP resources
+
+`automation.RegisterResource` publishes read-only text or binary content (such as agent instructions or live state) for `nsgo mcp`'s `resources/list` and `resources/read`:
+
+```go
+func registerSceneResource(cx *core.Scope, sceneID *core.Signal[string]) error {
+    return automation.RegisterResource(cx, automation.Resource{
+        URI:         "app://scene",
+        Name:        "scene",
+        Description: "Current active scene ID",
+        MIMEType:    "text/plain",
+        Read: func(context.Context) (automation.ResourceContent, error) {
+            return automation.ResourceContent{Text: sceneID.Get()}, nil
+        },
+    })
+}
+```
+
+Set `Blob` instead of `Text` on `automation.ResourceContent` for binary data. `Read` runs on the owning scope's graph goroutine, and the resource is removed when that scope cleans up. Resources exist only in `dev -automation` and tests; in tests, read them with `automation.ReadResource`.
+
 ## Flags of every build
 
 Every build, packaged ones included, takes these flags:

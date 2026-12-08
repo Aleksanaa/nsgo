@@ -82,3 +82,86 @@ func (g *agent) appTool(req automation.Request) (any, *automation.Error) {
 		return nil, automation.Errorf(automation.Timeout, "%s took longer than %v", req.Method, limit)
 	}
 }
+
+// appResourceSurface additionally exposes the read-only resources of its graph.
+type appResourceSurface interface {
+	devtools.Surface
+	AutomationResources() []automation.AppResource
+	ReadAutomationResource(context.Context, string) (automation.AppResourceContent, error)
+}
+
+func (g *agent) resourceSurface() appResourceSurface {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, f := range g.surfaces {
+		if s, ok := f.native.(appResourceSurface); ok && !f.closed {
+			return s
+		}
+	}
+	return nil
+}
+
+// appResource lists or reads an app resource on the graph goroutine, using any live surface.
+func (g *agent) appResource(req automation.Request) (any, *automation.Error) {
+	list := req.Method == automation.ListAppResources
+	var params automation.ReadAppResourceParams
+	if !list {
+		if len(req.Params) == 0 {
+			return nil, automation.Errorf(automation.InvalidRequest, "read resource needs a URI")
+		}
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, automation.Errorf(automation.InvalidRequest, "%s's params: %v", req.Method, err)
+		}
+		if params.URI == "" {
+			return nil, automation.Errorf(automation.InvalidRequest, "read resource needs a URI")
+		}
+	}
+	s := g.resourceSurface()
+	if s == nil {
+		if list {
+			return []automation.AppResource{}, nil
+		}
+		return nil, automation.Errorf(automation.NoMatch, "no app resource %q", params.URI)
+	}
+
+	limit := maxWait
+	if list {
+		limit = automation.AppToolListTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	type reply struct {
+		result any
+		err    error
+	}
+	done := make(chan reply, 1)
+	s.Post(func() {
+		if ctx.Err() != nil {
+			return
+		}
+		if list {
+			done <- reply{result: s.AutomationResources()}
+			return
+		}
+		content, err := s.ReadAutomationResource(ctx, params.URI)
+		if ctx.Err() == nil {
+			done <- reply{result: content, err: err}
+		}
+	})
+	select {
+	case r := <-done:
+		if r.err == nil {
+			return r.result, nil
+		}
+		code := automation.Failed
+		switch {
+		case errors.Is(r.err, automation.ErrUnknownAppResource):
+			code = automation.NoMatch
+		case errors.Is(r.err, context.DeadlineExceeded):
+			code = automation.Timeout
+		}
+		return nil, automation.Errorf(code, "%v", r.err)
+	case <-ctx.Done():
+		return nil, automation.Errorf(automation.Timeout, "%s took longer than %v", req.Method, limit)
+	}
+}

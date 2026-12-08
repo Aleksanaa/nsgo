@@ -13,16 +13,21 @@ import (
 )
 
 type mcpAppTools struct {
-	server *mcp.Server
-	bridge mcpBridge
-	mu     sync.Mutex
-	tools  map[string]automation.AppTool
+	server     *mcp.Server
+	bridge     mcpBridge
+	mu         sync.Mutex
+	tools      map[string]automation.AppTool
+	resourceMu sync.Mutex
+	resources  map[string]automation.AppResource
 }
 
 func (a *mcpAppTools) receive(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		if method == "tools/list" {
+		switch method {
+		case "tools/list":
 			a.refresh(ctx)
+		case "resources/list", "resources/read":
+			a.refreshResources(ctx, true)
 		}
 		return next(ctx, method, req)
 	}
@@ -39,6 +44,7 @@ func (a *mcpAppTools) watch(ctx context.Context) {
 			return
 		case <-tick.C:
 			a.refresh(ctx)
+			a.refreshResources(ctx, false)
 		}
 	}
 }
@@ -102,5 +108,97 @@ func (a *mcpAppTools) add(tool automation.AppTool) (added bool) {
 			}
 			return mcpResult(tool.Name, result), nil
 		})
+	return true
+}
+
+func (a *mcpAppTools) refreshResources(ctx context.Context, wait bool) {
+	if wait {
+		a.resourceMu.Lock()
+	} else if !a.resourceMu.TryLock() {
+		return
+	}
+	defer a.resourceMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 3*automation.AppToolListTimeout)
+	defer cancel()
+	data, err := a.bridge.call(ctx, automation.ListAppResources, nil)
+	var catalog []automation.AppResource
+	switch {
+	case err != nil && err.Code == automation.NoApp:
+		// The session ended, so its resources are gone.
+	case err != nil || json.Unmarshal(data, &catalog) != nil:
+		// Keep the current list while the app is busy.
+		return
+	}
+	resources := make(map[string]automation.AppResource, len(catalog))
+	for _, res := range catalog {
+		if automation.ValidateAppResource(res) != nil {
+			continue
+		}
+		prior, exists := a.resources[res.URI]
+		if !exists || prior != res {
+			if !a.addResource(res) {
+				continue
+			}
+		}
+		resources[res.URI] = res
+	}
+	var removed []string
+	for uri := range a.resources {
+		if _, ok := resources[uri]; !ok {
+			removed = append(removed, uri)
+		}
+	}
+	if len(removed) > 0 {
+		a.server.RemoveResources(removed...)
+	}
+	a.resources = resources
+}
+
+func (a *mcpAppTools) addResource(res automation.AppResource) (added bool) {
+	// The SDK panics on invalid resource URIs. Keep the catalog available if
+	// an app supplies one.
+	defer func() {
+		if recover() != nil {
+			added = false
+		}
+	}()
+	a.server.AddResource(&mcp.Resource{
+		URI:         res.URI,
+		Name:        res.Name,
+		Description: res.Description,
+		MIMEType:    res.MIMEType,
+	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		params, err := json.Marshal(automation.ReadAppResourceParams{URI: req.Params.URI})
+		if err != nil {
+			return nil, err
+		}
+		data, aerr := a.bridge.call(ctx, automation.ReadAppResource, params)
+		if aerr != nil {
+			if aerr.Code == automation.NoMatch {
+				return nil, mcp.ResourceNotFoundError(req.Params.URI)
+			}
+			return nil, aerr
+		}
+		var content automation.AppResourceContent
+		if err := json.Unmarshal(data, &content); err != nil {
+			return nil, err
+		}
+		uri := content.URI
+		if uri == "" {
+			uri = req.Params.URI
+		}
+		mimeType := content.MIMEType
+		if mimeType == "" {
+			mimeType = res.MIMEType
+		}
+		return &mcp.ReadResourceResult{
+			Contents: []*mcp.ResourceContents{{
+				URI:      uri,
+				MIMEType: mimeType,
+				Text:     content.Text,
+				Blob:     content.Blob,
+			}},
+		}, nil
+	})
 	return true
 }

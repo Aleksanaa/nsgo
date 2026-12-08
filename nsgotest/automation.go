@@ -329,6 +329,9 @@ func (g *agent) Do(request []byte) []byte {
 	} else if req.Method == automation.ListAppTools {
 		result, err := g.appTool(req)
 		answer = automation.Reply(req.ID, result, err)
+	} else if req.Method == automation.ListAppResources {
+		result, err := g.appResource(req)
+		answer = automation.Reply(req.ID, result, err)
 	} else {
 		g.work.Lock()
 		result, err := g.do(req)
@@ -340,6 +343,9 @@ func (g *agent) Do(request []byte) []byte {
 }
 
 func (g *agent) do(req automation.Request) (any, *automation.Error) {
+	if req.Method == automation.ReadAppResource {
+		return g.appResource(req)
+	}
 	params := automation.Params[req.Method]
 	switch req.Method {
 	case automation.Status, automation.Logs, automation.Reload, automation.Record, automation.Export:

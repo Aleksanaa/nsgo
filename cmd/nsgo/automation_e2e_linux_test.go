@@ -134,6 +134,24 @@ func TestLinuxAutomationEndToEnd(t *testing.T) {
 	}
 	read("set_count", map[string]any{"count": 3})
 	show(`text:"Count: 3"`)
+	resources, err := session.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hasCounter bool
+	for _, res := range resources.Resources {
+		if res.URI == "app://counter" && res.Name == "counter" {
+			hasCounter = true
+			break
+		}
+	}
+	if !hasCounter {
+		t.Fatalf("nsgo mcp on Linux did not list app://counter: %+v", resources.Resources)
+	}
+	counterRes, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: "app://counter"})
+	if err != nil || len(counterRes.Contents) != 1 || counterRes.Contents[0].Text != "Count: 3" {
+		t.Fatalf("read app://counter: %+v, %v", counterRes, err)
+	}
 	read(automation.Menu, map[string]any{"path": []string{"Actions", "Reset"}})
 	show(`text:"Count: 0"`)
 	if snapshot := read(automation.Snapshot, nil); !strings.Contains(snapshot, "id=add") {

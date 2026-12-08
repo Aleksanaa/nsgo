@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nsgo-dev/nsgo/internal/automation"
@@ -20,9 +22,12 @@ import (
 
 // fakeBridge answers as nsgo dev -automation would, recording the calls.
 type fakeBridge struct {
-	calls    []string
-	png      []byte
-	appTools []automation.AppTool
+	calls           []string
+	png             []byte
+	appTools        []automation.AppTool
+	appResources    []automation.AppResource
+	resourceContent map[string]automation.AppResourceContent
+	resourceErr     map[string]*automation.Error
 	// run is status's run count, 1 when 0.
 	run int
 }
@@ -33,6 +38,21 @@ func (f *fakeBridge) call(_ context.Context, method string, params json.RawMessa
 	switch method {
 	case automation.ListAppTools:
 		result = f.appTools
+	case automation.ListAppResources:
+		result = f.appResources
+	case automation.ReadAppResource:
+		var p automation.ReadAppResourceParams
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, automation.Errorf(automation.InvalidRequest, "%v", err)
+		}
+		if err := f.resourceErr[p.URI]; err != nil {
+			return nil, err
+		}
+		content, ok := f.resourceContent[p.URI]
+		if !ok {
+			return nil, automation.Errorf(automation.NoMatch, "unknown resource %q", p.URI)
+		}
+		result = content
 	case "set_count":
 		result = params
 	case automation.Screenshot:
@@ -261,5 +281,185 @@ func TestMCPAppToolCatalog(t *testing.T) {
 	b.appTools = nil
 	if has(tool.Name, "Change the count") {
 		t.Fatal("the removed tool is still published")
+	}
+}
+
+func TestMCPAppResourceCatalog(t *testing.T) {
+	b := &fakeBridge{
+		resourceContent: map[string]automation.AppResourceContent{},
+		resourceErr:     map[string]*automation.Error{},
+	}
+	cs := connectMCP(t, b)
+	ctx := t.Context()
+
+	// The server advertises the resources capability even when the app has none.
+	if caps := cs.InitializeResult().Capabilities; caps == nil || caps.Resources == nil {
+		t.Fatalf("server capabilities do not advertise resources: %+v", caps)
+	}
+
+	assertNotFound := func(uri string, err error) {
+		t.Helper()
+		var rpcErr *jsonrpc.Error
+		if !errors.As(err, &rpcErr) || rpcErr.Code != mcp.CodeResourceNotFound || !strings.Contains(string(rpcErr.Data), uri) {
+			t.Fatalf("read %s: got %v, want ResourceNotFoundError(%q)", uri, err, uri)
+		}
+	}
+
+	// An app with no resources lists empty and rejects unknown URIs.
+	empty, err := cs.ListResources(ctx, nil)
+	if err != nil || len(empty.Resources) != 0 {
+		t.Fatalf("empty resources/list: %+v, %v", empty, err)
+	}
+	_, err = cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: "app://missing"})
+	assertNotFound("app://missing", err)
+
+	guide := automation.AppResource{
+		URI:         "app://guide",
+		Name:        "guide",
+		Description: "How to drive the app",
+		MIMEType:    "text/markdown",
+	}
+	emptyDoc := automation.AppResource{
+		URI:      "app://empty",
+		Name:     "empty",
+		MIMEType: "text/plain",
+	}
+	bin := automation.AppResource{
+		URI:      "app://snapshot.bin",
+		Name:     "snapshot",
+		MIMEType: "application/octet-stream",
+	}
+	b.appResources = []automation.AppResource{
+		guide,
+		emptyDoc,
+		bin,
+		{URI: "/relative", Name: "bad-uri"},
+		{URI: "app://noname", Name: ""},
+	}
+	b.resourceContent[guide.URI] = automation.AppResourceContent{URI: guide.URI, MIMEType: guide.MIMEType, Text: "# Guide\nUse tools."}
+	b.resourceContent[emptyDoc.URI] = automation.AppResourceContent{URI: emptyDoc.URI, MIMEType: emptyDoc.MIMEType, Text: ""}
+	b.resourceContent[bin.URI] = automation.AppResourceContent{URI: bin.URI, MIMEType: bin.MIMEType, Blob: []byte{0x00, 0x01, 0xff}}
+
+	listed, err := cs.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Resources) != 3 {
+		t.Fatalf("listed %d resources, want 3: %+v", len(listed.Resources), listed.Resources)
+	}
+	byURI := map[string]*mcp.Resource{}
+	for _, r := range listed.Resources {
+		byURI[r.URI] = r
+	}
+	if r := byURI[guide.URI]; r == nil || r.Name != guide.Name || r.Description != guide.Description || r.MIMEType != guide.MIMEType {
+		t.Fatalf("guide metadata: %+v", r)
+	}
+
+	readGuide, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: guide.URI})
+	if err != nil || len(readGuide.Contents) != 1 {
+		t.Fatalf("read guide: %+v, %v", readGuide, err)
+	}
+	if c := readGuide.Contents[0]; c.URI != guide.URI || c.MIMEType != "text/markdown" || c.Text != "# Guide\nUse tools." || c.Blob != nil {
+		t.Fatalf("guide contents: %+v", c)
+	}
+
+	readEmpty, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: emptyDoc.URI})
+	if err != nil || len(readEmpty.Contents) != 1 {
+		t.Fatalf("read empty: %+v, %v", readEmpty, err)
+	}
+	if c := readEmpty.Contents[0]; c.Text != "" || c.Blob != nil || c.MIMEType != "text/plain" {
+		t.Fatalf("empty contents: %+v", c)
+	}
+
+	readBin, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: bin.URI})
+	if err != nil || len(readBin.Contents) != 1 {
+		t.Fatalf("read bin: %+v, %v", readBin, err)
+	}
+	if c := readBin.Contents[0]; string(c.Blob) != "\x00\x01\xff" || c.Text != "" || c.MIMEType != "application/octet-stream" {
+		t.Fatalf("bin contents: %+v", c)
+	}
+
+	// Unknown URI still fails when other resources exist.
+	_, err = cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: "app://unknown"})
+	assertNotFound("app://unknown", err)
+
+	// A resource that disappears between list and read returns not-found.
+	delete(b.resourceContent, emptyDoc.URI)
+	_, err = cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: emptyDoc.URI})
+	assertNotFound(emptyDoc.URI, err)
+
+	// Updated metadata is reflected on the next list, and removals take effect.
+	b.appResources[0].Description = "Updated guide"
+	listed, err = cs.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated bool
+	for _, r := range listed.Resources {
+		if r.URI == guide.URI && r.Description == "Updated guide" {
+			updated = true
+		}
+	}
+	if !updated {
+		t.Fatalf("updated resource description was not published: %+v", listed.Resources)
+	}
+
+	b.appResources = nil
+	listed, err = cs.ListResources(ctx, nil)
+	if err != nil || len(listed.Resources) != 0 {
+		t.Fatalf("removed resources still listed: %+v, %v", listed, err)
+	}
+}
+
+func TestMCPResourceSessionBridge(t *testing.T) {
+	h := startHub(t)
+	dir := t.TempDir()
+	if err := h.writeSession(dir); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	b := &sessionBridge{dir: dir}
+	cs := connectMCP(t, b)
+
+	// Before any app connects, listing resources returns empty without waiting.
+	empty, err := cs.ListResources(ctx, nil)
+	if err != nil || len(empty.Resources) != 0 {
+		t.Fatalf("list before app connects: %+v, %v", empty, err)
+	}
+
+	if code := <-fakeApp(ctx, t, h, func(req automation.Request) automation.Answer {
+		switch req.Method {
+		case automation.ListAppResources:
+			return automation.Reply(req.ID, []automation.AppResource{{
+				URI: "app://status", Name: "status", Description: "Live status", MIMEType: "text/plain",
+			}}, nil)
+		case automation.ReadAppResource:
+			var p automation.ReadAppResourceParams
+			if err := json.Unmarshal(req.Params, &p); err != nil {
+				return automation.Reply(req.ID, nil, automation.Errorf(automation.InvalidRequest, "%v", err))
+			}
+			if p.URI != "app://status" {
+				return automation.Reply(req.ID, nil, automation.Errorf(automation.NoMatch, "no app resource %q", p.URI))
+			}
+			return automation.Reply(req.ID, automation.AppResourceContent{
+				URI: p.URI, MIMEType: "text/plain", Text: "ok",
+			}, nil)
+		default:
+			return automation.Reply(req.ID, nil, automation.Errorf(automation.InvalidRequest, "unexpected method %s", req.Method))
+		}
+	}); code != http.StatusOK {
+		t.Fatalf("app connection: %d", code)
+	}
+
+	listed, err := cs.ListResources(ctx, nil)
+	if err != nil || len(listed.Resources) != 1 || listed.Resources[0].URI != "app://status" {
+		t.Fatalf("list via hub: %+v, %v", listed, err)
+	}
+	read, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: "app://status"})
+	if err != nil || len(read.Contents) != 1 || read.Contents[0].Text != "ok" {
+		t.Fatalf("read via hub: %+v, %v", read, err)
+	}
+	if b.child != nil {
+		t.Error("MCP started another dev process instead of reusing the session")
 	}
 }

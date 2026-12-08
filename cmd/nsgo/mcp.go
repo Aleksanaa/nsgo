@@ -23,7 +23,7 @@ const mcpInstructions = `Drives the NSGo app of this directory as it runs under 
 
 Start with windows, then snapshot: it outlines what a window shows, an element a line, such as - button "Add" [view:12] id=add focused. Name what to act on with a selector: id:<test ID>, label:<label>, text:<text>, role:<role> <name>, or the [view:N] ref a snapshot printed; a >> b looks inside a, and >> nth=0 keeps the first match. Act with press, type, key, scroll, drag, hover, menu and alert, passing snapshot: true to see the window after the step, and wait for what work on other goroutines shows. A step answers not settled when the app kept changing for 5 seconds.
 
-Saving a Go file rebuilds and restarts the app: status says whether it builds and its last build error, and its run count grows with each start, which makes earlier view refs stale. logs reads the app's output, reload builds and starts it again, and screenshot captures a window as a PNG. The app runs with its real data. The app may register tools of its own, which appear as it starts.
+Saving a Go file rebuilds and restarts the app: status says whether it builds and its last build error, and its run count grows with each start, which makes earlier view refs stale. logs reads the app's output, reload builds and starts it again, and screenshot captures a window as a PNG. The app runs with its real data. The app may register tools and read-only resources of its own, which appear as it starts.
 
 Each step, find and wait answers its nsgotest line, such as app.Press("id:add"), with a [view:N] ref replaced by a stable selector. To keep a flow as a regression test, call record on the app's first screen, take the steps, then export, which writes them as a Go test that go tool nsgo test replays headless.`
 
@@ -57,7 +57,12 @@ var mcpTools = []struct {
 
 // newMCPServer returns the MCP server answering through b for the app in dir, which an exported test is written beside.
 func newMCPServer(b mcpBridge, dir string) (*mcp.Server, *mcpAppTools) {
-	s := mcp.NewServer(&mcp.Implementation{Name: "nsgo", Version: toolVersion()}, &mcp.ServerOptions{Instructions: mcpInstructions})
+	s := mcp.NewServer(&mcp.Implementation{Name: "nsgo", Version: toolVersion()}, &mcp.ServerOptions{
+		Instructions: mcpInstructions,
+		Capabilities: &mcp.ServerCapabilities{
+			Resources: &mcp.ResourceCapabilities{ListChanged: true},
+		},
+	})
 	rec := &mcpRecorder{dir: dir, bridge: b}
 	for _, t := range mcpTools {
 		t.add(s, b, rec, t.name, t.doc)
@@ -251,8 +256,8 @@ func (b *sessionBridge) session(ctx context.Context) (*automationSession, *autom
 
 func (b *sessionBridge) call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, *automation.Error) {
 	var s *automationSession
-	if method == automation.ListAppTools {
-		// Listing tools never starts a session or waits for one to start.
+	if method == automation.ListAppTools || method == automation.ListAppResources {
+		// Listing tools or resources never starts a session or waits for one to start.
 		var err error
 		s, err = readSession(b.dir)
 		if err != nil {
