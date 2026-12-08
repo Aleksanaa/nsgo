@@ -189,3 +189,47 @@ func TestOffscreenPartOfWindowIsCaptured(t *testing.T) {
 		}
 	})
 }
+
+// A visible live window whose NSWindow sharingType is none (such as one excluded from capture under nsgo dev -automation) skips WindowServer and ScreenCaptureKit capture and falls back to AppKit's view redraw instead of returning a blank WindowServer frame (#2879).
+func TestExcludedWindowSkipsCompositeAndUsesFallback(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(80, 80, 120, 80), uint(styleTitled), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		s := newSurface(Options{Width: 120, Height: 80}, false)
+		s.window = window
+		window.Send(sel("setContentView:"), s.native)
+		defer func() {
+			s.close()
+			window.Send(sel("close"))
+			window.Send(selRelease)
+		}()
+		s.native.Send(selSetWantsLayer, true)
+		red := apple.CGColor(driver.RGB(0xff0000))
+		defer apple.Release(red)
+		s.native.Send(selLayer).Send(sel("setBackgroundColor:"), red)
+		s.setExcludedFromCapture(true)
+		window.Send(sel("orderFrontRegardless"))
+
+		bounds := objc.Send[apple.CGRect](s.native, selBounds)
+		if screenshotWindowShareable(window, bounds) {
+			t.Fatal("excluded window reported shareable for WindowServer capture")
+		}
+		if data, retry := s.compositedAttempt(bounds); data != nil || retry {
+			t.Fatalf("excluded window compositedAttempt = (len=%d, retry=%v), want (nil, false)", len(data), retry)
+		}
+		fallbackPNG := s.fallbackScreenshot()
+		img, err := png.Decode(bytes.NewReader(fallbackPNG))
+		if err != nil {
+			t.Fatalf("decode fallback PNG: %v", err)
+		}
+		b := img.Bounds()
+		r, g, bl, a := img.At(b.Min.X+b.Dx()/2, b.Min.Y+b.Dy()/2).RGBA()
+		if a < 0xf000 || r < 0xc000 || g > 0x4000 || bl > 0x4000 {
+			t.Errorf("fallback center pixel = rgba(%d,%d,%d,%d), want red", r>>8, g>>8, bl>>8, a>>8)
+		}
+	})
+}

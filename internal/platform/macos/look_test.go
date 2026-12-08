@@ -213,6 +213,41 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 	})
 }
 
+// On a test host window (s.test != nil), ExcludeFromCapture keeps the window's sharing type read-only so nsgotest screenshots read WindowServer's composite, while excludedFromCapture still tracks the exclusion state for Scope.Capture (#2879).
+func TestTestHostWindowExcludedFromCaptureKeepsSharing(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		s := newSurface(Options{Width: 160, Height: 100}, false)
+		s.window, s.id, s.test = window, 1, &testWindow{}
+		window.Send(sel("setContentView:"), s.native)
+		defer apple.OnMain(func() {
+			delete(surfaces, s)
+			delete(views, s.native)
+			s.native.Send(selRelease)
+			window.Send(sel("close"))
+			window.Send(selRelease)
+		})
+		sharing := func() uint { return objc.Send[uint](window, sel("sharingType")) }
+
+		s.command(&driver.WindowCommand{Action: driver.WindowSetExcludedFromCapture, On: true})
+		if got := sharing(); got != windowSharingReadOnly || !s.excludedFromCapture {
+			t.Errorf("test host excluded window: sharingType=%d excluded=%t; want read-only and true", got, s.excludedFromCapture)
+		}
+		if !s.environment().CanExcludeFromCapture {
+			t.Error("test host window says it cannot be excluded from capture")
+		}
+		s.command(&driver.WindowCommand{Action: driver.WindowSetExcludedFromCapture})
+		if got := sharing(); got != windowSharingReadOnly || s.excludedFromCapture {
+			t.Errorf("test host unexcluded window: sharingType=%d excluded=%t; want read-only and false", got, s.excludedFromCapture)
+		}
+	})
+}
+
 // The default title bar blends with the content: given the color along its top, the window's background takes it and the bar turns transparent over it, the content staying below the bar with the title shown, and the bar reads in the appearance of that color. Without a color, with TitleBarSystem or behind a material, the bar is AppKit's opaque one over its window color (#2852).
 func TestDefaultTitleBarBlends(t *testing.T) {
 	onMain(func() {

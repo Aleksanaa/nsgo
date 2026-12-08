@@ -1066,7 +1066,7 @@ func (t *testSurface) Answer(id uint32, index int) error {
 // compositing a full frame yet. Must be called on the main thread.
 func (s *surface) compositedAttempt(bounds apple.CGRect) (data []byte, retry bool) {
 	v, w := s.native, s.window
-	if s.closed || !screenshotWindowVisible(w, bounds) {
+	if s.closed || !screenshotWindowShareable(w, bounds) {
 		return nil, false
 	}
 	// Display and layer commits can call back into AppKit and close the
@@ -1138,6 +1138,14 @@ func screenshotWindowVisible(w objc.ID, bounds apple.CGRect) bool {
 		objc.Send[bool](w, sel("isVisible")) && !objc.Send[bool](w, sel("isMiniaturized"))
 }
 
+// screenshotWindowShareable reports whether WindowServer and ScreenCaptureKit
+// can read w's composited frame. A window with NSWindowSharingNone produces a
+// blank WindowServer capture (for example a live app window excluded from
+// capture under nsgo dev -automation) and must fall back to the view redraw.
+func screenshotWindowShareable(w objc.ID, bounds apple.CGRect) bool {
+	return screenshotWindowVisible(w, bounds) && objc.Send[uint](w, sel("sharingType")) != windowSharingNone
+}
+
 // bitmapRepIsAllZero reports whether rep is an alpha-bearing interleaved bitmap
 // whose pixels are all zero (fully transparent). Any composited opaque window
 // has non-zero alpha on its very first pixel and returns false immediately.
@@ -1178,7 +1186,7 @@ func (s *surface) compositedSC() []byte {
 			return
 		}
 		bounds := objc.Send[apple.CGRect](v, selBounds)
-		if !screenshotWindowVisible(w, bounds) {
+		if !screenshotWindowShareable(w, bounds) {
 			return
 		}
 		number := objc.Send[int](w, sel("windowNumber"))
@@ -1370,7 +1378,7 @@ func (t *testSurface) ScreenshotDetailed() (testhost.ScreenshotResult, error) {
 			bounds := objc.Send[apple.CGRect](v, selBounds)
 			pngData, retry = s.compositedAttempt(bounds)
 			if pngData == nil && !s.closed {
-				trySC = screenshotWindowVisible(s.window, bounds)
+				trySC = screenshotWindowShareable(s.window, bounds)
 			}
 		}); err != nil {
 			return testhost.ScreenshotResult{}, err
@@ -1414,6 +1422,10 @@ func (s *surface) fallbackScreenshot() []byte {
 	if w := s.window; w != 0 {
 		w.Send(sel("retain"))
 		defer w.Send(selRelease)
+	}
+	s.commitPending()
+	if s.closed {
+		return nil
 	}
 	bounds := objc.Send[apple.CGRect](v, selBounds)
 	screenshotFallbackOnce.Do(func() {

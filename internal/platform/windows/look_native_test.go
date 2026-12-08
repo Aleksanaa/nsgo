@@ -242,3 +242,16 @@ func TestTitleBarSystemAtOpenDoesNotBlend(t *testing.T) {
 		})
 	})
 }
+
+// On a test host window (w.opts.test != nil), setExcludedFromCapture tracks excludedFromCapture for Scope.Capture without applying WDA_EXCLUDEFROMCAPTURE so nsgotest screenshots capture real pixels (#2879).
+func TestTestHostWindowExcludedFromCaptureKeepsAffinity(t *testing.T) {
+	w := &window{opts: Options{test: &testOpen{}}}
+	w.setExcludedFromCapture(true)
+	if !w.excludedFromCapture {
+		t.Fatal("test host window did not record excludedFromCapture=true")
+	}
+	w.setExcludedFromCapture(false)
+	if w.excludedFromCapture {
+		t.Fatal("test host window did not record excludedFromCapture=false")
+	}
+}

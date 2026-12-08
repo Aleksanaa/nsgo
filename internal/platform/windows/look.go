@@ -167,8 +167,12 @@ func (w *window) canExcludeFromCapture() bool {
 		windowsBuild() >= excludeFromCaptureBuild && setWindowDisplayAffinity.Find() == nil
 }
 
-// setExcludedFromCapture leaves the window out of captures, or lets them show it again.
+// setExcludedFromCapture leaves the window out of captures, or lets them show it again. On a test host window (w.opts.test != nil), the window's display affinity stays unchanged so nsgotest screenshots capture real pixels while excludedFromCapture still tracks the exclusion state for Scope.Capture.
 func (w *window) setExcludedFromCapture(on bool) {
+	if w.opts.test != nil {
+		w.excludedFromCapture = on
+		return
+	}
 	affinity := uintptr(wdaNone)
 	if on {
 		affinity = wdaExcludeFromCapture

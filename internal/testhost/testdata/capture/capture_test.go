@@ -2,11 +2,15 @@ package capture_test
 
 import (
 	"image"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	_ "github.com/nsgo-dev/nsgo"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -180,5 +184,91 @@ func TestIOSCaptureIsSRGB(t *testing.T) {
 	r, g, bl, a := img.At(b.Min.X+b.Dx()/2, b.Min.Y+b.Dy()/2).RGBA()
 	if r != 0xffff || g != 0 || bl != 0 || a != 0xffff {
 		t.Errorf("the capture shows #%02x%02x%02x%02x, want #ff0000ff", r>>8, g>>8, bl>>8, a>>8)
+	}
+}
+
+// TestCaptureExcludedFromCapturePanel checks that target-run Surface.Screenshot and Surface.Capture return real pixels for a panel opened with PanelOptions.ExcludeFromCapture, without changing the app's code, while Scope.Capture inside the panel still refuses the excluded window until exclusion is turned off (#2879).
+func TestCaptureExcludedFromCapturePanel(t *testing.T) {
+	switch nsgotest.Target() {
+	case "macos", "windows", "linux":
+	default:
+		t.Skip("checks desktop target capture of ExcludeFromCapture panels")
+	}
+	var captureStatus *core.Signal[string]
+	var canExclude atomic.Bool
+	app := nsgotest.StartApp(t, func(cx *core.Scope) {
+		cx.SetMainView(func(*core.Scope) core.Node {
+			return core.View{TestID: "main", Style: core.Style{FlexGrow: 1, Background: core.RGB(0xffffff)}}
+		})
+		p := desktop.OpenPanel(cx, desktop.PanelOptions{Width: 160, Height: 100, ExcludeFromCapture: true}, func(cx *core.Scope) core.Node {
+			canExclude.Store(desktop.CanExcludeWindowsFromCapture(cx))
+			captureStatus = core.NewSignal(cx, "idle")
+			return core.View{
+				TestID: "hud",
+				Style:  core.Style{FlexGrow: 1, Background: core.RGB(0x2b7766)},
+				Children: []core.Node{
+					core.View{
+						TestID: "capture",
+						Role:   core.RoleButton,
+						Style:  core.Style{Width: core.Pt(40), Height: core.Pt(20)},
+						OnPress: func(core.PressEvent) {
+							cx.Capture(nil, func(png []byte, err error) {
+								if err != nil {
+									captureStatus.Set("err:" + err.Error())
+									return
+								}
+								if len(png) > 0 {
+									captureStatus.Set("ok")
+								}
+							})
+						},
+					},
+					core.View{
+						TestID: "allow",
+						Role:   core.RoleButton,
+						Style:  core.Style{Width: core.Pt(40), Height: core.Pt(20)},
+						OnPress: func(core.PressEvent) {
+							desktop.SetWindowExcludedFromCapture(cx, false)
+						},
+					},
+					core.Text{
+						TestID:      "status",
+						ContentFunc: captureStatus.Get,
+						Style:       core.Style{Height: core.Pt(16), Color: core.RGB(0x2b7766)},
+					},
+				},
+			}
+		})
+		p.Show()
+	}, nsgotest.Size(240, 160))
+
+	panel := app.Surface("id:hud")
+	if !panel.Config().ExcludeFromCapture {
+		t.Fatal("panel surface config did not record ExcludeFromCapture")
+	}
+	panel.Screenshot("excluded-panel")
+	img := panel.Capture()
+	b := img.Bounds()
+	// Sample the lower half, below the top buttons and status text.
+	r, g, bl, a := img.At(b.Min.X+b.Dx()/2, b.Min.Y+b.Dy()*3/4).RGBA()
+	near := func(got, want uint32) bool { return got>>8+8 >= want && got>>8 <= want+8 }
+	if a < 0xf000 || !near(r, 0x2b) || !near(g, 0x77) || !near(bl, 0x66) {
+		t.Fatalf("excluded panel capture shows #%02x%02x%02x (a=%d), want #2b7766", r>>8, g>>8, bl>>8, a>>8)
+	}
+
+	if canExclude.Load() {
+		panel.Press("id:capture")
+		panel.WaitUntil(2*time.Second, func() bool { return panel.Find("id:status").Text != "idle" })
+		if got := panel.Find("id:status").Text; !strings.HasPrefix(got, "err:") {
+			t.Fatalf("Scope.Capture of excluded panel = %q, want error", got)
+		}
+		panel.Press("id:allow")
+		panel.Post(func() { captureStatus.Set("idle") })
+		panel.Settle()
+		panel.Press("id:capture")
+		panel.WaitUntil(2*time.Second, func() bool { return panel.Find("id:status").Text != "idle" })
+		if got := panel.Find("id:status").Text; strings.Contains(got, "excluded from capture") {
+			t.Fatalf("Scope.Capture after SetWindowExcludedFromCapture(false) = %q, still reported excluded", got)
+		}
 	}
 }
