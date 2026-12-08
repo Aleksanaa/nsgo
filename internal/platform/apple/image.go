@@ -290,10 +290,14 @@ func decode(ctx context.Context, data []byte, r request) (decoded, error) {
 		return decoded{}, errors.New("apple: cannot decode the image")
 	}
 	// An animated image plays unblurred, as NSH's does.
+	// Cap total decoded animation memory to 64 MB to prevent high-res GIF/WebP spikes.
+	const maxAnimatedBytes = 64 * 1024 * 1024
 	if !r.still && r.blur <= 0 {
 		if delays, loops, ok := animation(src); ok {
 			d := decoded{image: img, width: w, height: h, scale: r.scale, points: pointsOf(w, h, r.scale), frames: []uintptr{img}, loops: loops}
-			for i := 1; i < len(delays); i++ {
+			frameBytes := max(1, cgImageGetWidth(img)*cgImageGetHeight(img)*4)
+			limit := min(len(delays), max(1, maxAnimatedBytes/frameBytes))
+			for i := 1; i < limit; i++ {
 				f := cgImageSourceCreateThumbnail(src, i, opts)
 				if f == 0 {
 					break
