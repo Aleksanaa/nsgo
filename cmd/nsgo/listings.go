@@ -201,10 +201,12 @@ type googlePlayLocaleOverride struct {
 // storeListings holds the parsed, resolved store metadata ready for validation and upload.
 type storeListings struct {
 	Dir             string
+	HasListings     bool
 	Manifest        storeManifest
 	DataSafety      string
 	Locales         []resolvedLocaleListing
 	AppClipAdvanced []resolvedAppClipAdvancedExperience
+	Declarations    *appStoreDeclarations
 }
 
 type resolvedLocaleListing struct {
@@ -464,10 +466,41 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 	}
 
 	listingsDir := resolveStoreListingsDir(o.listingsDir, baseDir, p)
+	wantAppStore := slices.Contains(o.stores, storeTargetAppStore)
+
+	var decl *appStoreDeclarations
+	if wantAppStore {
+		decl, err = loadOptionalAppStoreDeclarations(listingsDir)
+		if err != nil {
+			return nil, validationError(err)
+		}
+	}
 
 	listings, err := loadStoreListings(listingsDir, p)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, os.ErrNotExist) && len(o.stores) == 1 && o.stores[0] == storeTargetAppStore && decl != nil {
+			absDir, absErr := filepath.Abs(listingsDir)
+			if absErr != nil {
+				return nil, absErr
+			}
+			listings = &storeListings{
+				Dir:          absDir,
+				HasListings:  false,
+				Declarations: decl,
+			}
+			if p != nil {
+				listings.Manifest.AppStore.BundleID = p.ID
+				listings.Manifest.AppStore.Version = p.Version
+			}
+			if listings.Manifest.AppStore.Platform == "" {
+				listings.Manifest.AppStore.Platform = "ios"
+			}
+		} else {
+			return nil, err
+		}
+	} else {
+		listings.HasListings = true
+		listings.Declarations = decl
 	}
 	if o.platform != "" {
 		listings.Manifest.AppStore.Platform = o.platform
@@ -490,8 +523,12 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 		}
 	}
 
-	if err := listings.validate(o.stores); err != nil {
-		return nil, err
+	if listings.HasListings {
+		if err := listings.validate(o.stores); err != nil {
+			return nil, err
+		}
+	} else if strings.TrimSpace(listings.Manifest.AppStore.BundleID) == "" && strings.TrimSpace(listings.Manifest.AppStore.AppID) == "" {
+		return nil, validationError(fmt.Errorf("%s: app bundle ID is required (set id in nsgo.yaml or app_store.bundle_id in store/listing.yaml)", rel(decl.Path)))
 	}
 
 	dirLocales := make([]string, len(listings.Locales))
@@ -522,7 +559,7 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 
 	if o.dryRun {
 		out.Action = "validate"
-		if slices.Contains(o.stores, storeTargetAppStore) {
+		if slices.Contains(o.stores, storeTargetAppStore) && listings.HasListings {
 			platform, _ := normalizeAppStorePlatform(listings.Manifest.AppStore.Platform)
 			ascLocales := make([]string, len(listings.Locales))
 			for i, loc := range listings.Locales {
@@ -556,9 +593,31 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 				Planned:                 planGooglePlayListings(listings),
 			}
 		}
-		done("validated %d store listing locale(s) for %s (%s)", len(listings.Locales), strings.Join(o.stores, ", "), rel(listings.Dir))
+		if listings.HasListings {
+			done("validated %d store listing locale(s) for %s (%s)", len(listings.Locales), strings.Join(o.stores, ", "), rel(listings.Dir))
+		}
 		if dataSafety != nil {
 			done("validated Google Play Data safety declaration (%s, %d row(s))", rel(dataSafety.Path), dataSafety.Rows)
+		}
+		if wantAppStore && listings.Declarations != nil {
+			client := o.appStoreClient
+			if client == nil {
+				if _, _, _, err := appStoreCredentialsFromEnv(); err == nil {
+					client, err = newAppStoreClientFromEnv()
+					if err != nil {
+						return out, err
+					}
+				}
+			}
+			if client != nil {
+				changes, err := syncAppStoreDeclarations(ctx, client, listings.Manifest.AppStore.AppID, listings.Manifest.AppStore.BundleID, "", listings.Declarations, true)
+				if err != nil {
+					return out, err
+				}
+				reportAppStoreDeclarationsSync(listings.Declarations.Path, changes, true)
+			} else {
+				done("validated App Store declarations (%s)", rel(listings.Declarations.Path))
+			}
 		}
 		return out, nil
 	}
@@ -579,12 +638,26 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 			if err := checkAppleAgreementsPreflight(ctx, webClient, requirePaid, strict); err != nil {
 				return out, err
 			}
-			ascRes, err := uploadAppStoreListingsResult(ctx, listings, o.appStoreClient)
-			if err != nil {
-				return out, err
+			var appID, appInfoID string
+			if listings.HasListings {
+				ascRes, err := uploadAppStoreListingsResult(ctx, listings, o.appStoreClient)
+				if err != nil {
+					return out, err
+				}
+				appID, appInfoID = ascRes.AppID, ascRes.AppInfoID
+				result.AppStore = &ascRes
+				done("uploaded %d locale(s) to App Store Connect (%s %s)", len(listings.Locales), listings.Manifest.AppStore.BundleID, listings.Manifest.AppStore.Version)
 			}
-			result.AppStore = &ascRes
-			done("uploaded %d locale(s) to App Store Connect (%s %s)", len(listings.Locales), listings.Manifest.AppStore.BundleID, listings.Manifest.AppStore.Version)
+			if listings.Declarations != nil {
+				if appID == "" {
+					appID = listings.Manifest.AppStore.AppID
+				}
+				changes, err := syncAppStoreDeclarations(ctx, o.appStoreClient, appID, listings.Manifest.AppStore.BundleID, appInfoID, listings.Declarations, false)
+				if err != nil {
+					return out, err
+				}
+				reportAppStoreDeclarationsSync(listings.Declarations.Path, changes, false)
+			}
 		case storeTargetPlay:
 			client := o.googlePlayClient
 			if client == nil {
@@ -631,6 +704,9 @@ func resolveStoreListingsDir(dir, baseDir string, p *project) string {
 		return p.resolve(defaultStoreListingsDir)
 	}
 	if _, err := os.Stat(filepath.Join(baseDir, "listing.yaml")); err == nil {
+		return baseDir
+	}
+	if _, err := os.Stat(appStoreDeclarationsPath(baseDir)); err == nil {
 		return baseDir
 	}
 	return filepath.Join(baseDir, defaultStoreListingsDir)
@@ -762,7 +838,7 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 	}
 	var locales []resolvedLocaleListing
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || entry.Name() == "app_store" {
 			continue
 		}
 		locale := entry.Name()

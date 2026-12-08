@@ -210,6 +210,8 @@ store/
   listing.yaml              # version: 1, default_locale, app_store (including release_type) and google_play settings
   review.yaml               # optional version: 1 App Review contact, notes, attachments and demo_account_required
   data_safety.csv           # Google Play Data safety CSV export (optional)
+  app_store/
+    declarations.yaml       # version: 1, optional App Store age_rating, content_rights, encryption, eula
   en-US/
     listing.yaml            # version: 1, title, subtitle, short_description, keywords, URLs, media
     description.md          # full description (optional file in place of YAML description)
@@ -224,13 +226,13 @@ store/
 ```
 
 ```sh
-nsgo publish -store all -dry-run                  # validate lengths, locales, media and Data safety CSV without uploading
+nsgo publish -store all -dry-run                  # validate lengths, locales, media, declarations and Data safety CSV (diffs live App Store declarations when credentials are set)
 nsgo publish -store appstore,play                 # validate and upload to App Store Connect and Google Play
 nsgo publish -store play -track production -version-code 10400
 nsgo publish -data-safety store/data_safety.csv   # validate and upload only Google Play's Data safety CSV
 ```
 
-`-dry-run` checks lengths, locales, media and Google Play's Data safety CSV without uploading. App Store Connect uses `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER`, or the notarization key.
+`-dry-run` checks lengths, locales, media, declarations and Google Play's Data safety CSV without writing; when App Store Connect credentials are set, it prints the diff against live declarations. App Store Connect uses `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER`, or the notarization key.
 
 ### Google Play Data safety
 
@@ -295,6 +297,51 @@ app_store:
 
 `nsgo publish -store appstore` attaches the default experience to the App Store version and reconciles its action, localizations and header images idempotently; unchanged runs make no App Clip writes. `-dry-run` validates the action, subtitle length and header image dimensions and alpha channel before any request. `advanced_experiences` optionally points to a `version: 1` YAML file under `store/` listing `experiences` (`link`, `action`, `default_language`, `is_powered_by`, `business_category`, `header_image`, `place` and `localizations`).
 
+### App Store declarations
+
+Keep App Store age rating, content rights, non-exempt encryption and custom EULA answers under `store/app_store/declarations.yaml` (`version: 1`, unknown keys refused). `nsgo publish -store appstore` validates the file before any request and patches only what differs from App Store Connect (and works with `declarations.yaml` alone when `store/listing.yaml` is absent):
+
+```yaml
+version: 1
+age_rating:
+  advertising: false
+  age_assurance: false
+  dating_and_relationships: false
+  gambling: false
+  health_or_wellness_topics: false
+  loot_box: false
+  messaging_and_chat: false
+  parental_controls: false
+  shared_location: false
+  social_media: false
+  unrestricted_web_access: false
+  user_generated_content: false
+  alcohol_tobacco_or_drug_use_or_references: NONE
+  contests: NONE
+  gambling_simulated: NONE
+  guns_or_other_weapons: NONE
+  horror_or_fear_themes: NONE
+  mature_or_suggestive_themes: NONE
+  medical_or_treatment_information: NONE
+  profanity_or_crude_humor: NONE
+  sexual_content_graphic_and_nudity: NONE
+  sexual_content_or_nudity: NONE
+  violence_cartoon_or_fantasy: NONE
+  violence_realistic: NONE
+  violence_realistic_prolonged_graphic_or_sadistic: NONE
+content_rights: DOES_NOT_USE_THIRD_PARTY_CONTENT
+# encryption:                              # only for apps using non-exempt encryption
+#   app_description: Uses custom cryptography.
+#   contains_proprietary_cryptography: true
+#   contains_third_party_cryptography: false
+#   available_on_french_store: false
+#   document: export-compliance.pdf        # optional file relative to store/app_store/
+#   builds: [BUILD_ID]                     # optional build IDs to assign the declaration to
+# eula:                                    # optional custom EULA in place of Apple's standard EULA
+#   file: eula.txt                         # or inline text: "..."
+#   territories: [USA, CAN]                # 3-letter uppercase ISO 3166-1 alpha-3 codes
+```
+
 ### Store compliance
 
 Track each store's questionnaires; a store build reminds you of those still `false`:
@@ -306,7 +353,7 @@ compliance:
   steam: { content_survey: false }
 ```
 
-Complete Apple's [age rating](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating), [privacy](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy) and [encryption](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation) answers, Google's [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) and Steam's [Content Survey](https://partner.steamgames.com/doc/gettingstarted/contentsurvey). `apple.info.ITSAppUsesNonExemptEncryption` answers the encryption question in the build.
+When `store/app_store/declarations.yaml` declares `age_rating`, the `compliance.app_store.age_rating` reminder no longer fires. Complete Apple's [age rating](https://developer.apple.com/help/app-store-connect/manage-app-information/set-an-app-age-rating), [privacy](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy) and [encryption](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation) answers, Google's [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) and Steam's [Content Survey](https://partner.steamgames.com/doc/gettingstarted/contentsurvey). `apple.info.ITSAppUsesNonExemptEncryption` answers the encryption question in the build.
 
 ## App Store Connect
 

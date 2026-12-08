@@ -31,7 +31,13 @@ func (p *project) checkStoreCompliance(targets []string) error {
 		if err := p.checkExportCompliance(); err != nil {
 			return err
 		}
-		remindChecklist(p.Compliance.AppStore.AgeRating, "app_store.age_rating", "complete the age rating questionnaire in App Store Connect")
+		hasAgeRatingDecl, err := p.hasAppStoreAgeRatingDeclaration()
+		if err != nil {
+			return err
+		}
+		if !hasAgeRatingDecl {
+			remindChecklist(p.Compliance.AppStore.AgeRating, "app_store.age_rating", "complete the age rating questionnaire in App Store Connect")
+		}
 	}
 	if channel == channelStore && slices.ContainsFunc(targets, androidTarget) {
 		if p.Compliance.GooglePlay.DataSafety != nil && !*p.Compliance.GooglePlay.DataSafety && !p.playDataSafetyUploaded() {

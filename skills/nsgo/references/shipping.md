@@ -118,7 +118,7 @@ Published standalone web apps use `updater.Check` to compare their current descr
 
 ## Store listings
 
-Keep App Store and Google Play metadata as plain-text YAML and Markdown under `store/` (or `store.dir`): top-level `listing.yaml` (`version: 1`) and per-locale `<locale>/listing.yaml` (`version: 1`, unknown keys refused) plus optional `description.md`, `release_notes.md`, `promotional_text.md` and `screenshots/`.
+Keep App Store and Google Play metadata as plain-text YAML and Markdown under `store/` (or `store.dir`): top-level `listing.yaml` (`version: 1`) and per-locale `<locale>/listing.yaml` (`version: 1`, unknown keys refused) plus optional `description.md`, `release_notes.md`, `promotional_text.md` and `screenshots/`. Keep optional App Store age rating, content rights, non-exempt encryption (with optional document and build IDs) and custom EULA declarations in `store/app_store/declarations.yaml` (`version: 1`, unknown keys refused); `nsgo publish -store appstore` validates it before any request, diffs against live App Store Connect state (printing the diff on `-dry-run` when credentials are set), and patches only what differs. Declaring `age_rating` there suppresses the `compliance.app_store.age_rating` store-build reminder ([App Store declarations](https://nsgo.dev/docs/building/stores.md#app-store-declarations)).
 
 ```sh
 nsgo publish -store all -dry-run                  # validate lengths, required fields, locales and media
