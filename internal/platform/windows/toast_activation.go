@@ -66,9 +66,7 @@ type propVariant struct {
 // toastActivatorCLSID is stable for an app ID and does not need to be
 // stored in the package. Version 5 UUID bits keep the value a valid CLSID.
 func toastActivatorCLSID(id string) guid {
-	if id == "" {
-		id = "dev.nsgo.app"
-	}
+	id = toastAppID(id)
 	h := sha1Sum([]byte("nsgo-toast-activator:" + id))
 	h[6] = h[6]&0x0f | 0x50
 	h[8] = h[8]&0x3f | 0x80
@@ -164,23 +162,22 @@ func deleteUserRegistryTree(path string) {
 }
 
 func registerToastActivator(id string) {
-	if id == "" {
-		id = "dev.nsgo.app"
-	}
+	id = toastAppID(id)
 	// Packaged apps declare their activator in the package manifest and must
 	// not create a per-user LocalServer32 registration.
-	var n uint32
-	if r, _, _ := getCurrentPackageFullName.Call(uintptr(unsafe.Pointer(&n)), 0); r != 15700 {
+	if isPackagedApp() {
 		return
 	}
 	clsid := toastActivatorCLSID(id)
 	exe, err := os.Executable()
 	if err != nil {
+		log.Printf("nsgo: toast activator %s: executable path: %v", id, err)
 		return
 	}
 	command := fmt.Sprintf(`"%s" --nsgo-toast-activation`, exe)
 	path := `Software\Classes\CLSID\` + formatGUID(clsid) + `\LocalServer32`
 	if err := setUserRegistryString(path, "", command); err != nil {
+		log.Printf("nsgo: toast activator %s: LocalServer32: %v", id, err)
 		return
 	}
 	factory := newToastClassFactory()
@@ -188,6 +185,7 @@ func registerToastActivator(id string) {
 	hr, _, _ := coRegisterClassObject.Call(uintptr(unsafe.Pointer(&clsid)), factory.ptr(), clsctxLocalServer, regclsMultipleUse,
 		uintptr(unsafe.Pointer(&cookie)))
 	if failed(hr) {
+		log.Print(hresultError("nsgo: toast activator CoRegisterClassObject", hr))
 		factory.release()
 		return
 	}
@@ -413,18 +411,14 @@ func dispatchToastActivation(ev driver.Event) {
 
 // unregisterToast removes the current user's activator registration and AppUserModelID of the app, as the uninstaller runs it with --nsgo-unregister-toast.
 func unregisterToast(id string) {
-	if id == "" {
-		id = "dev.nsgo.app"
-	}
+	id = toastAppID(id)
 	deleteUserRegistryTree(`Software\Classes\CLSID\` + formatGUID(toastActivatorCLSID(id)))
 	deleteUserRegistryTree(`Software\Classes\AppUserModelId\` + id)
 }
 
 // setToastActivatorShortcut stamps the shortcut at path with the app's AppUserModelID and toast activator, as the installer runs it with --nsgo-register-toast once it made the Start menu shortcut.
 func setToastActivatorShortcut(path, id string) {
-	if id == "" {
-		id = "dev.nsgo.app"
-	}
+	id = toastAppID(id)
 	clsid := toastActivatorCLSID(id)
 	var link *comObject
 	hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidShellLink)), 0, clsctxInprocServer,

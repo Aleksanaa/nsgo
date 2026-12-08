@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func TestToastActivationPreservesCompleteIDs(t *testing.T) {
@@ -63,5 +65,35 @@ func TestToastIdentityBoundsTagsWithoutCollidingWithShortIDs(t *testing.T) {
 	}
 	if !toastMatches("", "any", toastGroup) || !toastMatches("", "any", toastLongGroup) || toastMatches("", "any", "other") {
 		t.Fatal("close-all must match both owned groups only")
+	}
+}
+
+func TestToastAppID(t *testing.T) {
+	if got := toastAppID(""); got != "dev.nsgo.app" {
+		t.Fatalf("toastAppID(empty) = %q, want dev.nsgo.app", got)
+	}
+	if got := toastAppID("moe.aleksana.crychic"); got != "moe.aleksana.crychic" {
+		t.Fatalf("toastAppID(explicit) = %q, want moe.aleksana.crychic", got)
+	}
+}
+
+func TestNotificationPermissionFromSetting(t *testing.T) {
+	tests := []struct {
+		name    string
+		hr      uintptr
+		setting int32
+		want    int
+	}{
+		{"enabled", 0, 0, driver.NotificationsGranted},
+		{"disabled for app", 0, 1, driver.NotificationsDenied},
+		{"disabled for user", 0, 2, driver.NotificationsDenied},
+		{"disabled by policy", 0, 3, driver.NotificationsDenied},
+		{"first run missing settings entry", uintptr(hrToastSettingNotFound), 0, driver.NotificationsGranted},
+		{"other failure", 0x80004005, 0, driver.NotificationsUnavailable},
+	}
+	for _, tt := range tests {
+		if got := notificationPermissionFromSetting(tt.hr, tt.setting); got != tt.want {
+			t.Errorf("%s: notificationPermissionFromSetting(%#x, %d) = %d, want %d", tt.name, tt.hr, tt.setting, got, tt.want)
+		}
 	}
 }

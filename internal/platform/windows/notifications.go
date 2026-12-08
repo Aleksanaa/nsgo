@@ -122,12 +122,21 @@ func comApartment() {
 // toasts is the toast notifier and the toasts showing, by the app's ID,
 // which the main thread keeps.
 var toasts struct {
-	once     sync.Once
-	notifier *comObject
-	aumid    string
-	packaged bool
-	shown    map[string]*comObject
-	repeats  *toastRepeatManager
+	notifier   *comObject
+	aumid      string
+	registered string
+	packaged   bool
+	failStep   string
+	failHR     uintptr
+	shown      map[string]*comObject
+	repeats    *toastRepeatManager
+}
+
+func isPackagedApp() bool {
+	var n uint32
+	// APPMODEL_ERROR_NO_PACKAGE: the app is no package's.
+	r, _, _ := getCurrentPackageFullName.Call(uintptr(unsafe.Pointer(&n)), 0)
+	return r != 15700
 }
 
 // hstring makes a WinRT string of s, which deleteHString frees.
@@ -159,65 +168,100 @@ func activationFactory(name string, iid *guid) *comObject {
 	return f
 }
 
-// toastNotifier returns the app's toast notifier, nil where it has none:
-// an MSIX's own, else one named by the app's ID, which it registers.
+func logToastFailure(step string, hr uintptr) {
+	if toasts.failStep == step && toasts.failHR == hr {
+		return
+	}
+	toasts.failStep, toasts.failHR = step, hr
+	log.Print(hresultError("nsgo: "+step, hr))
+}
+
+// toastNotifier returns the app's toast notifier, nil while it cannot be made:
+// an MSIX's own, else one named by the app's ID, which it registers. A failure
+// is not cached, as its cause may pass, and is logged once per distinct error.
 func (w *window) toastNotifier() *comObject {
-	toasts.once.Do(func() {
+	if toasts.notifier != nil {
+		return toasts.notifier
+	}
+	if toasts.shown == nil {
 		toasts.shown = map[string]*comObject{}
-		var n uint32
-		// APPMODEL_ERROR_NO_PACKAGE: the app is no package's.
-		r, _, _ := getCurrentPackageFullName.Call(uintptr(unsafe.Pointer(&n)), 0)
-		toasts.packaged = r != 15700
-		statics := activationFactory("Windows.UI.Notifications.ToastNotificationManager", &iidToastManagerStatics)
-		if statics == nil {
-			return
+	}
+	toasts.packaged = isPackagedApp()
+	h := hstring("Windows.UI.Notifications.ToastNotificationManager")
+	var statics *comObject
+	hr, _, _ := roGetActivationFactory.Call(h, uintptr(unsafe.Pointer(&iidToastManagerStatics)), uintptr(unsafe.Pointer(&statics)))
+	deleteHString(h)
+	if failed(hr) || statics == nil {
+		logToastFailure("ToastNotificationManager activation factory", hr)
+		return nil
+	}
+	defer statics.release()
+	var notifier *comObject
+	if toasts.packaged {
+		if hr := statics.call(toastStaticsCreateNotifier, uintptr(unsafe.Pointer(&notifier))); failed(hr) || notifier == nil {
+			logToastFailure("CreateToastNotifier", hr)
+			return nil
 		}
-		defer statics.release()
-		var notifier *comObject
-		if toasts.packaged {
-			if failed(statics.call(toastStaticsCreateNotifier, uintptr(unsafe.Pointer(&notifier)))) {
-				return
-			}
-		} else {
-			toasts.aumid = w.opts.ID
-			if toasts.aumid == "" {
-				toasts.aumid = "dev.nsgo.app"
-			}
-			registerAUMID(toasts.aumid, w.opts.Title)
-			id := hstring(toasts.aumid)
-			hr := statics.call(toastStaticsCreateNotifierWithID, id, uintptr(unsafe.Pointer(&notifier)))
-			deleteHString(id)
-			if failed(hr) {
-				return
+	} else {
+		toasts.aumid = toastAppID(w.opts.ID)
+		if toasts.registered != toasts.aumid {
+			if registerAUMID(toasts.aumid, w.opts.Title) {
+				toasts.registered = toasts.aumid
 			}
 		}
-		toasts.notifier = notifier
-	})
+		id := hstring(toasts.aumid)
+		hr := statics.call(toastStaticsCreateNotifierWithID, id, uintptr(unsafe.Pointer(&notifier)))
+		deleteHString(id)
+		if failed(hr) || notifier == nil {
+			logToastFailure("CreateToastNotifier("+toasts.aumid+")", hr)
+			return nil
+		}
+	}
+	toasts.notifier = notifier
+	toasts.failStep, toasts.failHR = "", 0
 	return toasts.notifier
 }
 
-// registerAUMID gives the current user's AppUserModelID id the app's
-// name and icon, which its toasts show.
-func registerAUMID(id, name string) {
+// registerAUMID gives the current user's AppUserModelID id the app's name,
+// icon, and COM toast activator, which unpackaged toasts need.
+func registerAUMID(id, name string) bool {
+	id = toastAppID(id)
 	var key syscall.Handle
 	path := `Software\Classes\AppUserModelId\` + id
-	if r, _, _ := regCreateKeyExW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(wide(path))), 0, 0, 0,
-		syscall.KEY_WRITE, 0, uintptr(unsafe.Pointer(&key)), 0); r != 0 {
-		return
+	const (
+		regOptionVolatile        = 1
+		errorChildMustBeVolatile = 1021
+	)
+	r, _, _ := regCreateKeyExW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(wide(path))), 0, 0, 0,
+		syscall.KEY_WRITE, 0, uintptr(unsafe.Pointer(&key)), 0)
+	if r == errorChildMustBeVolatile {
+		// Some Windows 11 builds leave AppUserModelId volatile; fall back so registration still succeeds.
+		r, _, _ = regCreateKeyExW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(wide(path))), 0, 0, regOptionVolatile,
+			syscall.KEY_WRITE, 0, uintptr(unsafe.Pointer(&key)), 0)
+	}
+	if r != 0 {
+		log.Printf("nsgo: register AppUserModelId %s: %v", id, syscall.Errno(r))
+		return false
 	}
 	defer syscall.RegCloseKey(key)
-	set := func(name, value string) {
+	set := func(valName, value string) bool {
 		v := syscall.StringToUTF16(value)
-		regSetValueExW.Call(uintptr(key), uintptr(unsafe.Pointer(wide(name))), 0, syscall.REG_SZ,
-			uintptr(unsafe.Pointer(&v[0])), uintptr(len(v)*2))
+		if r, _, _ := regSetValueExW.Call(uintptr(key), uintptr(unsafe.Pointer(wide(valName))), 0, syscall.REG_SZ,
+			uintptr(unsafe.Pointer(&v[0])), uintptr(len(v)*2)); r != 0 {
+			log.Printf("nsgo: register AppUserModelId %s %s: %v", id, valName, syscall.Errno(r))
+			return false
+		}
+		return true
 	}
 	if name == "" {
 		name = filepath.Base(os.Args[0])
 	}
-	set("DisplayName", name)
+	ok := set("DisplayName", name)
+	ok = set("CustomActivator", formatGUID(toastActivatorCLSID(id))) && ok
 	if icon := appIconPNG(id); icon != "" {
 		set("IconUri", icon)
 	}
+	return ok
 }
 
 // appIconPNG writes the executable's icon as a PNG in the app's cache
@@ -244,6 +288,9 @@ func appIconPNG(id string) string {
 		return ""
 	}
 	path := filepath.Join(dir, "notification-icon.png")
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, buf.Bytes()) {
+		return path
+	}
 	if os.MkdirAll(dir, 0o755) != nil || os.WriteFile(path, buf.Bytes(), 0o644) != nil {
 		return ""
 	}
@@ -318,12 +365,12 @@ func (w *window) notificationSetting() int {
 	if n := w.toastNotifier(); n != nil {
 		// NotificationSetting: Enabled, then the ways it is turned off.
 		var setting int32
-		if !failed(n.call(toastNotifierSetting, uintptr(unsafe.Pointer(&setting)))) {
-			if setting == 0 {
-				return driver.NotificationsGranted
-			}
-			return driver.NotificationsDenied
+		hr := n.call(toastNotifierSetting, uintptr(unsafe.Pointer(&setting)))
+		status := notificationPermissionFromSetting(hr, setting)
+		if status == driver.NotificationsUnavailable {
+			log.Print(hresultError("nsgo: toast notifier setting", hr))
 		}
+		return status
 	}
 	return driver.NotificationsUnavailable
 }
@@ -568,6 +615,7 @@ func (w *window) showToast(n driver.Notification) bool {
 	doc := toastDocument(n, launch)
 	factory := activationFactory("Windows.UI.Notifications.ToastNotification", &iidToastFactory)
 	if doc == nil || factory == nil {
+		log.Printf("nsgo: show toast %q: xml=%v factory=%v", n.ID, doc != nil, factory != nil)
 		doc.release()
 		factory.release()
 		return false
@@ -577,9 +625,11 @@ func (w *window) showToast(n driver.Notification) bool {
 	factory.release()
 	doc.release()
 	if failed(hr) {
+		log.Print(hresultError("nsgo: create toast", hr))
 		return false
 	}
 	if !setToastIdentity(toast, &iidToastNotification2, n.ID) {
+		log.Printf("nsgo: show toast %q: failed to set tag/group", n.ID)
 		toast.release()
 		return false
 	}
@@ -609,7 +659,8 @@ func (w *window) showToast(n driver.Notification) bool {
 	var token eventToken
 	toast.call(toastAddActivated, pressed.ptr(), uintptr(unsafe.Pointer(&token)))
 	pressed.release()
-	if failed(notifier.call(toastNotifierShow, toast.ptr())) {
+	if hr := notifier.call(toastNotifierShow, toast.ptr()); failed(hr) {
+		log.Print(hresultError("nsgo: show toast", hr))
 		toast.release()
 		return false
 	}

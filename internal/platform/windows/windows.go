@@ -721,6 +721,11 @@ func Run(app engine.App, opts Options) {
 	refreshTimeZone()
 	if opts.test == nil {
 		opts.LaunchedAtLogin = opts.LaunchedAtLogin || packagedLoginLaunch()
+		if opts.ID != "" && opts.RegisterToast == "" && !opts.UnregisterToast && !isPackagedApp() {
+			if registerAUMID(opts.ID, opts.Title) {
+				toasts.registered = opts.ID
+			}
+		}
 		setProcessAppUserModelID(opts.ID)
 	}
 	// The installer's and uninstaller's runs come first: handed off to a running copy, they would never stamp the shortcut or remove the registration.

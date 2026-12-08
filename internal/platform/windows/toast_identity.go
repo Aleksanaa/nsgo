@@ -17,7 +17,35 @@ import (
 const (
 	toastGroup     = "nsgo"
 	toastLongGroup = "nsgo.long"
+
+	// HRESULT_FROM_WIN32(ERROR_NOT_FOUND), returned by IToastNotifier::get_Setting
+	// for an unpackaged app before Windows records its first notification.
+	hrToastSettingNotFound uint32 = 0x80070490
 )
+
+func toastAppID(id string) string {
+	if id == "" {
+		return "dev.nsgo.app"
+	}
+	return id
+}
+
+// notificationPermissionFromSetting maps IToastNotifier::get_Setting's HRESULT
+// and NotificationSetting enum to a driver.Notifications* status. Before an
+// unpackaged app has shown a toast, Windows has no per-app settings entry yet
+// and fails with ERROR_NOT_FOUND, which means notifications are not disabled.
+func notificationPermissionFromSetting(hr uintptr, setting int32) int {
+	if int32(hr) < 0 {
+		if uint32(hr) == hrToastSettingNotFound {
+			return driver.NotificationsGranted
+		}
+		return driver.NotificationsUnavailable
+	}
+	if setting == 0 {
+		return driver.NotificationsGranted
+	}
+	return driver.NotificationsDenied
+}
 
 func toastIdentity(id string) (tag, group string) {
 	if len(utf16.Encode([]rune(id))) <= 16 {
