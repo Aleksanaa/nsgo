@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -25,19 +26,33 @@ const linkRows = 32
 var urlPattern = regexp.MustCompile("(?i)\\b(?:(?:https?|ftp|ssh|git|gemini|gopher|ipfs|ipns)://|mailto:|tel:|magnet:\\?|news:)" +
 	"[^\\s<>\"'`\\\\^|\\x{2500}-\\x{259f}，。；：！？、（）《》「」『』“”‘’【】…]+")
 
+// Link is a link the user activated in a View.
+type Link struct {
+	URL    string // the URL, or a file:// URL for a local path
+	Path   string // absolute local path when the link names an existing file or folder, else ""
+	Line   int    // 1-based line from a trailing :line[:col] suffix, 0 when absent
+	Column int    // 1-based column, 0 when absent
+}
+
 // link is a link the viewport shows.
 type link struct {
-	url   string
-	path  string // local file, opened through Scope.OpenFile
-	spans []linkSpan
+	url    string
+	path   string // local file, opened through Scope.OpenFile
+	line   int
+	column int
+	spans  []linkSpan
 }
 
 // linkSpan is a link's cells in a row of the viewport, x0 to x1 inclusive.
 type linkSpan struct{ y, x0, x1 int }
 
+func (l link) target() Link {
+	return Link{URL: l.url, Path: l.path, Line: l.line, Column: l.column}
+}
+
 // same reports whether l is o, in the same cells.
 func (l link) same(o link) bool {
-	return l.url == o.url && slices.Equal(l.spans, o.spans)
+	return l.target() == o.target() && slices.Equal(l.spans, o.spans)
 }
 
 // cells returns the columns the link takes in row y of the viewport.
@@ -107,6 +122,7 @@ func linkAtDirectory(term *vt.Terminal, col, row int, dir string) link {
 		return link{}
 	}
 	var uri, path string
+	var line, column int
 	start, end := i, i+1
 	if uri = term.Hyperlink(ref); uri != "" {
 		same := func(c gridCell) bool {
@@ -123,7 +139,7 @@ func linkAtDirectory(term *vt.Terminal, col, row int, dir string) link {
 		uri = text[start:end]
 	}
 	if uri == "" && dir != "" {
-		start, end, path = findPath(text, i, dir)
+		start, end, path, line, column = findPath(text, i, dir)
 	} else if strings.HasPrefix(strings.ToLower(uri), "file:") && dir != "" {
 		path = existingPath(uri, dir)
 	}
@@ -137,7 +153,7 @@ func linkAtDirectory(term *vt.Terminal, col, row int, dir string) link {
 		return link{}
 	}
 	_, rows := term.Size()
-	return link{url: uri, path: path, spans: linkSpans(term, cells[start:end], y-row, rows)}
+	return link{url: uri, path: path, line: line, column: column, spans: linkSpans(term, cells[start:end], y-row, rows)}
 }
 
 // wrappedText returns the text of the line that screen row y is a row of,
@@ -251,7 +267,23 @@ func localFilePath(raw string) string {
 var pathTokens = regexp.MustCompile("'[^'\\r\\n]+'|\"[^\"\\r\\n]+\"|[^\\s<>\"'`|\\x{2500}-\\x{259f}]+")
 var pathPosition = regexp.MustCompile(`:[0-9]+(?::[0-9]+)?$`)
 
-func findPath(text string, at int, dir string) (start, end int, path string) {
+func parsePathPosition(s string) (line, col int) {
+	lineStr, colStr, hasCol := strings.Cut(strings.TrimPrefix(s, ":"), ":")
+	line, err := strconv.Atoi(lineStr)
+	if err != nil || line <= 0 {
+		return 0, 0
+	}
+	if !hasCol {
+		return line, 0
+	}
+	col, err = strconv.Atoi(colStr)
+	if err != nil || col <= 0 {
+		return line, 0
+	}
+	return line, col
+}
+
+func findPath(text string, at int, dir string) (start, end int, path string, line, col int) {
 	for _, m := range pathTokens.FindAllStringIndex(text, -1) {
 		if at < m[0] {
 			break
@@ -268,16 +300,19 @@ func findPath(text string, at int, dir string) (start, end int, path string) {
 				start++
 			}
 		}
+		line, col = 0, 0
 		for end > start {
 			if p := existingPath(text[start:end], dir); p != "" && at >= start && at < end {
-				return start, end, p
+				return start, end, p, line, col
 			}
 			r, n := utf8.DecodeLastRuneInString(text[start:end])
 			if strings.ContainsRune(")]},.;:!?", r) {
 				end -= n
+				line, col = 0, 0
 				continue
 			}
 			if suffix := pathPosition.FindStringIndex(text[start:end]); suffix != nil {
+				line, col = parsePathPosition(text[start+suffix[0] : end])
 				end = start + suffix[0]
 				continue
 			}
@@ -285,7 +320,7 @@ func findPath(text string, at int, dir string) (start, end int, path string) {
 		}
 		break
 	}
-	return 0, 0, ""
+	return 0, 0, "", 0, 0
 }
 
 func existingPath(raw, dir string) string {

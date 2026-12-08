@@ -25,11 +25,13 @@ import (
 // Command+C on Apple platforms and Control+Shift+C elsewhere; paste
 // Command+V, or Control+Shift+V; Ref gives them to the app's menus.
 //
-// Links, programs' hyperlinks (OSC 8) and URLs printed as text, underline
-// faintly under the mouse, fully with a hand with Command held, or Control
-// off Apple platforms, when a click opens URLs with Scope.OpenURL and
-// existing local paths with Scope.OpenFile. Relative paths use the shell's
-// OSC 7 directory, or Options.Dir before a local shell reports one.
+// Links, programs' hyperlinks (OSC 8), URLs printed as text and existing
+// local paths, underline faintly under the mouse, fully with a hand with
+// Command held, or Control off Apple platforms. A modifier-click calls
+// OnOpenLink first when set; if nil or it returns false, URLs open with
+// Scope.OpenURL and existing local paths with Scope.OpenFile. Relative
+// paths use the shell's OSC 7 directory, or Options.Dir before a local
+// shell reports one.
 //
 // On touch screens a bar of the keys software keyboards lack shows over
 // the keyboard while the view has the focus, and the grid keeps to what
@@ -104,6 +106,10 @@ type View struct {
 	// OnSizeChange receives the size of the screen in cells as the view
 	// sets it.
 	OnSizeChange func(cols, rows int)
+	// OnOpenLink, when set, sees an activated link first. Returning true means
+	// the app handled it; false falls back to Scope.OpenFile for local paths
+	// and Scope.OpenURL for URLs.
+	OnOpenLink func(Link) bool
 	// Ref, when set, is bound to the view as it mounts.
 	Ref *Ref
 
@@ -255,13 +261,13 @@ type view struct {
 	// link is the link under the mouse, hover the cell of the viewport the
 	// mouse is over while hovered, armed that the key opening links is
 	// held, linkOn that the mouse shows a hand as a press would open link,
-	// and pressedLink the URL a press on a link opens as it ends there.
+	// and pressedLink the link a press opens as it ends there.
 	link                         link
 	hover                        [2]int
 	hovered                      bool
 	armed                        bool
 	linkOn                       *core.Signal[bool]
-	pressedLink                  string
+	pressedLink                  Link
 	promptPress                  gridCell
 	promptPressed, promptDragged bool
 
@@ -1197,7 +1203,7 @@ func (v *view) pressDown(e core.PressEvent) {
 	v.promptPressed, v.promptDragged = false, false
 	if v.opensLinks(e.Modifiers) {
 		if l := t.linkAt(col, row); l.url != "" {
-			v.pressedLink = l.url
+			v.pressedLink = l.target()
 			return
 		}
 	}
@@ -1346,22 +1352,18 @@ func (v *view) pressUp(e core.PressEvent) {
 		}
 		return
 	}
-	if url := v.pressedLink; url != "" && t != nil {
-		v.pressedLink = ""
+	if pressed := v.pressedLink; pressed.URL != "" && t != nil {
+		v.pressedLink = Link{}
 		col, row, _, _ := v.cellAt(e.Position)
 		t.mu.Lock()
 		var target link
 		if t.term != nil {
 			target = t.linkAt(col, row)
 		}
-		same := target.url == url
+		same := target.target() == pressed
 		t.mu.Unlock()
 		if same {
-			if target.path != "" {
-				v.cx.OpenFile(core.SharedFile{Path: target.path}, nil)
-			} else {
-				v.cx.OpenURL(url, nil)
-			}
+			v.openLink(target.target())
 		}
 		return
 	}
@@ -1384,4 +1386,15 @@ func (v *view) pressUp(e core.PressEvent) {
 	}
 	t.mu.Unlock()
 	t.redraw()
+}
+
+func (v *view) openLink(l Link) {
+	if v.p.OnOpenLink != nil && v.p.OnOpenLink(l) {
+		return
+	}
+	if l.Path != "" {
+		v.cx.OpenFile(core.SharedFile{Path: l.Path}, nil)
+	} else {
+		v.cx.OpenURL(l.URL, nil)
+	}
 }

@@ -69,5 +69,5 @@ view := terminal.View{
 
 ## 链接与剪贴板
 
-- Command 点击（Windows 和 Linux 上是 Control 点击）打开 URL 和本地文件路径。在 `View` 上设置 `NoLinkHighlight: true` 可关闭 OSC 8 超链接、识别到的 URL 和本地路径的悬停下划线，同时保持修饰键点击打开功能独立可用。
+- Command 点击（Windows 和 Linux 上是 Control 点击）激活 OSC 8 超链接、识别到的 URL 和存在的本地文件路径，默认分别用 `Scope.OpenURL` 和 `Scope.OpenFile` 打开。在 `View` 上设置 `OnOpenLink` 可先拦截激活并收到 `Link`（包含 `URL`、解析后的绝对 `Path`，以及存在末尾 `:line[:col]` 后缀时的 1-based `Line` 和 `Column`）；返回 `true` 表示已处理或阻止打开，返回 `false` 或留空则回退到默认行为。在 `View` 上设置 `NoLinkHighlight: true` 可关闭悬停下划线，同时保持修饰键点击激活功能独立可用。
 - 除非 `AllowClipboardRead` 和 `AllowClipboardWrite` 允许，程序不能读写剪贴板。

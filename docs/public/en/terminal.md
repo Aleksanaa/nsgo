@@ -73,5 +73,5 @@ To encode or send named keystrokes programmatically (such as `"ctrl+shift+left"`
 
 ## Links and the clipboard
 
-- Command-click (Control-click on Windows and Linux) opens URLs and local file paths. Set `NoLinkHighlight: true` on `View` to turn off the hover underline on OSC 8 hyperlinks, detected URLs and local paths without disabling modifier-click activation.
+- Command-click (Control-click on Windows and Linux) activates OSC 8 hyperlinks, detected URLs and existing local paths, opening URLs with `Scope.OpenURL` and local paths with `Scope.OpenFile` by default. Set `OnOpenLink` on `View` to intercept activation with a `Link` (`URL`, resolved absolute `Path`, and 1-based `Line` and `Column` from a trailing `:line[:col]` suffix when present); return true to handle or suppress the link, or false to fall back to the default. Set `NoLinkHighlight: true` on `View` to turn off the hover underline without disabling modifier-click activation.
 - Programs cannot read or write the clipboard unless `AllowClipboardRead` and `AllowClipboardWrite` allow it.

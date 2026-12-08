@@ -427,3 +427,31 @@ func TestStyledTerminalForwardsNewViewOptions(t *testing.T) {
 	var got string
 	app.WaitUntil(2*time.Second, func() bool { got += conn.take(); return got == "\x1bb" })
 }
+
+func TestStyledTerminalForwardsOnOpenLink(t *testing.T) {
+	conn := newPipeConn()
+	term := newTestTerminal(t, conn)
+	var opened baseterminal.Link
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return uiterminal.View{
+			Terminal: term,
+			TestID:   "term",
+			OnOpenLink: func(l baseterminal.Link) bool {
+				opened = l
+				return true
+			},
+			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+		}
+	}, nsgotest.Size(480, 240), nsgotest.Environment(desktopLight))
+	term.Feed([]byte("\x1b[2J\x1b[Hhttps://example.com/ui"))
+	app.Settle()
+
+	app.PressAtWith("id:term-screen", core.Point{X: 30, Y: 12}, core.Modifiers{Platform: true})
+	app.Settle()
+	if opened != (baseterminal.Link{URL: "https://example.com/ui"}) {
+		t.Fatalf("opened link = %+v, want https://example.com/ui", opened)
+	}
+	if len(app.OpenedURLs) != 0 {
+		t.Fatalf("handled link fell back to OpenURL: %v", app.OpenedURLs)
+	}
+}

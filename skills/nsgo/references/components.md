@@ -96,7 +96,7 @@ Use `ReadClipboardItems` and `WriteClipboardItems` to save and restore native cl
 - Use `mobile.Immersive(cx, on)` for the window or set `StatusBar.Immersive` on a page or dialog. Read its system insets from `cx.Env().SafeArea()`.
 - A hidden Windows or Linux title bar keeps the application menu accessible through Alt alone, F10 and Alt plus a top-level label’s first letter or digit; app bindings still take precedence, and Escape restores keyboard focus ([services](https://nsgo.dev/docs/services.md)).
 
-Terminal path links use the shell’s OSC 7 directory, or `terminal.Options.Dir` for a local shell before its first directory report. Quote paths with spaces; modifier-click opens existing local files/folders through `Scope.OpenFile`, and URL links use `Scope.OpenURL`. Remote authorities are not local paths. [Components](https://nsgo.dev/docs/ui.md)
+Terminal path links use the shell’s OSC 7 directory, or `terminal.Options.Dir` for a local shell before its first directory report. Quote paths with spaces; modifier-click calls `View.OnOpenLink` first (with `Link` carrying `URL`, resolved `Path`, and 1-based `Line`/`Column` from a trailing `:line[:col]` suffix) and falls back to `Scope.OpenFile` for existing local files/folders and `Scope.OpenURL` for URLs when unset or returning false. Remote authorities are not local paths. [Terminal](https://nsgo.dev/docs/terminal.md)
 
 Android Live Activity actions reach `widget.OnAction` without opening the Activity while the posting engine runs; keep that engine alive for actions, and use the notification content tap to reopen the app. [Live Activities](https://nsgo.dev/docs/live-activities.md#presses).
 
