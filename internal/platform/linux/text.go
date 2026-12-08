@@ -57,12 +57,12 @@ type textSource struct {
 	fonts []driver.FontExtent
 }
 
-// textLayout is a prepared text laid out at its final width. The engine
-// measures it with Pango on its own thread; the main thread builds the
-// PangoLayout it draws from the same plain data, so both use one font
-// configuration.
+// textLayout is a prepared text laid out at its final width. In windowed mode
+// Pango shapes and lays it out on the GTK main thread using GTK's default font
+// map; in windowless mode it runs under headlessPangoMu.
 type textLayout struct {
 	textSource
+	w      *window
 	width  driver.Points
 	height driver.Points
 
@@ -80,12 +80,12 @@ type textLayout struct {
 	// carets hit-tests the lines, read when first asked.
 	carets driver.LazyCarets
 
-	// The main thread's PangoLayout, made lazily for hit-testing, Cairo
-	// drawing or fallback rendering, and freed by Release.
+	// The main thread's PangoLayout, made lazily for Cairo drawing or
+	// fallback rendering, and freed by Release.
 	layout uintptr
 
-	// Shaped glyph runs extracted on the engine thread so the main thread
-	// builds GskTextNode directly without re-shaping with Pango/HarfBuzz.
+	// Shaped glyph runs extracted during Layout so snapshot builds
+	// GskTextNode directly without re-shaping with Pango/HarfBuzz.
 	runs      []shapedRun
 	runsBuilt bool
 
@@ -129,8 +129,11 @@ type pangoGlyphItem struct {
 }
 
 // shapedRun is one shaped Pango glyph run ready to become a GskTextNode on the
-// main thread.
+// main thread. In windowed mode font holds a direct reference to the main-thread
+// PangoFont from GTK's default font map; in windowless mode font is 0 and
+// fontDesc names the font for mainFont.
 type shapedRun struct {
+	font     uintptr
 	fontDesc string
 	x        float32
 	baseline float32
@@ -146,13 +149,17 @@ type attachmentBox struct {
 	shown bool
 }
 
-// preparedText is a text shaped on the engine thread.
+// preparedText is a text prepared for measurement and layout.
 type preparedText struct {
 	textSource
-	w      *window
-	layout uintptr // the engine thread's PangoLayout, reused across measures
-	width  driver.Points
-	height driver.Points
+	w           *window
+	layout      uintptr // PangoLayout reused across measures on GTK's main thread (or under headlessPangoMu)
+	width       driver.Points
+	height      driver.Points
+	lastLimit   int32
+	lastW       int32
+	lastH       int32
+	hasMeasured bool
 }
 
 // Prepare implements core.TextEngine.
@@ -162,9 +169,11 @@ func (w *window) Prepare(t *driver.AttributedText) driver.PreparedText {
 	if len(t.Attachments) > 0 {
 		src.atts = append([]driver.TextAttachment(nil), t.Attachments...)
 		src.fonts = make([]driver.FontExtent, len(t.Attachments))
-		for i, at := range t.Attachments {
-			src.fonts[i] = w.fontExtent(src.styleAt(at.Offset).Font, src.ui)
-		}
+		w.runPango(func() {
+			for i, at := range t.Attachments {
+				src.fonts[i] = w.fontExtentLocked(src.styleAt(at.Offset).Font, src.ui)
+			}
+		})
 	}
 	return &preparedText{w: w, textSource: src}
 }
@@ -227,18 +236,32 @@ type pangoItem struct {
 	analysis                 pangoAnalysis
 }
 
-// measureContext returns the Pango context the engine thread measures
-// with, made on first use from a font map of its own. It is never the
-// default context, which belongs to the main thread.
+// measureContext returns the Pango context for direction rtl. In windowed mode
+// it runs on the GTK main thread and shares GTK's default PangoCairoFontMap so
+// measurement, direct GskTextNode rendering and hit-testing match GTK pixel for
+// pixel. In windowless mode each context owns its own font map.
 func (w *window) measureContext(rtl bool) uintptr {
 	i := 0
 	if rtl {
 		i = 1
 	}
 	if w.measureMap[i] == 0 {
-		w.measureMap[i] = newTextContext(rtl)
+		if w.windowed {
+			w.measureMap[i] = newDefaultTextContext(rtl)
+		} else {
+			w.measureMap[i] = newTextContext(rtl)
+		}
 	}
 	return w.measureMap[i]
+}
+
+// newDefaultTextContext creates a PangoContext backed by GTK's default
+// PangoCairoFontMap (which is borrowed, never unreffed) with base direction rtl.
+func newDefaultTextContext(rtl bool) uintptr {
+	fontMap := pangoCairoFontMapGetDefault()
+	context := pangoFontMapCreateContext(fontMap)
+	pangoContextSetBaseDir(context, textDirection(rtl))
+	return context
 }
 
 // newTextContext gives the context a font map of its own. The context retains the map, so the map's initial reference belongs here only.
@@ -250,8 +273,9 @@ func newTextContext(rtl bool) uintptr {
 	return context
 }
 
-// releaseTextContexts drops both threads' contexts once their users have stopped, or before they prepare text again with new fonts.
-func (w *window) releaseTextContexts() {
+// releaseTextContextsLocked drops w's Pango contexts and cached font metrics.
+// Callers must be on the GTK main thread (windowed) or hold headlessPangoMu.
+func (w *window) releaseTextContextsLocked() {
 	for font := range w.fontDescs {
 		if font != 0 {
 			gObjectUnref(font)
@@ -264,14 +288,28 @@ func (w *window) releaseTextContexts() {
 			w.measureMap[i] = 0
 		}
 	}
-	w.hitMu.Lock()
-	for i, context := range w.hitMap {
-		if context != 0 {
-			gObjectUnref(context)
-			w.hitMap[i] = 0
-		}
+	clear(w.extents)
+	clear(w.capHeights)
+	clear(w.lineMetrics)
+}
+
+// releaseTextContexts drops w's Pango contexts and cached font metrics once
+// their users have stopped, or before preparing text again with new fonts.
+func (w *window) releaseTextContexts() {
+	if w == nil {
+		return
 	}
-	w.hitMu.Unlock()
+	if !w.windowed {
+		headlessPangoMu.Lock()
+		defer headlessPangoMu.Unlock()
+		w.releaseTextContextsLocked()
+		return
+	}
+	if onGtkThread() {
+		w.releaseTextContextsLocked()
+		return
+	}
+	w.runPango(w.releaseTextContextsLocked)
 }
 
 // fontDescriptionString returns font's absolute-size Pango description string
@@ -320,8 +358,16 @@ func textDirection(rtl bool) int32 {
 }
 
 // fontExtent returns the vertical metrics of f, from a line of "x" in
-// it: its ascent and descent, and the top of the x's ink, its system families in the UI font ui. The engine thread calls it; it caches what it measured.
+// it: its ascent and descent, and the top of the x's ink, its system families in the UI font ui.
 func (w *window) fontExtent(f driver.Font, ui string) driver.FontExtent {
+	var e driver.FontExtent
+	w.runPango(func() {
+		e = w.fontExtentLocked(f, ui)
+	})
+	return e
+}
+
+func (w *window) fontExtentLocked(f driver.Font, ui string) driver.FontExtent {
 	key := fontKey{driver.FontKeyOf(f), ui}
 	if e, ok := w.extents[key]; ok {
 		return e
@@ -586,11 +632,14 @@ func setAttributeRange(attr uintptr, start, end uint32) {
 	*(*uint32)(unsafe.Add(cPointer(attr), 12)) = end
 }
 
-// measure shapes and measures the text at width, in Pango units of the
-// engine thread's font map, keeping fractional points for the core to
-// round up to a device pixel.
-func (p *preparedText) measure(width driver.Points) driver.Size {
+// measureLocked shapes and measures the text at width, in Pango units,
+// keeping fractional points for the core to round up to a device pixel.
+// Callers must be on the GTK main thread (windowed) or hold headlessPangoMu.
+func (p *preparedText) measureLocked(width driver.Points) driver.Size {
 	limit := p.pangoWidth(width, false)
+	if p.layout != 0 && p.hasMeasured && p.lastLimit == limit {
+		return pangoMeasuredSize(p.lastW, p.lastH, width, limit)
+	}
 	if p.layout == 0 {
 		p.layout = newLayout(p.w.measureContext(p.style.RTL), &p.textSource, width)
 	} else {
@@ -601,6 +650,7 @@ func (p *preparedText) measure(width driver.Points) driver.Size {
 	if spaced := p.spacedWidth(limit); spaced > w {
 		w = spaced
 	}
+	p.lastLimit, p.lastW, p.lastH, p.hasMeasured = limit, w, h, true
 	return pangoMeasuredSize(w, h, width, limit)
 }
 
@@ -649,25 +699,38 @@ func (p *preparedText) letterSpaced() bool {
 
 // Measure implements core.PreparedText.
 func (p *preparedText) Measure(maxWidth driver.Points) driver.Size {
-	size := p.measure(maxWidth)
+	limit := p.pangoWidth(maxWidth, false)
+	if p.hasMeasured && p.lastLimit == limit {
+		size := pangoMeasuredSize(p.lastW, p.lastH, maxWidth, limit)
+		p.width, p.height = size.Width, size.Height
+		return size
+	}
+	var size driver.Size
+	if !p.w.runPango(func() {
+		size = p.measureLocked(maxWidth)
+	}) {
+		return driver.Size{Width: p.width, Height: p.height}
+	}
 	p.width, p.height = size.Width, size.Height
 	return size
 }
 
 // Layout implements core.PreparedText.
 func (p *preparedText) Layout(size driver.Size) driver.TextLayout {
-	// Measure once at the final width so the engine's layout and the
-	// main thread's agree on the text's height.
-	measured := p.measure(size.Width)
 	src := p.textSource
 	src.spans = append([]driver.TextSpan(nil), p.spans...)
-	l := &textLayout{textSource: src, width: size.Width, height: measured.Height}
-	p.placeBackgrounds(l)
-	p.placeDecorations(l)
-	p.placeAttachments(l)
-	p.placeLines(l)
-	p.placeRuns(l)
 	w := p.w
+	l := &textLayout{textSource: src, w: w, width: size.Width}
+	w.runPango(func() {
+		// Measure once at the final width so layout and drawing agree on height.
+		measured := p.measureLocked(size.Width)
+		l.height = measured.Height
+		p.placeBackgrounds(l)
+		p.placeDecorations(l)
+		p.placeAttachments(l)
+		p.placeLines(l)
+		p.placeRuns(l)
+	})
 	l.carets.Set(func() driver.CaretLayout { return l.caretLines(w) })
 	return l
 }
@@ -724,14 +787,22 @@ func (p *preparedText) placeRuns(l *textLayout) {
 		if !ellipsis && len(p.spans) > 0 {
 			style = p.styleAt(offset)
 		}
-		reqSize := style.Font.Size
-		if reqSize <= 0 {
-			reqSize = p.style.Font.Size
-		}
-		desc := p.w.fontDescriptionString(font, reqSize)
-		if desc == "" {
-			l.runs = nil
-			return
+		var (
+			runFont uintptr
+			desc    string
+		)
+		if p.w != nil && p.w.windowed {
+			runFont = font
+		} else {
+			reqSize := style.Font.Size
+			if reqSize <= 0 {
+				reqSize = p.style.Font.Size
+			}
+			desc = p.w.fontDescriptionString(font, reqSize)
+			if desc == "" {
+				l.runs = nil
+				return
+			}
 		}
 		var logical pangoRectangle
 		pangoLayoutIterGetRunExtents(iter, nil, &logical)
@@ -752,7 +823,8 @@ func (p *preparedText) placeRuns(l *textLayout) {
 		// GskTextNode.
 		if k := len(l.runs); k > 0 {
 			last := &l.runs[k-1]
-			if last.fontDesc == desc && last.color == color && last.baseline == basePt && last.endUnits == logical.X {
+			sameFont := (runFont != 0 && last.font == runFont) || (runFont == 0 && last.fontDesc == desc)
+			if sameFont && last.color == color && last.baseline == basePt && last.endUnits == logical.X {
 				start := len(last.glyphs)
 				last.glyphs = slices.Grow(last.glyphs, n)[:start+n]
 				for i := range src {
@@ -770,7 +842,11 @@ func (p *preparedText) placeRuns(l *textLayout) {
 			g.attr &= pangoGlyphVisAttrMask
 			glyphs[i] = g
 		}
+		if runFont != 0 {
+			gObjectRef(runFont)
+		}
 		l.runs = append(l.runs, shapedRun{
+			font:     runFont,
 			fontDesc: desc,
 			x:        float32(fromPango(logical.X)),
 			baseline: basePt,
@@ -794,20 +870,19 @@ func (l *textLayout) RangeRects(start, end int, out []driver.Bounds) []driver.Bo
 }
 
 // caretLines reads where the lines' characters are from a PangoLayout of
-// the text as the main thread draws it, made on a context of hit
-// testing's own so either thread may ask: each cluster's logical extents,
-// its direction from the sign of its position's width.
+// the text as the main thread draws it, dispatched onto the GTK main thread
+// in windowed mode (or under headlessPangoMu in windowless mode) so either
+// thread may ask safely.
 func (l *textLayout) caretLines(w *window) driver.CaretLayout {
-	w.hitMu.Lock()
-	defer w.hitMu.Unlock()
-	i := 0
-	if l.style.RTL {
-		i = 1
-	}
-	if w.hitMap[i] == 0 {
-		w.hitMap[i] = newTextContext(l.style.RTL)
-	}
-	pl := pangoLayoutNew(w.hitMap[i])
+	var out driver.CaretLayout
+	w.runPango(func() {
+		out = l.caretLinesLocked(w)
+	})
+	return out
+}
+
+func (l *textLayout) caretLinesLocked(w *window) driver.CaretLayout {
+	pl := pangoLayoutNew(w.measureContext(l.style.RTL))
 	defer gObjectUnref(pl)
 	applyLayout(pl, &l.textSource, l.width, true)
 	text := l.text
@@ -893,12 +968,12 @@ func (p *preparedText) placeLines(l *textLayout) {
 		pangoLayoutIterGetLineExtents(iter, &ink, &logical)
 		baseline := pangoLayoutIterGetBaseline(iter)
 		font := p.styleAt(from).Font
-		ext := p.w.fontExtent(font, p.ui)
+		ext := p.w.fontExtentLocked(font, p.ui)
 		l.lines = append(l.lines, driver.TextLine{Start: min(from, len(p.text)), End: min(to, len(p.text)),
 			Bounds: driver.Bounds{Origin: driver.Point{X: fromPango(logical.X), Y: fromPango(logical.Y)},
 				Size: driver.Size{Width: fromPango(logical.Width), Height: fromPango(logical.Height)}},
 			Ascender: fromPango(baseline - logical.Y), Descender: fromPango(logical.Y + logical.Height - baseline),
-			CapHeight: p.w.capHeight(font, p.ui), XHeight: ext.XHeight})
+			CapHeight: p.w.capHeightLocked(font, p.ui), XHeight: ext.XHeight})
 		if pangoLayoutIterNextLine(iter) == 0 {
 			break
 		}
@@ -908,8 +983,8 @@ func (p *preparedText) placeLines(l *textLayout) {
 // TextLines implements core.LineLayout.
 func (l *textLayout) TextLines() []driver.TextLine { return l.lines }
 
-// capHeight returns the height of f's capitals, from the ink of an "H", its system families in the UI font ui. The engine thread calls it; it caches what it measured.
-func (w *window) capHeight(f driver.Font, ui string) driver.Points {
+// capHeightLocked returns the height of f's capitals, from the ink of an "H", its system families in the UI font ui.
+func (w *window) capHeightLocked(f driver.Font, ui string) driver.Points {
 	key := fontKey{driver.FontKeyOf(f), ui}
 	if h, ok := w.capHeights[key]; ok {
 		return h
@@ -960,7 +1035,7 @@ func (p *preparedText) placeBackgrounds(l *textLayout) {
 			if a >= b {
 				continue
 			}
-			font := p.w.fontExtent(sp.Style.Font, p.ui)
+			font := p.w.fontExtentLocked(sp.Style.Font, p.ui)
 			top, bottom := bg.VerticalBounds(font.Ascent + font.Descent)
 			h := float64(bottom - top)
 			if h <= 0 {
@@ -997,8 +1072,8 @@ type lineMetrics struct {
 	strike, strikeThickness       driver.Points
 }
 
-// fontLines returns f's decoration lines, its system families in the UI font ui. The engine thread calls it; it caches what it read.
-func (w *window) fontLines(f driver.Font, ui string) lineMetrics {
+// fontLinesLocked returns f's decoration lines, its system families in the UI font ui.
+func (w *window) fontLinesLocked(f driver.Font, ui string) lineMetrics {
 	key := fontKey{driver.FontKeyOf(f), ui}
 	if m, ok := w.lineMetrics[key]; ok {
 		return m
@@ -1070,7 +1145,7 @@ func (p *preparedText) placeDecorations(l *textLayout) {
 				continue
 			}
 			st := r.style
-			m := p.w.fontLines(st.Font, p.ui)
+			m := p.w.fontLinesLocked(st.Font, p.ui)
 			color := st.Color
 			if st.DecorationColor != 0 {
 				color = st.DecorationColor
@@ -1266,8 +1341,10 @@ func (l *textLayout) Attachment(i int) (driver.Bounds, bool) {
 // Release implements core.PreparedText.
 func (p *preparedText) Release() {
 	if p.layout != 0 {
-		gObjectUnref(p.layout)
+		layout := p.layout
 		p.layout = 0
+		p.hasMeasured = false
+		p.w.deferRelease(pangoRelease{kind: releaseGObject, ptr: layout})
 	}
 }
 
@@ -1311,7 +1388,14 @@ func mainFont(desc string) uintptr {
 		}
 	}
 	if mainFonts.fontMap == 0 {
-		mainFonts.fontMap = pangoCairoFontMapGetDefault()
+		if onGtkThread() {
+			if fm := pangoCairoFontMapGetDefault(); fm != 0 {
+				gObjectRef(fm)
+				mainFonts.fontMap = fm
+			}
+		} else {
+			mainFonts.fontMap = pangoCairoFontMapNew()
+		}
 		if mainFonts.fontMap == 0 {
 			return 0
 		}
@@ -1353,6 +1437,10 @@ func clearMainFonts() {
 		gObjectUnref(mainFonts.context)
 		mainFonts.context = 0
 	}
+	if mainFonts.fontMap != 0 {
+		gObjectUnref(mainFonts.fontMap)
+		mainFonts.fontMap = 0
+	}
 }
 
 func fillScratchGlyphString(glyphs []pangoGlyphInfo) uintptr {
@@ -1378,7 +1466,10 @@ func (l *textLayout) buildDirectNode(x, y driver.Points) (uintptr, bool) {
 	fx, fy := float32(x), float32(y)
 	if len(l.runs) == 1 && len(l.over) == 0 {
 		run := &l.runs[0]
-		font := mainFont(run.fontDesc)
+		font := run.font
+		if font == 0 {
+			font = mainFont(run.fontDesc)
+		}
 		if font == 0 {
 			return 0, false
 		}
@@ -1390,7 +1481,10 @@ func (l *textLayout) buildDirectNode(x, y driver.Points) (uintptr, bool) {
 	snap := gtkSnapshotNew()
 	for i := range l.runs {
 		run := &l.runs[i]
-		font := mainFont(run.fontDesc)
+		font := run.font
+		if font == 0 {
+			font = mainFont(run.fontDesc)
+		}
 		if font == 0 {
 			if n := gtkSnapshotFreeToNode(snap); n != 0 {
 				gskRenderNodeUnref(n)
@@ -1595,17 +1689,57 @@ func (l *textLayout) glyphAt(x, y driver.Points) int {
 // Height returns the height the text laid out at.
 func (l *textLayout) Height() driver.Points { return l.height }
 
-// Release implements core.TextLayout on the main thread.
+// Release implements core.TextLayout. It may be called on the GTK main thread
+// (when a mounted view drops its layout) or on another goroutine (when a
+// pending or fitted layout is discarded before mounting).
 func (l *textLayout) Release() {
-	if l.node != 0 {
-		gskRenderNodeUnref(l.node)
-		l.node = 0
-	}
+	node := l.node
+	layout := l.layout
+	runs := l.runs
+	l.node = 0
 	l.nodeReady = false
-	if l.layout != 0 {
-		gObjectUnref(l.layout)
-		l.layout = 0
+	l.layout = 0
+	l.runs = nil
+
+	if l.w != nil && l.w.windowed && !onGtkThread() {
+		var objs []pangoRelease
+		if node != 0 {
+			objs = append(objs, pangoRelease{kind: releaseGskRenderNode, ptr: node})
+		}
+		if layout != 0 {
+			objs = append(objs, pangoRelease{kind: releaseGObject, ptr: layout})
+		}
+		for i := range runs {
+			if runs[i].font != 0 {
+				objs = append(objs, pangoRelease{kind: releaseGObject, ptr: runs[i].font})
+			}
+		}
+		if len(objs) > 0 {
+			l.w.deferRelease(objs...)
+		}
+		return
 	}
+
+	release := func() {
+		if node != 0 {
+			gskRenderNodeUnref(node)
+		}
+		if layout != 0 {
+			gObjectUnref(layout)
+		}
+		for i := range runs {
+			if runs[i].font != 0 {
+				gObjectUnref(runs[i].font)
+			}
+		}
+	}
+	if l.w == nil || !l.w.windowed {
+		headlessPangoMu.Lock()
+		release()
+		headlessPangoMu.Unlock()
+		return
+	}
+	release()
 }
 
 // fontKey is what the engine thread's font metrics are cached by: a font, and the UI font its system families took.

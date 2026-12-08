@@ -141,12 +141,10 @@ func TestEmbeddedViewCloseReleasesMountedTree(t *testing.T) {
 				released := make(map[uintptr]bool)
 				notify := purego.NewCallback(func(data, object uintptr) { released[object] = true })
 				var contexts []uintptr
-				for _, group := range [][2]uintptr{w.measureMap, w.hitMap} {
-					for _, context := range group {
-						if context != 0 {
-							contexts = append(contexts, context)
-							weakRef(context, notify, 0)
-						}
+				for _, context := range w.measureMap {
+					if context != 0 {
+						contexts = append(contexts, context)
+						weakRef(context, notify, 0)
 					}
 				}
 				embedded.Close()
@@ -159,7 +157,7 @@ func TestEmbeddedViewCloseReleasesMountedTree(t *testing.T) {
 						t.Errorf("the closed embedded tree retains view %d", v.id)
 					}
 				}
-				if w.measureMap != [2]uintptr{} || w.hitMap != [2]uintptr{} {
+				if w.measureMap != [2]uintptr{} {
 					t.Error("the closed view retains its text contexts")
 				}
 				for _, context := range contexts {

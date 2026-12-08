@@ -355,18 +355,20 @@ type window struct {
 	// previewRequests counts QuickLook's requests and closes, so one waiting for its parent opens only while it is the latest.
 	previewRequests uint64
 	// resized is a commit the main thread stopped waiting for during a busy allocation. The next allocation observes its completion before waiting for the newer size.
-	resized       <-chan struct{}
-	started       bool
-	handle        uintptr
-	measureMap    [2]uintptr // the engine thread's Pango contexts, left to right and right to left
-	hitMap        [2]uintptr // hit testing's, used under hitMu from either thread
-	hitMu         sync.Mutex
-	extents       map[fontKey]driver.FontExtent // the engine thread's font metrics
-	capHeights    map[fontKey]driver.Points     // and capital heights
-	lineMetrics   map[fontKey]lineMetrics       // and decoration lines
-	fontDescs     map[uintptr]string            // engine-thread PangoFont -> absolute description string
-	pressConsumed bool
-	pressedDown   bool
+	resized        <-chan struct{}
+	started        bool
+	handle         uintptr
+	windowed       bool
+	textClosed     chan struct{}
+	textClosedFlag atomic.Bool
+	textCloseOnce  sync.Once
+	measureMap     [2]uintptr                    // Pango contexts (LTR and RTL), on GTK's main thread (windowed) or under headlessPangoMu (windowless)
+	extents        map[fontKey]driver.FontExtent // cached font metrics
+	capHeights     map[fontKey]driver.Points     // and capital heights
+	lineMetrics    map[fontKey]lineMetrics       // and decoration lines
+	fontDescs      map[uintptr]string            // windowless PangoFont -> absolute description string
+	pressConsumed  bool
+	pressedDown    bool
 	// windowMove is a press on a window drag region that has not moved the window yet (input.go).
 	windowMove *windowMove
 	// selecting is the selection of an area, and selected the texts
@@ -517,6 +519,7 @@ func start(app engine.App, opts Options) (*window, error) {
 	}
 	setProgramIdentity(opts.ID)
 	runtime.LockOSThread()
+	markGtkThread()
 	registerFonts(opts.Fonts)
 	preferGLOnNvidia()
 	if !gtkDisplayReady() {
@@ -554,10 +557,12 @@ func start(app engine.App, opts Options) (*window, error) {
 // embedded.
 func newWindow(opts Options, embedded bool) *window {
 	w := &window{
-		entries: map[uintptr]*view{},
-		natives: map[uintptr]*view{},
-		trays:   map[uint32]*linuxTray{},
-		appID:   opts.ID,
+		entries:    map[uintptr]*view{},
+		natives:    map[uintptr]*view{},
+		trays:      map[uint32]*linuxTray{},
+		appID:      opts.ID,
+		windowed:   true,
+		textClosed: make(chan struct{}),
 
 		actionRefs: map[uintptr]menuRef{},
 		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, CustomCursor: true, Gamepads: true},
@@ -722,6 +727,7 @@ func NewView(app engine.App, opts Options) (*View, error) {
 		return nil, fmt.Errorf("the Linux backend needs GTK 4, Pango and Cairo: %w", err)
 	}
 	runtime.LockOSThread()
+	markGtkThread()
 	registerFonts(opts.Fonts)
 	if !gtkDisplayReady() {
 		return nil, errors.New("no display")
@@ -841,15 +847,45 @@ func postLoopCall(fn func()) {
 
 // run runs GTK's default main context until the window closes.
 func (w *window) run() {
+	markGtkThread()
 	serveLoop(func() bool {
+		drainPangoWork(false)
 		loopCalls.drain()
 		if w.closing {
 			return false
 		}
 		gMainContextIteration(0, 1)
+		drainPangoWork(false)
 		loopCalls.drain()
 		return !w.closing
 	})
+}
+
+// closeEngine stops the engine while continuing to drain pure Pango requests on
+// the GTK main thread so an in-flight commit or OnQuit handler waiting on Pango
+// finishes cleanly without deadlocking until QuitTimeout.
+func (w *window) closeEngine(forced bool) {
+	if w.engine == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if forced {
+			w.engine.CloseForForcedQuit()
+		} else {
+			w.engine.Close()
+		}
+	}()
+	for {
+		drainPangoWork(false)
+		select {
+		case <-done:
+			drainPangoWork(false)
+			return
+		case <-pangoWork.wake:
+		}
+	}
 }
 
 // stop ends the engine, destroys the native components still showing
@@ -858,8 +894,10 @@ func (w *window) stop() {
 	w.restoreMenuFocus()
 	w.devFrame.close()
 	if !w.closing {
-		w.engine.Close()
+		w.closeEngine(false)
 	}
+	w.closeText()
+	drainPangoWork(false)
 	w.clearMenuBar()
 	if nh := natives.Load(); nh != nil {
 		nh.closeAll(w)
@@ -876,7 +914,7 @@ func (w *window) stop() {
 	if fn, ok := linuxCustomCursorClose.Get(); ok {
 		fn(w)
 	}
-	w.releaseTextContexts()
+	w.releaseTextContextsLocked()
 	// The handle stays registered: GTK may still call a callback of a
 	// window whose loop has stopped as its widgets are finalized.
 }
@@ -1073,7 +1111,7 @@ func (w *window) shutdown(forced bool) {
 	w.restoreMenuFocus()
 	w.shieldScroll.reset()
 	if forced {
-		w.engine.CloseForForcedQuit()
+		w.closeEngine(true)
 		engine.SyncStorage()
 	}
 	w.unwatchSession()
@@ -1146,8 +1184,10 @@ func (w *window) shutdown(forced bool) {
 		stopYielding()
 	}
 	if !forced && w.engine != nil {
-		w.engine.Close()
+		w.closeEngine(false)
 	}
+	w.closeText()
+	drainPangoWork(false)
 	w.stopPerf()
 	if w.primary && gMainContextWakeup != nil {
 		gMainContextWakeup(0)
@@ -1214,7 +1254,9 @@ func (w *window) releaseSurface() {
 	if fn, ok := linuxCustomCursorClose.Get(); ok {
 		fn(w)
 	}
-	w.releaseTextContexts()
+	w.closeText()
+	drainPangoWork(false)
+	w.releaseTextContextsLocked()
 	if w.win != 0 {
 		gtkWindowDestroy(w.win)
 	}

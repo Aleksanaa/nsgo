@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"sync"
 	"time"
 	"unsafe"
 
@@ -25,43 +24,18 @@ func PlatformTextEngine() driver.TextEngine {
 }
 
 type headlessTextEngine struct {
-	mu  sync.Mutex
 	w   window
 	gen uint64
 }
 
 func (e *headlessTextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	headlessPangoMu.Lock()
 	if g := fontGeneration.Load(); g != e.gen {
-		e.w.releaseTextContexts()
-		clear(e.w.extents)
+		e.w.releaseTextContextsLocked()
 		e.gen = g
 	}
-	return &headlessPreparedText{e: e, p: e.w.Prepare(t)}
-}
-
-type headlessPreparedText struct {
-	e *headlessTextEngine
-	p driver.PreparedText
-}
-
-func (p *headlessPreparedText) Measure(maxWidth driver.Points) driver.Size {
-	p.e.mu.Lock()
-	defer p.e.mu.Unlock()
-	return p.p.Measure(maxWidth)
-}
-
-func (p *headlessPreparedText) Layout(size driver.Size) driver.TextLayout {
-	p.e.mu.Lock()
-	defer p.e.mu.Unlock()
-	return p.p.Layout(size)
-}
-
-func (p *headlessPreparedText) Release() {
-	p.e.mu.Lock()
-	defer p.e.mu.Unlock()
-	p.p.Release()
+	headlessPangoMu.Unlock()
+	return e.w.Prepare(t)
 }
 
 func (p *canvasPlayer) canvasImage(src driver.ImageSource) *imageSlot {
@@ -84,6 +58,52 @@ func (p *canvasPlayer) offscreenSurface(off *driver.OffscreenCanvas) *offscreenE
 	return p.w.offscreenSurface(p.v, off)
 }
 
+// preloadDrawingPictures loads and decodes all external image sources referenced
+// by d (and nested offscreen drawings) in pure Go before acquiring Cairo/Pango,
+// so network and disk I/O neither hold headlessPangoMu nor block the GTK thread.
+func preloadDrawingPictures(ctx context.Context, d *driver.Drawing) (map[string]*picture, map[string]error) {
+	pics := map[string]*picture{}
+	errs := map[string]error{}
+	seen := map[*driver.OffscreenCanvas]bool{}
+	var walk func(*driver.Drawing)
+	walk = func(cur *driver.Drawing) {
+		if cur == nil {
+			return
+		}
+		for i := range cur.Ops {
+			imgSrc := cur.Image(&cur.Ops[i])
+			if imgSrc == nil || imgSrc.Pixels != nil {
+				continue
+			}
+			if imgSrc.Offscreen != nil {
+				if !seen[imgSrc.Offscreen] {
+					seen[imgSrc.Offscreen] = true
+					walk(imgSrc.Offscreen.Drawing)
+				}
+				continue
+			}
+			key := imgSrc.Key()
+			if pics[key] != nil || errs[key] != nil {
+				continue
+			}
+			data, err := imageload.Load(ctx, *imgSrc, nil)
+			var pic *picture
+			if err == nil {
+				pic, err = decode(ctx, data)
+			}
+			if err != nil {
+				errs[key] = fmt.Errorf("linux: render image: %w", err)
+			} else if pic == nil {
+				errs[key] = errors.New("linux: cannot render image")
+			} else {
+				pics[key] = pic
+			}
+		}
+	}
+	walk(d)
+	return pics, errs
+}
+
 // RenderDrawing plays a recording into owned premultiplied RGBA pixels using
 // Cairo and Pango without opening a window or GTK display.
 func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.RGBA, error) {
@@ -94,15 +114,21 @@ func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.R
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	fontconfig.mu.Lock()
-	textCtx := newTextContext(false)
-	fontconfig.mu.Unlock()
-	defer gObjectUnref(textCtx)
+	pics, picErrs := preloadDrawingPictures(ctx, d)
 
+	headlessPangoMu.Lock()
+	defer headlessPangoMu.Unlock()
+	textCtx := newTextContext(false)
+	defer gObjectUnref(textCtx)
+	return renderDrawingLocked(ctx, d, size, scale, textCtx, pics, picErrs)
+}
+
+func renderDrawingLocked(ctx context.Context, d *driver.Drawing, size driver.Size, scale float64, textCtx uintptr, pics map[string]*picture, picErrs map[string]error) (*image.RGBA, error) {
 	r := &drawingRenderer{
 		ctx:        ctx,
 		textCtx:    textCtx,
-		pics:       map[string]*picture{},
+		pics:       pics,
+		picErrs:    picErrs,
 		images:     map[renderImageKey]*imageSlot{},
 		offscreens: map[*driver.OffscreenCanvas]*offscreenEntry{},
 		visiting:   map[*driver.OffscreenCanvas]bool{},
@@ -133,6 +159,7 @@ type drawingRenderer struct {
 	ctx        context.Context
 	textCtx    uintptr
 	pics       map[string]*picture
+	picErrs    map[string]error
 	images     map[renderImageKey]*imageSlot
 	offscreens map[*driver.OffscreenCanvas]*offscreenEntry
 	visiting   map[*driver.OffscreenCanvas]bool
@@ -213,6 +240,10 @@ func (r *drawingRenderer) image(src driver.ImageSource) *imageSlot {
 	}
 	pic := r.pics[srcKey]
 	if pic == nil {
+		if err := r.picErrs[srcKey]; err != nil {
+			r.err = err
+			return nil
+		}
 		data, err := imageload.Load(r.ctx, src, nil)
 		if err == nil {
 			pic, err = decode(r.ctx, data)
@@ -267,8 +298,29 @@ func (w *window) renderDrawing(count uint32, req *driver.RenderDrawingRequest) {
 		w.engine.Dispatch(driver.RenderDrawingResult(count, nil, errors.New("linux: no drawing")))
 		return
 	}
+	driver.MaybeEnableCanvasImages((*window)(nil))
+	driver.MaybeEnableCanvasVertices((*window)(nil))
 	go func() {
-		img, err := RenderDrawing(req.Drawing, req.Size, req.Scale)
-		w.engine.Dispatch(driver.RenderDrawingResult(count, img, err))
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		pics, picErrs := preloadDrawingPictures(ctx, req.Drawing)
+		if !w.windowed {
+			headlessPangoMu.Lock()
+			textCtx := newTextContext(false)
+			img, err := renderDrawingLocked(ctx, req.Drawing, req.Size, req.Scale, textCtx, pics, picErrs)
+			gObjectUnref(textCtx)
+			headlessPangoMu.Unlock()
+			w.engine.Dispatch(driver.RenderDrawingResult(count, img, err))
+			return
+		}
+		w.post(func() {
+			if w.closing {
+				return
+			}
+			textCtx := newDefaultTextContext(false)
+			defer gObjectUnref(textCtx)
+			img, err := renderDrawingLocked(ctx, req.Drawing, req.Size, req.Scale, textCtx, pics, picErrs)
+			w.engine.Dispatch(driver.RenderDrawingResult(count, img, err))
+		})
 	}()
 }

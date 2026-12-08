@@ -1259,8 +1259,15 @@ func (w *window) keyDown(keycode, keyval, state uint32, repeat bool) bool {
 		w.engine.Dispatch(ev)
 		return false
 	}
-	consumed := w.engine.DispatchKeyDown(ev)
-	return consumed && !modifier
+	done := w.engine.DispatchKeyDownAsync(ev)
+	for {
+		drainPangoWork(false)
+		select {
+		case consumed := <-done:
+			return consumed && !modifier
+		case <-pangoWork.wake:
+		}
+	}
 }
 
 // keyUp reports the key at keycode coming up, to the view that heard its down (View.OnKeyUp) or to none, with the name its down had, when its down was reported (keyDown), wherever the focus is now.

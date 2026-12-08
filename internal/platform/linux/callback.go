@@ -11,6 +11,7 @@ var (
 	cbCloseRequest uintptr
 	cbApply        uintptr
 	cbRun          uintptr
+	cbPangoWork    uintptr
 	cbWindowState  uintptr
 	cbMapped       uintptr
 	cbLevelMapped  uintptr
@@ -128,6 +129,7 @@ func init() {
 	cbMenuIconVisible = newCallback(menuIconVisibleCallback)
 	cbApply = newCallback(applyCallback)
 	cbRun = newCallback(runCallback)
+	cbPangoWork = newCallback(pangoWorkCallback)
 	cbWindowState = newCallback(windowStateCallback)
 	cbMapped = newCallback(mappedCallback)
 	cbLevelMapped = newCallback(levelMappedCallback)

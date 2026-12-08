@@ -481,11 +481,17 @@ func (w *window) resize(size driver.Size) {
 	}
 	timer := time.NewTimer(resizeWait)
 	defer timer.Stop()
-	select {
-	case <-done:
-		w.applyBatches()
-	case <-timer.C:
-		w.resized = done
+	for {
+		drainPangoWork(false)
+		select {
+		case <-done:
+			w.applyBatches()
+			return
+		case <-pangoWork.wake:
+		case <-timer.C:
+			w.resized = done
+			return
+		}
 	}
 }
 

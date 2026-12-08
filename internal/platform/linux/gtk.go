@@ -122,6 +122,7 @@ var (
 	gGetMonotonicTime     func() int64
 	gSourceRemove         func(uint32)
 	gIdleAdd              func(uintptr, uintptr) uint32
+	gIdleAddFull          func(int32, uintptr, uintptr, uintptr) uint32
 	gFree                 func(uintptr)
 	gErrorFree            func(uintptr)
 	gSetPrgname           func(*byte)
@@ -534,6 +535,7 @@ func bind() {
 	bindSyscall(&gGetMonotonicTime, glibLib, "g_get_monotonic_time")
 	purego.RegisterLibFunc(&gSourceRemove, glibLib, "g_source_remove")
 	purego.RegisterLibFunc(&gIdleAdd, glibLib, "g_idle_add")
+	purego.RegisterLibFunc(&gIdleAddFull, glibLib, "g_idle_add_full")
 	purego.RegisterLibFunc(&gErrorFree, glibLib, "g_error_free")
 	purego.RegisterLibFunc(&gSetPrgname, glibLib, "g_set_prgname")
 	purego.RegisterLibFunc(&gStrfreev, glibLib, "g_strfreev")
