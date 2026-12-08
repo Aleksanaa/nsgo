@@ -29,7 +29,7 @@ The app holds whether it is open. `OnOpenChange` hears each request to close, wi
 - `NoCloseOnEscape` and `NoCloseOnBackdropPress` keep it open.
 - `Title`, `Description` and `Footer` fill it; `Bare` leaves the whole surface to `Children`.
 - `Leading` and `Trailing` put buttons, such as Cancel and Done, beside the title.
-- `Style` and `StyleFunc` restyle the surface.
+- `Style` and `StyleFunc` restyle the surface; `BackdropStyle` and `BackdropStyleFunc` restyle the backdrop.
 
 ## Sheets
 

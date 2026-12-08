@@ -469,3 +469,144 @@ func TestDialogStyleFunc(t *testing.T) {
 		})
 	}
 }
+
+// TestDialogBackdrop dims dark desktop dialogs more strongly than light ones, follows appearance changes in place, and lets BackdropStyle and BackdropStyleFunc override the backdrop on both presentations.
+func TestDialogBackdrop(t *testing.T) {
+	t.Run("default-follows-appearance", func(t *testing.T) {
+		e := desktopEnv
+		e.ReduceMotion = true
+		builds := 0
+		app, _ := start(t, e, func(*core.Scope) core.Node {
+			return core.View{Children: []core.Node{
+				Dialog{TestID: "dialog", Open: func() bool { return true }, Title: "Welcome",
+					Children: []core.Node{core.Func(func(*core.Scope) core.Node {
+						builds++
+						return core.Text{Content: "Body"}
+					})}},
+				AlertDialog{TestID: "alert", Open: func() bool { return true }, Title: "Confirm"},
+			}}
+		})
+		backdrop := func(id string) *nsgotest.View {
+			t.Helper()
+			p := app.Find(id).Parent
+			if p == nil || len(p.Children) == 0 {
+				t.Fatalf("%s has no backdrop sibling", id)
+			}
+			return p.Children[0]
+		}
+		dialogID := app.Find("dialog").ID
+		bg0 := backdrop("dialog")
+		if bg0.Style.Background != Black(0.18) {
+			t.Fatalf("light desktop dialog backdrop = %v, want %v", bg0.Style.Background, Black(0.18))
+		}
+		if got := backdrop("alert").Style.Background; got != Black(0.18) {
+			t.Fatalf("light desktop alert backdrop = %v, want %v", got, Black(0.18))
+		}
+
+		e.Dark = true
+		app.SetEnvironment(e)
+		bgDark := backdrop("dialog")
+		if bgDark.Style.Background != Black(0.5) {
+			t.Fatalf("dark desktop dialog backdrop = %v, want %v", bgDark.Style.Background, Black(0.5))
+		}
+		if got := backdrop("alert").Style.Background; got != Black(0.5) {
+			t.Fatalf("dark desktop alert backdrop = %v, want %v", got, Black(0.5))
+		}
+		if app.Find("dialog").ID != dialogID || bgDark.ID != bg0.ID || builds != 1 {
+			t.Fatalf("appearance change rebuilt the dialog or backdrop: dialog %v->%v backdrop %v->%v builds=%d", dialogID, app.Find("dialog").ID, bg0.ID, bgDark.ID, builds)
+		}
+
+		e.Dark = false
+		app.SetEnvironment(e)
+		if got := backdrop("dialog").Style.Background; got != Black(0.18) {
+			t.Fatalf("light desktop dialog backdrop after switch back = %v, want %v", got, Black(0.18))
+		}
+	})
+
+	t.Run("overrides", func(t *testing.T) {
+		each(t, func(t *testing.T, e core.Environment) {
+			e.ReduceMotion = true
+			var custom *core.Signal[bool]
+			builds := 0
+			static := core.Style{Background: Black(0.75)}
+			app, _ := start(t, e, func(cx *core.Scope) core.Node {
+				custom = core.NewSignal(cx, true)
+				colors := ColorsOf(cx)
+				return Dialog{TestID: "dialog", Open: func() bool { return true }, Title: "Custom",
+					BackdropStyle: static,
+					BackdropStyleFunc: func() core.Style {
+						if !custom.Get() {
+							return core.Style{}
+						}
+						return core.Style{Background: Alpha(colors.Text(), 0.25)}
+					},
+					Children: []core.Node{core.Func(func(*core.Scope) core.Node {
+						builds++
+						return core.Text{Content: "Body"}
+					})}}
+			})
+			backdrop := func() *nsgotest.View {
+				t.Helper()
+				return app.Find("dialog").Parent.Children[0]
+			}
+			check := func(dynamic bool) {
+				t.Helper()
+				want := static.Background
+				if dynamic {
+					palette := core.DefaultTheme().Light
+					if e.Dark {
+						palette = core.DefaultTheme().Dark
+					}
+					want = Alpha(palette.Text, 0.25)
+				}
+				if got := backdrop().Style.Background; got != want {
+					t.Fatalf("backdrop = %v, want %v", got, want)
+				}
+			}
+			check(true)
+			id, bgID := app.Find("dialog").ID, backdrop().ID
+			e.Dark = !e.Dark
+			app.SetEnvironment(e)
+			check(true)
+			if app.Find("dialog").ID != id || backdrop().ID != bgID || builds != 1 {
+				t.Fatal("restyle rebuilt the dialog or its backdrop")
+			}
+			app.Post(func() { custom.Set(false) })
+			app.Settle()
+			check(false)
+		})
+	})
+
+	t.Run("keeps-default-scrim-when-background-unset", func(t *testing.T) {
+		e := desktopEnv
+		e.Dark = true
+		e.ReduceMotion = true
+		app, _ := start(t, e, func(*core.Scope) core.Node {
+			return Dialog{TestID: "dialog", Open: func() bool { return true },
+				BackdropStyle: core.Style{BackdropFilters: []core.Filter{core.Blur(4)}},
+				Children:      []core.Node{core.Text{Content: "Body"}}}
+		})
+		bg := app.Find("dialog").Parent.Children[0]
+		if bg.Style.Background != Black(0.5) {
+			t.Fatalf("backdrop background = %v, want %v", bg.Style.Background, Black(0.5))
+		}
+		if bg.Style.Effects == nil || len(bg.Style.Effects.BackdropFilters) != 1 {
+			t.Fatalf("backdrop filters = %+v, want blur", bg.Style.Effects)
+		}
+	})
+
+	t.Run("transparent-override", func(t *testing.T) {
+		e := desktopEnv
+		e.Dark = true
+		e.ReduceMotion = true
+		app, _ := start(t, e, func(*core.Scope) core.Node {
+			return Dialog{TestID: "dialog", Open: func() bool { return true },
+				BackdropStyle: core.Style{Background: core.Transparent},
+				Children:      []core.Node{core.Text{Content: "Body"}}}
+		})
+		bg := app.Find("dialog").Parent.Children[0]
+		if bg.Style.Background != core.Transparent {
+			t.Fatalf("backdrop background = %v, want transparent", bg.Style.Background)
+		}
+	})
+}

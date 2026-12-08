@@ -55,6 +55,10 @@ type Dialog struct {
 	LabelFunc func() string
 	Role      core.Role
 	TestID    string
+	// BackdropStyle merges over the backdrop's default scrim on every presentation.
+	BackdropStyle core.Style
+	// BackdropStyleFunc merges over BackdropStyle and follows the signals it reads.
+	BackdropStyleFunc func() core.Style
 	// Style merges over the surface's.
 	Style core.Style
 	// StyleFunc merges over Style and follows the signals it reads.
@@ -117,7 +121,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 		return base.Sheet{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, OnConfirm: d.OnConfirm, NoCloseOnEscape: d.NoCloseOnEscape,
 			Role:                   d.Role,
 			NoCloseOnBackdropPress: d.NoCloseOnBackdropPress, CloseOnSwipe: !d.NoCloseOnBackdropPress, StartingStyle: d.StartingStyle, EndingStyle: d.EndingStyle,
-			BackdropStyle: scrim, PopupStyleFunc: func() core.Style { return d.surfaceStyle(sheetPanel(cx, core.PlaceBottom)) },
+			BackdropStyleFunc: func() core.Style { return d.backdropStyle(scrim) }, PopupStyleFunc: func() core.Style { return d.surfaceStyle(sheetPanel(cx, core.PlaceBottom)) },
 			Children: children, Label: label, LabelFunc: labelFunc, AccessibilityDescription: d.Description, AccessibilityDescriptionFunc: d.DescriptionFunc, TestID: d.TestID}
 	}
 	if d.Footer != nil {
@@ -140,7 +144,8 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 	}
 	return base.Dialog{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, OnConfirm: d.OnConfirm, Animation: core.ModalNone, NoCloseOnEscape: d.NoCloseOnEscape,
 		Role: d.Role, Label: label, LabelFunc: labelFunc, AccessibilityDescription: d.Description, AccessibilityDescriptionFunc: d.DescriptionFunc,
-		NoCloseOnBackdropPress: d.NoCloseOnBackdropPress, BackdropStyle: core.Style{Background: Black(0.18), Transition: dialogFade},
+		NoCloseOnBackdropPress: d.NoCloseOnBackdropPress, BackdropStyle: core.Style{Transition: dialogFade},
+		BackdropStyleFunc:     func() core.Style { return d.backdropStyle(FinOf(cx).Scrim().Style()) },
 		BackdropStartingStyle: core.Style{Opacity: core.Alpha(0)}, BackdropEndingStyle: core.Style{Opacity: core.Alpha(0)},
 		PopupStyle: popup, StartingStyle: dialogStarting, EndingStyle: dialogEnding,
 		PopupStyleFunc: func() core.Style {
@@ -152,6 +157,15 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 		LayerStyle: core.Style{JustifyContent: core.JustifyStart}, Before: []core.Node{spacer(above, func(f float32) float32 { return f })},
 		After:    []core.Node{spacer(below, func(f float32) float32 { return 1 - f }), dialogDragStrip(cx)},
 		Children: body, TestID: d.TestID}
+}
+
+// backdropStyle applies the app's overrides inside the backdrop's style binding, shared by the centered dialog and the sheet.
+func (d Dialog) backdropStyle(style core.Style) core.Style {
+	style = style.Merge(d.BackdropStyle)
+	if d.BackdropStyleFunc != nil {
+		style = style.Merge(d.BackdropStyleFunc())
+	}
+	return style
 }
 
 // surfaceStyle applies the app's overrides inside the panel's style binding, shared by the centered dialog and the sheet.

@@ -103,16 +103,28 @@ func TestThemes(t *testing.T) {
 				}
 			}
 		}
-		var menu, pill Finish
+		var menu, pill, lightScrim, darkScrim Finish
+		darkDesktop := desktopEnv
+		darkDesktop.Dark = true
 		start(t, desktopEnv, func(cx *core.Scope) core.Node {
 			cx.SetTheme(theme)
 			return core.View{TestID: "finish", StyleFunc: func() core.Style {
-				menu, pill = FinOf(cx).Menu(), FinOf(cx).Pill()
+				menu, pill, lightScrim = FinOf(cx).Menu(), FinOf(cx).Pill(), FinOf(cx).Scrim()
+				return core.Style{}
+			}}
+		})
+		start(t, darkDesktop, func(cx *core.Scope) core.Node {
+			cx.SetTheme(theme)
+			return core.View{TestID: "finish", StyleFunc: func() core.Style {
+				darkScrim = FinOf(cx).Scrim()
 				return core.Style{}
 			}}
 		})
 		if menu.Background != Alpha(theme.Light.Background, 0.92) || menu.Border != theme.Light.Border || pill.Background != theme.Light.Colors["raised"] {
 			t.Fatalf("finishes %v, %v do not follow the theme", menu, pill)
+		}
+		if lightScrim.Background != Black(0.18) || darkScrim.Background != Black(0.5) {
+			t.Fatalf("scrim finishes = light %v, dark %v; want %v, %v", lightScrim.Background, darkScrim.Background, Black(0.18), Black(0.5))
 		}
 	}
 }

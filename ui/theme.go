@@ -196,6 +196,10 @@ func (f Fins) Dialog() Finish {
 	return fin
 }
 
+// Scrim is the dim behind a desktop dialog: light on a light theme and
+// stronger on a dark one, where a faint black barely dims bright content.
+func (f Fins) Scrim() Finish { return f.shown().scrim }
+
 // floating is fin over the page's color, rimmed with the border's.
 func (f Fins) floating(fin Finish) Finish {
 	p := f.cx.Palette()
@@ -240,7 +244,7 @@ func (f Finish) Over(s core.Style) core.Style { return f.Style().Merge(s) }
 // controls and the knob, and a soft one under what floats. Fins gives
 // what floats the theme's colors.
 type finishes struct {
-	card, inset, field, raised, light, accent, track, knob, pill, chip, glass, menu, dialog Finish
+	card, inset, field, raised, light, accent, track, knob, pill, chip, glass, menu, dialog, scrim Finish
 }
 
 // Shadow is one of CSS's box-shadow layers: x, y, blur, spread, color.
@@ -267,6 +271,7 @@ var darkFinishes = finishes{
 	glass:  Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.3))), Backdrop: []core.Filter{core.Blur(20)}},
 	menu:   Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.3))), Backdrop: []core.Filter{core.Blur(24)}},
 	dialog: Finish{Shadows: shadows(Shadow(0, 8, 24, 0, Black(0.45))), Backdrop: []core.Filter{core.Blur(24)}},
+	scrim:  Finish{Background: Black(0.5)},
 }
 
 var lightFinishes = finishes{
@@ -276,6 +281,7 @@ var lightFinishes = finishes{
 	glass:  Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.14))), Backdrop: []core.Filter{core.Blur(20)}},
 	menu:   Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.14))), Backdrop: []core.Filter{core.Blur(24)}},
 	dialog: Finish{Shadows: shadows(Shadow(0, 8, 24, 0, Black(0.2))), Backdrop: []core.Filter{core.Blur(24)}},
+	scrim:  Finish{Background: Black(0.18)},
 }
 
 // Mono is the monospaced family, for code (API names, identifiers).
