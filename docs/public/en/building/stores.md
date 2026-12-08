@@ -212,6 +212,7 @@ store/
   data_safety.csv           # Google Play Data safety CSV export (optional)
   app_store/
     declarations.yaml       # version: 1, optional App Store age_rating, content_rights, encryption, eula
+    pricing.yaml            # version: 1, optional App Store availability, price schedule and pre-orders
   en-US/
     listing.yaml            # version: 1, title, subtitle, short_description, keywords, URLs, media
     description.md          # full description (optional file in place of YAML description)
@@ -341,6 +342,32 @@ content_rights: DOES_NOT_USE_THIRD_PARTY_CONTENT
 #   file: eula.txt                         # or inline text: "..."
 #   territories: [USA, CAN]                # 3-letter uppercase ISO 3166-1 alpha-3 codes
 ```
+
+### App Store availability, pricing and pre-orders
+
+Declare where an App Store app is sold, its price, scheduled price changes and pre-orders in `store/app_store/pricing.yaml`:
+
+```yaml
+version: 1
+territories: all                 # "all" or a list of ISO 3166-1 alpha-3/alpha-2 codes, e.g. [USA, CAN, JPN]
+available_in_new_territories: true
+base_territory: USA
+price: "4.99"                    # "free", a customer price in base_territory, or use price_point: <id>
+schedule:
+  - start_date: "2026-12-20"
+    end_date: "2026-12-27"       # optional exclusive end date (US Pacific); returns to base price after
+    price: "2.99"
+pre_order:
+  enabled: true
+  release_date: "2026-06-01"
+  territories:
+    JPN:
+      release_date: "2026-06-15"
+```
+
+- `nsgo publish -store appstore -dry-run` resolves each configured price to Apple's price point in `base_territory`, previews the equalized prices in other territories, and writes nothing; a price matching no price point fails before any write.
+- Re-running `nsgo publish -store appstore` applies availability, pre-orders and price schedules idempotently, skipping writes when App Store Connect already matches. Apple's API cannot change `available_in_new_territories` after initial creation; a mismatch fails before writing.
+- Google Play's API does not set a paid app's price or its distribution countries (only in-app products); configure them in Play Console. Validation rejects Play pricing fields (`google_play.price`, `google_play.countries`, or `store/google_play/pricing.yaml`) rather than ignoring them.
 
 ### Store compliance
 

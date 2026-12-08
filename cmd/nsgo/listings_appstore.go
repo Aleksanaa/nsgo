@@ -34,6 +34,14 @@ type appStoreClient struct {
 	baseURL    string
 	httpClient *http.Client
 	tokenFunc  func(ctx context.Context) (string, error)
+	now        func() time.Time
+}
+
+func (c *appStoreClient) currentTime() time.Time {
+	if c != nil && c.now != nil {
+		return c.now()
+	}
+	return time.Now()
 }
 
 func newAppStoreClientFromEnv() (*appStoreClient, error) {
@@ -346,6 +354,22 @@ func uploadAppStoreListingsResult(ctx context.Context, listings *storeListings, 
 			}
 		} else if wantPhased {
 			phasedOp = phasedSyncCreate
+		}
+	}
+
+	// Plan availability and pricing read-only before any write so an unknown
+	// territory or unresolvable price point fails before modifying App Store Connect.
+	var pricingPlan *appStorePricingPlan
+	if listings.AppStorePricing != nil {
+		var planErr error
+		pricingPlan, planErr = client.planAppStorePricing(ctx, appID, listings.AppStorePricing, false)
+		if planErr != nil {
+			return appStoreListingsResult{}, planErr
+		}
+	}
+	if pricingPlan != nil {
+		if err := client.applyAppStorePricing(ctx, pricingPlan); err != nil {
+			return appStoreListingsResult{}, err
 		}
 	}
 

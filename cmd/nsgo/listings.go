@@ -97,6 +97,10 @@ type googlePlayManifestConfig struct {
 	Track           string              `yaml:"track"`
 	DataSafety      string              `yaml:"data_safety"`
 	Testers         map[string][]string `yaml:"testers"`
+	Price           rejectedYAMLField   `yaml:"price"`
+	Pricing         rejectedYAMLField   `yaml:"pricing"`
+	Countries       rejectedYAMLField   `yaml:"countries"`
+	Territories     rejectedYAMLField   `yaml:"territories"`
 }
 
 // storeKeywords accepts either a comma-separated string or a YAML list of keywords.
@@ -200,13 +204,15 @@ type googlePlayLocaleOverride struct {
 
 // storeListings holds the parsed, resolved store metadata ready for validation and upload.
 type storeListings struct {
-	Dir             string
-	HasListings     bool
-	Manifest        storeManifest
-	DataSafety      string
-	Locales         []resolvedLocaleListing
-	AppClipAdvanced []resolvedAppClipAdvancedExperience
-	Declarations    *appStoreDeclarations
+	Dir                   string
+	HasListings           bool
+	Manifest              storeManifest
+	DataSafety            string
+	Locales               []resolvedLocaleListing
+	AppClipAdvanced       []resolvedAppClipAdvancedExperience
+	Declarations          *appStoreDeclarations
+	AppStorePricing       *appStorePricingConfig
+	GooglePlayPricingFile string
 }
 
 type resolvedLocaleListing struct {
@@ -599,6 +605,11 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 		if dataSafety != nil {
 			done("validated Google Play Data safety declaration (%s, %d row(s))", rel(dataSafety.Path), dataSafety.Rows)
 		}
+		if listings.AppStorePricing != nil && wantAppStore {
+			if err := dryRunAppStorePricing(ctx, listings, o.appStoreClient); err != nil {
+				return out, err
+			}
+		}
 		if wantAppStore && listings.Declarations != nil {
 			client := o.appStoreClient
 			if client == nil {
@@ -837,8 +848,31 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 		return nil, fmt.Errorf("store listings: %w", err)
 	}
 	var locales []resolvedLocaleListing
+	var appStorePricing *appStorePricingConfig
+	var googlePlayPricingFile string
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || entry.Name() == "app_store" {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		switch entry.Name() {
+		case "app_store":
+			pricingPath := filepath.Join(absDir, "app_store", "pricing.yaml")
+			if _, err := os.Stat(pricingPath); err == nil {
+				appStorePricing, err = loadAppStorePricing(pricingPath)
+				if err != nil {
+					return nil, err
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("%s: %w", rel(pricingPath), err)
+			}
+			continue
+		case "google_play":
+			pricingPath := filepath.Join(absDir, "google_play", "pricing.yaml")
+			if _, err := os.Stat(pricingPath); err == nil {
+				googlePlayPricingFile = pricingPath
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("%s: %w", rel(pricingPath), err)
+			}
 			continue
 		}
 		locale := entry.Name()
@@ -982,11 +1016,13 @@ func loadStoreListings(dir string, p *project) (*storeListings, error) {
 	}
 	sort.Slice(locales, func(i, j int) bool { return locales[i].Locale < locales[j].Locale })
 	return &storeListings{
-		Dir:             absDir,
-		Manifest:        manifest,
-		DataSafety:      manifestDataSafety,
-		Locales:         locales,
-		AppClipAdvanced: appClipAdvanced,
+		Dir:                   absDir,
+		Manifest:              manifest,
+		DataSafety:            manifestDataSafety,
+		Locales:               locales,
+		AppClipAdvanced:       appClipAdvanced,
+		AppStorePricing:       appStorePricing,
+		GooglePlayPricingFile: googlePlayPricingFile,
 	}, nil
 }
 
@@ -1017,7 +1053,30 @@ func (l *storeListings) validate(targets []string) error {
 	wantAppStore := slices.Contains(targets, storeTargetAppStore)
 	wantPlay := slices.Contains(targets, storeTargetPlay)
 
+	if l.GooglePlayPricingFile != "" {
+		addErr("google_play/pricing.yaml: %s", googlePlayPricingRejectMsg)
+	}
+	for _, bad := range []struct {
+		name string
+		set  bool
+	}{
+		{"price", l.Manifest.GooglePlay.Price.Set},
+		{"pricing", l.Manifest.GooglePlay.Pricing.Set},
+		{"countries", l.Manifest.GooglePlay.Countries.Set},
+		{"territories", l.Manifest.GooglePlay.Territories.Set},
+	} {
+		if bad.set {
+			addErr("listing.yaml: google_play.%s: %s", bad.name, googlePlayPricingRejectMsg)
+		}
+	}
+	if l.AppStorePricing != nil && !wantAppStore && l.AppStorePricing.GooglePlay.Set {
+		addErr("app_store/pricing.yaml: google_play: %s", googlePlayPricingRejectMsg)
+	}
+
 	if wantAppStore {
+		if l.AppStorePricing != nil {
+			l.AppStorePricing.validate(&errs)
+		}
 		if strings.TrimSpace(l.Manifest.AppStore.BundleID) == "" && strings.TrimSpace(l.Manifest.AppStore.AppID) == "" {
 			addErr("listing.yaml: app_store.bundle_id (or app_store.app_id) is required")
 		}
