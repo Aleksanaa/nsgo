@@ -1,18 +1,19 @@
-// The generated declarations above describe one complete web release.
+// The generated declarations above describe one complete web release:
+// files are precached on install, and runtime assets are cached on first fetch.
 const scope = new URL(self.registration.scope);
 const namespace = "nsgo-offline:" + encodeURIComponent(scope.href) + ":";
 const cacheName = namespace + version;
 const index = new URL("index.html", scope).href;
-const assets = new Map(files.map(({ url, integrity }) => [new URL(url, scope).href, integrity]));
+const precache = files.map(({ url, integrity }) => ({ href: new URL(url, scope).href, integrity }));
+const assets = new Map([...files, ...runtime].map(({ url, integrity }) => [new URL(url, scope).href, integrity]));
+const runtimeAssets = new Map(runtime.map(({ url, integrity }) => [new URL(url, scope).href, integrity]));
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     try {
       const cache = await caches.open(cacheName);
-      await cache.addAll(files.map(({ url, integrity }) => {
-        const href = new URL(url, scope).href;
-        return new Request(href, { integrity, cache: href === index ? "reload" : "default" });
-      }));
+      await cache.addAll(precache.map(({ href, integrity }) =>
+        new Request(href, { integrity, cache: href === index ? "reload" : "default" })));
     } catch (error) {
       await caches.delete(cacheName);
       throw error;
@@ -52,9 +53,24 @@ self.addEventListener("fetch", (event) => {
           if (response) break;
         }
       }
-      if (!response) return assets.has(url.href)
-        ? fetch(new Request(request, { integrity: assets.get(url.href) }))
-        : fetch(request);
+      if (!response) {
+        if (!assets.has(url.href)) return fetch(request);
+        const integrity = assets.get(url.href);
+        if (!runtimeAssets.has(url.href)) {
+          return fetch(new Request(request, { integrity }));
+        }
+        // Fetch the complete asset without Range headers so subresource
+        // integrity verification and Cache.put succeed, then serve a byte
+        // range if the caller requested one.
+        response = await fetch(new Request(url.href, { integrity }));
+        if (response.status !== 200) return response;
+        try {
+          const cache = await caches.open(cacheName);
+          await cache.put(url.href, response.clone());
+        } catch {
+          // Keep serving the verified response if cache storage is full.
+        }
+      }
       return request.headers.has("Range") ? singleRange(request, response) : response;
     })());
   }

@@ -83,16 +83,45 @@ web:
 
 Switching does not move existing data ([Storage](files.md#storage)).
 
+## Custom head tags
+
+`web.head` inserts validated `<script>`, `<meta>` and `<link>` tags at the start of `<head>` in release and dev builds, before the loader and `web.host` run — for portal SDKs such as Poki, analytics scripts, `<meta>` policies or preconnect links:
+
+```yaml
+web:
+  head:
+    - script:
+        src: https://game-cdn.poki.com/scripts/v2/poki-sdk.js
+    - meta:
+        http-equiv: Content-Security-Policy
+        content: "default-src 'self' https://game-cdn.poki.com"
+    - link:
+        rel: preconnect
+        href: https://game-cdn.poki.com
+```
+
+`script` accepts `src` plus `type`, `async`, `defer`, `nomodule`, `integrity`, `crossorigin`, `referrerpolicy`, `fetchpriority` and `data-*` attributes; `meta` takes one of `name`, `property` or `http-equiv` with `content` and optional `media`; `link` takes `rel`, `href` and standard link attributes.
+
 ## Offline web packages
 
-Cache the app on its first visit, so it opens offline:
+Cache the whole release on its first visit, so it opens offline:
 
 ```yaml
 web:
   offline: true
 ```
 
-Serve over HTTPS. A new release takes over once the old one's tabs close.
+To precache only the initial assets during service worker install and cache the rest on first fetch — verified against their hashes in the same versioned cache — list `precache` globs with `runtime: cache-first`:
+
+```yaml
+web:
+  offline:
+    precache:
+      - resources/level1/**
+    runtime: cache-first
+```
+
+The app's page, module, loader, icons and launch assets are always precached. Serve over HTTPS. A new release takes over once the old one's tabs close.
 
 ## Full screen and device hints
 

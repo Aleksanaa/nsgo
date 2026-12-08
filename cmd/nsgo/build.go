@@ -1916,11 +1916,11 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	}
 	wasm := filepath.Join(dir, "app.wasm")
 	env := []string{"GOOS=js", "GOARCH=wasm"}
-	offline := !dev && p.Web.Offline
-	var published []string
+	offline := !dev && p.Web.Offline.Enabled
+	var precached, runtimeCached []string
 	publish := func(name string) {
 		if offline {
-			published = append(published, name)
+			precached = append(precached, name)
 		}
 	}
 	if !dev {
@@ -2047,8 +2047,15 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		if app.Resources, err = copyHashedResources(p, dir); err != nil {
 			return err
 		}
-		for _, name := range app.Resources {
-			publish(name)
+		for rel, name := range app.Resources {
+			if !offline {
+				continue
+			}
+			if p.Web.Offline.Precaches("resources/" + rel) {
+				precached = append(precached, name)
+			} else {
+				runtimeCached = append(runtimeCached, name)
+			}
 		}
 	}
 	switch {
@@ -2134,7 +2141,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	if err != nil || !offline {
 		return err
 	}
-	return writeOfflineWorker(dir, append(published, "index.html"))
+	return writeOfflineWorker(dir, append(precached, "index.html"), runtimeCached)
 }
 
 // webApp is a site's nsgo.json, which names the files of the app for the
@@ -2237,11 +2244,19 @@ mount(null, null, { config: ` + config + ` })` + register + `.catch((e) => {
 // webPage returns the initial indexHTML template data for p.
 func (p *project) webPage(base string, dev bool) map[string]any {
 	color, darkColor := p.webThemeColors()
+	var head []string
+	if len(p.Web.Head) > 0 {
+		head = make([]string, len(p.Web.Head))
+		for i, tag := range p.Web.Head {
+			head[i] = tag.HTML()
+		}
+	}
 	return map[string]any{
 		"Name":       p.Name,
 		"Lang":       html.EscapeString(p.I18n.Source),
 		"Reload":     dev,
 		"Base":       html.EscapeString(base),
+		"Head":       head,
 		"Color":      color,
 		"DarkColor":  darkColor,
 		"Appearance": p.Appearance,
@@ -2252,11 +2267,14 @@ var indexHTML = template.Must(template.New("index").Parse(`<!doctype html>
 <html{{if .Lang}} lang="{{.Lang}}"{{end}}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>{{.Name}}</title>
 {{- if .Base}}
 <base href="{{.Base}}">
 {{- end}}
+{{- range .Head}}
+{{.}}
+{{- end}}
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>{{.Name}}</title>
 {{- with .Meta}}
 {{- if .Description}}
 <meta name="description" content="{{.Description}}">

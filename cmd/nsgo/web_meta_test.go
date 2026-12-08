@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 func writeTestJPEG(t *testing.T, path string, w, h int) []byte {
@@ -71,7 +73,7 @@ func writeTestGIF(t *testing.T, path string, w, h int) []byte {
 func TestWebMetaAbsentLeavesIndexHTMLUnchanged(t *testing.T) {
 	p := &project{}
 	p.Name = "Plain"
-	p.Web.Offline = true
+	p.Web.Offline = projectcfg.WebOfflineConfig{Enabled: true, PrecacheAll: true}
 	p.Web.Storage = "indexeddb"
 	p.Web.Base = "/app/"
 

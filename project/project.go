@@ -282,8 +282,8 @@ type ComponentsConfig struct {
 
 // WebConfig is nsgo.yaml's web section.
 type WebConfig struct {
-	Host    string `yaml:"host"`
-	Offline bool   `yaml:"offline"`
+	Host    string           `yaml:"host"`
+	Offline WebOfflineConfig `yaml:"offline"`
 	// Base fixes assets to an absolute deployment path for deep links.
 	Base string `yaml:"base"`
 	// Storage is localstorage (default) or indexeddb.
@@ -301,6 +301,8 @@ type WebConfig struct {
 	// Compress selects the client-decoded compressed wasm copy for static
 	// hosts without encoding negotiation: gzip (default), brotli, or off.
 	Compress string `yaml:"compress"`
+	// Head lists custom tags inserted at the start of <head> in release and dev builds.
+	Head []WebHeadTag `yaml:"head"`
 }
 
 // MiniProgramConfig is nsgo.yaml's miniprogram section.

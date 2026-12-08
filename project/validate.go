@@ -353,6 +353,12 @@ func (c *Config) validateWeb() error {
 			return fmt.Errorf("web.image: %s is not %s", rel(c.Web.Image), strings.Join(webImageExts, ", "))
 		}
 	}
+	if err := c.validateWebHead(); err != nil {
+		return err
+	}
+	if err := c.validateWebOffline(); err != nil {
+		return err
+	}
 	return nil
 }
 

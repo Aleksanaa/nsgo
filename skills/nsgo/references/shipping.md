@@ -94,7 +94,9 @@ For Steam, upload the desktop target directories directly. Use `steam-launch.sh`
 
 Set `web.url`, `web.description`, `web.image` and `web.locale` in `nsgo.yaml` to emit static description, canonical, Open Graph and Twitter card metadata in `index.html` (with `web.image` copied with a content hash and resolved against `web.url` when set; validated by `nsgo check`). See [Page metadata](https://nsgo.dev/docs/web.md#page-metadata).
 
-Set `web.offline: true` in `nsgo.yaml` to cache a published web build and its packaged resources for offline launch. Serve the site over HTTPS or preview it with `nsgo build -target web -run`. See [Offline web packages](https://nsgo.dev/docs/web.md#offline-web-packages).
+Set `web.head` in `nsgo.yaml` to insert validated `script`, `meta` or `link` tags at the start of `<head>` in release and dev builds before the loader and `web.host` run (for portal SDKs such as Poki, analytics or CSP meta tags). See [Custom head tags](https://nsgo.dev/docs/web.md#custom-head-tags).
+
+Set `web.offline: true` in `nsgo.yaml` to precache a published web build and all packaged resources for offline launch, or `web.offline: { precache: [resources/level1/**], runtime: cache-first }` to precache only core site files and matching resources during install while caching remaining verified assets on first fetch. Serve the site over HTTPS or preview it with `nsgo build -target web -run`. See [Offline web packages](https://nsgo.dev/docs/web.md#offline-web-packages).
 
 On same-origin web deployments, `script-src 'self' 'wasm-unsafe-eval'` runs the generated loader with batched rendering, as it needs no `'unsafe-eval'`, and modern browsers need no `'unsafe-inline'` for NSGo's styles. See [Publishing on the web](https://nsgo.dev/docs/web.md#build-the-app) for the Content Security Policy and older browser support.
 

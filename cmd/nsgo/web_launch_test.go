@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 // writeLaunchPNG writes a w×h opaque PNG at path.
@@ -304,7 +306,7 @@ func main() {
 
 	// An offline release caches its hashed launch image in nsgo-sw.js.
 	offlineProject := *p
-	offlineProject.Web.Offline = true
+	offlineProject.Web.Offline = projectcfg.WebOfflineConfig{Enabled: true, PrecacheAll: true}
 	outOffline := t.TempDir()
 	if err := buildWeb(ctx, &offlineProject, outOffline, false); err != nil {
 		t.Fatal(err)
