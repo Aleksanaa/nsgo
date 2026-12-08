@@ -764,7 +764,7 @@ func commandEntry(cx *core.Scope, item CommandItem) CommandEntry {
 	e := CommandEntry{ID: item.ID, Label: item.Label, Description: item.Description, Keywords: item.Keywords, Group: item.Group, Shortcut: item.Shortcut,
 		Icon: item.Icon, Leading: item.Leading, Trailing: item.Trailing, Disabled: item.Disabled, Checked: item.Checked}
 	if item.Shortcut != "" {
-		e.ShortcutLabel = core.Untracked(cx, func() string { return cx.KeyLabel(item.Shortcut) })
+		e.ShortcutLabel = cx.KeyLabel(item.Shortcut)
 	}
 	return e
 }

@@ -49,7 +49,7 @@ func (b SidebarButton) Render(cx *core.Scope) core.Node {
 	}
 	children = append(children, label)
 	if b.Shortcut != "" && !Touch(cx) {
-		children = append(children, core.Text{Content: cx.KeyLabel(b.Shortcut), MaxLines: 1,
+		children = append(children, core.Text{ContentFunc: func() string { return cx.KeyLabel(b.Shortcut) }, MaxLines: 1,
 			Style: TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: Colored(colors.Muted)})
 	}
 	return base.Button{Label: b.Text, Selected: b.Selected, TestID: b.TestID,

@@ -20,6 +20,7 @@ import (
 	"syscall/js"
 	"time"
 
+	_ "github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 )

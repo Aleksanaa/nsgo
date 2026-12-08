@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -801,22 +802,40 @@ func EditsText(key string) bool {
 	return true
 }
 
+var keyLabelLookup atomic.Pointer[func(key, lang string) string]
+
+// SetKeyLabelLookup sets how KeyLabel looks up the localized word for a named
+// key ("enter", "escape", "tab", "backspace", "delete", "home", "end",
+// "pageup", "pagedown", "space") in lang; nil resets to the built-in English
+// words. Package desktop/locales registers its catalog as it initializes.
+func SetKeyLabelLookup(lookup func(key, lang string) string) {
+	if lookup == nil {
+		keyLabelLookup.Store(nil)
+		return
+	}
+	keyLabelLookup.Store(&lookup)
+}
+
 // KeyLabel is key as menus and hints show it: ⌃⌥⇧⌘K where "mod" is
 // Command (apple), else Ctrl+Alt+Shift+K, with "meta" as Win on Windows,
-// Meta on the web and Super elsewhere. Multi-stroke sequences format each
-// stroke separated by a space (⌃K ⌃C, Ctrl+K Ctrl+C).
-func KeyLabel(key string, os OS, apple bool) string {
+// Meta on the web and Super elsewhere. Named keys shown as words ("space" on
+// every platform, and "enter", "escape", "tab", "backspace", "delete", "home",
+// "end", "pageup" and "pagedown" outside Apple's glyph forms) are localized
+// in lang (a BCP 47 tag, "" for English) through desktop/locales; Apple glyph
+// forms and arrows stay unchanged. Multi-stroke sequences format each stroke
+// separated by a space (⌃K ⌃C, Ctrl+K Ctrl+C).
+func KeyLabel(key string, os OS, apple bool, lang string) string {
 	if strokes := driver.NormalizeKeySequence(key); len(strokes) > 1 {
 		labels := make([]string, len(strokes))
 		for i, s := range strokes {
-			labels[i] = keyStrokeLabel(s, os, apple)
+			labels[i] = keyStrokeLabel(s, os, apple, lang)
 		}
 		return strings.Join(labels, " ")
 	}
-	return keyStrokeLabel(driver.NormalizeKey(key), os, apple)
+	return keyStrokeLabel(driver.NormalizeKey(key), os, apple, lang)
 }
 
-func keyStrokeLabel(norm string, os OS, apple bool) string {
+func keyStrokeLabel(norm string, os OS, apple bool, lang string) string {
 	mods, name := driver.SplitKeyStroke(norm)
 	has := func(m string) bool { return slices.Contains(mods, m) }
 	ctrl, cmd := has("ctrl"), has("meta")
@@ -851,25 +870,90 @@ func keyStrokeLabel(norm string, os OS, apple bool) string {
 			}
 		}
 	}
-	named := map[string][2]string{
-		"enter": {"↩", "Enter"}, "escape": {"⎋", "Esc"}, "tab": {"⇥", "Tab"}, "backspace": {"⌫", "Backspace"},
-		"delete": {"⌦", "Del"}, "up": {"↑", "↑"}, "down": {"↓", "↓"}, "left": {"←", "←"}, "right": {"→", "→"},
-		"home": {"↖", "Home"}, "end": {"↘", "End"}, "pageup": {"⇞", "PgUp"}, "pagedown": {"⇟", "PgDn"},
-		"space": {"Space", "Space"},
-	}
-	switch n, ok := named[name]; {
-	case ok && apple:
-		b.WriteString(n[0])
-	case ok:
-		b.WriteString(n[1])
-	default:
+	if g := keyGlyph(name, apple); g != "" {
+		b.WriteString(g)
+	} else if w := keyWord(name, lang); w != "" {
+		b.WriteString(w)
+	} else {
 		b.WriteString(strings.ToUpper(name))
 	}
 	return b.String()
 }
 
+func keyGlyph(name string, apple bool) string {
+	switch name {
+	case "up":
+		return "↑"
+	case "down":
+		return "↓"
+	case "left":
+		return "←"
+	case "right":
+		return "→"
+	}
+	if !apple {
+		return ""
+	}
+	switch name {
+	case "enter":
+		return "↩"
+	case "escape":
+		return "⎋"
+	case "tab":
+		return "⇥"
+	case "backspace":
+		return "⌫"
+	case "delete":
+		return "⌦"
+	case "home":
+		return "↖"
+	case "end":
+		return "↘"
+	case "pageup":
+		return "⇞"
+	case "pagedown":
+		return "⇟"
+	}
+	return ""
+}
+
+func keyWord(name, lang string) string {
+	var fallback string
+	switch name {
+	case "enter":
+		fallback = "Enter"
+	case "escape":
+		fallback = "Esc"
+	case "tab":
+		fallback = "Tab"
+	case "backspace":
+		fallback = "Backspace"
+	case "delete":
+		fallback = "Del"
+	case "home":
+		fallback = "Home"
+	case "end":
+		fallback = "End"
+	case "pageup":
+		fallback = "PgUp"
+	case "pagedown":
+		fallback = "PgDn"
+	case "space":
+		fallback = "Space"
+	default:
+		return ""
+	}
+	if lookup := keyLabelLookup.Load(); lookup != nil {
+		if word := (*lookup)(name, lang); word != "" {
+			return word
+		}
+	}
+	return fallback
+}
+
 // KeyLabel is key as the platform the app runs on shows it, as
-// core.KeyLabel says.
+// core.KeyLabel says, in the language the app shows under cx.
+// Read in a binding, it follows the language as it changes.
 func (cx *Scope) KeyLabel(key string) string {
 	env := cx.Env()
 	var os OS
@@ -878,7 +962,7 @@ func (cx *Scope) KeyLabel(key string) string {
 		os, apple = env.OS(), env.AppleKeys()
 		return true
 	})
-	return KeyLabel(key, os, apple)
+	return KeyLabel(key, os, apple, env.Language())
 }
 
 // SetTitle is the core's part of desktop.SetTitle, which apps use.

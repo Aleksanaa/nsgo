@@ -573,9 +573,123 @@ func TestKeyLabelsFollowThePlatform(t *testing.T) {
 		{"+", OSLinux, false, "+"},
 		{"mod++ shift++", OSMacOS, true, "⌘+ ⇧+"},
 	} {
-		if got := KeyLabel(c.key, c.os, c.apple); got != c.want {
+		if got := KeyLabel(c.key, c.os, c.apple, ""); got != c.want {
 			t.Errorf("KeyLabel(%q, %s) = %q, want %q", c.key, c.os, got, c.want)
 		}
+	}
+}
+
+func TestKeyLabelLookupAndScopeTracking(t *testing.T) {
+	prev := keyLabelLookup.Load()
+	t.Cleanup(func() {
+		if prev == nil {
+			SetKeyLabelLookup(nil)
+		} else {
+			SetKeyLabelLookup(*prev)
+		}
+		SetLanguageMatch(nil)
+	})
+
+	de := map[string]string{
+		"enter":     "Eingabe",
+		"escape":    "Esc",
+		"tab":       "Tab",
+		"backspace": "Rücktaste",
+		"delete":    "Entf",
+		"home":      "Pos1",
+		"end":       "Ende",
+		"pageup":    "Bild↑",
+		"pagedown":  "Bild↓",
+		"space":     "Leertaste",
+	}
+	SetKeyLabelLookup(func(key, lang string) string {
+		if lang == "de" {
+			return de[key]
+		}
+		return ""
+	})
+
+	for _, c := range []struct {
+		key   string
+		os    OS
+		apple bool
+		lang  string
+		want  string
+	}{
+		// Space uses the localized word on both Apple and non-Apple platforms.
+		{"space", OSMacOS, true, "de", "Leertaste"},
+		{"mod+space", OSMacOS, true, "de", "⌘Leertaste"},
+		{"space", OSWindows, false, "de", "Leertaste"},
+		{"mod+space", OSWindows, false, "de", "Ctrl+Leertaste"},
+		// Apple glyph forms stay unchanged in every language.
+		{"enter", OSMacOS, true, "de", "↩"},
+		{"escape", OSMacOS, true, "de", "⎋"},
+		{"tab", OSMacOS, true, "de", "⇥"},
+		{"backspace", OSMacOS, true, "de", "⌫"},
+		{"delete", OSMacOS, true, "de", "⌦"},
+		{"home", OSMacOS, true, "de", "↖"},
+		{"end", OSMacOS, true, "de", "↘"},
+		{"pageup", OSMacOS, true, "de", "⇞"},
+		{"pagedown", OSMacOS, true, "de", "⇟"},
+		// Non-Apple platforms localize word keys.
+		{"enter", OSWindows, false, "de", "Eingabe"},
+		{"mod+enter", OSWindows, false, "de", "Ctrl+Eingabe"},
+		{"escape", OSLinux, false, "de", "Esc"},
+		{"tab", OSLinux, false, "de", "Tab"},
+		{"backspace", OSWindows, false, "de", "Rücktaste"},
+		{"delete", OSWindows, false, "de", "Entf"},
+		{"home", OSWindows, false, "de", "Pos1"},
+		{"end", OSWindows, false, "de", "Ende"},
+		{"pageup", OSWindows, false, "de", "Bild↑"},
+		{"pagedown", OSWindows, false, "de", "Bild↓"},
+		// Arrows stay glyphs everywhere.
+		{"up", OSWindows, false, "de", "↑"},
+		{"down", OSMacOS, true, "de", "↓"},
+		{"left", OSLinux, false, "de", "←"},
+		{"right", OSWeb, false, "de", "→"},
+		// Multi-stroke sequences localize each stroke.
+		{"mod+k mod+space", OSWindows, false, "de", "Ctrl+K Ctrl+Leertaste"},
+		{"mod+k mod+enter", OSMacOS, true, "de", "⌘K ⌘↩"},
+		// Empty lookup result falls back to built-in English.
+		{"space", OSMacOS, true, "en", "Space"},
+		{"backspace", OSWindows, false, "en", "Backspace"},
+	} {
+		if got := KeyLabel(c.key, c.os, c.apple, c.lang); got != c.want {
+			t.Errorf("KeyLabel(%q, %s, apple=%v, %q) = %q, want %q", c.key, c.os, c.apple, c.lang, got, c.want)
+		}
+	}
+
+	// Scope.KeyLabel tracks Env.Language so bindings follow SetLocale.
+	SetLanguageMatch(func(locale string) string {
+		if locale == "de" || strings.HasPrefix(locale, "de-") {
+			return "de"
+		}
+		return "en"
+	})
+	var root *Scope
+	var observed []string
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		root = cx
+		return Text{ContentFunc: func() string {
+			s := cx.KeyLabel("space")
+			observed = append(observed, s)
+			return s
+		}}
+	})
+	h.tree.SetEnvironment(Environment{OS: OSMacOS, AppleKeyboard: true, Locale: "en-US"})
+	h.commit()
+	if got := observed[len(observed)-1]; got != "Space" {
+		t.Fatalf("initial Scope.KeyLabel = %q, want Space", got)
+	}
+	root.SetLocale("de-DE")
+	h.commit()
+	if got := observed[len(observed)-1]; got != "Leertaste" {
+		t.Fatalf("after SetLocale(de-DE), Scope.KeyLabel = %q, want Leertaste", got)
+	}
+	root.SetLocale("en-US")
+	h.commit()
+	if got := observed[len(observed)-1]; got != "Space" {
+		t.Fatalf("after SetLocale(en-US), Scope.KeyLabel = %q, want Space", got)
 	}
 }
 
@@ -1489,16 +1603,16 @@ func TestMultiStrokeAllSurfacesRemoval(t *testing.T) {
 }
 
 func TestMultiStrokeKeyLabelAndEditsText(t *testing.T) {
-	if got := KeyLabel("ctrl+k ctrl+c", OSMacOS, true); got != "⌃K ⌃C" {
+	if got := KeyLabel("ctrl+k ctrl+c", OSMacOS, true, ""); got != "⌃K ⌃C" {
 		t.Errorf("macOS KeyLabel = %q, want ⌃K ⌃C", got)
 	}
-	if got := KeyLabel("mod+k mod+u", OSMacOS, true); got != "⌘K ⌘U" {
+	if got := KeyLabel("mod+k mod+u", OSMacOS, true, ""); got != "⌘K ⌘U" {
 		t.Errorf("macOS mod KeyLabel = %q, want ⌘K ⌘U", got)
 	}
-	if got := KeyLabel("ctrl+k ctrl+c", OSWindows, false); got != "Ctrl+K Ctrl+C" {
+	if got := KeyLabel("ctrl+k ctrl+c", OSWindows, false, ""); got != "Ctrl+K Ctrl+C" {
 		t.Errorf("Windows KeyLabel = %q, want Ctrl+K Ctrl+C", got)
 	}
-	if got := KeyLabel("mod+k shift+u", OSLinux, false); got != "Ctrl+K Shift+U" {
+	if got := KeyLabel("mod+k shift+u", OSLinux, false, ""); got != "Ctrl+K Shift+U" {
 		t.Errorf("Linux KeyLabel = %q, want Ctrl+K Shift+U", got)
 	}
 	if EditsText("ctrl+k ctrl+c") {

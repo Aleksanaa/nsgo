@@ -196,3 +196,33 @@ stateBusy:
 spokenSeparator:
   message: ", "
   description: The separator Android's screen reader reads between a node's localized state parts.
+keyEnter:
+  message: "Enter"
+  description: The Enter key's word label in shortcuts and key hints on non-Apple platforms.
+keyEscape:
+  message: "Esc"
+  description: The Escape key's word label in shortcuts and key hints on non-Apple platforms.
+keyTab:
+  message: "Tab"
+  description: The Tab key's word label in shortcuts and key hints on non-Apple platforms.
+keyBackspace:
+  message: "Backspace"
+  description: The Backspace key's word label in shortcuts and key hints on non-Apple platforms.
+keyDelete:
+  message: "Del"
+  description: The Delete key's word label in shortcuts and key hints on non-Apple platforms.
+keyHome:
+  message: "Home"
+  description: The Home key's word label in shortcuts and key hints on non-Apple platforms.
+keyEnd:
+  message: "End"
+  description: The End key's word label in shortcuts and key hints on non-Apple platforms.
+keyPageUp:
+  message: "PgUp"
+  description: The Page Up key's word label in shortcuts and key hints on non-Apple platforms.
+keyPageDown:
+  message: "PgDn"
+  description: The Page Down key's word label in shortcuts and key hints on non-Apple platforms.
+keySpace:
+  message: "Space"
+  description: The Space key's word label in shortcuts and key hints on every platform.

@@ -50,6 +50,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	_ "github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/testhost"

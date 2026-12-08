@@ -147,7 +147,7 @@ extra: "Mehr"
 // TestCatalogsUpToDate checks the code of NSGo's own catalogs against
 // what nsgo i18n writes.
 func TestCatalogsUpToDate(t *testing.T) {
-	for _, dir := range []string{"../../base/locales", "../../base/textview/locales"} {
+	for _, dir := range []string{"../../base/locales", "../../base/textview/locales", "../../desktop/locales"} {
 		source, app, ok := generatedCatalog(dir)
 		if !ok {
 			t.Errorf("%s: no generated catalog", dir)
@@ -228,6 +228,10 @@ github.com/nsgo-dev/nsgo/base/locales:
   calendarMonth: "Monat: {d, date, ::yMMMM}"
   calendarMonthName: "Monat: {d, date, ::MMM}, {d, time, short}"
   calendarWeekday: "Tag: {d, date, ::EEEEE}"
+github.com/nsgo-dev/nsgo/desktop/locales:
+  keySpace: "Leertaste"
+  keyEnter: "Eingabe"
+  keyBackspace: "Rücktaste"
 `,
 		"locales/en-GB.yaml": `greeting: "Hiya, {name}!"`,
 		"locales/ar.yaml": `
@@ -294,6 +298,13 @@ func TestMessages(t *testing.T) {
 		{baselocales.In("fr").DiffExpandAll(), "Expand all"},
 		{baselocales.In("zh-CN").SortBy("名称"), "按名称排序"},
 		{baselocales.In("fr").SortBy("Nom"), "Sort by Nom"},
+		{core.KeyLabel("space", core.OSMacOS, true, "de-DE"), "Leertaste"},
+		{core.KeyLabel("space", core.OSWindows, false, "de-DE"), "Leertaste"},
+		{core.KeyLabel("enter", core.OSMacOS, true, "de-DE"), "↩"},
+		{core.KeyLabel("enter", core.OSWindows, false, "de-DE"), "Eingabe"},
+		{core.KeyLabel("mod+backspace", core.OSLinux, false, "de-DE"), "Ctrl+Rücktaste"},
+		{core.KeyLabel("mod+backspace", core.OSMacOS, true, "de-DE"), "⌘⌫"},
+		{core.KeyLabel("space", core.OSMacOS, true, "zh-CN"), "空格"},
 	} {
 		if c.got != c.want {
 			t.Errorf("got %q, want %q", c.got, c.want)
@@ -327,6 +338,26 @@ func TestSuppliedHours(t *testing.T) {
 		if c.locale == "en-US" && c.hc == "h23" && own != "Sent 1/5/26, 13:07" {
 			t.Errorf("the app's own message with h23 hours: %q", own)
 		}
+	}
+}
+
+func TestKeyLabelInGermanApp(t *testing.T) {
+	var appleSpace, appleEnter, winSpace, winEnter string
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		appleSpace = cx.KeyLabel("space")
+		appleEnter = cx.KeyLabel("enter")
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, AppleKeyboard: true, Locale: "de-DE"}))
+	if appleSpace != "Leertaste" || appleEnter != "↩" {
+		t.Errorf("German macOS Scope.KeyLabel = (%q, %q), want (Leertaste, ↩)", appleSpace, appleEnter)
+	}
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		winSpace = cx.KeyLabel("space")
+		winEnter = cx.KeyLabel("enter")
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{OS: core.OSWindows, Locale: "de-DE"}))
+	if winSpace != "Leertaste" || winEnter != "Eingabe" {
+		t.Errorf("German Windows Scope.KeyLabel = (%q, %q), want (Leertaste, Eingabe)", winSpace, winEnter)
 	}
 }
 `,
@@ -438,6 +469,57 @@ func TestCatalogCoverage(t *testing.T) {
 				t.Errorf("want a missing French key and missing Japanese locale only:\n%s", out)
 			}
 		})
+	}
+}
+
+func TestDesktopKeyLabelCoverage(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	const desktopPath = nsgoModule + "/desktop/locales"
+	writeFiles(t, dir, map[string]string{
+		"go.mod":          "module example.com/app\n",
+		"locales/en.yaml": "title: Example\n",
+		"locales/de.yaml": "title: Beispiel\n" + desktopPath + ":\n  edit: Bearbeiten\n",
+	})
+	p := &project{Dir: dir}
+	p.I18n.Dir, p.I18n.Source = filepath.Join(dir, "locales"), "en"
+	pkgs := []goPackage{
+		{importPath: "example.com/app/locales", dir: filepath.Join(dir, "locales"), main: true},
+		{importPath: desktopPath, dir: "../../desktop/locales"},
+	}
+	var err error
+	out := captureStderr(t, func() { _, err = p.writeCatalogs(ctx, pkgs, false) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"keyEnter", "keyEscape", "keyTab", "keyBackspace", "keyDelete", "keyHome", "keyEnd", "keyPageUp", "keyPageDown", "keySpace"} {
+		if !strings.Contains(out, key) {
+			t.Errorf("expected coverage warning to report missing %s:\n%s", key, out)
+		}
+	}
+
+	writeFiles(t, dir, map[string]string{
+		"locales/de.yaml": "title: Beispiel\n" + desktopPath + ":\n" +
+			"  edit: Bearbeiten\n" +
+			"  keyEnter: Eingabe\n" +
+			"  keyEscape: Esc\n" +
+			"  keyTab: Tab\n" +
+			"  keyBackspace: Rücktaste\n" +
+			"  keyDelete: Entf\n" +
+			"  keyHome: Pos1\n" +
+			"  keyEnd: Ende\n" +
+			"  keyPageUp: Bild↑\n" +
+			"  keyPageDown: Bild↓\n" +
+			"  keySpace: Leertaste\n",
+	})
+	out = captureStderr(t, func() { _, err = p.writeCatalogs(ctx, pkgs, false) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"keyEnter", "keyEscape", "keyTab", "keyBackspace", "keyDelete", "keyHome", "keyEnd", "keyPageUp", "keyPageDown", "keySpace"} {
+		if strings.Contains(out, key) {
+			t.Errorf("supplied %s should no longer be reported missing:\n%s", key, out)
+		}
 	}
 }
 

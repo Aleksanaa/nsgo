@@ -180,7 +180,7 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 	}
 	if shortcut {
 		// The shortcut is the label's color, fainter, so it reads on every variant's fill.
-		children = append(children, core.Text{Content: cx.KeyLabel(b.Shortcut), MaxLines: 1, TestID: shortcutTestID(b.TestID),
+		children = append(children, core.Text{ContentFunc: func() string { return cx.KeyLabel(b.Shortcut) }, MaxLines: 1, TestID: shortcutTestID(b.TestID),
 			Style:     core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style { return core.Style{Color: Alpha(labelStyle().Color, 0.6)} }})
 	}

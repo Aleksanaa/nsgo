@@ -141,7 +141,7 @@ func (i MenuItem) Render(cx *core.Scope) core.Node {
 	children = append(children, core.Text{Content: text, ContentFunc: i.TextFunc, MaxLines: 1, Style: TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}),
 		StyleFunc: Colored(fg)})
 	if i.Shortcut != "" && !base.OnSheet(cx) {
-		children = append(children, core.Text{Content: cx.KeyLabel(i.Shortcut), MaxLines: 1,
+		children = append(children, core.Text{ContentFunc: func() string { return cx.KeyLabel(i.Shortcut) }, MaxLines: 1,
 			Style: TypeCaption.Merge(core.Style{Margin: core.Edges{Left: 16}}), StyleFunc: Colored(colors.Muted)})
 	}
 	if i.Trailing != nil {

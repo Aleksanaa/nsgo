@@ -139,6 +139,16 @@ const (
 	textStatePressed
 	textStateBusy
 	textSpokenSeparator
+	textKeyEnter
+	textKeyEscape
+	textKeyTab
+	textKeyBackspace
+	textKeyDelete
+	textKeyHome
+	textKeyEnd
+	textKeyPageUp
+	textKeyPageDown
+	textKeySpace
 	numTexts
 )
 
@@ -218,26 +228,38 @@ var keyOfText = [numTexts]string{
 	"statePressed",
 	"stateBusy",
 	"spokenSeparator",
+	"keyEnter",
+	"keyEscape",
+	"keyTab",
+	"keyBackspace",
+	"keyDelete",
+	"keyHome",
+	"keyEnd",
+	"keyPageUp",
+	"keyPageDown",
+	"keySpace",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoCutCopyPasteDeleteSelect AllMinimizeZoomToggle Full ScreenEnter Full ScreenExit Full ScreenCloseCancelScan CodeTake PhotoDragAccessibilityDevice Control and Data AccessScreen RecordingScreen & System Audio RecordingInput MonitoringFull Disk AccessApp ManagementDeveloper ToolsBluetoothMedia & Apple MusicYou can close this page and return to the app.Paste and Match StyleStart SpeakingStop SpeakingBring All to FrontCheck for Updates…ServicesHelplinktabsearch boxstatusmenumenu itemdialogalerttablegridrowcolumn headercelltree gridrow headerspin buttonlist boxoptioncombo boxgroupregionnavigationtreetree itemtoolbarpartially checkedexpandedcollapsedpressedbusy, ",
+var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoCutCopyPasteDeleteSelect AllMinimizeZoomToggle Full ScreenEnter Full ScreenExit Full ScreenCloseCancelScan CodeTake PhotoDragAccessibilityDevice Control and Data AccessScreen RecordingScreen & System Audio RecordingInput MonitoringFull Disk AccessApp ManagementDeveloper ToolsBluetoothMedia & Apple MusicYou can close this page and return to the app.Paste and Match StyleStart SpeakingStop SpeakingBring All to FrontCheck for Updates…ServicesHelplinktabsearch boxstatusmenumenu itemdialogalerttablegridrowcolumn headercelltree gridrow headerspin buttonlist boxoptioncombo boxgroupregionnavigationtreetree itemtoolbarpartially checkedexpandedcollapsedpressedbusy, EnterEscTabBackspaceDelHomeEndPgUpPgDnSpace",
 	[]uint16{
 		4, 6, 5, 4, 11, 8, 4, 4, 4, 3, 4, 5, 6, 10, 8, 4,
 		18, 17, 16, 5, 6, 9, 10, 4, 13, 30, 16, 31, 16, 16, 14, 15,
 		9, 19, 46, 21, 14, 13, 18, 20, 8, 4, 4, 3, 10, 6, 4, 9,
 		6, 5, 5, 4, 3, 13, 4, 9, 10, 11, 8, 6, 9, 5, 6, 10,
-		4, 9, 7, 17, 8, 9, 7, 4, 2,
+		4, 9, 7, 17, 8, 9, 7, 4, 2, 5, 3, 3, 9, 3, 4, 3,
+		4, 4, 5,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消扫码拍照拖移辅助功能设备控制和数据访问录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助链接标签页搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，",
+var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消扫码拍照拖移辅助功能设备控制和数据访问录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助链接标签页搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，回车EscTab退格删除HomeEndPgUpPgDn空格",
 	[]uint16{
 		6, 6, 6, 6, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 9, 6,
 		15, 15, 15, 6, 6, 6, 6, 6, 12, 27, 6, 21, 12, 24, 9, 15,
 		6, 20, 45, 21, 12, 12, 18, 15, 6, 6, 6, 9, 9, 6, 6, 9,
 		9, 6, 6, 6, 3, 9, 9, 12, 9, 12, 9, 6, 9, 6, 6, 6,
-		12, 9, 9, 12, 9, 9, 9, 6, 3,
+		12, 9, 9, 12, 9, 9, 9, 6, 3, 6, 3, 3, 6, 6, 4, 3,
+		4, 4, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1111,3 +1133,93 @@ func SpokenSeparator(cx *core.Scope) string { return textFor(cx, textSpokenSepar
 
 // SpokenSeparator is the package's SpokenSeparator in the language of msgs.
 func (msgs Messages) SpokenSeparator() string { return msgs.text(textSpokenSeparator) }
+
+// KeyEnter says "Enter"
+// in the language the app shows under cx.
+//
+// The Enter key's word label in shortcuts and key hints on non-Apple platforms.
+func KeyEnter(cx *core.Scope) string { return textFor(cx, textKeyEnter) }
+
+// KeyEnter is the package's KeyEnter in the language of msgs.
+func (msgs Messages) KeyEnter() string { return msgs.text(textKeyEnter) }
+
+// KeyEscape says "Esc"
+// in the language the app shows under cx.
+//
+// The Escape key's word label in shortcuts and key hints on non-Apple platforms.
+func KeyEscape(cx *core.Scope) string { return textFor(cx, textKeyEscape) }
+
+// KeyEscape is the package's KeyEscape in the language of msgs.
+func (msgs Messages) KeyEscape() string { return msgs.text(textKeyEscape) }
+
+// KeyTab says "Tab"
+// in the language the app shows under cx.
+//
+// The Tab key's word label in shortcuts and key hints on non-Apple platforms.
+func KeyTab(cx *core.Scope) string { return textFor(cx, textKeyTab) }
+
+// KeyTab is the package's KeyTab in the language of msgs.
+func (msgs Messages) KeyTab() string { return msgs.text(textKeyTab) }
+
+// KeyBackspace says "Backspace"
+// in the language the app shows under cx.
+//
+// The Backspace key's word label in shortcuts and key hints on non-Apple platforms.
+func KeyBackspace(cx *core.Scope) string { return textFor(cx, textKeyBackspace) }
+
+// KeyBackspace is the package's KeyBackspace in the language of msgs.
+func (msgs Messages) KeyBackspace() string { return msgs.text(textKeyBackspace) }
+
+// KeyDelete says "Del"
+// in the language the app shows under cx.
+//
+// The Delete key's word label in shortcuts and key hints on non-Apple platforms.
+func KeyDelete(cx *core.Scope) string { return textFor(cx, textKeyDelete) }
+
+// KeyDelete is the package's KeyDelete in the language of msgs.
+func (msgs Messages) KeyDelete() string { return msgs.text(textKeyDelete) }
+
+// KeyHome says "Home"
+// in the language the app shows under cx.
+//
+// The Home key's word label in shortcuts and key hints on non-Apple platforms.
+func KeyHome(cx *core.Scope) string { return textFor(cx, textKeyHome) }
+
+// KeyHome is the package's KeyHome in the language of msgs.
+func (msgs Messages) KeyHome() string { return msgs.text(textKeyHome) }
+
+// KeyEnd says "End"
+// in the language the app shows under cx.
+//
+// The End key's word label in shortcuts and key hints on non-Apple platforms.
+func KeyEnd(cx *core.Scope) string { return textFor(cx, textKeyEnd) }
+
+// KeyEnd is the package's KeyEnd in the language of msgs.
+func (msgs Messages) KeyEnd() string { return msgs.text(textKeyEnd) }
+
+// KeyPageUp says "PgUp"
+// in the language the app shows under cx.
+//
+// The Page Up key's word label in shortcuts and key hints on non-Apple platforms.
+func KeyPageUp(cx *core.Scope) string { return textFor(cx, textKeyPageUp) }
+
+// KeyPageUp is the package's KeyPageUp in the language of msgs.
+func (msgs Messages) KeyPageUp() string { return msgs.text(textKeyPageUp) }
+
+// KeyPageDown says "PgDn"
+// in the language the app shows under cx.
+//
+// The Page Down key's word label in shortcuts and key hints on non-Apple platforms.
+func KeyPageDown(cx *core.Scope) string { return textFor(cx, textKeyPageDown) }
+
+// KeyPageDown is the package's KeyPageDown in the language of msgs.
+func (msgs Messages) KeyPageDown() string { return msgs.text(textKeyPageDown) }
+
+// KeySpace says "Space"
+// in the language the app shows under cx.
+//
+// The Space key's word label in shortcuts and key hints on every platform.
+func KeySpace(cx *core.Scope) string { return textFor(cx, textKeySpace) }
+
+// KeySpace is the package's KeySpace in the language of msgs.
+func (msgs Messages) KeySpace() string { return msgs.text(textKeySpace) }
