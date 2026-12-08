@@ -1313,7 +1313,10 @@ func (d *Drawing) SetLineDashOffset(offset float32) *Drawing {
 	return d.op(DrawOp{Kind: DrawLineDashOffset, W: offset})
 }
 
-// SetAlpha multiplies everything drawn after it by alpha.
+// SetAlpha sets the global alpha applied to later drawing until the next
+// SetAlpha or Restore, as the web's globalAlpha: calling it again replaces
+// the current alpha rather than multiplying it. Alpha starts at 1, and Save
+// and Restore keep this setting.
 func (d *Drawing) SetAlpha(alpha float32) *Drawing { return d.op(DrawOp{Kind: DrawAlpha, A: alpha}) }
 
 // SetComposite sets how later drawing mixes with the canvas.

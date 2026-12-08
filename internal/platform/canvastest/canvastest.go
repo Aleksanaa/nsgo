@@ -139,6 +139,21 @@ func Samples(text driver.TextEngine, logo []byte) []*Sample {
 	}})
 
 	d = driver.NewDrawing(text)
+	d.SetFillColor(driver.RGB(0xff0000))
+	d.SetAlpha(0.5).SetAlpha(0.5).FillRect(10, 10, 30, 30)
+	d.Save().SetAlpha(0.2).FillRect(50, 10, 30, 30).Restore()
+	d.FillRect(90, 10, 30, 30)
+	d.SetAlpha(1).FillRect(130, 10, 30, 30)
+	halfRed := func(c color.RGBA) bool { return c.R > 230 && c.G > 105 && c.G < 150 && c.B > 105 && c.B < 150 }
+	faintRed := func(c color.RGBA) bool { return c.R > 230 && c.G > 185 && c.G < 220 && c.B > 185 && c.B < 220 }
+	out = append(out, &Sample{Name: "alpha", Width: 170, Height: 50, Drawing: d, Probes: []Probe{
+		pt(25, 25, "second SetAlpha replaces the first", halfRed),
+		pt(65, 25, "SetAlpha inside Save replaces the outer alpha", faintRed),
+		pt(105, 25, "Restore returns the saved alpha", halfRed),
+		pt(145, 25, "SetAlpha(1) restores full opacity", red),
+	}})
+
+	d = driver.NewDrawing(text)
 	d.SetFillColor(driver.RGB(0x0000ff)).BeginPath().
 		Ellipse(16, 16, 8, 5).Ellipse(44, 16, -8, 5).Ellipse(72, 16, 8, -5).
 		Arc(100, 16, -8, 0, 2*math.Pi, false).Fill()
