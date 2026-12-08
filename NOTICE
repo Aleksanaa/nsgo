@@ -111,8 +111,11 @@ performance metrics, diagnostic signatures, TestFlight feedback/crash summaries
 and phased release pause workflow in cmd/nsgo/publish_vitals.go, the App Store
 Connect in-app purchase, subscription, pricing, review screenshot and submission
 workflows in cmd/nsgo/publish_appstore_iap.go, the sales, finance and analytics
-reports workflows in cmd/nsgo/publish_reports.go, and the Apple web-session
-agreements workflow in cmd/nsgo/publish_appstore_agreements.go
+reports workflows in cmd/nsgo/publish_reports.go, the Apple web session flow
+(SRP, two-factor authentication, session cache, provider selection and Developer
+Portal session bootstrap) in cmd/nsgo/apple_web_session.go, the App Store App
+Privacy publishing flow in cmd/nsgo/publish_appstore_privacy.go, and the Apple
+web-session agreements workflow in cmd/nsgo/publish_appstore_agreements.go
 follow App Store Connect CLI, https://github.com/rorkai/App-Store-Connect-CLI,
 under the MIT License:
 

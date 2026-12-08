@@ -311,6 +311,9 @@ type publishOptions struct {
 	androidChannel string
 	releaseNotes   string
 	dataSafety     string
+	appPrivacy     bool
+	appleID        string
+	appleProvider  string
 	playRelease    playListingReleaseOptions
 	steam          steamPublishFlags
 
@@ -319,6 +322,8 @@ type publishOptions struct {
 	googlePlayClient *googlePlayClient
 	microsoftClient  *microsoftStoreClient
 	androidClients   *androidStoreClientSet
+	appleWebClient   *appleWebClient
+	appleWebOptions  appleWebClientOptions
 	output           io.Writer
 }
 
@@ -331,7 +336,7 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 
 func publishWithContextResult(ctx context.Context, o publishOptions, path string) (*publishOutput, error) {
 	if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
-		if o.listings != "" || o.products != "" || o.storeKit != "" || o.platform != "" || o.phasedRelease != nil || o.track != "" || o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" || o.dataSafety != "" || o.playRelease != (playListingReleaseOptions{}) {
+		if o.listings != "" || o.products != "" || o.storeKit != "" || o.appPrivacy || o.appleID != "" || o.appleProvider != "" || o.platform != "" || o.phasedRelease != nil || o.track != "" || o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" || o.dataSafety != "" || o.playRelease != (playListingReleaseOptions{}) {
 			return nil, usageError(errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run"))
 		}
 		return nil, publishSteam(ctx, steamPublishOptions{
@@ -344,15 +349,35 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 	if o.steam != (steamPublishFlags{}) {
 		return nil, usageError(errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam"))
 	}
-	if o.store == "" && o.listings == "" && o.products == "" && o.storeKit == "" && !o.dryRun && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return nil, usageError(errors.New("publish: name what to publish: -store, -listings, -products, -storekit or -dry-run for store listings, products, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or appstore, games, ios, macos, reports, review, reviews, status, vitals, itch or miniprogram"))
+	if o.store == "" && o.listings == "" && o.products == "" && o.storeKit == "" && !o.appPrivacy && o.appleID == "" && o.appleProvider == "" && !o.dryRun && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
+		return nil, usageError(errors.New("publish: name what to publish: -store, -listings, -products, -storekit, -app-privacy or -dry-run for store listings, products, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or apple, appstore, games, ios, macos, reports, review, reviews, status, vitals, itch or miniprogram"))
 	}
-	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.products == "" && o.storeKit == "" && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
+	if (o.appleID != "" || o.appleProvider != "") && !o.appPrivacy {
+		return nil, usageError(errors.New("publish: -apple-id and -apple-provider require -app-privacy"))
+	}
+	if o.appPrivacy && strings.TrimSpace(o.store) == "" && strings.TrimSpace(o.products) == "" && strings.TrimSpace(o.storeKit) == "" && o.dataSafety == "" {
+		if o.track != "" || o.playRelease != (playListingReleaseOptions{}) {
+			return nil, usageError(errors.New("publish: -track, -version-code and -changes-not-sent-for-review require Google Play"))
+		}
+		if o.flight != "" || o.rollout != nil || o.androidChannel != "" || o.releaseNotes != "" {
+			return nil, usageError(errors.New("publish: -app-privacy standalone takes -listings, -dry-run, -apple-id and -apple-provider"))
+		}
+		return nil, publishStandaloneAppPrivacy(ctx, storePublishOptions{
+			listingsDir:     o.listings,
+			dryRun:          o.dryRun,
+			appPrivacy:      true,
+			appleID:         o.appleID,
+			appleProvider:   o.appleProvider,
+			appleWebClient:  o.appleWebClient,
+			appleWebOptions: o.appleWebOptions,
+		}, path)
+	}
+	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.products == "" && o.storeKit == "" && !o.appPrivacy && o.appleID == "" && o.appleProvider == "" && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
 		return nil, publishPlayDataSafety(ctx, o, path)
 	}
 	var targets []string
 	var err error
-	storeKitOnly := strings.TrimSpace(o.storeKit) != "" && strings.TrimSpace(o.store) == "" && strings.TrimSpace(o.listings) == "" && strings.TrimSpace(o.track) == "" && o.playRelease == (playListingReleaseOptions{}) && o.dataSafety == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == ""
+	storeKitOnly := strings.TrimSpace(o.storeKit) != "" && strings.TrimSpace(o.store) == "" && strings.TrimSpace(o.listings) == "" && strings.TrimSpace(o.track) == "" && o.playRelease == (playListingReleaseOptions{}) && o.dataSafety == "" && !o.appPrivacy && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == ""
 	switch {
 	case storeKitOnly:
 		targets = []string{storeTargetAppStore}
@@ -363,6 +388,9 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 		if err != nil {
 			return nil, err
 		}
+	}
+	if o.appPrivacy && !slices.Contains(targets, storeTargetAppStore) {
+		return nil, usageError(errors.New("publish: -app-privacy requires App Store (omit -store or include appstore in -store)"))
 	}
 	if strings.TrimSpace(o.storeKit) != "" && !slices.Contains(targets, storeTargetAppStore) {
 		return nil, usageError(errors.New("publish: -storekit requires App Store Connect (-store appstore)"))
@@ -425,9 +453,14 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 			phasedRelease:    o.phasedRelease,
 			track:            o.track,
 			dataSafety:       o.dataSafety,
+			appPrivacy:       o.appPrivacy,
+			appleID:          o.appleID,
+			appleProvider:    o.appleProvider,
 			playRelease:      o.playRelease,
 			appStoreClient:   o.appStoreClient,
 			googlePlayClient: o.googlePlayClient,
+			appleWebClient:   o.appleWebClient,
+			appleWebOptions:  o.appleWebOptions,
 		}, path)
 		if err != nil {
 			return out, err
@@ -478,6 +511,9 @@ type storePublishOptions struct {
 	phasedRelease *bool
 	track         string
 	dataSafety    string
+	appPrivacy    bool
+	appleID       string
+	appleProvider string
 	playRelease   playListingReleaseOptions
 
 	// Injectable API clients for testing.
@@ -485,6 +521,62 @@ type storePublishOptions struct {
 	googlePlayClient    *googlePlayClient
 	webAgreements       *appleWebAgreementsClient
 	webAgreementsStrict bool
+	appleWebClient      *appleWebClient
+	appleWebOptions     appleWebClientOptions
+}
+
+func publishStandaloneAppPrivacy(ctx context.Context, o storePublishOptions, path string) error {
+	var p *project
+	baseDir := path
+	if baseDir == "" {
+		baseDir = "."
+	}
+	loaded, err := load(baseDir)
+	if err == nil {
+		p = loaded
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return validationError(err)
+	}
+
+	listingsDir := resolveStoreListingsDir(o.listingsDir, baseDir, p)
+	decl, err := loadAppPrivacyDetailsFromDir(listingsDir)
+	if err != nil {
+		return validationError(err)
+	}
+
+	var appID, bundleID string
+	if p != nil {
+		bundleID = strings.TrimSpace(p.ID)
+	}
+	manifestPath := filepath.Join(listingsDir, "listing.yaml")
+	if data, err := os.ReadFile(manifestPath); err == nil {
+		var manifest storeManifest
+		if err := decodeStrictYAML(data, &manifest); err != nil {
+			return validationError(fmt.Errorf("%s: %w", rel(manifestPath), err))
+		}
+		if id := strings.TrimSpace(manifest.AppStore.AppID); id != "" {
+			appID = id
+		}
+		if bid := strings.TrimSpace(manifest.AppStore.BundleID); bid != "" {
+			bundleID = bid
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return validationError(fmt.Errorf("%s: %w", rel(manifestPath), err))
+	}
+	if appID == "" && bundleID == "" {
+		return validationError(errors.New("publish: -app-privacy needs app_store.app_id or app_store.bundle_id in listing.yaml, or id in nsgo.yaml"))
+	}
+
+	return publishAppStorePrivacy(ctx, appPrivacyPublishOptions{
+		declaration:   decl,
+		appID:         appID,
+		bundleID:      bundleID,
+		appleID:       o.appleID,
+		appleProvider: o.appleProvider,
+		dryRun:        o.dryRun,
+		webClient:     o.appleWebClient,
+		webOptions:    o.appleWebOptions,
+	})
 }
 
 // inferProductsStores inspects a standalone products.yaml file (when -products
@@ -784,6 +876,14 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 		}
 	}
 
+	var privacyDecl *appPrivacyDeclaration
+	if o.appPrivacy {
+		privacyDecl, err = loadAppPrivacyDetailsFromDir(listings.Dir)
+		if err != nil {
+			return nil, validationError(err)
+		}
+	}
+
 	if o.dryRun {
 		out.Action = "validate"
 		if slices.Contains(o.stores, storeTargetAppStore) && listings.HasListings {
@@ -863,9 +963,24 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 			}
 			printProductsSyncReport(ascProducts, rep)
 		}
+		if o.appPrivacy {
+			if err := publishAppStorePrivacy(ctx, appPrivacyPublishOptions{
+				declaration:   privacyDecl,
+				appID:         listings.Manifest.AppStore.AppID,
+				bundleID:      listings.Manifest.AppStore.BundleID,
+				appleID:       o.appleID,
+				appleProvider: o.appleProvider,
+				dryRun:        true,
+				webClient:     o.appleWebClient,
+				webOptions:    o.appleWebOptions,
+			}); err != nil {
+				return out, err
+			}
+		}
 		return out, nil
 	}
 
+	var resolvedAppID string
 	for _, store := range o.stores {
 		switch store {
 		case storeTargetAppStore:
@@ -889,6 +1004,7 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 					return out, err
 				}
 				appID, appInfoID = ascRes.AppID, ascRes.AppInfoID
+				resolvedAppID = appID
 				result.AppStore = &ascRes
 				done("uploaded %d locale(s) to App Store Connect (%s %s)", len(listings.Locales), listings.Manifest.AppStore.BundleID, listings.Manifest.AppStore.Version)
 			}
@@ -935,6 +1051,20 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 					return out, err
 				}
 			}
+		}
+	}
+	if o.appPrivacy {
+		if err := publishAppStorePrivacy(ctx, appPrivacyPublishOptions{
+			declaration:   privacyDecl,
+			appID:         firstNonEmpty(listings.Manifest.AppStore.AppID, resolvedAppID),
+			bundleID:      listings.Manifest.AppStore.BundleID,
+			appleID:       o.appleID,
+			appleProvider: o.appleProvider,
+			dryRun:        false,
+			webClient:     o.appleWebClient,
+			webOptions:    o.appleWebOptions,
+		}); err != nil {
+			return out, err
 		}
 	}
 	return out, nil

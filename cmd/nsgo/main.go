@@ -43,14 +43,16 @@
 //	                                                      show read-only App Store Connect and Google Play release status
 //	nsgo publish agreements [status|download|accept] [flags]
 //	                                                      check, download or accept Apple Developer Program agreements using a cached web session
+//	nsgo publish apple login|status|logout [flags]
+//	                                                      sign in to, inspect or clear a cached Apple web session for private App Store Connect endpoints
 //	nsgo publish appstore release [-platform P] [-version V] [-bundle-id ID] [-app-id ID] [-listings DIR] [dir]
 //	                                                      release an approved App Store version held for manual release
 //	nsgo publish appstore phased-release status|enable|pause|resume|complete|disable [-platform P] [-version V] [-bundle-id ID] [-app-id ID] [-listings DIR] [dir]
 //	                                                      inspect or control an App Store version's phased release
 //	nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
 //	                                                      validate and sync Game Center and Google Play Games achievements and leaderboards from YAML
-//	nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-products FILE] [-storekit FILE] [-data-safety FILE] [-dry-run] [-platform P] [-version V] [-phased-release] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [-json] [dir | package.msix]
-//	                                                      validate and upload store listings and products, or submit an MSIX/MSIXBundle to the Microsoft Store
+//	nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-products FILE] [-storekit FILE] [-data-safety FILE] [-app-privacy] [-dry-run] [-platform P] [-version V] [-phased-release] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [-json] [dir | package.msix]
+//	                                                      validate and upload store listings and products (and opt-in App Store App Privacy), or submit an MSIX/MSIXBundle to the Microsoft Store
 //	nsgo publish -data-safety FILE [-dry-run] [dir]
 //	                                                      validate and upload Google Play's Data safety CSV declaration
 //	nsgo publish -store appgallery|xiaomi|oppo|vivo|taptap [-android-channel NAME] [-release-notes FILE] [-listings DIR] [-dry-run] [dir | app.apk]
@@ -392,6 +394,10 @@ func main() {
 			err = publishReports(ctx, args[1:])
 			break
 		}
+		if len(args) > 0 && args[0] == "apple" {
+			err = publishAppleWeb(ctx, args[1:])
+			break
+		}
 		var code int
 		code, err = runStorePublish(ctx, args, os.Stdout)
 		if err != nil && ctx.Err() == nil {
@@ -445,10 +451,11 @@ func usage() {
   nsgo sign  [-target ios,tvos,watchos,macos] [-dry-run] [dir]
   nsgo publish itch -target web,macos_arm64 [dir]
   nsgo publish miniprogram -target minigame_wechat|minigame_douyin|miniprogram_wechat|miniprogram_douyin [-version V] [-desc D] [-preview qr.png | -check] [dir | built project]
-  nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-products FILE] [-storekit FILE] [-data-safety FILE] [-dry-run] [-platform P] [-version V] [-phased-release] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [-json] [dir | package.msix]
+  nsgo publish -store appstore|play|microsoft|all [-listings DIR] [-products FILE] [-storekit FILE] [-data-safety FILE] [-app-privacy] [-dry-run] [-platform P] [-version V] [-phased-release] [-track T] [-version-code N] [-flight NAME] [-rollout FRACTION] [-json] [dir | package.msix]
   nsgo publish -data-safety FILE [-dry-run] [dir]
   nsgo publish -store appgallery|xiaomi|oppo|vivo|taptap [-android-channel NAME] [-release-notes FILE] [-listings DIR] [-dry-run] [dir | app.apk]
   nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
+  nsgo publish apple login|status|logout [-apple-id EMAIL] [-provider ID] [-two-factor-code-command CMD]
   nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
   nsgo publish ios|macos [-group G,...] [-tester E,...] [-testflight FILE] [-listings DIR] [-uses-non-exempt-encryption=B] [-submit=B] [-notify=B] [-dry-run] [-paid] [-session FILE] [-json] <file>
   nsgo publish status [-store appstore|play|all] [-platform P] [-track T] [-watch] [-until C] [-interval D] [-timeout D] [-json] [dir]

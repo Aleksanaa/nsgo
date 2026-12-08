@@ -506,6 +506,35 @@ nsgo publish -products store/products.yaml -storekit App.storekit  # write a Sto
 
 Validation runs before any HTTP request: it checks character limits, primary-locale localizations, review screenshot formats and dimensions, pricing and offer rules, and literal product IDs passed to `Products` or `Purchase` in the app's Go code. Base-territory prices resolve to App Store price points with other territories equalized unless overridden; new products are added to the version's App Store review submission and their review states are reported.
 
+### App Store App Privacy
+
+Keep the App Store's App Privacy declaration ("nutrition label") beside your listings as `store/app_privacy.yaml` (fastlane's `store/app_privacy_details.json` is also accepted):
+
+```yaml
+- category: OTHER_USER_CONTENT
+  purposes: [APP_FUNCTIONALITY]
+  data_protections: [DATA_NOT_LINKED_TO_YOU]
+```
+
+Apps that collect no data use:
+
+```yaml
+- data_protections: [DATA_NOT_COLLECTED]
+```
+
+Publishing App Privacy is opt-in (`-app-privacy`) because Apple's public App Store Connect API has no endpoint for it. It uses App Store Connect's private web endpoints, which can break when Apple changes them, and requires an Apple ID with access to the app rather than an API key. Sign in once to cache a reusable web session (never store your Apple ID password in the repository):
+
+```sh
+nsgo publish apple login -apple-id you@example.com
+nsgo publish -app-privacy -dry-run                  # diff against the live declaration without changing anything
+nsgo publish -store appstore -app-privacy           # upload listings with the API key, then apply and publish App Privacy
+nsgo publish -app-privacy                           # apply and publish App Privacy alone
+```
+
+- Pass `-two-factor-code-command` (or `NSGO_APPLE_2FA_CODE_COMMAND`) and `NSGO_APPLE_PASSWORD` for non-interactive sign-in, `-two-factor-mode sms` when no trusted device is available, and `-provider` (or `-apple-provider`) to select a team on multi-team accounts.
+- `nsgo publish apple status` checks the cached session; `nsgo publish apple logout` clears it.
+- Without `-app-privacy`, API-key listing uploads never read the web session or `app_privacy.yaml` / `app_privacy_details.json`. If `-app-privacy` runs without a valid cached session, API-key uploads complete normally and the privacy step fails with sign-in instructions.
+
 ### Store compliance
 
 Track each store's questionnaires; a store build reminds you of those still `false`:
