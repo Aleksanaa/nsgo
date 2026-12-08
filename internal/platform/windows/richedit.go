@@ -616,6 +616,9 @@ func (h *richEditHost) drawD2D(p *painter, world matrix) bool {
 	in := h.in
 	h.resize(in.width, in.height)
 	h.yOffset = h.computeYOffset()
+	if !textColorPaints(in.config.Style.Color) {
+		return true
+	}
 	c := in.config.Content
 
 	p.realize()

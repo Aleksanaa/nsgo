@@ -8,6 +8,16 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+func TestTransparentTextDoesNotPaint(t *testing.T) {
+	// core.Transparent is 0x00000100: set, alpha 0. COLORREF would paint it black.
+	if textColorPaints(0x00000100) {
+		t.Fatal("transparent text would paint through RichEdit")
+	}
+	if !textColorPaints(0x000000ff) {
+		t.Fatal("opaque black should paint")
+	}
+}
+
 func TestRichEditGUIDStrings(t *testing.T) {
 	cases := []struct {
 		name string
