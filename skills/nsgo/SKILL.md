@@ -237,7 +237,7 @@ nsgo test . ./cmd/...      # the packages the patterns name, as go test's: a dir
 nsgo test ./pkg -fuzz FuzzX -fuzztime 3s  # headless fuzzing of ./pkg only, not its subpackages
 ```
 
-Put `-timeout` before the path: it limits each package headless (Go's default if omitted) or each test on a target (three minutes if omitted); `-timeout 0` disables it.
+Put `-timeout` before the path: it limits each package headless (Go's default if omitted) or each test on a target (three minutes if omitted); `-timeout 0` disables it. Pass `-v` (or `-- -v` headless) to print `t.Log` / `b.Log` output and stdout under passing and skipped tests and benchmarks.
 
 Vetting and tests use the same Go JSON policy as `build`. Headless `nsgo test -- -c` compiles tests without running them; compiler failures remain visible in the console and JUnit report.
 

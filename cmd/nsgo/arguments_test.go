@@ -121,6 +121,8 @@ func TestTestArgumentsKeepGoTestFlags(t *testing.T) {
 		{[]string{"-target", "web", "app", "--", "-failfast"}, []string{"app"}, []string{"-failfast"}},
 		{[]string{"app", "--", "-failfast"}, []string{"app"}, []string{"-failfast"}},
 		{[]string{"--", "-failfast"}, nil, []string{"-failfast"}},
+		{[]string{"app", "--", "-v"}, []string{"app"}, []string{"-v"}},
+		{[]string{"--", "-v"}, nil, []string{"-v"}},
 	} {
 		fs := flag.NewFlagSet("test", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
@@ -130,6 +132,7 @@ func TestTestArgumentsKeepGoTestFlags(t *testing.T) {
 		fs.String("bench", "", "")
 		fs.Bool("failfast", false, "")
 		fs.Bool("trace", false, "")
+		fs.Bool("v", false, "")
 		fs.String("ldflags", "", "")
 		if err := parseCommand(fs, tc.args, -1); err != nil {
 			t.Fatal(err)
@@ -353,6 +356,115 @@ func TestTestCommandRegistersJSON(t *testing.T) {
 	}
 	if patterns, rest := splitTestArgs(fs.Args()); !slices.Equal(patterns, []string{"app"}) || len(rest) != 0 {
 		t.Fatalf("patterns=%q flags=%q, want app and no forwarded flags", patterns, rest)
+	}
+}
+
+// The test command registers -v itself so nsgo test -v <dir> parses before the directory, while still allowing -- -v headless (#2850).
+func TestTestCommandRegistersVerbose(t *testing.T) {
+	var o testOptions
+	fs := testFlagSet(&o)
+	if err := parseCommand(fs, []string{"-v", "app"}, -1); err != nil {
+		t.Fatal(err)
+	}
+	if !o.verbose {
+		t.Fatal("-v did not reach the test options")
+	}
+	if patterns, rest := splitTestArgs(fs.Args()); !slices.Equal(patterns, []string{"app"}) || len(rest) != 0 {
+		t.Fatalf("patterns=%q flags=%q, want app and no forwarded flags", patterns, rest)
+	}
+}
+
+func TestHeadlessCLIVerboseOutput(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the test command")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod": "module verbosefixture\n\ngo 1.26\n",
+		"verbose_test.go": `package fixture
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestLogged(t *testing.T) {
+	t.Logf("frames=%d\navg=1.25ms", 120)
+	fmt.Println("stdout-metric=7")
+}
+
+func TestQuiet(t *testing.T) {}
+
+func TestSkipped(t *testing.T) {
+	t.Skip("needs hardware")
+}
+
+func BenchmarkSample(b *testing.B) {
+	for b.Loop() {
+	}
+	b.Logf("samples=%d", 42)
+}
+`,
+	})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCLI := func(t *testing.T, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), exe, append([]string{"-test.run=^TestCLIProcess$", "--", "test"}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "NSGO_CLI_PROCESS=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("nsgo test %q: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+
+	quietOut := runCLI(t, ".", "--", "-count=1")
+	for _, hidden := range []string{"frames=120", "stdout-metric=7", "needs hardware"} {
+		if strings.Contains(quietOut, hidden) {
+			t.Errorf("default output showed %q:\n%s", hidden, quietOut)
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"flag before path", []string{"-v", ".", "--", "-count=1"}},
+		{"forwarded -v", []string{".", "--", "-v", "-count=1"}},
+		{"forwarded -test.v", []string{".", "--", "-test.v", "-count=1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := runCLI(t, tc.args...)
+			for _, want := range []string{"✓ TestLogged", "frames=120", "avg=1.25ms", "stdout-metric=7", "✓ TestQuiet", "- TestSkipped", "needs hardware"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("output misses %q:\n%s", want, out)
+				}
+			}
+			// Quiet passing tests print no empty indented line under them.
+			if strings.Contains(out, "\n"+margin+"    \n") {
+				t.Errorf("output has a blank indented line:\n%s", out)
+			}
+		})
+	}
+
+	// A later forwarded -v=false overrides an earlier -v without breaking go test -json.
+	overrideOut := runCLI(t, "-v", ".", "--", "-v=false", "-count=1")
+	if strings.Contains(overrideOut, "frames=120") || !strings.Contains(overrideOut, "✓ TestLogged") {
+		t.Errorf("-v overridden by -v=false:\n%s", overrideOut)
+	}
+
+	// Benchmarks print their result lines always, and b.Logf lines under each repetition with -v.
+	benchQuiet := runCLI(t, "-bench", "^BenchmarkSample$", ".", "--", "-benchtime=1x", "-count=2")
+	if strings.Count(benchQuiet, "✓ BenchmarkSample-") != 2 || strings.Contains(benchQuiet, "samples=42") {
+		t.Errorf("benchmark without -v:\n%s", benchQuiet)
+	}
+	benchVerbose := runCLI(t, "-v", "-bench", "^BenchmarkSample$", ".", "--", "-benchtime=1x", "-count=2")
+	if strings.Count(benchVerbose, "✓ BenchmarkSample-") != 2 || strings.Count(benchVerbose, "samples=42") != 2 {
+		t.Errorf("benchmark with -v:\n%s", benchVerbose)
 	}
 }
 

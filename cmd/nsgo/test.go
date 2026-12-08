@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -44,6 +45,7 @@ type testOptions struct {
 	// patterns are the Go package patterns the run tests, relative to p.Dir;
 	// nil tests every package under p.Dir.
 	patterns   []string
+	verbose    bool // print each test's log output under its line, like go test -v
 	jsonOutput bool // write go test's -json stream to stdout, for tools such as benchstat
 }
 
@@ -67,8 +69,9 @@ type testResult struct {
 	Elapsed       time.Duration
 	Output        string
 	// Message is a skip's reason or why the tool failed a test after it ran, used in place of the output's first line.
-	Message  string
-	reported int // how much of a benchmark's Output it reported
+	Message   string
+	reported  int      // how much of a benchmark's Output it reported
+	benchLogs []string // log lines preceding the next benchmark result line
 	// whole marks a result that counts in the tally whatever its name, such as one target test process's selected subtest or the failing subtest that ended a -failfast run before its parent reported.
 	whole    bool
 	children []*testResult
@@ -129,9 +132,10 @@ type testRun struct {
 	// unbuilt are the packages whose tests did not build.
 	unbuilt map[string]bool
 	// label follows the names of the packages the current run tests (testCommand).
-	label string
-	trace bool
-	out   io.Writer
+	label   string
+	trace   bool
+	verbose bool
+	out     io.Writer
 	// stop ends the current run's test processes, set when -failfast stops at the first failure.
 	stop func()
 	// stopped reports that -failfast ended the run.
@@ -174,6 +178,7 @@ func testFlagSet(o *testOptions) *flag.FlagSet {
 		o.env = append(o.env, kv)
 		return nil
 	})
+	fs.BoolVar(&o.verbose, "v", false, "print each test's log output under its line")
 	fs.BoolVar(&o.jsonOutput, "json", false, "write go test's -json event stream to stdout, for tools such as benchstat")
 	return fs
 }
@@ -195,6 +200,12 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	}
 	if rest, on := stripJSONFlag(opts.args); on {
 		opts.args, opts.jsonOutput = rest, true
+	}
+	if opts.target == "" {
+		// go test -json already enables -test.v=test2json in the test binary, so strip forwarded -v flags and honor them in the reporter.
+		if rest, on, set := stripVerboseFlag(opts.args); set {
+			opts.args, opts.verbose = rest, on
+		}
 	}
 	if opts.target != "" {
 		if _, err := parseTargetTestFlags(opts.args); err != nil {
@@ -473,6 +484,21 @@ func devClientPattern(dir string) (string, bool) {
 	return "./" + sub, true
 }
 
+// goTestTakesValue reports whether name is a known go test flag that consumes a value token (even one starting with a dash).
+func goTestTakesValue(name string, testPrefix bool) bool {
+	switch name {
+	case "bench", "benchtime", "blockprofile", "blockprofilerate", "count", "coverprofile", "cpu", "cpuprofile",
+		"fuzz", "fuzzminimizetime", "fuzztime", "list", "memprofile", "memprofilerate", "mutexprofile",
+		"mutexprofilefraction", "outputdir", "parallel", "run", "shuffle", "skip", "timeout", "trace":
+		return true
+	case "C", "asmflags", "buildmode", "compiler", "covermode", "coverpkg", "debug-actiongraph",
+		"debug-runtime-trace", "debug-trace", "exec", "gccgoflags", "gcflags", "installsuffix",
+		"ldflags", "mod", "modfile", "o", "overlay", "p", "pgo", "pkgdir", "tags", "toolexec", "vet":
+		return !testPrefix
+	}
+	return false
+}
+
 // testFuzzEnabled reports whether the forwarded flags ask cmd/go to fuzz, not
 // whether the test binary's arguments contain the spelling of a fuzz flag.
 func testFuzzEnabled(args []string) bool {
@@ -489,17 +515,7 @@ func testFuzzEnabled(args []string) bool {
 		}
 		flag, value, hasValue := strings.Cut(strings.TrimPrefix(flag, "-"), "=")
 		name, testPrefix := strings.CutPrefix(flag, "test.")
-		switch name {
-		case "bench", "benchtime", "blockprofile", "blockprofilerate", "count", "coverprofile", "cpu", "cpuprofile",
-			"fuzz", "fuzzminimizetime", "fuzztime", "list", "memprofile", "memprofilerate", "mutexprofile",
-			"mutexprofilefraction", "outputdir", "parallel", "run", "shuffle", "skip", "timeout", "trace":
-		case "C", "asmflags", "buildmode", "compiler", "covermode", "coverpkg", "debug-actiongraph",
-			"debug-runtime-trace", "debug-trace", "exec", "gccgoflags", "gcflags", "installsuffix",
-			"ldflags", "mod", "modfile", "o", "overlay", "p", "pgo", "pkgdir", "tags", "toolexec", "vet":
-			if testPrefix {
-				continue
-			}
-		default:
+		if !goTestTakesValue(name, testPrefix) {
 			continue
 		}
 		// Unlike an unknown test-binary flag, a known value flag can
@@ -512,6 +528,52 @@ func testFuzzEnabled(args []string) bool {
 		}
 	}
 	return enabled
+}
+
+// stripVerboseFlag removes forwarded -v / -test.v flags (before -args or --)
+// that nsgo test handles itself, returning the remaining flags, the last value
+// set, and whether any verbose flag appeared. Invalid values such as -v=maybe
+// stay in rest so go test reports them.
+func stripVerboseFlag(args []string) (rest []string, verbose, set bool) {
+	rest = make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "-args" || arg == "--args" || arg == "--" {
+			rest = append(rest, args[i:]...)
+			break
+		}
+		flag, ok := strings.CutPrefix(arg, "-")
+		if !ok || flag == "" {
+			rest = append(rest, arg)
+			continue
+		}
+		flag, value, hasValue := strings.Cut(strings.TrimPrefix(flag, "-"), "=")
+		name, testPrefix := strings.CutPrefix(flag, "test.")
+		if name == "v" {
+			if !hasValue || value == "test2json" {
+				verbose, set = true, true
+				continue
+			}
+			if v, err := strconv.ParseBool(value); err == nil {
+				verbose, set = v, true
+				continue
+			}
+			// Leave an invalid value for go test to diagnose.
+			rest = append(rest, arg)
+			continue
+		}
+		rest = append(rest, arg)
+		if !hasValue && i+1 < len(args) {
+			if goTestTakesValue(name, testPrefix) {
+				i++
+				rest = append(rest, args[i])
+			} else if !goTestBoolFlags[name] && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				rest = append(rest, args[i])
+			}
+		}
+	}
+	return rest, verbose, set
 }
 
 // testTagArgs lets command-line tags replace earlier ones without dropping the tool's tags.
@@ -758,7 +820,7 @@ type testCommand struct {
 
 // reportTests runs the commands one after another, as go test goes on past a package's failures, and reports their tests together. A run that did not start or end by itself, as when the command is interrupted, stops the rest.
 func reportTests(opts testOptions, runs ...testCommand) error {
-	r := &testRun{running: map[string]*testResult{}, packages: map[string]*testResult{}, trace: opts.trace, out: os.Stderr}
+	r := &testRun{running: map[string]*testResult{}, packages: map[string]*testResult{}, trace: opts.trace, verbose: opts.verbose, out: os.Stderr}
 	if opts.jsonOutput {
 		// The stream goes on untouched for tools that read go test's own events.
 		r.raw = os.Stdout
@@ -866,10 +928,7 @@ func (r *testRun) event(ev testEvent) {
 		switch ev.Action {
 		case "output":
 			pkg.Output += ev.Output
-			// go test attaches every repetition after the first to the package rather than to the benchmark.
-			if name, ok := benchmarkName(ev.Output); ok {
-				r.benchmark(&testResult{Package: ev.Package, Name: name, Output: ev.Output})
-			}
+			r.packageBenchmark(pkg)
 		case "fail":
 			pkg.Status = "fail"
 			// A package that did not build shows why.
@@ -993,11 +1052,48 @@ func benchmarkName(line string) (string, bool) {
 	if !strings.HasPrefix(line, "Benchmark") || !strings.Contains(line, " ns/op") {
 		return "", false
 	}
-	name, _, _ := strings.Cut(line, " ")
+	name := strings.Fields(line)[0]
 	if i := strings.LastIndexByte(name, '-'); i > 0 {
 		name = name[:i]
 	}
 	return name, true
+}
+
+// packageBenchmark scans complete package-level lines for benchmark repetitions
+// after the first (which go test attaches to the package rather than the
+// benchmark, and may split across output events) and any log lines before them.
+func (r *testRun) packageBenchmark(pkg *testResult) {
+	for {
+		line, _, ok := strings.Cut(pkg.Output[pkg.reported:], "\n")
+		if !ok {
+			return
+		}
+		pkg.reported += len(line) + 1
+		if name, ok := benchmarkName(line); ok {
+			res := &testResult{Package: pkg.Package, Name: name, Output: line + "\n", benchLogs: pkg.benchLogs}
+			pkg.benchLogs = nil
+			r.benchmark(res)
+		} else if r.hasRunningBenchmark(pkg.Package) && line != "" && !goTestLine(line) && !benchmarkMetaLine(line) {
+			pkg.benchLogs = append(pkg.benchLogs, line)
+		}
+	}
+}
+
+// hasRunningBenchmark reports whether pkg has a benchmark that started in this run (benchmarks end with no closing event).
+func (r *testRun) hasRunningBenchmark(pkg string) bool {
+	for _, t := range r.running {
+		if t.Package == pkg && strings.HasPrefix(t.Name, "Benchmark") {
+			return true
+		}
+	}
+	return false
+}
+
+// benchmarkMetaLine reports whether a package-level line is go test's own header or summary rather than a benchmark's log line.
+func benchmarkMetaLine(line string) bool {
+	return strings.HasPrefix(line, "ok  \t") || strings.HasPrefix(line, "FAIL\t") || strings.HasPrefix(line, "?   \t") ||
+		strings.HasPrefix(line, "goos: ") || strings.HasPrefix(line, "goarch: ") ||
+		strings.HasPrefix(line, "pkg: ") || strings.HasPrefix(line, "cpu: ")
 }
 
 // benchmark reports each result line a benchmark has printed whole as a
@@ -1010,32 +1106,48 @@ func (r *testRun) benchmark(t *testResult) {
 		}
 		t.reported += len(line) + 1
 		if !strings.Contains(line, " ns/op") {
+			if !goTestLine(line) && line != t.Name {
+				t.benchLogs = append(t.benchLogs, line)
+			}
 			continue
 		}
 		res := &testResult{Package: t.Package, Name: t.Name, Status: "pass", Output: line}
 		r.results = append(r.results, res)
 		fmt.Fprintf(r.out, "%s✓ %s\n", margin, strings.Join(strings.Fields(line), " "))
+		if r.verbose && len(t.benchLogs) > 0 {
+			r.printOutput(strings.Join(t.benchLogs, "\n"))
+		}
+		t.benchLogs = nil
 	}
 }
 
-// print shows one finished test: a line, and a failure's output, a
+// print shows one finished test: a line, and its output when it failed or -v asked for it, a
 // subtest's under its own line (go test gives each test its own).
 func (r *testRun) print(t *testResult) {
 	mark := map[string]string{"pass": "✓", "fail": "✗", "skip": "-"}[t.Status]
 	fmt.Fprintf(r.out, "%s%s %s (%s)\n", margin, mark, t.Name, t.Elapsed.Round(time.Millisecond))
-	if t.Status == "fail" {
-		var lines []string
-		for line := range strings.SplitSeq(strings.TrimRight(t.Output, "\n"), "\n") {
-			if goTestLine(line) {
-				continue
-			}
-			lines = append(lines, line)
+	if t.Status == "fail" || r.verbose {
+		r.printOutput(t.Output)
+	}
+}
+
+// printOutput prints a test's own lines indented under its result line, without go test's framing lines.
+func (r *testRun) printOutput(output string) {
+	trimmed := strings.TrimRight(output, "\n")
+	if trimmed == "" {
+		return
+	}
+	var lines []string
+	for line := range strings.SplitSeq(trimmed, "\n") {
+		if goTestLine(line) {
+			continue
 		}
-		// go test indents the lines it writes, a test's log lines among them, and leaves what the test prints at the left edge: remove the indentation they share, so an Example's output keeps its own.
-		cut := commonIndent(lines)
-		for _, line := range lines {
-			fmt.Fprintf(r.out, "%s    %s\n", margin, strings.TrimPrefix(line, cut))
-		}
+		lines = append(lines, line)
+	}
+	// go test indents the lines it writes, a test's log lines among them, and leaves what the test prints at the left edge: remove the indentation they share, so an Example's output keeps its own.
+	cut := commonIndent(lines)
+	for _, line := range lines {
+		fmt.Fprintf(r.out, "%s    %s\n", margin, strings.TrimPrefix(line, cut))
 	}
 }
 
@@ -1259,5 +1371,6 @@ func skipMessage(output string) string {
 
 // goTestLine reports whether line is go test -v's own rather than the test's: a test's start or result, or the process's closing PASS or FAIL.
 func goTestLine(line string) bool {
-	return strings.HasPrefix(line, "=== ") || strings.HasPrefix(line, "--- ") || line == "PASS" || line == "FAIL"
+	trimmed := strings.TrimLeft(line, " \t")
+	return strings.HasPrefix(trimmed, "=== ") || strings.HasPrefix(trimmed, "--- ") || line == "PASS" || line == "FAIL"
 }

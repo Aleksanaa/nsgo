@@ -71,7 +71,7 @@ func parseTargetTestFlags(args []string) (targetTestFlags, error) {
 		normal[i] = arg
 	}
 	if err := fs.Parse(normal); err != nil {
-		return f, fmt.Errorf("test: target runs cannot accept these go test arguments: %w; put NSGo's -run and -timeout before the directory, or run headless for other go test flags", err)
+		return f, fmt.Errorf("test: target runs cannot accept these go test arguments: %w; put NSGo's -run, -timeout and -v before the directory, or run headless for other go test flags", err)
 	}
 	if fs.NArg() != 0 {
 		return f, fmt.Errorf("test: unexpected target test argument %q; pass only supported go test flags after --", fs.Arg(0))

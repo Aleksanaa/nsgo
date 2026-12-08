@@ -114,7 +114,7 @@ func runTargetTests(ctx context.Context, p *project, opts testOptions) error {
 			return err
 		}
 	}
-	r := &testRun{running: map[string]*testResult{}, packages: map[string]*testResult{}, trace: opts.trace, out: os.Stderr}
+	r := &testRun{running: map[string]*testResult{}, packages: map[string]*testResult{}, trace: opts.trace, verbose: opts.verbose, out: os.Stderr}
 	savedPaths := map[string]bool{}
 	repeated := hosted && (flags.count > 1 || len(flags.cpus) > 1)
 	// A package that links no platform, as a library's, runs headless in the target's runtime, the web's engine say, but for the targets needsTestHost names, which refused it above.

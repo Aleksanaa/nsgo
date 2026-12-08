@@ -1431,6 +1431,114 @@ func TestJSONWritesTheRawStream(t *testing.T) {
 	}
 }
 
+func TestStripVerboseFlag(t *testing.T) {
+	for _, tc := range []struct {
+		args        []string
+		wantRest    []string
+		wantVerbose bool
+		wantSet     bool
+	}{
+		{nil, []string{}, false, false},
+		{[]string{"-v"}, []string{}, true, true},
+		{[]string{"--v"}, []string{}, true, true},
+		{[]string{"-test.v"}, []string{}, true, true},
+		{[]string{"--test.v=true"}, []string{}, true, true},
+		{[]string{"-v=1"}, []string{}, true, true},
+		{[]string{"-v=test2json"}, []string{}, true, true},
+		{[]string{"-v=false"}, []string{}, false, true},
+		{[]string{"-test.v=0"}, []string{}, false, true},
+		{[]string{"-v", "-v=false"}, []string{}, false, true},
+		{[]string{"-v=false", "-v"}, []string{}, true, true},
+		{[]string{"-count=1", "-v", "-short"}, []string{"-count=1", "-short"}, true, true},
+		{[]string{"-v=maybe"}, []string{"-v=maybe"}, false, false},
+		{[]string{"-run", "-v"}, []string{"-run", "-v"}, false, false},
+		{[]string{"-ldflags", "-v"}, []string{"-ldflags", "-v"}, false, false},
+		{[]string{"-args", "-v"}, []string{"-args", "-v"}, false, false},
+		{[]string{"--", "-v"}, []string{"--", "-v"}, false, false},
+		{[]string{"-custom", "val", "-v"}, []string{"-custom", "val"}, true, true},
+	} {
+		rest, verbose, set := stripVerboseFlag(tc.args)
+		if !slices.Equal(rest, tc.wantRest) || verbose != tc.wantVerbose || set != tc.wantSet {
+			t.Errorf("stripVerboseFlag(%q) = %q, %v, %v; want %q, %v, %v",
+				tc.args, rest, verbose, set, tc.wantRest, tc.wantVerbose, tc.wantSet)
+		}
+	}
+}
+
+func TestVerbosePrintsPassingSkippedAndBenchmarkLogs(t *testing.T) {
+	stream := `{"Action":"run","Package":"p","Test":"TestPass"}
+{"Action":"output","Package":"p","Test":"TestPass","Output":"=== RUN   TestPass\n"}
+{"Action":"output","Package":"p","Test":"TestPass","Output":"    x_test.go:10: metric=1\n"}
+{"Action":"output","Package":"p","Test":"TestPass","Output":"        continued\n"}
+{"Action":"output","Package":"p","Test":"TestPass","Output":"--- PASS: TestPass (0.01s)\n"}
+{"Action":"pass","Package":"p","Test":"TestPass","Elapsed":0.01}
+{"Action":"run","Package":"p","Test":"TestQuiet"}
+{"Action":"output","Package":"p","Test":"TestQuiet","Output":"=== RUN   TestQuiet\n"}
+{"Action":"output","Package":"p","Test":"TestQuiet","Output":"--- PASS: TestQuiet (0.00s)\n"}
+{"Action":"pass","Package":"p","Test":"TestQuiet","Elapsed":0}
+{"Action":"run","Package":"p","Test":"TestEmpty"}
+{"Action":"pass","Package":"p","Test":"TestEmpty","Elapsed":0}
+{"Action":"run","Package":"p","Test":"TestSkip"}
+{"Action":"output","Package":"p","Test":"TestSkip","Output":"=== RUN   TestSkip\n"}
+{"Action":"output","Package":"p","Test":"TestSkip","Output":"    x_test.go:20: no gpu\n"}
+{"Action":"output","Package":"p","Test":"TestSkip","Output":"--- SKIP: TestSkip (0.00s)\n"}
+{"Action":"skip","Package":"p","Test":"TestSkip","Elapsed":0}
+{"Action":"run","Package":"p","Test":"BenchmarkLoop"}
+{"Action":"output","Package":"p","Test":"BenchmarkLoop","Output":"=== RUN   BenchmarkLoop\n"}
+{"Action":"output","Package":"p","Test":"BenchmarkLoop","Output":"BenchmarkLoop\n"}
+{"Action":"output","Package":"p","Test":"BenchmarkLoop","Output":"    x_test.go:30: fps=60\n"}
+{"Action":"output","Package":"p","Test":"BenchmarkLoop","Output":"BenchmarkLoop-10 \t 10\t 500 ns/op\n"}
+{"Action":"output","Package":"p","Output":"    x_test.go:30: fps=61\n"}
+{"Action":"output","Package":"p","Output":"BenchmarkLoop-10 \t"}
+{"Action":"output","Package":"p","Output":" 10\t 490 ns/op\n"}
+{"Action":"output","Package":"p","Output":"PASS\n"}
+{"Action":"pass","Package":"p","Elapsed":0.05}
+`
+	var verboseOut bytes.Buffer
+	r := &testRun{running: map[string]*testResult{}, packages: map[string]*testResult{}, verbose: true, out: &verboseOut}
+	r.read(strings.NewReader(stream))
+	if err := r.finish(testOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantVerbose := margin + "✓ TestPass (10ms)\n" +
+		margin + "    x_test.go:10: metric=1\n" +
+		margin + "        continued\n" +
+		margin + "✓ TestQuiet (0s)\n" +
+		margin + "✓ TestEmpty (0s)\n" +
+		margin + "- TestSkip (0s)\n" +
+		margin + "    x_test.go:20: no gpu\n" +
+		margin + "✓ BenchmarkLoop-10 10 500 ns/op\n" +
+		margin + "    x_test.go:30: fps=60\n" +
+		margin + "✓ BenchmarkLoop-10 10 490 ns/op\n" +
+		margin + "    x_test.go:30: fps=61\n" +
+		margin + "5 passed, 0 failed, 1 skipped\n"
+	if verboseOut.String() != wantVerbose {
+		t.Fatalf("verbose output:\n%s\nwant:\n%s", verboseOut.String(), wantVerbose)
+	}
+
+	var quietOut bytes.Buffer
+	r = &testRun{running: map[string]*testResult{}, packages: map[string]*testResult{}, out: &quietOut}
+	r.read(strings.NewReader(stream))
+	if err := r.finish(testOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, hidden := range []string{"metric=1", "no gpu", "fps=60", "fps=61"} {
+		if strings.Contains(quietOut.String(), hidden) {
+			t.Errorf("non-verbose output printed %q:\n%s", hidden, quietOut.String())
+		}
+	}
+
+	// Target-style subtest output strips indented --- PASS lines too.
+	target := parseTestOutput("TestOne", 0, "=== RUN   TestOne\n=== RUN   TestOne/sub\n    one_test.go:5: target log\n    --- PASS: TestOne/sub (0.01s)\n--- PASS: TestOne (0.02s)\nPASS\n", 0, nil)
+	var targetOut bytes.Buffer
+	(&testRun{verbose: true, out: &targetOut}).print(target)
+	wantTarget := margin + "✓ TestOne (20ms)\n" +
+		margin + "    one_test.go:5: target log\n"
+	if targetOut.String() != wantTarget {
+		t.Fatalf("target verbose output:\n%s\nwant:\n%s", targetOut.String(), wantTarget)
+	}
+}
+
 func TestTestCommandPackagePatterns(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the test command")

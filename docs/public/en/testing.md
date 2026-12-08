@@ -83,9 +83,10 @@ The app runs on a test clock that starts at 2026-01-01 and moves only when the t
 nsgo test
 ```
 
+- `-v` (or `-- -v` headless) prints each test's log output (`t.Log`, `t.Logf`, stdout) under its line, for passing and skipped tests as well as failures.
 - `-run` picks tests; `-failfast` stops at the first failure.
 - `-junit report.xml` writes a report; `-trace` prints each step's updates.
-- `-bench` runs benchmarks; `-json` passes `go test`'s output through.
+- `-bench REGEXP` runs benchmarks and prints each result line (with `-v`, any `b.Log` output under it); pass `-- -benchmem` for allocations or `-json` to stream `go test -json` to stdout for tools such as `benchstat`.
 - `nsgo test . ./cmd/...` takes package patterns; with none, it tests everything below.
 - Flags after `--` go to `go test`: `nsgo test ./pkg -- -count=3`.
 - `-timeout 20m` before the path sets Go's timeout for each package; `-timeout 0` disables it. If omitted, Go's default applies. A later `-- -timeout=30m` overrides it.
