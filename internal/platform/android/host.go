@@ -1,4 +1,4 @@
-//go:build android || nsgoandroidhost
+//go:build (android || nsgoandroidhost) && !nsgo_nohost
 
 package android
 

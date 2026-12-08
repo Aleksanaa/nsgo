@@ -353,7 +353,7 @@ func (t *Tree) commitRound() {
 		len(t.scrollAnchors) == 0 && len(t.labels) == 0 && len(t.tooltips) == 0 &&
 		len(t.view.hosted) == 0 && len(t.frames) == 0 && !t.keysChanged &&
 		!t.topBgDirty && !t.hasAttachments && !t.hasGroups && t.updateListsFn == nil &&
-		t.sizeHeadersFn == nil && t.emitHeaderViewsFn == nil &&
+		t.nav == nil &&
 		t.syncDevDrawnFn == nil && t.bumpAudit == nil && len(t.reports) == 0 &&
 		len(t.ending) == 0 && len(t.matchGone) == 0 && len(t.matchNew) == 0 &&
 		t.commitFastTexts() {
@@ -399,7 +399,7 @@ func (t *Tree) commitRound() {
 	t.updateTooltipDescriptions()
 	// System headers cover what the stacks' places decide.
 	for range 2 {
-		if t.sizeHeadersFn == nil || !t.sizeHeadersFn() {
+		if t.nav == nil || !t.nav.sizeHeaders(t) {
 			break
 		}
 		t.timeLayout()
@@ -410,11 +410,13 @@ func (t *Tree) commitRound() {
 	if len(t.scrollAnchors) > 0 {
 		t.keepAnchors()
 	}
-	if len(t.view.hosted) > 0 {
-		t.placeTabStops(t.view)
-	}
-	for _, f := range t.frames {
-		t.placeTabStops(f)
+	if t.overlayOps != nil {
+		if len(t.view.hosted) > 0 {
+			t.overlayOps.placeTabStops(t, t.view)
+		}
+		for _, f := range t.frames {
+			t.overlayOps.placeTabStops(t, f)
+		}
 	}
 	t.sendSticky()
 	if t.hasAttachments {
@@ -425,8 +427,8 @@ func (t *Tree) commitRound() {
 	t.laidOut = t.laidOut[:0]
 	t.emitPictureInPictures()
 	t.emitAccessories()
-	if t.emitHeaderViewsFn != nil {
-		t.emitHeaderViewsFn()
+	if t.nav != nil {
+		t.nav.emitHeaderViews(t)
 	}
 	t.checkPointerLock()
 	t.makeCommanded()
@@ -462,8 +464,8 @@ func (t *Tree) commitRound() {
 	for _, id := range t.deleted {
 		n := t.nodes[id]
 		t.nodes[id] = nil
-		if n != nil && n.created && n.hoist != nil && n.hoist.modal != nil && !n.hoist.dismissReported {
-			t.awaitDismissal(id, n)
+		if n != nil && n.created && n.hoist != nil && n.hoist.modal != nil && !n.hoist.dismissReported && t.modalOps != nil {
+			t.modalOps.awaitDismissal(t, id, n)
 			continue
 		}
 		if n != nil {
@@ -1378,9 +1380,11 @@ func (t *Tree) emitParts(n *node) bool {
 		sc := n.scroll
 		c := sc.config
 		c.Edges = sc.scrollEdges()
-		if inset := t.headerInset(n); inset > 0 {
-			c.HeaderInset = inset
-			c.Behavior.ContentInset.Top += inset
+		if t.nav != nil {
+			if inset := t.nav.headerInset(t, n); inset > 0 {
+				c.HeaderInset = inset
+				c.Behavior.ContentInset.Top += inset
+			}
 		}
 		if first || sc.resend || !c.Equal(&sc.sent) {
 			sc.resend = false
@@ -1396,8 +1400,8 @@ func (t *Tree) emitParts(n *node) bool {
 		t.emitScrollBy(n, false)
 		t.emitScrollTo(n)
 	}
-	if sc := n.screen; sc != nil && sc.native {
-		t.emitScreen(n)
+	if sc := n.screen; sc != nil && sc.native && t.nav != nil {
+		t.nav.emitScreen(t, n)
 	}
 	t.emitFx(n)
 	return styled

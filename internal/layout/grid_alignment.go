@@ -1,3 +1,5 @@
+//go:build !nsgo_nogrid
+
 package layout
 
 // Aligning grid tracks and positioning grid items.

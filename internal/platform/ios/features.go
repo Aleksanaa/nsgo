@@ -74,6 +74,7 @@ var (
 )
 
 func (*surface) EnableShaders() {
+	apple.EnableHTTP(iosCacheDir)
 	if shaders.Load() != nil {
 		return
 	}
@@ -109,6 +110,7 @@ func (*surface) EnableCanvasShaders() { apple.EnableCanvasShaders() }
 func (*surface) EnableCanvasVertices() { apple.EnableCanvasVertices() }
 
 func (*surface) EnableCanvas() {
+	apple.EnableHTTP(iosCacheDir)
 	apple.EnableCanvas()
 	if canvases.Load() != nil {
 		return
@@ -145,9 +147,10 @@ func (*surface) EnableVideo() {
 	}
 	videos.Store(&videoOps{
 		create: func(s *surface, v *view) {
-			v.video = apple.NewVideo(v.native)
-			v.video.Dispatch = v.report
-			v.video.Parent = s.viewController()
+			av := apple.NewVideo(v.native)
+			av.Dispatch = v.report
+			av.Parent = s.viewController()
+			v.video = av
 			v.native.Send(sel("setClipsToBounds:"), true)
 			s.videos = append(s.videos, v)
 		},

@@ -17,10 +17,26 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
-// Image downloads go through WinHTTP.
-func init() {
-	imageload.HTTP = httpGet
-	imageload.HTTPNoRedirect = httpGetNoRedirect
+var (
+	winCacheDir string
+	httpOnce    sync.Once
+)
+
+// enableHTTP installs WinHTTP as imageload's HTTP transport and configures its
+// disk cache on first use of images, audio, canvas images, custom cursors, menu
+// icons, or now-playing artwork.
+func enableHTTP() {
+	httpOnce.Do(func() {
+		if imageload.HTTP == nil {
+			imageload.HTTP = httpGet
+		}
+		if imageload.HTTPNoRedirect == nil {
+			imageload.HTTPNoRedirect = httpGetNoRedirect
+		}
+		if winCacheDir != "" {
+			imageload.UseDiskCache(winCacheDir)
+		}
+	})
 }
 
 var (

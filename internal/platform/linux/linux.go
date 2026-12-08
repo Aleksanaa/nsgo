@@ -599,7 +599,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 		eopts.UseTest(opts.test.options, &opts.test.pin)
 		w.envPin = eopts.Pin
 	}
-	imageload.UseDiskCache(eopts.CacheDir)
+	linuxCacheDir = eopts.CacheDir
 	if opts.Perf && opts.test == nil || opts.test != nil && opts.test.options.FPS {
 		eopts.Perf = w.startPerf()
 	}
@@ -1134,7 +1134,9 @@ func (w *window) shutdown(forced bool) {
 		fn(w)
 	}
 	w.visible = false
-	w.removeTrays()
+	if fn, ok := linuxTrayRemoveAll.Get(); ok {
+		fn(w)
+	}
 	w.closeDockMenu()
 	if w.ticking {
 		gtkWidgetRemoveTickCallback(w.surface, w.tickID)
@@ -1264,7 +1266,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.animations(it.Animation())
 			continue
 		case driver.ItemAlert:
-			w.showAlert(it.Alert())
+			if fn, ok := linuxAlerts.Get(); ok {
+				fn(w, it.Alert())
+			}
 			continue
 		case driver.ItemDismissKeyboard:
 			focus = append(focus, focusChange{})
@@ -1417,7 +1421,9 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.recentFile(it.Value, it.On)
 			continue
 		case driver.ItemTray:
-			w.applyTray(*it.Tray())
+			if fn, ok := linuxTrayApply.Get(); ok {
+				fn(w, *it.Tray())
+			}
 			continue
 		case driver.ItemTrayMenu:
 			tr := (*linuxTray)(nil)
@@ -1429,7 +1435,9 @@ func (w *window) apply(b *driver.MountBatch) {
 				w.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
 				continue
 			}
-			w.trayMenuShown(tr, it.Menu(), it.Count)
+			if fn, ok := linuxTrayMenu.Get(); ok {
+				fn(w, tr, it.Menu(), it.Count)
+			}
 			continue
 		case driver.ItemCursorPoint:
 			p, ok := cursorPoint()
@@ -1487,19 +1495,16 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemKeepImage:
-			imageload.Keep(w, it.Value)
 			if fn, ok := linuxCanvasKeep.Get(); ok {
 				fn(w, it.Value)
 			}
 			continue
 		case driver.ItemReleaseImage:
-			imageload.Release(w, it.Value)
 			if fn, ok := linuxCanvasRelease.Get(); ok {
 				fn(w, it.Value)
 			}
 			continue
 		case driver.ItemImageCacheLimit:
-			imageload.SetCacheLimit(it.Bytes)
 			if fn, ok := linuxCanvasLimit.Get(); ok {
 				fn(w, it.Bytes)
 			}

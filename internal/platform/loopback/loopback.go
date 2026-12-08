@@ -1,3 +1,5 @@
+//go:build !nsgo_noauthsession
+
 // Package loopback serves the redirects of the auth sessions desktops open in the default browser (driver.ItemAuthSession), on a loopback address as RFC 8252 section 7.3 asks: a listener on 127.0.0.1 at a port the system picks, taking one callback. It reads the browser's GET itself rather than through net/http, which an app links only by asking for it (docs/architecture/layers.md, What an app links).
 package loopback
 

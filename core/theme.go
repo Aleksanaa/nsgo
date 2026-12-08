@@ -25,33 +25,57 @@ type Palette struct {
 	Colors map[string]Color
 }
 
-// paletteRoles names the fields of Palette, as theme files and host
-// tokens do.
-var paletteRoles = map[string]func(*Palette) *Color{
-	"background":     func(p *Palette) *Color { return &p.Background },
-	"surface":        func(p *Palette) *Color { return &p.Surface },
-	"surfaceHover":   func(p *Palette) *Color { return &p.SurfaceHover },
-	"surfacePressed": func(p *Palette) *Color { return &p.SurfacePressed },
-	"border":         func(p *Palette) *Color { return &p.Border },
-	"text":           func(p *Palette) *Color { return &p.Text },
-	"textMuted":      func(p *Palette) *Color { return &p.TextMuted },
-	"accent":         func(p *Palette) *Color { return &p.Accent },
-	"accentHover":    func(p *Palette) *Color { return &p.AccentHover },
-	"accentPressed":  func(p *Palette) *Color { return &p.AccentPressed },
-	"accentText":     func(p *Palette) *Color { return &p.AccentText },
-	"danger":         func(p *Palette) *Color { return &p.Danger },
-	"warning":        func(p *Palette) *Color { return &p.Warning },
-	"success":        func(p *Palette) *Color { return &p.Success },
-	"selection":      func(p *Palette) *Color { return &p.Selection },
-	"focus":          func(p *Palette) *Color { return &p.Focus },
-	"scrollbar":      func(p *Palette) *Color { return &p.Scrollbar },
+// paletteRole returns the Palette field pointer for a role name in lower camel case, or nil.
+func (p *Palette) rolePtr(name string) *Color {
+	switch name {
+	case "background":
+		return &p.Background
+	case "surface":
+		return &p.Surface
+	case "surfaceHover":
+		return &p.SurfaceHover
+	case "surfacePressed":
+		return &p.SurfacePressed
+	case "border":
+		return &p.Border
+	case "text":
+		return &p.Text
+	case "textMuted":
+		return &p.TextMuted
+	case "accent":
+		return &p.Accent
+	case "accentHover":
+		return &p.AccentHover
+	case "accentPressed":
+		return &p.AccentPressed
+	case "accentText":
+		return &p.AccentText
+	case "danger":
+		return &p.Danger
+	case "warning":
+		return &p.Warning
+	case "success":
+		return &p.Success
+	case "selection":
+		return &p.Selection
+	case "focus":
+		return &p.Focus
+	case "scrollbar":
+		return &p.Scrollbar
+	}
+	return nil
+}
+
+func isPaletteRole(name string) bool {
+	var zero Palette
+	return zero.rolePtr(name) != nil
 }
 
 // Color returns the role named name: a field's name in lower camel case
 // ("surfaceHover") or one of Colors, and whether the palette has it.
 func (p *Palette) Color(name string) (Color, bool) {
-	if f := paletteRoles[name]; f != nil {
-		return *f(p), true
+	if ptr := p.rolePtr(name); ptr != nil {
+		return *ptr, true
 	}
 	c, ok := p.Colors[name]
 	return c, ok
@@ -59,9 +83,14 @@ func (p *Palette) Color(name string) (Color, bool) {
 
 // ColorNames are the names Color takes: the roles' and Colors', sorted.
 func (p *Palette) ColorNames() []string {
-	names := slices.Collect(maps.Keys(paletteRoles))
+	names := []string{
+		"accent", "accentHover", "accentPressed", "accentText",
+		"background", "border", "danger", "focus", "scrollbar",
+		"selection", "success", "surface", "surfaceHover",
+		"surfacePressed", "text", "textMuted", "warning",
+	}
 	for n := range p.Colors {
-		if paletteRoles[n] == nil {
+		if !isPaletteRole(n) {
 			names = append(names, n)
 		}
 	}
@@ -71,8 +100,8 @@ func (p *Palette) ColorNames() []string {
 
 // SetColor sets the role named name, as Color names it.
 func (p *Palette) SetColor(name string, c Color) {
-	if f := paletteRoles[name]; f != nil {
-		*f(p) = c
+	if ptr := p.rolePtr(name); ptr != nil {
+		*ptr = c
 		return
 	}
 	if p.Colors == nil {
@@ -152,13 +181,13 @@ func DefaultTheme() *Theme {
 		},
 		Radius: 8,
 	}
-	for name, c := range shadcnLight {
-		if paletteRoles[name] == nil {
+	for name, c := range defaultShadcnLight() {
+		if !isPaletteRole(name) {
 			t.Light.SetColor(name, c)
 		}
 	}
-	for name, c := range shadcnDark {
-		if paletteRoles[name] == nil {
+	for name, c := range defaultShadcnDark() {
+		if !isPaletteRole(name) {
 			t.Dark.SetColor(name, c)
 		}
 	}
@@ -181,31 +210,35 @@ func DefaultTheme() *Theme {
 	return t
 }
 
-// shadcnLight and shadcnDark are shadcn/ui's neutral tokens, NSH's
+// defaultShadcnLight and defaultShadcnDark are shadcn/ui's neutral tokens, NSH's
 // defaults, which a theme file replaces. Those that name a role of the
 // palette's (background, border, accent) keep NSGo's.
-var shadcnLight = map[string]Color{
-	"foreground": RGB(0x0a0a0a), "card": RGB(0xffffff), "card-foreground": RGB(0x0a0a0a), "popover": RGB(0xffffff),
-	"popover-foreground": RGB(0x0a0a0a), "primary": RGB(0x171717), "primary-foreground": RGB(0xfafafa),
-	"secondary": RGB(0xf5f5f5), "secondary-foreground": RGB(0x171717), "muted": RGB(0xf5f5f5),
-	"muted-foreground": RGB(0x737373), "accent-foreground": RGB(0x171717), "destructive": RGB(0xe7000b),
-	"input": RGB(0xe5e5e5), "ring": RGB(0xa1a1a1), "chart-1": RGB(0xf54900), "chart-2": RGB(0x009689),
-	"chart-3": RGB(0x104e64), "chart-4": RGB(0xffb900), "chart-5": RGB(0xfe9a00), "sidebar": RGB(0xfafafa),
-	"sidebar-foreground": RGB(0x0a0a0a), "sidebar-primary": RGB(0x171717), "sidebar-primary-foreground": RGB(0xfafafa),
-	"sidebar-accent": RGB(0xf5f5f5), "sidebar-accent-foreground": RGB(0x171717), "sidebar-border": RGB(0xe5e5e5),
-	"sidebar-ring": RGB(0xa1a1a1),
+func defaultShadcnLight() map[string]Color {
+	return map[string]Color{
+		"foreground": RGB(0x0a0a0a), "card": RGB(0xffffff), "card-foreground": RGB(0x0a0a0a), "popover": RGB(0xffffff),
+		"popover-foreground": RGB(0x0a0a0a), "primary": RGB(0x171717), "primary-foreground": RGB(0xfafafa),
+		"secondary": RGB(0xf5f5f5), "secondary-foreground": RGB(0x171717), "muted": RGB(0xf5f5f5),
+		"muted-foreground": RGB(0x737373), "accent-foreground": RGB(0x171717), "destructive": RGB(0xe7000b),
+		"input": RGB(0xe5e5e5), "ring": RGB(0xa1a1a1), "chart-1": RGB(0xf54900), "chart-2": RGB(0x009689),
+		"chart-3": RGB(0x104e64), "chart-4": RGB(0xffb900), "chart-5": RGB(0xfe9a00), "sidebar": RGB(0xfafafa),
+		"sidebar-foreground": RGB(0x0a0a0a), "sidebar-primary": RGB(0x171717), "sidebar-primary-foreground": RGB(0xfafafa),
+		"sidebar-accent": RGB(0xf5f5f5), "sidebar-accent-foreground": RGB(0x171717), "sidebar-border": RGB(0xe5e5e5),
+		"sidebar-ring": RGB(0xa1a1a1),
+	}
 }
 
-var shadcnDark = map[string]Color{
-	"foreground": RGB(0xfafafa), "card": RGB(0x171717), "card-foreground": RGB(0xfafafa), "popover": RGB(0x171717),
-	"popover-foreground": RGB(0xfafafa), "primary": RGB(0xe5e5e5), "primary-foreground": RGB(0x171717),
-	"secondary": RGB(0x262626), "secondary-foreground": RGB(0xfafafa), "muted": RGB(0x262626),
-	"muted-foreground": RGB(0xa1a1a1), "accent-foreground": RGB(0xfafafa), "destructive": RGB(0xff6467),
-	"input": RGBA(0xffffff, 0.15), "ring": RGB(0x737373), "chart-1": RGB(0x1447e6), "chart-2": RGB(0x00bc7d),
-	"chart-3": RGB(0xfe9a00), "chart-4": RGB(0xad46ff), "chart-5": RGB(0xff2056), "sidebar": RGB(0x171717),
-	"sidebar-foreground": RGB(0xfafafa), "sidebar-primary": RGB(0x1447e6), "sidebar-primary-foreground": RGB(0xfafafa),
-	"sidebar-accent": RGB(0x262626), "sidebar-accent-foreground": RGB(0xfafafa), "sidebar-border": RGBA(0xffffff, 0.1),
-	"sidebar-ring": RGB(0x737373),
+func defaultShadcnDark() map[string]Color {
+	return map[string]Color{
+		"foreground": RGB(0xfafafa), "card": RGB(0x171717), "card-foreground": RGB(0xfafafa), "popover": RGB(0x171717),
+		"popover-foreground": RGB(0xfafafa), "primary": RGB(0xe5e5e5), "primary-foreground": RGB(0x171717),
+		"secondary": RGB(0x262626), "secondary-foreground": RGB(0xfafafa), "muted": RGB(0x262626),
+		"muted-foreground": RGB(0xa1a1a1), "accent-foreground": RGB(0xfafafa), "destructive": RGB(0xff6467),
+		"input": RGBA(0xffffff, 0.15), "ring": RGB(0x737373), "chart-1": RGB(0x1447e6), "chart-2": RGB(0x00bc7d),
+		"chart-3": RGB(0xfe9a00), "chart-4": RGB(0xad46ff), "chart-5": RGB(0xff2056), "sidebar": RGB(0x171717),
+		"sidebar-foreground": RGB(0xfafafa), "sidebar-primary": RGB(0x1447e6), "sidebar-primary-foreground": RGB(0xfafafa),
+		"sidebar-accent": RGB(0x262626), "sidebar-accent-foreground": RGB(0xfafafa), "sidebar-border": RGBA(0xffffff, 0.1),
+		"sidebar-ring": RGB(0x737373),
+	}
 }
 
 // ParseTheme reads a theme file over DefaultTheme: radius, sans and

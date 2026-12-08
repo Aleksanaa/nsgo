@@ -3,9 +3,9 @@
 package linux
 
 import (
-	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"net/url"
@@ -526,7 +526,7 @@ func (w *window) makeWeb(v *view) {
 	wv.widget = gObjectNew(webkitWebViewGetType(), cstr("network-session"), session, uintptr(0))
 	wv.content = webkitWebViewGetUserContentManager(wv.widget)
 	var token [16]byte
-	_, _ = rand.Read(token[:])
+	fillWebRandom(token[:])
 	wv.token, wv.page = hex.EncodeToString(token[:])+":", ""
 	webPages[wv.widget] = webPage{window: w, view: v}
 	registerWebSchemes(wv)
@@ -1538,4 +1538,15 @@ func webScrollDecelerateCallback(controller uintptr, vx, vy float64, data uintpt
 	at.Y += v.web.pointer.Y
 	w.lastPointer = at
 	w.wheelDecelerate(gtkEventControllerGetCurrentEventState(controller), vx, vy, true)
+}
+
+// fillWebRandom fills dst from /dev/urandom without importing crypto/rand
+// (whose FIPS140 self-check init pulls SHA-3 and AES into every Linux binary).
+func fillWebRandom(dst []byte) {
+	f, err := os.Open("/dev/urandom")
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = io.ReadFull(f, dst)
 }

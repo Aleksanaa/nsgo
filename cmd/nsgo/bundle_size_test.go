@@ -35,27 +35,76 @@ func TestListedPackagesUseThirdPartyNotices(t *testing.T) {
 
 func TestListedPackagesCoreFeatures(t *testing.T) {
 	dir := t.TempDir()
+	thirdPartyDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "app.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/core\"\nvar _ = core.Text{Content: \"hi\"}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pkgs := []licensePackage{{
-		ImportPath: "example.com/app",
-		Dir:        dir,
-		GoFiles:    []string{"app.go"},
-		Imports:    []string{"github.com/nsgo-dev/nsgo/core"},
-	}}
-	useSel, useTW, useCur := listedPackagesCoreFeatures(pkgs, nil)
-	if useSel || useTW || useCur {
-		t.Fatalf("plain app features = (%v, %v, %v), want all false", useSel, useTW, useCur)
+	// A third-party package that does not import NSGo (such as x/net/html with atom.Class) must not trigger optional NSGo features.
+	if err := os.WriteFile(filepath.Join(thirdPartyDir, "html.go"), []byte("package html\nconst Class = \"class\"\nconst Busy = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkgs := []licensePackage{
+		{
+			ImportPath: "example.com/app",
+			Dir:        dir,
+			GoFiles:    []string{"app.go"},
+			Imports:    []string{"github.com/nsgo-dev/nsgo/core"},
+		},
+		{
+			ImportPath: "golang.org/x/net/html",
+			Dir:        thirdPartyDir,
+			GoFiles:    []string{"html.go"},
+			DepOnly:    true,
+		},
+	}
+	got := listedPackagesCoreFeatures(pkgs, nil)
+	if got != (coreFeatureUsage{}) {
+		t.Fatalf("plain app features = %+v, want all false", got)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "feats.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/core\"\nvar _ = core.View{Class: \"p-4\", Style: core.Style{CursorImage: &core.CustomCursor{}}, SelectionBlock: &core.SelectionBlock{}}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "feats.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/core\"\nvar _ = core.View{Class: \"p-4\", Style: core.Style{CursorImage: &core.CustomCursor{}, Display: core.DisplayGrid, GlassEffect: core.GlassRegular}, SelectionBlock: &core.SelectionBlock{}}\nvar _ = core.CompileWGSL\nfunc f(cx *core.Scope) { cx.ScanCode(core.ScanOptions{}, nil); cx.CallHost(\"x\", nil, nil); cx.AuthSession(nil, core.AuthSessionOptions{}, nil); cx.Speak(\"hi\", core.Voice{}, nil) }\nvar _ = core.WebView{}\nvar _ = core.Image{}\nvar _ = struct{ Busy func() bool }{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	pkgs[0].GoFiles = append(pkgs[0].GoFiles, "feats.go")
-	useSel, useTW, useCur = listedPackagesCoreFeatures(pkgs, nil)
-	if !useSel || !useTW || !useCur {
-		t.Fatalf("feature app = (%v, %v, %v), want all true", useSel, useTW, useCur)
+	got = listedPackagesCoreFeatures(pkgs, nil)
+	want := coreFeatureUsage{
+		selectionFormat: true,
+		tailwind:        true,
+		customCursor:    true,
+		shaders:         true,
+		grid:            true,
+		scanCode:        true,
+		buttonBusy:      true,
+		hostBridge:      true,
+		authSession:     true,
+		speak:           true,
+		webView:         true,
+		glass:           true,
+		imageDecode:     true,
+	}
+	if got != want {
+		t.Fatalf("feature app = %+v, want %+v", got, want)
+	}
+}
+
+func TestExamplesHelloCoreFeatures(t *testing.T) {
+	helloDir, err := filepath.Abs(filepath.Join("..", "..", "examples", "hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := listLicensePackages(t.Context(), "go", helloDir, os.Environ(), []string{"nsgo_release"}, nil, "", []string{"."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := listedPackagesCoreFeatures(listed, nil)
+	if got != (coreFeatureUsage{}) {
+		for _, pkg := range listed {
+			u := listedPackagesCoreFeatures([]licensePackage{pkg}, nil)
+			if u != (coreFeatureUsage{}) {
+				t.Logf("pkg %s triggered %+v (imports=%v)", pkg.ImportPath, u, pkg.Imports)
+			}
+		}
+		t.Fatalf("examples/hello features = %+v, want all false", got)
 	}
 }
 

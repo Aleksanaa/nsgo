@@ -21,6 +21,7 @@ func TestShadowedGradientLayerOfThePathsBounds(t *testing.T) {
 	defer Release(shadow)
 	render := func(scale, angle float64, shape CGRect, bounded bool) []byte {
 		const w, h = 160, 120
+		ensureOffscreen()
 		ctx := cgOffscreenBitmapCreate(0, w, h, 8, w*4, srgb, 1)
 		defer Release(ctx)
 		cgContextScaleCTM(ctx, scale, scale)

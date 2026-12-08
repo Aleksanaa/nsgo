@@ -3,10 +3,10 @@
 package windows
 
 import (
-	"crypto/sha1"
 	"encoding/binary"
 	"fmt"
 	"log"
+	"math/bits"
 	"os"
 	"runtime"
 	"sync"
@@ -69,7 +69,7 @@ func toastActivatorCLSID(id string) guid {
 	if id == "" {
 		id = "dev.nsgo.app"
 	}
-	h := sha1.Sum([]byte("nsgo-toast-activator:" + id))
+	h := sha1Sum([]byte("nsgo-toast-activator:" + id))
 	h[6] = h[6]&0x0f | 0x50
 	h[8] = h[8]&0x3f | 0x80
 	return guid{
@@ -78,6 +78,59 @@ func toastActivatorCLSID(id string) guid {
 		c: binary.BigEndian.Uint16(h[6:8]),
 		d: [8]byte{h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]},
 	}
+}
+
+// sha1Sum computes RFC 3174 SHA-1 without importing crypto/sha1 (whose FIPS140
+// self-check init pulls SHA-3 and AES into every Windows executable).
+func sha1Sum(msg []byte) [20]byte {
+	h0, h1, h2, h3, h4 := uint32(0x67452301), uint32(0xEFCDAB89), uint32(0x98BADCFE), uint32(0x10325476), uint32(0xC3D2E1F0)
+	ml := uint64(len(msg)) * 8
+	rem := (len(msg) + 9) % 64
+	padLen := len(msg) + 9
+	if rem != 0 {
+		padLen += 64 - rem
+	}
+	buf := make([]byte, padLen)
+	copy(buf, msg)
+	buf[len(msg)] = 0x80
+	binary.BigEndian.PutUint64(buf[padLen-8:], ml)
+	var w [80]uint32
+	for off := 0; off < len(buf); off += 64 {
+		for i := range 16 {
+			w[i] = binary.BigEndian.Uint32(buf[off+i*4:])
+		}
+		for i := 16; i < 80; i++ {
+			w[i] = bits.RotateLeft32(w[i-3]^w[i-8]^w[i-14]^w[i-16], 1)
+		}
+		a, b, c, d, e := h0, h1, h2, h3, h4
+		for i := range 80 {
+			var f, k uint32
+			switch {
+			case i < 20:
+				f, k = (b&c)|(^b&d), 0x5A827999
+			case i < 40:
+				f, k = b^c^d, 0x6ED9EBA1
+			case i < 60:
+				f, k = (b&c)|(b&d)|(c&d), 0x8F1BBCDC
+			default:
+				f, k = b^c^d, 0xCA62C1D6
+			}
+			t := bits.RotateLeft32(a, 5) + f + e + k + w[i]
+			e, d, c, b, a = d, c, bits.RotateLeft32(b, 30), a, t
+		}
+		h0 += a
+		h1 += b
+		h2 += c
+		h3 += d
+		h4 += e
+	}
+	var out [20]byte
+	binary.BigEndian.PutUint32(out[0:4], h0)
+	binary.BigEndian.PutUint32(out[4:8], h1)
+	binary.BigEndian.PutUint32(out[8:12], h2)
+	binary.BigEndian.PutUint32(out[12:16], h3)
+	binary.BigEndian.PutUint32(out[16:20], h4)
+	return out
 }
 
 func formatGUID(g guid) string {

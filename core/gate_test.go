@@ -187,13 +187,14 @@ func TestGateRules(t *testing.T) {
 		t.Fatal("no service constants found")
 	}
 	for name, kind := range consts {
-		if services[kind].permission == "" {
+		rule, _ := serviceRuleOf(kind)
+		if rule.permission == "" {
 			t.Errorf("%s has no rule in services", name)
 		}
 	}
 	// The clipboard, the picker and speech are checked in a runtime's modules only, as nsgo-tsx's are.
 	for _, kind := range []service{serviceClipboard, servicePicker, serviceSpeech} {
-		if !services[kind].runtimeOnly {
+		if rule, _ := serviceRuleOf(kind); !rule.runtimeOnly {
 			t.Errorf("service %q is checked in core", kind)
 		}
 	}

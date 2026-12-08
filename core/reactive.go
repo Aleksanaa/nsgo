@@ -225,9 +225,10 @@ type runtime struct {
 	envProbe            driver.EnvProbe
 	updater             *Signal[UpdaterState]
 	// restricted says an owner was given an Access (ProvideAccess), so
-	// requests look for one, and gate checks services against it.
+	// requests look for one, and access hooks check services and sources against it.
 	restricted bool
 	gate       func(cx *Scope, kind service, resource string) error
+	access     *accessHooks
 	// storageScoped says an owner was given a partition (ProvideStorage), and secretsScoped one of the secrets (ProvideSecrets).
 	storageScoped bool
 	secretsScoped bool

@@ -3,11 +3,9 @@
 package linux
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -18,10 +16,35 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
+type unixListener struct {
+	fd int
+}
+
+func listenUnixSocket(path string) (*unixListener, error) {
+	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Bind(fd, &syscall.SockaddrUnix{Name: path}); err != nil {
+		_ = syscall.Close(fd)
+		return nil, err
+	}
+	if err := syscall.Listen(fd, 16); err != nil {
+		_ = syscall.Close(fd)
+		return nil, err
+	}
+	return &unixListener{fd: fd}, nil
+}
+
+func (l *unixListener) close() error {
+	_ = syscall.Shutdown(l.fd, syscall.SHUT_RDWR)
+	return syscall.Close(l.fd)
+}
+
 // instance is what the first copy of an app holds: an exclusive lock on its lock file (instancePath), which ends with the process however it ends, and the Unix socket later launches hand their files and links to. Messages received before the GTK window exists wait in pending until Run installs the delivery function.
 type instance struct {
 	lock     *os.File
-	listener *net.UnixListener
+	listener *unixListener
 	path     string
 	done     chan struct{}
 	once     sync.Once
@@ -56,7 +79,7 @@ func claimInstance(id, key string, args engine.Launch) (*instance, bool) {
 	}
 	i := &instance{lock: lock, path: path, done: make(chan struct{})}
 	_ = os.Remove(path)
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	listener, err := listenUnixSocket(path)
 	if err != nil {
 		// The lock stays held, so later launches still find this owner, which hears none of them.
 		log.Printf("nsgo: single-instance listener: %v", err)
@@ -120,23 +143,68 @@ func privateDir(dir string) error {
 
 // sendInstance hands args to the owner, retrying while the owner, which already holds the lock, may not be listening yet.
 func sendInstance(path string, args engine.Launch) bool {
+	payload := engine.MarshalLaunchJSON(args, "")
 	for range 20 {
-		conn, err := net.DialTimeout("unix", path, 150*time.Millisecond)
+		fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+		if err != nil {
+			return false
+		}
+		_ = syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_SNDTIMEO, &syscall.Timeval{Sec: 1})
+		err = syscall.Connect(fd, &syscall.SockaddrUnix{Name: path})
 		if err == nil {
-			_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
-			err = json.NewEncoder(conn).Encode(args)
-			_ = conn.Close()
+			err = writeAllFD(fd, payload)
+			_ = syscall.Close(fd)
 			return err == nil
 		}
+		_ = syscall.Close(fd)
 		time.Sleep(25 * time.Millisecond)
 	}
 	return false
 }
 
+func writeAllFD(fd int, data []byte) error {
+	for len(data) > 0 {
+		n, err := syscall.Write(fd, data)
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		data = data[n:]
+	}
+	return nil
+}
+
+func readAllFD(fd int, limit int) []byte {
+	var out []byte
+	var buf [4096]byte
+	for len(out) < limit {
+		n, err := syscall.Read(fd, buf[:])
+		if n > 0 {
+			remain := limit - len(out)
+			if n > remain {
+				n = remain
+			}
+			out = append(out, buf[:n]...)
+		}
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != nil || n == 0 {
+			break
+		}
+	}
+	return out
+}
+
 func (i *instance) serve() {
 	for {
-		conn, err := i.listener.AcceptUnix()
+		fd, _, err := syscall.Accept(i.listener.fd)
 		if err != nil {
+			if err == syscall.EINTR {
+				continue
+			}
 			select {
 			case <-i.done:
 				return
@@ -144,12 +212,12 @@ func (i *instance) serve() {
 			}
 			continue
 		}
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		var args engine.Launch
-		if err := json.NewDecoder(conn).Decode(&args); err == nil {
+		_ = syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &syscall.Timeval{Sec: 5})
+		data := readAllFD(fd, 1<<20)
+		_ = syscall.Close(fd)
+		if args, _, err := engine.UnmarshalLaunchJSON(data); err == nil {
 			i.enqueue(args)
 		}
-		_ = conn.Close()
 	}
 }
 
@@ -183,7 +251,7 @@ func (i *instance) close() {
 	i.once.Do(func() {
 		close(i.done)
 		if i.listener != nil {
-			_ = i.listener.Close()
+			_ = i.listener.close()
 			_ = os.Remove(i.path)
 		}
 		_ = i.lock.Close()

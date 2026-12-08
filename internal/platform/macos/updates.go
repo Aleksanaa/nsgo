@@ -1,4 +1,4 @@
-//go:build darwin && !ios && !nsgo_steam
+//go:build darwin && !ios && !nsgo_steam && !nsgo_noupdates
 
 package macos
 

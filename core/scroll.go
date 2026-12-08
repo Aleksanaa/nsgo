@@ -87,7 +87,9 @@ func (t *Tree) visibleScrollOffset(n *node) Point {
 			p.Y += cmd.p.Y
 		case !cmd.animated && !sc.config.Zooms() && !sc.config.Refreshing:
 			c := sc.config
-			c.Behavior.ContentInset.Top += t.headerInset(n)
+			if t.nav != nil {
+				c.Behavior.ContentInset.Top += t.nav.headerInset(t, n)
+			}
 			in := c.Behavior.ContentInset
 			content := n.fittedContent(&c)
 			if c.Horizontal {

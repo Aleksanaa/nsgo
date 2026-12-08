@@ -19,9 +19,18 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
+type iosAssetPacks struct{}
+
+func (iosAssetPacks) AssetPackReady(ctx context.Context, name string) (bool, error) {
+	return iosAssetPackReady(ctx, name)
+}
+
+func (iosAssetPacks) OpenAssetPackFile(name, path string) (io.ReadCloser, error) {
+	return openIOSAssetPackFile(name, path)
+}
+
 func init() {
-	driver.AssetPacks.Ready = iosAssetPackReady
-	driver.AssetPacks.Open = openIOSAssetPackFile
+	driver.AssetPackHost = iosAssetPacks{}
 }
 
 var (

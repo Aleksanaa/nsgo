@@ -1,3 +1,5 @@
+//go:build !nsgo_nospeak
+
 // Package speechd speaks text through speech-dispatcher, Linux's speech service, for core's Speak: a client of its SSIP protocol over the socket the daemon listens on, written in Go as the protocol is lines of text, so the backend loads no libspeechd. One connection serves the process, as the daemon speaks one message of a client at a time, and a worker goroutine sends the requests in order, so the main thread never waits for the daemon.
 package speechd
 

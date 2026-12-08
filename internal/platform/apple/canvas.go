@@ -98,68 +98,83 @@ func (m affine) invert() affine {
 		X: (m.C*m.Y - m.D*m.X) / det, Y: (m.B*m.X - m.A*m.Y) / det}
 }
 
-func loadCanvas(cg uintptr) {
+var (
+	canvasOnce sync.Once
+)
+
+// loadSharedCG registers the minimal CoreGraphics context functions used by
+// text, inline backgrounds, picture snapshots and images so canvas.go's full
+// drawing machinery only links when an app uses canvases.
+func loadSharedCG(cg uintptr) {
 	reg := purego.RegisterLibFunc
-	reg(&cgContextRotateCTM, cg, "CGContextRotateCTM")
-	reg(&cgContextConcatCTM, cg, "CGContextConcatCTM")
-	reg(&cgContextGetCTM, cg, "CGContextGetCTM")
 	registerSyscall(&cgContextBeginPath, cg, "CGContextBeginPath")
 	reg(&cgContextMoveToPoint, cg, "CGContextMoveToPoint")
 	reg(&cgContextAddLineToPoint, cg, "CGContextAddLineToPoint")
 	reg(&cgContextAddQuadCurve, cg, "CGContextAddQuadCurveToPoint")
-	reg(&cgContextAddCurve, cg, "CGContextAddCurveToPoint")
-	reg(&cgContextAddArc, cg, "CGContextAddArc")
 	reg(&cgContextAddRect, cg, "CGContextAddRect")
-	reg(&cgContextAddEllipseInRect, cg, "CGContextAddEllipseInRect")
 	registerSyscall(&cgContextAddPath, cg, "CGContextAddPath")
-	registerSyscall(&cgContextCopyPath, cg, "CGContextCopyPath")
-	registerSyscall(&cgContextIsPathEmpty, cg, "CGContextIsPathEmpty")
-	registerSyscall(&cgContextClosePath, cg, "CGContextClosePath")
 	registerSyscall(&cgContextFillPath, cg, "CGContextFillPath")
-	registerSyscall(&cgContextEOFillPath, cg, "CGContextEOFillPath")
 	registerSyscall(&cgContextStrokePath, cg, "CGContextStrokePath")
 	registerSyscall(&cgContextClip, cg, "CGContextClip")
-	registerSyscall(&cgContextEOClip, cg, "CGContextEOClip")
-	registerSyscall(&cgContextReplacePathStroked, cg, "CGContextReplacePathWithStrokedPath")
 	registerSyscall(&cgContextSetFillColor, cg, "CGContextSetFillColorWithColor")
 	registerSyscall(&cgContextSetStrokeColor, cg, "CGContextSetStrokeColorWithColor")
 	reg(&cgContextSetLineWidth, cg, "CGContextSetLineWidth")
-	registerSyscall(&cgContextSetLineCap, cg, "CGContextSetLineCap")
-	registerSyscall(&cgContextSetLineJoin, cg, "CGContextSetLineJoin")
-	reg(&cgContextSetMiterLimit, cg, "CGContextSetMiterLimit")
-	reg(&cgContextSetAlpha, cg, "CGContextSetAlpha")
-	registerSyscall(&cgContextSetBlendMode, cg, "CGContextSetBlendMode")
 	reg(&cgContextClearRect, cg, "CGContextClearRect")
 	reg(&cgContextFillRect, cg, "CGContextFillRect")
-	reg(&cgContextSetTextMatrix, cg, "CGContextSetTextMatrix")
-	registerSyscall(&cgContextSetTextDrawingMode, cg, "CGContextSetTextDrawingMode")
-	registerSyscall(&cgContextSetAllowsFontSubpixelQuantization, cg, "CGContextSetAllowsFontSubpixelQuantization")
-	registerSyscall(&cgContextSetShouldSubpixelQuantizeFonts, cg, "CGContextSetShouldSubpixelQuantizeFonts")
-	registerSyscall(&cgContextBeginTransparency, cg, "CGContextBeginTransparencyLayer")
-	reg(&cgContextBeginTransparencyIn, cg, "CGContextBeginTransparencyLayerWithRect")
-	reg(&cgContextGetPathBoundingBox, cg, "CGContextGetPathBoundingBox")
-	registerSyscall(&cgContextEndTransparency, cg, "CGContextEndTransparencyLayer")
-	addLines, addRects := symbol(cg, "CGContextAddLines"), symbol(cg, "CGContextAddRects")
-	cgContextAddLines = func(ctx uintptr, points []CGPoint) {
-		purego.SyscallN(addLines, ctx, uintptr(unsafe.Pointer(unsafe.SliceData(points))), uintptr(len(points)))
-	}
-	cgContextAddRects = func(ctx uintptr, rects []CGRect) {
-		purego.SyscallN(addRects, ctx, uintptr(unsafe.Pointer(unsafe.SliceData(rects))), uintptr(len(rects)))
-	}
 	reg(&cgContextDrawImage, cg, "CGContextDrawImage")
 	reg(&cgContextSetInterpolationQuality, cg, "CGContextSetInterpolationQuality")
 	reg(&cgContextClipToMask, cg, "CGContextClipToMask")
-	reg(&cgContextDrawLinearGradient, cg, "CGContextDrawLinearGradient")
-	reg(&cgContextDrawRadialGradient, cg, "CGContextDrawRadialGradient")
-	// macOS 14 and iOS 17 draw conic gradients; earlier systems draw
-	// them as wedges.
-	if _, err := purego.Dlsym(cg, "CGContextDrawConicGradient"); err == nil {
-		reg(&cgContextDrawConicGradient, cg, "CGContextDrawConicGradient")
-	}
-	reg(&cgGradientCreate, cg, "CGGradientCreateWithColorComponents")
 	reg(&cgImageCreateWithImageInRect, cg, "CGImageCreateWithImageInRect")
 	reg(&cgPathCreateWithRoundedRect, cg, "CGPathCreateWithRoundedRect")
-	loadOffscreen(cg)
+	reg(&cgBitmapContextCreateImage, cg, "CGBitmapContextCreateImage")
+}
+
+func ensureCanvas() {
+	canvasOnce.Do(func() {
+		cg := cgLib
+		reg := purego.RegisterLibFunc
+		reg(&cgContextRotateCTM, cg, "CGContextRotateCTM")
+		reg(&cgContextConcatCTM, cg, "CGContextConcatCTM")
+		reg(&cgContextGetCTM, cg, "CGContextGetCTM")
+		reg(&cgContextAddCurve, cg, "CGContextAddCurveToPoint")
+		reg(&cgContextAddArc, cg, "CGContextAddArc")
+		reg(&cgContextAddEllipseInRect, cg, "CGContextAddEllipseInRect")
+		registerSyscall(&cgContextCopyPath, cg, "CGContextCopyPath")
+		registerSyscall(&cgContextIsPathEmpty, cg, "CGContextIsPathEmpty")
+		registerSyscall(&cgContextClosePath, cg, "CGContextClosePath")
+		registerSyscall(&cgContextEOFillPath, cg, "CGContextEOFillPath")
+		registerSyscall(&cgContextEOClip, cg, "CGContextEOClip")
+		registerSyscall(&cgContextReplacePathStroked, cg, "CGContextReplacePathWithStrokedPath")
+		registerSyscall(&cgContextSetLineCap, cg, "CGContextSetLineCap")
+		registerSyscall(&cgContextSetLineJoin, cg, "CGContextSetLineJoin")
+		reg(&cgContextSetMiterLimit, cg, "CGContextSetMiterLimit")
+		reg(&cgContextSetAlpha, cg, "CGContextSetAlpha")
+		registerSyscall(&cgContextSetBlendMode, cg, "CGContextSetBlendMode")
+		reg(&cgContextSetTextMatrix, cg, "CGContextSetTextMatrix")
+		registerSyscall(&cgContextSetTextDrawingMode, cg, "CGContextSetTextDrawingMode")
+		registerSyscall(&cgContextSetAllowsFontSubpixelQuantization, cg, "CGContextSetAllowsFontSubpixelQuantization")
+		registerSyscall(&cgContextSetShouldSubpixelQuantizeFonts, cg, "CGContextSetShouldSubpixelQuantizeFonts")
+		registerSyscall(&cgContextBeginTransparency, cg, "CGContextBeginTransparencyLayer")
+		reg(&cgContextBeginTransparencyIn, cg, "CGContextBeginTransparencyLayerWithRect")
+		reg(&cgContextGetPathBoundingBox, cg, "CGContextGetPathBoundingBox")
+		registerSyscall(&cgContextEndTransparency, cg, "CGContextEndTransparencyLayer")
+		addLines, addRects := symbol(cg, "CGContextAddLines"), symbol(cg, "CGContextAddRects")
+		cgContextAddLines = func(ctx uintptr, points []CGPoint) {
+			purego.SyscallN(addLines, ctx, uintptr(unsafe.Pointer(unsafe.SliceData(points))), uintptr(len(points)))
+		}
+		cgContextAddRects = func(ctx uintptr, rects []CGRect) {
+			purego.SyscallN(addRects, ctx, uintptr(unsafe.Pointer(unsafe.SliceData(rects))), uintptr(len(rects)))
+		}
+		reg(&cgContextDrawLinearGradient, cg, "CGContextDrawLinearGradient")
+		reg(&cgContextDrawRadialGradient, cg, "CGContextDrawRadialGradient")
+		// macOS 14 and iOS 17 draw conic gradients; earlier systems draw
+		// them as wedges.
+		if _, err := purego.Dlsym(cg, "CGContextDrawConicGradient"); err == nil {
+			reg(&cgContextDrawConicGradient, cg, "CGContextDrawConicGradient")
+		}
+		reg(&cgGradientCreate, cg, "CGGradientCreateWithColorComponents")
+		ensureOffscreen()
+	})
 }
 
 // DrawTopDown runs draw with ctx's state saved and its y axis pointing
@@ -271,6 +286,7 @@ func PlayOver(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split driver.
 }
 
 func newPlayer(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split driver.CanvasSplit, host CanvasHost) *player {
+	ensureCanvas()
 	return &player{ctx: ctx, drawing: d, ops: ops, split: split, base: cgContextGetCTM(ctx), host: host,
 		stack: []canvasState{{fill: 0x000000ff, stroke: 0x000000ff, alpha: 1}}}
 }

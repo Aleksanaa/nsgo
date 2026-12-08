@@ -1,3 +1,5 @@
+//go:build !nsgo_noimagedecode
+
 // Package imagedecode decodes image bytes into premultiplied pixels for
 // the backends that decode images themselves: PNG, JPEG, GIF and WebP,
 // animated GIF and WebP with every frame composited, and SVG drawn by a

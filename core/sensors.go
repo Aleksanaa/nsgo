@@ -74,12 +74,19 @@ type SensorStream struct {
 	started              time.Time
 }
 
-// sensorPermissions are the sensors' kinds by their permissions, which PermissionStatus and RequestPermission ask the sensor service for.
-var sensorPermissions = map[Permission]driver.SensorKind{
-	PermissionLocation:            driver.SensorLocation,
-	PermissionBackgroundLocation:  driver.SensorBackgroundLocation,
-	PermissionMotion:              driver.SensorMotion,
-	PermissionActivityRecognition: driver.SensorActivityPermission,
+// sensorPermissionKind returns the sensor kind for a sensor permission, which PermissionStatus and RequestPermission ask the sensor service for.
+func sensorPermissionKind(p Permission) (driver.SensorKind, bool) {
+	switch p {
+	case PermissionLocation:
+		return driver.SensorLocation, true
+	case PermissionBackgroundLocation:
+		return driver.SensorBackgroundLocation, true
+	case PermissionMotion:
+		return driver.SensorMotion, true
+	case PermissionActivityRecognition:
+		return driver.SensorActivityPermission, true
+	}
+	return 0, false
 }
 
 // sensorGate is gate's refusal of the sensor of kind, held to AccessLocation, AccessBackgroundLocation or AccessMotion.

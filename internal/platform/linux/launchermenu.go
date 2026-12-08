@@ -4,6 +4,7 @@ package linux
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -21,14 +22,17 @@ type launcherMenu struct {
 var (
 	launcherMenuVTable = gDBusInterfaceVTable{}
 	cbLauncherChanged  uintptr
+	launcherMenuCBOnce sync.Once
 )
 
-func init() {
-	launcherMenuVTable = gDBusInterfaceVTable{
-		MethodCall:  newCallback(launcherMenuMethod),
-		GetProperty: newCallback(launcherMenuProperty),
-	}
-	cbLauncherChanged = newCallback(launcherChanged)
+func ensureLauncherMenuCallbacks() {
+	launcherMenuCBOnce.Do(func() {
+		launcherMenuVTable = gDBusInterfaceVTable{
+			MethodCall:  newCallback(launcherMenuMethod),
+			GetProperty: newCallback(launcherMenuProperty),
+		}
+		cbLauncherChanged = newCallback(launcherChanged)
+	})
 }
 
 func (w *window) launcherRoot() *window {
@@ -44,6 +48,7 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 		return
 	}
 	if root.dockMenu == nil {
+		ensureLauncherMenuCallbacks()
 		trayBind()
 		bus := sessionBus()
 		if bus == 0 {

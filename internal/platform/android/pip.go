@@ -2,16 +2,19 @@ package android
 
 import (
 	"encoding/json"
+	"strconv"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func pictureInPictureCommandJSON(command, token uint32) string {
-	data, _ := json.Marshal(struct {
-		Command uint32 `json:"command"`
-		Token   uint32 `json:"token"`
-	}{command, token})
-	return string(data)
+	var b []byte
+	b = append(b, `{"command":`...)
+	b = strconv.AppendUint(b, uint64(command), 10)
+	b = append(b, `,"token":`...)
+	b = strconv.AppendUint(b, uint64(token), 10)
+	b = append(b, '}')
+	return string(b)
 }
 
 func readPictureInPictureEvent(data string) (*driver.PictureInPictureEvent, bool) {

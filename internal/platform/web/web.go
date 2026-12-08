@@ -1586,7 +1586,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemAlert:
-			s.showAlert(it.Alert())
+			if fn, ok := webAlerts.Get(); ok {
+				fn(s, it.Alert())
+			}
 			continue
 		case driver.ItemDismissKeyboard:
 			if el := s.doc.Get("activeElement"); editing(el) {

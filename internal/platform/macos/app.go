@@ -54,7 +54,7 @@ func startOwn(app engine.App, opts Options) *surface {
 		downloadDir = opts.Host.DataDir
 	}
 	macDownloadDir, macDownloadID = downloadDir, opts.ID
-	imageload.UseDiskCache(eopts.CacheDir)
+	macCacheDir = eopts.CacheDir
 	s.engine = engine.Start(s, app, eopts)
 	s.reportFrameWindow(s.env)
 	observeApp()
@@ -93,7 +93,9 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 		s.envPin = o.envPin
 		s.attach(o.engine)
 		if tr := trays[cfg.Tray]; tr != nil {
-			tr.show(s)
+			if fn, ok := trayShows.Get(); ok {
+				fn(tr, s)
+			}
 		}
 		return
 	}

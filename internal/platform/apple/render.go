@@ -77,6 +77,7 @@ func (r *drawingRenderer) release() {
 }
 
 func (r *drawingRenderer) bitmap(d *driver.Drawing, size driver.Size, scale float64) (uintptr, int, int, error) {
+	ensureCanvas()
 	width, height, err := driver.RenderPixelSize(d, size, scale)
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("apple: %w", err)

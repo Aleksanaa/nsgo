@@ -133,9 +133,6 @@ func bindFileDrag() {
 	gtk(&gtkDragSourceSetActions, "gtk_drag_source_set_actions")
 	gtk(&gdkDragGetSelectedAction, "gdk_drag_get_selected_action")
 	gtk(&gdkContentProviderNewForValue, "gdk_content_provider_new_for_value")
-}
-
-func init() {
 	cbFileDragPrepare = newCallback(fileDragPrepareCallback)
 	cbFileDragCancel = newCallback(fileDragCancelCallback)
 	cbFileDragEnd = newCallback(fileDragEndCallback)

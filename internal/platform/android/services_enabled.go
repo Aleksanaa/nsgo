@@ -10,36 +10,58 @@ import (
 
 // Optional services linked only when core calls their enablers.
 var (
-	andImages           driver.Service[func(*surface, *treeView, *driver.MountBatch, *[]pixelFrame) ([]uint32, []imageLoad)]
-	andImageLoad        driver.Service[func(*surface, imageLoad)]
-	andImageSizes       driver.Service[func(*surface, uint32, driver.MountItem)]
-	andCameras          driver.Service[func(*surface, uint32, *driver.MountBatch) *driver.MountBatch]
-	andScanReports      driver.Service[func(*surface, *reader)]
-	andDiscoveries      driver.Service[func(*surface, uint32, uint32, *driver.DiscoveryRequest)]
-	andDiscoveryReplies driver.Service[func(*surface, *reader)]
-	andDiskSpaces       driver.Service[func(*surface, uint32, uint32, string)]
-	andDiskSpaceReplies driver.Service[func(*surface, *reader)]
-	andNowPlaying       driver.Service[func(*surface, uint32, *driver.NowPlayingUpdate)]
-	andNowPlayingCmd    driver.Service[func(*surface, *reader)]
-	andAudioStage       driver.Service[func(*surface, uint32, *driver.MountBatch)]
-	andAudioLimit       driver.Service[func(*surface, uint32, *driver.MountBatch) *driver.MountBatch]
-	andAudioReport      driver.Service[func(*surface, *reader)]
-	andAudioOutReport   driver.Service[func(*surface, *reader)]
-	andSensors          driver.Service[func(*surface, []byte)]
-	andOpenDir          driver.Service[func(*surface, uint32, uint32, string)]
-	andReleaseDir       driver.Service[func(*surface, uint32, uint32, string)]
-	andPickFolders      driver.Service[func(*surface, uint64)]
-	andFolderReply      driver.Service[func(*surface, *reader)]
+	andImages            driver.Service[func(*surface, *treeView, *driver.MountBatch, *[]pixelFrame) ([]uint32, []imageLoad)]
+	andImageLoad         driver.Service[func(*surface, imageLoad)]
+	andImageSizes        driver.Service[func(*surface, uint32, driver.MountItem)]
+	andImageCacheLimit   driver.Service[func(int64)]
+	andImageKeep         driver.Service[func(any, string)]
+	andImageRelease      driver.Service[func(any, string)]
+	andImageReleaseOwner driver.Service[func(any)]
+	andCameras           driver.Service[func(*surface, uint32, *driver.MountBatch) *driver.MountBatch]
+	andScanReports       driver.Service[func(*surface, *reader)]
+	andDiscoveries       driver.Service[func(*surface, uint32, uint32, *driver.DiscoveryRequest)]
+	andDiscoveryReplies  driver.Service[func(*surface, *reader)]
+	andDiskSpaces        driver.Service[func(*surface, uint32, uint32, string)]
+	andDiskSpaceReplies  driver.Service[func(*surface, *reader)]
+	andNowPlaying        driver.Service[func(*surface, uint32, *driver.NowPlayingUpdate)]
+	andNowPlayingCmd     driver.Service[func(*surface, *reader)]
+	andAudioStage        driver.Service[func(*surface, uint32, *driver.MountBatch)]
+	andAudioLimit        driver.Service[func(*surface, uint32, *driver.MountBatch) *driver.MountBatch]
+	andAudioReport       driver.Service[func(*surface, *reader)]
+	andAudioOutReport    driver.Service[func(*surface, *reader)]
+	andSensors           driver.Service[func(*surface, []byte)]
+	andSensorWrite       driver.Service[func(*writer, uint32, driver.SensorRequest)]
+	andSpeaks            driver.Service[func(driver.Event, string) *driver.SpeakEvent]
+	andOpenDir           driver.Service[func(*surface, uint32, uint32, string)]
+	andReleaseDir        driver.Service[func(*surface, uint32, uint32, string)]
+	andPickFolders       driver.Service[func(*surface, uint64)]
+	andFolderReply       driver.Service[func(*surface, *reader)]
 )
 
+func enableImageCacheOps() {
+	andImageCacheLimit.Enable(imageload.SetCacheLimit)
+	andImageKeep.Enable(imageload.Keep)
+	andImageRelease.Enable(imageload.Release)
+	andImageReleaseOwner.Enable(imageload.ReleaseOwner)
+}
+
 // EnableImages implements driver.ImageEnabler.
-func (*surface) EnableImages() {
+func (s *surface) EnableImages() {
+	s.enableImageLoad()
+	enableImageCacheOps()
 	andImages.Enable((*surface).trackImages)
 	andImageLoad.Enable((*surface).load)
 }
 
+// EnableCanvasImages implements driver.CanvasImageEnabler.
+func (s *surface) EnableCanvasImages() {
+	s.enableImageLoad()
+	enableImageCacheOps()
+}
+
 // EnableImageSizes implements driver.ImageSizeEnabler.
-func (*surface) EnableImageSizes() {
+func (s *surface) EnableImageSizes() {
+	s.enableImageLoad()
 	andImageSizes.Enable(func(s *surface, surfaceID uint32, it driver.MountItem) {
 		go s.dispatchTo(surfaceID, imageload.Info(&it, svgdecode.ImageSize))
 	})
@@ -70,7 +92,8 @@ func (*surface) EnableNowPlaying() {
 }
 
 // EnableAudio implements driver.AudioEnabler.
-func (*surface) EnableAudio() {
+func (s *surface) EnableAudio() {
+	s.enableImageLoad()
 	andAudioStage.Enable((*surface).stageAudio)
 	andAudioLimit.Enable(func(s *surface, surfaceID uint32, b *driver.MountBatch) *driver.MountBatch {
 		return s.soundVoices.limit(surfaceID, withoutAudioLatencyReads(b, func(ev driver.Event) { s.dispatchTo(surfaceID, ev) }))
@@ -84,6 +107,12 @@ func (*surface) EnableSensors() {
 	andSensors.Enable(func(s *surface, payload []byte) {
 		s.sensorReports.receive(payload, s.engine.Dispatch)
 	})
+	andSensorWrite.Enable(writeSensorRequest)
+}
+
+// EnableSpeak implements driver.SpeakEnabler.
+func (*surface) EnableSpeak() {
+	andSpeaks.Enable(readSpeak)
 }
 
 // EnableFilePickers implements driver.FilePickerEnabler.
@@ -94,12 +123,14 @@ func (*surface) EnableFilePickers() {
 	andFolderReply.Enable((*surface).folderReply)
 }
 
-func (*overlay) EnableImages()      { (*surface)(nil).EnableImages() }
-func (*overlay) EnableImageSizes()  { (*surface)(nil).EnableImageSizes() }
-func (*overlay) EnableCamera()      { (*surface)(nil).EnableCamera() }
-func (*overlay) EnableDiscovery()   { (*surface)(nil).EnableDiscovery() }
-func (*overlay) EnableDiskSpace()   { (*surface)(nil).EnableDiskSpace() }
-func (*overlay) EnableNowPlaying()  { (*surface)(nil).EnableNowPlaying() }
-func (*overlay) EnableAudio()       { (*surface)(nil).EnableAudio() }
-func (*overlay) EnableSensors()     { (*surface)(nil).EnableSensors() }
-func (*overlay) EnableFilePickers() { (*surface)(nil).EnableFilePickers() }
+func (o *overlay) EnableImages()       { o.s.EnableImages() }
+func (o *overlay) EnableCanvasImages() { o.s.EnableCanvasImages() }
+func (o *overlay) EnableImageSizes()   { o.s.EnableImageSizes() }
+func (*overlay) EnableCamera()         { (*surface)(nil).EnableCamera() }
+func (*overlay) EnableDiscovery()      { (*surface)(nil).EnableDiscovery() }
+func (*overlay) EnableDiskSpace()      { (*surface)(nil).EnableDiskSpace() }
+func (*overlay) EnableNowPlaying()     { (*surface)(nil).EnableNowPlaying() }
+func (o *overlay) EnableAudio()        { o.s.EnableAudio() }
+func (*overlay) EnableSensors()        { (*surface)(nil).EnableSensors() }
+func (*overlay) EnableSpeak()          { (*surface)(nil).EnableSpeak() }
+func (*overlay) EnableFilePickers()    { (*surface)(nil).EnableFilePickers() }

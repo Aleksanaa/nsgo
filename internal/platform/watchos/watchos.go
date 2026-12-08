@@ -234,7 +234,7 @@ func (s *surface) start(test *testOpen) {
 		// A watch's screen is what it is.
 		opts.Size = size
 	}
-	imageload.UseDiskCache(opts.CacheDir)
+	apple.EnableHTTP(opts.CacheDir)
 	s.engine = engine.Start(s, s.app, opts)
 	e := s.engine
 	apple.SetNotificationPress(e.Dispatch)

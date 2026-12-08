@@ -441,10 +441,34 @@ func compKindName(k compKind) string {
 	return "effect"
 }
 
-var kindNames = map[driver.ViewKind]string{
-	driver.KindView: "View", driver.KindText: "Text", driver.KindInput: "Input", driver.KindScroll: "Scroll",
-	driver.KindImage: "Image", driver.KindModal: "Modal", driver.KindCanvas: "Canvas", driver.KindWeb: "WebView",
-	driver.KindVideo: "Video", driver.KindNative: "Native", driver.KindShader: "Shader", driver.KindGPU: "GPU",
+func viewKindName(k driver.ViewKind) string {
+	switch k {
+	case driver.KindView:
+		return "View"
+	case driver.KindText:
+		return "Text"
+	case driver.KindInput:
+		return "Input"
+	case driver.KindScroll:
+		return "Scroll"
+	case driver.KindImage:
+		return "Image"
+	case driver.KindModal:
+		return "Modal"
+	case driver.KindCanvas:
+		return "Canvas"
+	case driver.KindWeb:
+		return "WebView"
+	case driver.KindVideo:
+		return "Video"
+	case driver.KindNative:
+		return "Native"
+	case driver.KindShader:
+		return "Shader"
+	case driver.KindGPU:
+		return "GPU"
+	}
+	return "View"
 }
 
 // Elements returns the tree's views from its root, leaving out DevTools' own.
@@ -487,12 +511,9 @@ func devBoxEdges(n *node) devtools.Box {
 func (s *devSurface) element(n *node, walk func(*node) []devtools.Node, geometry map[NodeID]Bounds) devtools.Node {
 	t := s.t
 	b, box := t.devBox(n, geometry)
-	e := devtools.Node{ID: uint32(n.id), Kind: kindNames[n.kind], TestID: n.props.TestID, Role: driver.RoleName(n.props.Role),
+	e := devtools.Node{ID: uint32(n.id), Kind: viewKindName(n.kind), TestID: n.props.TestID, Role: driver.RoleName(n.props.Role),
 		Label: n.props.Label, Bounds: [4]float32{float32(b.Origin.X), float32(b.Origin.Y), float32(b.Size.Width), float32(b.Size.Height)},
 		Hidden: n.hidden || n.style.Display == DisplayNone, Style: styleProps(*n.style), Selector: selectorFor(n), Box: box}
-	if e.Kind == "" {
-		e.Kind = "View"
-	}
 	if n.cls != nil && n.cls.list != nil {
 		e.Classes = strings.TrimSpace(n.cls.list.class)
 	}

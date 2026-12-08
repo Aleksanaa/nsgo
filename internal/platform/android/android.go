@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"image"
 	"io"
@@ -260,6 +259,8 @@ type surface struct {
 	canvasRequests canvasRequests // mounts and cache misses, on separate goroutines
 	audioFiles     audioFiles     // the byte sources staged for the runtime
 	soundVoices    soundVoices    // the sound playbacks the runtime's SoundPool plays
+	imageLoadOnce  sync.Once
+	cacheDir       string
 
 	// On the engine goroutine.
 	// main is the activity's view, the first surface; requests is the last image request number, across surfaces.
@@ -380,7 +381,7 @@ func connect(opts Options) *surface {
 		}
 	})
 	driver.ConnectDownloads(func(command driver.DownloadCommand) error {
-		msg, _ := json.Marshal(command)
+		msg := marshalDownloadCommandJSON(command)
 		err := s.sendExtended(extDownload, func(w *writer) { w.buf = append(w.buf, msg...) })
 		if errors.Is(err, errNoExtendedMessages) {
 			// A runtime built before extended messages has no background download service.
@@ -511,7 +512,15 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		case msgEvent:
 			from, ev, data := readEvent(&r)
 			if ev.Kind == driver.EventNative {
-				s.nativeEvent(from, ev.ID, ev.Text, data)
+				if ev.Text == driver.PictureInPictureEventName {
+					if vh := videos.Load(); vh != nil && vh.pipEvent != nil {
+						vh.pipEvent(s, from, ev.ID, ev.Text, data)
+					}
+					break
+				}
+				if nh := natives.Load(); nh != nil && nh.nativeEvent != nil {
+					nh.nativeEvent(s, from, ev.ID, ev.Text, data)
+				}
 				break
 			}
 			target := s.target(from)
@@ -530,8 +539,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			case driver.EventOpenLinks:
 				ev.Data, ev.Text = []string{ev.Text}, ""
 			case driver.EventShared:
-				var items []driver.SharedItem
-				if err := json.Unmarshal([]byte(ev.Text), &items); err == nil {
+				if items, ok := parseSharedItemsJSON(ev.Text); ok {
 					ev.Data = items
 				} else {
 					log.Printf("android share: %v", err)
@@ -544,7 +552,11 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			case driver.EventPick:
 				ev.Data = readPicked(data)
 			case driver.EventSpeak:
-				ev.Data, ev.Text, ev.Index = readSpeak(ev, data), "", 0
+				if fn, ok := andSpeaks.Get(); ok {
+					ev.Data, ev.Text, ev.Index = fn(ev, data), "", 0
+				} else {
+					ev.Data, ev.Text, ev.Index = &driver.SpeakEvent{Error: ev.Text, Stopped: ev.Index != 0}, "", 0
+				}
 			case driver.EventSpeech:
 				ev.Data, ev.Text, ev.Index, ev.Finished = readSpeech(ev, data), "", 0, false
 			case driver.EventAuthSession:
@@ -559,8 +571,10 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				}
 				s.unstage(answerKey(from, ev.Count))
 			case driver.EventDownload:
-				if dl := readWebDownload(data); dl != nil {
-					ev.Data = dl
+				if wh := webViews.Load(); wh != nil && wh.readDownload != nil {
+					if dl := wh.readDownload(data); dl != nil {
+						ev.Data = dl
+					}
 				}
 			case driver.EventMessage:
 				// WebNode takes only the top frame's, with the URL of its page.
@@ -659,8 +673,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		case msgRecordingReport:
 			driver.ReportRecording(slices.Clone(payload))
 		case msgDownloadReport:
-			var progress driver.DownloadProgress
-			if err := json.Unmarshal(payload, &progress); err == nil {
+			if progress, ok := unmarshalDownloadProgressJSON(payload); ok {
 				driver.ReportDownload(progress)
 			}
 		case msgCanvasRequest:
@@ -742,10 +755,7 @@ func (s *surface) startEngine(app engine.App, size driver.Size, g driver.Geometr
 		}
 		s.send(msgPerfPanel, func(w *writer) { w.flags(s.perf.showPanel) })
 	}
-	imageload.HTTP = s.httpGet
-	imageload.HTTPNoRedirect = s.httpGetNoRedirect
-	imageload.HTTPToFile = s.httpGetToFile
-	imageload.UseDiskCache(eopts.CacheDir)
+	s.cacheDir = eopts.CacheDir
 	eng := engine.Start(s, app, eopts)
 	s.envMu.Lock()
 	s.engine = eng
@@ -794,13 +804,18 @@ func readClipboard(ev *driver.Event, data string) {
 	}
 }
 
-// readSpeak reads what Speaker.java's EventSpeak reports: its error as the text, whether it stopped as the index, and the voices it lists as JSON in its data.
-func readSpeak(ev driver.Event, data string) *driver.SpeakEvent {
-	e := &driver.SpeakEvent{Error: ev.Text, Stopped: ev.Index != 0}
-	if data != "" {
-		json.Unmarshal([]byte(data), &e.Voices)
+// enableImageLoad wires imageload's HTTP transport and disk cache on first use
+// of images, audio, canvas images, shaders, or update checks.
+func (s *surface) enableImageLoad() {
+	if s == nil {
+		return
 	}
-	return e
+	s.imageLoadOnce.Do(func() {
+		imageload.HTTP = s.httpGet
+		imageload.HTTPNoRedirect = s.httpGetNoRedirect
+		imageload.HTTPToFile = s.httpGetToFile
+		imageload.UseDiskCache(s.cacheDir)
+	})
 }
 
 // readPicked reads the files an EventPick carries in its data, one per
@@ -1408,11 +1423,17 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 				fn(s, v.id, it)
 			}
 		case driver.ItemImageCacheLimit:
-			imageload.SetCacheLimit(it.Bytes)
+			if fn, ok := andImageCacheLimit.Get(); ok {
+				fn(it.Bytes)
+			}
 		case driver.ItemKeepImage:
-			imageload.Keep(v, it.Value)
+			if fn, ok := andImageKeep.Get(); ok {
+				fn(v, it.Value)
+			}
 		case driver.ItemReleaseImage:
-			imageload.Release(v, it.Value)
+			if fn, ok := andImageRelease.Get(); ok {
+				fn(v, it.Value)
+			}
 		}
 	}
 }
@@ -1699,30 +1720,12 @@ func (s *surface) send(kind byte, body func(w *writer)) error {
 
 // gameServicesUnavailable is the report the runtime's hook gives a command it cannot run: the result of command's request ID, with the error "unavailable". A command without an ID gets a report no request waits for.
 func gameServicesUnavailable(command []byte) []byte {
-	var c struct {
-		ID uint64 `json:"id"`
-	}
-	_ = json.Unmarshal(command, &c)
-	report, _ := json.Marshal(struct {
-		Type  string `json:"type"`
-		ID    uint64 `json:"id"`
-		Error string `json:"error"`
-	}{"result", c.ID, "unavailable"})
-	return report
+	return unavailableReplyJSON("result", command)
 }
 
 // cloudStorageUnavailable is the reply to a cloud storage command that cannot reach the runtime, in the JSON CloudStorage.java replies with.
 func cloudStorageUnavailable(command []byte) []byte {
-	var c struct {
-		ID uint64 `json:"id"`
-	}
-	_ = json.Unmarshal(command, &c)
-	report, _ := json.Marshal(struct {
-		Type  string `json:"type"`
-		ID    uint64 `json:"id"`
-		Error string `json:"error"`
-	}{"reply", c.ID, "unavailable"})
-	return report
+	return unavailableReplyJSON("reply", command)
 }
 
 // errNoExtendedMessages is sendExtended's error for a runtime that does not read msgExtended messages, built before them; the caller does without the message.
@@ -2094,7 +2097,9 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 			w.u32(it.Count)
 			w.str(it.Value)
 		case driver.ItemSensor:
-			writeSensorRequest(w, it.Count, *it.Sensor())
+			if fn, ok := andSensorWrite.Get(); ok {
+				fn(w, it.Count, *it.Sensor())
+			}
 		case driver.ItemNotificationPermission, driver.ItemOverlayPermission:
 			w.u32(it.Count)
 			w.flags(it.On)

@@ -326,7 +326,44 @@ func addHosted(host, n *node) {
 // topmost reports whether h is a Topmost overlay's.
 func (h *hoistNode) topmost() bool { return h.overlay != nil && h.overlay.Topmost }
 
+type overlayHooks struct {
+	placeOverlay           func(*Tree, *node, *node, Size)
+	placeTabStops          func(*Tree, *node)
+	followAnchoredOverlays func(*Tree)
+	pressOutside           func(*Tree, *node, Point)
+}
+
+type modalHooks struct {
+	modalArea       func(*Tree, *node, Edges, OS) modalPlace
+	awaitDismissal  func(*Tree, NodeID, *node)
+	finishDismissal func(*Tree, NodeID)
+	modalEvent      func(*Tree, *node, driver.Event)
+}
+
+func (t *Tree) ensureOverlayHooks() {
+	if t.overlayOps == nil {
+		t.overlayOps = &overlayHooks{
+			placeOverlay:           (*Tree).placeOverlay,
+			placeTabStops:          (*Tree).placeTabStops,
+			followAnchoredOverlays: (*Tree).followAnchoredOverlays,
+			pressOutside:           (*Tree).pressOutside,
+		}
+	}
+}
+
+func (t *Tree) ensureModalHooks() {
+	if t.modalOps == nil {
+		t.modalOps = &modalHooks{
+			modalArea:       (*Tree).modalArea,
+			awaitDismissal:  (*Tree).awaitDismissal,
+			finishDismissal: (*Tree).finishDismissal,
+			modalEvent:      (*Tree).modalEvent,
+		}
+	}
+}
+
 func (t *Tree) mountOverlay(cx *Scope, parent *node, o Overlay) {
+	t.ensureOverlayHooks()
 	n := t.newNode(driver.KindView, parent, cx)
 	spec := overlaySpec(o)
 	h := &hoistNode{overlay: &spec}
@@ -377,6 +414,7 @@ func (t *Tree) mountOverlay(cx *Scope, parent *node, o Overlay) {
 }
 
 func (t *Tree) mountModal(cx *Scope, parent *node, m Modal) {
+	t.ensureModalHooks()
 	// The platform presents it over the window, which no frame clips.
 	if !t.confinedMay(cx.current(), refusedPresent, askedToPresent) {
 		return
@@ -442,8 +480,8 @@ func (t *Tree) placeHoisted(host *node) {
 			var top Points
 			if r := n.hoist.reported.GetUntracked(); r != nil {
 				size = r.size
-			} else {
-				top = t.modalArea(n, env.safe.GetUntracked(), env.os.GetUntracked()).top
+			} else if t.modalOps != nil {
+				top = t.modalOps.modalArea(t, n, env.safe.GetUntracked(), env.os.GetUntracked()).top
 				size.Height = max(size.Height-top, 0)
 			}
 			t.layoutRoot(n, size, true)
@@ -453,8 +491,8 @@ func (t *Tree) placeHoisted(host *node) {
 			l := n.roundedLayout()
 			box := Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}
 			t.setFrame(n, Bounds{Origin: t.onPixel(insetOrigin(n.style, box, size, n.rtl)), Size: box})
-		} else {
-			t.placeOverlay(n, host, size)
+		} else if t.overlayOps != nil {
+			t.overlayOps.placeOverlay(t, n, host, size)
 		}
 		// Its native view is its host's child, so a hidden shadow ancestor
 		// hides it only through the core; so does a sheet swiped away.
@@ -1146,8 +1184,10 @@ func (t *Tree) back() {
 		return
 	}
 	if host.kind == driver.KindModal {
-		if stack := t.innerStack(host); stack != nil && t.pop(stack) {
-			return
+		if t.nav != nil {
+			if stack := t.nav.innerStack(t, host); stack != nil && t.pop(stack) {
+				return
+			}
 		}
 		if f := host.hoist.modal.OnRequestClose; f != nil {
 			t.within(host.owner, func() { f("cancel") })
@@ -1172,8 +1212,10 @@ func (t *Tree) back() {
 			return
 		}
 	}
-	if stack := t.innerStack(host); stack != nil && t.pop(stack) {
-		return
+	if t.nav != nil {
+		if stack := t.nav.innerStack(t, host); stack != nil && t.pop(stack) {
+			return
+		}
 	}
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemBackUnhandled})
 	t.changed = true
@@ -1204,7 +1246,10 @@ func (t *Tree) backPreview() (moving, uncovered, scrim driver.NodeID) {
 			}
 		}
 	}
-	stack := t.innerStack(host)
+	var stack *node
+	if t.nav != nil {
+		stack = t.nav.innerStack(t, host)
+	}
 	if stack == nil {
 		return 0, 0, 0
 	}

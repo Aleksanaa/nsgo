@@ -158,7 +158,7 @@ type view struct {
 	shader    any                   // *apple.ShaderLayer, a shader view's (shader.go)
 	gpu       *apple.GPULayer       // a GPU view's (gpu.go)
 	web       *apple.Web            // a web view's
-	video     *apple.Video          // a video's
+	video     videoView             // a video's
 
 	// frame is where the view shows now; style its own style, which its
 	// animated values and a layout animation draw over. nil style, drawn,
@@ -291,7 +291,7 @@ type surface struct {
 	engine           *engine.Engine
 	awake            awakeState
 	scanner          *scanner
-	audio            *apple.Audio // the engine's sounds and players, made with its first ItemAudio and closed with the surface
+	audio            audioHost // the engine's sounds and players, made with its first ItemAudio and closed with the surface
 	batches          queue.Batches
 	views            []*view            // index is NodeID
 	movers           map[*view]struct{} // views following mouse moves
@@ -1073,7 +1073,7 @@ func (s *surface) start(app engine.App, opts Options) {
 		Secrets: apple.Keychain{}}
 	eopts.SetDirs(engine.AppDirs(opts.ID))
 	eopts.UserDir = engine.SystemUserDir(nil)
-	imageload.UseDiskCache(eopts.CacheDir)
+	macCacheDir = eopts.CacheDir
 	s.engine = engine.Start(s, app, eopts)
 	s.reportFrameWindow(s.env)
 	s.observe()
@@ -1193,7 +1193,9 @@ func finish() {
 			s.window.Send(sel("close"))
 		}
 	}
-	removeTrays()
+	if fn, ok := trayRemoves.Get(); ok {
+		fn()
+	}
 	unregisterHotKeys()
 	app := nsApp()
 	app.Send(sel("stop:"), objc.ID(0))
@@ -2550,7 +2552,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.animator.Apply(it.Animation())
 			continue
 		case driver.ItemAlert:
-			s.alert(it.Alert())
+			if fn, ok := alerts.Get(); ok {
+				fn(s, it.Alert())
+			}
 			continue
 		case driver.ItemDismissKeyboard:
 			if s.hasKeys() {
@@ -2780,10 +2784,14 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.openSurface(*it.Surface())
 			continue
 		case driver.ItemTray:
-			s.applyTray(*it.Tray())
+			if fn, ok := trayApplies.Get(); ok {
+				fn(s, *it.Tray())
+			}
 			continue
 		case driver.ItemTrayMenu:
-			s.trayMenu(it.Tray().ID, it.Menu(), it.Count)
+			if fn, ok := trayMenus.Get(); ok {
+				fn(s, it.Tray().ID, it.Menu(), it.Count)
+			}
 			continue
 		case driver.ItemHotKeys:
 			s.hotKeys(it.Keys())

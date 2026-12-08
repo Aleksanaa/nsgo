@@ -5,6 +5,7 @@ package macos
 import (
 	"maps"
 	"sync"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -22,9 +23,29 @@ type imageView interface {
 	Close()
 }
 
+// videoView is what a view showing a video holds, an *apple.Video, which only EnableVideo makes: keeping it behind an interface ensures apps without Video elements link none of apple.Video's methods, PiP or hit-test alpha code.
+type videoView interface {
+	Configure(*driver.VideoConfig)
+	Seek(time.Duration)
+	PictureInPictureCommand(uint32)
+	SetHolder(objc.ID)
+	View() objc.ID
+	HitTestAlpha(driver.Point) bool
+	SampleHitTestAlpha() bool
+	ClearHitTestAlpha()
+	Close()
+}
+
+// audioHost is what a surface's audio manager holds, an *apple.Audio, which only EnableAudio makes: keeping it behind an interface ensures apps without Audio link none of apple.Audio's methods.
+type audioHost interface {
+	Handle(uint32, *driver.AudioRequest)
+	Close()
+}
+
 var (
 	macDownloadDir  string
 	macDownloadID   string
+	macCacheDir     string
 	macDownloadOnce sync.Once
 	macNotifyOnce   sync.Once
 	macPurchaseOnce sync.Once
@@ -53,6 +74,7 @@ var (
 	quickLooks          driver.Service[func(*surface, *driver.MountItem)]
 	filePickers         driver.Service[func(*surface, *driver.MountItem)]
 	pointerLocks        driver.Service[func(*surface, *driver.MountItem)]
+	alerts              driver.Service[func(*surface, *driver.AlertConfig)]
 	pointerLockReleases driver.Service[func(*surface, bool)]
 	pointerLockMotions  driver.Service[func(*surface, float64, float64)]
 	reviews             driver.Service[func()]
@@ -66,15 +88,21 @@ var (
 	canvasImageLimit    driver.Service[func(int64)]
 	renderDrawings      driver.Service[func(*surface, uint32, *driver.RenderDrawingRequest)]
 	offscreenReleases   driver.Service[func(uint64)]
+	trayApplies         driver.Service[func(*surface, driver.TrayConfig)]
+	trayMenus           driver.Service[func(*surface, uint32, []driver.MenuEntry, uint32)]
+	trayRemoves         driver.Service[func()]
+	trayShows           driver.Service[func(*tray, *surface)]
 )
 
 // EnableImageSizes implements driver.ImageSizeEnabler.
 func (*surface) EnableImageSizes() {
+	apple.EnableHTTP(macCacheDir)
 	imageSizes.Enable(func(s *surface, it *driver.MountItem) { apple.ImageInfo(it, s.engine.Dispatch) })
 }
 
 // EnableImages implements driver.ImageEnabler.
 func (*surface) EnableImages() {
+	apple.EnableHTTP(macCacheDir)
 	images.Enable(func(v *view) imageView {
 		iv := apple.NewImageView(v.native.Send(selLayer))
 		iv.Dispatch = v.report
@@ -94,6 +122,7 @@ func (*surface) EnableClipboardImages() {
 
 // EnableAudio implements driver.AudioEnabler.
 func (*surface) EnableAudio() {
+	apple.EnableHTTP(macCacheDir)
 	audios.Enable(func(s *surface, it *driver.MountItem) {
 		if s.audio == nil {
 			s.audio = apple.NewAudio(s.engine.Dispatch)
@@ -127,7 +156,10 @@ func (*surface) EnableCamera() {
 }
 
 // EnableMenuIcons implements driver.MenuIconEnabler.
-func (*surface) EnableMenuIcons() { menuIcons.Enable(setMenuIcon) }
+func (*surface) EnableMenuIcons() {
+	apple.EnableHTTP(macCacheDir)
+	menuIcons.Enable(setMenuIcon)
+}
 
 // EnableDownloads implements driver.DownloadEnabler.
 func (*surface) EnableDownloads() {
@@ -288,11 +320,21 @@ func (*surface) EnableAwake() {
 
 // EnableCustomCursors implements driver.CustomCursorEnabler.
 func (*surface) EnableCustomCursors() {
+	apple.EnableHTTP(macCacheDir)
 	customCursors.Enable((*surface).customNSCursor)
+}
+
+// EnableTrays implements driver.TrayEnabler.
+func (*surface) EnableTrays() {
+	trayApplies.Enable((*surface).applyTray)
+	trayMenus.Enable((*surface).trayMenu)
+	trayRemoves.Enable(removeTrays)
+	trayShows.Enable((*tray).show)
 }
 
 // EnableCanvasImages implements driver.CanvasImageEnabler.
 func (*surface) EnableCanvasImages() {
+	apple.EnableHTTP(macCacheDir)
 	apple.EnableCanvasImages()
 	canvasImageKeeps.Enable(func(s *surface, key string) { apple.KeepCanvasImage(s, key) })
 	canvasImageReleases.Enable(func(s *surface, key string) { apple.ReleaseCanvasImage(s, key) })
@@ -307,6 +349,7 @@ func (*surface) EnableCanvasVertices() {
 
 // EnableRenderDrawing implements driver.RenderDrawingEnabler.
 func (*surface) EnableRenderDrawing() {
+	apple.EnableHTTP(macCacheDir)
 	renderDrawings.Enable(func(s *surface, count uint32, req *driver.RenderDrawingRequest) {
 		apple.RenderDrawingAsync(req, count, s.engine.Dispatch)
 	})
@@ -316,6 +359,9 @@ func (*surface) EnableRenderDrawing() {
 func (*surface) EnableOffscreen() {
 	offscreenReleases.Enable(apple.ReleaseOffscreen)
 }
+
+// EnableAlerts implements driver.AlertEnabler.
+func (*surface) EnableAlerts() { alerts.Enable((*surface).alert) }
 
 func (s *surface) releasePointerIfLocked(report bool) {
 	if release, ok := pointerLockReleases.Get(); ok {

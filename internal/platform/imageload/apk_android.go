@@ -3,7 +3,6 @@
 package imageload
 
 import (
-	"archive/zip"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,7 +12,7 @@ import (
 // apk is the APK the app runs from, opened on first use.
 var apk struct {
 	sync.Once
-	r   *zip.ReadCloser
+	r   *ZipIndex
 	err error
 }
 
@@ -28,7 +27,7 @@ func readAPKAsset(path string) ([]byte, error) {
 			apk.err = err
 			return
 		}
-		apk.r, apk.err = zip.OpenReader(filepath.Join(filepath.Dir(exe), "..", "..", "base.apk"))
+		apk.r, apk.err = OpenZipIndex(filepath.Join(filepath.Dir(exe), "..", "..", "base.apk"))
 	})
 	r, err := apk.r, apk.err
 	if err != nil {

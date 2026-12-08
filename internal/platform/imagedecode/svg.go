@@ -1,3 +1,5 @@
+//go:build !nsgo_noimagedecode
+
 package imagedecode
 
 import (

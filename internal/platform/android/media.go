@@ -161,6 +161,26 @@ func (s *surface) configureNative(key nativeKey, c *driver.NativeConfig) nativeI
 	return item
 }
 
+// pipEvent dispatches a Picture-in-Picture event for a video view.
+func (s *surface) pipEvent(surface uint32, id driver.NodeID, name, data string) {
+	e := s.target(surface)
+	if e == nil {
+		return
+	}
+	if event, ok := readPictureInPictureEvent(data); ok {
+		e.Dispatch(driver.Event{Kind: driver.EventNative, ID: id, Text: name, Data: event})
+	}
+}
+
+// readSpeak reads what Speaker.java's EventSpeak reports: its error as the text, whether it stopped as the index, and the voices it lists as JSON in its data.
+func readSpeak(ev driver.Event, data string) *driver.SpeakEvent {
+	e := &driver.SpeakEvent{Error: ev.Text, Stopped: ev.Index != 0}
+	if data != "" {
+		json.Unmarshal([]byte(data), &e.Voices)
+	}
+	return e
+}
+
 // nativeEvent hands a listener callback of the View of surface's native view id to its component, or emits it.
 func (s *surface) nativeEvent(surface uint32, id driver.NodeID, name, data string) {
 	e := s.target(surface)

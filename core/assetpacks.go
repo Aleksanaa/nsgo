@@ -15,10 +15,11 @@ func AssetPackReady(ctx context.Context, name string) (bool, error) {
 	if !validPackName(name) {
 		return false, fs.ErrInvalid
 	}
-	if driver.AssetPacks.Ready == nil {
+	p, ok := driver.AssetPackHost.(driver.AssetPackProvider)
+	if !ok {
 		return false, errors.ErrUnsupported
 	}
-	return driver.AssetPacks.Ready(ctx, name)
+	return p.AssetPackReady(ctx, name)
 }
 
 // OpenAssetPackFile is mobile's read-only access to a file in an available store pack.
@@ -26,10 +27,11 @@ func OpenAssetPackFile(name, path string) (io.ReadCloser, error) {
 	if !validPackName(name) || path == "." || !fs.ValidPath(path) || strings.ContainsRune(path, '\\') {
 		return nil, fs.ErrInvalid
 	}
-	if driver.AssetPacks.Open == nil {
+	p, ok := driver.AssetPackHost.(driver.AssetPackProvider)
+	if !ok {
 		return nil, errors.ErrUnsupported
 	}
-	return driver.AssetPacks.Open(name, path)
+	return p.OpenAssetPackFile(name, path)
 }
 
 func validPackName(name string) bool {

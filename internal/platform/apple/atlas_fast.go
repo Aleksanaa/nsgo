@@ -34,36 +34,41 @@ var (
 	cgDeviceRGBName     uintptr
 )
 
-func loadAtlas(cf, cg uintptr) {
-	registerSyscall(&cgBitmapData, cg, "CGBitmapContextGetData")
-	registerSyscall(&cgBitmapWidth, cg, "CGBitmapContextGetWidth")
-	registerSyscall(&cgBitmapHeight, cg, "CGBitmapContextGetHeight")
-	registerSyscall(&cgBitmapBytesPerRow, cg, "CGBitmapContextGetBytesPerRow")
-	registerSyscall(&cgBitmapBPC, cg, "CGBitmapContextGetBitsPerComponent")
-	registerSyscall(&cgBitmapBPP, cg, "CGBitmapContextGetBitsPerPixel")
-	registerSyscall(&cgBitmapColorSpace, cg, "CGBitmapContextGetColorSpace")
-	registerSyscall(&cgColorSpaceName, cg, "CGColorSpaceGetName")
+var atlasOnce sync.Once
 
-	infoSym := symbol(cg, "CGBitmapContextGetBitmapInfo")
-	cgBitmapInfo = func(ctx uintptr) uint32 {
-		r, _, _ := purego.SyscallN(infoSym, ctx)
-		return uint32(r)
-	}
-	modelSym := symbol(cg, "CGColorSpaceGetModel")
-	cgColorSpaceModel = func(cs uintptr) int32 {
-		r, _, _ := purego.SyscallN(modelSym, cs)
-		return int32(r)
-	}
-	equalSym := symbol(cf, "CFEqual")
-	cfEqual = func(a, b uintptr) bool {
-		r, _, _ := purego.SyscallN(equalSym, a, b)
-		return byte(r) != 0
-	}
-	if cgContextGetClipBoundingBox == nil {
-		purego.RegisterLibFunc(&cgContextGetClipBoundingBox, cg, "CGContextGetClipBoundingBox")
-	}
-	cgSRGBName = constant(cg, "kCGColorSpaceSRGB")
-	cgDeviceRGBName = CFString("kCGColorSpaceDeviceRGB")
+func ensureAtlas() {
+	atlasOnce.Do(func() {
+		cf, cg := cfLib, cgLib
+		registerSyscall(&cgBitmapData, cg, "CGBitmapContextGetData")
+		registerSyscall(&cgBitmapWidth, cg, "CGBitmapContextGetWidth")
+		registerSyscall(&cgBitmapHeight, cg, "CGBitmapContextGetHeight")
+		registerSyscall(&cgBitmapBytesPerRow, cg, "CGBitmapContextGetBytesPerRow")
+		registerSyscall(&cgBitmapBPC, cg, "CGBitmapContextGetBitsPerComponent")
+		registerSyscall(&cgBitmapBPP, cg, "CGBitmapContextGetBitsPerPixel")
+		registerSyscall(&cgBitmapColorSpace, cg, "CGBitmapContextGetColorSpace")
+		registerSyscall(&cgColorSpaceName, cg, "CGColorSpaceGetName")
+
+		infoSym := symbol(cg, "CGBitmapContextGetBitmapInfo")
+		cgBitmapInfo = func(ctx uintptr) uint32 {
+			r, _, _ := purego.SyscallN(infoSym, ctx)
+			return uint32(r)
+		}
+		modelSym := symbol(cg, "CGColorSpaceGetModel")
+		cgColorSpaceModel = func(cs uintptr) int32 {
+			r, _, _ := purego.SyscallN(modelSym, cs)
+			return int32(r)
+		}
+		equalSym := symbol(cf, "CFEqual")
+		cfEqual = func(a, b uintptr) bool {
+			r, _, _ := purego.SyscallN(equalSym, a, b)
+			return byte(r) != 0
+		}
+		if cgContextGetClipBoundingBox == nil {
+			purego.RegisterLibFunc(&cgContextGetClipBoundingBox, cg, "CGContextGetClipBoundingBox")
+		}
+		cgSRGBName = constant(cg, "kCGColorSpaceSRGB")
+		cgDeviceRGBName = CFString("kCGColorSpaceDeviceRGB")
+	})
 }
 
 // atlasScratchMinSprites is the minimum sprite count for the Tier 2 scratch
@@ -97,6 +102,7 @@ func (p *player) atlasFast(op *driver.DrawOp, imgSrc *driver.ImageSource, sprite
 	if disableAtlasFast {
 		return false
 	}
+	ensureAtlas()
 	st := p.st()
 	if st.shadow || st.composite != driver.CompositeSourceOver {
 		return false

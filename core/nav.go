@@ -55,7 +55,28 @@ type screenNode struct {
 	sentOK         bool
 }
 
+type navHooks struct {
+	sizeHeaders       func(*Tree) bool
+	emitHeaderViews   func(*Tree)
+	layoutHeaderViews func(*Tree)
+	headerInset       func(*Tree, *node) Points
+	emitScreen        func(*Tree, *node)
+	backFrom          func(*Tree, *node)
+	innerStack        func(*Tree, *node) *node
+}
+
+var activeNavHooks = navHooks{
+	sizeHeaders:       (*Tree).sizeHeaders,
+	emitHeaderViews:   (*Tree).emitHeaderViews,
+	layoutHeaderViews: (*Tree).layoutHeaderViews,
+	headerInset:       (*Tree).headerInset,
+	emitScreen:        (*Tree).emitScreen,
+	backFrom:          (*Tree).backFrom,
+	innerStack:        (*Tree).innerStack,
+}
+
 func (t *Tree) mountStack(cx *Scope, parent *node, s Stack) {
+	t.nav = &activeNavHooks
 	n := t.newNode(driver.KindView, parent, cx)
 	t.bindStyle(cx, n, Style{Overflow: Hidden}.Merge(s.Style), nil)
 	n.setProps(driver.ViewProps{TestID: s.TestID})
@@ -69,8 +90,7 @@ func (t *Tree) mountStack(cx *Scope, parent *node, s Stack) {
 var fill = Style{Position: Absolute, Top: Pt(0), Right: Pt(0), Bottom: Pt(0), Left: Pt(0)}
 
 func (t *Tree) mountScreen(cx *Scope, parent *node, s Screen) {
-	t.sizeHeadersFn = t.sizeHeaders
-	t.emitHeaderViewsFn = t.emitHeaderViews
+	t.nav = &activeNavHooks
 	n := t.newNode(driver.KindView, parent, cx)
 	// iOS and Android draw the header, not a watch or a web build that runs as them; elsewhere a platform does where it reports a header's height.
 	env := t.root.Env()

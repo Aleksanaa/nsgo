@@ -1252,6 +1252,7 @@ func (w *window) canvasImageBytesLimit() int64 {
 }
 
 func (w *window) setCanvasImageCacheLimit(maxBytes int64) {
+	imageload.SetCacheLimit(maxBytes)
 	if maxBytes < 0 {
 		maxBytes = 0
 	}
@@ -1270,6 +1271,7 @@ func (w *window) setCanvasImageCacheLimit(maxBytes int64) {
 }
 
 func (w *window) keepCanvasImage(key string) {
+	imageload.Keep(w, key)
 	if w.canvasClosed || key == "" {
 		return
 	}
@@ -1280,6 +1282,7 @@ func (w *window) keepCanvasImage(key string) {
 }
 
 func (w *window) releaseCanvasImage(key string) {
+	imageload.Release(w, key)
 	if w.canvasClosed || key == "" {
 		return
 	}

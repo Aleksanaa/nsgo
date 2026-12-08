@@ -3,7 +3,6 @@
 package android
 
 import (
-	"archive/zip"
 	"context"
 	"errors"
 	"io"
@@ -13,11 +12,21 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
+type androidAssetPacks struct{}
+
+func (androidAssetPacks) AssetPackReady(ctx context.Context, name string) (bool, error) {
+	return androidAssetPackReady(ctx, name)
+}
+
+func (androidAssetPacks) OpenAssetPackFile(name, path string) (io.ReadCloser, error) {
+	return openAndroidAssetPackFile(name, path)
+}
+
 func init() {
-	driver.AssetPacks.Ready = androidAssetPackReady
-	driver.AssetPacks.Open = openAndroidAssetPackFile
+	driver.AssetPackHost = androidAssetPacks{}
 }
 
 func androidAssetPackReady(ctx context.Context, name string) (bool, error) {
@@ -49,27 +58,13 @@ func openAndroidAssetPackFile(name, path string) (io.ReadCloser, error) {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".apk") {
 			continue
 		}
-		archive, err := zip.OpenReader(filepath.Join(dir, entry.Name()))
-		if err != nil {
-			return nil, err
-		}
-		file, err := archive.Open("assets/nsgo_asset_packs/" + name + "/" + path)
+		file, err := imageload.OpenZipEntry(filepath.Join(dir, entry.Name()), "assets/nsgo_asset_packs/"+name+"/"+path)
 		if err == nil {
-			return &apkAssetFile{ReadCloser: file, archive: archive}, nil
+			return file, nil
 		}
-		archive.Close()
 		if !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
 	}
 	return nil, fs.ErrNotExist
-}
-
-type apkAssetFile struct {
-	io.ReadCloser
-	archive *zip.ReadCloser
-}
-
-func (f *apkAssetFile) Close() error {
-	return errors.Join(f.ReadCloser.Close(), f.archive.Close())
 }

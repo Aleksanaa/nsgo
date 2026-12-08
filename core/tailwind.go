@@ -41,18 +41,43 @@ var classStates = [stateCount]uint16{classChecked, classIndeterminate, classSele
 	classFocused, classFocusVisible, classPressed, classAriaBusy, classAriaChecked, classExpanded, classAriaInvalid, classAriaPressed,
 	classAriaSelected, classDisabled}
 
-// classVariants are the variants that read one state, group-* and peer-* too.
-var classVariants = map[string]struct {
-	bit   uint16
-	order uint16
-}{"checked": {classChecked, rankChecked}, "indeterminate": {classIndeterminate, rankIndeterminate},
-	"selected": {classSelected, rankSelected}, "focus-within": {classFocusWithin, rankFocusWithin},
-	"hover": {classHovered, rankHover}, "focus": {classFocused, rankFocus},
-	"focus-visible": {classFocusVisible, rankFocusVisible}, "active": {classPressed, rankActive},
-	"disabled": {classDisabled, rankDisabled}, "aria-busy": {classAriaBusy, rankAriaBusy},
-	"aria-checked": {classAriaChecked, rankAriaChecked}, "aria-expanded": {classExpanded, rankAriaExpanded},
-	"aria-invalid": {classAriaInvalid, rankAriaInvalid}, "aria-pressed": {classAriaPressed, rankAriaPressed},
-	"aria-selected": {classAriaSelected, rankAriaSelected}}
+// classVariantOf returns the state bit and rank for a state variant name,
+// including group-* and peer-*.
+func classVariantOf(name string) (struct{ bit, order uint16 }, bool) {
+	switch name {
+	case "checked":
+		return struct{ bit, order uint16 }{classChecked, rankChecked}, true
+	case "indeterminate":
+		return struct{ bit, order uint16 }{classIndeterminate, rankIndeterminate}, true
+	case "selected":
+		return struct{ bit, order uint16 }{classSelected, rankSelected}, true
+	case "focus-within":
+		return struct{ bit, order uint16 }{classFocusWithin, rankFocusWithin}, true
+	case "hover":
+		return struct{ bit, order uint16 }{classHovered, rankHover}, true
+	case "focus":
+		return struct{ bit, order uint16 }{classFocused, rankFocus}, true
+	case "focus-visible":
+		return struct{ bit, order uint16 }{classFocusVisible, rankFocusVisible}, true
+	case "active":
+		return struct{ bit, order uint16 }{classPressed, rankActive}, true
+	case "disabled":
+		return struct{ bit, order uint16 }{classDisabled, rankDisabled}, true
+	case "aria-busy":
+		return struct{ bit, order uint16 }{classAriaBusy, rankAriaBusy}, true
+	case "aria-checked":
+		return struct{ bit, order uint16 }{classAriaChecked, rankAriaChecked}, true
+	case "aria-expanded":
+		return struct{ bit, order uint16 }{classExpanded, rankAriaExpanded}, true
+	case "aria-invalid":
+		return struct{ bit, order uint16 }{classAriaInvalid, rankAriaInvalid}, true
+	case "aria-pressed":
+		return struct{ bit, order uint16 }{classAriaPressed, rankAriaPressed}, true
+	case "aria-selected":
+		return struct{ bit, order uint16 }{classAriaSelected, rankAriaSelected}, true
+	}
+	return struct{ bit, order uint16 }{}, false
+}
 
 // Positions among siblings: first:, last:, odd:, even:, only:.
 const (
@@ -590,6 +615,9 @@ func UnknownClasses(s string) []string { return slices.Clone(parseClasses(s).unk
 
 // parseClasses caches a class string on its graph, with the color names of env's theme and of the host's tokens. A theme is read-only after SetTheme.
 func (rt *runtime) parseClasses(env *classEnv, s string) *classList {
+	if !tailwindEnabled {
+		return nil
+	}
 	t := env.theme.tailwind()
 	key := classSource{t, env.theme, env.hostColors.id, s}
 	if l, ok := rt.classCache.get(key); ok {
@@ -795,7 +823,7 @@ func (t *tailwindTheme) variant(v string, c *classCond) (classKey, bool) {
 	if inner, has := strings.CutPrefix(v, "has-"); has {
 		selector, ok := arbitrary(inner)
 		if !ok {
-			if _, known := classVariants[inner]; !known {
+			if _, known := classVariantOf(inner); !known {
 				return classKey{}, false
 			}
 			selector = ":" + inner
@@ -872,7 +900,7 @@ func (t *tailwindTheme) variant(v string, c *classCond) (classKey, bool) {
 		c.platform = OSWeb
 		return key(rankWeb)
 	}
-	if b, ok := classVariants[v]; ok {
+	if b, ok := classVariantOf(v); ok {
 		c.states |= b.bit
 		return key(b.order)
 	}
@@ -891,7 +919,7 @@ func (t *tailwindTheme) variant(v string, c *classCond) (classKey, bool) {
 		case state == "enabled":
 			p.notStates = classDisabled
 		default:
-			if b, ok := classVariants[state]; ok {
+			if b, ok := classVariantOf(state); ok {
 				p.states, order = b.bit, b.order
 			} else if data, ok := dataVariant(state); ok {
 				p.data, order = data, rankData
@@ -904,7 +932,7 @@ func (t *tailwindTheme) variant(v string, c *classCond) (classKey, bool) {
 	}
 	if rest, ok := strings.CutPrefix(v, "group-"); ok {
 		state, name, _ := strings.Cut(rest, "/")
-		b, known := classVariants[state]
+		b, known := classVariantOf(state)
 		data, isData := dataVariant(state)
 		if !known && !isData {
 			return classKey{}, false
@@ -1059,6 +1087,9 @@ func (l *classList) resolve(env *classEnv) (normal, important Style, p classProp
 // resolveInto resolves l into caller-owned scratch styles and props so
 // indirect rule declarations do not force local Styles to escape to the heap.
 func (l *classList) resolveInto(env *classEnv, normal, important *Style, normalProps, importantProps *classProps) (p classProps) {
+	if !tailwindEnabled {
+		return
+	}
 	*normal = Style{}
 	*important = Style{}
 	*normalProps = classProps{}

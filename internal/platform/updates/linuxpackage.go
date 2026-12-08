@@ -1,3 +1,5 @@
+//go:build !nsgo_noupdates
+
 package updates
 
 import (

@@ -1,6 +1,8 @@
 package core
 
 import (
+	"sync/atomic"
+
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -37,7 +39,31 @@ type Icon struct {
 // Render implements Node.
 func (i Icon) Render(*Scope) Node { return i }
 
-func (i Icon) mountIn(t *Tree, cx *Scope, parent *node) { t.mountIcon(cx, parent, i) }
+var (
+	iconMountHook atomic.Pointer[func(*Tree, *Scope, *node, Icon)]
+	iconMountImpl = (*Tree).mountIcon
+)
+
+func enableIconMount() {
+	iconMountHook.CompareAndSwap(nil, &iconMountImpl)
+}
+
+func (i Icon) mountIn(t *Tree, cx *Scope, parent *node) {
+	if fn := iconMountHook.Load(); fn != nil {
+		(*fn)(t, cx, parent, i)
+		return
+	}
+	// No SVG has been parsed in this process: mount an empty view so nil-SVG
+	// placeholders keep their layout and accessibility props without linking
+	// canvas or SVG rendering into apps that never call ParseSVG.
+	n := t.newNode(driver.KindView, parent, cx)
+	t.setClasses(n, i.Class)
+	t.bindStyle(cx, n, i.Style, i.StyleFunc)
+	t.setRef(n, i.Ref)
+	n.setHandlers(handlers{press: i.OnPress, layout: i.OnLayout})
+	n.setProps(driver.ViewProps{Label: i.Label, TestID: i.TestID})
+	t.bindIllustrationLabel(cx, n, i.LabelFunc)
+}
 
 // SVGView draws an SVG document as authored, as an <svg> written inline in
 // a web page: in its own colors, sized by its width and height, else its

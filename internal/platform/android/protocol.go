@@ -867,9 +867,8 @@ func readEvent(r *reader) (uint32, driver.Event, string) {
 	}
 	if ev.Kind == driver.EventNotificationPress && data != "" {
 		// The choice of one of the notification's actions carries the action and the reply typed in data.
-		var r struct{ Action, Text string }
-		if json.Unmarshal([]byte(data), &r) == nil && r.Action != "" {
-			ev.Data = &driver.NotificationResponse{ActionID: r.Action, Text: r.Text}
+		if action, text, ok := parseNotificationPressJSON(data); ok && action != "" {
+			ev.Data = &driver.NotificationResponse{ActionID: action, Text: text}
 		}
 		data = ""
 	}
@@ -885,18 +884,29 @@ func notificationActionsJSON(actions []driver.NotificationAction) string {
 	if len(actions) == 0 {
 		return ""
 	}
-	type action struct {
-		ID          string `json:"id"`
-		Title       string `json:"title"`
-		Destructive bool   `json:"destructive,omitempty"`
-		Reply       bool   `json:"reply,omitempty"`
-		Placeholder string `json:"placeholder,omitempty"`
-	}
-	list := make([]action, len(actions))
+	var b []byte
+	b = append(b, '[')
 	for i, a := range actions {
-		list[i] = action{a.ID, a.Title, a.Destructive, a.Reply, a.ReplyPlaceholder}
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = append(b, `{"id":`...)
+		b = appendWireJSONString(b, a.ID)
+		b = append(b, `,"title":`...)
+		b = appendWireJSONString(b, a.Title)
+		if a.Destructive {
+			b = append(b, `,"destructive":true`...)
+		}
+		if a.Reply {
+			b = append(b, `,"reply":true`...)
+		}
+		if a.ReplyPlaceholder != "" {
+			b = append(b, `,"placeholder":`...)
+			b = appendWireJSONString(b, a.ReplyPlaceholder)
+		}
+		b = append(b, '}')
 	}
-	b, _ := json.Marshal(list)
+	b = append(b, ']')
 	return string(b)
 }
 

@@ -32,6 +32,7 @@ func (cx *Scope) ShowAlert(a AlertConfig, done func(index int)) {
 		t.alerts = map[uint32]alertWait{}
 	}
 	t.alerts[a.ID] = alertWait{cx.current(), done}
+	enableService(t, driver.AlertEnabler.EnableAlerts)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemAlert, Payload: &a})
 	t.changed = true
 }

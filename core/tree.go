@@ -126,6 +126,8 @@ type Tree struct {
 	dismissing map[NodeID]dismissingModal
 	// lateDismissals are the deleted modals dismissFallback released before the platform reported them gone, whose report Dispatch drops if it still comes.
 	lateDismissals map[NodeID]bool
+	overlayOps     *overlayHooks
+	modalOps       *modalHooks
 	keys           []*keyBinding
 	keyID          uint32
 	keysChanged    bool
@@ -191,14 +193,13 @@ type Tree struct {
 	bumpAudit   func()
 	tickAudit   func()
 	// devDrawn tracks drawn geometry (transforms, animations, transitions, sticky shifts) while DevTools or their overlay read bounds; nil in release builds.
-	devDrawn          *devDrawn
-	syncDevDrawnFn    func(time.Time)
-	devNative         *devGeometryState
-	devSource         func(func(driver.GeometrySnapshot))
-	webDispatch       func(*Tree, *node, driver.Event)
-	updateListsFn     func() bool
-	sizeHeadersFn     func() bool
-	emitHeaderViewsFn func()
+	devDrawn       *devDrawn
+	syncDevDrawnFn func(time.Time)
+	devNative      *devGeometryState
+	devSource      func(func(driver.GeometrySnapshot))
+	webDispatch    func(*Tree, *node, driver.Event)
+	updateListsFn  func() bool
+	nav            *navHooks
 	// edgeBars are the views that are bars over a scroll view's side, and
 	// edgeScrolls the scroll views they last reached into.
 	edgeBars, edgeScrolls []*node
@@ -2902,7 +2903,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 		switch {
 		case n != nil && n.screen != nil:
-			t.backFrom(n)
+			if t.nav != nil {
+				t.nav.backFrom(t, n)
+			}
 		case overlay != nil:
 			t.within(overlay.owner, overlay.h.cancel)
 		default:
@@ -2937,8 +2940,8 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 		return
 	case driver.EventRequestClose, driver.EventModalSize, driver.EventModalShown:
-		if n := t.node(ev.ID); n != nil && n.hoist != nil && n.hoist.modal != nil {
-			t.modalEvent(n, ev)
+		if n := t.node(ev.ID); n != nil && n.hoist != nil && n.hoist.modal != nil && t.modalOps != nil {
+			t.modalOps.modalEvent(t, n, ev)
 		}
 		return
 	case driver.EventModalDismissed:
@@ -2947,10 +2950,12 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			delete(t.lateDismissals, ev.ID)
 			return
 		}
-		if n := t.node(ev.ID); n != nil && n.hoist != nil && n.hoist.modal != nil {
-			t.modalEvent(n, ev)
-		} else {
-			t.finishDismissal(ev.ID)
+		if t.modalOps != nil {
+			if n := t.node(ev.ID); n != nil && n.hoist != nil && n.hoist.modal != nil {
+				t.modalOps.modalEvent(t, n, ev)
+			} else {
+				t.modalOps.finishDismissal(t, ev.ID)
+			}
 		}
 		return
 	case driver.EventAlert:
@@ -3333,8 +3338,8 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.within(n.owner, func() { h.contextMenu(ContextMenuEvent{ev.Point, ev.Page, ev.Modifiers}) })
 		}
 	case driver.EventPressOutside:
-		if n.hoist != nil {
-			t.pressOutside(n, ev.Point)
+		if n.hoist != nil && t.overlayOps != nil {
+			t.overlayOps.pressOutside(t, n, ev.Point)
 		}
 	case driver.EventGPU:
 		if n.gpu != nil && n.gpu.onEvent != nil && !n.gpu.surf.disposed {
@@ -3388,7 +3393,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			if devtools.Available && t.devDrawn != nil {
 				t.devDrawnScroll(n, ev.Point)
 			}
-			t.followAnchoredOverlays()
+			if t.overlayOps != nil {
+				t.overlayOps.followAnchoredOverlays(t)
+			}
 			if t.auditRead != nil && t.auditRead() {
 				t.framesMoved, t.changed = true, true
 			}

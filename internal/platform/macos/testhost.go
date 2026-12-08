@@ -71,7 +71,7 @@ func startTest(app engine.App, opts Options, test *testWindow) *surface {
 	eopts.UserDir = engine.SystemUserDir(nil)
 	eopts.UseTest(test.options, &test.pin)
 	s.envPin = eopts.Pin
-	imageload.UseDiskCache(eopts.CacheDir)
+	macCacheDir = eopts.CacheDir
 	s.engine = engine.Start(s, app, eopts)
 	observeApp()
 	return s

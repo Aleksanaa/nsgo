@@ -14,10 +14,23 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
-// Image downloads go through URLSession on macOS, iOS and watchOS.
-func init() {
-	imageload.HTTP = httpGet
-	imageload.HTTPNoRedirect = httpGetNoRedirect
+var httpOnce sync.Once
+
+// EnableHTTP installs URLSession as imageload's HTTP transport and configures
+// its disk cache on first use of images, audio, canvas images, custom cursors,
+// or menu icons, so apps without them do not link URLSession or imageload's cache.
+func EnableHTTP(cacheDir string) {
+	httpOnce.Do(func() {
+		if imageload.HTTP == nil {
+			imageload.HTTP = httpGet
+		}
+		if imageload.HTTPNoRedirect == nil {
+			imageload.HTTPNoRedirect = httpGetNoRedirect
+		}
+		if cacheDir != "" {
+			imageload.UseDiskCache(cacheDir)
+		}
+	})
 }
 
 var urlSession struct {

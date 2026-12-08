@@ -53,9 +53,13 @@ var (
 	linuxAwakeRelease      driver.Service[func(*window, uint32)]
 	linuxAwakeEnd          driver.Service[func(time.Duration) bool]
 	linuxAwakeReleaseAll   driver.Service[func(*window)]
+	linuxTrayApply         driver.Service[func(*window, driver.TrayConfig)]
+	linuxTrayMenu          driver.Service[func(*window, *linuxTray, []driver.MenuEntry, uint32)]
+	linuxTrayRemoveAll     driver.Service[func(*window)]
 	linuxCustomCursor      driver.Service[func(*window, *driver.CustomCursor, driver.Cursor) (uintptr, string)]
 	linuxCustomCursorClose driver.Service[func(*window)]
 	linuxMenuIconPNG       driver.Service[func(driver.MenuIcon, int, bool) []byte]
+	linuxAlerts            driver.Service[func(*window, *driver.AlertConfig)]
 
 	linuxNotifyCBOnce    sync.Once
 	linuxQuickLookCBOnce sync.Once
@@ -64,15 +68,20 @@ var (
 
 // EnableImages implements driver.ImageEnabler.
 func (*window) EnableImages() {
+	enableHTTP()
 	linuxImages.Enable((*window).setImage)
 	linuxImageSnapshot.Enable((*window).snapshotImage)
 }
 
 // EnableImageSizes implements driver.ImageSizeEnabler.
-func (*window) EnableImageSizes() { linuxImageSizes.Enable((*window).imageInfo) }
+func (*window) EnableImageSizes() {
+	enableHTTP()
+	linuxImageSizes.Enable((*window).imageInfo)
+}
 
 // EnableCanvasImages implements driver.CanvasImageEnabler.
 func (*window) EnableCanvasImages() {
+	enableHTTP()
 	linuxCanvasImageOp.Enable((*canvasPlayer).image)
 	linuxCanvasAtlasOp.Enable((*canvasPlayer).atlas)
 	linuxCanvasKeep.Enable((*window).keepCanvasImage)
@@ -85,7 +94,10 @@ func (*window) EnableCanvasImages() {
 func (*window) EnableCanvasVertices() { linuxCanvasVerticesOp.Enable((*canvasPlayer).vertices) }
 
 // EnableRenderDrawing implements driver.RenderDrawingEnabler.
-func (*window) EnableRenderDrawing() { linuxRenderDrawings.Enable((*window).renderDrawing) }
+func (*window) EnableRenderDrawing() {
+	enableHTTP()
+	linuxRenderDrawings.Enable((*window).renderDrawing)
+}
 
 // EnableOffscreen implements driver.OffscreenEnabler.
 func (*window) EnableOffscreen() {
@@ -104,6 +116,7 @@ func (*window) EnableClipboardImages() { linuxClipboardImages.Enable(setClipboar
 
 // EnableAudio implements driver.AudioEnabler.
 func (*window) EnableAudio() {
+	enableHTTP()
 	linuxAudios.Enable((*window).audioCommand)
 	linuxAudioClose.Enable((*window).closeAudio)
 }
@@ -235,9 +248,23 @@ func (*window) EnableAwake() {
 
 // EnableCustomCursors implements driver.CustomCursorEnabler.
 func (*window) EnableCustomCursors() {
+	enableHTTP()
 	linuxCustomCursor.Enable((*window).customGdkCursor)
 	linuxCustomCursorClose.Enable((*window).closeCustomCursors)
 }
 
 // EnableMenuIcons implements driver.MenuIconEnabler.
-func (*window) EnableMenuIcons() { linuxMenuIconPNG.Enable(menuIconPNG) }
+func (*window) EnableMenuIcons() {
+	enableHTTP()
+	linuxMenuIconPNG.Enable(menuIconPNG)
+}
+
+// EnableTrays implements driver.TrayEnabler.
+func (*window) EnableTrays() {
+	linuxTrayApply.Enable((*window).applyTray)
+	linuxTrayMenu.Enable((*window).trayMenuShown)
+	linuxTrayRemoveAll.Enable((*window).removeTrays)
+}
+
+// EnableAlerts implements driver.AlertEnabler.
+func (*window) EnableAlerts() { linuxAlerts.Enable((*window).showAlert) }

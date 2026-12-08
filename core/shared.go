@@ -1301,7 +1301,10 @@ func ParsePath(data string) (*Path, error) { return driver.ParsePath(data) }
 func MustParsePath(data string) *Path { return driver.MustParsePath(data) }
 
 // ParseSVG parses an SVG document.
-func ParseSVG(data []byte) (*SVG, error) { return driver.ParseSVG(data) }
+func ParseSVG(data []byte) (*SVG, error) {
+	enableIconMount()
+	return driver.ParseSVG(data)
+}
 
 // ImageScaleValues are the pixel densities an image asset can ship in, as
 // its file name's suffix says ("@1.5x" to "@4x"; the file without one is

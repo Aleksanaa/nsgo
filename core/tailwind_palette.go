@@ -1,3 +1,5 @@
+//go:build !nsgo_notailwind
+
 // Code generated from Tailwind CSS v4.3's default palette (theme.css),
 // converted from OKLCH to sRGB with out-of-gamut channels clamped, as
 // NSH's nsh-core/src/tailwind/palette.rs has it. DO NOT EDIT.

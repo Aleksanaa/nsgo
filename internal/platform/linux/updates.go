@@ -1,4 +1,4 @@
-//go:build linux && !android && !nsgo_steam
+//go:build linux && !android && !nsgo_steam && !nsgo_noupdates
 
 package linux
 
@@ -60,6 +60,7 @@ func selfUpdatable(ctx context.Context, download string) bool {
 
 // configureUpdates probes, once at launch and only in builds with a self-updater, whether a package can replace the app: updates.LinuxConfig asks dpkg, and an Arch package pacman owns or the AppImage the app runs from replaces it as well.
 func configureUpdates(c updates.Config) updates.Config {
+	enableHTTP()
 	c = updates.LinuxConfig(c)
 	if c.PageOnly && c.Checks(false) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

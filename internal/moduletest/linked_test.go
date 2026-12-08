@@ -43,14 +43,14 @@ var unlinked = map[string][]string{
 		"github.com/nsgo-dev/nsgo/internal/platform/updates",
 		"encoding/xml", "golang.org/x/text/language", "mime",
 	},
-	// Android's DNS resolver links only when an app uses Go networking of its own; raster images decode in Java, so pure-Go JPEG/GIF/WebP decoders and codescan stay unlinked.
+	// Android's DNS resolver links only when an app uses Go networking of its own; raster images decode in Java, APK assets read via imageload's ZipIndex without archive/zip, and pure-Go JPEG/GIF/WebP decoders and codescan stay unlinked.
 	"android": {
-		"net", "github.com/nsgo-dev/nsgo/internal/shaderir/glsl", "go.yaml.in/yaml/v3",
+		"net", "archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/glsl", "go.yaml.in/yaml/v3",
 		"image/jpeg", "image/gif", "golang.org/x/image/webp",
 		"github.com/nsgo-dev/nsgo/internal/platform/imagedecode",
 		"github.com/nsgo-dev/nsgo/internal/platform/codescan",
 	},
-	// Only Android reads its resources from a zip, the APK. macOS decodes raster images with CoreGraphics and verifies updates through Sparkle.
+	// macOS decodes raster images with CoreGraphics and verifies updates through Sparkle.
 	"darwin": {
 		"archive/zip", "github.com/nsgo-dev/nsgo/internal/shaderir/msl", "go.yaml.in/yaml/v3", "crypto/ed25519",
 		"image/png", "image/jpeg", "image/gif", "golang.org/x/image/webp",

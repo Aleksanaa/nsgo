@@ -40,7 +40,7 @@ func set1(f func(s *Style)) classDecl { return func(s *Style, _ *classProps, _ *
 
 // keyword parses the utilities that take no value.
 func (t *tailwindTheme) keyword(u string) (classDecl, bool) {
-	if f, ok := keywords[u]; ok {
+	if f, ok := getKeywords()[u]; ok {
 		return set1(f), true
 	}
 	switch u {
@@ -174,191 +174,202 @@ func gradientDirection(d string) (float32, GradientCorner, bool) {
 	return 0, 0, false
 }
 
-// keywords are the utilities that set fixed values.
-var keywords = map[string]func(s *Style){
-	"transform-none": func(s *Style) {
-		// transform: none; translate, rotate and scale are properties of
-		// their own.
-		s.Transform.RotateX, s.Transform.RotateY, s.Transform.RotateZ, s.Transform.SkewX, s.Transform.SkewY = 0, 0, 0, 0, 0
-	},
-	"translate-none": func(s *Style) {
-		s.Transform.TranslateX, s.Transform.TranslateY = 0, 0
-		s.Transform.TranslateXPercent, s.Transform.TranslateYPercent = 0, 0
-	},
-	"scale-none":            func(s *Style) { s.Transform.Scale, s.Transform.ScaleX, s.Transform.ScaleY = 0, 0, 0 },
-	"rotate-none":           func(s *Style) { s.Transform.Rotate = 0 },
-	"perspective-none":      func(s *Style) { s.Perspective = 0 },
-	"justify-items-normal":  func(s *Style) { s.JustifyItems = 0 },
-	"self-auto":             func(s *Style) { s.AlignSelf = 0 },
-	"justify-self-auto":     func(s *Style) { s.JustifySelf = 0 },
-	"place-self-auto":       func(s *Style) { s.AlignSelf, s.JustifySelf = 0, 0 },
-	"text-current":          func(s *Style) { s.Color = 0 },
-	"text-inherit":          func(s *Style) { s.Color = 0 },
-	"fill-current":          func(s *Style) { s.Fill = PaintCurrentColor },
-	"stroke-current":        func(s *Style) { s.Stroke = PaintCurrentColor },
-	"fill-inherit":          func(s *Style) { s.Fill = Paint{} },
-	"stroke-inherit":        func(s *Style) { s.Stroke = Paint{} },
-	"block":                 func(s *Style) { s.Display = DisplayBlock },
-	"inline-block":          func(s *Style) { s.Display = DisplayBlock },
-	"inline":                func(s *Style) { s.Display = DisplayBlock },
-	"flow-root":             func(s *Style) { s.Display = DisplayBlock },
-	"grid":                  func(s *Style) { s.Display = DisplayGrid },
-	"inline-grid":           func(s *Style) { s.Display = DisplayGrid },
-	"hidden":                func(s *Style) { s.Display = DisplayNone },
-	"box-content":           func(s *Style) { s.BoxSizing = ContentBox },
-	"static":                func(s *Style) { s.Position = Static },
-	"relative":              func(s *Style) { s.Position = Relative },
-	"absolute":              func(s *Style) { s.Position = Absolute },
-	"fixed":                 func(s *Style) { s.Position = Fixed },
-	"sticky":                func(s *Style) { s.Position = Sticky },
-	"visible":               func(s *Style) { s.Visibility = VisibilityVisible },
-	"invisible":             func(s *Style) { s.Visibility = VisibilityHidden },
-	"collapse":              func(s *Style) { s.Visibility = VisibilityHidden },
-	"overflow-hidden":       func(s *Style) { s.Overflow = Hidden },
-	"overflow-clip":         func(s *Style) { s.Overflow = Hidden },
-	"overflow-visible":      func(s *Style) { s.Overflow = Visible },
-	"overflow-scroll":       func(s *Style) { s.Overflow = OverflowScroll },
-	"overflow-auto":         func(s *Style) { s.Overflow = OverflowScroll },
-	"overflow-x-hidden":     func(s *Style) { s.OverflowX = Hidden },
-	"overflow-y-hidden":     func(s *Style) { s.OverflowY = Hidden },
-	"overflow-x-auto":       func(s *Style) { s.OverflowX = OverflowScroll },
-	"overflow-y-auto":       func(s *Style) { s.OverflowY = OverflowScroll },
-	"overflow-x-scroll":     func(s *Style) { s.OverflowX = OverflowScroll },
-	"overflow-y-scroll":     func(s *Style) { s.OverflowY = OverflowScroll },
-	"flex-row":              func(s *Style) { s.Direction = Row },
-	"flex-row-reverse":      func(s *Style) { s.Direction = RowReverse },
-	"flex-col":              func(s *Style) { s.Direction = Column },
-	"flex-col-reverse":      func(s *Style) { s.Direction = ColumnReverse },
-	"flex-wrap":             func(s *Style) { s.Wrap = Wrap },
-	"flex-wrap-reverse":     func(s *Style) { s.Wrap = WrapReverse },
-	"flex-nowrap":           func(s *Style) { s.Wrap = NoWrap },
-	"flex-auto":             func(s *Style) { s.FlexGrow, s.FlexShrink, s.FlexBasis = 1, Shrink(1), Length{} },
-	"flex-initial":          func(s *Style) { s.FlexGrow, s.FlexShrink, s.FlexBasis = 0, Shrink(1), Length{} },
-	"flex-none":             func(s *Style) { s.FlexGrow, s.FlexShrink, s.FlexBasis = 0, NoShrink, Length{} },
-	"grow":                  func(s *Style) { s.FlexGrow = 1 },
-	"shrink":                func(s *Style) { s.FlexShrink = Shrink(1) },
-	"justify-start":         func(s *Style) { s.JustifyContent = JustifyStart },
-	"justify-normal":        func(s *Style) { s.JustifyContent = 0 },
-	"justify-end":           func(s *Style) { s.JustifyContent = JustifyEnd },
-	"justify-center":        func(s *Style) { s.JustifyContent = JustifyCenter },
-	"justify-between":       func(s *Style) { s.JustifyContent = JustifySpaceBetween },
-	"justify-around":        func(s *Style) { s.JustifyContent = JustifySpaceAround },
-	"justify-evenly":        func(s *Style) { s.JustifyContent = JustifySpaceEvenly },
-	"justify-stretch":       func(s *Style) { s.JustifyContent = JustifyStretch },
-	"justify-items-start":   func(s *Style) { s.JustifyItems = AlignStart },
-	"justify-items-end":     func(s *Style) { s.JustifyItems = AlignEnd },
-	"justify-items-center":  func(s *Style) { s.JustifyItems = AlignCenter },
-	"justify-items-stretch": func(s *Style) { s.JustifyItems = AlignStretch },
-	"justify-self-start":    func(s *Style) { s.JustifySelf = AlignStart },
-	"justify-self-end":      func(s *Style) { s.JustifySelf = AlignEnd },
-	"justify-self-center":   func(s *Style) { s.JustifySelf = AlignCenter },
-	"justify-self-stretch":  func(s *Style) { s.JustifySelf = AlignStretch },
-	"content-normal":        func(s *Style) { s.AlignContent = AlignStretch },
-	"content-start":         func(s *Style) { s.AlignContent = AlignStart },
-	"content-end":           func(s *Style) { s.AlignContent = AlignEnd },
-	"content-center":        func(s *Style) { s.AlignContent = AlignCenter },
-	"content-between":       func(s *Style) { s.AlignContent = AlignSpaceBetween },
-	"content-around":        func(s *Style) { s.AlignContent = AlignSpaceAround },
-	"content-evenly":        func(s *Style) { s.AlignContent = AlignSpaceEvenly },
-	"content-stretch":       func(s *Style) { s.AlignContent = AlignStretch },
-	"items-start":           func(s *Style) { s.AlignItems = AlignStart },
-	"items-end":             func(s *Style) { s.AlignItems = AlignEnd },
-	"items-center":          func(s *Style) { s.AlignItems = AlignCenter },
-	"items-baseline":        func(s *Style) { s.AlignItems = AlignBaseline },
-	"items-stretch":         func(s *Style) { s.AlignItems = AlignStretch },
-	"self-start":            func(s *Style) { s.AlignSelf = AlignStart },
-	"self-end":              func(s *Style) { s.AlignSelf = AlignEnd },
-	"self-center":           func(s *Style) { s.AlignSelf = AlignCenter },
-	"self-stretch":          func(s *Style) { s.AlignSelf = AlignStretch },
-	"self-baseline":         func(s *Style) { s.AlignSelf = AlignBaseline },
-	"place-content-center":  func(s *Style) { s.AlignContent, s.JustifyContent = AlignCenter, JustifyCenter },
-	"place-content-start":   func(s *Style) { s.AlignContent, s.JustifyContent = AlignStart, JustifyStart },
-	"place-content-end":     func(s *Style) { s.AlignContent, s.JustifyContent = AlignEnd, JustifyEnd },
-	"place-content-between": func(s *Style) {
-		s.AlignContent, s.JustifyContent = AlignSpaceBetween, JustifySpaceBetween
-	},
-	"place-content-stretch": func(s *Style) { s.AlignContent, s.JustifyContent = AlignStretch, JustifyStretch },
-	"place-items-center":    func(s *Style) { s.AlignItems, s.JustifyItems = AlignCenter, AlignCenter },
-	"place-items-start":     func(s *Style) { s.AlignItems, s.JustifyItems = AlignStart, AlignStart },
-	"place-items-end":       func(s *Style) { s.AlignItems, s.JustifyItems = AlignEnd, AlignEnd },
-	"place-items-stretch":   func(s *Style) { s.AlignItems, s.JustifyItems = AlignStretch, AlignStretch },
-	"place-self-center":     func(s *Style) { s.AlignSelf, s.JustifySelf = AlignCenter, AlignCenter },
-	"place-self-start":      func(s *Style) { s.AlignSelf, s.JustifySelf = AlignStart, AlignStart },
-	"place-self-end":        func(s *Style) { s.AlignSelf, s.JustifySelf = AlignEnd, AlignEnd },
-	"place-self-stretch":    func(s *Style) { s.AlignSelf, s.JustifySelf = AlignStretch, AlignStretch },
-	"grid-flow-row":         func(s *Style) { s.GridAutoFlow = FlowRow },
-	"grid-flow-col":         func(s *Style) { s.GridAutoFlow = FlowColumn },
-	"grid-flow-dense":       func(s *Style) { s.GridAutoFlow = FlowRowDense },
-	"grid-flow-row-dense":   func(s *Style) { s.GridAutoFlow = FlowRowDense },
-	"grid-flow-col-dense":   func(s *Style) { s.GridAutoFlow = FlowColumnDense },
-	"col-span-full":         func(s *Style) { s.GridColumn = GridLines{Start: GridLine(1), End: GridLine(-1)} },
-	"row-span-full":         func(s *Style) { s.GridRow = GridLines{Start: GridLine(1), End: GridLine(-1)} },
-	"auto-cols-auto":        func(s *Style) { s.GridAutoColumns = "auto" },
-	"auto-cols-min":         func(s *Style) { s.GridAutoColumns = "min-content" },
-	"auto-cols-max":         func(s *Style) { s.GridAutoColumns = "max-content" },
-	"auto-cols-fr":          func(s *Style) { s.GridAutoColumns = "minmax(0, 1fr)" },
-	"auto-rows-auto":        func(s *Style) { s.GridAutoRows = "auto" },
-	"auto-rows-min":         func(s *Style) { s.GridAutoRows = "min-content" },
-	"auto-rows-max":         func(s *Style) { s.GridAutoRows = "max-content" },
-	"auto-rows-fr":          func(s *Style) { s.GridAutoRows = "minmax(0, 1fr)" },
-	"italic":                func(s *Style) { s.FontStyle = FontStyleItalic },
-	"not-italic":            func(s *Style) { s.FontStyle = FontStyleNormal },
-	"underline":             func(s *Style) { s.TextDecoration = TextDecorationUnderline },
-	"line-through":          func(s *Style) { s.TextDecoration = TextDecorationLineThrough },
-	"no-underline":          func(s *Style) { s.TextDecoration = TextDecorationNone },
-	"decoration-solid":      func(s *Style) { s.TextDecorationStyle = DecorationSolid },
-	"decoration-double":     func(s *Style) { s.TextDecorationStyle = DecorationDouble },
-	"decoration-dotted":     func(s *Style) { s.TextDecorationStyle = DecorationDotted },
-	"decoration-dashed":     func(s *Style) { s.TextDecorationStyle = DecorationDashed },
-	"decoration-wavy":       func(s *Style) { s.TextDecorationStyle = DecorationWavy },
-	// Auto is the font's thickness and place, which unset lengths are.
-	"decoration-auto":       func(s *Style) { s.TextDecorationThickness = Length{} },
-	"decoration-from-font":  func(s *Style) { s.TextDecorationThickness = Length{} },
-	"underline-offset-auto": func(s *Style) { s.TextUnderlineOffset = Length{} },
-	// font-variant-numeric and font-variant-caps: each sets its own
-	// features and clears those it excludes.
-	"normal-nums":       variant(0, FontOldstyleNums|FontLiningNums|FontTabularNums|FontProportionalNums),
-	"small-caps":        variant(FontSmallCaps, 0),
-	"oldstyle-nums":     variant(FontOldstyleNums, FontLiningNums),
-	"lining-nums":       variant(FontLiningNums, FontOldstyleNums),
-	"tabular-nums":      variant(FontTabularNums, FontProportionalNums),
-	"proportional-nums": variant(FontProportionalNums, FontTabularNums),
-	"uppercase":         func(s *Style) { s.TextTransform = TextTransformUppercase },
-	"lowercase":         func(s *Style) { s.TextTransform = TextTransformLowercase },
-	"capitalize":        func(s *Style) { s.TextTransform = TextTransformCapitalize },
-	"normal-case":       func(s *Style) { s.TextTransform = TextTransformNone },
-	"text-start":        func(s *Style) { s.TextAlign = TextAlignStart },
-	"text-center":       func(s *Style) { s.TextAlign = TextAlignCenter },
-	"text-end":          func(s *Style) { s.TextAlign = TextAlignEnd },
-	"text-justify":      func(s *Style) { s.TextAlign = TextAlignJustify },
-	"align-baseline":    func(s *Style) { s.VerticalAlign = VerticalAlignBaseline },
-	"align-text-top":    func(s *Style) { s.VerticalAlign = VerticalAlignTextTop },
-	"align-text-bottom": func(s *Style) { s.VerticalAlign = VerticalAlignTextBottom },
-	"align-middle":      func(s *Style) { s.VerticalAlign = VerticalAlignMiddle },
-	"whitespace-nowrap": func(s *Style) { s.WhiteSpace = WhiteSpaceNoWrap },
-	"text-nowrap":       func(s *Style) { s.WhiteSpace = WhiteSpaceNoWrap },
-	"whitespace-normal": func(s *Style) { s.WhiteSpace = WhiteSpaceNormal },
-	"text-wrap":         func(s *Style) { s.WhiteSpace = WhiteSpaceNormal },
-	"text-balance":      func(s *Style) { s.WhiteSpace = WhiteSpaceNormal },
-	"text-pretty":       func(s *Style) { s.WhiteSpace = WhiteSpaceNormal },
-	"select-none":       func(s *Style) { s.UserSelect = UserSelectNone },
-	"select-text":       func(s *Style) { s.UserSelect = UserSelectText },
-	"select-auto":       func(s *Style) { s.UserSelect = UserSelectNone },
-	"border-solid":      func(s *Style) { s.BorderStyle = BorderSolid },
-	"border-dashed":     func(s *Style) { s.BorderStyle = BorderDashed },
-	"border-dotted":     func(s *Style) { s.BorderStyle = BorderDotted },
-	"border-hidden":     func(s *Style) { s.BorderStyle = BorderHidden },
-	"border-none":       func(s *Style) { s.BorderStyle = BorderNone },
-	"rounded-full":      func(s *Style) { s.CornerRadius = 9999 },
-	"aspect-auto":       func(s *Style) { s.AspectRatio = 0 },
-	"backface-hidden":   func(s *Style) { s.BackfaceHidden = true },
-	"animate-spin":      func(s *Style) { s.Animation = KeyframeAnimation{Keyframes: KeyframesSpin} },
-	"animate-ping":      func(s *Style) { s.Animation = KeyframeAnimation{Keyframes: KeyframesPing} },
-	"animate-pulse":     func(s *Style) { s.Animation = KeyframeAnimation{Keyframes: KeyframesPulse} },
-	"animate-bounce":    func(s *Style) { s.Animation = KeyframeAnimation{Keyframes: KeyframesBounce} },
-	"animate-none":      func(s *Style) { s.Animation = KeyframeAnimation{} },
-	"fill-none":         func(s *Style) { s.Fill = PaintNone },
-	"stroke-none":       func(s *Style) { s.Stroke = PaintNone },
+// getKeywords returns the utilities that set fixed values, built once on first use
+// so apps that never use Tailwind pay no init or binary-size cost.
+var (
+	keywordsOnce sync.Once
+	keywordsMap  map[string]func(s *Style)
+)
+
+func getKeywords() map[string]func(s *Style) {
+	keywordsOnce.Do(func() {
+		keywordsMap = map[string]func(s *Style){
+			"transform-none": func(s *Style) {
+				// transform: none; translate, rotate and scale are properties of
+				// their own.
+				s.Transform.RotateX, s.Transform.RotateY, s.Transform.RotateZ, s.Transform.SkewX, s.Transform.SkewY = 0, 0, 0, 0, 0
+			},
+			"translate-none": func(s *Style) {
+				s.Transform.TranslateX, s.Transform.TranslateY = 0, 0
+				s.Transform.TranslateXPercent, s.Transform.TranslateYPercent = 0, 0
+			},
+			"scale-none":            func(s *Style) { s.Transform.Scale, s.Transform.ScaleX, s.Transform.ScaleY = 0, 0, 0 },
+			"rotate-none":           func(s *Style) { s.Transform.Rotate = 0 },
+			"perspective-none":      func(s *Style) { s.Perspective = 0 },
+			"justify-items-normal":  func(s *Style) { s.JustifyItems = 0 },
+			"self-auto":             func(s *Style) { s.AlignSelf = 0 },
+			"justify-self-auto":     func(s *Style) { s.JustifySelf = 0 },
+			"place-self-auto":       func(s *Style) { s.AlignSelf, s.JustifySelf = 0, 0 },
+			"text-current":          func(s *Style) { s.Color = 0 },
+			"text-inherit":          func(s *Style) { s.Color = 0 },
+			"fill-current":          func(s *Style) { s.Fill = PaintCurrentColor },
+			"stroke-current":        func(s *Style) { s.Stroke = PaintCurrentColor },
+			"fill-inherit":          func(s *Style) { s.Fill = Paint{} },
+			"stroke-inherit":        func(s *Style) { s.Stroke = Paint{} },
+			"block":                 func(s *Style) { s.Display = DisplayBlock },
+			"inline-block":          func(s *Style) { s.Display = DisplayBlock },
+			"inline":                func(s *Style) { s.Display = DisplayBlock },
+			"flow-root":             func(s *Style) { s.Display = DisplayBlock },
+			"grid":                  func(s *Style) { s.Display = DisplayGrid },
+			"inline-grid":           func(s *Style) { s.Display = DisplayGrid },
+			"hidden":                func(s *Style) { s.Display = DisplayNone },
+			"box-content":           func(s *Style) { s.BoxSizing = ContentBox },
+			"static":                func(s *Style) { s.Position = Static },
+			"relative":              func(s *Style) { s.Position = Relative },
+			"absolute":              func(s *Style) { s.Position = Absolute },
+			"fixed":                 func(s *Style) { s.Position = Fixed },
+			"sticky":                func(s *Style) { s.Position = Sticky },
+			"visible":               func(s *Style) { s.Visibility = VisibilityVisible },
+			"invisible":             func(s *Style) { s.Visibility = VisibilityHidden },
+			"collapse":              func(s *Style) { s.Visibility = VisibilityHidden },
+			"overflow-hidden":       func(s *Style) { s.Overflow = Hidden },
+			"overflow-clip":         func(s *Style) { s.Overflow = Hidden },
+			"overflow-visible":      func(s *Style) { s.Overflow = Visible },
+			"overflow-scroll":       func(s *Style) { s.Overflow = OverflowScroll },
+			"overflow-auto":         func(s *Style) { s.Overflow = OverflowScroll },
+			"overflow-x-hidden":     func(s *Style) { s.OverflowX = Hidden },
+			"overflow-y-hidden":     func(s *Style) { s.OverflowY = Hidden },
+			"overflow-x-auto":       func(s *Style) { s.OverflowX = OverflowScroll },
+			"overflow-y-auto":       func(s *Style) { s.OverflowY = OverflowScroll },
+			"overflow-x-scroll":     func(s *Style) { s.OverflowX = OverflowScroll },
+			"overflow-y-scroll":     func(s *Style) { s.OverflowY = OverflowScroll },
+			"flex-row":              func(s *Style) { s.Direction = Row },
+			"flex-row-reverse":      func(s *Style) { s.Direction = RowReverse },
+			"flex-col":              func(s *Style) { s.Direction = Column },
+			"flex-col-reverse":      func(s *Style) { s.Direction = ColumnReverse },
+			"flex-wrap":             func(s *Style) { s.Wrap = Wrap },
+			"flex-wrap-reverse":     func(s *Style) { s.Wrap = WrapReverse },
+			"flex-nowrap":           func(s *Style) { s.Wrap = NoWrap },
+			"flex-auto":             func(s *Style) { s.FlexGrow, s.FlexShrink, s.FlexBasis = 1, Shrink(1), Length{} },
+			"flex-initial":          func(s *Style) { s.FlexGrow, s.FlexShrink, s.FlexBasis = 0, Shrink(1), Length{} },
+			"flex-none":             func(s *Style) { s.FlexGrow, s.FlexShrink, s.FlexBasis = 0, NoShrink, Length{} },
+			"grow":                  func(s *Style) { s.FlexGrow = 1 },
+			"shrink":                func(s *Style) { s.FlexShrink = Shrink(1) },
+			"justify-start":         func(s *Style) { s.JustifyContent = JustifyStart },
+			"justify-normal":        func(s *Style) { s.JustifyContent = 0 },
+			"justify-end":           func(s *Style) { s.JustifyContent = JustifyEnd },
+			"justify-center":        func(s *Style) { s.JustifyContent = JustifyCenter },
+			"justify-between":       func(s *Style) { s.JustifyContent = JustifySpaceBetween },
+			"justify-around":        func(s *Style) { s.JustifyContent = JustifySpaceAround },
+			"justify-evenly":        func(s *Style) { s.JustifyContent = JustifySpaceEvenly },
+			"justify-stretch":       func(s *Style) { s.JustifyContent = JustifyStretch },
+			"justify-items-start":   func(s *Style) { s.JustifyItems = AlignStart },
+			"justify-items-end":     func(s *Style) { s.JustifyItems = AlignEnd },
+			"justify-items-center":  func(s *Style) { s.JustifyItems = AlignCenter },
+			"justify-items-stretch": func(s *Style) { s.JustifyItems = AlignStretch },
+			"justify-self-start":    func(s *Style) { s.JustifySelf = AlignStart },
+			"justify-self-end":      func(s *Style) { s.JustifySelf = AlignEnd },
+			"justify-self-center":   func(s *Style) { s.JustifySelf = AlignCenter },
+			"justify-self-stretch":  func(s *Style) { s.JustifySelf = AlignStretch },
+			"content-normal":        func(s *Style) { s.AlignContent = AlignStretch },
+			"content-start":         func(s *Style) { s.AlignContent = AlignStart },
+			"content-end":           func(s *Style) { s.AlignContent = AlignEnd },
+			"content-center":        func(s *Style) { s.AlignContent = AlignCenter },
+			"content-between":       func(s *Style) { s.AlignContent = AlignSpaceBetween },
+			"content-around":        func(s *Style) { s.AlignContent = AlignSpaceAround },
+			"content-evenly":        func(s *Style) { s.AlignContent = AlignSpaceEvenly },
+			"content-stretch":       func(s *Style) { s.AlignContent = AlignStretch },
+			"items-start":           func(s *Style) { s.AlignItems = AlignStart },
+			"items-end":             func(s *Style) { s.AlignItems = AlignEnd },
+			"items-center":          func(s *Style) { s.AlignItems = AlignCenter },
+			"items-baseline":        func(s *Style) { s.AlignItems = AlignBaseline },
+			"items-stretch":         func(s *Style) { s.AlignItems = AlignStretch },
+			"self-start":            func(s *Style) { s.AlignSelf = AlignStart },
+			"self-end":              func(s *Style) { s.AlignSelf = AlignEnd },
+			"self-center":           func(s *Style) { s.AlignSelf = AlignCenter },
+			"self-stretch":          func(s *Style) { s.AlignSelf = AlignStretch },
+			"self-baseline":         func(s *Style) { s.AlignSelf = AlignBaseline },
+			"place-content-center":  func(s *Style) { s.AlignContent, s.JustifyContent = AlignCenter, JustifyCenter },
+			"place-content-start":   func(s *Style) { s.AlignContent, s.JustifyContent = AlignStart, JustifyStart },
+			"place-content-end":     func(s *Style) { s.AlignContent, s.JustifyContent = AlignEnd, JustifyEnd },
+			"place-content-between": func(s *Style) {
+				s.AlignContent, s.JustifyContent = AlignSpaceBetween, JustifySpaceBetween
+			},
+			"place-content-stretch": func(s *Style) { s.AlignContent, s.JustifyContent = AlignStretch, JustifyStretch },
+			"place-items-center":    func(s *Style) { s.AlignItems, s.JustifyItems = AlignCenter, AlignCenter },
+			"place-items-start":     func(s *Style) { s.AlignItems, s.JustifyItems = AlignStart, AlignStart },
+			"place-items-end":       func(s *Style) { s.AlignItems, s.JustifyItems = AlignEnd, AlignEnd },
+			"place-items-stretch":   func(s *Style) { s.AlignItems, s.JustifyItems = AlignStretch, AlignStretch },
+			"place-self-center":     func(s *Style) { s.AlignSelf, s.JustifySelf = AlignCenter, AlignCenter },
+			"place-self-start":      func(s *Style) { s.AlignSelf, s.JustifySelf = AlignStart, AlignStart },
+			"place-self-end":        func(s *Style) { s.AlignSelf, s.JustifySelf = AlignEnd, AlignEnd },
+			"place-self-stretch":    func(s *Style) { s.AlignSelf, s.JustifySelf = AlignStretch, AlignStretch },
+			"grid-flow-row":         func(s *Style) { s.GridAutoFlow = FlowRow },
+			"grid-flow-col":         func(s *Style) { s.GridAutoFlow = FlowColumn },
+			"grid-flow-dense":       func(s *Style) { s.GridAutoFlow = FlowRowDense },
+			"grid-flow-row-dense":   func(s *Style) { s.GridAutoFlow = FlowRowDense },
+			"grid-flow-col-dense":   func(s *Style) { s.GridAutoFlow = FlowColumnDense },
+			"col-span-full":         func(s *Style) { s.GridColumn = GridLines{Start: GridLine(1), End: GridLine(-1)} },
+			"row-span-full":         func(s *Style) { s.GridRow = GridLines{Start: GridLine(1), End: GridLine(-1)} },
+			"auto-cols-auto":        func(s *Style) { s.GridAutoColumns = "auto" },
+			"auto-cols-min":         func(s *Style) { s.GridAutoColumns = "min-content" },
+			"auto-cols-max":         func(s *Style) { s.GridAutoColumns = "max-content" },
+			"auto-cols-fr":          func(s *Style) { s.GridAutoColumns = "minmax(0, 1fr)" },
+			"auto-rows-auto":        func(s *Style) { s.GridAutoRows = "auto" },
+			"auto-rows-min":         func(s *Style) { s.GridAutoRows = "min-content" },
+			"auto-rows-max":         func(s *Style) { s.GridAutoRows = "max-content" },
+			"auto-rows-fr":          func(s *Style) { s.GridAutoRows = "minmax(0, 1fr)" },
+			"italic":                func(s *Style) { s.FontStyle = FontStyleItalic },
+			"not-italic":            func(s *Style) { s.FontStyle = FontStyleNormal },
+			"underline":             func(s *Style) { s.TextDecoration = TextDecorationUnderline },
+			"line-through":          func(s *Style) { s.TextDecoration = TextDecorationLineThrough },
+			"no-underline":          func(s *Style) { s.TextDecoration = TextDecorationNone },
+			"decoration-solid":      func(s *Style) { s.TextDecorationStyle = DecorationSolid },
+			"decoration-double":     func(s *Style) { s.TextDecorationStyle = DecorationDouble },
+			"decoration-dotted":     func(s *Style) { s.TextDecorationStyle = DecorationDotted },
+			"decoration-dashed":     func(s *Style) { s.TextDecorationStyle = DecorationDashed },
+			"decoration-wavy":       func(s *Style) { s.TextDecorationStyle = DecorationWavy },
+			// Auto is the font's thickness and place, which unset lengths are.
+			"decoration-auto":       func(s *Style) { s.TextDecorationThickness = Length{} },
+			"decoration-from-font":  func(s *Style) { s.TextDecorationThickness = Length{} },
+			"underline-offset-auto": func(s *Style) { s.TextUnderlineOffset = Length{} },
+			// font-variant-numeric and font-variant-caps: each sets its own
+			// features and clears those it excludes.
+			"normal-nums":       variant(0, FontOldstyleNums|FontLiningNums|FontTabularNums|FontProportionalNums),
+			"small-caps":        variant(FontSmallCaps, 0),
+			"oldstyle-nums":     variant(FontOldstyleNums, FontLiningNums),
+			"lining-nums":       variant(FontLiningNums, FontOldstyleNums),
+			"tabular-nums":      variant(FontTabularNums, FontProportionalNums),
+			"proportional-nums": variant(FontProportionalNums, FontTabularNums),
+			"uppercase":         func(s *Style) { s.TextTransform = TextTransformUppercase },
+			"lowercase":         func(s *Style) { s.TextTransform = TextTransformLowercase },
+			"capitalize":        func(s *Style) { s.TextTransform = TextTransformCapitalize },
+			"normal-case":       func(s *Style) { s.TextTransform = TextTransformNone },
+			"text-start":        func(s *Style) { s.TextAlign = TextAlignStart },
+			"text-center":       func(s *Style) { s.TextAlign = TextAlignCenter },
+			"text-end":          func(s *Style) { s.TextAlign = TextAlignEnd },
+			"text-justify":      func(s *Style) { s.TextAlign = TextAlignJustify },
+			"align-baseline":    func(s *Style) { s.VerticalAlign = VerticalAlignBaseline },
+			"align-text-top":    func(s *Style) { s.VerticalAlign = VerticalAlignTextTop },
+			"align-text-bottom": func(s *Style) { s.VerticalAlign = VerticalAlignTextBottom },
+			"align-middle":      func(s *Style) { s.VerticalAlign = VerticalAlignMiddle },
+			"whitespace-nowrap": func(s *Style) { s.WhiteSpace = WhiteSpaceNoWrap },
+			"text-nowrap":       func(s *Style) { s.WhiteSpace = WhiteSpaceNoWrap },
+			"whitespace-normal": func(s *Style) { s.WhiteSpace = WhiteSpaceNormal },
+			"text-wrap":         func(s *Style) { s.WhiteSpace = WhiteSpaceNormal },
+			"text-balance":      func(s *Style) { s.WhiteSpace = WhiteSpaceNormal },
+			"text-pretty":       func(s *Style) { s.WhiteSpace = WhiteSpaceNormal },
+			"select-none":       func(s *Style) { s.UserSelect = UserSelectNone },
+			"select-text":       func(s *Style) { s.UserSelect = UserSelectText },
+			"select-auto":       func(s *Style) { s.UserSelect = UserSelectNone },
+			"border-solid":      func(s *Style) { s.BorderStyle = BorderSolid },
+			"border-dashed":     func(s *Style) { s.BorderStyle = BorderDashed },
+			"border-dotted":     func(s *Style) { s.BorderStyle = BorderDotted },
+			"border-hidden":     func(s *Style) { s.BorderStyle = BorderHidden },
+			"border-none":       func(s *Style) { s.BorderStyle = BorderNone },
+			"rounded-full":      func(s *Style) { s.CornerRadius = 9999 },
+			"aspect-auto":       func(s *Style) { s.AspectRatio = 0 },
+			"backface-hidden":   func(s *Style) { s.BackfaceHidden = true },
+			"animate-spin":      func(s *Style) { s.Animation = KeyframeAnimation{Keyframes: KeyframesSpin} },
+			"animate-ping":      func(s *Style) { s.Animation = KeyframeAnimation{Keyframes: KeyframesPing} },
+			"animate-pulse":     func(s *Style) { s.Animation = KeyframeAnimation{Keyframes: KeyframesPulse} },
+			"animate-bounce":    func(s *Style) { s.Animation = KeyframeAnimation{Keyframes: KeyframesBounce} },
+			"animate-none":      func(s *Style) { s.Animation = KeyframeAnimation{} },
+			"fill-none":         func(s *Style) { s.Fill = PaintNone },
+			"stroke-none":       func(s *Style) { s.Stroke = PaintNone },
+		}
+	})
+	return keywordsMap
 }
 
 // family is the utilities that start with prefix and take a value.
@@ -822,7 +833,7 @@ func initUtilityFamilies() {
 			return set1(func(s *Style) { s.Opacity = Alpha(o) }), false
 		}},
 		{"mix-blend-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
-			b, ok := blendModes[v]
+			b, ok := blendModeOf(v)
 			if !ok {
 				return nil, false
 			}
@@ -875,7 +886,7 @@ func initUtilityFamilies() {
 			t.TranslateX, t.TranslateXPercent, t.TranslateY, t.TranslateYPercent = p, pct, p, pct
 		})},
 		{"origin-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
-			o, ok := origins[v]
+			o, ok := originOf(v)
 			if !ok {
 				return nil, false
 			}
@@ -932,13 +943,13 @@ func initUtilityFamilies() {
 		}},
 		// Images and videos: object-fit and object-position.
 		{"object-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
-			if m, ok := objectFits[v]; ok {
+			if m, ok := objectFitOf(v); ok {
 				return func(s *Style, _ *classProps, _ *classEnv) { s.ObjectFit = m }, false
 			}
 			pos := strings.ReplaceAll(v, "-", " ")
 			if a, ok := arbitrary(v); ok {
 				pos = a
-			} else if !objectKeywords[v] {
+			} else if !isObjectKeyword(v) {
 				return nil, false
 			}
 			o, err := ParseObjectPosition(pos)
@@ -1445,31 +1456,97 @@ func millis(set func(tr *Transition, d time.Duration)) func(*tailwindTheme, stri
 	}
 }
 
-var objectFits = map[string]ResizeMode{"contain": Contain, "cover": Cover, "fill": Stretch, "none": Center,
-	"scale-down": ScaleDown}
-
-var objectKeywords = map[string]bool{"center": true, "top": true, "bottom": true, "left": true, "right": true,
-	"top-left": true, "left-top": true, "top-right": true, "right-top": true, "bottom-left": true,
-	"left-bottom": true, "bottom-right": true, "right-bottom": true}
-
-var origins = map[string]ObjectPosition{
-	"center":       {X: PositionAxis{Offset: Pct(50)}, Y: PositionAxis{Offset: Pct(50)}},
-	"top":          {X: PositionAxis{Offset: Pct(50)}, Y: PositionAxis{Offset: Pct(0)}},
-	"top-right":    {X: PositionAxis{Offset: Pct(100)}, Y: PositionAxis{Offset: Pct(0)}},
-	"right":        {X: PositionAxis{Offset: Pct(100)}, Y: PositionAxis{Offset: Pct(50)}},
-	"bottom-right": {X: PositionAxis{Offset: Pct(100)}, Y: PositionAxis{Offset: Pct(100)}},
-	"bottom":       {X: PositionAxis{Offset: Pct(50)}, Y: PositionAxis{Offset: Pct(100)}},
-	"bottom-left":  {X: PositionAxis{Offset: Pct(0)}, Y: PositionAxis{Offset: Pct(100)}},
-	"left":         {X: PositionAxis{Offset: Pct(0)}, Y: PositionAxis{Offset: Pct(50)}},
-	"top-left":     {X: PositionAxis{Offset: Pct(0)}, Y: PositionAxis{Offset: Pct(0)}},
+func objectFitOf(v string) (ResizeMode, bool) {
+	switch v {
+	case "contain":
+		return Contain, true
+	case "cover":
+		return Cover, true
+	case "fill":
+		return Stretch, true
+	case "none":
+		return Center, true
+	case "scale-down":
+		return ScaleDown, true
+	}
+	return 0, false
 }
 
-var blendModes = map[string]BlendMode{"normal": BlendNormal, "multiply": BlendMultiply, "screen": BlendScreen,
-	"overlay": BlendOverlay, "darken": BlendDarken, "lighten": BlendLighten, "color-dodge": BlendColorDodge,
-	"color-burn": BlendColorBurn, "hard-light": BlendHardLight, "soft-light": BlendSoftLight,
-	"difference": BlendDifference, "exclusion": BlendExclusion, "hue": BlendHue, "saturation": BlendSaturation,
-	"color": BlendColor, "luminosity": BlendLuminosity, "plus-lighter": BlendPlusLighter,
-	"plus-darker": BlendPlusDarker}
+func isObjectKeyword(v string) bool {
+	switch v {
+	case "center", "top", "bottom", "left", "right",
+		"top-left", "left-top", "top-right", "right-top",
+		"bottom-left", "left-bottom", "bottom-right", "right-bottom":
+		return true
+	}
+	return false
+}
+
+func originOf(v string) (ObjectPosition, bool) {
+	switch v {
+	case "center":
+		return ObjectPosition{X: PositionAxis{Offset: Pct(50)}, Y: PositionAxis{Offset: Pct(50)}}, true
+	case "top":
+		return ObjectPosition{X: PositionAxis{Offset: Pct(50)}, Y: PositionAxis{Offset: Pct(0)}}, true
+	case "top-right":
+		return ObjectPosition{X: PositionAxis{Offset: Pct(100)}, Y: PositionAxis{Offset: Pct(0)}}, true
+	case "right":
+		return ObjectPosition{X: PositionAxis{Offset: Pct(100)}, Y: PositionAxis{Offset: Pct(50)}}, true
+	case "bottom-right":
+		return ObjectPosition{X: PositionAxis{Offset: Pct(100)}, Y: PositionAxis{Offset: Pct(100)}}, true
+	case "bottom":
+		return ObjectPosition{X: PositionAxis{Offset: Pct(50)}, Y: PositionAxis{Offset: Pct(100)}}, true
+	case "bottom-left":
+		return ObjectPosition{X: PositionAxis{Offset: Pct(0)}, Y: PositionAxis{Offset: Pct(100)}}, true
+	case "left":
+		return ObjectPosition{X: PositionAxis{Offset: Pct(0)}, Y: PositionAxis{Offset: Pct(50)}}, true
+	case "top-left":
+		return ObjectPosition{X: PositionAxis{Offset: Pct(0)}, Y: PositionAxis{Offset: Pct(0)}}, true
+	}
+	return ObjectPosition{}, false
+}
+
+func blendModeOf(v string) (BlendMode, bool) {
+	switch v {
+	case "normal":
+		return BlendNormal, true
+	case "multiply":
+		return BlendMultiply, true
+	case "screen":
+		return BlendScreen, true
+	case "overlay":
+		return BlendOverlay, true
+	case "darken":
+		return BlendDarken, true
+	case "lighten":
+		return BlendLighten, true
+	case "color-dodge":
+		return BlendColorDodge, true
+	case "color-burn":
+		return BlendColorBurn, true
+	case "hard-light":
+		return BlendHardLight, true
+	case "soft-light":
+		return BlendSoftLight, true
+	case "difference":
+		return BlendDifference, true
+	case "exclusion":
+		return BlendExclusion, true
+	case "hue":
+		return BlendHue, true
+	case "saturation":
+		return BlendSaturation, true
+	case "color":
+		return BlendColor, true
+	case "luminosity":
+		return BlendLuminosity, true
+	case "plus-lighter":
+		return BlendPlusLighter, true
+	case "plus-darker":
+		return BlendPlusDarker, true
+	}
+	return 0, false
+}
 
 // font parses font-*: a weight, a family, or an arbitrary one of them.
 func (t *tailwindTheme) font(v string, _ bool) (classDecl, bool) {
@@ -1889,12 +1966,12 @@ func (t *tailwindTheme) colorDecl(v string, style func(s *Style, c Color), props
 	role := camel(name)
 	if v, ok := strings.CutPrefix(name, "(--"); ok && strings.HasSuffix(v, ")") {
 		role = strings.TrimPrefix(strings.TrimSuffix(v, ")"), "color:")
-		if paletteRoles[camel(role)] != nil {
+		if isPaletteRole(camel(role)) {
 			role = camel(role)
 		} else if !t.knowsColor(role) {
 			return nil, false
 		}
-	} else if paletteRoles[role] == nil {
+	} else if !isPaletteRole(role) {
 		if !t.knowsColor(name) {
 			return nil, false
 		}

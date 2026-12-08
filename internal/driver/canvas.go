@@ -1588,7 +1588,7 @@ func (d *Drawing) DrawSVGIn(svg *SVG, x, y, w, h float32) *Drawing {
 	hasPath := len(t.pathOps) > 0
 	color := t.st.fill
 	before := len(d.Ops)
-	svg.drawAt(d, x, y, w, h, color)
+	svg.drawAtHooked(d, x, y, w, h, color)
 	if len(svg.ops) > 0 || svg.aspectSlice {
 		d.Ops = append(d.Ops, DrawOp{Kind: DrawBeginPath})
 	}

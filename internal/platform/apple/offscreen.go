@@ -14,15 +14,18 @@ import (
 )
 
 var (
+	offscreenOnce              sync.Once
 	cgOffscreenBitmapCreate    func(data uintptr, w, h, bits, row uintptr, space uintptr, info uint32) uintptr
 	cgBitmapContextCreateImage func(ctx uintptr) uintptr
 	cgOffscreenBitmapData      func(ctx uintptr) unsafe.Pointer
 )
 
-func loadOffscreen(cg uintptr) {
-	purego.RegisterLibFunc(&cgOffscreenBitmapCreate, cg, "CGBitmapContextCreate")
-	purego.RegisterLibFunc(&cgBitmapContextCreateImage, cg, "CGBitmapContextCreateImage")
-	purego.RegisterLibFunc(&cgOffscreenBitmapData, cg, "CGBitmapContextGetData")
+func ensureOffscreen() {
+	offscreenOnce.Do(func() {
+		cg := cgLib
+		purego.RegisterLibFunc(&cgOffscreenBitmapCreate, cg, "CGBitmapContextCreate")
+		purego.RegisterLibFunc(&cgOffscreenBitmapData, cg, "CGBitmapContextGetData")
+	})
 }
 
 // maxOffscreenPixels bounds a single offscreen bitmap (16 Mi pixels = 64 MiB).
@@ -48,6 +51,7 @@ var (
 
 // EnableCanvas wires offscreen-canvas decoding for ImageView so offscreen rendering (and Play) link only into apps that use canvases or offscreens.
 func EnableCanvas() {
+	ensureCanvas()
 	if decodeOffscreen.Load() != nil {
 		return
 	}

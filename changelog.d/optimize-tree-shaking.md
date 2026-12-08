@@ -1,0 +1,3 @@
+### Changed
+
+- Improve release tree-shaking across macOS, iOS, Windows, Linux, Android and web by fixing `cmd/nsgo` feature detection to ignore third-party and framework-internal packages and adding release opt-out tags for unused CSS Grid, code scanning, button busy indicators, embedded host bridges, loopback auth sessions, speech synthesis, WebViews, Liquid Glass and pure-Go image decoders, decoupling `core` overlay/modal/nav/access/SVG hooks and `ui.Button` busy content, installing `imageload.HTTP` lazily instead of in `init()`, adding `AlertEnabler` and `TrayEnabler`, replacing `archive/zip` on Android with a read-only ZIP index, removing `encoding/json`/`net`/`crypto/fips140` from Linux, Windows and Android base paths, and gating `updates` under `nsgo_noupdates`.

@@ -111,13 +111,15 @@ func (w *window) readClipboard(it *driver.MountItem) {
 		if it.Clipboard == driver.ClipboardReadImage {
 			ev.URIs = nil
 			if len(files) > 0 {
-				// Converting a large bitmap takes a while: off the thread.
-				data := files[0].Data
-				go func() {
-					ev.Data = pngOf(data)
-					w.engine.Dispatch(ev)
-				}()
-				return
+				if toPNG, ok := winClipboardReadImages.Get(); ok {
+					// Converting a large bitmap takes a while: off the thread.
+					data := files[0].Data
+					go func() {
+						ev.Data = toPNG(data)
+						w.engine.Dispatch(ev)
+					}()
+					return
+				}
 			}
 		}
 	}

@@ -459,7 +459,7 @@ func Start(p Platform, app App, opts Options) *Engine {
 	}
 	e.raw = opts.Environment
 	opts.Environment = e.effective(opts.Environment)
-	if observe := opts.Observe; observe != nil {
+	if observe := opts.Observe; driver.DevToolsAvailable && observe != nil {
 		p = observed{Platform: p, surface: 0, observe: observe, clipboard: opts.Clipboard, takePhoto: opts.TakePhoto, scanCode: opts.ScanCode, diskSpace: opts.DiskSpace, answer: opts.Answer, dispatch: e.Dispatch}.platform()
 	}
 	go e.run(p, app, opts, tokens)
@@ -785,7 +785,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 					continue
 				}
 				opened := m.attach
-				if opts.Observe != nil {
+				if driver.DevToolsAvailable && opts.Observe != nil {
 					// A test host follows the windows the app opens too, and their clipboard commands use the test's clipboard.
 					opened = observed{Platform: opened, surface: m.surface, observe: opts.Observe, clipboard: opts.Clipboard, takePhoto: opts.TakePhoto, scanCode: opts.ScanCode, diskSpace: opts.DiskSpace, answer: opts.Answer, dispatch: (&Engine{runner: e.runner, surface: m.surface}).Dispatch}.platform()
 				}

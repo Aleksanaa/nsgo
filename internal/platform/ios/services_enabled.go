@@ -3,6 +3,10 @@
 package ios
 
 import (
+	"time"
+
+	"github.com/ebitengine/purego/objc"
+
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
@@ -13,6 +17,25 @@ type imageView interface {
 	SetStyle(*driver.ViewStyle)
 	Layout(apple.CGSize)
 	Start(ratio float64)
+	Close()
+}
+
+// videoView is what a view showing a video holds, an *apple.Video, which only EnableVideo makes.
+type videoView interface {
+	Configure(*driver.VideoConfig)
+	Seek(time.Duration)
+	PictureInPictureCommand(uint32)
+	SetHolder(objc.ID)
+	Layout()
+	SetPictureInPictureOwner(*apple.PictureInPicture, func())
+	UpdatePictureInPictureFrame(bool) bool
+	Close()
+}
+
+// audioHost is what a surface's audio manager holds, an *apple.Audio, which only EnableAudio makes.
+type audioHost interface {
+	Handle(uint32, *driver.AudioRequest)
+	PausePlayers()
 	Close()
 }
 
@@ -47,10 +70,12 @@ var (
 	awakeKeep           driver.Service[func(*surface, uint32, driver.KeepAwake)]
 	awakeRelease        driver.Service[func(*surface, uint32)]
 	awakeReleaseAll     driver.Service[func(*surface)]
+	iosCacheDir         string
 )
 
 // EnableImages implements driver.ImageEnabler.
 func (*surface) EnableImages() {
+	apple.EnableHTTP(iosCacheDir)
 	images.Enable(func(s *surface, v *view) imageView {
 		iv := apple.NewImageView(v.native.Send(selLayer))
 		iv.Dispatch = v.report
@@ -61,6 +86,7 @@ func (*surface) EnableImages() {
 
 // EnableImageSizes implements driver.ImageSizeEnabler.
 func (*surface) EnableImageSizes() {
+	apple.EnableHTTP(iosCacheDir)
 	imageSizes.Enable(func(s *surface, it *driver.MountItem) { apple.ImageInfo(it, s.engine.Dispatch) })
 }
 
@@ -82,6 +108,7 @@ func (*surface) EnableClipboardImages() { clipboardImages.Enable(setClipboardIma
 
 // EnableAudio implements driver.AudioEnabler.
 func (*surface) EnableAudio() {
+	apple.EnableHTTP(iosCacheDir)
 	audios.Enable(func(s *surface, it *driver.MountItem) {
 		if s.audio == nil {
 			s.audio = apple.NewAudio(s.engine.Dispatch)

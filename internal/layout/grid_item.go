@@ -1,3 +1,5 @@
+//go:build !nsgo_nogrid
+
 package layout
 
 // gridItem is an in-flow child of a grid container during layout.

@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/updatedownload"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
@@ -44,7 +43,9 @@ func (s *surface) withoutUpdateChecks(id uint32, b *driver.MountBatch) *driver.M
 				continue
 			}
 			if c.Key != "" && !c.PageOnly {
-				updatedownload.Enable()
+				enableUpdateDownload(s)
+			} else {
+				enableUpdateHTTP(s)
 			}
 			r := updates.RequestOf(&it)
 			updates.Answer(it.Count, func(ctx context.Context) driver.Update { return updates.Find(ctx, c, r) },

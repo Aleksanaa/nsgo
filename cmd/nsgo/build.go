@@ -877,17 +877,48 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		tags = append(tags, "nsgo_android_dns")
 	}
 	if p.Release && !p.devClient && !p.testBinary && len(p.Plugins) == 0 && len(listed) > 0 {
-		sel, tw, cur := listedPackagesCoreFeatures(listed, files)
-		if !sel {
+		feats := listedPackagesCoreFeatures(listed, files)
+		if !feats.selectionFormat {
 			tags = append(tags, "nsgo_noselectionformat")
 		}
-		if !tw {
+		if !feats.tailwind {
 			tags = append(tags, "nsgo_notailwind")
 		}
-		if !cur {
+		if !feats.customCursor {
 			tags = append(tags, "nsgo_nocustomcursor")
 		}
+		if !feats.shaders && !(slices.Contains(tags, "nsgominigame") && p.MiniGame.WebGL != nil && *p.MiniGame.WebGL) {
+			tags = append(tags, "nsgo_noshader")
+		}
+		if !feats.grid {
+			tags = append(tags, "nsgo_nogrid")
+		}
+		if !feats.scanCode {
+			tags = append(tags, "nsgo_noscancode")
+		}
+		if !feats.buttonBusy {
+			tags = append(tags, "nsgo_nobuttonbusy")
+		}
+		if !feats.hostBridge && !p.buildEmbed {
+			tags = append(tags, "nsgo_nohost")
+		}
+		if !feats.authSession {
+			tags = append(tags, "nsgo_noauthsession")
+		}
+		if !feats.speak {
+			tags = append(tags, "nsgo_nospeak")
+		}
+		if !feats.webView {
+			tags = append(tags, "nsgo_nowebview")
+		}
+		if !feats.glass {
+			tags = append(tags, "nsgo_noglass")
+		}
+		if !feats.imageDecode {
+			tags = append(tags, "nsgo_noimagedecode")
+		}
 	}
+	tags = uniqueTags(tags)
 	args = append(args, tagsArgs(tags)...)
 	if needsSmallJSON && !listedPackagesUseJSONv2(listed) {
 		env = append(env, "GOEXPERIMENT="+experiments(curExp, "nojsonv2"))
@@ -1044,12 +1075,27 @@ func listedPackagesUseThirdPartyNotices(pkgs []licensePackage, overlayFiles map[
 	return false
 }
 
-// listedPackagesCoreFeatures scans non-standard packages in pkgs once to decide
-// whether a release build without plugins can omit core's rich selection
-// Markdown/HTML serializer (nsgo_noselectionformat) and Tailwind class parser
-// (nsgo_notailwind). Both checks are conservative: any reference keeps the
-// feature linked.
-func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]string) (usesSelectionFormat, usesTailwind, usesCustomCursor bool) {
+type coreFeatureUsage struct {
+	selectionFormat bool
+	tailwind        bool
+	customCursor    bool
+	shaders         bool
+	grid            bool
+	scanCode        bool
+	buttonBusy      bool
+	hostBridge      bool
+	authSession     bool
+	speak           bool
+	webView         bool
+	glass           bool
+	imageDecode     bool
+}
+
+// listedPackagesCoreFeatures scans non-standard NSGo-importing packages in pkgs
+// once to decide which optional framework features a release build without
+// plugins can omit via build tags. Every check is conservative: any reference
+// keeps the feature linked.
+func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]string) coreFeatureUsage {
 	selNeedles := [][]byte{
 		[]byte("OnTextSelection"),
 		[]byte("SelectionBlock"),
@@ -1061,10 +1107,95 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		[]byte("StyleSheet"),
 		[]byte("Tailwind"),
 		[]byte("FormSection"),
+		[]byte("UnknownClasses"),
 	}
 	curNeedles := [][]byte{
 		[]byte("CursorImage"),
 		[]byte("CustomCursor"),
+	}
+	shaderNeedles := [][]byte{
+		[]byte("CompileWGSL"),
+		[]byte("MustCompileWGSL"),
+		[]byte("CompileShader"),
+		[]byte("MustCompileShader"),
+		[]byte("ShaderTransition"),
+		[]byte("ScreenTransition"),
+		[]byte("ShaderEffect"),
+		[]byte("ScreenEffect"),
+		[]byte("ShaderPaint"),
+		[]byte("Shader"),
+	}
+	gridNeedles := [][]byte{
+		[]byte("DisplayGrid"),
+		[]byte("GridTemplate"),
+		[]byte("GridColumn"),
+		[]byte("GridRow"),
+		[]byte("GridAuto"),
+		[]byte("GridArea"),
+		[]byte("TextView"),
+		[]byte("RichEditor"),
+		[]byte("Tabs"),
+		[]byte("TabShell"),
+		[]byte("Segmented"),
+		[]byte("BusyLabel"),
+	}
+	scanNeedles := [][]byte{
+		[]byte("ScanCode"),
+	}
+	busyNeedles := [][]byte{
+		[]byte("Busy"),
+	}
+	hostNeedles := [][]byte{
+		[]byte("HostParams"),
+		[]byte("OnHostEvent"),
+		[]byte("CallHost"),
+		[]byte("PostHost"),
+		[]byte("NewHost"),
+		[]byte("OpenURL"),
+	}
+	authNeedles := [][]byte{
+		[]byte("AuthSession"),
+	}
+	speakNeedles := [][]byte{
+		[]byte("Speak"),
+		[]byte("Voices"),
+	}
+	webViewNeedles := [][]byte{
+		[]byte("WebView"),
+	}
+	glassNeedles := [][]byte{
+		[]byte("Glass"),
+		[]byte("ScrollView"),
+		[]byte("Toast"),
+		[]byte("FloatingConversation"),
+	}
+	imageDecodeNeedles := [][]byte{
+		[]byte("Image"),
+		[]byte("Icon"),
+		[]byte("Avatar"),
+		[]byte("Menu"),
+		[]byte("Tray"),
+		[]byte("NowPlaying"),
+		[]byte("Clipboard"),
+		[]byte("CursorImage"),
+		[]byte("CustomCursor"),
+		[]byte("Canvas"),
+		[]byte("Draw"),
+		[]byte("Offscreen"),
+		[]byte("Pick"),
+		[]byte("Photo"),
+		[]byte("Camera"),
+		[]byte("Video"),
+		[]byte("WebView"),
+		[]byte("TextView"),
+		[]byte("RichEditor"),
+		[]byte("Markdown"),
+		[]byte("Emoji"),
+		[]byte("Capture"),
+		[]byte("Busy"),
+		[]byte("Spinner"),
+		[]byte("ProgressRing"),
+		[]byte("Shader"),
 	}
 	containsAny := func(data []byte, needles [][]byte) bool {
 		for _, n := range needles {
@@ -1074,58 +1205,183 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		}
 		return false
 	}
-	scanFile := func(path string, checkSel, checkTW, checkCur bool) {
-		if (!checkSel || usesSelectionFormat) && (!checkTW || usesTailwind) && (!checkCur || usesCustomCursor) {
+	importsNSGo := func(pkg licensePackage) bool {
+		if strings.HasPrefix(pkg.ImportPath, nsgoModule+"/") {
+			return true
+		}
+		for _, imp := range pkg.Imports {
+			if imp == nsgoModule || strings.HasPrefix(imp, nsgoModule+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	isFrameworkLocales := func(p string) bool {
+		if !strings.HasSuffix(p, "/locales") || !strings.HasPrefix(p, nsgoModule+"/") {
+			return false
+		}
+		rest := strings.TrimPrefix(p, nsgoModule+"/")
+		for _, root := range []string{"core/", "base/", "ui/", "desktop/", "mobile/"} {
+			if strings.HasPrefix(rest, root) {
+				return true
+			}
+		}
+		return false
+	}
+	var out coreFeatureUsage
+	allSet := func() bool {
+		return out.selectionFormat && out.tailwind && out.customCursor &&
+			out.shaders && out.grid && out.scanCode && out.buttonBusy && out.hostBridge &&
+			out.authSession && out.speak && out.webView && out.glass && out.imageDecode
+	}
+	scanFile := func(path string, checkSel, checkTW, checkCur, checkShader, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg bool) {
+		if (!checkSel || out.selectionFormat) &&
+			(!checkTW || out.tailwind) &&
+			(!checkCur || out.customCursor) &&
+			(!checkShader || out.shaders) &&
+			(!checkGrid || out.grid) &&
+			(!checkScan || out.scanCode) &&
+			(!checkBusy || out.buttonBusy) &&
+			(!checkHost || out.hostBridge) &&
+			(!checkAuth || out.authSession) &&
+			(!checkSpeak || out.speak) &&
+			(!checkWebView || out.webView) &&
+			(!checkGlass || out.glass) &&
+			(!checkImg || out.imageDecode) {
 			return
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			if checkSel {
-				usesSelectionFormat = true
+				out.selectionFormat = true
 			}
 			if checkTW {
-				usesTailwind = true
+				out.tailwind = true
 			}
 			if checkCur {
-				usesCustomCursor = true
+				out.customCursor = true
+			}
+			if checkShader {
+				out.shaders = true
+			}
+			if checkGrid {
+				out.grid = true
+			}
+			if checkScan {
+				out.scanCode = true
+			}
+			if checkBusy {
+				out.buttonBusy = true
+			}
+			if checkHost {
+				out.hostBridge = true
+			}
+			if checkAuth {
+				out.authSession = true
+			}
+			if checkSpeak {
+				out.speak = true
+			}
+			if checkWebView {
+				out.webView = true
+			}
+			if checkGlass {
+				out.glass = true
+			}
+			if checkImg {
+				out.imageDecode = true
 			}
 			return
 		}
-		if checkSel && !usesSelectionFormat && containsAny(data, selNeedles) {
-			usesSelectionFormat = true
+		if checkSel && !out.selectionFormat && containsAny(data, selNeedles) {
+			out.selectionFormat = true
 		}
-		if checkTW && !usesTailwind && containsAny(data, twNeedles) {
-			usesTailwind = true
+		if checkTW && !out.tailwind && containsAny(data, twNeedles) {
+			out.tailwind = true
 		}
-		if checkCur && !usesCustomCursor && containsAny(data, curNeedles) {
-			usesCustomCursor = true
+		if checkCur && !out.customCursor && containsAny(data, curNeedles) {
+			out.customCursor = true
+		}
+		if checkShader && !out.shaders && containsAny(data, shaderNeedles) {
+			out.shaders = true
+		}
+		if checkGrid && !out.grid && containsAny(data, gridNeedles) {
+			out.grid = true
+		}
+		if checkScan && !out.scanCode && containsAny(data, scanNeedles) {
+			out.scanCode = true
+		}
+		if checkBusy && !out.buttonBusy && containsAny(data, busyNeedles) {
+			out.buttonBusy = true
+		}
+		if checkHost && !out.hostBridge && containsAny(data, hostNeedles) {
+			out.hostBridge = true
+		}
+		if checkAuth && !out.authSession && containsAny(data, authNeedles) {
+			out.authSession = true
+		}
+		if checkSpeak && !out.speak && containsAny(data, speakNeedles) {
+			out.speak = true
+		}
+		if checkWebView && !out.webView && containsAny(data, webViewNeedles) {
+			out.webView = true
+		}
+		if checkGlass && !out.glass && containsAny(data, glassNeedles) {
+			out.glass = true
+		}
+		if checkImg && !out.imageDecode && containsAny(data, imageDecodeNeedles) {
+			out.imageDecode = true
 		}
 	}
 	for _, pkg := range pkgs {
-		if usesSelectionFormat && usesTailwind && usesCustomCursor {
+		if allSet() {
 			break
 		}
 		if pkg.Standard {
 			continue
 		}
 		p := pkg.ImportPath
-		// Core and internal packages do not decide whether an app uses optional
-		// core features; purego/objc uses Class for Objective-C classes.
-		if p == corePath || p == nsgoModule || strings.HasPrefix(p, nsgoModule+"/internal/") || strings.HasPrefix(p, "github.com/ebitengine/purego") {
+		if p == nsgoModule+"/gpu" {
+			out.shaders = true
+			continue
+		}
+		// Core, root, internal packages, framework locale catalogs and third-party
+		// packages that do not import NSGo do not decide whether an app uses
+		// optional features.
+		if p == corePath || p == nsgoModule || strings.HasPrefix(p, nsgoModule+"/internal/") || isFrameworkLocales(p) || !importsNSGo(pkg) {
 			continue
 		}
 		// base/textview is imported by ui (for ui.TextView) even when an app never
 		// constructs TextView; skip base/textview itself and ui/textview.go while
 		// still checking every other package for "TextView".
-		checkSel := p != nsgoModule+"/base/textview" && !strings.HasPrefix(p, nsgoModule+"/base/textview/")
-		// base and ui pass Class fields through to core.View without setting
-		// Tailwind classes of their own (except ui.FormSection, which twNeedles
-		// catches by name in any caller).
-		checkTW := p != nsgoModule+"/base" && p != nsgoModule+"/ui" && !strings.HasPrefix(p, nsgoModule+"/base/") && !strings.HasPrefix(p, nsgoModule+"/ui/")
-		checkCur := true
+		inTextView := p == nsgoModule+"/base/textview" || strings.HasPrefix(p, nsgoModule+"/base/textview/")
+		checkSel := !inTextView
+		// base, ui, desktop, mobile, icons and updater are NSGo's built-in
+		// component/platform/icon packages; they reference optional core
+		// capabilities on behalf of callers, which the needles catch in app
+		// packages when actually used.
+		inFramework := p == nsgoModule+"/base" || p == nsgoModule+"/ui" ||
+			p == nsgoModule+"/desktop" || p == nsgoModule+"/mobile" ||
+			p == nsgoModule+"/icons" || p == nsgoModule+"/updater" ||
+			strings.HasPrefix(p, nsgoModule+"/base/") || strings.HasPrefix(p, nsgoModule+"/ui/") ||
+			strings.HasPrefix(p, nsgoModule+"/desktop/") || strings.HasPrefix(p, nsgoModule+"/mobile/") ||
+			strings.HasPrefix(p, nsgoModule+"/icons/") || strings.HasPrefix(p, nsgoModule+"/updater/")
+		checkTW := !inFramework
+		checkCur := !inFramework
+		checkShader := !inFramework
+		checkGrid := !inFramework
+		checkScan := !inFramework
+		checkBusy := !inFramework
+		checkHost := !inFramework
+		checkAuth := !inFramework
+		checkSpeak := !inFramework
+		checkWebView := !inFramework
+		checkGlass := !inFramework
+		checkImg := !inFramework
 		for _, name := range pkg.GoFiles {
+			fSel := checkSel
 			if p == nsgoModule+"/ui" && name == "textview.go" {
-				continue
+				fSel = false
 			}
 			path := filepath.Join(pkg.Dir, name)
 			if !pkg.DepOnly {
@@ -1133,18 +1389,22 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 					path = mapped
 				}
 			}
-			scanFile(path, checkSel, checkTW, checkCur)
+			scanFile(path, fSel, checkTW, checkCur, checkShader, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg)
 		}
 		if !pkg.DepOnly {
 			for name, mapped := range overlayFiles {
 				if !strings.HasSuffix(name, ".go") {
 					continue
 				}
-				scanFile(mapped, checkSel, checkTW, checkCur)
+				scanFile(mapped, checkSel, checkTW, checkCur, checkShader, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg)
 			}
 		}
 	}
-	return usesSelectionFormat, usesTailwind, usesCustomCursor
+	if out.tailwind {
+		// Tailwind classes can express grid-* utilities dynamically.
+		out.grid = true
+	}
+	return out
 }
 
 func (p *project) licenseOverlay(files map[string]string) (overlay string, done func(), err error) {

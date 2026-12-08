@@ -288,7 +288,7 @@ func parseSelectorPart(s string, depth int) (p classSelectorPart, watch uint16, 
 					watch |= inner.watch
 					p.functions = append(p.functions, classSelectorFunc{name, inner})
 				}
-			} else if v, exists := classVariants[name]; exists {
+			} else if v, exists := classVariantOf(name); exists {
 				p.states |= v.bit
 				watch |= v.bit
 			} else {

@@ -749,6 +749,9 @@ func (cx *Scope) NewTray(opts TrayOptions) *Tray {
 	if (rt.windows == nil && !rt.tray) || cx.Disposed() {
 		return nil
 	}
+	if rt.tree != nil {
+		enableService(rt.tree, driver.TrayEnabler.EnableTrays)
+	}
 	owner := cx
 	rt.trayID++
 	tr := &Tray{rt: rt, owner: owner, opts: opts, visible: NewSignal(owner, true), click: (*Tray).clicked, cfg: driver.TrayConfig{ID: rt.trayID, Icon: opts.Icon,

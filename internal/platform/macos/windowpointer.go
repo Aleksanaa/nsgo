@@ -26,7 +26,7 @@ type windowPointer struct {
 	tested   bool
 	// An animated image changes the alpha under a still pointer.
 	animatedImage bool
-	videos        map[*apple.Video]struct{} // videos with an alpha threshold
+	videos        map[videoView]struct{} // videos with an alpha threshold
 }
 
 // setPointerEvents makes the window take the pointer as mode says, from now.

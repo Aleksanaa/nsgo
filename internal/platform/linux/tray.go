@@ -133,18 +133,22 @@ var (
 	cbTraySetProperty uintptr
 	cbTrayAcquired    uintptr
 	cbTrayMenuWait    uintptr
+	trayCBOnce        sync.Once
 )
 
-func init() {
-	cbTrayMethod = newCallback(trayMethodCall)
-	cbTrayGetProperty = newCallback(trayGetProperty)
-	cbTraySetProperty = newCallback(traySetProperty)
-	cbTrayAcquired = newCallback(trayNameAcquired)
-	cbTrayMenuWait = newCallback(trayMenuWaitCallback)
-	trayVTable = gDBusInterfaceVTable{MethodCall: cbTrayMethod, GetProperty: cbTrayGetProperty, SetProperty: cbTraySetProperty}
+func ensureTrayCallbacks() {
+	trayCBOnce.Do(func() {
+		cbTrayMethod = newCallback(trayMethodCall)
+		cbTrayGetProperty = newCallback(trayGetProperty)
+		cbTraySetProperty = newCallback(traySetProperty)
+		cbTrayAcquired = newCallback(trayNameAcquired)
+		cbTrayMenuWait = newCallback(trayMenuWaitCallback)
+		trayVTable = gDBusInterfaceVTable{MethodCall: cbTrayMethod, GetProperty: cbTrayGetProperty, SetProperty: cbTraySetProperty}
+	})
 }
 
 func (w *window) applyTray(cfg driver.TrayConfig) {
+	ensureTrayCallbacks()
 	trayBind()
 	tr := w.trays[cfg.ID]
 	if cfg.Removed {

@@ -638,7 +638,9 @@ func (t *Tree) layout() {
 		t.placeFollowers(false)
 		t.layoutPictureInPictures()
 		t.layoutAccessories()
-		t.layoutHeaderViews()
+		if t.nav != nil {
+			t.nav.layoutHeaderViews(t)
+		}
 		t.layoutInputBars()
 		return
 	}
@@ -657,7 +659,9 @@ func (t *Tree) layout() {
 	}
 	t.layoutPictureInPictures()
 	t.layoutAccessories()
-	t.layoutHeaderViews()
+	if t.nav != nil {
+		t.nav.layoutHeaderViews(t)
+	}
 	t.layoutInputBars()
 }
 

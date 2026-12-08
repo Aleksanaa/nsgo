@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode"
 )
 
@@ -62,8 +63,14 @@ const (
 
 var errSVGTooComplex = errors.New("svg: too complex to draw")
 
+var (
+	svgDrawHook atomic.Pointer[func(*SVG, *Drawing, float32, float32, float32, float32, Color)]
+	svgDrawImpl = (*SVG).drawAt
+)
+
 // ParseSVG parses an SVG document.
 func ParseSVG(data []byte) (*SVG, error) {
+	svgDrawHook.CompareAndSwap(nil, &svgDrawImpl)
 	root, err := parseSVGTree(data)
 	if err != nil {
 		return nil, err
@@ -95,7 +102,15 @@ func (s *SVG) HasText() bool {
 // to its preserveAspectRatio (centered uniformly by default) and painted in
 // color: every currentColor becomes color, and a zero color is black.
 func (s *SVG) Draw(d *Drawing, box Size, color Color) {
-	s.drawAt(d, 0, 0, float32(box.Width), float32(box.Height), color)
+	if fn := svgDrawHook.Load(); fn != nil {
+		(*fn)(s, d, 0, 0, float32(box.Width), float32(box.Height), color)
+	}
+}
+
+func (s *SVG) drawAtHooked(d *Drawing, x, y, w, h float32, color Color) {
+	if fn := svgDrawHook.Load(); fn != nil {
+		(*fn)(s, d, x, y, w, h, color)
+	}
 }
 
 // drawAt records the document into d inside the rectangle (x, y, w, h).

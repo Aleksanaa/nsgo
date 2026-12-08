@@ -137,6 +137,9 @@ func (t *Tree) followSpanClasses(n *node) {
 // the motion setting or the theme. The effect is the node's owner's, not
 // that of a binding that set the classes, so it lasts as long as n.
 func (t *Tree) followEnv(n *node) {
+	if !tailwindEnabled {
+		return
+	}
 	first := true
 	t.within(n.owner, func() {
 		n.owner.renderEffect(func() {
@@ -179,6 +182,9 @@ func (t *Tree) classEnvUntracked(n *node) classEnv {
 
 // classEnv reads the environment n's classes resolve for, tracked.
 func (t *Tree) classEnv(n *node) classEnv {
+	if !tailwindEnabled {
+		return classEnv{}
+	}
 	o := n.owner
 	e := o.Env()
 	return classEnv{dark: o.Dark(), window: e.Window(), rtl: e.RTL(), reduce: e.ReduceMotion(), contrast: e.IncreaseContrast(), os: e.OS(),
@@ -455,7 +461,7 @@ func hasEnvSpans(n *node) bool {
 
 // resolveSpanClasses resolves the classes of text n's spans again.
 func (t *Tree) resolveSpanClasses(n *node) {
-	if n.text == nil || n.cls == nil {
+	if !tailwindEnabled || n.text == nil || n.cls == nil {
 		return
 	}
 	env := n.cls.env

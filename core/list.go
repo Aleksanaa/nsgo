@@ -1371,8 +1371,8 @@ func (t *Tree) scrollTo(n *node, p Point, animated bool) {
 	}
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemScrollTo, ID: n.id, Point: p, Animated: animated})
 	t.changed = true
-	if !animated {
-		t.followAnchoredOverlays()
+	if !animated && t.overlayOps != nil {
+		t.overlayOps.followAnchoredOverlays(t)
 	}
 }
 
@@ -1419,14 +1419,18 @@ func (t *Tree) emitScrollBy(n *node, before bool) {
 			if !c.Animated {
 				sc.offset.X += d.X
 				sc.offset.Y += d.Y
-				t.followAnchoredOverlays()
+				if t.overlayOps != nil {
+					t.overlayOps.followAnchoredOverlays(t)
+				}
 			}
 			return
 		}
 	}
 	sc.issue(false, false, d)
 	t.items = append(t.items, driver.MountItem{Kind: driver.ItemScrollBy, ID: n.id, Point: d})
-	t.followAnchoredOverlays()
+	if t.overlayOps != nil {
+		t.overlayOps.followAnchoredOverlays(t)
+	}
 }
 
 // emitScrollTo sends the scroll the lists in n's viewport asked for.
@@ -1445,8 +1449,8 @@ func (t *Tree) emitScrollTo(n *node) {
 	}
 	sc.issue(true, it.Animated, it.Point)
 	t.commands = append(t.commands, it)
-	if !it.Animated {
-		t.followAnchoredOverlays()
+	if !it.Animated && t.overlayOps != nil {
+		t.overlayOps.followAnchoredOverlays(t)
 	}
 }
 

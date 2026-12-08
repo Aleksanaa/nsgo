@@ -1,4 +1,4 @@
-//go:build windows && !nsgo_steam
+//go:build windows && !nsgo_steam && !nsgo_noupdates
 
 package windows
 

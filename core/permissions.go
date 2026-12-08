@@ -148,7 +148,7 @@ func answerPermission(done func(PermissionStatus), s PermissionStatus) {
 func (cx *Scope) permission(p Permission, command driver.PermissionCommand, answered func(driver.Event), refused func()) {
 	t := cx.tree()
 	// A sensor's permission is the sensor service's to tell and ask, held to the sensor's capability; only its settings open as the others' do.
-	if kind, ok := sensorPermissions[p]; ok && command != driver.PermissionOpenSettings {
+	if kind, ok := sensorPermissionKind(p); ok && command != driver.PermissionOpenSettings {
 		if t == nil || !cx.sensorPermission(kind, command == driver.PermissionAsk, func(s PermissionStatus) { answered(driver.Event{Index: int(s)}) }) {
 			refused()
 		}

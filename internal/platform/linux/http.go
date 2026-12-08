@@ -18,12 +18,29 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
-// Image and update downloads go through libsoup 3, which WebKitGTK and GNOME's
-// apps share, with GIO's proxies and TLS.
-func init() {
-	imageload.HTTP = httpGet
-	imageload.HTTPNoRedirect = httpGetNoRedirect
-	imageload.HTTPToFile = httpGetToFile
+var (
+	linuxCacheDir string
+	httpOnce      sync.Once
+)
+
+// enableHTTP installs libsoup 3 as imageload's HTTP transport and configures
+// its disk cache on first use of images, audio, canvas images, custom cursors,
+// menu icons, or updates.
+func enableHTTP() {
+	httpOnce.Do(func() {
+		if imageload.HTTP == nil {
+			imageload.HTTP = httpGet
+		}
+		if imageload.HTTPNoRedirect == nil {
+			imageload.HTTPNoRedirect = httpGetNoRedirect
+		}
+		if imageload.HTTPToFile == nil {
+			imageload.HTTPToFile = httpGetToFile
+		}
+		if linuxCacheDir != "" {
+			imageload.UseDiskCache(linuxCacheDir)
+		}
+	})
 }
 
 const soupMessageNoRedirect = 1 << 1 // SOUP_MESSAGE_NO_REDIRECT

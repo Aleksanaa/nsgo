@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,7 +90,7 @@ func probePipeWireMicrophonePath(path string, timeout time.Duration) pipewireMic
 	if path == "" {
 		return pipewireMicUnavailable
 	}
-	conn, err := net.DialTimeout("unix", path, timeout)
+	conn, err := dialPipeWireUnix(path, timeout)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			return pipewireMicDenied
@@ -104,12 +103,14 @@ func probePipeWireMicrophonePath(path string, timeout time.Duration) pipewireMic
 
 // probePipeWireMicrophoneConn performs a Core::Hello + Core::GetRegistry +
 // Core::Sync round trip over conn and classifies microphone node access.
-func probePipeWireMicrophoneConn(conn net.Conn, timeout time.Duration) pipewireMicProbe {
+func probePipeWireMicrophoneConn(conn io.ReadWriteCloser, timeout time.Duration) pipewireMicProbe {
 	if conn == nil {
 		return pipewireMicUnavailable
 	}
 	if timeout > 0 {
-		_ = conn.SetDeadline(time.Now().Add(timeout))
+		if d, ok := conn.(interface{ SetDeadline(time.Time) error }); ok {
+			_ = d.SetDeadline(time.Now().Add(timeout))
+		}
 	}
 
 	helloPayload := encodeSPAStruct(appendSPAInt(nil, pwProtocolVersion))

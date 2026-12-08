@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"crypto/sha1"
 	"runtime"
 	"testing"
 	"time"
@@ -23,6 +24,11 @@ func TestToastActivatorCLSIDStable(t *testing.T) {
 	}
 	if a == toastActivatorCLSID("com.example.other") {
 		t.Fatal("different app IDs shared a CLSID")
+	}
+	for _, msg := range []string{"", "nsgo-toast-activator:dev.nsgo.app", "nsgo-toast-activator:com.example.notes", "a-longer-message-exceeding-64-bytes-to-exercise-multi-block-sha1-padding-1234567890"} {
+		if got, want := sha1Sum([]byte(msg)), sha1.Sum([]byte(msg)); got != want {
+			t.Fatalf("sha1Sum(%q) = %x, want %x", msg, got, want)
+		}
 	}
 }
 

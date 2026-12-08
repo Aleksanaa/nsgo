@@ -102,7 +102,7 @@ type view struct {
 	holderFit  bool
 	web        *apple.Web // a web view's
 	pip        *apple.PictureInPicture
-	video      *apple.Video // a video's
+	video      videoView // a video's
 
 	activation           driver.PanActivation
 	handoff              bool         // its pan hands off from the scroll views inside it
@@ -216,7 +216,7 @@ type surface struct {
 	id              string
 	native          objc.ID
 	engine          *engine.Engine
-	audio           *apple.Audio // the engine's sounds and players, made with its first ItemAudio and closed with the surface
+	audio           audioHost // the engine's sounds and players, made with its first ItemAudio and closed with the surface
 	batches         queue.Batches
 	views           []*view // index is NodeID
 	pips            []*view // the views of mobile.PictureInPicture trees, which draw into their sessions' frames
@@ -808,7 +808,7 @@ func (s *surface) startEngine(test *testOpen) {
 	}
 	// The first commit is laid out with the regions read at the size it starts at, as layoutSubviews reports them.
 	opts.Geometry = s.geometry(opts.Size)
-	imageload.UseDiskCache(opts.CacheDir)
+	iosCacheDir = opts.CacheDir
 	if s.perfOn && test == nil || test != nil && test.options.FPS {
 		s.perf = engine.NewPerfMonitor()
 		opts.Perf = s.perf

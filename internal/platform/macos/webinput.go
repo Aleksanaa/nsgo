@@ -5,7 +5,6 @@ package macos
 import (
 	"log"
 	"math"
-	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -39,7 +38,9 @@ var keyCodes = map[string]uint16{
 	"e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26,
 	"8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46,
 	"=": 24, "-": 27, "]": 30, "[": 33, "'": 39, ";": 41, "\\": 42, ",": 43, "/": 44, ".": 47, "`": 50, " ": 49,
-	"+": 69, // kVK_ANSI_KeypadPlus
+	"+":  69, // kVK_ANSI_KeypadPlus
+	"f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
+	"f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
 }
 
 // usShifted are the US layout's characters Shift types, by the key's
@@ -54,14 +55,8 @@ var keyChars = map[string]string{
 	"enter": "\r", "return": "\r", "tab": "\t", "space": " ", "backspace": "\x7f", "escape": "\x1b",
 	"delete": "\uf728", "left": "\uf702", "right": "\uf703", "down": "\uf701", "up": "\uf700",
 	"home": "\uf729", "end": "\uf72b", "pageup": "\uf72c", "pagedown": "\uf72d",
-}
-
-// The function keys F1 to F12, which type the characters AppKit gives them from NSF1FunctionKey on.
-func init() {
-	for i, code := range []uint16{122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111} {
-		name := "f" + strconv.Itoa(i+1)
-		keyCodes[name], keyChars[name] = code, string(rune(0xf704+i))
-	}
+	"f1": "\uf704", "f2": "\uf705", "f3": "\uf706", "f4": "\uf707", "f5": "\uf708", "f6": "\uf709",
+	"f7": "\uf70a", "f8": "\uf70b", "f9": "\uf70c", "f10": "\uf70d", "f11": "\uf70e", "f12": "\uf70f",
 }
 
 // noKey is the code of a key no US key types, which pages read as

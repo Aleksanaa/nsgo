@@ -78,7 +78,7 @@ func validWebScheme(raw string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("core: web scheme is empty")
 	}
-	if webBuiltinSchemes[name] {
+	if isWebBuiltinScheme(name) {
 		return "", fmt.Errorf("core: web scheme %q is reserved: web views handle it themselves", name)
 	}
 	for i, r := range name {
@@ -90,10 +90,14 @@ func validWebScheme(raw string) (string, error) {
 	return name, nil
 }
 
-// webBuiltinSchemes are the schemes web views handle themselves, which an app cannot serve: WebKit's built-in schemes (LegacySchemeRegistry::isBuiltinScheme, for which WKWebView's setURLSchemeHandler:forURLScheme: raises an exception that ends the app) and the URL standard's special schemes, which WebView2 and WebKitGTK keep too.
-var webBuiltinSchemes = map[string]bool{
-	"about": true, "applewebdata": true, "blob": true, "data": true, "file": true, "ftp": true,
-	"http": true, "https": true, "javascript": true, "resource": true, "safari-extension": true,
-	"webkit-fake-url": true, "webkit-pdfjs-viewer": true, "ws": true, "wss": true,
-	"x-apple-content-filter": true, "x-apple-ql-id": true,
+// isWebBuiltinScheme reports whether name is a scheme web views handle themselves, which an app cannot serve: WebKit's built-in schemes (LegacySchemeRegistry::isBuiltinScheme, for which WKWebView's setURLSchemeHandler:forURLScheme: raises an exception that ends the app) and the URL standard's special schemes, which WebView2 and WebKitGTK keep too.
+func isWebBuiltinScheme(name string) bool {
+	switch name {
+	case "about", "applewebdata", "blob", "data", "file", "ftp",
+		"http", "https", "javascript", "resource", "safari-extension",
+		"webkit-fake-url", "webkit-pdfjs-viewer", "ws", "wss",
+		"x-apple-content-filter", "x-apple-ql-id":
+		return true
+	}
+	return false
 }

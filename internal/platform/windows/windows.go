@@ -849,7 +849,9 @@ func Run(app engine.App, opts Options) {
 		single.setDelivery(func(args launch) { w.post(func() { w.launched(args) }) })
 	}
 	attachToastActivation(w, w.engine)
-	w.rearmToastRepeats()
+	if fn, ok := winNotifyRearm.Get(); ok {
+		fn(w)
+	}
 	if opts.test != nil {
 		opts.test.ready <- w
 	} else if args.Task != "" {
@@ -883,7 +885,9 @@ func (w *window) serveMessages() {
 			w.closeAudio()
 			unwatchFrontmost()
 			stopWinSparkle()
-			stopToastRepeats()
+			if fn, ok := winNotifyStop.Get(); ok {
+				fn()
+			}
 			if !w.sessionEnding {
 				w.engine.Close()
 				engine.SyncStorage()
@@ -1067,7 +1071,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 		cache = eopts.CacheDir
 	}
 	w.dataDir = eopts.DataDir
-	imageload.UseDiskCache(cache)
+	winCacheDir = cache
 	w.cacheDir = cache
 	if opts.Perf && opts.test == nil || opts.test != nil && opts.test.options.FPS {
 		if opts.Hidden {
@@ -1681,10 +1685,14 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.popupMenu(it.Menu(), it.Point, it.Count)
 			continue
 		case driver.ItemTray:
-			w.applyTray(*it.Tray())
+			if fn, ok := winTrayApply.Get(); ok {
+				fn(w, *it.Tray())
+			}
 			continue
 		case driver.ItemTrayMenu:
-			w.trayMenu(it.Tray().ID, it.Menu(), it.Count)
+			if fn, ok := winTrayMenu.Get(); ok {
+				fn(w, it.Tray().ID, it.Menu(), it.Count)
+			}
 			continue
 		case driver.ItemCursorPoint:
 			p, ok := cursorPoint()
@@ -1743,13 +1751,11 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemKeepImage:
-			imageload.Keep(w, it.Value)
 			if fn, ok := winCanvasKeep.Get(); ok {
 				fn(w, it.Value)
 			}
 			continue
 		case driver.ItemReleaseImage:
-			imageload.Release(w, it.Value)
 			if fn, ok := winCanvasRelease.Get(); ok {
 				fn(w, it.Value)
 			}
@@ -1760,7 +1766,6 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemImageCacheLimit:
-			imageload.SetCacheLimit(it.Bytes)
 			if fn, ok := winCanvasLimit.Get(); ok {
 				fn(w, it.Bytes)
 			}
@@ -3005,7 +3010,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmAlert:
-		w.showAlert()
+		if fn, ok := winAlerts.Get(); ok {
+			fn(w)
+		}
 		return 0
 	case trayCallbackMessage:
 		w.trayMessage(lParam)
@@ -3513,7 +3520,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if fn, ok := winCanvasClose.Get(); ok {
 			fn(w)
 		}
-		w.removeTrays()
+		if fn, ok := winTrayRemoveAll.Get(); ok {
+			fn(w)
+		}
 		w.unregisterHotKeys()
 		if fn, ok := winPermissionClose.Get(); ok {
 			fn(w)

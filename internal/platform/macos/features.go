@@ -152,8 +152,9 @@ func (*surface) EnableVideo() {
 	}
 	videos.Store(&videoOps{
 		create: func(v *view) {
-			v.video = apple.NewVideo(v.native)
-			v.video.Dispatch = v.report
+			av := apple.NewVideo(v.native)
+			av.Dispatch = v.report
+			v.video = av
 		},
 		configure: func(v *view, c *driver.VideoConfig) {
 			if v.video == nil {
@@ -164,7 +165,7 @@ func (*surface) EnableVideo() {
 			v.video.Configure(c)
 			if c.HitTestAlpha > 0 && !c.Controls {
 				if s.pointer.videos == nil {
-					s.pointer.videos = make(map[*apple.Video]struct{})
+					s.pointer.videos = make(map[videoView]struct{})
 				}
 				s.pointer.videos[v.video] = struct{}{}
 			} else {

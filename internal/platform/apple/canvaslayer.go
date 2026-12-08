@@ -4,6 +4,7 @@ package apple
 
 import (
 	"math"
+	"sync"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -19,10 +20,15 @@ var (
 	cgContextDrawLayerInRect func(ctx uintptr, r CGRect, layer uintptr)
 )
 
-func loadCanvasLayer(cg uintptr) {
-	purego.RegisterLibFunc(&cgLayerCreateWithContext, cg, "CGLayerCreateWithContext")
-	registerSyscall(&cgLayerGetContext, cg, "CGLayerGetContext")
-	purego.RegisterLibFunc(&cgContextDrawLayerInRect, cg, "CGContextDrawLayerInRect")
+var canvasLayerOnce sync.Once
+
+func ensureCanvasLayer() {
+	canvasLayerOnce.Do(func() {
+		cg := cgLib
+		purego.RegisterLibFunc(&cgLayerCreateWithContext, cg, "CGLayerCreateWithContext")
+		registerSyscall(&cgLayerGetContext, cg, "CGLayerGetContext")
+		purego.RegisterLibFunc(&cgContextDrawLayerInRect, cg, "CGContextDrawLayerInRect")
+	})
 }
 
 // CanvasLayer is what a drawing's static part (driver.CanvasSplit)
@@ -41,6 +47,8 @@ type CanvasLayer struct {
 // image the part draws has not loaded yet, which the layer would miss.
 func NewCanvasLayer(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split driver.CanvasSplit,
 	w, h, scale float64, host CanvasHost) *CanvasLayer {
+	ensureCanvasLayer()
+	ensureCanvas()
 	pw, ph := int(math.Ceil(w*scale)), int(math.Ceil(h*scale))
 	if pw <= 0 || ph <= 0 || split.At <= 0 {
 		return nil

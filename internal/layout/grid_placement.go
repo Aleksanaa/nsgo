@@ -1,3 +1,5 @@
+//go:build !nsgo_nogrid
+
 package layout
 
 // Placing items in the grid and resolving the implicit grid

@@ -73,6 +73,7 @@ var (
 var (
 	libsMu     sync.RWMutex
 	loadedLibs = map[string]uintptr{}
+	cfLib      uintptr
 	cgLib      uintptr
 )
 
@@ -149,6 +150,7 @@ func constant(lib uintptr, name string) uintptr {
 func init() {
 	cf := load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+	cfLib = cf
 	cgLib = cg
 	registerSyscall(&cfRelease, cf, "CFRelease")
 	registerSyscall(&cfRetain, cf, "CFRetain")
@@ -164,9 +166,7 @@ func init() {
 	loadWord(cf)
 	loadSystem()
 	loadImage(cf, cg)
-	loadCanvas(cg)
-	loadAtlas(cf, cg)
-	loadCanvasLayer(cg)
+	loadSharedCG(cg)
 	loadBorders(cg)
 	qc := load("/System/Library/Frameworks/QuartzCore.framework/QuartzCore")
 	purego.RegisterLibFunc(&caCurrentMediaTime, qc, "CACurrentMediaTime")

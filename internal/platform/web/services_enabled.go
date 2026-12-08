@@ -43,6 +43,7 @@ var (
 	webAwakeKeep          driver.Service[func(*surface, uint32)]
 	webAwakeRelease       driver.Service[func(*surface, uint32)]
 	webAwakeClear         driver.Service[func(*surface)]
+	webAlerts             driver.Service[func(*surface, *driver.AlertConfig)]
 )
 
 // EnableImages implements driver.ImageEnabler.
@@ -176,3 +177,6 @@ func (*surface) EnableAwake() {
 	webAwakeRelease.Enable((*surface).releaseDisplayAwake)
 	webAwakeClear.Enable((*surface).clearDisplayHolds)
 }
+
+// EnableAlerts implements driver.AlertEnabler.
+func (*surface) EnableAlerts() { webAlerts.Enable((*surface).showAlert) }
