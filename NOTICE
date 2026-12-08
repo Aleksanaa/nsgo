@@ -122,8 +122,10 @@ dimension catalog, PNG alpha validation and incremental media set sync and
 reordering in cmd/nsgo/listings_media.go and cmd/nsgo/listings_appstore.go, the
 planned resumable release and metadata diff workflow in
 cmd/nsgo/publish_release.go, the Apple web-session agreements workflow in
-cmd/nsgo/publish_appstore_agreements.go, and the App Store Connect app-record
-creation flow in cmd/nsgo/publish_appstore_create.go follow App Store Connect CLI,
+cmd/nsgo/publish_appstore_agreements.go, the App Store Connect app-record
+creation flow in cmd/nsgo/publish_appstore_create.go, and the Developer Portal
+App Groups, iCloud containers, Services IDs and Bundle ID capability assignment
+flows in cmd/nsgo/apple_portal_ids.go follow App Store Connect CLI,
 https://github.com/rorkai/App-Store-Connect-CLI, under the MIT License:
 
 MIT License

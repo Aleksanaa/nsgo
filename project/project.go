@@ -399,6 +399,9 @@ type AppleConfig struct {
 	// AppAttest claims com.apple.developer.devicecheck.appattest-environment
 	// ("development" or "production") for iOS, tvOS and Mac App Store packages.
 	AppAttest string `yaml:"app_attest"`
+	// ServicesID is the Apple Developer Portal Services ID used for Sign in with
+	// Apple on the web and non-Apple platforms (e.g. com.example.app.web).
+	ServicesID string `yaml:"services_id"`
 	// Purchases puts StoreKit's library into macOS, iOS and tvOS packages.
 	Purchases bool `yaml:"purchases"`
 	// ICloud configures Apple iCloud key-value store and ubiquity document

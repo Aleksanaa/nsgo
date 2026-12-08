@@ -482,6 +482,8 @@ func TestLoadValidationErrors(t *testing.T) {
 		{"bad url scheme", "name: App\nurl_schemes: [https]\n", "belongs to the system"},
 		{"bad app link", "name: App\napp_links: ['https://example.com']\n", "app_links[0]"},
 		{"bad cloud container", "name: App\ncloud: {containers: [example.container]}\n", `must start with "iCloud."`},
+		{"bad services id", "name: App\napple: {services_id: not a service id}\n", "apple.services_id"},
+		{"services id matches bundle id", "name: App\nid: dev.example.app\napple: {services_id: dev.example.app}\n", "must differ from the app's bundle ID"},
 		{"bad privacy category", "name: App\napple: {privacy: {accessed_apis: {DiskSpace: [E174.1]}}}\n", "NSPrivacyAccessedAPICategory"},
 		{"bad apple minimum", "name: App\napple: {info: {MinimumOSVersion: '12.0'}}\n", "below the runtime minimum"},
 		{"bad license rule", "name: App\nlicenses: {unknown: ignore}\n", "licenses.unknown"},

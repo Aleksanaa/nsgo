@@ -712,6 +712,14 @@ func (c *Config) validateWidgets() error {
 	if g := c.Apple.AppGroup; g != "" && !appGroupPattern.MatchString(g) {
 		return fmt.Errorf("apple.app_group %q is not an app group, as group.com.example.app", g)
 	}
+	if s := c.Apple.ServicesID; s != "" {
+		if !utiPattern.MatchString(s) {
+			return fmt.Errorf("apple.services_id %q is not a reverse-DNS identifier, as %s.web", s, c.ID)
+		}
+		if s == c.ID {
+			return fmt.Errorf("apple.services_id %q must differ from the app's bundle ID", s)
+		}
+	}
 	return nil
 }
 

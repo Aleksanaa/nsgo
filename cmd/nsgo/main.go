@@ -46,9 +46,11 @@
 //	nsgo publish agreements [status|download|accept] [flags]
 //	                                                      check, download or accept Apple Developer Program agreements using a cached web session
 //	nsgo publish apple login|status|logout [flags]
-//	                                                      sign in to, inspect or clear a cached Apple web session for private App Store Connect endpoints
+//	                                                      sign in to, inspect or clear a cached Apple web session for private App Store Connect and Developer Portal endpoints
 //	nsgo publish apple create [-listings DIR] [-name N] [-bundle-id ID] [-sku SKU] [-primary-locale L] [-platform P] [-version V] [-company-name C] [-access full|limited] [-user ID] [-auto-rename=false] [-dry-run] [dir]
 //	                                                      create an App Store Connect app record from nsgo.yaml and store listings via a cached Apple web session (no-op if it already exists)
+//	nsgo publish apple ids [-dry-run] [-apple-id EMAIL] [-provider ID] [-developer-team TEAM] [dir]
+//	                                                      create missing App Groups, iCloud containers and Services IDs from nsgo.yaml and assign them to Bundle IDs in the Developer Portal
 //	nsgo publish appstore release [-platform P] [-version V] [-bundle-id ID] [-app-id ID] [-listings DIR] [dir]
 //	                                                      release an approved App Store version held for manual release
 //	nsgo publish appstore phased-release status|enable|pause|resume|complete|disable [-platform P] [-version V] [-bundle-id ID] [-app-id ID] [-listings DIR] [dir]
@@ -466,6 +468,7 @@ func usage() {
   nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
   nsgo publish apple login|status|logout [-apple-id EMAIL] [-provider ID] [-two-factor-code-command CMD]
   nsgo publish apple create [-listings DIR] [-name N] [-bundle-id ID] [-sku SKU] [-primary-locale L] [-platform P] [-version V] [-company-name C] [-access full|limited] [-user ID] [-auto-rename=false] [-dry-run] [dir]
+  nsgo publish apple ids [-dry-run] [-apple-id EMAIL] [-provider ID] [-developer-team TEAM] [dir]
   nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
   nsgo publish ios|macos [-group G,...] [-tester E,...] [-testflight FILE] [-listings DIR] [-uses-non-exempt-encryption=B] [-submit=B] [-notify=B] [-dry-run] [-paid] [-session FILE] [-json] <file>
   nsgo publish status [-store appstore|play|all] [-platform P] [-track T] [-watch] [-until C] [-interval D] [-timeout D] [-json] [dir]

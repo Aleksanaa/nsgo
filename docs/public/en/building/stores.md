@@ -563,6 +563,20 @@ nsgo publish -app-privacy                           # apply and publish App Priv
 - `nsgo publish apple status` checks the cached session; `nsgo publish apple logout` clears it.
 - Without `-app-privacy`, API-key listing uploads never read the web session or `app_privacy.yaml` / `app_privacy_details.json`. If `-app-privacy` runs without a valid cached session, API-key uploads complete normally and the privacy step fails with sign-in instructions.
 
+### Developer Portal App Groups, iCloud containers and Services IDs
+
+Apple's public App Store Connect API cannot create App Groups, iCloud containers or Services IDs, nor assign App Groups or iCloud containers to Bundle IDs. With the same cached Apple web session from `nsgo publish apple login`, opt in to sync what `nsgo.yaml` declares (`apple.app_group` or `group.<id>` for widgets, Live Activities, share extensions, App Clips and asset packs; `cloud.containers` / `icloud.containers` / `apple.icloud.containers`; and `apple.services_id`):
+
+```sh
+nsgo publish apple ids -dry-run                   # preview creates and Bundle ID assignments without changing anything
+nsgo publish apple ids                            # create missing identifiers and assign them to Bundle IDs idempotently
+nsgo publish apple ids -developer-team ABCDE12345 # pick a Developer Portal team explicitly on multi-team accounts
+```
+
+- Uses Apple Developer Portal's private web endpoints and an Apple ID web session rather than an API key; without a cached session it fails with sign-in instructions, leaving API-key steps unaffected.
+- iCloud containers are permanent in Apple Developer Portal and cannot be deleted; review `-dry-run` first.
+- After assignments change, regenerate or re-download the provisioning profiles for the affected Bundle IDs so the next store build grants them. A repeat run changes nothing.
+
 ### Store compliance
 
 Track each store's questionnaires; a store build reminds you of those still `false`:

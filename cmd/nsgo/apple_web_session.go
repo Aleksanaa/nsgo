@@ -2032,7 +2032,21 @@ func (c *appleWebClient) listDeveloperPortalTeams(ctx context.Context) ([]appleD
 	req.Header.Set("Accept", "application/json, text/javascript, */*; q=0.01")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
-	resp, err := c.httpClient.Do(req)
+	httpClient := *c.httpClient
+	prevCheck := httpClient.CheckRedirect
+	httpClient.CheckRedirect = func(redirect *http.Request, via []*http.Request) error {
+		if !sameApplePortalOrigin(req.URL, redirect.URL) {
+			return fmt.Errorf("%w: Developer Portal redirected to %s", errAppleWebSessionExpired, redirect.URL.Host)
+		}
+		if prevCheck != nil {
+			return prevCheck(redirect, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -2124,11 +2138,11 @@ func extractAppleServiceErrorCodes(body []byte) []string {
 	return codes
 }
 
-// --- CLI: nsgo publish apple login|status|logout|create ---
+// --- CLI: nsgo publish apple login|status|logout|create|ids ---
 
 func publishAppleWeb(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("publish apple: use login, status, logout or create")
+		return errors.New("publish apple: use login, status, logout, create or ids")
 	}
 	switch sub, rest := args[0], args[1:]; sub {
 	case "login":
@@ -2139,8 +2153,10 @@ func publishAppleWeb(ctx context.Context, args []string) error {
 		return publishAppleWebLogout(ctx, rest)
 	case "create":
 		return publishAppStoreCreateCommand(ctx, rest)
+	case "ids":
+		return publishApplePortalIDs(ctx, rest, appleWebClientOptions{})
 	default:
-		return fmt.Errorf("publish apple: unknown subcommand %q (use login, status, logout or create)", sub)
+		return fmt.Errorf("publish apple: unknown subcommand %q (use login, status, logout, create or ids)", sub)
 	}
 }
 
