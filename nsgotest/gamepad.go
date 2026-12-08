@@ -117,6 +117,7 @@ func (a *App) ConnectGamepad(id int, name string) {
 			ID:     id,
 			Name:   name,
 			Family: driver.GamepadFamily(gamepad.DetectFamily(0, 0, name)),
+			Mapped: true,
 		}
 	}
 	f.mu.Unlock()

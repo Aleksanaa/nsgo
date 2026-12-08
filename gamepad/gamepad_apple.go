@@ -556,6 +556,7 @@ func readGCController(id int, ctrl objc.ID) driver.GamepadState {
 		Name:      name,
 		Family:    driver.GamepadFamily(family),
 		CanRumble: canRumble,
+		Mapped:    true,
 	}
 
 	if ext != 0 {

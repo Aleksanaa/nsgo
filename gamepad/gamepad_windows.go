@@ -5,6 +5,7 @@ package gamepad
 import (
 	"fmt"
 	"math"
+	"slices"
 	"structs"
 	"sync"
 	"syscall"
@@ -111,40 +112,44 @@ type windowsSource struct {
 }
 
 func (w *windowsSource) Poll() []driver.GamepadState {
-	proc := loadXInput()
-	if proc == nil {
-		return nil
-	}
 	var out []driver.GamepadState
-	for slot := range xinputMaxUsers {
-		var st xinputState
-		r, _, _ := proc.Call(uintptr(slot), uintptr(unsafe.Pointer(&st)))
-		if r != 0 {
-			w.mu.Lock()
-			if w.connected[slot] {
-				w.connected[slot] = false
-				w.canRumble[slot] = false
-				if w.timers[slot] != nil {
-					w.timers[slot].Stop()
-					w.timers[slot] = nil
+	if proc := loadXInput(); proc != nil {
+		for slot := range xinputMaxUsers {
+			var st xinputState
+			r, _, _ := proc.Call(uintptr(slot), uintptr(unsafe.Pointer(&st)))
+			if r != 0 {
+				w.mu.Lock()
+				if w.connected[slot] {
+					w.connected[slot] = false
+					w.canRumble[slot] = false
+					if w.timers[slot] != nil {
+						w.timers[slot].Stop()
+						w.timers[slot] = nil
+					}
+					w.gens[slot]++
 				}
-				w.gens[slot]++
+				w.mu.Unlock()
+				continue
 			}
-			w.mu.Unlock()
-			continue
-		}
-		w.mu.Lock()
-		wasConnected := w.connected[slot]
-		canRumble := w.canRumble[slot]
-		w.mu.Unlock()
-		if !wasConnected {
-			canRumble = queryXInputCanRumble(slot)
 			w.mu.Lock()
-			w.connected[slot] = true
-			w.canRumble[slot] = canRumble
+			wasConnected := w.connected[slot]
+			canRumble := w.canRumble[slot]
 			w.mu.Unlock()
+			if !wasConnected {
+				canRumble = queryXInputCanRumble(slot)
+				w.mu.Lock()
+				w.connected[slot] = true
+				w.canRumble[slot] = canRumble
+				w.mu.Unlock()
+			}
+			out = append(out, mapXInputState(slot, st.gamepad, canRumble))
 		}
-		out = append(out, mapXInputState(slot, st.gamepad, canRumble))
+	}
+	if hidPads := winHID.poll(); len(hidPads) > 0 {
+		out = append(out, hidPads...)
+	}
+	if len(out) > 1 {
+		slices.SortFunc(out, func(a, b driver.GamepadState) int { return a.ID - b.ID })
 	}
 	return out
 }
@@ -177,32 +182,48 @@ func (w *windowsSource) connectedMask() uint8 {
 }
 
 func (w *windowsSource) Watch(onChange func()) func() {
-	if onChange == nil || loadXInput() == nil {
+	if onChange == nil {
 		return func() {}
 	}
-	done := make(chan struct{})
-	last := w.connectedMask()
-	go func() {
-		ticker := time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-ticker.C:
-				if cur := w.connectedMask(); cur != last {
-					last = cur
-					onChange()
+	stopHID := winHID.watch(onChange)
+	var stopXInput func()
+	if loadXInput() != nil {
+		done := make(chan struct{})
+		last := w.connectedMask()
+		go func() {
+			ticker := time.NewTicker(500 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+					if cur := w.connectedMask(); cur != last {
+						last = cur
+						onChange()
+					}
 				}
 			}
-		}
-	}()
+		}()
+		stopXInput = func() { close(done) }
+	}
 	var once sync.Once
-	return func() { once.Do(func() { close(done) }) }
+	return func() {
+		once.Do(func() {
+			if stopXInput != nil {
+				stopXInput()
+			}
+			stopHID()
+		})
+	}
 }
 
 func (w *windowsSource) Rumble(id int, lowFreq, highFreq float32, duration time.Duration) {
-	if loadXInput() == nil || xinputSetState == nil || id < 0 || id >= xinputMaxUsers {
+	if id >= xinputMaxUsers {
+		winHID.rumble(id, lowFreq, highFreq, duration)
+		return
+	}
+	if loadXInput() == nil || xinputSetState == nil || id < 0 {
 		return
 	}
 	vib := xinputVibration{
@@ -234,7 +255,11 @@ func (w *windowsSource) Rumble(id int, lowFreq, highFreq float32, duration time.
 }
 
 func (w *windowsSource) StopRumble(id int) {
-	if loadXInput() == nil || xinputSetState == nil || id < 0 || id >= xinputMaxUsers {
+	if id >= xinputMaxUsers {
+		winHID.stopRumble(id)
+		return
+	}
+	if loadXInput() == nil || xinputSetState == nil || id < 0 {
 		return
 	}
 	w.mu.Lock()
@@ -254,6 +279,7 @@ func mapXInputState(slot int, g xinputGamepad, canRumble bool) driver.GamepadSta
 		Name:      fmt.Sprintf("XInput Controller %d", slot+1),
 		Family:    driver.GamepadFamilyXbox,
 		CanRumble: canRumble,
+		Mapped:    true,
 	}
 	btn := func(mask uint16) float32 {
 		if g.buttons&mask != 0 {

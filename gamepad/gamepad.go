@@ -72,6 +72,9 @@ const (
 )
 
 // Pad is a connected game controller's state in the W3C Standard Gamepad layout.
+// Mapped reports whether the controller has a known standard mapping (either
+// from the platform/browser or the controller mapping database); when false,
+// Buttons and Axes hold raw device-order indices.
 type Pad struct {
 	ID        int
 	Name      string
@@ -79,6 +82,7 @@ type Pad struct {
 	ProductID uint16
 	Family    Family
 	CanRumble bool
+	Mapped    bool
 	Buttons   [ButtonCount]float32
 	Axes      [AxisCount]float32
 }
@@ -107,6 +111,7 @@ type padIdentity struct {
 	ProductID uint16
 	Family    Family
 	CanRumble bool
+	Mapped    bool
 }
 
 type activeRumble struct {
@@ -476,6 +481,7 @@ func fromDriverPads(in []driver.GamepadState) []Pad {
 			ProductID: s.ProductID,
 			Family:    Family(s.Family),
 			CanRumble: s.CanRumble,
+			Mapped:    s.Mapped,
 			Buttons:   s.Buttons,
 			Axes:      s.Axes,
 		}
@@ -497,6 +503,7 @@ func padIdentities(pads []Pad) []padIdentity {
 			ProductID: p.ProductID,
 			Family:    p.Family,
 			CanRumble: p.CanRumble,
+			Mapped:    p.Mapped,
 		}
 	}
 	return ids

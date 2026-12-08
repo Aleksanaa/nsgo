@@ -18,7 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// Linux input event constants from <linux/input.h> and <linux/input-event-codes.h>.
+// Linux input event constants from <linux/input.h>.
 const (
 	evSyn = 0x00
 	evKey = 0x01
@@ -30,41 +30,6 @@ const (
 	// Force-feedback rumble constants.
 	ffRumble = 0x50
 	ffMax    = 0x7f
-
-	// Gamepad face & shoulder buttons.
-	btnJoystick = 0x120
-	btnSouth    = 0x130 // BTN_SOUTH / BTN_A
-	btnEast     = 0x131 // BTN_EAST / BTN_B
-	btnNorth    = 0x133 // BTN_NORTH / BTN_X (top face button)
-	btnWest     = 0x134 // BTN_WEST / BTN_Y (left face button)
-	btnTL       = 0x136 // Left bumper
-	btnTR       = 0x137 // Right bumper
-	btnTL2      = 0x138 // Left trigger (digital)
-	btnTR2      = 0x139 // Right trigger (digital)
-	btnSelect   = 0x13a
-	btnStart    = 0x13b
-	btnMode     = 0x13c // Home / Guide
-	btnThumbL   = 0x13d
-	btnThumbR   = 0x13e
-
-	// Digital D-pad buttons.
-	btnDPadUp    = 0x220
-	btnDPadDown  = 0x221
-	btnDPadLeft  = 0x222
-	btnDPadRight = 0x223
-
-	keyMax = 0x2ff
-
-	// Absolute axes.
-	absX     = 0x00
-	absY     = 0x01
-	absZ     = 0x02 // Left trigger (analog)
-	absRX    = 0x03
-	absRY    = 0x04
-	absRZ    = 0x05 // Right trigger (analog)
-	absHat0X = 0x10
-	absHat0Y = 0x11
-	absMax   = 0x3f
 
 	// Linux ioctl direction/bit encoding (identical on amd64 and arm64).
 	iocNRShift   = 0
@@ -142,8 +107,7 @@ type evdevDevice struct {
 	fd         int
 	name       string
 	ffEffectID int16
-	absInfo    map[uint16]evdevAbsInfo
-	hasTrigger [2]bool // true when ABS_Z / ABS_RZ reports analog triggers
+	mapper     *evdevMapper
 	state      driver.GamepadState
 }
 
@@ -179,6 +143,7 @@ func (l *linuxSource) Poll() []driver.GamepadState {
 	}
 	out := make([]driver.GamepadState, 0, len(l.devices))
 	for _, dev := range l.devices {
+		dev.mapper.apply(&dev.state)
 		out = append(out, dev.state)
 	}
 	slices.SortFunc(out, func(a, b driver.GamepadState) int { return a.ID - b.ID })
@@ -335,22 +300,36 @@ func openEvdevGamepad(path string, id int) *evdevDevice {
 		_ = syscall.Close(fd)
 		return nil
 	}
-	if !testBit(evBits[:], evKey) {
+	if !testEvdevBit(evBits[:], evKey) {
 		_ = syscall.Close(fd)
 		return nil
 	}
-	var keyBits [(keyMax / 8) + 1]byte
+	var keyBits [(evdevKeyMax / 8) + 1]byte
 	if err := ioctlBytes(fd, eviocGBit(evKey, uintptr(len(keyBits))), keyBits[:]); err != nil {
 		_ = syscall.Close(fd)
 		return nil
 	}
-	var absBits [(absMax / 8) + 1]byte
-	if testBit(evBits[:], evAbs) {
+	var absBits [(evdevAbsMax / 8) + 1]byte
+	if testEvdevBit(evBits[:], evAbs) {
 		_ = ioctlBytes(fd, eviocGBit(evAbs, uintptr(len(absBits))), absBits[:])
 	}
-	isGamepad := testBit(keyBits[:], btnSouth) ||
-		testBit(keyBits[:], btnEast) ||
-		(testBit(keyBits[:], btnJoystick) && testBit(absBits[:], absX) && testBit(absBits[:], absY))
+
+	var inID evdevInputID
+	var vid, pid uint16
+	if ioctlPtr(fd, eviocGID(), unsafe.Pointer(&inID)) == nil {
+		vid = inID.vendor
+		pid = inID.product
+	}
+
+	isGamepad := testEvdevBit(keyBits[:], evdevBtnSouth) ||
+		testEvdevBit(keyBits[:], evdevBtnEast) ||
+		(testEvdevBit(keyBits[:], evdevBtnJoystick) && testEvdevBit(absBits[:], evdevAbsX) && testEvdevBit(absBits[:], evdevAbsY))
+	if !isGamepad && (vid != 0 || pid != 0) && (testEvdevBit(keyBits[:], evdevBtnJoystick) || testEvdevBit(evBits[:], evAbs)) {
+		guid := makeSDLGUID(inID.bustype, vid, pid, inID.version)
+		if globalMappingDB().lookup(guid, mappingPlatformLinux, false) != nil {
+			isGamepad = true
+		}
+	}
 	if !isGamepad {
 		_ = syscall.Close(fd)
 		return nil
@@ -364,19 +343,38 @@ func openEvdevGamepad(path string, id int) *evdevDevice {
 		}
 	}
 
-	var inID evdevInputID
-	var vid, pid uint16
-	if ioctlPtr(fd, eviocGID(), unsafe.Pointer(&inID)) == nil {
-		vid = inID.vendor
-		pid = inID.product
-	}
-
 	canRumble := false
-	if writable && testBit(evBits[:], evFF) {
+	if writable && testEvdevBit(evBits[:], evFF) {
 		var ffBits [(ffMax / 8) + 1]byte
-		if ioctlBytes(fd, eviocGBit(evFF, uintptr(len(ffBits))), ffBits[:]) == nil && testBit(ffBits[:], ffRumble) {
+		if ioctlBytes(fd, eviocGBit(evFF, uintptr(len(ffBits))), ffBits[:]) == nil && testEvdevBit(ffBits[:], ffRumble) {
 			canRumble = true
 		}
+	}
+
+	absRanges := map[uint16]evdevAxisRange{}
+	initialAbs := map[uint16]int32{}
+	for code := 0; code <= evdevAbsMax; code++ {
+		if code >= evdevAbsMTSlot && code <= evdevAbsMTMax {
+			continue
+		}
+		if !testEvdevBit(absBits[:], code) {
+			continue
+		}
+		var info evdevAbsInfo
+		if err := ioctlPtr(fd, eviocGAbs(uintptr(code)), unsafe.Pointer(&info)); err == nil {
+			c := uint16(code)
+			absRanges[c] = evdevAxisRange{
+				minimum: info.minimum,
+				maximum: info.maximum,
+				flat:    info.flat,
+			}
+			initialAbs[c] = info.value
+		}
+	}
+
+	mapper := newEvdevMapper(globalMappingDB(), inID.bustype, vid, pid, inID.version, keyBits[:], absBits[:], absRanges)
+	for code, val := range initialAbs {
+		mapper.setAbs(code, val)
 	}
 
 	dev := &evdevDevice{
@@ -385,7 +383,7 @@ func openEvdevGamepad(path string, id int) *evdevDevice {
 		fd:         fd,
 		name:       name,
 		ffEffectID: -1,
-		absInfo:    map[uint16]evdevAbsInfo{},
+		mapper:     mapper,
 		state: driver.GamepadState{
 			ID:        id,
 			Name:      name,
@@ -395,22 +393,8 @@ func openEvdevGamepad(path string, id int) *evdevDevice {
 			CanRumble: canRumble,
 		},
 	}
-	for _, code := range []uint16{absX, absY, absZ, absRX, absRY, absRZ, absHat0X, absHat0Y} {
-		if !testBit(absBits[:], int(code)) {
-			continue
-		}
-		var info evdevAbsInfo
-		if err := ioctlPtr(fd, eviocGAbs(uintptr(code)), unsafe.Pointer(&info)); err == nil {
-			dev.absInfo[code] = info
-			if code == absZ {
-				dev.hasTrigger[0] = true
-			} else if code == absRZ {
-				dev.hasTrigger[1] = true
-			}
-			dev.applyAbs(code, info.value)
-		}
-	}
 	dev.resyncKeys()
+	dev.mapper.apply(&dev.state)
 	return dev
 }
 
@@ -437,30 +421,29 @@ func (d *evdevDevice) close() {
 }
 
 func (d *evdevDevice) resyncKeys() {
-	var pressed [(keyMax / 8) + 1]byte
+	var pressed [(evdevKeyMax / 8) + 1]byte
 	if err := ioctlBytes(d.fd, eviocGKey(uintptr(len(pressed))), pressed[:]); err != nil {
 		return
 	}
-	for _, code := range []uint16{
-		btnSouth, btnEast, btnWest, btnNorth,
-		btnTL, btnTR, btnTL2, btnTR2,
-		btnSelect, btnStart, btnThumbL, btnThumbR, btnMode,
-		btnDPadUp, btnDPadDown, btnDPadLeft, btnDPadRight,
-	} {
-		if testBit(pressed[:], int(code)) {
-			d.applyKey(code, 1)
+	for _, code := range d.mapper.keyCodes {
+		if testEvdevBit(pressed[:], int(code)) {
+			d.mapper.setKey(code, 1)
 		} else {
-			d.applyKey(code, 0)
+			d.mapper.setKey(code, 0)
 		}
 	}
 }
 
 func (d *evdevDevice) resyncAbs() {
-	for code := range d.absInfo {
+	for _, code := range d.mapper.absCodes {
 		var info evdevAbsInfo
 		if err := ioctlPtr(d.fd, eviocGAbs(uintptr(code)), unsafe.Pointer(&info)); err == nil {
-			d.absInfo[code] = info
-			d.applyAbs(code, info.value)
+			d.mapper.setAbsRange(code, evdevAxisRange{
+				minimum: info.minimum,
+				maximum: info.maximum,
+				flat:    info.flat,
+			})
+			d.mapper.setAbs(code, info.value)
 		}
 	}
 }
@@ -485,9 +468,9 @@ func (d *evdevDevice) drain() bool {
 			ev := events[i]
 			switch ev.typ {
 			case evKey:
-				d.applyKey(ev.code, ev.value)
+				d.mapper.setKey(ev.code, ev.value)
 			case evAbs:
-				d.applyAbs(ev.code, ev.value)
+				d.mapper.setAbs(ev.code, ev.value)
 			case evSyn:
 				if ev.code == synDropped {
 					d.resyncKeys()
@@ -499,106 +482,6 @@ func (d *evdevDevice) drain() bool {
 			return true
 		}
 	}
-}
-
-func (d *evdevDevice) applyKey(code uint16, value int32) {
-	var v float32
-	if value != 0 {
-		v = 1
-	}
-	switch code {
-	case btnSouth:
-		d.state.Buttons[ButtonSouth] = v
-	case btnEast:
-		d.state.Buttons[ButtonEast] = v
-	case btnWest:
-		d.state.Buttons[ButtonWest] = v
-	case btnNorth:
-		d.state.Buttons[ButtonNorth] = v
-	case btnTL:
-		d.state.Buttons[ButtonLB] = v
-	case btnTR:
-		d.state.Buttons[ButtonRB] = v
-	case btnTL2:
-		if !d.hasTrigger[0] {
-			d.state.Buttons[ButtonLT] = v
-		}
-	case btnTR2:
-		if !d.hasTrigger[1] {
-			d.state.Buttons[ButtonRT] = v
-		}
-	case btnSelect:
-		d.state.Buttons[ButtonBack] = v
-	case btnStart:
-		d.state.Buttons[ButtonStart] = v
-	case btnThumbL:
-		d.state.Buttons[ButtonLeftStick] = v
-	case btnThumbR:
-		d.state.Buttons[ButtonRightStick] = v
-	case btnMode:
-		d.state.Buttons[ButtonHome] = v
-	case btnDPadUp:
-		d.state.Buttons[ButtonDPadUp] = v
-	case btnDPadDown:
-		d.state.Buttons[ButtonDPadDown] = v
-	case btnDPadLeft:
-		d.state.Buttons[ButtonDPadLeft] = v
-	case btnDPadRight:
-		d.state.Buttons[ButtonDPadRight] = v
-	}
-}
-
-func (d *evdevDevice) applyAbs(code uint16, value int32) {
-	info, ok := d.absInfo[code]
-	switch code {
-	case absX:
-		if ok {
-			d.state.Axes[AxisLeftX] = normalizeEvdevAxis(value, info.minimum, info.maximum, info.flat)
-		}
-	case absY:
-		if ok {
-			d.state.Axes[AxisLeftY] = normalizeEvdevAxis(value, info.minimum, info.maximum, info.flat)
-		}
-	case absRX:
-		if ok {
-			d.state.Axes[AxisRightX] = normalizeEvdevAxis(value, info.minimum, info.maximum, info.flat)
-		}
-	case absRY:
-		if ok {
-			d.state.Axes[AxisRightY] = normalizeEvdevAxis(value, info.minimum, info.maximum, info.flat)
-		}
-	case absZ:
-		if ok {
-			d.state.Buttons[ButtonLT] = normalizeEvdevTrigger(value, info.minimum, info.maximum)
-		}
-	case absRZ:
-		if ok {
-			d.state.Buttons[ButtonRT] = normalizeEvdevTrigger(value, info.minimum, info.maximum)
-		}
-	case absHat0X:
-		d.state.Buttons[ButtonDPadLeft] = 0
-		d.state.Buttons[ButtonDPadRight] = 0
-		if value < 0 {
-			d.state.Buttons[ButtonDPadLeft] = 1
-		} else if value > 0 {
-			d.state.Buttons[ButtonDPadRight] = 1
-		}
-	case absHat0Y:
-		d.state.Buttons[ButtonDPadUp] = 0
-		d.state.Buttons[ButtonDPadDown] = 0
-		if value < 0 {
-			d.state.Buttons[ButtonDPadUp] = 1
-		} else if value > 0 {
-			d.state.Buttons[ButtonDPadDown] = 1
-		}
-	}
-}
-
-func testBit(bits []byte, bit int) bool {
-	if bit < 0 || bit/8 >= len(bits) {
-		return false
-	}
-	return bits[bit/8]&(1<<(uint(bit)%8)) != 0
 }
 
 func ioctlBytes(fd int, req uintptr, buf []byte) error {

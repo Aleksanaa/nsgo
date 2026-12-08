@@ -50,23 +50,14 @@ func (w *webSource) Poll() []driver.GamepadState {
 			continue
 		}
 		rawID := gp.Get("id").String()
-		vid, pid := parseWebGamepadID(rawID)
-		name := rawID
-		if name == "" {
-			name = "Gamepad"
-		}
+		browserMapping := gp.Get("mapping").String()
 		act := gp.Get("vibrationActuator")
 		canRumble := act.Truthy() && act.Get("playEffect").Type() == js.TypeFunction
-		st := driver.GamepadState{
-			ID:        gp.Get("index").Int(),
-			Name:      name,
-			VendorID:  vid,
-			ProductID: pid,
-			Family:    driver.GamepadFamily(DetectFamily(vid, pid, rawID)),
-			CanRumble: canRumble,
-		}
+
+		var rawButtons []float32
 		if buttons := gp.Get("buttons"); buttons.Truthy() {
-			bn := min(buttons.Length(), ButtonCount)
+			bn := min(buttons.Length(), 64)
+			rawButtons = make([]float32, bn)
 			for b := range bn {
 				btn := buttons.Index(b)
 				if !btn.Truthy() {
@@ -76,15 +67,18 @@ func (w *webSource) Poll() []driver.GamepadState {
 				if v == 0 && btn.Get("pressed").Bool() {
 					v = 1
 				}
-				st.Buttons[b] = clamp01(v)
+				rawButtons[b] = v
 			}
 		}
+		var rawAxes []float32
 		if axes := gp.Get("axes"); axes.Truthy() {
-			an := min(axes.Length(), AxisCount)
+			an := min(axes.Length(), 32)
+			rawAxes = make([]float32, an)
 			for a := range an {
-				st.Axes[a] = clampAxis(float32(axes.Index(a).Float()))
+				rawAxes[a] = float32(axes.Index(a).Float())
 			}
 		}
+		st := mapWebGamepad(globalMappingDB(), gp.Get("index").Int(), rawID, browserMapping, rawButtons, rawAxes, canRumble)
 		out = append(out, st)
 	}
 	slices.SortFunc(out, func(a, b driver.GamepadState) int { return a.ID - b.ID })

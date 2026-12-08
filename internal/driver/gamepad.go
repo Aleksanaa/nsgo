@@ -38,6 +38,8 @@ func (f GamepadFamily) String() string {
 }
 
 // GamepadState is one connected game controller's state in the W3C Standard Gamepad layout.
+// Mapped reports whether the controller's buttons and axes are mapped to the
+// standard layout; when false, they contain raw device-order indices.
 type GamepadState struct {
 	ID        int
 	Name      string
@@ -45,6 +47,7 @@ type GamepadState struct {
 	ProductID uint16
 	Family    GamepadFamily
 	CanRumble bool
+	Mapped    bool
 	Buttons   [GamepadButtonCount]float32
 	Axes      [GamepadAxisCount]float32
 }
@@ -117,6 +120,7 @@ func ReportGamepadConnectInfo(id int, name string, vendorID, productID uint16, c
 		p.VendorID = vendorID
 		p.ProductID = productID
 		p.CanRumble = canRumble
+		p.Mapped = true
 	} else {
 		platformGamepads.pads[id] = &GamepadState{
 			ID:        id,
@@ -124,6 +128,7 @@ func ReportGamepadConnectInfo(id int, name string, vendorID, productID uint16, c
 			VendorID:  vendorID,
 			ProductID: productID,
 			CanRumble: canRumble,
+			Mapped:    true,
 		}
 	}
 	watchers := snapshotGamepadWatchersLocked()
