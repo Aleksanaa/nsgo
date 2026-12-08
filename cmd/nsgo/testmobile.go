@@ -380,12 +380,24 @@ func copyFromIOSContainer(ctx context.Context, device, id, file string) ([]byte,
 	}
 	defer os.RemoveAll(dir)
 	dst := filepath.Join(dir, "shot.png")
-	cmd := exec.CommandContext(ctx, "xcrun", "devicectl", "device", "copy", "from", "--device", device,
-		"--domain-type", "appDataContainer", "--domain-identifier", id, "--source", file, "--destination", dst)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	// The device's connection can time out a transfer now and then, as it can any devicectl request; copying again is harmless.
+	for attempt := range 3 {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Second):
+			}
+		}
+		cmd := exec.CommandContext(ctx, "xcrun", "devicectl", "device", "copy", "from", "--device", device,
+			"--domain-type", "appDataContainer", "--domain-identifier", id, "--source", file, "--destination", dst)
+		out, runErr := cmd.CombinedOutput()
+		if runErr == nil {
+			return os.ReadFile(dst)
+		}
+		err = fmt.Errorf("%w: %s", runErr, strings.TrimSpace(string(out)))
 	}
-	return os.ReadFile(dst)
+	return nil, err
 }
 
 // iosDeviceTestProcess connects both bridged app streams to the marked-run reader: Go writes panic diagnostics to stderr, including failures before the first test begins. Discarding stderr leaves only devicectl's exit status.
