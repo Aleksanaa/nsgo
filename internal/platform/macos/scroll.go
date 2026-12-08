@@ -25,7 +25,7 @@ import (
 // (commitPending): a press, a mouse move, a scroll gesture's start, a
 // selection.
 //
-// A scroll view moves along its main axis only. Trackpads follow the system: a gesture rubber-bands past the edges unless NoBounces and springs back when the fingers lift, and the momentum after it is the system's, shown in step with the display (scrollbar.Resampler), which bounces at the edge it reaches; snapping views snap from the release instead. Mouse wheels move 40 points a line, as Safari and Chrome do, stop at the edges, and snapping views settle once the notches stop. A scroll stays on the view it began in: a gesture and its momentum until they end, wheel notches while they come within 200 ms. Mouse drags never scroll; the mouse drags the indicator as a scroll bar. Pulling a refreshable view past its top refreshes it, and a spinner, or the app's own indicator, keeps room above the content while it refreshes. A view that zooms moves along both axes instead (zoom.go). DecelerationRate shapes only snaps; the keyboard props do nothing on the Mac, as in NSH.
+// A scroll view moves along its main axis only. Trackpads follow the system: a gesture rubber-bands past the edges unless NoBounces and springs back when the fingers lift, and the momentum after it is the system's, shown in step with the display (scrollbar.Resampler), which bounces at the edge it reaches; snapping views snap from the release instead. Mouse wheels move 40 points a line, as Safari and Chrome do, ease there as NSGo's other desktops do, stop at the edges, and snapping views settle once the notches stop. A scroll stays on the view it began in: a gesture and its momentum until they end, wheel notches while they come within 200 ms. Mouse drags never scroll; the mouse drags the indicator as a scroll bar. Pulling a refreshable view past its top refreshes it, and a spinner, or the app's own indicator, keeps room above the content while it refreshes. A view that zooms moves along both axes instead (zoom.go). DecelerationRate shapes only snaps; the keyboard props do nothing on the Mac, as in NSH.
 
 const (
 	// wheelLine is how far a mouse wheel's line scrolls, as in Safari and Chrome on the Mac, and wheelLatch how long its notches stay on the view they began on.
@@ -57,7 +57,8 @@ const (
 	onThumb
 	// wheeling: wheel or trackpad input, the last at last and total
 	// points so far; gesture for a trackpad's, whose deltas put the
-	// offset at raw before the rubber band.
+	// offset at raw before the rubber band. A mouse wheel's eases from
+	// from to to, from start for duration, while duration is set.
 	wheeling
 	// awaitingMomentum: a trackpad gesture ended at last, let go at
 	// velocity; the system's momentum may follow.
@@ -577,7 +578,7 @@ func (v *view) tickScroll(t time.Duration) bool {
 			s.resampled.Reset()
 		}
 	}
-	_, hi := v.limits()
+	lo, hi := v.limits()
 	switch p = s.phase; {
 	case p.kind == easing:
 		k := float64(t-p.start) / float64(p.duration)
@@ -594,6 +595,13 @@ func (v *view) tickScroll(t time.Duration) bool {
 			if p.settles {
 				v.scrollEnded()
 			}
+		}
+	case p.kind == wheeling && !p.gesture && p.duration > 0:
+		// A mouse wheel eases, never further past an edge than it began.
+		k := float64(t-p.start) / float64(p.duration)
+		v.moveTo(min(max(p.from+(p.to-p.from)*driver.Points(scrollbar.EaseOut(k)), min(lo, p.from)), max(hi, p.from)))
+		if k >= 1 {
+			s.phase.duration = 0
 		}
 	case p.kind == wheeling && !p.gesture && t-p.last > scrollbar.WheelIdle:
 		// A mouse wheel came to rest: a snapping view moves on to the next
@@ -927,6 +935,8 @@ func (v *view) scrollBy(d driver.Point) {
 		p.from += by
 	case wheeling:
 		p.raw += by
+		p.from += by
+		p.to += by
 	case easing:
 		p.from += by
 		p.to += by
@@ -1073,7 +1083,9 @@ func (v *view) wheelBegin() {
 }
 
 // wheelBy scrolls by wheel deltas (dx, dy) of an event at at. Outside a
-// gesture it is a mouse wheel's, which settles by itself once it stops.
+// gesture it is a mouse wheel's, which eases there over
+// scrollbar.Animation, as on Windows and Linux, unless the user turned
+// animation effects off, and settles by itself once it stops.
 func (v *view) wheelBy(dx, dy driver.Points, at time.Duration) {
 	s := v.sc
 	if s.config.Behavior.NoScroll {
@@ -1096,15 +1108,30 @@ func (v *view) wheelBy(dx, dy driver.Points, at time.Duration) {
 		p.raw += d
 		to = scrollbar.Dragged(p.raw, lo, hi, v.viewport(), !s.config.Behavior.NoBounces)
 	} else {
+		// Turns while the wheel eases go on from where it is going, so
+		// fast turns keep their distance; a reversed one from what shows.
+		base := pos
+		if p.duration > 0 && (p.to-pos)*d >= 0 {
+			base = min(max(p.to, min(lo, pos)), max(hi, pos))
+		}
 		// Past an edge (the spinner's room), wheels only move back.
-		to = min(max(pos+d, min(lo, pos)), max(hi, pos))
+		to = min(max(base+d, min(lo, base)), max(hi, base))
 		p.raw = to
+		if to != base || base == pos {
+			p.from, p.to, p.start, p.duration = pos, to, mediaTime(), 0
+			if to != pos {
+				p.duration = scrollbar.Animation
+			}
+		}
 	}
 	p.total += d
 	p.last = mediaTime()
-	if p.gesture {
+	switch {
+	case p.gesture:
 		v.feed(to, at)
-	} else {
+	case v.surface.motionReduced() || apple.Msg(v.native, selWindow) == 0:
+		// No frames come out of a window.
+		p.duration = 0
 		v.moveTo(to)
 	}
 	v.tickOn()
