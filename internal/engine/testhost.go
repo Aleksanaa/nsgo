@@ -42,7 +42,7 @@ func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 		// A geometry measured at the surface's size is not the test's.
 		o.Size, o.Geometry = t.Size, driver.Geometry{}
 	}
-	o.Observe, o.Event = t.Observe, t.Event
+	o.Observe, o.Event, o.FrameRate = t.Observe, t.Event, t.FrameRate
 	o.TakePhoto, o.ScanCode = t.TakePhoto, t.ScanCode
 	o.Answer = t.Answer
 	o.DiskSpace = &t.DiskSpace

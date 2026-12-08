@@ -22,6 +22,14 @@ type Overlay struct {
 	env driver.Environment
 }
 
+// PreferredFrameRate returns the frame rate range the overlay last requested, or the zero range when none was requested or it has closed.
+func (o *Overlay) PreferredFrameRate() core.FrameRateRange {
+	if o == nil || o.tree == nil {
+		return core.FrameRateRange{}
+	}
+	return o.tree.PreferredFrameRate()
+}
+
 // RevokeOverlayPermission takes the app's permission to show overlays away, as the user does in the system's settings: an overlay open ends, OverlayEndRevoked, and settles.
 func (a *App) RevokeOverlayPermission() {
 	a.t.Helper()

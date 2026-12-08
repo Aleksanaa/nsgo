@@ -79,8 +79,9 @@ type target struct {
 	surface testhost.Surface
 	// source is the first native surface, which owns the engine's barrier.
 	source testhost.Surface
-	// owner is the target that follows all of this app's surfaces.
-	owner *target
+	// owner is the target that follows all of this app's surfaces; surfaceID is this surface's ID when owner != nil.
+	owner     *target
+	surfaceID uint32
 	// live is set for a running app's surface the automation follows (automation.go), whose model also drops the alerts the user answers.
 	live bool
 	// quiet reports whether the last settle came to quiet before settleWait.
@@ -111,6 +112,8 @@ type target struct {
 	answered map[core.Permission]bool
 	taken    map[takenRequest]func(driver.Event)
 	applying uint32
+	// frameRates keeps the last preferred frame rate range reported for each surface ID; mu guards it.
+	frameRates map[uint32]core.FrameRateRange
 }
 
 // takenRequest names a request a surface's batch carries: its surface's number and the request's.
@@ -420,6 +423,7 @@ func (a *App) targetOptions(t *target) testhost.Options {
 		FPS:        os.Getenv("NSGO_TEST_FPS") != "",
 		Observe:    t.observe,
 		Event:      t.surfaceEvent,
+		FrameRate:  t.observeFrameRate,
 		PickImages: pickImages,
 		TakePhoto:  takePhoto,
 		ScanCode:   scanCode,
@@ -534,6 +538,9 @@ func (t *target) applySurface(u targetUpdate) {
 			a.apply(u.batch)
 		}
 		a.closeSurface(u.surface)
+		t.mu.Lock()
+		delete(t.frameRates, u.surface)
+		t.mu.Unlock()
 		if u.main {
 			t.mainClosed()
 		}
@@ -551,10 +558,30 @@ func (t *target) applySurface(u targetUpdate) {
 		return
 	}
 	if s.model.target == nil {
-		s.model.target = &target{a: s.model, owner: t, surface: t.windowSurface(u.surface)}
+		s.model.target = &target{a: s.model, owner: t, surfaceID: u.surface, surface: t.windowSurface(u.surface)}
 	}
 	a.applyAside(u.batch)
 	s.model.applySurface(u.batch)
+}
+
+func (t *target) observeFrameRate(surface uint32, rate core.FrameRateRange) {
+	t.mu.Lock()
+	if t.frameRates == nil {
+		t.frameRates = map[uint32]core.FrameRateRange{}
+	}
+	t.frameRates[surface] = rate
+	t.mu.Unlock()
+}
+
+func (t *target) preferredFrameRate() core.FrameRateRange {
+	root := t.root()
+	root.mu.Lock()
+	defer root.mu.Unlock()
+	id := t.surfaceID
+	if t.owner == nil && root.windowed {
+		id = root.main
+	}
+	return root.frameRates[id]
 }
 
 func (t *target) windowSurface(id uint32) testhost.Surface {

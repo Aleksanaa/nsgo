@@ -258,10 +258,11 @@ type Options struct {
 	// main thread: a platform whose scheduler would put it on slower
 	// cores raises its priority here.
 	Thread func()
-	// Observe sees each batch of every surface before the platform does, and Event each event the platform reports, with the surface's number (0 for the first), as a test host follows the app; Pin turns each environment the platform reports into the app's. None may block.
-	Observe func(surface uint32, b *driver.MountBatch)
-	Event   func(surface uint32, ev driver.Event)
-	Pin     func(driver.Environment) driver.Environment
+	// Observe sees each batch of every surface before the platform does, Event each event the platform reports, and FrameRate each preferred frame rate change, with the surface's number (0 for the first), as a test host follows the app; Pin turns each environment the platform reports into the app's. None may block.
+	Observe   func(surface uint32, b *driver.MountBatch)
+	Event     func(surface uint32, ev driver.Event)
+	FrameRate func(surface uint32, rate core.FrameRateRange)
+	Pin       func(driver.Environment) driver.Environment
 	// Clipboard, with Observe, is the clipboard of a test's own, which
 	// the app's clipboard commands use instead of the platform's.
 	Clipboard *driver.MemoryClipboard
@@ -589,6 +590,9 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		// The platform owns the display frame: the engine only asks.
 		RequestSurfaceFrame: requestFrame,
 		SetFrameRate: func(id uint32, rate core.FrameRateRange) {
+			if opts.FrameRate != nil {
+				opts.FrameRate(id, rate)
+			}
 			if s := surfaces[id]; s != nil {
 				setPreferredFrameRate(s.p, driver.FrameRateRange(rate))
 			}

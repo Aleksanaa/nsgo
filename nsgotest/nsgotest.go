@@ -38,6 +38,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -185,6 +186,15 @@ func Trace(w io.Writer) Option {
 // ManualFrames keeps steps and waits from taking display frames so a test can inspect animations and style transitions as it advances the clock.
 func ManualFrames() Option {
 	return func(a *App) { a.manualFrames = true }
+}
+
+// DisplayRate sets the refresh rate in Hz of the display the headless
+// runner simulates: Advance, gestures and animations step by one frame
+// of that rate instead of the default 60 Hz. hz must be a positive finite
+// rate. Under `nsgo test -target` it skips, as a platform drives its own
+// display frames.
+func DisplayRate(hz float64) Option {
+	return func(a *App) { a.displayRate, a.displayRateSet = hz, true }
 }
 
 // Measure runs the app as it runs for its users, for a measurement on a target: on the system's clock, so Advance waits as long as it moves, with its own commits unchecked, whose check otherwise lays every node out again, and with steps that wait only for what animates to rest, not for the app to stop committing. Headless, it does nothing.
@@ -649,6 +659,10 @@ type App struct {
 	target *target
 	// manualFrames keeps steps from waiting for animations.
 	manualFrames bool
+	// displayRate and displayRateSet hold DisplayRate's configuration; displayFrame is the resolved frame interval (0 means driver.FrameInterval).
+	displayRate    float64
+	displayRateSet bool
+	displayFrame   time.Duration
 	// measure runs a target's app as its users do (Measure).
 	measure bool
 	// host is the embedding host's channel, nil without one.
@@ -743,6 +757,13 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	if a.Clock == nil {
 		t.Fatalf("nsgotest: the Clock option needs a clock, not nil")
 	}
+	if a.displayRateSet {
+		interval, ok := displayFrameInterval(a.displayRate)
+		if !ok {
+			t.Fatalf("nsgotest: DisplayRate needs a positive finite rate in Hz, not %v", a.displayRate)
+		}
+		a.displayFrame = interval
+	}
 	if a.wallTime != nil {
 		a.Clock.SetWallTime(*a.wallTime)
 	}
@@ -764,6 +785,9 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	if onTarget() {
 		if a.manualFrames {
 			t.Skip("nsgotest: ManualFrames steps the clock, which runs headless only")
+		}
+		if a.displayRateSet {
+			t.Skip("nsgotest: DisplayRate simulates a display refresh rate, which runs headless only")
 		}
 		a.startTarget(view, fn)
 		return a
@@ -1184,6 +1208,7 @@ const alertAnswers = 100
 func (a *App) takeFrames() {
 	a.t.Helper()
 	a.Settle()
+	frame := a.frameInterval()
 	limit := a.Clock.Now().Add(settleLimit)
 	for !a.manualFrames && a.surfaceWork() && a.Clock.Now().Before(limit) {
 		if !a.wantsFrame() && !a.hasPendingPosts() && !a.surfaceHasTreeWork() {
@@ -1194,7 +1219,7 @@ func (a *App) takeFrames() {
 				if next, ok := a.Clock.NextDue(); ok && next.Before(target) {
 					target = next
 				}
-				step := max(target.Sub(now), driver.FrameInterval)
+				step := max(target.Sub(now), frame)
 				a.Clock.Advance(step)
 				a.runFrame()
 				a.Settle()
@@ -1204,11 +1229,11 @@ func (a *App) takeFrames() {
 			nextTimer, hasTimer := a.Clock.NextDue()
 			stepped := false
 			for a.surfaceWork() && a.Clock.Now().Before(limit) {
-				nextNow := a.Clock.Now().Add(driver.FrameInterval)
+				nextNow := a.Clock.Now().Add(frame)
 				if hasTimer && !nextNow.Before(nextTimer) {
 					break
 				}
-				a.Clock.Advance(driver.FrameInterval)
+				a.Clock.Advance(frame)
 				a.stepAllAnim()
 				stepped = true
 				if a.hasPendingPosts() || a.wantsFrame() {
@@ -1222,7 +1247,7 @@ func (a *App) takeFrames() {
 				continue
 			}
 		}
-		a.Clock.Advance(driver.FrameInterval)
+		a.Clock.Advance(frame)
 		a.runFrame()
 		a.Settle()
 	}
@@ -1267,10 +1292,52 @@ func (a *App) wantsFrame() bool {
 	return a.frameWanted
 }
 
+func displayFrameInterval(hz float64) (time.Duration, bool) {
+	if math.IsNaN(hz) || math.IsInf(hz, 0) || hz <= 0 {
+		return 0, false
+	}
+	if hz == 60 {
+		return driver.FrameInterval, true
+	}
+	ns := float64(time.Second) / hz
+	if ns < 1 || ns >= float64(math.MaxInt64) {
+		return 0, false
+	}
+	d := time.Duration(math.Ceil(ns))
+	if d <= 0 {
+		return 0, false
+	}
+	return d, true
+}
+
+// frameInterval is one simulated display frame: 60 Hz (driver.FrameInterval) by default, or DisplayRate's interval when set.
+func (a *App) frameInterval() time.Duration {
+	if a.owner != nil {
+		return a.owner.frameInterval()
+	}
+	if a.displayFrame > 0 {
+		return a.displayFrame
+	}
+	return driver.FrameInterval
+}
+
+// PreferredFrameRate returns the frame rate range the app last requested for
+// this surface (core.Scope.SetPreferredFrameRate), or the zero range when none
+// was requested.
+func (a *App) PreferredFrameRate() core.FrameRateRange {
+	if a.target != nil {
+		return a.target.preferredFrameRate()
+	}
+	if a.tree == nil {
+		return core.FrameRateRange{}
+	}
+	return a.tree.PreferredFrameRate()
+}
+
 // Advance moves the clock by d, runs the timers and display frames that
-// come due and settles. A frame runs every FrameInterval while the app
-// waits for one, as a display's frames do. Measuring on a target, it
-// waits d.
+// come due and settles. A frame runs each display frame (60 Hz by default,
+// or DisplayRate's rate) while the app waits for one, as a display's frames
+// do. Measuring on a target, it waits d.
 func (a *App) Advance(d time.Duration) {
 	a.t.Helper()
 	if a.target != nil {
@@ -1288,9 +1355,10 @@ func (a *App) elapse(d time.Duration) {
 		a.owner.elapse(d)
 		return
 	}
+	frame := a.frameInterval()
 	settled := false
 	for d > 0 {
-		if settled && d > driver.FrameInterval && !a.wantsFrame() && !a.hasPendingPosts() && !a.hasPlayingAudio() && !a.surfaceHasTreeWork() {
+		if settled && d > frame && !a.wantsFrame() && !a.hasPendingPosts() && !a.hasPlayingAudio() && !a.surfaceHasTreeWork() {
 			now := a.Clock.Now()
 			until := now.Add(d)
 			hasEvent := false
@@ -1312,10 +1380,10 @@ func (a *App) elapse(d time.Duration) {
 					break
 				}
 				// Jump whole frames strictly before the next scheduled timer/notification so the event still runs on the exact same frame tick.
-				if span > driver.FrameInterval {
-					skip := (span / driver.FrameInterval) * driver.FrameInterval
+				if span > frame {
+					skip := (span / frame) * frame
 					if skip == span {
-						skip -= driver.FrameInterval
+						skip -= frame
 					}
 					if skip > 0 {
 						a.Clock.Advance(skip)
@@ -1323,11 +1391,11 @@ func (a *App) elapse(d time.Duration) {
 						continue
 					}
 				}
-			} else if span > driver.FrameInterval {
+			} else if span > frame {
 				// Step animations frame-by-frame without running empty Settle/Commit passes until an event or animation end occurs.
 				stepped := false
 				for d > 0 {
-					step := min(d, driver.FrameInterval)
+					step := min(d, frame)
 					if hasEvent && !a.Clock.Now().Add(step).Before(until) {
 						break
 					}
@@ -1347,7 +1415,7 @@ func (a *App) elapse(d time.Duration) {
 				}
 			}
 		}
-		step := min(d, driver.FrameInterval)
+		step := min(d, frame)
 		a.Clock.Advance(step)
 		a.playAudio(step)
 		a.showDueNotifications()
@@ -1561,7 +1629,7 @@ func (a *App) waitUntil(timeout time.Duration, cond func() bool) bool {
 		case a.target != nil:
 			a.target.takeFrames()
 		case !clockApp.manualFrames:
-			clockApp.elapse(driver.FrameInterval)
+			clockApp.elapse(clockApp.frameInterval())
 		default:
 			a.Settle()
 		}

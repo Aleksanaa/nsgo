@@ -135,7 +135,7 @@ func (a *App) drag(v *View, start driver.Point, path []driver.Point) {
 			a.pressIn(f)
 		}
 	}
-	for f.elapsed+driver.FrameInterval <= landing {
+	for f.elapsed+a.frameInterval() <= landing {
 		a.frame(f)
 	}
 	a.pressIn(f)
@@ -335,8 +335,9 @@ func (a *App) dropFinger(f *finger) {
 
 // frame takes one display frame of a gesture.
 func (a *App) frame(f *finger) {
-	a.elapse(driver.FrameInterval)
-	f.elapsed += driver.FrameInterval
+	interval := a.frameInterval()
+	a.elapse(interval)
+	f.elapsed += interval
 }
 
 func (a *App) pressIn(f *finger) {
@@ -442,15 +443,15 @@ func (v *View) scrollEnd() driver.Points {
 }
 
 func (a *App) pan(f *finger, phase driver.GesturePhase, t driver.Point) {
-	ev := driver.Event{Kind: driver.EventPan, ID: f.view.ID, Phase: phase, Point: t, Position: f.view.localPoint(f.at), PagePosition: f.at, Velocity: f.velocity()}
+	ev := driver.Event{Kind: driver.EventPan, ID: f.view.ID, Phase: phase, Point: t, Position: f.view.localPoint(f.at), PagePosition: f.at, Velocity: f.velocity(a.frameInterval())}
 	// A platform moves bound values before it reports the move.
 	a.anim.Gesture(&ev)
 	a.dispatch(ev)
 }
 
 // velocity is the finger's, in points per second, over its last frame.
-func (f *finger) velocity() driver.Point {
-	s := driver.Points(driver.FrameInterval.Seconds())
+func (f *finger) velocity(frame time.Duration) driver.Point {
+	s := driver.Points(frame.Seconds())
 	return driver.Point{X: (f.at.X - f.last.X) / s, Y: (f.at.Y - f.last.Y) / s}
 }
 

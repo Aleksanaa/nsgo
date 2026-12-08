@@ -55,9 +55,10 @@ type Options struct {
 	DiskSpace driver.DiskSpaceResult
 	// UserDirs pins core.Scope.UserDir's folders, one left out unavailable; nil gives each a directory of the test's temporary one.
 	UserDirs map[core.StandardDir]string
-	// Observe sees every batch the engine sends, on the engine's goroutine, before the platform applies it; Event every event the platform reports to the engine, on the goroutine it reports from. Each comes with the number of its surface: 0 for the first, the one Open opens, else the window or panel the app opened (driver.SurfaceConfig.ID). Neither may block.
-	Observe func(surface uint32, b *driver.MountBatch)
-	Event   func(surface uint32, ev driver.Event)
+	// Observe sees every batch the engine sends, on the engine's goroutine, before the platform applies it; Event every event the platform reports to the engine, on the goroutine it reports from; FrameRate every preferred frame rate change the app requests (core.Scope.SetPreferredFrameRate). Each comes with the number of its surface: 0 for the first, the one Open opens, else the window or panel the app opened (driver.SurfaceConfig.ID). None may block.
+	Observe   func(surface uint32, b *driver.MountBatch)
+	Event     func(surface uint32, ev driver.Event)
+	FrameRate func(surface uint32, rate core.FrameRateRange)
 	// Host is the channel of the test's embedding host, nil without one.
 	Host *core.Host
 	// Clock is the test's, which the app's timers run on in place of the

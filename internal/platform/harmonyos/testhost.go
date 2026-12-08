@@ -56,7 +56,7 @@ func (host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testho
 		ReadAsset:    readAsset,
 		CheckCommits: o.CheckCommits,
 		Size:         s.size0, Environment: s.env, Pin: t.pin.Apply, Clock: o.Clock, Storage: o.Storage,
-		Observe: o.Observe, Event: o.Event, TransitionEnds: o.TransitionEnds,
+		Observe: o.Observe, Event: o.Event, FrameRate: o.FrameRate, TransitionEnds: o.TransitionEnds,
 	}
 	if dir, err := os.MkdirTemp("", "nsgo-test-"); err == nil {
 		engineOpts.DataDir = filepath.Join(dir, "data")

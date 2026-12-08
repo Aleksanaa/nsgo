@@ -89,6 +89,12 @@ func (s *Surface) SystemGestures() core.SystemGestureOptions {
 	return options
 }
 
+// PreferredFrameRate returns the frame rate range the app last requested for this surface, or the zero range when none was requested.
+func (s *Surface) PreferredFrameRate() core.FrameRateRange {
+	s.app.t.Helper()
+	return s.open().PreferredFrameRate()
+}
+
 // DragTo drags source onto target inside this surface.
 func (s *Surface) DragTo(source, target string) {
 	s.app.t.Helper()
