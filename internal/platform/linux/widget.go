@@ -7,6 +7,7 @@ import (
 	"math"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 
@@ -565,6 +566,10 @@ func (w *window) place(v *view, ox, oy float32) {
 	width := int32(math.Ceil(max(float64(f.Size.Width), 0)))
 	height := int32(math.Ceil(max(float64(f.Size.Height), 0)))
 	v.placed = false
+	// Inserting, removing or refocusing a child queues a GTK resize up its
+	// ancestors, and GTK expects a measure to settle it before allocating
+	// the widget. The core already sized v, so the measure only does that.
+	gtkWidgetGetPreferredSize(v.widget, nil, nil)
 	gtkWidgetAllocate(v.widget, width, height, -1, t)
 	v.allocated = width > 0 || height > 0
 	if !v.placed {
@@ -656,6 +661,7 @@ var (
 	gtkWidgetGetNextSibling         func(uintptr) uintptr
 	gtkWidgetAllocate               func(uintptr, int32, int32, int32, uintptr)
 	gtkWidgetMeasure                func(uintptr, int32, int32, *int32, *int32, *int32, *int32)
+	gtkWidgetGetPreferredSize       func(uintptr, unsafe.Pointer, unsafe.Pointer)
 	gtkWidgetSnapshotChild          func(uintptr, uintptr, uintptr)
 	gtkWidgetSetChildVisible        func(uintptr, int32)
 	gtkWidgetGetChildVisible        func(uintptr) int32
@@ -717,6 +723,7 @@ func bindWidget() {
 	bindSyscall(&gtkWidgetGetNextSibling, gtkLib, "gtk_widget_get_next_sibling")
 	bindSyscall(&gtkWidgetAllocate, gtkLib, "gtk_widget_allocate")
 	gtk(&gtkWidgetMeasure, "gtk_widget_measure")
+	bindSyscall(&gtkWidgetGetPreferredSize, gtkLib, "gtk_widget_get_preferred_size")
 	bindSyscall(&gtkWidgetSnapshotChild, gtkLib, "gtk_widget_snapshot_child")
 	bindSyscall(&gtkWidgetSetChildVisible, gtkLib, "gtk_widget_set_child_visible")
 	bindSyscall(&gtkWidgetGetChildVisible, gtkLib, "gtk_widget_get_child_visible")
