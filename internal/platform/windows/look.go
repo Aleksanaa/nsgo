@@ -161,10 +161,15 @@ const wdaNone = 0
 
 var setWindowDisplayAffinity = user32.NewProc("SetWindowDisplayAffinity")
 
+// canExcludeFromCapturePlatform reports whether this Windows version supports WDA_EXCLUDEFROMCAPTURE (Windows 10 version 2004 or later).
+func canExcludeFromCapturePlatform() bool {
+	return windowsBuild() >= excludeFromCaptureBuild && setWindowDisplayAffinity.Find() == nil
+}
+
 // canExcludeFromCapture reports whether setExcludedFromCapture reaches the window: a top-level window or panel of the app's own, not a view a host embeds, the app's own hidden window or a tray icon's, on Windows 10 version 2004 or later.
 func (w *window) canExcludeFromCapture() bool {
 	return !w.embedded && (w.kind == driver.SurfaceWindow || w.kind == driver.SurfacePanel) && !(w.primary && w.opts.Hidden) &&
-		windowsBuild() >= excludeFromCaptureBuild && setWindowDisplayAffinity.Find() == nil
+		canExcludeFromCapturePlatform()
 }
 
 // setExcludedFromCapture leaves the window out of captures, or lets them show it again. On a test host window (w.opts.test != nil), the window's display affinity stays unchanged so nsgotest screenshots capture real pixels while excludedFromCapture still tracks the exclusion state for Scope.Capture.

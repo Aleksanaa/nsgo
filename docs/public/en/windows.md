@@ -23,10 +23,11 @@ func App(app *core.Scope) {
 ## Size and placement
 
 - `desktop.SetWindowConstraints` limits the size and turns off resizing, minimizing or maximizing.
-- `desktop.SetWindowFrame` moves and sizes a window; `desktop.Frame` reads it. Wayland places windows itself, so check `desktop.CanPlaceWindows`.
+- `desktop.SetWindowFrame` moves and sizes a window; `desktop.Frame` reads it. Wayland places windows itself, so check `desktop.CanPlaceWindows` inside a window or `desktop.Capabilities(cx).Place` before opening one.
 - `desktop.SetMaximized` maximizes; `nsgo.WindowMaximized()` opens the main window that way.
 - `desktop.SetWindowLevel` floats a window above others; `desktop.SetWindowWorkspaces` keeps it on every workspace, as for a timer.
 - `WindowOptions.Parent` makes a child window that closes with its parent.
+- `desktop.Capabilities` reports from startup—including in the app scope and tray scopes before any window opens—what windows and panels opened in this session support (`Place`, `Level`, `Transparent`, `ExcludeFromCapture`, `SkipTaskbar`, `Workspaces` and `DockPanels`), so tray apps can hide options a session such as Wayland cannot fulfill.
 
 To reopen the main window where the user left it, save its frame and restore it before the window shows:
 
@@ -61,7 +62,7 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 
 ## Transparent windows
 
-`desktop.WindowOptions{Transparent: true}` (or `nsgo.WindowTransparent()`) draws no background, so the desktop shows wherever the app draws nothing, as for a desktop pet. `NoShadow` drops the shadow, and `SkipTaskbar` keeps it off the taskbar. `desktop.CanMakeWindowsTransparent` says whether the system supports it.
+`desktop.WindowOptions{Transparent: true}` (or `nsgo.WindowTransparent()`) draws no background, so the desktop shows wherever the app draws nothing, as for a desktop pet. `NoShadow` drops the shadow, and `SkipTaskbar` keeps it off the taskbar. `desktop.CanMakeWindowsTransparent` says whether the current window supports it, and `desktop.Capabilities(cx).Transparent` whether a window or panel opened in this session will.
 
 ## Click-through windows
 
@@ -75,7 +76,7 @@ desktop.OpenPanel(cx, desktop.PanelOptions{Width: 600, Height: 400, PointerEvent
 
 ## Keeping out of screen captures
 
-`ExcludeFromCapture: true` in `WindowOptions` or `PanelOptions` keeps a window out of screenshots, recordings and screen sharing, as for a recorder's controls or a password prompt. `desktop.CanExcludeWindowsFromCapture` says whether it works: on macOS and Windows 10 2004 or later.
+`ExcludeFromCapture: true` in `WindowOptions` or `PanelOptions` keeps a window out of screenshots, recordings and screen sharing, as for a recorder's controls or a password prompt. `desktop.CanExcludeWindowsFromCapture` says whether it works for the current window, and `desktop.Capabilities(cx).ExcludeFromCapture` says so from the app or a tray scope before opening one: on macOS and Windows 10 2004 or later.
 
 ## Panels
 

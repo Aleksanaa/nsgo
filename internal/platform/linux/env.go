@@ -208,6 +208,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	}
 	front, followed := frontmostApp()
 	native := w.nativeWindow()
+	caps := w.windowCapabilities()
 	return driver.Environment{
 		LaunchedAtLogin:     w.opts.LaunchedAtLogin,
 		DeviceName:          deviceName,
@@ -243,7 +244,8 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		WindowFrame:         frame,
 		NativeWindow:        native,
 		PortalParent:        w.portalParent(native),
-		CanDockPanels:       w.canDockPanels(),
+		CanDockPanels:       caps.DockPanels,
+		WindowCapabilities:  caps,
 		Lifecycle:           w.lifecycle(),
 		LowPowerMode:        lowPowerMode(),
 		Battery:             battery(),
@@ -312,6 +314,22 @@ func displayServerFor(display uintptr, isA func(uintptr, uintptr) int32, x11Type
 	return ""
 }
 
+// windowCapabilities reports what desktop windows and panels the app opens can do on this Linux session (X11 vs Wayland, compositing and layer-shell), known from startup even in the app's own hidden surface or a tray icon's; zero for a host-embedded view.
+func (w *window) windowCapabilities() driver.WindowCapabilities {
+	if w.embedded || gdkDisplayGetDefault() == 0 {
+		return driver.WindowCapabilities{}
+	}
+	x11 := drawsOnX11()
+	return driver.WindowCapabilities{
+		Place:              x11 && bindX11Frames(),
+		Level:              x11,
+		Transparent:        displayComposites(),
+		ExcludeFromCapture: false,
+		SkipTaskbar:        skipTaskbarHint(),
+		Workspaces:         desktopScreen() != 0,
+		DockPanels:         w.canDockPanels(),
+	}
+}
 // deviceIdentity returns the name GNOME's and KDE's settings show, machine-info's PRETTY_HOSTNAME or else the hostname, read on every environment refresh so a rename reaches the app, and the hardware's model.
 func deviceIdentity() (name, model string) {
 	if data, err := os.ReadFile("/etc/machine-info"); err == nil {

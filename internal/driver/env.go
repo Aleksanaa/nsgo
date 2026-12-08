@@ -109,7 +109,9 @@ type Environment struct {
 	CanQuickLook bool
 	// CanDockPanels says the backend can attach panels to a display's usable edge.
 	CanDockPanels bool
-	// CanSetWindowLevel says WindowSetLevel reaches the window's stacking, and CanPlaceWindows that WindowSetFrame's position moves it; false without a desktop window of the surface's own (an embedded view, the app's own hidden surface, a tray icon), the first for an Android overlay, which has no level, and the second on Linux, whose window manager or compositor places windows.
+	// WindowCapabilities describes what desktop windows and panels the app opens can do on this platform and session, known from startup even in the app's own hidden surface or a tray icon's.
+	WindowCapabilities WindowCapabilities
+	// CanSetWindowLevel says WindowSetLevel reaches the surface's window's stacking, and CanPlaceWindows that WindowSetFrame's position moves it: on macOS, Windows and Linux on X11 (CanPlaceWindows also for an Android overlay, which has no level). Both are false without a window of the surface's own (an embedded view, the app's own hidden surface, a tray icon) and on Wayland; CanSetWindowLevel is also false for an unmanaged X11 panel, and CanPlaceWindows for a docked panel.
 	CanSetWindowLevel bool
 	CanPlaceWindows   bool
 	// CanSetWindowWorkspaces says WindowSetWorkspaces reaches the window's workspaces: on macOS, and on X11 where the window manager lists _NET_WM_DESKTOP in _NET_SUPPORTED; false without a desktop window of the surface's own (an embedded view, the app's own hidden surface, a tray icon, an unmanaged X11 panel), on Windows, which has no public API for it, on Wayland, phones and the web.
@@ -359,6 +361,30 @@ type NetworkWatcher interface {
 	WatchNetwork(changed func(Network)) (initial Network, stop func())
 }
 
+// WindowCapabilities describes what desktop windows and panels the app opens
+// can do on this platform and session, known from startup even in the app's own
+// scope or a tray icon's before any window opens; zero for an embedded view, a
+// simulated web build, and targets without desktop windows. Unlike the
+// per-surface CanPlaceWindows, CanSetWindowLevel, CanMakeWindowsTransparent,
+// CanSkipTaskbar, CanExcludeFromCapture and CanSetWindowWorkspaces fields,
+// these describe the session rather than a particular surface.
+type WindowCapabilities struct {
+	// Place reports whether a window or undocked panel opened by this app can be positioned at screen coordinates (WindowOptions.Frame, SetWindowFrame, Window.ShowAt): on macOS, Windows and Linux on X11; false on Wayland.
+	Place bool
+	// Level reports whether a window or managed panel opened by this app can change its stacking level (SetWindowLevel): on macOS, Windows and Linux on X11; false on Wayland.
+	Level bool
+	// Transparent reports whether a window or panel opened with Transparent shows what is behind it wherever the app draws nothing: on macOS, on Windows where DirectComposition is available, and on Linux where the display composites with an RGBA visual (Wayland, or X11 with a compositing manager).
+	Transparent bool
+	// ExcludeFromCapture reports whether a window or panel opened by this app can be kept out of screenshots, screen recordings and screen sharing (ExcludeFromCapture, SetWindowExcludedFromCapture): on macOS, and on Windows 10 version 2004 and later; false on earlier Windows and Linux.
+	ExcludeFromCapture bool
+	// SkipTaskbar reports whether a window opened by this app can be kept off the taskbar, task list or Window menu (WindowOptions.SkipTaskbar, SetSkipTaskbar): on macOS, Windows and Linux on X11; false on Wayland.
+	SkipTaskbar bool
+	// Workspaces reports whether a window opened by this app can be shown on every workspace (WindowOptions.Workspaces, SetWindowWorkspaces): on macOS, and on Linux on X11 where the window manager supports _NET_WM_DESKTOP; false on Windows and Wayland.
+	Workspaces bool
+	// DockPanels reports whether PanelOptions.Dock can attach a panel to a display's usable edge: on macOS, Windows, Linux on X11, and Wayland with gtk4-layer-shell and a compositor implementing layer-shell.
+	DockPanels bool
+}
+
 // FrontmostAppInfo is the application in front on the desktop.
 type FrontmostAppInfo struct {
 	// ID is the macOS bundle identifier, else the executable's path; a packaged Windows app's AUMID, else its executable's path; on X11 the GTK application ID, else WM_CLASS; or the Wayland application ID. "" where the platform will not say, as Windows for a process it refuses to open.
@@ -424,6 +450,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanLookUp == other.CanLookUp &&
 		e.CanQuickLook == other.CanQuickLook &&
 		e.CanDockPanels == other.CanDockPanels &&
+		e.WindowCapabilities == other.WindowCapabilities &&
 		e.CanSetWindowLevel == other.CanSetWindowLevel &&
 		e.CanPlaceWindows == other.CanPlaceWindows &&
 		e.CanSetWindowWorkspaces == other.CanSetWindowWorkspaces &&

@@ -76,8 +76,9 @@ func windowsBuild() uint32 {
 func systemBackdrops() bool { return windowsBuild() >= backdropBuild }
 
 // compositionAvailable reports whether DirectComposition can start. A
-// material window shows its content through it, over the backdrop.
-func compositionAvailable() bool {
+// material window or transparent window/panel shows its content through it.
+// Cached once per process so environment refreshes do not allocate a COM device.
+var compositionAvailable = sync.OnceValue(func() bool {
 	if dcompositionCreateDevice2.Find() != nil {
 		return false
 	}
@@ -89,7 +90,7 @@ func compositionAvailable() bool {
 	}
 	device.release()
 	return true
-}
+})
 
 // backdropFor returns the system backdrop closest to m: Mica and its Alt
 // for window materials, Acrylic for transient surfaces.

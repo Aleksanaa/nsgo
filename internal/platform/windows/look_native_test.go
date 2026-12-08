@@ -242,7 +242,6 @@ func TestTitleBarSystemAtOpenDoesNotBlend(t *testing.T) {
 		})
 	})
 }
-
 // On a test host window (w.opts.test != nil), setExcludedFromCapture tracks excludedFromCapture for Scope.Capture without applying WDA_EXCLUDEFROMCAPTURE so nsgotest screenshots capture real pixels (#2879).
 func TestTestHostWindowExcludedFromCaptureKeepsAffinity(t *testing.T) {
 	w := &window{opts: Options{test: &testOpen{}}}
@@ -254,4 +253,73 @@ func TestTestHostWindowExcludedFromCaptureKeepsAffinity(t *testing.T) {
 	if w.excludedFromCapture {
 		t.Fatal("test host window did not record excludedFromCapture=false")
 	}
+}
+
+// TestWindowCapabilitiesMatchOpenedWindow checks that the app's hidden primary
+// surface and a tray icon surface report session-level WindowCapabilities
+// before any window opens, that those answers match the per-window queries on a
+// transparent window opened afterwards, and that a host-embedded view reports
+// zero capabilities (#2906).
+func TestWindowCapabilitiesMatchOpenedWindow(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens windows")
+	}
+	childTitle := "nsgo-window-caps-child"
+	appCapsCh := make(chan core.WindowCapabilities, 1)
+	trayCapsCh := make(chan core.WindowCapabilities, 1)
+	root := startAppWith(t, core.AppRoot(func(cx *core.Scope) {
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
+		appCapsCh <- cx.Env().WindowCapabilities()
+		cx.NewTray(core.TrayOptions{View: func(tray *core.Scope) core.Node {
+			trayCapsCh <- tray.Env().WindowCapabilities()
+			return core.View{}
+		}})
+		cx.OpenWindow(core.WindowOptions{Title: childTitle, Width: 180, Height: 100, Transparent: true}, func(*core.Scope) core.Node {
+			return core.View{}
+		})
+	}), Options{Title: "nsgo-window-caps-host", Width: 180, Height: 100, Hidden: true})
+	var appCaps, trayCaps core.WindowCapabilities
+	select {
+	case appCaps = <-appCapsCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("app scope did not report WindowCapabilities")
+	}
+	select {
+	case trayCaps = <-trayCapsCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("tray scope did not report WindowCapabilities")
+	}
+	child := waitForWindow(t, childTitle, nil)
+	onMain(t, root, func(w *window) {
+		rootEnv := w.environment()
+		if rootEnv.WindowCapabilities != appCaps {
+			t.Errorf("app scope WindowCapabilities %+v != host env %+v", appCaps, rootEnv.WindowCapabilities)
+		}
+		if trayCaps != rootEnv.WindowCapabilities {
+			t.Errorf("tray scope WindowCapabilities %+v != host env %+v", trayCaps, rootEnv.WindowCapabilities)
+		}
+		if rootEnv.CanPlaceWindows || rootEnv.CanSetWindowLevel || rootEnv.CanMakeWindowsTransparent || rootEnv.CanExcludeFromCapture || rootEnv.CanSkipTaskbar {
+			t.Errorf("hidden app host reported per-window capabilities true: %+v", rootEnv)
+		}
+		w.embedded = true
+		if embEnv := w.environment(); embEnv.WindowCapabilities != (driver.WindowCapabilities{}) || embEnv.CanDockPanels {
+			t.Errorf("embedded view reported WindowCapabilities %+v, CanDockPanels %v; want zero", embEnv.WindowCapabilities, embEnv.CanDockPanels)
+		}
+		w.embedded = false
+	})
+	onMain(t, child, func(w *window) {
+		winEnv := w.environment()
+		gotFromWindow := driver.WindowCapabilities{
+			Place:              winEnv.CanPlaceWindows,
+			Level:              winEnv.CanSetWindowLevel,
+			Transparent:        winEnv.CanMakeWindowsTransparent,
+			ExcludeFromCapture: winEnv.CanExcludeFromCapture,
+			SkipTaskbar:        winEnv.CanSkipTaskbar,
+			Workspaces:         winEnv.CanSetWindowWorkspaces,
+			DockPanels:         winEnv.CanDockPanels,
+		}
+		if appCaps != gotFromWindow {
+			t.Errorf("app WindowCapabilities %+v != opened window per-window queries %+v", appCaps, gotFromWindow)
+		}
+	})
 }

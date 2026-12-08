@@ -1781,3 +1781,67 @@ func TestSetMainViewInheritsAppRootContext(t *testing.T) {
 		t.Fatalf("seen = %q, want %q", seen, wantSeen)
 	}
 }
+
+// Opened windows, panels and tray views inherit WindowCapabilities from the
+// app's environment before the platform reports their own environment, and a
+// docked panel clears only per-window CanPlaceWindows (#2906).
+func TestWindowCapabilitiesInheritedAtMount(t *testing.T) {
+	caps := WindowCapabilities{
+		Place:              true,
+		Level:              true,
+		Transparent:        true,
+		ExcludeFromCapture: true,
+		SkipTaskbar:        true,
+		Workspaces:         true,
+		DockPanels:         true,
+	}
+	root := NewRoot(RootOptions{Post: func(fn func()) { fn() }, Windows: &WindowOptions{Width: 400, Height: 300}})
+	app := NewTree(root, ApproxTextEngine{})
+	defer root.Dispose()
+	app.SetEnvironment(Environment{OS: OSMacOS, Idiom: IdiomDesktop, WindowCapabilities: caps})
+
+	var winCaps, panelCaps, dockedCaps, trayCaps WindowCapabilities
+	var dockedScope *Scope
+	var dockedPanel *Window
+	app.Mount(AppRoot(func(cx *Scope) {
+		if got := cx.Env().WindowCapabilities(); got != caps {
+			t.Errorf("app scope WindowCapabilities = %+v, want %+v", got, caps)
+		}
+		cx.OpenWindow(WindowOptions{Title: "Main"}, func(cx *Scope) Node {
+			winCaps = cx.Env().WindowCapabilities()
+			return View{}
+		})
+		cx.OpenPanel(PanelOptions{Width: 200, Height: 100}, func(cx *Scope) Node {
+			panelCaps = cx.Env().WindowCapabilities()
+			return View{}
+		})
+		dockedPanel = cx.OpenPanel(PanelOptions{Width: 200, Height: 60, Dock: PanelDock{Edge: PlaceBottom}}, func(cx *Scope) Node {
+			dockedScope = cx
+			dockedCaps = cx.Env().WindowCapabilities()
+			return View{}
+		})
+		cx.NewTray(TrayOptions{View: func(cx *Scope) Node {
+			trayCaps = cx.Env().WindowCapabilities()
+			return View{}
+		}})
+	}))
+	app.Commit()
+
+	for name, got := range map[string]WindowCapabilities{
+		"window":       winCaps,
+		"panel":        panelCaps,
+		"docked panel": dockedCaps,
+		"tray":         trayCaps,
+	} {
+		if got != caps {
+			t.Errorf("%s inherited WindowCapabilities = %+v, want %+v", name, got, caps)
+		}
+	}
+	dockedPanel.t.SetEnvironment(Environment{OS: OSMacOS, Idiom: IdiomDesktop, CanPlaceWindows: true, CanDockPanels: true, WindowCapabilities: caps})
+	if dockedScope.Env().CanPlaceWindows() {
+		t.Error("docked panel reported per-window CanPlaceWindows true")
+	}
+	if got := dockedScope.Env().WindowCapabilities(); got != caps {
+		t.Errorf("docked panel WindowCapabilities = %+v, want %+v", got, caps)
+	}
+}

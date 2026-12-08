@@ -968,8 +968,8 @@ func (w *window) setupSettings() {
 	if settings := gnomeA11ySettingsForWatch(); settings != 0 {
 		w.contrastHandler = gSignalConnect(settings, "changed::high-contrast", cbSettingsChanged, w.handle)
 	}
-	// An X11 compositing manager starting or stopping changes whether a transparent window or panel shows through (CanMakeWindowsTransparent, WindowTransparent).
-	if display := gdkDisplayGetDefault(); display != 0 && (w.kind == driver.SurfaceWindow || w.kind == driver.SurfacePanel) {
+	// An X11 compositing manager starting or stopping changes whether a transparent window or panel shows through (WindowCapabilities.Transparent, CanMakeWindowsTransparent, WindowTransparent).
+	if display := gdkDisplayGetDefault(); display != 0 && !w.embedded {
 		w.compositedHandler = gSignalConnect(display, "notify::composited", cbSettingsChanged, w.handle)
 	}
 }

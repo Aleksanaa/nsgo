@@ -108,3 +108,24 @@ func (s *surface) setExcludedFromCapture(on bool) {
 func (s *surface) ownWindow() bool {
 	return !s.embedded && s.window != 0 && s.kind == driver.SurfaceWindow
 }
+
+// hostEmbedded reports whether the surface is a view embedded in another host's window (NewView), rather than a surface owned by an NSGo app (including a tray icon's view inside a status item button).
+func (s *surface) hostEmbedded() bool {
+	return s.embedded && s.kind != driver.SurfaceTrayIcon
+}
+
+// windowCapabilities reports what desktop windows and panels the app opens can do on macOS, known from startup even in the app's own scope or a tray icon's before any window opens; zero for a host-embedded view.
+func (s *surface) windowCapabilities() driver.WindowCapabilities {
+	if s.hostEmbedded() {
+		return driver.WindowCapabilities{}
+	}
+	return driver.WindowCapabilities{
+		Place:              true,
+		Level:              true,
+		Transparent:        true,
+		ExcludeFromCapture: true,
+		SkipTaskbar:        true,
+		Workspaces:         true,
+		DockPanels:         true,
+	}
+}

@@ -254,3 +254,139 @@ func TestDesktopOpenWindowAndPanelMountDevToolsOverlay(t *testing.T) {
 		t.Fatalf("cleaned up %v after closing secondary window and panel, want 2", cleaned)
 	}
 }
+
+// TestWindowCapabilitiesFromAppAndTrayScopes verifies that desktop.Capabilities
+// reports session-level capabilities from the app scope and tray scopes before
+// any window opens, reacts to environment updates, stays independent of
+// per-window overrides, syncs DockPanels with CanDockPanels, and zeroes when
+// simulated (#2906).
+func TestWindowCapabilitiesFromAppAndTrayScopes(t *testing.T) {
+	macosCaps := desktop.WindowCapabilities{
+		Place:              true,
+		Level:              true,
+		Transparent:        true,
+		ExcludeFromCapture: true,
+		SkipTaskbar:        true,
+		Workspaces:         true,
+		DockPanels:         true,
+	}
+	waylandCaps := desktop.WindowCapabilities{
+		Transparent: true,
+		DockPanels:  true,
+	}
+	x11Caps := desktop.WindowCapabilities{
+		Place:       true,
+		Level:       true,
+		Transparent: true,
+		SkipTaskbar: true,
+		Workspaces:  true,
+		DockPanels:  true,
+	}
+
+	var appCaps, trayViewCaps, trayClickCaps []desktop.WindowCapabilities
+	var appCanDock []bool
+	var mainScope *core.Scope
+
+	app := nsgotest.StartApp(t, func(cx *core.Scope) {
+		cx.Effect(func() {
+			appCaps = append(appCaps, desktop.Capabilities(cx))
+			appCanDock = append(appCanDock, desktop.CanDockPanels(cx))
+		})
+		desktop.NewTray(cx, desktop.TrayOptions{
+			Title: "Recorder",
+			View: func(tray *core.Scope) core.Node {
+				tray.Effect(func() {
+					trayViewCaps = append(trayViewCaps, desktop.Capabilities(tray))
+				})
+				return core.Text{Content: "tray"}
+			},
+			OnClick: func() {
+				trayClickCaps = append(trayClickCaps, desktop.Capabilities(cx))
+			},
+		})
+		// Open the main window only after the app and tray scopes have read capabilities.
+		cx.SetMainView(func(win *core.Scope) core.Node {
+			mainScope = win
+			return core.Text{ContentFunc: func() string {
+				c := desktop.Capabilities(win)
+				return fmt.Sprintf("place=%v transparent=%v exclude=%v level=%v taskbar=%v",
+					c.Place, c.Transparent, c.ExcludeFromCapture, c.Level, c.SkipTaskbar)
+			}}
+		})
+	}, nsgotest.Environment(core.Environment{
+		OS:                 core.OSMacOS,
+		Idiom:              core.IdiomDesktop,
+		WindowCapabilities: macosCaps,
+	}))
+
+	app.ClickTray("title:Recorder", core.MouseButtonLeft)
+	app.Find("text:place=true transparent=true exclude=true level=true taskbar=true")
+	if len(appCaps) != 1 || appCaps[0] != macosCaps {
+		t.Fatalf("app scope capabilities = %+v, want [%+v]", appCaps, macosCaps)
+	}
+	if len(trayViewCaps) != 1 || trayViewCaps[0] != macosCaps {
+		t.Fatalf("tray view scope capabilities = %+v, want [%+v]", trayViewCaps, macosCaps)
+	}
+	if len(trayClickCaps) != 1 || trayClickCaps[0] != macosCaps {
+		t.Fatalf("tray click capabilities = %+v, want [%+v]", trayClickCaps, macosCaps)
+	}
+	if len(appCanDock) != 1 || !appCanDock[0] {
+		t.Fatalf("CanDockPanels = %v, want [true]", appCanDock)
+	}
+
+	// Switch to Wayland: app, tray and window scopes all follow reactively.
+	app.SetEnvironment(core.Environment{
+		OS:                 core.OSLinux,
+		Idiom:              core.IdiomDesktop,
+		WindowCapabilities: waylandCaps,
+	})
+	app.Find("text:place=false transparent=true exclude=false level=false taskbar=false")
+	if got := appCaps[len(appCaps)-1]; got != waylandCaps {
+		t.Fatalf("app scope after Wayland = %+v, want %+v", got, waylandCaps)
+	}
+	if got := trayViewCaps[len(trayViewCaps)-1]; got != waylandCaps {
+		t.Fatalf("tray scope after Wayland = %+v, want %+v", got, waylandCaps)
+	}
+
+	// Switch to X11 with per-window override: a specific window can still differ
+	// (e.g. a non-transparent window) while session capabilities stay true.
+	app.SetEnvironment(core.Environment{
+		OS:                 core.OSLinux,
+		Idiom:              core.IdiomDesktop,
+		WindowCapabilities: x11Caps,
+	})
+	app.SetWindowEnvironment("", func(env *core.Environment) {
+		env.CanMakeWindowsTransparent = false
+	})
+	if desktop.CanMakeWindowsTransparent(mainScope) {
+		t.Fatal("per-window CanMakeWindowsTransparent should reflect window override")
+	}
+	if !desktop.Capabilities(mainScope).Transparent {
+		t.Fatal("session Capabilities.Transparent should stay true despite per-window override")
+	}
+
+	// Setting CanDockPanels alone keeps WindowCapabilities.DockPanels in sync.
+	app.SetEnvironment(core.Environment{
+		OS:            core.OSLinux,
+		Idiom:         core.IdiomDesktop,
+		CanDockPanels: true,
+	})
+	if !desktop.Capabilities(mainScope).DockPanels || !desktop.CanDockPanels(mainScope) {
+		t.Fatal("CanDockPanels and Capabilities.DockPanels should stay in sync")
+	}
+
+	// A simulated desktop build (web --nsgo-os) reports zero capabilities.
+	app.SetEnvironment(core.Environment{
+		OS:                 core.OSMacOS,
+		Idiom:              core.IdiomDesktop,
+		Simulated:          true,
+		CanDockPanels:      true,
+		WindowCapabilities: macosCaps,
+	})
+	if got := desktop.Capabilities(mainScope); got != (desktop.WindowCapabilities{}) {
+		t.Fatalf("simulated build capabilities = %+v, want zero", got)
+	}
+	if desktop.CanDockPanels(mainScope) {
+		t.Fatal("simulated build reported CanDockPanels true")
+	}
+}

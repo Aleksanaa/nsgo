@@ -413,6 +413,8 @@ type (
 	WebNavigation = driver.WebNavigation
 	// WebSource is what a web view shows: the page at Src, or HTML, whose relative links resolve against BaseURL, instead when it is set. With neither Src nor HTML it loads about:blank and reports the usual load and navigation events, clearing any previous page.
 	WebSource = driver.WebSource
+	// WindowCapabilities describes what desktop windows and panels the app opens can do on this platform and session: the core's part of desktop.WindowCapabilities, which apps use.
+	WindowCapabilities = driver.WindowCapabilities
 	// WindowFrame is where a window moves and how large it becomes, in
 	// points from the main screen's top left.
 	WindowFrame = driver.WindowFrame

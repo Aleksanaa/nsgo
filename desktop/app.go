@@ -35,6 +35,8 @@ type (
 	NativeHandle = core.NativeHandle
 	// NativeHandleKind names the platform handle a NativeHandle holds.
 	NativeHandleKind = core.NativeHandleKind
+	// WindowCapabilities describes what desktop windows and panels the app opens can do on the current platform and session.
+	WindowCapabilities = core.WindowCapabilities
 )
 
 // The kinds of NativeHandle.
@@ -79,6 +81,9 @@ func OpenPanel(cx *core.Scope, opts PanelOptions, content func(cx *core.Scope) c
 
 // CanDockPanels reports whether PanelOptions.Dock can attach a panel to a display's usable edge; a missing library or protocol on Wayland returns false.
 func CanDockPanels(cx *core.Scope) bool { return cx.Env().CanDockPanels() }
+
+// Capabilities reports what windows and panels this app opens can do on the current platform and session, tracked: whether they can be placed at screen coordinates, change stacking level, open transparent, be excluded from screen captures, skip the taskbar, show on every workspace or dock to a display edge. Unlike CanPlaceWindows, CanSetWindowLevel, CanMakeWindowsTransparent, CanSkipTaskbar, CanExcludeWindowsFromCapture and CanSetWindowWorkspaces, which answer for the scope's own window, Capabilities answers from startup in the app's own scope and in a tray icon's scope before any window opens, and follows session changes such as an X11 compositing manager starting or stopping. It is zero in an embedded view, a simulated web build and on targets without desktop windows. Tests set it with nsgotest.Environment(core.Environment{WindowCapabilities: ...}).
+func Capabilities(cx *core.Scope) WindowCapabilities { return cx.Env().WindowCapabilities() }
 
 // CurrentWindow returns the window cx is in, including a root view's main window. It is nil in a windowless app scope.
 func CurrentWindow(cx *core.Scope) *Window { return cx.CurrentWindow() }

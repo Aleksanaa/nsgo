@@ -63,7 +63,7 @@ func allowedPublicDriverType(name string) bool {
 		"ViewPaint", "ViewPaintKind", "Voice", "WebCookie",
 		"WebCookieFilter", "WebDownload", "WebDownloadState", "WebInput",
 		"WebInputFeatures", "WebInputKind", "WebMedia", "WebNavigation", "WebSameSite", "WebSnapshot", "WebSubresources",
-		"WebSource", "WindowConstraints", "WindowControls", "WindowControlsStyle",
+		"WebSource", "WindowCapabilities", "WindowConstraints", "WindowControls", "WindowControlsStyle",
 		"WindowDrag", "WindowFrame", "WindowLevel", "WindowMaterial",
 		"WindowPlacement", "WindowPointerEvents", "WindowWorkspaces":
 		return true

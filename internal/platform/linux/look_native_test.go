@@ -163,3 +163,88 @@ func TestWindowShadowKeepsServerDecorations(t *testing.T) {
 		})
 	}
 }
+
+// TestWindowCapabilitiesMatchOpenedWindow checks that the app's hidden primary
+// surface and a tray icon surface report session-level WindowCapabilities
+// before any window opens, that those answers match the per-window queries on a
+// transparent window opened afterwards (on X11 or Wayland), and that a
+// host-embedded view reports zero capabilities (#2906).
+func TestWindowCapabilitiesMatchOpenedWindow(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens windows")
+	}
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	appCapsCh := make(chan core.WindowCapabilities, 1)
+	trayCapsCh := make(chan core.WindowCapabilities, 1)
+	app := core.AppRoot(func(cx *core.Scope) {
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
+		appCapsCh <- cx.Env().WindowCapabilities()
+		cx.NewTray(core.TrayOptions{View: func(tray *core.Scope) core.Node {
+			trayCapsCh <- tray.Env().WindowCapabilities()
+			return core.View{}
+		}})
+		cx.OpenWindow(core.WindowOptions{Title: "nsgo-window-caps-child", Width: 180, Height: 100, Transparent: true}, func(*core.Scope) core.Node {
+			return core.View{}
+		})
+	})
+	host := startTestWindow(t, app, Options{Title: "nsgo-window-caps-host", Width: 120, Height: 80, Hidden: true})
+	defer host.onLoop(t, host.close)
+	var appCaps, trayCaps core.WindowCapabilities
+	select {
+	case appCaps = <-appCapsCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("app scope did not report WindowCapabilities")
+	}
+	select {
+	case trayCaps = <-trayCapsCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("tray scope did not report WindowCapabilities")
+	}
+	var child *window
+	waitPanel(t, "the window to open", func() bool {
+		var mapped bool
+		host.onLoop(t, func() {
+			windowHandles.Range(func(_, v any) bool {
+				c := v.(*window)
+				if c.opener == host && c.kind == driver.SurfaceWindow && !c.closing {
+					child = c
+				}
+				return child == nil
+			})
+			mapped = child != nil && child.win != 0 && gtkWidgetGetMapped(child.win) != 0
+		})
+		return mapped
+	})
+	host.onLoop(t, func() {
+		hostEnv := host.environment()
+		if hostEnv.WindowCapabilities != appCaps {
+			t.Errorf("app scope WindowCapabilities %+v != host env %+v", appCaps, hostEnv.WindowCapabilities)
+		}
+		if trayCaps != hostEnv.WindowCapabilities {
+			t.Errorf("tray scope WindowCapabilities %+v != host env %+v", trayCaps, hostEnv.WindowCapabilities)
+		}
+		if hostEnv.CanPlaceWindows || hostEnv.CanSetWindowLevel || hostEnv.CanMakeWindowsTransparent || hostEnv.CanExcludeFromCapture || hostEnv.CanSkipTaskbar || hostEnv.CanSetWindowWorkspaces {
+			t.Errorf("hidden app host reported per-window capabilities true: %+v", hostEnv)
+		}
+		winEnv := child.environment()
+		gotFromWindow := driver.WindowCapabilities{
+			Place:              winEnv.CanPlaceWindows,
+			Level:              winEnv.CanSetWindowLevel,
+			Transparent:        winEnv.CanMakeWindowsTransparent,
+			ExcludeFromCapture: winEnv.CanExcludeFromCapture,
+			SkipTaskbar:        winEnv.CanSkipTaskbar,
+			Workspaces:         winEnv.CanSetWindowWorkspaces,
+			DockPanels:         winEnv.CanDockPanels,
+		}
+		if appCaps != gotFromWindow {
+			t.Errorf("app WindowCapabilities %+v != opened window per-window queries %+v", appCaps, gotFromWindow)
+		}
+		host.embedded = true
+		if embEnv := host.environment(); embEnv.WindowCapabilities != (driver.WindowCapabilities{}) || embEnv.CanDockPanels {
+			t.Errorf("embedded view reported WindowCapabilities %+v, CanDockPanels %v; want zero", embEnv.WindowCapabilities, embEnv.CanDockPanels)
+		}
+		host.embedded = false
+	})
+}

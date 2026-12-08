@@ -369,3 +369,122 @@ func TestOpenWindowTitleBarSystemDoesNotBlend(t *testing.T) {
 		}
 	})
 }
+
+// TestWindowCapabilitiesMatchOpenedWindow checks that the app's own surface and
+// a tray icon's surface report session-level WindowCapabilities before any
+// window opens, that those answers match the per-window queries on a window and
+// transparent panel opened afterwards, and that a host-embedded view reports
+// zero capabilities (#2906).
+func TestWindowCapabilitiesMatchOpenedWindow(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		// App's own surface (no window yet).
+		owner := newSurface(Options{}, false)
+		owner.engine = engine.Start(owner, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+		defer owner.destroy()
+
+		wantCaps := driver.WindowCapabilities{
+			Place:              true,
+			Level:              true,
+			Transparent:        true,
+			ExcludeFromCapture: true,
+			SkipTaskbar:        true,
+			Workspaces:         true,
+			DockPanels:         true,
+		}
+		appEnv := owner.environment()
+		if appEnv.WindowCapabilities != wantCaps {
+			t.Fatalf("app scope WindowCapabilities = %+v, want %+v", appEnv.WindowCapabilities, wantCaps)
+		}
+		if appEnv.CanPlaceWindows || appEnv.CanSetWindowLevel || appEnv.CanMakeWindowsTransparent || appEnv.CanExcludeFromCapture || appEnv.CanSkipTaskbar || appEnv.CanSetWindowWorkspaces {
+			t.Fatalf("app scope reported per-window capabilities true before opening a window: %+v", appEnv)
+		}
+
+		// Tray icon surface (embedded in status item button, no window of its own).
+		tray := newSurface(Options{}, true)
+		tray.kind = driver.SurfaceTrayIcon
+		defer func() {
+			delete(surfaces, tray)
+			delete(views, tray.native)
+			tray.native.Send(selRelease)
+		}()
+		trayEnv := tray.environment()
+		if trayEnv.WindowCapabilities != wantCaps || !trayEnv.CanDockPanels {
+			t.Fatalf("tray scope WindowCapabilities = %+v (CanDockPanels=%v), want %+v", trayEnv.WindowCapabilities, trayEnv.CanDockPanels, wantCaps)
+		}
+		if trayEnv.CanPlaceWindows || trayEnv.CanSetWindowLevel || trayEnv.CanMakeWindowsTransparent || trayEnv.CanExcludeFromCapture || trayEnv.CanSkipTaskbar {
+			t.Fatalf("tray scope reported per-window capabilities true: %+v", trayEnv)
+		}
+
+		// Open a window and a transparent panel afterwards and compare with app-level answers.
+		owner.openSurface(driver.SurfaceConfig{
+			ID:                 1,
+			Kind:               driver.SurfaceWindow,
+			Width:              200,
+			Height:             120,
+			Title:              t.Name(),
+			Hidden:             true,
+			Transparent:        true,
+			ExcludeFromCapture: true,
+		})
+		owner.openSurface(driver.SurfaceConfig{
+			ID:                 2,
+			Kind:               driver.SurfacePanel,
+			Width:              180,
+			Height:             90,
+			Hidden:             true,
+			Transparent:        true,
+			ExcludeFromCapture: true,
+		})
+		var win, panel *surface
+		for s := range surfaces {
+			if s.windowOwner == owner && s.id == 1 {
+				win = s
+			} else if s.windowOwner == owner && s.id == 2 {
+				panel = s
+			}
+		}
+		if win == nil || panel == nil {
+			t.Fatalf("surfaces did not open: win=%v panel=%v", win != nil, panel != nil)
+		}
+		defer win.destroy()
+		defer panel.destroy()
+
+		winEnv := win.environment()
+		gotFromWindow := driver.WindowCapabilities{
+			Place:              winEnv.CanPlaceWindows,
+			Level:              winEnv.CanSetWindowLevel,
+			Transparent:        winEnv.CanMakeWindowsTransparent,
+			ExcludeFromCapture: winEnv.CanExcludeFromCapture,
+			SkipTaskbar:        winEnv.CanSkipTaskbar,
+			Workspaces:         winEnv.CanSetWindowWorkspaces,
+			DockPanels:         winEnv.CanDockPanels,
+		}
+		if appEnv.WindowCapabilities != gotFromWindow {
+			t.Errorf("app WindowCapabilities %+v != opened window per-window queries %+v", appEnv.WindowCapabilities, gotFromWindow)
+		}
+		panelEnv := panel.environment()
+		if panelEnv.CanPlaceWindows != appEnv.WindowCapabilities.Place ||
+			panelEnv.CanSetWindowLevel != appEnv.WindowCapabilities.Level ||
+			panelEnv.WindowTransparent != appEnv.WindowCapabilities.Transparent ||
+			panelEnv.CanExcludeFromCapture != appEnv.WindowCapabilities.ExcludeFromCapture ||
+			panelEnv.CanDockPanels != appEnv.WindowCapabilities.DockPanels {
+			t.Errorf("opened panel env (place=%v level=%v transparent=%v exclude=%v dock=%v) != app WindowCapabilities %+v",
+				panelEnv.CanPlaceWindows, panelEnv.CanSetWindowLevel, panelEnv.WindowTransparent, panelEnv.CanExcludeFromCapture, panelEnv.CanDockPanels, appEnv.WindowCapabilities)
+		}
+
+		// A host-embedded view (NewView) reports zero WindowCapabilities.
+		embedded := newSurface(Options{}, true)
+		defer func() {
+			delete(surfaces, embedded)
+			delete(views, embedded.native)
+			embedded.native.Send(selRelease)
+		}()
+		if embEnv := embedded.environment(); embEnv.WindowCapabilities != (driver.WindowCapabilities{}) || embEnv.CanDockPanels {
+			t.Errorf("embedded view reported WindowCapabilities = %+v, CanDockPanels = %v; want zero", embEnv.WindowCapabilities, embEnv.CanDockPanels)
+		}
+	})
+}

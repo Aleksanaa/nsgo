@@ -52,6 +52,7 @@ type Env struct {
 	canLookUp               *Signal[bool]
 	canQuickLook            *Signal[bool]
 	canDockPanels           *Signal[bool]
+	windowCapabilities      *Signal[WindowCapabilities]
 	level, place            *Signal[bool]
 	workspaces              *Signal[bool]
 	hasWebView              *Signal[bool]
@@ -179,6 +180,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		canLookUp:           f(),
 		canQuickLook:        f(),
 		canDockPanels:       f(),
+		windowCapabilities:  NewSignal(cx, WindowCapabilities{}),
 		level:               f(),
 		place:               f(),
 		workspaces:          f(),
@@ -329,7 +331,13 @@ func (e *Env) set(v Environment) {
 	e.canLookUp.Set(v.CanLookUp)
 	e.level.Set(v.CanSetWindowLevel)
 	e.place.Set(v.CanPlaceWindows)
-	e.canDockPanels.Set(v.CanDockPanels)
+	var wc WindowCapabilities
+	if !v.Simulated {
+		wc = v.WindowCapabilities
+		wc.DockPanels = v.CanDockPanels || v.WindowCapabilities.DockPanels
+	}
+	e.canDockPanels.Set(wc.DockPanels)
+	e.windowCapabilities.Set(wc)
 	e.workspaces.Set(v.CanSetWindowWorkspaces)
 	e.hasWebView.Set(v.HasWebView)
 	e.appleSignIn.Set(v.SignInWithApple)
@@ -600,6 +608,9 @@ func (e *Env) CanPlaceWindows() bool { return e.place.Get() }
 
 // CanDockPanels reports whether desktop.PanelOptions.Dock can attach a panel to a display's usable edge. Wayland needs gtk4-layer-shell and a compositor implementing layer-shell; an explicit display must still be connected.
 func (e *Env) CanDockPanels() bool { return e.canDockPanels.Get() }
+
+// WindowCapabilities reports what desktop windows and panels the app opens can do on this platform and session, known from startup even in the app's own scope or a tray icon's before any window opens: the core's part of desktop.Capabilities, which apps use.
+func (e *Env) WindowCapabilities() WindowCapabilities { return e.windowCapabilities.Get() }
 
 // CanSetWindowWorkspaces reports whether SetWindowWorkspaces puts the scope's desktop window on the workspaces it names: the core's part of desktop.CanSetWindowWorkspaces, which apps use.
 func (e *Env) CanSetWindowWorkspaces() bool { return e.workspaces.Get() }

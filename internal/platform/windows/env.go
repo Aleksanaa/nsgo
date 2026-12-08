@@ -263,6 +263,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		WindowFrame:           w.windowFrame(),
 		NativeWindow:          w.nativeWindow(),
 		CanDockPanels:         !w.embedded,
+		WindowCapabilities:    w.windowCapabilities(),
 		Lifecycle:             w.lifecycle(),
 		LowPowerMode:          lowPowerMode(),
 		Battery:               battery(),
@@ -765,6 +766,22 @@ func rightToLeft(locale string) bool {
 // showsOwnWindow reports whether the surface shows in a top-level window of its own, which SetWindowLevel and SetWindowFrame reach: not a view a host embeds, the app's own surface (Options.Hidden), or a tray icon's.
 func (w *window) showsOwnWindow() bool {
 	return !w.embedded && !(w.primary && w.opts.Hidden) && w.kind != driver.SurfaceTrayIcon
+}
+
+// windowCapabilities reports what desktop windows and panels the app opens can do on this Windows session, known from startup even in the app's own hidden surface or a tray icon's; zero for a host-embedded view.
+func (w *window) windowCapabilities() driver.WindowCapabilities {
+	if w.embedded {
+		return driver.WindowCapabilities{}
+	}
+	return driver.WindowCapabilities{
+		Place:              true,
+		Level:              true,
+		Transparent:        compositionAvailable(),
+		ExcludeFromCapture: canExcludeFromCapturePlatform(),
+		SkipTaskbar:        true,
+		Workspaces:         false,
+		DockPanels:         true,
+	}
 }
 
 // cursorPoint converts the native cursor pixels through the display that
