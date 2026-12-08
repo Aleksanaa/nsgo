@@ -62,6 +62,7 @@ type Program struct {
 	UniformNames []string
 	Uniforms     []Type
 	Privates     []Type
+	Workgroups   []Type
 	TextureCount int
 	Attributes   []Type
 	Varyings     []Type
@@ -209,6 +210,7 @@ const (
 	BuiltinInput
 	StructConstruct
 	PrivateVariable
+	WorkgroupVariable
 )
 
 type Op int
@@ -388,6 +390,17 @@ const (
 	ArrayLength               BuiltinFunc = "arrayLength"
 	WorkgroupBarrier          BuiltinFunc = "workgroupBarrier"
 	StorageBarrier            BuiltinFunc = "storageBarrier"
+	AtomicLoad                BuiltinFunc = "atomicLoad"
+	AtomicStore               BuiltinFunc = "atomicStore"
+	AtomicAdd                 BuiltinFunc = "atomicAdd"
+	AtomicSub                 BuiltinFunc = "atomicSub"
+	AtomicMax                 BuiltinFunc = "atomicMax"
+	AtomicMin                 BuiltinFunc = "atomicMin"
+	AtomicAnd                 BuiltinFunc = "atomicAnd"
+	AtomicOr                  BuiltinFunc = "atomicOr"
+	AtomicXor                 BuiltinFunc = "atomicXor"
+	AtomicExchange            BuiltinFunc = "atomicExchange"
+	AtomicCompareExchangeWeak BuiltinFunc = "atomicCompareExchangeWeak"
 
 	// Added by NSGo for WGSL non-square matrices and determinant.
 	Mat2x3F     BuiltinFunc = "mat2x3"

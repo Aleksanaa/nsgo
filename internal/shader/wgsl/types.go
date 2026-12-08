@@ -31,6 +31,8 @@ const (
 	kTextureStorage2D
 	kSampler
 	kSamplerComparison
+	kAtomic
+	kPtr
 )
 
 type structField struct {
@@ -59,6 +61,7 @@ type ty struct {
 	st            *structType // a struct's definition
 	storageFmt    shaderir.StorageTextureFormat
 	storageAccess shaderir.StorageAccess
+	ptrSpace      string // "storage", "workgroup", etc. for kPtr
 }
 
 var (
@@ -118,16 +121,53 @@ func (t ty) concrete() ty {
 }
 
 func (t ty) equal(u ty) bool {
-	if t.k != u.k || t.elem != u.elem || t.n != u.n || t.rows != u.rows || t.st != u.st {
+	if t.k != u.k || t.elem != u.elem || t.n != u.n || t.rows != u.rows || t.st != u.st || t.ptrSpace != u.ptrSpace {
 		return false
 	}
-	if t.k == kArray {
+	if t.k == kArray || t.k == kPtr {
 		return t.arr.equal(*u.arr)
 	}
 	if t.k == kStruct {
 		return t.st == u.st
 	}
 	return true
+}
+
+func containsAtomic(t ty) bool {
+	switch t.k {
+	case kAtomic:
+		return true
+	case kArray:
+		return t.arr != nil && containsAtomic(*t.arr)
+	case kStruct:
+		if t.st != nil {
+			for _, f := range t.st.fields {
+				if containsAtomic(f.t) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func hasRuntimeSizedArray(t ty) bool {
+	switch t.k {
+	case kArray:
+		if t.n == 0 {
+			return true
+		}
+		return t.arr != nil && hasRuntimeSizedArray(*t.arr)
+	case kStruct:
+		if t.st != nil {
+			for _, f := range t.st.fields {
+				if hasRuntimeSizedArray(f.t) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func scalarName(k kind) string {
@@ -182,6 +222,13 @@ func (t ty) String() string {
 		return "sampler"
 	case kSamplerComparison:
 		return "sampler_comparison"
+	case kAtomic:
+		return fmt.Sprintf("atomic<%s>", scalarName(t.elem))
+	case kPtr:
+		if t.ptrSpace != "" {
+			return fmt.Sprintf("ptr<%s, %s>", t.ptrSpace, t.arr)
+		}
+		return fmt.Sprintf("ptr<%s>", t.arr)
 	}
 	return scalarName(t.k)
 }
@@ -237,6 +284,11 @@ func (t ty) ir() shaderir.Type {
 		return shaderir.Type{Main: shaderir.Sampler}
 	case kSamplerComparison:
 		return shaderir.Type{Main: shaderir.SamplerComparison}
+	case kAtomic:
+		if t.elem == kI32 {
+			return shaderir.Type{Main: shaderir.AtomicInt}
+		}
+		return shaderir.Type{Main: shaderir.AtomicUint}
 	}
 	return shaderir.Type{}
 }

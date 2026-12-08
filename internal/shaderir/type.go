@@ -114,6 +114,10 @@ func (t Type) String() string {
 		return "sampler"
 	case SamplerComparison:
 		return "samplercomparison"
+	case AtomicInt:
+		return "atomic<int>"
+	case AtomicUint:
+		return "atomic<uint>"
 	case Array:
 		if t.Length == 0 {
 			return fmt.Sprintf("[]%s", t.Sub[0].String())
@@ -167,6 +171,8 @@ func (t Type) DwordCount() int {
 	case Mat4:
 		return 16
 	case Uint:
+		return 1
+	case AtomicInt, AtomicUint:
 		return 1
 	case UVec2:
 		return 2
@@ -379,6 +385,33 @@ func (t Type) IsSampler() bool {
 	return t.Main == Sampler || t.Main == SamplerComparison
 }
 
+// IsAtomic reports whether t is atomic<i32> or atomic<u32>.
+func (t Type) IsAtomic() bool {
+	return t.Main == AtomicInt || t.Main == AtomicUint
+}
+
+// AtomicScalar returns Int for AtomicInt, Uint for AtomicUint, or None otherwise.
+func (t Type) AtomicScalar() BasicType {
+	switch t.Main {
+	case AtomicInt:
+		return Int
+	case AtomicUint:
+		return Uint
+	default:
+		return None
+	}
+}
+
+// AtomicCompareExchangeResultType returns the IR struct type for WGSL's
+// __atomic_compare_exchange_result<T> ({old_value: T, exchanged: bool}).
+func AtomicCompareExchangeResultType(scalar BasicType) Type {
+	return Type{
+		Main:       Struct,
+		Sub:        []Type{{Main: scalar}, {Main: Bool}},
+		FieldNames: []string{"old_value", "exchanged"},
+	}
+}
+
 type BasicType int
 
 const (
@@ -420,6 +453,8 @@ const (
 	TextureStorage2D
 	Sampler
 	SamplerComparison
+	AtomicInt
+	AtomicUint
 )
 
 func descendantLocalVars(block, target *Block) ([]Type, bool) {

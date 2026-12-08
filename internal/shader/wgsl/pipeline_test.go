@@ -1600,3 +1600,444 @@ fn fs_depth() {
 		t.Fatalf("selected fs_depth entry missing FragmentVoid")
 	}
 }
+
+func TestComputeAtomicsAndEmitters(t *testing.T) {
+	// Exact minimal repro from #3389.
+	const reproWGSL = `
+@group(0) @binding(0) var<storage, read_write> args: array<atomic<u32>>;
+
+@compute @workgroup_size(64)
+fn count(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let _ = atomicAdd(&args[1], 1u);
+}
+`
+	repro, err := wgsl.CompilePipeline(reproWGSL)
+	if err != nil {
+		t.Fatalf("CompilePipeline repro: %v", err)
+	}
+	if len(repro.IR.Bindings) != 1 || repro.IR.Bindings[0].Type.Main != shaderir.Array ||
+		repro.IR.Bindings[0].Type.Sub[0].Main != shaderir.AtomicUint {
+		t.Fatalf("unexpected repro binding type: %+v", repro.IR.Bindings)
+	}
+
+	// Comprehensive compute shader exercising all 11 atomic built-ins on u32 and i32,
+	// storage array, struct with atomic member, workgroup atomics, pointer let binding,
+	// helper function touching workgroup memory, and phony/standalone statements.
+	const allAtomicsWGSL = `
+struct IndirectArgs {
+	vertexCount: u32,
+	instanceCount: atomic<u32>,
+	firstVertex: u32,
+	firstInstance: u32,
+}
+
+@group(0) @binding(0) var<storage, read_write> ubuf: array<atomic<u32>>;
+@group(0) @binding(1) var<storage, read_write> ibuf: array<atomic<i32>>;
+@group(0) @binding(2) var<storage, read_write> indirect: IndirectArgs;
+@group(0) @binding(3) var<storage, read_write> out: array<u32>;
+
+var<workgroup> wgCount: atomic<u32>;
+var<workgroup> wgSigned: array<atomic<i32>, 4>;
+
+fn bumpWorkgroup(idx: u32) -> u32 {
+	let prev = atomicAdd(&wgCount, 1u);
+	let _ = atomicMin(&wgSigned[idx & 3u], -5i);
+	return prev;
+}
+
+@compute @workgroup_size(4)
+fn all_atomics(
+	@builtin(global_invocation_id) gid: vec3<u32>,
+	@builtin(local_invocation_index) lidx: u32,
+) {
+	let p = &ubuf[gid.x];
+	atomicStore(p, 10u);
+	let loaded = atomicLoad(p);
+	let a = atomicAdd(&ubuf[0], 1u);
+	let b = atomicSub(&ubuf[1], 2u);
+	let c = atomicMax(&ubuf[2], 7u);
+	let d = atomicMin(&ubuf[3], 3u);
+	let e = atomicAnd(&ubuf[4], 15u);
+	let f = atomicOr(&ubuf[5], 4u);
+	let g = atomicXor(&ubuf[6], 1u);
+	let h = atomicExchange(&ubuf[7], 9u);
+	let ucas = atomicCompareExchangeWeak(&ubuf[8], 0u, 42u);
+
+	atomicStore(&ibuf[0], -10i);
+	let il = atomicLoad(&ibuf[0]);
+	let ia = atomicAdd(&ibuf[1], -3i);
+	let is = atomicSub(&ibuf[2], 4i);
+	let imax = atomicMax(&ibuf[3], -1i);
+	let imin = atomicMin(&ibuf[4], -9i);
+	let iand = atomicAnd(&ibuf[5], 7i);
+	let ior = atomicOr(&ibuf[6], 8i);
+	let ixor = atomicXor(&ibuf[7], 3i);
+	let ixch = atomicExchange(&ibuf[8], -2i);
+	let icas = atomicCompareExchangeWeak(&ibuf[9], -2i, 12i);
+
+	_ = atomicAdd(&indirect.instanceCount, 1u);
+	atomicAdd(&indirect.instanceCount, 1u);
+	let _ = bumpWorkgroup(lidx);
+	let _ = bumpWorkgroup(lidx);
+	workgroupBarrier();
+
+	if (ucas.exchanged && icas.exchanged) {
+		out[0] = loaded + a + b + c + d + e + f + g + h + ucas.old_value + u32(il + ia + is + imax + imin + iand + ior + ixor + ixch + icas.old_value);
+	}
+}
+`
+	prog, err := wgsl.CompilePipeline(allAtomicsWGSL)
+	if err != nil {
+		t.Fatalf("CompilePipeline allAtomicsWGSL: %v", err)
+	}
+	ir := prog.IR
+	if len(ir.Workgroups) != 2 || ir.Workgroups[0].Main != shaderir.AtomicUint ||
+		ir.Workgroups[1].Main != shaderir.Array || ir.Workgroups[1].Sub[0].Main != shaderir.AtomicInt {
+		t.Fatalf("unexpected IR Workgroups: %+v", ir.Workgroups)
+	}
+
+	// WGSL emitter + round-trip check
+	wgslOut, err := irwgsl.CompilePipeline(ir)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{
+		"var<storage, read_write> B0: array<atomic<u32>>;",
+		"var<storage, read_write> B1: array<atomic<i32>>;",
+		"var<workgroup> W0: atomic<u32>;",
+		"var<workgroup> W1: array<atomic<i32>, 4>;",
+		"atomicStore(&(",
+		"atomicLoad(&(",
+		"atomicAdd(&(",
+		"atomicSub(&(",
+		"atomicMax(&(",
+		"atomicMin(&(",
+		"atomicAnd(&(",
+		"atomicOr(&(",
+		"atomicXor(&(",
+		"atomicExchange(&(",
+		"let nsgo_cas = atomicCompareExchangeWeak(&(",
+		"nsgo_cas.old_value, nsgo_cas.exchanged",
+	} {
+		if !strings.Contains(wgslOut, want) {
+			t.Errorf("WGSL missing %q:\n%s", want, wgslOut)
+		}
+	}
+	if _, err := wgsl.CompilePipeline(wgslOut); err != nil {
+		t.Errorf("WGSL round-trip failed: %v\n%s", err, wgslOut)
+	}
+
+	// MSL emitter
+	mslOut, err := msl.CompilePipeline(ir)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{
+		"device atomic_uint* B0",
+		"device atomic_int* B1",
+		"atomic_uint M1;",
+		"threadgroup atomic_uint W0;",
+		"threadgroup array<atomic_int, 4> W1;",
+		"threadgroup atomic_uint& W0",
+		"atomic_store_explicit(&(",
+		"atomic_load_explicit(&(",
+		"atomic_fetch_add_explicit(&(",
+		"atomic_fetch_sub_explicit(&(",
+		"atomic_fetch_max_explicit(&(",
+		"atomic_fetch_min_explicit(&(",
+		"atomic_fetch_and_explicit(&(",
+		"atomic_fetch_or_explicit(&(",
+		"atomic_fetch_xor_explicit(&(",
+		"atomic_exchange_explicit(&(",
+		"atomic_compare_exchange_weak_explicit(&(",
+		"memory_order_relaxed",
+	} {
+		if !strings.Contains(mslOut.Source, want) {
+			t.Errorf("MSL missing %q:\n%s", want, mslOut.Source)
+		}
+	}
+
+	// HLSL SM 5.0 emitter
+	hlslOut, err := hlsl.CompilePipeline(ir)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{
+		"RWStructuredBuffer<uint> B0 : register(u0);",
+		"RWStructuredBuffer<int> B1 : register(u1);",
+		"groupshared uint W0;",
+		"groupshared int W1[4];",
+		"InterlockedAdd(",
+		"(0u - (2u))",
+		"-(4)",
+		"InterlockedMax(",
+		"InterlockedMin(",
+		"InterlockedAnd(",
+		"InterlockedOr(",
+		"InterlockedXor(",
+		"InterlockedExchange(",
+		"InterlockedCompareExchange(",
+		"__make_",
+	} {
+		if !strings.Contains(hlslOut.ComputeSource, want) {
+			t.Errorf("HLSL missing %q:\n%s", want, hlslOut.ComputeSource)
+		}
+	}
+
+	// GLSL 4.30 Core & ES 3.10 emitters
+	for _, ver := range []glsl.GLSLVersion{glsl.GLSLVersion430, glsl.GLSLVersionES310} {
+		glOut, err := glsl.CompilePipeline(ir, ver)
+		if err != nil {
+			t.Fatalf("glsl.CompilePipeline(%v): %v", ver, err)
+		}
+		for _, want := range []string{
+			"shared uint W0;",
+			"shared int W1[4];",
+			"atomicOr(",
+			"atomicExchange(",
+			"atomicAdd(",
+			"(0u - (2u))",
+			"-(4)",
+			"atomicMax(",
+			"atomicMin(",
+			"atomicAnd(",
+			"atomicXor(",
+			"atomicCompSwap(",
+		} {
+			if !strings.Contains(glOut.ComputeSource, want) {
+				t.Errorf("GLSL(%v) missing %q:\n%s", ver, want, glOut.ComputeSource)
+			}
+		}
+	}
+
+	// GLSL 3.30 / ES 3.00 must reject compute shaders with atomics / workgroup vars.
+	if _, err := glsl.CompilePipeline(ir, glsl.GLSLVersionDefault); err == nil {
+		t.Errorf("expected GLSL 3.30 to reject compute atomics")
+	}
+	if _, err := glsl.CompilePipeline(ir, glsl.GLSLVersionES300); err == nil {
+		t.Errorf("expected GLSL ES 3.00 to reject compute atomics")
+	}
+}
+
+func TestAtomicValidationErrorsAndFragmentRejection(t *testing.T) {
+	// Fragment-only non-pipeline shaders (wgsl.Compile / core.CompileShader) must continue to reject atomic and ptr.
+	nonPipelineCases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "fragment atomic type",
+			src:  `fn shade(uv: vec2f) -> vec4f { var x: atomic<u32>; return vec4f(0.0); }`,
+			want: "a shader takes no atomic",
+		},
+		{
+			name: "fragment ptr type",
+			src:  `fn shade(uv: vec2f) -> vec4f { var x: ptr<function, u32>; return vec4f(0.0); }`,
+			want: "a shader takes no ptr",
+		},
+		{
+			name: "fragment address-of operator",
+			src:  `fn shade(uv: vec2f) -> vec4f { var x = 1u; let p = &x; return vec4f(0.0); }`,
+			want: "a shader takes no pointers",
+		},
+		{
+			name: "fragment atomicAdd call",
+			src:  `fn shade(uv: vec2f) -> vec4f { let x = atomicAdd(0u, 1u); return vec4f(0.0); }`,
+			want: "a shader takes no resources",
+		},
+	}
+	for _, tc := range nonPipelineCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := wgsl.Compile(tc.src)
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %q, want substring %q", err.Error(), tc.want)
+			}
+		})
+	}
+
+	pipelineErrCases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "atomic f32 rejected",
+			src: `
+@group(0) @binding(0) var<storage, read_write> bad: array<atomic<f32>>;
+@compute @workgroup_size(1) fn main() {}`,
+			want: "i32 or u32",
+		},
+		{
+			name: "atomic in uniform rejected",
+			src: `
+@group(0) @binding(0) var<uniform> bad: atomic<u32>;
+@compute @workgroup_size(1) fn main() {}`,
+			want: "uniform buffer bad cannot contain atomic",
+		},
+		{
+			name: "atomic in read-only storage rejected",
+			src: `
+@group(0) @binding(0) var<storage, read> bad: array<atomic<u32>>;
+@compute @workgroup_size(1) fn main() {}`,
+			want: "read-only storage buffer bad cannot contain atomic",
+		},
+		{
+			name: "atomic in local var rejected",
+			src: `
+@compute @workgroup_size(1) fn main() {
+	var x: atomic<u32>;
+}`,
+			want: "cannot contain atomic",
+		},
+		{
+			name: "direct read of atomic rejected",
+			src: `
+@group(0) @binding(0) var<storage, read_write> a: array<atomic<u32>>;
+@compute @workgroup_size(1) fn main() {
+	let x = a[0];
+}`,
+			want: "atomicLoad",
+		},
+		{
+			name: "direct assign to atomic rejected",
+			src: `
+@group(0) @binding(0) var<storage, read_write> a: array<atomic<u32>>;
+@compute @workgroup_size(1) fn main() {
+	a[0] = 1u;
+}`,
+			want: "atomicStore",
+		},
+		{
+			name: "atomicAdd without address-of rejected",
+			src: `
+@group(0) @binding(0) var<storage, read_write> a: array<atomic<u32>>;
+@compute @workgroup_size(1) fn main() {
+	let _ = atomicAdd(a[0], 1u);
+}`,
+			want: "pointer to atomic",
+		},
+		{
+			name: "atomicAdd type mismatch rejected",
+			src: `
+@group(0) @binding(0) var<storage, read_write> a: array<atomic<u32>>;
+@compute @workgroup_size(1) fn main() {
+	let _ = atomicAdd(&a[0], 1i);
+}`,
+			want: "cannot use a i32 as a u32",
+		},
+		{
+			name: "workgroup var with group/binding rejected",
+			src: `
+@group(0) @binding(0) var<workgroup> w: atomic<u32>;
+@compute @workgroup_size(1) fn main() {}`,
+			want: "must not have @group or @binding",
+		},
+		{
+			name: "workgroup var with runtime-sized array rejected",
+			src: `
+var<workgroup> w: array<atomic<u32>>;
+@compute @workgroup_size(1) fn main() {}`,
+			want: "runtime-sized array",
+		},
+		{
+			name: "workgroup var in fragment rejected",
+			src: `
+var<workgroup> w: atomic<u32>;
+@fragment fn fs_main() -> @location(0) vec4<f32> {
+	let x = atomicLoad(&w);
+	return vec4<f32>(f32(x));
+}`,
+			want: "only allowed in @compute",
+		},
+		{
+			name: "workgroup var via helper in vertex rejected",
+			src: `
+var<workgroup> w: atomic<u32>;
+fn helper() -> u32 { return atomicLoad(&w); }
+@vertex fn vs_main() -> @builtin(position) vec4<f32> {
+	return vec4<f32>(f32(helper()));
+}`,
+			want: "only allowed in @compute",
+		},
+		{
+			name: "ptr type annotation rejected in pipeline",
+			src: `
+fn f(p: ptr<storage, atomic<u32>, read_write>) {}
+@compute @workgroup_size(1) fn main() {}`,
+			want: "a shader takes no ptr",
+		},
+	}
+	for _, tc := range pipelineErrCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := wgsl.CompilePipeline(tc.src)
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %q, want substring %q", err.Error(), tc.want)
+			}
+		})
+	}
+}
+
+func TestWorkgroupHelpersSkippedInNonComputeAndNestedArrays(t *testing.T) {
+	const src = `
+@group(0) @binding(0) var<storage, read_write> outBuf: array<u32>;
+var<workgroup> grid: array<array<atomic<u32>, 4>, 2>;
+
+fn bump(r: u32, c: u32) -> u32 {
+	return atomicAdd(&grid[r][c], 1u);
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(pos, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0);
+}
+
+@compute @workgroup_size(1)
+fn cs_main() {
+	outBuf[0] = bump(1u, 2u);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("CompilePipeline: %v", err)
+	}
+	hlslOut, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	if !strings.Contains(hlslOut.ComputeSource, "groupshared uint W0[2][4];") {
+		t.Errorf("HLSL ComputeSource missing nested groupshared array:\n%s", hlslOut.ComputeSource)
+	}
+	if strings.Contains(hlslOut.VertexSource, "W0") || strings.Contains(hlslOut.PixelSource, "W0") {
+		t.Errorf("HLSL vertex/pixel source leaked workgroup helper referencing W0:\nVS:\n%s\nPS:\n%s", hlslOut.VertexSource, hlslOut.PixelSource)
+	}
+	glslOut, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersion430)
+	if err != nil {
+		t.Fatalf("glsl.CompilePipeline: %v", err)
+	}
+	if strings.Contains(glslOut.VertexSource, "W0") || strings.Contains(glslOut.FragmentSource, "W0") {
+		t.Errorf("GLSL vertex/fragment source leaked workgroup helper referencing W0:\nVS:\n%s\nFS:\n%s", glslOut.VertexSource, glslOut.FragmentSource)
+	}
+	raw, err := shaderir.MarshalProgram(prog.IR)
+	if err != nil {
+		t.Fatalf("MarshalProgram: %v", err)
+	}
+	decoded, err := shaderir.UnmarshalProgram(raw)
+	if err != nil {
+		t.Fatalf("UnmarshalProgram: %v", err)
+	}
+	if len(decoded.Workgroups) != 1 {
+		t.Fatalf("decoded Workgroups = %d, want 1", len(decoded.Workgroups))
+	}
+}

@@ -39,6 +39,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		bufferStructs:  map[string]bool{},
 		needStructCtor: map[string]bool{},
 		bindingSlot:    make([]uint32, len(p.Bindings)),
+		wgHelpers:      computeWorkgroupHelpers(p),
 	}
 	var bufSlot, texSlot, sampSlot uint32
 	// Reserve low buffer slots for vertex buffers (0..7) in render pipelines; compute-only pipelines start buffer slots at 0.
@@ -62,6 +63,9 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			w.slots = append(w.slots, BindingSlot{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Slot: sampSlot})
 			sampSlot++
 		}
+	}
+	for _, wt := range p.Workgroups {
+		w.registerStructs(wt)
 	}
 
 	var body []string
@@ -122,6 +126,61 @@ type pipeWriter struct {
 	needStructCtor map[string]bool
 	bindingSlot    []uint32
 	slots          []BindingSlot
+	wgHelpers      map[int]bool
+}
+
+func computeWorkgroupHelpers(p *shaderir.Program) map[int]bool {
+	if len(p.Workgroups) == 0 || len(p.Funcs) == 0 {
+		return nil
+	}
+	usesWG := map[int]bool{}
+	callees := map[int][]int{}
+	var walkExpr func(fnIdx int, e shaderir.Expr)
+	walkExpr = func(fnIdx int, e shaderir.Expr) {
+		switch e.Type {
+		case shaderir.WorkgroupVariable:
+			usesWG[fnIdx] = true
+		case shaderir.FunctionExpr:
+			callees[fnIdx] = append(callees[fnIdx], e.Index)
+		}
+		for _, sub := range e.Exprs {
+			walkExpr(fnIdx, sub)
+		}
+	}
+	var walkBlock func(fnIdx int, b *shaderir.Block)
+	walkBlock = func(fnIdx int, b *shaderir.Block) {
+		if b == nil {
+			return
+		}
+		for _, s := range b.Stmts {
+			for _, e := range s.Exprs {
+				walkExpr(fnIdx, e)
+			}
+			for _, sub := range s.Blocks {
+				walkBlock(fnIdx, sub)
+			}
+		}
+	}
+	for _, f := range p.Funcs {
+		walkBlock(f.Index, f.Block)
+	}
+	changed := true
+	for changed {
+		changed = false
+		for fnIdx, list := range callees {
+			if usesWG[fnIdx] {
+				continue
+			}
+			for _, c := range list {
+				if usesWG[c] {
+					usesWG[fnIdx] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	return usesWG
 }
 
 func (w *pipeWriter) markBufferStructs(t shaderir.Type) {
@@ -395,6 +454,11 @@ func (w *pipeWriter) helperBindingParams() ([]string, []string) {
 func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 	bParams, _ := w.helperBindingParams()
 	params := append([]string{}, bParams...)
+	if w.wgHelpers[f.Index] {
+		for i, wt := range w.p.Workgroups {
+			params = append(params, fmt.Sprintf("threadgroup %s& W%d", w.typeStr(wt), i))
+		}
+	}
 	for i, pt := range f.InParams {
 		params = append(params, w.declVar(pt, fmt.Sprintf("l%d", i)))
 	}
@@ -515,6 +579,9 @@ func (w *pipeWriter) emitCompute(entry string) []string {
 	}
 	var lines []string
 	lines = append(lines, fmt.Sprintf("kernel void %s(%s) {", entry, strings.Join(params, ", ")))
+	for i, wt := range w.p.Workgroups {
+		lines = append(lines, fmt.Sprintf("\tthreadgroup %s;", w.declVar(wt, fmt.Sprintf("W%d", i))))
+	}
 	lines = append(lines, w.emitBlock(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, 1, "compute", nil)...)
 	lines = append(lines, "}", "")
 	return lines
@@ -663,6 +730,13 @@ func (e *blockEnv) BindingType(idx int) shaderir.Type {
 	return shaderir.Type{}
 }
 
+func (e *blockEnv) WorkgroupType(idx int) shaderir.Type {
+	if idx >= 0 && idx < len(e.w.p.Workgroups) {
+		return e.w.p.Workgroups[idx]
+	}
+	return shaderir.Type{}
+}
+
 func (w *pipeWriter) packedVec3Field(e shaderir.Expr, env *blockEnv) (packed, unpacked string, ok bool) {
 	if e.Type != shaderir.FieldSelector || len(e.Exprs) < 2 || e.Exprs[1].Type != shaderir.StructMember {
 		return "", "", false
@@ -693,12 +767,44 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 	for _, s := range b.Stmts {
 		switch s.Type {
 		case shaderir.ExprStmt:
+			if s.Exprs[0].Type == shaderir.Call && len(s.Exprs[0].Exprs) >= 4 && s.Exprs[0].Exprs[0].BuiltinFunc == shaderir.AtomicCompareExchangeWeak {
+				call := s.Exprs[0]
+				scalarStr := "int"
+				if call.Unsigned || shaderir.TypeOf(&call.Exprs[1], env).Main == shaderir.AtomicUint {
+					scalarStr = "uint"
+				}
+				lines = append(lines,
+					indent+"{",
+					fmt.Sprintf("%s\t%s __expected = %s;", indent, scalarStr, w.emitExpr(call.Exprs[2], env)),
+					fmt.Sprintf("%s\tatomic_compare_exchange_weak_explicit(&(%s), &__expected, %s, memory_order_relaxed, memory_order_relaxed);", indent, w.emitLValue(call.Exprs[1], env), w.emitExpr(call.Exprs[3], env)),
+					indent+"}",
+				)
+				break
+			}
 			lines = append(lines, fmt.Sprintf("%s%s;", indent, w.emitExpr(s.Exprs[0], env)))
 		case shaderir.BlockStmt:
 			lines = append(lines, indent+"{")
 			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage, fn)...)
 			lines = append(lines, indent+"}")
 		case shaderir.Assign:
+			if s.Exprs[1].Type == shaderir.Call && len(s.Exprs[1].Exprs) >= 4 && s.Exprs[1].Exprs[0].BuiltinFunc == shaderir.AtomicCompareExchangeWeak {
+				call := s.Exprs[1]
+				scalar := shaderir.Int
+				scalarStr := "int"
+				if call.Unsigned || shaderir.TypeOf(&call.Exprs[1], env).Main == shaderir.AtomicUint {
+					scalar = shaderir.Uint
+					scalarStr = "uint"
+				}
+				resName := w.typeStr(shaderir.AtomicCompareExchangeResultType(scalar))
+				lines = append(lines,
+					indent+"{",
+					fmt.Sprintf("%s\t%s __expected = %s;", indent, scalarStr, w.emitExpr(call.Exprs[2], env)),
+					fmt.Sprintf("%s\tbool __exchanged = atomic_compare_exchange_weak_explicit(&(%s), &__expected, %s, memory_order_relaxed, memory_order_relaxed);", indent, w.emitLValue(call.Exprs[1], env), w.emitExpr(call.Exprs[3], env)),
+					fmt.Sprintf("%s\t%s = %s{__expected, __exchanged};", indent, w.emitLValue(s.Exprs[0], env), resName),
+					indent+"}",
+				)
+				break
+			}
 			lhs := w.emitLValue(s.Exprs[0], env)
 			rhs := w.emitExpr(s.Exprs[1], env)
 			if packed, _, ok := w.packedVec3Field(s.Exprs[0], env); ok {
@@ -775,6 +881,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 		return w.localName(env.stage, e.Index)
 	case shaderir.BindingVariable:
 		return fmt.Sprintf("B%d", e.Index)
+	case shaderir.WorkgroupVariable:
+		return fmt.Sprintf("W%d", e.Index)
 	case shaderir.BuiltinInput:
 		switch shaderir.StageBuiltin(e.Index) {
 		case shaderir.BuiltinVertexIndex:
@@ -838,6 +946,11 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 		}
 		if callee.Type == shaderir.FunctionExpr {
 			_, bArgs := w.helperBindingParams()
+			if w.wgHelpers[callee.Index] {
+				for i := range w.p.Workgroups {
+					bArgs = append(bArgs, fmt.Sprintf("W%d", i))
+				}
+			}
 			all := append(bArgs, args...)
 			return fmt.Sprintf("F%d(%s)", callee.Index, strings.Join(all, ", "))
 		}
@@ -921,6 +1034,26 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 			return "threadgroup_barrier(mem_flags::mem_threadgroup)"
 		case shaderir.StorageBarrier:
 			return "threadgroup_barrier(mem_flags::mem_device)"
+		case shaderir.AtomicLoad:
+			return fmt.Sprintf("atomic_load_explicit(&(%s), memory_order_relaxed)", w.emitLValue(e.Exprs[1], env))
+		case shaderir.AtomicStore:
+			return fmt.Sprintf("atomic_store_explicit(&(%s), %s, memory_order_relaxed)", w.emitLValue(e.Exprs[1], env), args[1])
+		case shaderir.AtomicAdd:
+			return fmt.Sprintf("atomic_fetch_add_explicit(&(%s), %s, memory_order_relaxed)", w.emitLValue(e.Exprs[1], env), args[1])
+		case shaderir.AtomicSub:
+			return fmt.Sprintf("atomic_fetch_sub_explicit(&(%s), %s, memory_order_relaxed)", w.emitLValue(e.Exprs[1], env), args[1])
+		case shaderir.AtomicMax:
+			return fmt.Sprintf("atomic_fetch_max_explicit(&(%s), %s, memory_order_relaxed)", w.emitLValue(e.Exprs[1], env), args[1])
+		case shaderir.AtomicMin:
+			return fmt.Sprintf("atomic_fetch_min_explicit(&(%s), %s, memory_order_relaxed)", w.emitLValue(e.Exprs[1], env), args[1])
+		case shaderir.AtomicAnd:
+			return fmt.Sprintf("atomic_fetch_and_explicit(&(%s), %s, memory_order_relaxed)", w.emitLValue(e.Exprs[1], env), args[1])
+		case shaderir.AtomicOr:
+			return fmt.Sprintf("atomic_fetch_or_explicit(&(%s), %s, memory_order_relaxed)", w.emitLValue(e.Exprs[1], env), args[1])
+		case shaderir.AtomicXor:
+			return fmt.Sprintf("atomic_fetch_xor_explicit(&(%s), %s, memory_order_relaxed)", w.emitLValue(e.Exprs[1], env), args[1])
+		case shaderir.AtomicExchange:
+			return fmt.Sprintf("atomic_exchange_explicit(&(%s), %s, memory_order_relaxed)", w.emitLValue(e.Exprs[1], env), args[1])
 		case shaderir.Atan2:
 			return fmt.Sprintf("atan2(%s)", strings.Join(args, ", "))
 		default:

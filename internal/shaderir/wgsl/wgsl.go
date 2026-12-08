@@ -22,6 +22,9 @@ func CompilePipeline(p *shaderir.Program) (string, error) {
 	for _, b := range p.Bindings {
 		w.registerStructs(b.Type)
 	}
+	for _, wt := range p.Workgroups {
+		w.registerStructs(wt)
+	}
 
 	var body []string
 	for _, f := range p.Funcs {
@@ -58,6 +61,9 @@ func CompilePipeline(p *shaderir.Program) (string, error) {
 		case shaderir.BindingTexture, shaderir.BindingSampler:
 			out = append(out, fmt.Sprintf("@group(%d) @binding(%d) var B%d: %s;", b.Group, b.Binding, i, w.typeStr(b.Type)))
 		}
+	}
+	for i, wt := range p.Workgroups {
+		out = append(out, fmt.Sprintf("var<workgroup> W%d: %s;", i, w.typeStr(wt)))
 	}
 	out = append(out, "")
 	out = append(out, body...)
@@ -164,6 +170,10 @@ func (w *writer) typeStr(t shaderir.Type) string {
 		return "sampler"
 	case shaderir.SamplerComparison:
 		return "sampler_comparison"
+	case shaderir.AtomicInt:
+		return "atomic<i32>"
+	case shaderir.AtomicUint:
+		return "atomic<u32>"
 	default:
 		return "f32"
 	}
@@ -346,6 +356,21 @@ func (w *writer) emitBlock(b *shaderir.Block, level int, stage string) []string 
 			lines = append(lines, w.emitBlock(s.Blocks[0], level+1, stage)...)
 			lines = append(lines, indent+"}")
 		case shaderir.Assign:
+			if s.Exprs[1].Type == shaderir.Call && len(s.Exprs[1].Exprs) >= 4 && s.Exprs[1].Exprs[0].BuiltinFunc == shaderir.AtomicCompareExchangeWeak {
+				call := s.Exprs[1]
+				scalar := shaderir.Int
+				if call.Unsigned {
+					scalar = shaderir.Uint
+				}
+				resType := w.typeStr(shaderir.AtomicCompareExchangeResultType(scalar))
+				lines = append(lines,
+					indent+"{",
+					fmt.Sprintf("%s\tlet nsgo_cas = atomicCompareExchangeWeak(&(%s), %s, %s);", indent, w.emitExpr(call.Exprs[1], stage), w.emitExpr(call.Exprs[2], stage), w.emitExpr(call.Exprs[3], stage)),
+					fmt.Sprintf("%s\t%s = %s(nsgo_cas.old_value, nsgo_cas.exchanged);", indent, w.emitExpr(s.Exprs[0], stage), resType),
+					indent+"}",
+				)
+				break
+			}
 			lines = append(lines, fmt.Sprintf("%s%s = %s;", indent, w.emitExpr(s.Exprs[0], stage), w.emitExpr(s.Exprs[1], stage)))
 		case shaderir.Init:
 			lines = append(lines, fmt.Sprintf("%s// init %s", indent, w.localName(stage, s.InitIndex)))
@@ -401,6 +426,8 @@ func (w *writer) emitExpr(e shaderir.Expr, stage string) string {
 		return w.localName(stage, e.Index)
 	case shaderir.BindingVariable:
 		return fmt.Sprintf("B%d", e.Index)
+	case shaderir.WorkgroupVariable:
+		return fmt.Sprintf("W%d", e.Index)
 	case shaderir.BuiltinInput:
 		switch shaderir.StageBuiltin(e.Index) {
 		case shaderir.BuiltinVertexIndex:
@@ -454,8 +481,25 @@ func (w *writer) emitExpr(e shaderir.Expr, stage string) string {
 		if callee.Type == shaderir.FunctionExpr {
 			return fmt.Sprintf("F%d(%s)", callee.Index, strings.Join(args, ", "))
 		}
-		if callee.BuiltinFunc == shaderir.ArrayLength && len(args) == 1 {
-			return fmt.Sprintf("arrayLength(&%s)", args[0])
+		switch callee.BuiltinFunc {
+		case shaderir.ArrayLength:
+			if len(args) == 1 {
+				return fmt.Sprintf("arrayLength(&%s)", args[0])
+			}
+		case shaderir.AtomicLoad:
+			if len(args) == 1 {
+				return fmt.Sprintf("atomicLoad(&(%s))", args[0])
+			}
+		case shaderir.AtomicStore, shaderir.AtomicAdd, shaderir.AtomicSub,
+			shaderir.AtomicMax, shaderir.AtomicMin, shaderir.AtomicAnd,
+			shaderir.AtomicOr, shaderir.AtomicXor, shaderir.AtomicExchange:
+			if len(args) == 2 {
+				return fmt.Sprintf("%s(&(%s), %s)", callee.BuiltinFunc, args[0], args[1])
+			}
+		case shaderir.AtomicCompareExchangeWeak:
+			if len(args) == 3 {
+				return fmt.Sprintf("atomicCompareExchangeWeak(&(%s), %s, %s)", args[0], args[1], args[2])
+			}
 		}
 		return fmt.Sprintf("%s(%s)", builtinName(callee.BuiltinFunc), strings.Join(args, ", "))
 	}

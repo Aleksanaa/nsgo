@@ -19,6 +19,8 @@ type value struct {
 	e      shaderir.Expr
 	// ref is a variable's, or a part of it, which mutable ones assign.
 	ref, mutable bool
+	// addrSpace records "storage" or "workgroup" for addressable pipeline variables and their sub-elements.
+	addrSpace string
 	// fb is a bool held as a float of 0 or 1: a part of a vec<bool>.
 	fb bool
 }
@@ -276,9 +278,18 @@ func (c *checker) ident(x *identExpr, out *[]shaderir.Stmt) value {
 	case symLocal:
 		return value{t: sym.t, e: local(sym.local, sym.t), ref: true, mutable: sym.mutable}
 	case symBinding:
-		return value{t: sym.t, e: mk(shaderir.Expr{Type: shaderir.BindingVariable, Index: sym.binding}, sym.t), ref: true, mutable: sym.mutable}
+		return value{t: sym.t, e: mk(shaderir.Expr{Type: shaderir.BindingVariable, Index: sym.binding}, sym.t), ref: true, mutable: sym.mutable, addrSpace: sym.addrSpace}
+	case symWorkgroup:
+		if c.cur == nil {
+			fail(x.pos, "the expression is not a constant")
+		}
+		if c.cur.stage == "vertex" || c.cur.stage == "fragment" {
+			fail(x.pos, "var<workgroup> %s is only allowed in @compute shaders", x.name)
+		}
+		c.cur.info.usesWorkgroup = true
+		return value{t: sym.t, e: mk(shaderir.Expr{Type: shaderir.WorkgroupVariable, Index: sym.binding}, sym.t), ref: true, mutable: true, addrSpace: "workgroup"}
 	case symExpr:
-		return value{t: sym.t, e: sym.expr}
+		return value{t: sym.t, e: sym.expr, mutable: sym.mutable}
 	case symPrivate:
 		if c.inInit {
 			fail(x.pos, "a var<private> initializer must be a constant expression")
@@ -362,6 +373,19 @@ func (c *checker) unary(x *unaryExpr, out *[]shaderir.Stmt) value {
 		}
 		v = c.concrete(v, x.pos)
 		return value{t: v.t, e: mk(shaderir.Expr{Type: shaderir.Unary, Op: shaderir.ComplementOp, Exprs: []shaderir.Expr{c.ir(v)}}, v.t)}
+	case "&":
+		if !c.pipeline {
+			fail(x.pos, "a shader takes no pointers")
+		}
+		if !v.ref {
+			fail(x.pos, "cannot take the address of a non-variable")
+		}
+		elem := v.t
+		return value{
+			t:       ty{k: kPtr, arr: &elem, ptrSpace: v.addrSpace},
+			e:       v.e,
+			mutable: v.mutable,
+		}
 	}
 	fail(x.pos, "the operator %s is not supported", x.op)
 	return value{}
@@ -698,7 +722,7 @@ func (c *checker) member(x *memberExpr, out *[]shaderir.Stmt) value {
 					return v.fields[i]
 				}
 				e := mk(shaderir.Expr{Type: shaderir.FieldSelector, Exprs: []shaderir.Expr{c.ir(v), {Type: shaderir.StructMember, Index: i}}}, f.t)
-				return value{t: f.t, e: e, ref: v.ref, mutable: v.mutable}
+				return value{t: f.t, e: e, ref: v.ref, mutable: v.mutable, addrSpace: v.addrSpace}
 			}
 		}
 		fail(x.pos, "struct %s has no member %s", v.t.st.name, x.name)
@@ -833,5 +857,5 @@ func (c *checker) index(x *indexExpr, out *[]shaderir.Stmt) value {
 		v = c.concrete(v, x.pos)
 	}
 	e := mk(shaderir.Expr{Type: shaderir.Index, Exprs: []shaderir.Expr{c.ir(v), c.ir(i)}}, t)
-	return value{t: t, e: e, ref: v.ref, mutable: v.mutable, fb: v.t.boolVector()}
+	return value{t: t, e: e, ref: v.ref, mutable: v.mutable, addrSpace: v.addrSpace, fb: v.t.boolVector()}
 }

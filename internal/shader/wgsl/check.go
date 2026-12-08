@@ -49,15 +49,17 @@ const (
 	symBinding // @group/@binding var in pipeline mode
 	symExpr    // custom IR expression (e.g. stage built-in input)
 	symPrivate
+	symWorkgroup
 )
 
 type symbol struct {
-	kind    symKind
-	t       ty
-	local   int
-	binding int
-	expr    shaderir.Expr
-	mutable bool
+	kind      symKind
+	t         ty
+	local     int
+	binding   int
+	addrSpace string
+	expr      shaderir.Expr
+	mutable   bool
 	// val is a const's value, or nil for one written again where it is
 	// used (init, read in the module's scope).
 	val       *value
@@ -106,13 +108,14 @@ func (c *checker) declare(name string, pos int, sym *symbol) {
 // fnInfo is a function's signature and what it reads, for the program's
 // inputs and whether it animates.
 type fnInfo struct {
-	decl      *fnDecl
-	index     int
-	params    []ty
-	ret       ty
-	readsTime bool
-	textures  uint8 // the pictures it samples, a bit each
-	calls     []*fnInfo
+	decl          *fnDecl
+	index         int
+	params        []ty
+	ret           ty
+	readsTime     bool
+	usesWorkgroup bool
+	textures      uint8 // the pictures it samples, a bit each
+	calls         []*fnInfo
 }
 
 // fnState is the function being written: its IR block, which holds all
@@ -596,8 +599,20 @@ func (c *checker) resolveType(t *typeExpr) ty {
 		if !c.pipeline {
 			fail(t.pos, "%s is a struct of the shader's inputs, not a type to use", t.name)
 		}
-	case "ptr", "atomic":
+	case "ptr":
 		fail(t.pos, "a shader takes no %s", t.name)
+	case "atomic":
+		if !c.pipeline {
+			fail(t.pos, "a shader takes no %s", t.name)
+		}
+		if len(t.args) != 1 {
+			fail(t.pos, "atomic takes one type argument (i32 or u32)")
+		}
+		e := c.templateType(t.args[0], t.pos)
+		if e.k != kI32 && e.k != kU32 {
+			fail(t.pos, "atomic element type must be i32 or u32, not %s", e)
+		}
+		return ty{k: kAtomic, elem: e.k}
 	case "sampler":
 		if !c.pipeline {
 			fail(t.pos, "a shader takes no %s", t.name)
@@ -953,7 +968,23 @@ func (c *checker) decl(s *declStmt, out *[]shaderir.Stmt) {
 		if s.typ != nil {
 			v = c.convert(v, c.resolveType(s.typ), s.init.at())
 		}
+		if v.t.k == kPtr {
+			if s.name != "_" {
+				expr := c.freezePointerExpr(v.e, out)
+				c.declare(s.name, s.pos, &symbol{kind: symExpr, t: v.t, expr: expr, mutable: v.mutable})
+			}
+			return
+		}
+		if containsAtomic(v.t) {
+			fail(s.init.at(), "cannot read an atomic value directly; use atomicLoad")
+		}
 		v = c.concrete(v, s.init.at())
+		if s.name == "_" {
+			if v.e.Type == shaderir.Call && v.e.Exprs[0].Type == shaderir.FunctionExpr {
+				*out = append(*out, shaderir.Stmt{Type: shaderir.ExprStmt, Exprs: []shaderir.Expr{v.e}})
+			}
+			return
+		}
 		if v.c != nil {
 			// A constant stays one, of its type.
 			c.declare(s.name, s.pos, &symbol{kind: symConst, t: v.t, val: &v})
@@ -986,6 +1017,12 @@ func (c *checker) decl(s *declStmt, out *[]shaderir.Stmt) {
 		if t.k == kNone {
 			fail(s.pos, "var %s has no value", s.name)
 		}
+		if t.k == kPtr {
+			fail(s.pos, "var %s cannot have a pointer type", s.name)
+		}
+		if containsAtomic(t) {
+			fail(s.pos, "var %s cannot contain atomic types", s.name)
+		}
 		if t.k == kArray && t.n == 0 {
 			fail(s.pos, "var %s cannot have a runtime-sized array type", s.name)
 		}
@@ -1004,11 +1041,23 @@ func (c *checker) decl(s *declStmt, out *[]shaderir.Stmt) {
 
 func (c *checker) assign(s *assignStmt, out *[]shaderir.Stmt) {
 	if s.lhs == nil {
-		c.expr(s.rhs, out) // the phony assignment: checked, then dropped
+		v := c.expr(s.rhs, out) // the phony assignment: checked, then dropped unless it calls a function
+		if v.e.Type == shaderir.Call && v.e.Exprs[0].Type == shaderir.FunctionExpr {
+			*out = append(*out, shaderir.Stmt{Type: shaderir.ExprStmt, Exprs: []shaderir.Expr{v.e}})
+		}
 		return
 	}
 	lhs := c.ref(s.lhs, out)
+	if containsAtomic(lhs.t) {
+		fail(s.pos, "cannot assign directly to an atomic; use atomicStore")
+	}
 	rhs := c.expr(s.rhs, out)
+	if containsAtomic(rhs.t) {
+		fail(s.rhs.at(), "cannot read an atomic directly; use atomicLoad")
+	}
+	if rhs.t.k == kPtr {
+		fail(s.rhs.at(), "cannot assign a pointer value")
+	}
 	if s.op != "=" {
 		op := strings.TrimSuffix(s.op, "=")
 		read := lhs

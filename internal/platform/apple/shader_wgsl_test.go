@@ -395,3 +395,155 @@ func Fragment(dst vec4, pos vec2) vec4 {
 		}
 	}
 }
+
+// TestComputeAtomicsCompileAndRunOnMetal verifies that the MSL emitted for all
+// 11 WGSL atomic built-ins and var<workgroup> compiles cleanly with Metal and
+// executes atomic increments on the GPU (#3389).
+func TestComputeAtomicsCompileAndRunOnMetal(t *testing.T) {
+	if !loadMetal() {
+		t.Skip("no Metal device")
+	}
+
+	const allOpsSrc = `
+struct IndirectArgs {
+	vertexCount: u32,
+	instanceCount: atomic<u32>,
+	firstVertex: u32,
+	firstInstance: u32,
+}
+
+@group(0) @binding(0) var<storage, read_write> ubuf: array<atomic<u32>>;
+@group(0) @binding(1) var<storage, read_write> ibuf: array<atomic<i32>>;
+@group(0) @binding(2) var<storage, read_write> indirect: IndirectArgs;
+
+var<workgroup> wgCount: atomic<u32>;
+var<workgroup> wgSigned: array<atomic<i32>, 4>;
+
+fn bumpWG(lidx: u32) -> u32 {
+	_ = atomicMin(&wgSigned[lidx & 3u], -4i);
+	return atomicAdd(&wgCount, 1u);
+}
+
+@compute @workgroup_size(8)
+fn all_atomics(
+	@builtin(global_invocation_id) gid: vec3<u32>,
+	@builtin(local_invocation_index) lidx: u32,
+) {
+	if (lidx == 0u) {
+		atomicStore(&wgCount, 0u);
+		atomicStore(&wgSigned[0], 0i);
+	}
+	workgroupBarrier();
+	let _ = bumpWG(lidx);
+	workgroupBarrier();
+
+	let _ = atomicAdd(&indirect.instanceCount, 1u);
+	if (gid.x == 0u) {
+		atomicStore(&ubuf[0], 10u);
+		let _ = atomicLoad(&ubuf[0]);
+		let _ = atomicAdd(&ubuf[0], 5u);
+		let _ = atomicSub(&ubuf[0], 2u);
+		let _ = atomicMax(&ubuf[0], 20u);
+		let _ = atomicMin(&ubuf[0], 15u);
+		let _ = atomicAnd(&ubuf[0], 0xFFu);
+		let _ = atomicOr(&ubuf[0], 0x100u);
+		let _ = atomicXor(&ubuf[0], 1u);
+		let _ = atomicExchange(&ubuf[0], 7u);
+		let ur = atomicCompareExchangeWeak(&ubuf[0], 7u, 99u);
+		if (ur.exchanged) {
+			atomicStore(&ubuf[1], ur.old_value);
+		}
+
+		atomicStore(&ibuf[0], -10i);
+		let _ = atomicLoad(&ibuf[0]);
+		let _ = atomicAdd(&ibuf[0], 3i);
+		let _ = atomicSub(&ibuf[0], 5i);
+		let _ = atomicMax(&ibuf[0], -2i);
+		let _ = atomicMin(&ibuf[0], -30i);
+		let _ = atomicAnd(&ibuf[0], 0xFFi);
+		let _ = atomicOr(&ibuf[0], 0x10i);
+		let _ = atomicXor(&ibuf[0], 3i);
+		let _ = atomicExchange(&ibuf[0], -8i);
+		let ir = atomicCompareExchangeWeak(&ibuf[0], -8i, 42i);
+		if (ir.exchanged) {
+			atomicStore(&ibuf[1], ir.old_value);
+		}
+	}
+	if (lidx == 0u) {
+		let _ = atomicAdd(&ubuf[2], atomicLoad(&wgCount));
+	}
+}
+`
+	prog, err := wgsl.CompilePipeline(allOpsSrc)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	mslOut, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+
+	var errObj objc.ID
+	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(mslOut.Source), objc.ID(0), unsafe.Pointer(&errObj))
+	if lib == 0 {
+		t.Fatalf("Metal compile error: %s\n%s", GoString(errObj.Send(sel("localizedDescription"))), mslOut.Source)
+	}
+	defer lib.Send(selRelease)
+	fn := lib.Send(sel("newFunctionWithName:"), NSString(mslOut.ComputeEntry))
+	if fn == 0 {
+		t.Fatalf("Metal missing compute entry %q", mslOut.ComputeEntry)
+	}
+	defer fn.Send(selRelease)
+	pso := mtlDevice.Send(sel("newComputePipelineStateWithFunction:error:"), fn, unsafe.Pointer(&errObj))
+	if pso == 0 {
+		t.Fatalf("Metal compute PSO error: %s", GoString(errObj.Send(sel("localizedDescription"))))
+	}
+	defer pso.Send(selRelease)
+
+	// Dispatch 2 threadgroups of 8 threads (= 16 invocations) and verify GPU results.
+	ubufData := [4]uint32{}
+	ibufData := [4]int32{}
+	indData := [4]uint32{3, 0, 0, 0}
+	mkBuf := func(ptr unsafe.Pointer, size uint) objc.ID {
+		b := mtlDevice.Send(sel("newBufferWithBytes:length:options:"), ptr, size, uint(0))
+		if b == 0 {
+			t.Fatal("Metal newBufferWithBytes failed")
+		}
+		return b
+	}
+	b0 := mkBuf(unsafe.Pointer(&ubufData[0]), 16)
+	defer b0.Send(selRelease)
+	b1 := mkBuf(unsafe.Pointer(&ibufData[0]), 16)
+	defer b1.Send(selRelease)
+	b2 := mkBuf(unsafe.Pointer(&indData[0]), 16)
+	defer b2.Send(selRelease)
+
+	cb := mtlQueue.Send(sel("commandBuffer"))
+	enc := cb.Send(sel("computeCommandEncoder"))
+	enc.Send(sel("setComputePipelineState:"), pso)
+	enc.Send(sel("setBuffer:offset:atIndex:"), b0, uint(0), uint(0))
+	enc.Send(sel("setBuffer:offset:atIndex:"), b1, uint(0), uint(1))
+	enc.Send(sel("setBuffer:offset:atIndex:"), b2, uint(0), uint(2))
+	type mtlSize struct{ W, H, D uint }
+	enc.Send(sel("dispatchThreadgroups:threadsPerThreadgroup:"), mtlSize{2, 1, 1}, mtlSize{8, 1, 1})
+	enc.Send(sel("endEncoding"))
+	cb.Send(sel("commit"))
+	cb.Send(sel("waitUntilCompleted"))
+	const mtlCommandBufferStatusCompleted = 4
+	if status := objc.Send[uint](cb, sel("status")); status != mtlCommandBufferStatusCompleted {
+		t.Fatalf("Metal compute command status %d: %s", status, GoString(cb.Send(sel("error")).Send(sel("localizedDescription"))))
+	}
+
+	gotU := unsafe.Slice((*uint32)(objc.Send[unsafe.Pointer](b0, sel("contents"))), 4)
+	gotI := unsafe.Slice((*int32)(objc.Send[unsafe.Pointer](b1, sel("contents"))), 4)
+	gotInd := unsafe.Slice((*uint32)(objc.Send[unsafe.Pointer](b2, sel("contents"))), 4)
+	if gotU[0] != 99 || gotU[1] != 7 || gotU[2] != 16 {
+		t.Errorf("Metal ubuf = %v, want [99 7 16 0]", gotU)
+	}
+	if gotI[0] != 42 || gotI[1] != -8 {
+		t.Errorf("Metal ibuf = %v, want [42 -8 0 0]", gotI)
+	}
+	if gotInd[0] != 3 || gotInd[1] != 16 {
+		t.Errorf("Metal indirect args = %v, want [3 16 0 0]", gotInd)
+	}
+}

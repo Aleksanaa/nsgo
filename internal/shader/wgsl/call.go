@@ -77,6 +77,9 @@ func (c *checker) call(x *callExpr, out *[]shaderir.Stmt, asStmt bool) value {
 		if v, ok := c.pipelineTextureBuiltin(name, x, out); ok {
 			return v
 		}
+		if v, ok := c.pipelineAtomicBuiltin(name, x, out); ok {
+			return v
+		}
 	}
 	if strings.HasPrefix(name, "texture") || name == "arrayLength" || strings.HasPrefix(name, "atomic") {
 		fail(x.at(), "a shader takes no resources: read pictures with sample_content, sample_backdrop, sample_from and sample_to")
@@ -139,12 +142,20 @@ func (c *checker) construct(t ty, x *callExpr, out *[]shaderir.Stmt) value {
 	case kMat:
 		return c.matrix(t, x, out)
 	case kArray:
+		if containsAtomic(t) {
+			fail(x.at(), "cannot construct %s directly", t)
+		}
 		return c.arrayOf(&t, x, out)
 	case kStruct:
+		if containsAtomic(t) {
+			fail(x.at(), "cannot construct struct %s containing atomic members", t.st.name)
+		}
 		if c.pipeline {
 			return c.structConstruct(t, x, out)
 		}
 		return c.structOf(t, x, out)
+	case kAtomic:
+		fail(x.at(), "cannot construct %s directly", t)
 	}
 	// A scalar: its zero, or a conversion.
 	if len(x.args) == 0 {

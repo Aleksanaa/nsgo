@@ -11,7 +11,7 @@ import (
 
 const (
 	irMagic        = "NSIR"
-	irVersion      = 1
+	irVersion      = 2
 	maxDecodeDepth = 128
 	maxSliceLen    = 1 << 20
 )
@@ -117,9 +117,10 @@ func UnmarshalShader(data []byte) (*CompiledShader, error) {
 	if err != nil {
 		return nil, err
 	}
-	if ver != irVersion {
+	if ver != 1 && ver != irVersion {
 		return nil, fmt.Errorf("shaderir: unsupported shader IR version %d", ver)
 	}
+	d.version = ver
 	kindByte, err := d.u8()
 	if err != nil {
 		return nil, err
@@ -497,6 +498,7 @@ func (e *irEncoder) program(p *Program) error {
 	e.strings(p.UniformNames)
 	e.types(p.Uniforms)
 	e.types(p.Privates)
+	e.types(p.Workgroups)
 	e.varint(int64(p.TextureCount))
 	e.types(p.Attributes)
 	e.types(p.Varyings)
@@ -537,8 +539,9 @@ func (e *irEncoder) program(p *Program) error {
 }
 
 type irDecoder struct {
-	data  []byte
-	depth int
+	data    []byte
+	depth   int
+	version uint8
 }
 
 func (d *irDecoder) u8() (uint8, error) {
@@ -1069,6 +1072,11 @@ func (d *irDecoder) program() (*Program, error) {
 	}
 	if p.Privates, err = d.types(); err != nil {
 		return nil, err
+	}
+	if d.version >= 2 {
+		if p.Workgroups, err = d.types(); err != nil {
+			return nil, err
+		}
 	}
 	if p.TextureCount, err = d.varintInt(); err != nil {
 		return nil, err

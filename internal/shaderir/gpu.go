@@ -170,7 +170,7 @@ type Binding struct {
 // IsPipeline reports whether p uses explicit GPU pipeline stages or bindings
 // rather than the legacy fragment-only UI shader convention.
 func (p *Program) IsPipeline() bool {
-	return len(p.Bindings) > 0 || len(p.AttributeMeta) > 0 || len(p.VaryingMeta) > 0 || len(p.FragmentOutputs) > 0 || p.FragmentVoid || p.VertexEntry != "" || p.FragmentEntry != "" || p.ComputeEntry != "" || p.ComputeFunc.Block != nil
+	return len(p.Bindings) > 0 || len(p.Workgroups) > 0 || len(p.AttributeMeta) > 0 || len(p.VaryingMeta) > 0 || len(p.FragmentOutputs) > 0 || p.FragmentVoid || p.VertexEntry != "" || p.FragmentEntry != "" || p.ComputeEntry != "" || p.ComputeFunc.Block != nil
 }
 
 // StorageAlignBytes returns the natural WGSL type alignment in bytes for
@@ -209,7 +209,7 @@ func (t Type) StorageStride() int {
 // runtime-sized array (Length == 0).
 func (t Type) StorageSizeBytes() int {
 	switch t.Main {
-	case Bool, Int, Uint, Float:
+	case Bool, Int, Uint, Float, AtomicInt, AtomicUint:
 		return 4
 	case Vec2, IVec2, UVec2:
 		return 8

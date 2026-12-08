@@ -136,6 +136,10 @@ func basicTypeString(t shaderir.BasicType) string {
 		return "uint3"
 	case shaderir.UVec4:
 		return "uint4"
+	case shaderir.AtomicInt:
+		return "atomic_int"
+	case shaderir.AtomicUint:
+		return "atomic_uint"
 	case shaderir.Array:
 		return "?(array)"
 	case shaderir.Struct:

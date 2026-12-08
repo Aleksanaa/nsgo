@@ -106,4 +106,15 @@ func TestUnsupportedBuiltinIsReported(t *testing.T) {
 	}}}); got != "" {
 		t.Fatalf("unsupportedSoftBuiltin = %q for exp, want none", got)
 	}
+	for _, fn := range []shaderir.BuiltinFunc{
+		shaderir.AtomicLoad, shaderir.AtomicStore, shaderir.AtomicAdd, shaderir.AtomicSub,
+		shaderir.AtomicMax, shaderir.AtomicMin, shaderir.AtomicAnd, shaderir.AtomicOr,
+		shaderir.AtomicXor, shaderir.AtomicExchange, shaderir.AtomicCompareExchangeWeak,
+	} {
+		if got := unsupportedSoftBuiltin(&shaderir.Program{ComputeFunc: shaderir.ComputeFunc{Block: &shaderir.Block{
+			Stmts: []shaderir.Stmt{{Type: shaderir.ExprStmt, Exprs: []shaderir.Expr{callExpr(fn)}}},
+		}}}); got != "" {
+			t.Fatalf("unsupportedSoftBuiltin = %q for %s, want none", got, fn)
+		}
+	}
 }

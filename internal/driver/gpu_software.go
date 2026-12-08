@@ -130,6 +130,10 @@ type softProgram struct {
 	writes bool
 	// hasStorageBindings reports whether the program declares any read or read-write storage buffer binding.
 	hasStorageBindings bool
+	// hasWorkgroups reports whether the program declares any module-scope var<workgroup> variables.
+	hasWorkgroups bool
+	// hasBarrier reports whether the program calls workgroupBarrier() or storageBarrier().
+	hasBarrier bool
 }
 
 func newSoftProgram(p *shaderir.Program) *softProgram {
@@ -137,6 +141,7 @@ func newSoftProgram(p *shaderir.Program) *softProgram {
 	if p == nil {
 		return sp
 	}
+	sp.hasWorkgroups = len(p.Workgroups) > 0
 	maxIdx := -1
 	for i := range p.Funcs {
 		maxIdx = max(maxIdx, p.Funcs[i].Index)
@@ -163,6 +168,9 @@ func newSoftProgram(p *shaderir.Program) *softProgram {
 				f, _ := constant.Float64Val(e.Const)
 				sp.floats[e.Const] = float32(f)
 			}
+		}
+		if e.Type == shaderir.BuiltinFuncExpr && (e.BuiltinFunc == shaderir.WorkgroupBarrier || e.BuiltinFunc == shaderir.StorageBarrier) {
+			sp.hasBarrier = true
 		}
 		for _, sub := range e.Exprs {
 			visit(sub)
@@ -2304,17 +2312,70 @@ func (d *GPUSoftwareDevice) execComputePass(pass GPUPass) error {
 		if ws[2] == 0 {
 			ws[2] = 1
 		}
-		ctx := &softDrawCtx{
-			dev:        d,
-			prog:       prog,
-			bindGroups: bindGroups,
-			sp:         pipe.prog,
-		}
 		block := prog.ComputeFunc.Block
 		locals := make([]irVal, len(block.LocalVars))
+		wgSize := int(ws[0] * ws[1] * ws[2])
+		concurrent := pipe.prog.hasBarrier && wgSize > 1
+		var atomicMu sync.Mutex
 		for wgZ := range numZ {
 			for wgY := range numY {
 				for wgX := range numX {
+					var wgBufs []*softBuffer
+					if len(prog.Workgroups) > 0 {
+						wgBufs = make([]*softBuffer, len(prog.Workgroups))
+						for i, wt := range prog.Workgroups {
+							sz := max(wt.StorageSizeBytes(), 4)
+							wgBufs[i] = &softBuffer{data: make([]byte, sz)}
+						}
+					}
+					if concurrent {
+						bar := newSoftWorkgroupBarrier(wgSize)
+						var wg sync.WaitGroup
+						wg.Add(wgSize)
+						for lz := uint32(0); lz < ws[2]; lz++ {
+							for ly := uint32(0); ly < ws[1]; ly++ {
+								for lx := uint32(0); lx < ws[0]; lx++ {
+									lx, ly, lz := lx, ly, lz
+									go func() {
+										defer func() {
+											bar.done()
+											wg.Done()
+										}()
+										tctx := &softDrawCtx{
+											dev:           d,
+											prog:          prog,
+											bindGroups:    bindGroups,
+											sp:            pipe.prog,
+											workgroupBufs: wgBufs,
+											wgBarrier:     bar,
+											atomicMu:      &atomicMu,
+										}
+										locals := make([]irVal, len(block.LocalVars))
+										vm := &irVM{
+											ctx:           tctx,
+											locals:        locals,
+											globalID:      [3]uint32{wgX*ws[0] + lx, wgY*ws[1] + ly, wgZ*ws[2] + lz},
+											localID:       [3]uint32{lx, ly, lz},
+											workgroupID:   [3]uint32{wgX, wgY, wgZ},
+											numWorkgroups: [3]uint32{numX, numY, numZ},
+											localIdx:      lz*ws[1]*ws[0] + ly*ws[0] + lx,
+										}
+										vm.initLocals(block, 0, -1)
+										vm.execBlock(block)
+									}()
+								}
+							}
+						}
+						wg.Wait()
+						continue
+					}
+					ctx := &softDrawCtx{
+						dev:           d,
+						prog:          prog,
+						bindGroups:    bindGroups,
+						sp:            pipe.prog,
+						workgroupBufs: wgBufs,
+					}
 					for lz := uint32(0); lz < ws[2]; lz++ {
 						for ly := uint32(0); ly < ws[1]; ly++ {
 							for lx := uint32(0); lx < ws[0]; lx++ {
@@ -2378,6 +2439,47 @@ func (d *GPUSoftwareDevice) execComputePass(pass GPUPass) error {
 
 // --- Software rasterizer & shaderir VM ---
 
+type softWorkgroupBarrier struct {
+	mu      sync.Mutex
+	cond    *sync.Cond
+	active  int
+	arrived int
+	gen     int
+}
+
+func newSoftWorkgroupBarrier(n int) *softWorkgroupBarrier {
+	b := &softWorkgroupBarrier{active: n}
+	b.cond = sync.NewCond(&b.mu)
+	return b
+}
+
+func (b *softWorkgroupBarrier) wait() {
+	b.mu.Lock()
+	g := b.gen
+	b.arrived++
+	if b.arrived >= b.active {
+		b.arrived = 0
+		b.gen++
+		b.cond.Broadcast()
+	} else {
+		for b.gen == g && b.arrived < b.active {
+			b.cond.Wait()
+		}
+	}
+	b.mu.Unlock()
+}
+
+func (b *softWorkgroupBarrier) done() {
+	b.mu.Lock()
+	b.active--
+	if b.active > 0 && b.arrived >= b.active {
+		b.arrived = 0
+		b.gen++
+		b.cond.Broadcast()
+	}
+	b.mu.Unlock()
+}
+
 type softBoundGroup struct {
 	bg             *softBindGroup
 	dynamicOffsets map[uint32]uint64
@@ -2388,6 +2490,9 @@ type softDrawCtx struct {
 	prog           *shaderir.Program
 	pipe           *softPipeline
 	bindGroups     map[uint32]softBoundGroup
+	workgroupBufs  []*softBuffer
+	wgBarrier      *softWorkgroupBarrier
+	atomicMu       *sync.Mutex
 	bindingCache   []irVal
 	bindingCached  []bool
 	vertLocals     []irVal
@@ -3766,10 +3871,10 @@ func decodeBytes(t shaderir.Type, data []byte, offset int) irVal {
 	switch t.Main {
 	case shaderir.Float:
 		v.f[0] = readF32(offset)
-	case shaderir.Int:
+	case shaderir.Int, shaderir.AtomicInt:
 		v.i[0] = int32(readU32(offset))
 		v.f[0] = float32(v.i[0])
-	case shaderir.Uint:
+	case shaderir.Uint, shaderir.AtomicUint:
 		v.u[0] = readU32(offset)
 		v.f[0] = float32(v.u[0])
 	case shaderir.Bool:
@@ -3836,9 +3941,9 @@ func encodeBytes(t shaderir.Type, data []byte, offset int, v irVal) {
 	switch t.Main {
 	case shaderir.Float:
 		writeF32(offset, v.f[0])
-	case shaderir.Int:
+	case shaderir.Int, shaderir.AtomicInt:
 		writeU32(offset, uint32(v.i[0]))
-	case shaderir.Uint:
+	case shaderir.Uint, shaderir.AtomicUint:
 		writeU32(offset, v.u[0])
 	case shaderir.Bool:
 		if v.b {
@@ -4099,6 +4204,21 @@ func (vm *irVM) resolveStorageAddr(e shaderir.Expr) (storageAddr, bool) {
 			typ:      b.Type,
 			writable: b.Kind == shaderir.BindingStorageBufferReadWrite,
 		}, true
+	case shaderir.WorkgroupVariable:
+		if vm.ctx == nil || e.Index < 0 || e.Index >= len(vm.ctx.workgroupBufs) || e.Index >= len(vm.ctx.prog.Workgroups) {
+			return storageAddr{}, false
+		}
+		buf := vm.ctx.workgroupBufs[e.Index]
+		if buf == nil {
+			return storageAddr{}, false
+		}
+		return storageAddr{
+			buf:      buf,
+			offset:   0,
+			boundEnd: len(buf.data),
+			typ:      vm.ctx.prog.Workgroups[e.Index],
+			writable: true,
+		}, true
 	case shaderir.FieldSelector:
 		addr, ok := vm.resolveStorageAddr(e.Exprs[0])
 		if !ok {
@@ -4278,6 +4398,11 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 		}
 	case shaderir.BindingVariable:
 		return vm.evalBinding(e.Index)
+	case shaderir.WorkgroupVariable:
+		if vm.ctx != nil && e.Index >= 0 && e.Index < len(vm.ctx.workgroupBufs) && e.Index < len(vm.ctx.prog.Workgroups) {
+			return decodeBytes(vm.ctx.prog.Workgroups[e.Index], vm.ctx.workgroupBufs[e.Index].data, 0)
+		}
+		return irVal{}
 	case shaderir.BuiltinInput:
 		switch shaderir.StageBuiltin(e.Index) {
 		case shaderir.BuiltinVertexIndex:
@@ -4365,7 +4490,7 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 		}
 		return vm.evalExpr(e.Exprs[2])
 	case shaderir.FieldSelector:
-		if vm.ctx.sp.hasStorageBindings {
+		if vm.ctx.sp.hasStorageBindings || vm.ctx.sp.hasWorkgroups {
 			if addr, ok := vm.resolveStorageAddr(e); ok {
 				v := decodeBytes(addr.typ, addr.buf.data[:addr.boundEnd], addr.offset)
 				if addr.swizzle != "" {
@@ -4384,7 +4509,7 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 			return evalSwizzle(base, m.Swizzling)
 		}
 	case shaderir.Index:
-		if vm.ctx.sp.hasStorageBindings {
+		if vm.ctx.sp.hasStorageBindings || vm.ctx.sp.hasWorkgroups {
 			if addr, ok := vm.resolveStorageAddr(e); ok {
 				return decodeBytes(addr.typ, addr.buf.data[:addr.boundEnd], addr.offset)
 			}
@@ -4763,11 +4888,14 @@ var softBuiltins = map[shaderir.BuiltinFunc]bool{
 	shaderir.Transpose: true, shaderir.Determinant: true,
 	// Derivatives, zero on the software rasterizer.
 	shaderir.Dfdx: true, shaderir.Dfdy: true, shaderir.Fwidth: true,
-	// Textures, arrays and barriers.
+	// Textures, arrays, barriers, and atomics.
 	shaderir.TextureSample: true, shaderir.TextureSampleLevel: true, shaderir.TextureSampleBias: true,
 	shaderir.TextureSampleGrad: true, shaderir.TextureSampleCompare: true, shaderir.TextureSampleCompareLevel: true,
 	shaderir.TextureLoad: true, shaderir.TextureDimensions: true, shaderir.TextureStore: true,
 	shaderir.ArrayLength: true, shaderir.WorkgroupBarrier: true, shaderir.StorageBarrier: true,
+	shaderir.AtomicLoad: true, shaderir.AtomicStore: true, shaderir.AtomicAdd: true, shaderir.AtomicSub: true,
+	shaderir.AtomicMax: true, shaderir.AtomicMin: true, shaderir.AtomicAnd: true, shaderir.AtomicOr: true,
+	shaderir.AtomicXor: true, shaderir.AtomicExchange: true, shaderir.AtomicCompareExchangeWeak: true,
 }
 
 // unsupportedSoftBuiltin returns the first builtin a program calls that the interpreter does not evaluate, or "".
@@ -4837,6 +4965,119 @@ func (c *softDrawCtx) function(index int) *shaderir.Func {
 		}
 	}
 	return nil
+}
+
+func (vm *irVM) evalAtomicCall(e shaderir.Expr, fn shaderir.BuiltinFunc) irVal {
+	if len(e.Exprs) < 2 {
+		return irVal{}
+	}
+	addr, ok := vm.resolveStorageAddr(e.Exprs[1])
+	isSigned := addr.typ.Main == shaderir.AtomicInt || (!e.Unsigned && addr.typ.Main != shaderir.AtomicUint)
+	scalar := shaderir.Uint
+	if isSigned {
+		scalar = shaderir.Int
+	}
+	makeScalar := func(bits uint32) irVal {
+		if isSigned {
+			iv := int32(bits)
+			return irVal{typ: shaderir.Type{Main: shaderir.Int}, i: [4]int32{iv}, f: [16]float32{float32(iv)}}
+		}
+		return irVal{typ: shaderir.Type{Main: shaderir.Uint}, u: [4]uint32{bits}, f: [16]float32{float32(bits)}}
+	}
+	valBitsOf := func(v irVal) uint32 {
+		if v.typ.Main == shaderir.Int {
+			return uint32(v.i[0])
+		}
+		return v.u[0]
+	}
+
+	var arg1Bits, arg2Bits uint32
+	if len(e.Exprs) > 2 {
+		arg1Bits = valBitsOf(vm.evalExpr(e.Exprs[2]))
+	}
+	if len(e.Exprs) > 3 {
+		arg2Bits = valBitsOf(vm.evalExpr(e.Exprs[3]))
+	}
+
+	if !ok || !addr.writable || addr.buf == nil || addr.offset < 0 || addr.offset+4 > addr.boundEnd || addr.boundEnd > len(addr.buf.data) {
+		switch fn {
+		case shaderir.AtomicStore:
+			return irVal{}
+		case shaderir.AtomicCompareExchangeWeak:
+			return irVal{
+				typ:    shaderir.AtomicCompareExchangeResultType(scalar),
+				fields: []irVal{makeScalar(0), {typ: shaderir.Type{Main: shaderir.Bool}, b: false}},
+			}
+		default:
+			return makeScalar(0)
+		}
+	}
+
+	if vm.ctx != nil && vm.ctx.atomicMu != nil {
+		vm.ctx.atomicMu.Lock()
+		defer vm.ctx.atomicMu.Unlock()
+	}
+
+	slot := addr.buf.data[addr.offset : addr.offset+4]
+	oldBits := binary.LittleEndian.Uint32(slot)
+
+	switch fn {
+	case shaderir.AtomicLoad:
+		return makeScalar(oldBits)
+	case shaderir.AtomicStore:
+		binary.LittleEndian.PutUint32(slot, arg1Bits)
+		return irVal{}
+	case shaderir.AtomicAdd:
+		binary.LittleEndian.PutUint32(slot, oldBits+arg1Bits)
+		return makeScalar(oldBits)
+	case shaderir.AtomicSub:
+		binary.LittleEndian.PutUint32(slot, oldBits-arg1Bits)
+		return makeScalar(oldBits)
+	case shaderir.AtomicMax:
+		newBits := oldBits
+		if isSigned {
+			if int32(arg1Bits) > int32(oldBits) {
+				newBits = arg1Bits
+			}
+		} else if arg1Bits > oldBits {
+			newBits = arg1Bits
+		}
+		binary.LittleEndian.PutUint32(slot, newBits)
+		return makeScalar(oldBits)
+	case shaderir.AtomicMin:
+		newBits := oldBits
+		if isSigned {
+			if int32(arg1Bits) < int32(oldBits) {
+				newBits = arg1Bits
+			}
+		} else if arg1Bits < oldBits {
+			newBits = arg1Bits
+		}
+		binary.LittleEndian.PutUint32(slot, newBits)
+		return makeScalar(oldBits)
+	case shaderir.AtomicAnd:
+		binary.LittleEndian.PutUint32(slot, oldBits&arg1Bits)
+		return makeScalar(oldBits)
+	case shaderir.AtomicOr:
+		binary.LittleEndian.PutUint32(slot, oldBits|arg1Bits)
+		return makeScalar(oldBits)
+	case shaderir.AtomicXor:
+		binary.LittleEndian.PutUint32(slot, oldBits^arg1Bits)
+		return makeScalar(oldBits)
+	case shaderir.AtomicExchange:
+		binary.LittleEndian.PutUint32(slot, arg1Bits)
+		return makeScalar(oldBits)
+	case shaderir.AtomicCompareExchangeWeak:
+		exchanged := oldBits == arg1Bits
+		if exchanged {
+			binary.LittleEndian.PutUint32(slot, arg2Bits)
+		}
+		return irVal{
+			typ:    shaderir.AtomicCompareExchangeResultType(scalar),
+			fields: []irVal{makeScalar(oldBits), {typ: shaderir.Type{Main: shaderir.Bool}, b: exchanged}},
+		}
+	}
+	return irVal{}
 }
 
 func (vm *irVM) evalCall(e shaderir.Expr) irVal {
@@ -4929,7 +5170,14 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 		}
 		return irVal{typ: shaderir.Type{Main: shaderir.Uint}}
 	case shaderir.WorkgroupBarrier, shaderir.StorageBarrier:
+		if vm.ctx != nil && vm.ctx.wgBarrier != nil {
+			vm.ctx.wgBarrier.wait()
+		}
 		return irVal{}
+	case shaderir.AtomicLoad, shaderir.AtomicStore, shaderir.AtomicAdd, shaderir.AtomicSub,
+		shaderir.AtomicMax, shaderir.AtomicMin, shaderir.AtomicAnd, shaderir.AtomicOr,
+		shaderir.AtomicXor, shaderir.AtomicExchange, shaderir.AtomicCompareExchangeWeak:
+		return vm.evalAtomicCall(e, callee.BuiltinFunc)
 	}
 
 	var argBuf [8]irVal

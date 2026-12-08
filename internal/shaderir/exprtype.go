@@ -18,6 +18,12 @@ type BindingTypeEnv interface {
 	BindingType(index int) Type
 }
 
+// WorkgroupTypeEnv is an optional extension of TypeEnv for programs with
+// module-scope var<workgroup> variables.
+type WorkgroupTypeEnv interface {
+	WorkgroupType(index int) Type
+}
+
 // TypeOf returns the type of e, an expression the compiler checked. A
 // constant has the type of its kind, bool, float or int, or uint when it
 // is Unsigned; a call of a function with output parameters, which only
@@ -64,6 +70,11 @@ func TypeOf(e *Expr, env TypeEnv) Type {
 		return Type{}
 	case PrivateVariable:
 		return env.PrivateType(e.Index)
+	case WorkgroupVariable:
+		if we, ok := env.(WorkgroupTypeEnv); ok {
+			return we.WorkgroupType(e.Index)
+		}
+		return Type{}
 	case TextureVariable:
 		return Type{Main: Texture}
 	case LocalVariable:
@@ -186,8 +197,28 @@ func callType(e *Expr, env TypeEnv) Type {
 		return Type{Main: UVec2}
 	case ArrayLength:
 		return Type{Main: Uint}
-	case TextureStore, WorkgroupBarrier, StorageBarrier:
+	case TextureStore, WorkgroupBarrier, StorageBarrier, AtomicStore:
 		return Type{}
+	case AtomicLoad, AtomicAdd, AtomicSub, AtomicMax, AtomicMin, AtomicAnd, AtomicOr, AtomicXor, AtomicExchange:
+		if len(args) > 0 {
+			if s := TypeOf(&args[0], env).AtomicScalar(); s != None {
+				return Type{Main: s}
+			}
+		}
+		if e.Unsigned {
+			return Type{Main: Uint}
+		}
+		return Type{Main: Int}
+	case AtomicCompareExchangeWeak:
+		scalar := Int
+		if len(args) > 0 {
+			if s := TypeOf(&args[0], env).AtomicScalar(); s != None {
+				scalar = s
+			}
+		} else if e.Unsigned {
+			scalar = Uint
+		}
+		return AtomicCompareExchangeResultType(scalar)
 	case IVec2F:
 		return Type{Main: IVec2}
 	case IVec3F:

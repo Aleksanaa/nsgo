@@ -66,7 +66,7 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 		return PipelineSource{}, fmt.Errorf("glsl: nil program")
 	}
 	supportsCompute := version == GLSLVersion430 || version == GLSLVersionES310
-	if p.ComputeFunc.Block != nil && !supportsCompute {
+	if (p.ComputeFunc.Block != nil || len(p.Workgroups) > 0) && !supportsCompute {
 		return PipelineSource{}, fmt.Errorf("glsl: compute shaders require GLSL 4.30 or GLSL ES 3.10 (unsupported on GLSL 3.30 / ES 3.00 / WebGL 2)")
 	}
 	w := &pipeWriter{
@@ -116,10 +116,18 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 			imgSlot++
 		}
 	}
+	for _, wt := range p.Workgroups {
+		w.registerStructs(wt)
+	}
 
-	var helperLines []string
+	wgHelpers := computeWorkgroupHelpers(p)
+	var helperLines, nonComputeHelpers []string
 	for _, f := range p.Funcs {
-		helperLines = append(helperLines, w.emitHelper(f)...)
+		fl := w.emitHelper(f)
+		helperLines = append(helperLines, fl...)
+		if !wgHelpers[f.Index] {
+			nonComputeHelpers = append(nonComputeHelpers, fl...)
+		}
 	}
 
 	var vsBody, fsBody, csBody []string
@@ -271,9 +279,16 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 				ws[2] = 1
 			}
 			lines = append(lines, fmt.Sprintf("layout(local_size_x = %d, local_size_y = %d, local_size_z = %d) in;", ws[0], ws[1], ws[2]))
+			for i, wt := range p.Workgroups {
+				lines = append(lines, fmt.Sprintf("shared %s;", w.declVar(wt, fmt.Sprintf("W%d", i))))
+			}
 		}
 		lines = append(lines, "")
-		lines = append(lines, helperLines...)
+		if stage == "compute" {
+			lines = append(lines, helperLines...)
+		} else {
+			lines = append(lines, nonComputeHelpers...)
+		}
 		lines = append(lines, body...)
 		return strings.TrimSpace(strings.Join(lines, "\n")) + "\n"
 	}
@@ -288,6 +303,60 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 		StorageImages:  w.storageImages,
 		SamplerPairs:   w.samplerPairs,
 	}, nil
+}
+
+func computeWorkgroupHelpers(p *shaderir.Program) map[int]bool {
+	if len(p.Workgroups) == 0 || len(p.Funcs) == 0 {
+		return nil
+	}
+	usesWG := map[int]bool{}
+	callees := map[int][]int{}
+	var walkExpr func(fnIdx int, e shaderir.Expr)
+	walkExpr = func(fnIdx int, e shaderir.Expr) {
+		switch e.Type {
+		case shaderir.WorkgroupVariable:
+			usesWG[fnIdx] = true
+		case shaderir.FunctionExpr:
+			callees[fnIdx] = append(callees[fnIdx], e.Index)
+		}
+		for _, sub := range e.Exprs {
+			walkExpr(fnIdx, sub)
+		}
+	}
+	var walkBlock func(fnIdx int, b *shaderir.Block)
+	walkBlock = func(fnIdx int, b *shaderir.Block) {
+		if b == nil {
+			return
+		}
+		for _, s := range b.Stmts {
+			for _, e := range s.Exprs {
+				walkExpr(fnIdx, e)
+			}
+			for _, sub := range s.Blocks {
+				walkBlock(fnIdx, sub)
+			}
+		}
+	}
+	for _, f := range p.Funcs {
+		walkBlock(f.Index, f.Block)
+	}
+	changed := true
+	for changed {
+		changed = false
+		for fnIdx, list := range callees {
+			if usesWG[fnIdx] {
+				continue
+			}
+			for _, c := range list {
+				if usesWG[c] {
+					usesWG[fnIdx] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	return usesWG
 }
 
 func glslImageAccess(a shaderir.StorageAccess) string {
@@ -490,12 +559,35 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string) 
 	for _, s := range b.Stmts {
 		switch s.Type {
 		case shaderir.ExprStmt:
+			if s.Exprs[0].Type == shaderir.Call && len(s.Exprs[0].Exprs) >= 4 && s.Exprs[0].Exprs[0].BuiltinFunc == shaderir.AtomicCompareExchangeWeak {
+				call := s.Exprs[0]
+				lines = append(lines, fmt.Sprintf("%satomicCompSwap(%s, %s, %s);", indent, w.emitExpr(call.Exprs[1], stage), w.emitExpr(call.Exprs[2], stage), w.emitExpr(call.Exprs[3], stage)))
+				break
+			}
 			lines = append(lines, fmt.Sprintf("%s%s;", indent, w.emitExpr(s.Exprs[0], stage)))
 		case shaderir.BlockStmt:
 			lines = append(lines, indent+"{")
 			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage)...)
 			lines = append(lines, indent+"}")
 		case shaderir.Assign:
+			if s.Exprs[1].Type == shaderir.Call && len(s.Exprs[1].Exprs) >= 4 && s.Exprs[1].Exprs[0].BuiltinFunc == shaderir.AtomicCompareExchangeWeak {
+				call := s.Exprs[1]
+				scalar := shaderir.Int
+				scalarStr := "int"
+				if w.isAtomicUint(call) {
+					scalar = shaderir.Uint
+					scalarStr = "uint"
+				}
+				resName := w.typeStr(shaderir.AtomicCompareExchangeResultType(scalar))
+				lines = append(lines,
+					indent+"{",
+					fmt.Sprintf("%s\t%s __cmp = %s;", indent, scalarStr, w.emitExpr(call.Exprs[2], stage)),
+					fmt.Sprintf("%s\t%s __orig = atomicCompSwap(%s, __cmp, %s);", indent, scalarStr, w.emitExpr(call.Exprs[1], stage), w.emitExpr(call.Exprs[3], stage)),
+					fmt.Sprintf("%s\t%s = %s(__orig, __orig == __cmp);", indent, w.emitExpr(s.Exprs[0], stage), resName),
+					indent+"}",
+				)
+				break
+			}
 			lines = append(lines, fmt.Sprintf("%s%s = %s;", indent, w.emitExpr(s.Exprs[0], stage), w.emitExpr(s.Exprs[1], stage)))
 		case shaderir.Init:
 			lines = append(lines, fmt.Sprintf("%s// init %s", indent, w.localName(stage, s.InitIndex)))
@@ -558,6 +650,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 		return w.localName(stage, e.Index)
 	case shaderir.BindingVariable:
 		return fmt.Sprintf("B%d", e.Index)
+	case shaderir.WorkgroupVariable:
+		return fmt.Sprintf("W%d", e.Index)
 	case shaderir.BuiltinInput:
 		switch shaderir.StageBuiltin(e.Index) {
 		case shaderir.BuiltinVertexIndex:
@@ -711,6 +805,34 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			return "barrier()"
 		case shaderir.StorageBarrier:
 			return "memoryBarrierBuffer(); barrier()"
+		case shaderir.AtomicLoad:
+			zero := "0"
+			if w.isAtomicUint(e) {
+				zero = "0u"
+			}
+			return fmt.Sprintf("atomicOr(%s, %s)", w.emitExpr(e.Exprs[1], stage), zero)
+		case shaderir.AtomicStore:
+			return fmt.Sprintf("atomicExchange(%s, %s)", w.emitExpr(e.Exprs[1], stage), w.emitExpr(e.Exprs[2], stage))
+		case shaderir.AtomicAdd:
+			return fmt.Sprintf("atomicAdd(%s, %s)", w.emitExpr(e.Exprs[1], stage), w.emitExpr(e.Exprs[2], stage))
+		case shaderir.AtomicSub:
+			val := w.emitExpr(e.Exprs[2], stage)
+			if w.isAtomicUint(e) {
+				return fmt.Sprintf("atomicAdd(%s, (0u - (%s)))", w.emitExpr(e.Exprs[1], stage), val)
+			}
+			return fmt.Sprintf("atomicAdd(%s, -(%s))", w.emitExpr(e.Exprs[1], stage), val)
+		case shaderir.AtomicMax:
+			return fmt.Sprintf("atomicMax(%s, %s)", w.emitExpr(e.Exprs[1], stage), w.emitExpr(e.Exprs[2], stage))
+		case shaderir.AtomicMin:
+			return fmt.Sprintf("atomicMin(%s, %s)", w.emitExpr(e.Exprs[1], stage), w.emitExpr(e.Exprs[2], stage))
+		case shaderir.AtomicAnd:
+			return fmt.Sprintf("atomicAnd(%s, %s)", w.emitExpr(e.Exprs[1], stage), w.emitExpr(e.Exprs[2], stage))
+		case shaderir.AtomicOr:
+			return fmt.Sprintf("atomicOr(%s, %s)", w.emitExpr(e.Exprs[1], stage), w.emitExpr(e.Exprs[2], stage))
+		case shaderir.AtomicXor:
+			return fmt.Sprintf("atomicXor(%s, %s)", w.emitExpr(e.Exprs[1], stage), w.emitExpr(e.Exprs[2], stage))
+		case shaderir.AtomicExchange:
+			return fmt.Sprintf("atomicExchange(%s, %s)", w.emitExpr(e.Exprs[1], stage), w.emitExpr(e.Exprs[2], stage))
 		default:
 			args := make([]string, len(e.Exprs)-1)
 			for i, a := range e.Exprs[1:] {
@@ -721,6 +843,42 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 		}
 	}
 	return "0"
+}
+
+func (w *pipeWriter) isAtomicUint(call shaderir.Expr) bool {
+	if call.Unsigned {
+		return true
+	}
+	if len(call.Exprs) > 1 {
+		if t := w.storageExprType(call.Exprs[1]); t.Main == shaderir.AtomicUint {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *pipeWriter) storageExprType(e shaderir.Expr) shaderir.Type {
+	switch e.Type {
+	case shaderir.BindingVariable:
+		if e.Index >= 0 && e.Index < len(w.p.Bindings) {
+			return w.p.Bindings[e.Index].Type
+		}
+	case shaderir.WorkgroupVariable:
+		if e.Index >= 0 && e.Index < len(w.p.Workgroups) {
+			return w.p.Workgroups[e.Index]
+		}
+	case shaderir.FieldSelector:
+		base := w.storageExprType(e.Exprs[0])
+		if m := e.Exprs[1]; m.Type == shaderir.StructMember && base.Main == shaderir.Struct && m.Index >= 0 && m.Index < len(base.Sub) {
+			return base.Sub[m.Index]
+		}
+	case shaderir.Index:
+		base := w.storageExprType(e.Exprs[0])
+		if base.Main == shaderir.Array && len(base.Sub) > 0 {
+			return base.Sub[0]
+		}
+	}
+	return shaderir.Type{}
 }
 
 func glslConstLit(c constant.Value, unsigned bool) string {
