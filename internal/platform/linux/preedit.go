@@ -85,3 +85,10 @@ func (p *preeditState) Finish() (commit string, wasActive bool) {
 
 // Reset clears preedit tracking when an editor is dropped.
 func (p *preeditState) Reset() { *p = preeditState{} }
+
+// shouldShowHint reports whether a multiline text view's placeholder shows:
+// only while it has one and both the committed text and any IME preedit are
+// empty.
+func shouldShowHint(placeholder, text string, preeditActive bool) bool {
+	return placeholder != "" && text == "" && !preeditActive
+}

@@ -653,13 +653,6 @@ func (w *window) setText(v *view, text string) {
 	w.updateHint(v)
 }
 
-// shouldShowHint reports whether a multiline text view's placeholder label
-// should be visible: only when a placeholder exists and both the committed
-// buffer text and any active IME preedit are empty.
-func shouldShowHint(placeholder, text string, preeditActive bool) bool {
-	return placeholder != "" && text == "" && !preeditActive
-}
-
 // updateHint shows a text view's placeholder while its text and IME preedit are empty.
 func (w *window) updateHint(v *view) {
 	if v.hint != 0 {
