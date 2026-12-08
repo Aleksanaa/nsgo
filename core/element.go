@@ -280,9 +280,8 @@ type View struct {
 	// until the focus leaves or Escape is pressed; a press that focuses
 	// it leaves it to the pointer. Touch screens show none otherwise. A
 	// HintTooltip (base.Tooltip) decides itself when and where it shows.
-	Tooltip Node
-	TestID  string
-	// TestIDFunc updates TestID reactively in place without remounting; when non-nil it overrides TestID.
+	Tooltip    Node
+	TestID     string
 	TestIDFunc func() string
 }
 
@@ -387,7 +386,6 @@ type Text struct {
 	// LiveRegion has screen readers announce the text as it changes; a RoleStatus text is a polite one when 0.
 	LiveRegion LiveRegion
 	TestID     string
-	// TestIDFunc updates TestID reactively in place without remounting; when non-nil it overrides TestID.
 	TestIDFunc func() string
 }
 
@@ -960,8 +958,7 @@ type Image struct {
 	// control that says it for it.
 	ElementsHidden bool
 	TestID         string
-	// TestIDFunc updates TestID reactively in place without remounting; when non-nil it overrides TestID.
-	TestIDFunc func() string
+	TestIDFunc     func() string
 }
 
 // Render implements Node.
