@@ -74,6 +74,13 @@ func (a *App) Surface(selector string) *Surface {
 // Config returns the surface's opening configuration.
 func (s *Surface) Config() SurfaceConfig { return s.config }
 
+// Window returns the window commands this surface sent, oldest first.
+func (s *Surface) Window() []WindowRequest {
+	s.app.t.Helper()
+	s.app.Settle()
+	return slices.Clone(s.model.Window)
+}
+
 // SystemGestures returns this surface's combined system gesture request.
 func (s *Surface) SystemGestures() core.SystemGestureOptions {
 	s.app.t.Helper()

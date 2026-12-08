@@ -85,7 +85,7 @@ Android native key steps wait for asynchronous consume continuations; `OnKeyDown
 
 For a canvas, save `View.Drawing` before a step to keep its read-only recording, or `View.Ops` to keep the operations with animated arguments applied. Saved values stay valid across redraws and unmounting.
 
-Use `app.Window` and `nsgotest.WindowAction` constants such as `nsgotest.WindowSetConstraints` to assert what the app asked of its main window. In headless tests, `app.Shares` records the files, text and anchor of each share request. Use `View.Web` to check a web view’s recorded settings, and `View.WebCommands` with `nsgotest.WebCommandKind` constants to check its requests.
+Use `app.Window` (for the main window) or `Surface.Window()` (for any window or panel) with `nsgotest.WindowAction` constants such as `nsgotest.WindowSetConstraints`, `nsgotest.WindowSetFrame`, `nsgotest.WindowShow` and `nsgotest.WindowHide` to assert what the app asked of a window. In headless tests, `app.Shares` records the files, text and anchor of each share request. Use `View.Web` to check a web view’s recorded settings, and `View.WebCommands` with `nsgotest.WebCommandKind` constants to check its requests.
 
 For a headless platform report no step provides, `app.Report` takes an owned `nsgotest.Event`; optional `nsgotest.TouchGeometry` supplies native hit targets and local positions. Reports copy their collections and geometry while retaining `Data` payload identity.
 
@@ -131,7 +131,7 @@ Use `app.Play` with `core.VideoInfo.RateChangeable` set explicitly to test both 
 
 Cleanup closes native context menus left open by an app, including between subtests in one process.
 
-Use `app.Surface(selector)` for window-local `Exists`, `Texts`, `Enabled`, `Clear`, `Focus`, pointer and gesture steps, `DropFiles`, media reports, captures, `Resize`, `Settle` and waits. Its `Post` schedules through the original app and refuses a closed window; app-wide clocks and service fixtures stay on the parent `App`. Read `Surface.Config()` for opening options and `app.StatusBar` for the resolved status bar settings.
+Use `app.Surface(selector)` for window-local `Exists`, `Texts`, `Enabled`, `Clear`, `Focus`, pointer and gesture steps, `DropFiles`, media reports, captures, `Resize`, `Settle` and waits. Its `Post` schedules through the original app and refuses a closed window; app-wide clocks and service fixtures stay on the parent `App`. Read `Surface.Config()` for opening options, `Surface.Window()` for the window commands that surface sent (headless or on a target), and `app.StatusBar` for the resolved status bar settings.
 
 Test discovery follows the target's build tags, including target-only tests in packages that also have portable files.
 

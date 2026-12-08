@@ -13,7 +13,7 @@ type Share struct {
 	From core.Bounds
 }
 
-// WindowAction identifies a window request recorded by App.Window.
+// WindowAction identifies a window request recorded by App.Window or Surface.Window.
 type WindowAction string
 
 const (
