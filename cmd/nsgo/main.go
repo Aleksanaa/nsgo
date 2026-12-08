@@ -37,6 +37,8 @@
 //	                                                      preview or upload a built mini game or mini program with WeChat's or Douyin's tool
 //	nsgo publish ios|macos [-paid] [-session FILE] [-json] <file>
 //	                                                      upload a signed IPA or PKG to App Store Connect
+//	nsgo publish status [-store appstore|play|all] [-platform P] [-track T] [-watch] [-until C] [-interval D] [-timeout D] [-json] [dir]
+//	                                                      show read-only App Store Connect and Google Play release status
 //	nsgo publish agreements [status|download|accept] [flags]
 //	                                                      check, download or accept Apple Developer Program agreements using a cached web session
 //	nsgo publish appstore release [-platform P] [-version V] [-bundle-id ID] [-app-id ID] [-listings DIR] [dir]
@@ -340,6 +342,10 @@ func main() {
 			err = publishGamesCommand(ctx, args[1:])
 			break
 		}
+		if len(args) > 0 && args[0] == "status" {
+			err = publishStatus(ctx, args[1:])
+			break
+		}
 		if len(args) > 0 && args[0] == "appstore" {
 			err = publishAppStore(ctx, args[1:])
 			break
@@ -412,6 +418,7 @@ func usage() {
   nsgo publish games [-store appstore|play|all] [-file FILE] [-dry-run] [-game-id ID] [-app-id ID] [dir | file]
   nsgo publish -store steam [-target T,...] [-branch B] [-live] [-preview] [-dry-run] [-version V] [-output DIR] [-desc D] [dir]
   nsgo publish ios|macos [-paid] [-session FILE] [-json] <file>
+  nsgo publish status [-store appstore|play|all] [-platform P] [-track T] [-watch] [-until C] [-interval D] [-timeout D] [-json] [dir]
   nsgo publish agreements [status] [-team ID] [-session FILE] [-paid] [dir]
   nsgo publish agreements download -id ID -out FILE [-overwrite] [-team ID] [-session FILE]
   nsgo publish agreements accept -id ID [-id ID ...] -confirm [-team ID] [-session FILE]

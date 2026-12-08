@@ -356,6 +356,21 @@ nsgo publish -store all -dry-run -json
 | `6` | `VALIDATION_ERROR` | Local or preflight validation failed before upload (for example an over-long listing field or duplicate build) |
 | `7` | `THRESHOLD_BREACHED` | Release gate or metric threshold breached |
 
+## Release status
+
+Inspect App Store Connect and Google Play release state in one read-only run:
+
+```sh
+nsgo publish status                                              # both stores
+nsgo publish status -store appstore -watch -until approved -timeout 2h
+nsgo publish status -store appstore -watch -until processed -json
+nsgo publish status -store play -track production -json
+```
+
+- App Store Connect reports the latest builds and their processing state, TestFlight distribution and beta review state, the latest App Store version, its review submission state, and phased release progress. `-platform` filters by `ios`, `macos`, `tvos` or `visionos`.
+- Google Play lists every track's releases with version codes, status, staged rollout fraction and release notes locales, discarding its read-only edit without committing. `-track` limits the query to one track.
+- `-watch` polls on `-interval` (default `30s`) with an optional `-timeout`. `-until` implies `-watch` and waits for `processed`, `testflight-ready`, `approved`, `ready-for-sale`, `completed` (Play), or `change`, exiting 0 when reached and non-zero on timeout or a terminal failure (`REJECTED`, `METADATA_REJECTED`, `INVALID_BINARY`, `DEVELOPER_REJECTED`, `UNRESOLVED_ISSUES`, `FAILED`, `INVALID`, `halted`).
+- `-json` writes a versioned (`version: 1`) JSON object to standard output while keeping watch progress on standard error.
 ## Store asset packs
 
 Large assets can download separately from the base app, on Android and iOS:

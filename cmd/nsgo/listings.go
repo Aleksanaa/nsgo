@@ -307,7 +307,7 @@ func publishWithContextResult(ctx context.Context, o publishOptions, path string
 		return nil, usageError(errors.New("publish: -branch, -live, -preview, -output and -desc require -store steam"))
 	}
 	if o.store == "" && o.listings == "" && !o.dryRun && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.dataSafety == "" && o.playRelease == (playListingReleaseOptions{}) {
-		return nil, usageError(errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or appstore, games, ios, macos, itch or miniprogram"))
+		return nil, usageError(errors.New("publish: name what to publish: -store, -listings or -dry-run for store listings, Microsoft Store or Android channel stores, -data-safety for Google Play Data safety, -store steam for Steam depots, -target android for an App Bundle, or appstore, games, ios, macos, status, itch or miniprogram"))
 	}
 	if o.dataSafety != "" && o.store == "" && o.listings == "" && o.platform == "" && o.version == "" && o.phasedRelease == nil && o.track == "" && o.flight == "" && o.rollout == nil && o.androidChannel == "" && o.releaseNotes == "" && o.playRelease == (playListingReleaseOptions{}) {
 		return nil, publishPlayDataSafety(ctx, o, path)

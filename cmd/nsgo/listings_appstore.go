@@ -242,6 +242,7 @@ func (e *appStoreError) Error() string {
 	}
 	return what
 }
+
 func parseAppStoreError(method, path string, status int, raw []byte) error {
 	e := &appStoreError{
 		Method:     method,
