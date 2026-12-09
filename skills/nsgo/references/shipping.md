@@ -106,7 +106,7 @@ Set `web.url`, `web.description`, `web.image` and `web.locale` in `nsgo.yaml` to
 
 Set `web.head` in `nsgo.yaml` to insert validated `script`, `meta` or `link` tags at the start of `<head>` in release and dev builds before the loader and `web.host` run (for portal SDKs such as Poki, analytics or CSP meta tags). See [Custom head tags](https://nsgo.dev/docs/web.md#custom-head-tags).
 
-Name every file but `index.html`, `nsgo.json`, `manifest.webmanifest` and `nsgo-sw.js` by its content, serve those with `no-cache` and the hashed files with `public, max-age=31536000, immutable`; repeat visits then reuse the cached wasm, and `web.offline` keeps them working offline. See [Caching and repeat visits](https://nsgo.dev/docs/web.md#caching-and-repeat-visits).
+A web release names every file except `index.html`, `nsgo.json`, `manifest.webmanifest` and `nsgo-sw.js` by its content; serve those with `no-cache` and the hashed files with `public, max-age=31536000, immutable` so repeat visits reuse the cached wasm, and use `web.offline` to keep them working offline. See [Caching and repeat visits](https://nsgo.dev/docs/web.md#caching-and-repeat-visits).
 
 Set `web.offline: true` in `nsgo.yaml` to precache a published web build and all packaged resources for offline launch, or `web.offline: { precache: [resources/level1/**], runtime: cache-first }` to precache only core site files and matching resources during install while caching remaining verified assets on first fetch. Serve the site over HTTPS or preview it with `nsgo build -target web -run`. See [Offline web packages](https://nsgo.dev/docs/web.md#offline-web-packages).
 
