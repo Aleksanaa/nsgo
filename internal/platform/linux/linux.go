@@ -400,6 +400,8 @@ type window struct {
 	fontDescs     map[uintptr]string            // windowless PangoFont -> absolute description string
 	pressConsumed bool
 	pressedDown   bool
+	// pressFrom is the press target (pressTarget) under the last press, which its release clicks only over that view.
+	pressFrom *view
 	// windowMove is a press on a window drag region that has not moved the window yet (input.go).
 	windowMove *windowMove
 	// selecting is the selection of an area, and selected the texts

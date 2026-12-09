@@ -187,6 +187,7 @@ func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, sta
 func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, state uint32, clicks int, fromPopup bool) {
 	w.shieldScroll.reset()
 	w.lastPointer, w.pressConsumed, w.pressedDown, w.windowMove = at, false, false, nil
+	w.pressFrom = w.pressTarget(at)
 	// Only this press may drag files out: panDown notes its view, and a press that returns before it (a braked touch, a scroll bar, a text selection) leaves none.
 	w.dragOut.from = nil
 	// On X11 the released GTK 4 gives a touch's events the core pointer as their device, whose source is the mouse, so a touch is also known by its event's type.
@@ -336,10 +337,15 @@ func (w *window) pointerUp(at driver.Point) {
 		w.pressedDown = false
 		w.pressEdge(driver.EventPressUp, at)
 	}
+	from := w.pressFrom
+	w.pressFrom = nil
 	if w.pressConsumed || w.panning != nil && w.panning.active {
 		return
 	}
-	w.press(at)
+	// A release over another view than the press's, such as after dragging a scroll bar's thumb, clicks neither, as on the other desktops.
+	if v := w.pressTarget(at); v != nil && v == from {
+		w.pressOn(v, at)
+	}
 }
 
 func motionCallback(controller uintptr, x, y float64, data uintptr) {

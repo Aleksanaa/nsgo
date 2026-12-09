@@ -590,17 +590,26 @@ func barAt(v *view, p driver.Point) (*view, driver.Point) {
 	return viewtree.BarAt(v, p)
 }
 
+// pressTarget is the view a click at at in the surface goes to.
+func (w *window) pressTarget(at driver.Point) *view {
+	root := w.view(w.root)
+	if root == nil {
+		return nil
+	}
+	return hit(root, at, func(v *view) bool {
+		return v.events.Has(driver.EventPress) || v.kind == driver.KindInput || v.kind == driver.KindWeb
+	})
+}
+
 // press reports a click at p in the surface, with the modifiers and
 // count of its press: on text with links, with the offset of the
 // character under it; elsewhere the engine finds the view.
 func (w *window) press(at driver.Point) {
-	root := w.view(w.root)
-	if root == nil {
-		return
-	}
-	v := hit(root, at, func(v *view) bool {
-		return v.events.Has(driver.EventPress) || v.kind == driver.KindInput || v.kind == driver.KindWeb
-	})
+	w.pressOn(w.pressTarget(at), at)
+}
+
+// pressOn reports a click at at in the surface on v, its press target.
+func (w *window) pressOn(v *view, at driver.Point) {
 	if v == nil {
 		return
 	}

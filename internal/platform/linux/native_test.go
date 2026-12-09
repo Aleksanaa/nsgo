@@ -2051,6 +2051,41 @@ func TestTheResponderFollowsADrag(t *testing.T) {
 	waitForTitle(t, w, "responder|release 30,10")
 }
 
+// TestAReleaseClicksOnlyWhereThePressWentDown releases presses over a view
+// that takes presses after going down on another such view, on a responder
+// such as a scroll bar's thumb, and on nothing: none clicks, and only a
+// release over the view it went down on does (#66 in Crychic).
+func TestAReleaseClicksOnlyWhereThePressWentDown(t *testing.T) {
+	app := func(cx *core.Scope) core.Node {
+		log := core.NewSignal(cx, "")
+		cx.Effect(func() { cx.SetTitle("release|" + log.Get()) })
+		press := func(name string) func(core.PressEvent) {
+			return func(core.PressEvent) { log.Update(func(s string) string { return s + " " + name }) }
+		}
+		at := func(left driver.Points) core.Style {
+			return core.Style{Position: core.Absolute, Left: driver.Pt(left), Top: driver.Pt(10), Width: driver.Pt(100), Height: driver.Pt(60)}
+		}
+		return core.View{Style: core.Style{Width: driver.Pt(340), Height: driver.Pt(200), Background: driver.RGB(0xffffff)},
+			Children: []core.Node{
+				core.View{Style: at(10), OnPress: press("a")},
+				core.View{Style: at(120), OnPress: press("b")},
+				core.View{Style: at(230), Responder: &core.Responder{Keep: true, Claims: []core.TouchClaim{{}}}},
+			}}
+	}
+	w := startTestWindow(t, app, Options{Title: "release|start", Width: 340, Height: 200})
+	waitForTitle(t, w, "release|")
+	a, b := driver.Point{X: 60, Y: 40}, driver.Point{X: 170, Y: 40}
+	for _, from := range []driver.Point{b, {X: 280, Y: 40}, {X: 60, Y: 150}} {
+		w.onLoop(t, func() {
+			w.pointerDown(from, 1, 0, 0, 1)
+			w.movePointer(a, gdkButton1)
+			w.pointerUp(a)
+		})
+	}
+	w.onLoop(t, func() { w.pointerDown(a, 1, 0, 0, 1); w.pointerUp(a) })
+	waitForTitle(t, w, "release| a")
+}
+
 // responderApp is a view that takes the touches as they start and logs
 // its responder's events in the title.
 func responderApp(title string) func(*core.Scope) core.Node {
