@@ -47,6 +47,9 @@ type microsoftPublishOptions struct {
 
 func (o microsoftPublishOptions) validate() error {
 	if o.rollout != nil {
+		if strings.TrimSpace(o.flight) != "" {
+			return errors.New("publish: -rollout is not supported for Microsoft Store package flights (-flight)")
+		}
 		f := *o.rollout
 		if math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 || f >= 1 {
 			return errors.New("publish: -rollout must be strictly between 0 and 1 (e.g. 0.1 for 10%); omit -rollout for 100%")
@@ -653,7 +656,16 @@ func resolveMicrosoftTarget(ctx context.Context, client *microsoftStoreClient, a
 func findMicrosoftFlight(ctx context.Context, client *microsoftStoreClient, appBase, query string) (microsoftFlight, error) {
 	endpoint := appBase + "/listflights"
 	var flights []microsoftFlight
-	for endpoint != "" {
+	seen := map[string]bool{}
+	const maxFlightPages = 100
+	for pages := 0; endpoint != ""; pages++ {
+		if seen[endpoint] {
+			return microsoftFlight{}, fmt.Errorf("list Microsoft Store package flights: pagination loop at %q", endpoint)
+		}
+		if pages >= maxFlightPages {
+			return microsoftFlight{}, fmt.Errorf("list Microsoft Store package flights: exceeded %d pages", maxFlightPages)
+		}
+		seen[endpoint] = true
 		var page struct {
 			Value    []microsoftFlight `json:"value"`
 			NextLink string            `json:"@nextLink"`
@@ -662,7 +674,16 @@ func findMicrosoftFlight(ctx context.Context, client *microsoftStoreClient, appB
 			return microsoftFlight{}, fmt.Errorf("list Microsoft Store package flights: %w", err)
 		}
 		flights = append(flights, page.Value...)
-		endpoint = strings.TrimSpace(page.NextLink)
+		next := strings.TrimSpace(page.NextLink)
+		if next != "" && !strings.HasPrefix(next, "http://") && !strings.HasPrefix(next, "https://") {
+			trimmed := strings.TrimPrefix(next, "/")
+			if strings.HasPrefix(trimmed, "v1.0/") {
+				next = "/" + trimmed
+			} else {
+				next = "/v1.0/my/" + trimmed
+			}
+		}
+		endpoint = next
 	}
 	var ciMatches []microsoftFlight
 	var available []string
@@ -704,6 +725,7 @@ func pollMicrosoftSubmissionStatus(ctx context.Context, client *microsoftStoreCl
 	defer cancel()
 
 	var lastStatus string
+	seenWarnings := map[string]bool{}
 	for {
 		var st microsoftSubmissionStatus
 		if err := client.doJSON(pollCtx, http.MethodGet, submissionPath+"/status", nil, &st); err != nil {
@@ -714,6 +736,11 @@ func pollMicrosoftSubmissionStatus(ctx context.Context, client *microsoftStoreCl
 			lastStatus = st.Status
 		}
 		for _, w := range st.StatusDetails.Warnings {
+			key := w.Code + "\x00" + w.Details
+			if seenWarnings[key] {
+				continue
+			}
+			seenWarnings[key] = true
 			if w.Code != "" && w.Details != "" {
 				warn("Microsoft Store warning (%s): %s", w.Code, w.Details)
 			} else if w.Details != "" {
@@ -966,7 +993,11 @@ func loadOptionalMicrosoftListings(listingsDir, pathArg string, p *project, isFl
 	if err != nil {
 		if optional && errors.Is(err, os.ErrNotExist) {
 			var pathErr *os.PathError
-			if errors.As(err, &pathErr) && pathErr.Path == filepath.Join(dir, "listing.yaml") {
+			absDir, absErr := filepath.Abs(dir)
+			if absErr != nil {
+				absDir = dir
+			}
+			if errors.As(err, &pathErr) && (pathErr.Path == filepath.Join(absDir, "listing.yaml") || pathErr.Path == filepath.Join(dir, "listing.yaml")) {
 				return nil, "", nil
 			}
 		}
@@ -1121,7 +1152,13 @@ func microsoftPackageMatches(remote, local microsoftPackageRef) bool {
 	if remote.Version != "" && remote.Version != local.Version {
 		return false
 	}
-	if remote.Architecture != "" && local.Architecture != "" && !strings.EqualFold(remote.Architecture, local.Architecture) {
+	if strings.HasSuffix(strings.ToLower(local.FileName), ".msixbundle") {
+		return true
+	}
+	if remote.Architecture != "" && local.Architecture != "" &&
+		!strings.EqualFold(remote.Architecture, "neutral") &&
+		!strings.EqualFold(local.Architecture, "neutral") &&
+		!strings.EqualFold(remote.Architecture, local.Architecture) {
 		return false
 	}
 	return true

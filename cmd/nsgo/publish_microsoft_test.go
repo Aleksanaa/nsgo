@@ -784,27 +784,27 @@ func TestMicrosoftPublishFlightWithRolloutAndCertificationIdempotency(t *testing
 
 	dir := writeTestMSIXProject(t, "1.2.0", []string{"amd64"}, true)
 	rollout := 0.25
+	if err := publishWithContext(t.Context(), publishOptions{
+		store:           "microsoft",
+		flight:          "beta",
+		rollout:         &rollout,
+		microsoftClient: srv.client(),
+	}, dir); err == nil || !strings.Contains(err.Error(), "-rollout is not supported") {
+		t.Fatalf("expected error for -flight + -rollout, got %v", err)
+	}
 	err := publishWithContext(t.Context(), publishOptions{
 		store:           "microsoft",
 		flight:          "beta", // case-insensitive match on page 2 of listflights
-		rollout:         &rollout,
 		microsoftClient: srv.client(),
 	}, dir)
 	if err != nil {
 		t.Fatalf("flight publish failed: %v", err)
 	}
 
-	// Verify flightPackages and rollout percentage (0.25 -> 25).
+	// Verify flightPackages and no listings on flight submission.
 	fpkgs, _ := srv.lastPutSub["flightPackages"].([]any)
 	if len(fpkgs) != 2 {
 		t.Fatalf("flightPackages len = %d, want 2", len(fpkgs))
-	}
-	pr := mapField(mapField(srv.lastPutSub, "packageDeliveryOptions"), "packageRollout")
-	if enabled, _ := pr["isPackageRollout"].(bool); !enabled {
-		t.Errorf("isPackageRollout = false, want true")
-	}
-	if pct := floatField(pr, "packageRolloutPercentage"); pct != 25 {
-		t.Errorf("packageRolloutPercentage = %v, want 25", pct)
 	}
 	if _, hasListings := srv.lastPutSub["listings"]; hasListings {
 		t.Errorf("flight submission must not write listings")
@@ -815,7 +815,6 @@ func TestMicrosoftPublishFlightWithRolloutAndCertificationIdempotency(t *testing
 	err = publishWithContext(t.Context(), publishOptions{
 		store:           "microsoft",
 		flight:          "beta",
-		rollout:         &rollout,
 		microsoftClient: srv.client(),
 	}, dir)
 	if err != nil {

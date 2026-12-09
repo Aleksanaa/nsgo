@@ -53,11 +53,12 @@ Associate an Azure AD app in Partner Center, set `windows.store.app_id` (or `NSG
 nsgo build -target windows -channel store
 nsgo publish -store microsoft -dry-run                  # print the submission diff without committing
 nsgo publish -store microsoft                           # clone, upload MSIX and listings, commit and poll certification
-nsgo publish -store microsoft -flight beta -rollout 0.25
+nsgo publish -store microsoft -rollout 0.25             # gradual rollout to 25% of users
+nsgo publish -store microsoft -flight beta              # publish to a package flight
 ```
 
 - Pass a project directory to upload the built `.msix` files in `dist/releases/`, or pass an explicit `.msix` or `.msixbundle` file.
-- `-flight <name>` submits to a Partner Center package flight by friendly name or flight ID.
+- `-flight <name>` submits to a Partner Center package flight by friendly name or flight ID (cannot be combined with `-rollout`).
 - `-rollout <fraction>` sets a gradual rollout percentage (`0.1` for 10%); omit it for 100%.
 - App submissions also update Microsoft Store listings from `store/` (or `-listings DIR`) when present. Repeated runs with the same package and metadata make no changes.
 

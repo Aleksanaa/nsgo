@@ -379,7 +379,7 @@ func main() {
 			break
 		}
 		if strings.EqualFold(strings.TrimSpace(o.store), storeTargetSteam) {
-			if play != (playPublishOptions{}) {
+			if play != (playPublishOptions{}) || rollout != nil {
 				err = errors.New("publish: -store steam takes -target, -output, -version, -desc, -branch, -live, -preview and -dry-run")
 				break
 			}
