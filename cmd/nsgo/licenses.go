@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 
+	licenseclassifier "github.com/google/licenseclassifier/v2"
 	"github.com/google/licenseclassifier/v2/assets"
 
 	androidruntime "github.com/nsgo-dev/nsgo/internal/platform/android/runtime"
@@ -70,9 +71,36 @@ type licenseSource struct {
 	files             map[string]bool // explicit native license paths; true for primary texts
 }
 
-var licenseClassifier = sync.OnceValues(assets.DefaultClassifier)
+// spdxMIT0License is the SPDX MIT-0 ("MIT No Attribution") license body, which
+// licenseclassifier/v2's embedded corpus omits.
+const spdxMIT0License = `Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so.
 
-const licenseCacheVersion = "v1"
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+`
+
+var licenseClassifier = sync.OnceValues(newLicenseClassifier)
+
+func newLicenseClassifier() (*licenseclassifier.Classifier, error) {
+	c, err := assets.DefaultClassifier()
+	if err != nil {
+		return nil, err
+	}
+	c.AddContent("License", "MIT-0", "pristine.txt", []byte(spdxMIT0License))
+	return c, nil
+}
+
+const licenseCacheVersion = "v2"
 
 type licenseCacheEntry struct {
 	once  sync.Once

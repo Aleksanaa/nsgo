@@ -395,3 +395,68 @@ func TestLicenseClassificationDiskCache(t *testing.T) {
 		t.Fatalf("cached classification = %v, want %v", second, first)
 	}
 }
+
+func TestLicenseClassificationMIT0(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	const mit0WithHeader = `MIT No Attribution
+
+Copyright 2023 Segment
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this
+software and associated documentation files (the "Software"), to deal in the Software
+without restriction, including without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+`
+	for _, tc := range []struct {
+		name string
+		text string
+	}{
+		{"with header and copyright", mit0WithHeader},
+		{"body only", spdxMIT0License},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(tc.text)
+			sum := sha256.Sum256(data)
+			licenseMemCache.Delete(sum)
+			t.Cleanup(func() { licenseMemCache.Delete(sum) })
+
+			got, err := classifyLicenseData(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(got, "MIT-0") {
+				t.Fatalf("classifyLicenseData() = %v, want MIT-0", got)
+			}
+			if copyleftLicense("MIT-0") {
+				t.Fatal("MIT-0 should not be classified as copyleft")
+			}
+		})
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "LICENSE"), []byte(mit0WithHeader), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const modName = "github.com/segmentio/asm"
+	sources := map[string]*licenseSource{
+		modName: {name: modName, label: modName, root: dir, dirs: map[string]bool{dir: true}},
+	}
+	p := &project{}
+	text, err := p.renderLicenseNotices(t.Context(), sources, nil)
+	if err != nil {
+		t.Fatalf("renderLicenseNotices failed for MIT-0 dependency: %v", err)
+	}
+	if !strings.Contains(text, "MIT No Attribution") {
+		t.Fatalf("rendered notices missing MIT-0 license text")
+	}
+}
