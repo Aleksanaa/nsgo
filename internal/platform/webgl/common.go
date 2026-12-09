@@ -740,7 +740,7 @@ func (c *Controller) AcceptFrame(frame driver.GPUFrame) bool {
 			c.buffers[op.ID] = struct{}{}
 		case driver.GPUOpDestroyBuffer:
 			delete(c.buffers, op.ID)
-		case driver.GPUOpCreateTexture:
+		case driver.GPUOpCreateTexture, driver.GPUOpCreateTextureFromSource:
 			c.textures[op.ID] = struct{}{}
 		case driver.GPUOpDestroyTexture:
 			delete(c.textures, op.ID)

@@ -703,6 +703,26 @@ func (w *window) setGPU(v *view, cfg driver.GPUViewConfig) {
 	gtkGLAreaSetHasStencilBuffer(v.gpu.area, boolInt(cfg.DepthFormat == driver.GPUFormatDepth24PlusStencil8))
 }
 
+type gpuSourceSlot struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (w *window) gpuSourceContext(id driver.NodeID) (context.Context, uint32) {
+	w.gpuMu.Lock()
+	defer w.gpuMu.Unlock()
+	if w.gpuSources == nil {
+		w.gpuSources = map[driver.NodeID]*gpuSourceSlot{}
+	}
+	slot := w.gpuSources[id]
+	if slot == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		slot = &gpuSourceSlot{ctx: ctx, cancel: cancel}
+		w.gpuSources[id] = slot
+	}
+	return slot.ctx, w.gpuMaxTex[id]
+}
+
 // closeGPU destroys all OpenGL resources for v and unhosts its GtkGLArea.
 func (w *window) closeGPU(v *view) {
 	g := v.gpu
@@ -710,6 +730,11 @@ func (w *window) closeGPU(v *view) {
 		return
 	}
 	w.gpuMu.Lock()
+	if slot := w.gpuSources[v.id]; slot != nil {
+		slot.cancel()
+		delete(w.gpuSources, v.id)
+	}
+	delete(w.gpuMaxTex, v.id)
 	pending := w.gpuPending[v.id]
 	delete(w.gpuPending, v.id)
 	w.gpuMu.Unlock()
@@ -737,14 +762,18 @@ func (w *window) closeGPU(v *view) {
 // SubmitGPU implements engine.Platform: queues an off-commit GPUFrame from the engine goroutine and wakes the GTK main loop to schedule gtk_gl_area_queue_render without touching the UI view tree.
 func (w *window) SubmitGPU(frame driver.GPUFrame) {
 	frame, sources := imagedecode.SplitTextureSourceOps(frame)
-	for _, op := range sources {
-		imagedecode.RunTextureSource(context.Background(), nil, frame.SurfaceID, frame.ViewID, frame.Generation, op, 0, func(ctx context.Context, src driver.ImageSource) ([]byte, error) {
-			return imageload.Load(ctx, src, nil)
-		}, w.SubmitGPU, func(ev *driver.GPUEvent) {
-			if w.engine != nil && !w.closing {
-				w.engine.Dispatch(driver.Event{Kind: driver.EventGPU, ID: frame.ViewID, Data: ev})
-			}
-		})
+	if len(sources) > 0 {
+		srcCtx, maxDim := w.gpuSourceContext(frame.ViewID)
+		eng := w.engine
+		for _, op := range sources {
+			imagedecode.RunTextureSource(srcCtx, nil, frame.SurfaceID, frame.ViewID, frame.Generation, op, maxDim, func(ctx context.Context, src driver.ImageSource) ([]byte, error) {
+				return imageload.Load(ctx, src, nil)
+			}, w.SubmitGPU, func(ev *driver.GPUEvent) {
+				if srcCtx.Err() == nil && eng != nil {
+					eng.Dispatch(driver.Event{Kind: driver.EventGPU, ID: frame.ViewID, Data: ev})
+				}
+			})
+		}
 	}
 	if len(sources) > 0 && len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.Passes) == 0 && !frame.Present {
 		completeGPUFrames([]driver.GPUFrame{frame})
@@ -882,6 +911,12 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	g.hasRendered = false
 	pw, ph := gpuPhysicalSize(v, g.area)
 	g.width, g.height = pw, ph
+	w.gpuMu.Lock()
+	if w.gpuMaxTex == nil {
+		w.gpuMaxTex = map[driver.NodeID]uint32{}
+	}
+	w.gpuMaxTex[v.id] = lim.MaxTextureDimension2D
+	w.gpuMu.Unlock()
 	if w.engine != nil && !w.closing {
 		w.engine.Dispatch(driver.Event{
 			Kind: driver.EventGPU,

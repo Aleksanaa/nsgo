@@ -22,9 +22,32 @@ func (s *surface) SubmitGPU(frame driver.GPUFrame) {
 	for _, op := range frame.Ops {
 		if op.Kind == driver.GPUOpCreateTextureFromSource && op.TextureSource != nil {
 			ts := op.TextureSource
-			if len(ts.Source.Data) == 0 && !(strings.HasPrefix(ts.Source.URI, "asset:") && driver.ImageSourceCheck(ts.Source) == nil) {
-				fetchOps = append(fetchOps, op)
-				continue
+			if len(ts.Source.Data) == 0 {
+				if strings.HasPrefix(ts.Source.URI, "asset:") {
+					if check := driver.ImageSourceCheck(ts.Source); check != nil {
+						if err := check(ts.Source.URI); err != nil {
+							if ts.RequestID != 0 {
+								s.dispatchTo(frame.SurfaceID, driver.Event{
+									Kind: driver.EventGPU,
+									ID:   frame.ViewID,
+									Data: &driver.GPUEvent{
+										Kind:       driver.GPUEventTextureSource,
+										Generation: frame.Generation,
+										RequestID:  ts.RequestID,
+										TextureID:  op.ID,
+										ErrorCode:  driver.GPUErrorFailed,
+										ImageError: driver.ImageNetwork,
+										Message:    err.Error(),
+									},
+								})
+							}
+							continue
+						}
+					}
+				} else {
+					fetchOps = append(fetchOps, op)
+					continue
+				}
 			}
 		}
 		directOps = append(directOps, op)

@@ -477,8 +477,10 @@ type window struct {
 	mu       sync.Mutex
 	tasks    []func()
 	closed   chan struct{} // closed in wmDestroy so callers waiting on the window stop immediately
-	gpuMu    sync.Mutex
-	gpuQueue []driver.GPUFrame
+	gpuMu      sync.Mutex
+	gpuQueue   []driver.GPUFrame
+	gpuSources map[driver.NodeID]*winGPUSourceSlot
+	gpuClosed  bool
 
 	// The main thread's.
 	views    []*view // index is NodeID

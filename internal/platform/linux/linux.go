@@ -244,6 +244,8 @@ type window struct {
 	gpuMu          sync.Mutex
 	gpuPending     map[driver.NodeID][]driver.GPUFrame
 	gpuPosted      bool
+	gpuSources     map[driver.NodeID]*gpuSourceSlot
+	gpuMaxTex      map[driver.NodeID]uint32
 
 	// The main thread's. views is indexed by NodeID.
 	views []*view

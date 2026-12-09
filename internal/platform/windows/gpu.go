@@ -1823,8 +1823,11 @@ func (gv *gpuView) release() {
 	if gv.ctrl != nil {
 		gv.ctrl.Release()
 	}
-	if gv.w != nil && gv.w.gpuViews != nil && gv.v != nil {
-		delete(gv.w.gpuViews, gv.v.id)
+	if gv.w != nil && gv.v != nil {
+		gv.w.cancelGPUSource(gv.v.id)
+		if gv.w.gpuViews != nil {
+			delete(gv.w.gpuViews, gv.v.id)
+		}
 	}
 }
 
@@ -1927,14 +1930,51 @@ func (w *window) resizeGPUViews() {
 }
 
 // SubmitGPU queues an off-commit GPUFrame for execution on the window's UI thread without triggering a UI view-tree commit.
+type winGPUSourceSlot struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (w *window) gpuSourceContext(id driver.NodeID) (context.Context, bool) {
+	w.gpuMu.Lock()
+	defer w.gpuMu.Unlock()
+	if w.gpuClosed {
+		return nil, false
+	}
+	if w.gpuSources == nil {
+		w.gpuSources = map[driver.NodeID]*winGPUSourceSlot{}
+	}
+	slot := w.gpuSources[id]
+	if slot == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		slot = &winGPUSourceSlot{ctx: ctx, cancel: cancel}
+		w.gpuSources[id] = slot
+	}
+	return slot.ctx, true
+}
+
+func (w *window) cancelGPUSource(id driver.NodeID) {
+	w.gpuMu.Lock()
+	if slot := w.gpuSources[id]; slot != nil {
+		slot.cancel()
+		delete(w.gpuSources, id)
+	}
+	w.gpuMu.Unlock()
+}
+
 func (w *window) SubmitGPU(frame driver.GPUFrame) {
 	frame, sources := imagedecode.SplitTextureSourceOps(frame)
-	for _, op := range sources {
-		imagedecode.RunTextureSource(context.Background(), nil, frame.SurfaceID, frame.ViewID, frame.Generation, op, 16384, loadImageBytes, w.SubmitGPU, func(ev *driver.GPUEvent) {
-			if w.engine != nil {
-				w.engine.Dispatch(driver.Event{Kind: driver.EventGPU, ID: frame.ViewID, Data: ev})
+	if len(sources) > 0 {
+		if srcCtx, ok := w.gpuSourceContext(frame.ViewID); ok {
+			eng := w.engine
+			for _, op := range sources {
+				imagedecode.RunTextureSource(srcCtx, nil, frame.SurfaceID, frame.ViewID, frame.Generation, op, 16384, loadImageBytes, w.SubmitGPU, func(ev *driver.GPUEvent) {
+					if srcCtx.Err() == nil && eng != nil {
+						eng.Dispatch(driver.Event{Kind: driver.EventGPU, ID: frame.ViewID, Data: ev})
+					}
+				})
 			}
-		})
+		}
 	}
 	if len(sources) > 0 && len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.Passes) == 0 && !frame.Present {
 		completeGPUFrame(frame)
@@ -2033,6 +2073,11 @@ func (w *window) releaseAllGPUViews() {
 	}
 	w.gpuViews = nil
 	w.gpuMu.Lock()
+	w.gpuClosed = true
+	for id, slot := range w.gpuSources {
+		slot.cancel()
+		delete(w.gpuSources, id)
+	}
 	dropped := w.gpuQueue
 	w.gpuQueue = nil
 	w.gpuMu.Unlock()

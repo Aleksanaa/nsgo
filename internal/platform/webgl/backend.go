@@ -1636,6 +1636,10 @@ func (b *Backend) Destroy() {
 		b.timingPollFunc.Release()
 		b.hasTimingPollFn = false
 	}
+	for fn := range b.pendingFuncs {
+		fn.Release()
+	}
+	clear(b.pendingFuncs)
 	if b.gl.Truthy() {
 		gl := b.gl
 		for _, tf := range b.pendingTimings {

@@ -2214,14 +2214,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, mips, internalFmt, w, h);
                 GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
                 GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0);
-                if (format == FORMAT_BGRA8_UNORM) {
-                    byte[] raw = new byte[w * h * 4];
-                    readyBmp.copyPixelsToBuffer(ByteBuffer.wrap(raw));
-                    byte[] swapped = swapRB(raw, 0, raw.length);
-                    GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, w, h, pixFmt, pixType, ByteBuffer.wrap(swapped));
-                } else {
-                    GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, readyBmp, pixFmt, pixType);
-                }
+                GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, readyBmp, pixFmt, pixType);
                 if (generateMipmaps && mips > 1) {
                     GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
                 }
