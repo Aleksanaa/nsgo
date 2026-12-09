@@ -34,8 +34,12 @@ type Config struct {
 	// Dir is the absolute directory containing nsgo.yaml.
 	Dir string `yaml:"-"`
 
-	Name    string `yaml:"name"`
-	ID      string `yaml:"id"`
+	Name string `yaml:"name"`
+	ID   string `yaml:"id"`
+	// Package overrides PackageSlug for installer filenames, Linux package names,
+	// and /opt/<slug> or /usr/bin/<slug> launcher paths. When empty, PackageSlug
+	// derives the slug from Name, else the last part of ID, else "app".
+	Package string `yaml:"package"`
 	Version string `yaml:"version"`
 	// Game covers the app's game classification and system Game Mode metadata.
 	Game bool `yaml:"game"`
@@ -1050,6 +1054,9 @@ func (c *Config) Validate() error {
 	if err := c.validateAppLinks(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
+	if err := c.validatePackage(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
 	if err := c.validateCommands(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
@@ -1273,9 +1280,13 @@ func (c *Config) LinuxCategories() []string {
 }
 
 // PackageSlug is what the files of an app's installers and its Linux packages
-// are named by: its name in lowercase ASCII words joined by hyphens, else the
-// last part of its ID for a name with no such words, else "app".
+// are named by: explicit Package when set, else its name in lowercase ASCII
+// words joined by hyphens, else the last part of its ID for a name with no
+// such words, else "app".
 func (c *Config) PackageSlug() string {
+	if c.Package != "" {
+		return c.Package
+	}
 	if s := slug(c.Name); s != "" {
 		return s
 	}

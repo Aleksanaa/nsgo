@@ -81,6 +81,7 @@ android:
 ```yaml
 name: Hello
 id: dev.example.hello   # the bundle ID; without it, dev.nsgo. and the name's letters and digits
+# package: hello        # overrides the package slug used for installers, Linux packages, /opt/<slug> and /usr/bin/<slug>
 version: 0.1.0
 build_number: 1         # CFBundleVersion and Android's versionCode; else from version
 # copyright: © 2026 Example  # the Windows executable's details and installer, and the macOS About panel

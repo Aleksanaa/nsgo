@@ -494,6 +494,12 @@ func TestLoadValidationErrors(t *testing.T) {
 		{"bad web orientation", "name: App\nweb: {orientation: diagonal}\n", "web.orientation"},
 		{"bad appimage update", "name: App\nlinux: {appimage_update: ftp://example.com}\n", "linux.appimage_update"},
 		{"blank store data safety", "name: App\nstore: {data_safety: \"   \"}\n", "store.data_safety"},
+		{"uppercase package slug", "name: App\npackage: MyApp\n", "package \"MyApp\""},
+		{"short package slug", "name: App\npackage: a\n", "package \"a\""},
+		{"double hyphen package slug", "name: App\npackage: my--app\n", "package \"my--app\""},
+		{"leading hyphen package slug", "name: App\npackage: -app\n", "package \"-app\""},
+		{"reserved package slug", "name: App\npackage: apprun\n", "reserved name"},
+		{"command collides with package slug", "name: 爱发电\nid: dev.example.foo.nsgo\npackage: aifadian\ncommands: [{name: aifadian, package: ./cmd/cli}]\n", "set package in nsgo.yaml"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -503,6 +509,18 @@ func TestLoadValidationErrors(t *testing.T) {
 				t.Fatalf("Load error = %v, want substring %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestLoadPackageSlugOverride(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "name: 爱发电\nid: dev.example.foo.nsgo\npackage: aifadian\ncommands: [{name: nsgo, package: ./cmd/cli}]\n")
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.PackageSlug(); got != "aifadian" {
+		t.Fatalf("PackageSlug() = %q, want %q", got, "aifadian")
 	}
 }
 

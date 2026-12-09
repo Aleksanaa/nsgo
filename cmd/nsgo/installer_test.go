@@ -20,16 +20,17 @@ import (
 )
 
 func TestPackageSlugs(t *testing.T) {
-	for _, c := range []struct{ name, id, want string }{
-		{"Gallery", "dev.oneo.gallery", "gallery"},
-		{"My App 2", "dev.example.app", "my-app-2"},
-		{"  Café--Tools ", "dev.example.cafe", "caf-tools"},
-		{"画廊", "dev.oneo.Gallery", "gallery"},
-		{"画廊", "画廊", "app"},
+	for _, c := range []struct{ name, id, pkg, want string }{
+		{"Gallery", "dev.oneo.gallery", "", "gallery"},
+		{"My App 2", "dev.example.app", "", "my-app-2"},
+		{"  Café--Tools ", "dev.example.cafe", "", "caf-tools"},
+		{"画廊", "dev.oneo.Gallery", "", "gallery"},
+		{"画廊", "画廊", "", "app"},
+		{"爱发电", "dev.example.foo.nsgo", "aifadian", "aifadian"},
 	} {
-		p := &project{Name: c.name, ID: c.id}
+		p := &project{Name: c.name, ID: c.id, Package: c.pkg}
 		if got := p.packageSlug(); got != c.want {
-			t.Errorf("packageSlug(%q, %q) = %q, want %q", c.name, c.id, got, c.want)
+			t.Errorf("packageSlug(%q, %q, %q) = %q, want %q", c.name, c.id, c.pkg, got, c.want)
 		}
 	}
 }

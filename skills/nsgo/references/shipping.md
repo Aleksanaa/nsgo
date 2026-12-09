@@ -74,7 +74,7 @@ For offline packaging CI, use `nsgo fetch -target linux_x64` (or the targets you
 
 Keep secrets out of `resources/` and `mobile.asset_packs`: packaging skips dotfiles and fails on symlinks, credential-like filenames and PEM private-key headers. For safe files that need an exception, set `build.allow_resources` to exact paths relative to `nsgo.yaml`, such as `resources/.well-known/`; symlinks cannot be allowed. [Bundled assets](https://nsgo.dev/docs/files.md#bundled-assets)
 
-On a headless Mac, set `build.skip_installers: [macos]` or pass `-skip-installers=macos` to keep the signed `.app` and build the other desktop installers without mounting a DMG. [Installers](https://nsgo.dev/docs/building/installers.md)
+On a headless Mac, set `build.skip_installers: [macos]` or pass `-skip-installers=macos` to keep the signed `.app` and build the other desktop installers without mounting a DMG. Set top-level `package` in `nsgo.yaml` to override `PackageSlug` (installer filenames, `.deb`/Arch package names, `/opt/<slug>` and `/usr/bin/<slug>`) when `name` has no ASCII words or collides with a `commands` entry. [Installers](https://nsgo.dev/docs/building/installers.md)
 
 Use the raw Git tag prefix in `release.tag_prefix`; generated install scripts encode it for GitHub download URLs. [GitHub releases](https://nsgo.dev/docs/building/publishing.md#publish-on-github)
 

@@ -33,6 +33,7 @@ const (
 
 var (
 	assetPackName     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	packageSlugFormat = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*[a-z0-9]$`)
 	extensionPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	utiPattern        = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
 	mimePattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$`)
@@ -521,6 +522,20 @@ func (c *Config) validateAppLinks() error {
 	return nil
 }
 
+func (c *Config) validatePackage() error {
+	if c.Package == "" {
+		return nil
+	}
+	if !packageSlugFormat.MatchString(c.Package) || strings.Contains(c.Package, "--") {
+		return fmt.Errorf("package %q must be at least two lowercase ASCII letters, digits or single hyphens, starting and ending with a letter or digit", c.Package)
+	}
+	base := strings.ToUpper(c.Package)
+	if slices.Contains([]string{"CON", "PRN", "AUX", "NUL", "UNINSTALL", "APPRUN"}, base) || len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9' {
+		return fmt.Errorf("package %q is a reserved name", c.Package)
+	}
+	return nil
+}
+
 func (c *Config) validateCommands() error {
 	pkgSlug := c.PackageSlug()
 	for i, cmd := range c.Commands {
@@ -533,6 +548,9 @@ func (c *Config) validateCommands() error {
 		}
 		for _, taken := range []string{c.Name, pkgSlug, "Uninstall", "AppRun"} {
 			if strings.EqualFold(cmd.Name, taken) {
+				if strings.EqualFold(taken, pkgSlug) && !strings.EqualFold(c.Name, taken) {
+					return fmt.Errorf("commands: %s is the name of the app's own %s; name the command another way or set package in nsgo.yaml", cmd.Name, takenFile(c.Name, pkgSlug, taken))
+				}
 				return fmt.Errorf("commands: %s is the name of the app's own %s; name the command another way", cmd.Name, takenFile(c.Name, pkgSlug, taken))
 			}
 		}
