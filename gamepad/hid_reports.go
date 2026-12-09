@@ -400,6 +400,7 @@ func parseSwitchProReport(report []byte) (driver.GamepadState, rawGamepadInput, 
 		st.Axes[AxisLeftY] = normalizeSwitchPro12Bit(lyRaw, true)
 		st.Axes[AxisRightX] = normalizeSwitchPro12Bit(rxRaw, false)
 		st.Axes[AxisRightY] = normalizeSwitchPro12Bit(ryRaw, true)
+		st.Motion = switchProMotion(report)
 
 		var hat uint8
 		if dUp > 0 {
@@ -501,6 +502,38 @@ func parseSwitchProReport(report []byte) (driver.GamepadState, rawGamepadInput, 
 		return st, raw, true
 	default:
 		return driver.GamepadState{}, rawGamepadInput{}, false
+	}
+}
+
+// switchProGyroScale converts a Switch Pro gyroscope raw value to radians per
+// second. The LSM6DS3 is configured for ±2000 degrees per second, whose
+// saturation-free sensitivity is 70 millidegrees per second per digit.
+const switchProGyroScale = float32(0.070 * math.Pi / 180.0)
+
+// switchProMotion decodes the gyroscope from a Switch Pro 0x30 or 0x21 report.
+// The report carries three IMU samples; their average is the latest motion.
+// Nintendo's controller frame points x toward the triggers, y left and z up out
+// of the face buttons, so the result is rotated into the engine's sensor frame.
+func switchProMotion(report []byte) driver.GamepadMotion {
+	if len(report) < 49 {
+		return driver.GamepadMotion{}
+	}
+	const samples = 3
+	var x, y, z float32
+	for i := range samples {
+		offset := 19 + i*12
+		x += float32(int16(binary.LittleEndian.Uint16(report[offset:])))
+		y += float32(int16(binary.LittleEndian.Uint16(report[offset+2:])))
+		z += float32(int16(binary.LittleEndian.Uint16(report[offset+4:])))
+	}
+	x /= samples
+	y /= samples
+	z /= samples
+	return driver.GamepadMotion{
+		GyroX:   -y * switchProGyroScale,
+		GyroY:   z * switchProGyroScale,
+		GyroZ:   -x * switchProGyroScale,
+		Present: true,
 	}
 }
 

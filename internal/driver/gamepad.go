@@ -37,6 +37,16 @@ func (f GamepadFamily) String() string {
 	}
 }
 
+// GamepadMotion is a controller's live rotation rate around the engine's
+// right-handed sensor frame, in radians per second: x right, y up, z toward the
+// player. Present is false when the controller does not report motion.
+type GamepadMotion struct {
+	GyroX   float32
+	GyroY   float32
+	GyroZ   float32
+	Present bool
+}
+
 // GamepadState is one connected game controller's state in the W3C Standard Gamepad layout.
 // Mapped reports whether the controller's buttons and axes are mapped to the
 // standard layout; when false, they contain raw device-order indices.
@@ -48,6 +58,7 @@ type GamepadState struct {
 	Family    GamepadFamily
 	CanRumble bool
 	Mapped    bool
+	Motion    GamepadMotion
 	Buttons   [GamepadButtonCount]float32
 	Axes      [GamepadAxisCount]float32
 }

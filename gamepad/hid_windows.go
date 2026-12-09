@@ -712,26 +712,28 @@ func (d *winHIDDevice) processReportLocked(report []byte) {
 
 func (d *winHIDDevice) applyLatestLocked() {
 	d.refreshMappingLocked()
-	if d.mapping != nil {
+	switch {
+	case d.mapping != nil:
 		if d.hasRaw {
 			d.mapping.apply(d.lastRaw, &d.state)
 		} else {
 			d.state.Mapped = true
 		}
-		return
-	}
-	if d.direct != directHIDNone {
+	case d.direct != directHIDNone:
 		d.state.Mapped = true
 		if d.hasDirect {
 			d.state.Buttons = d.directState.Buttons
 			d.state.Axes = d.directState.Axes
 		}
-		return
-	}
-	if d.hasRaw {
+	case d.hasRaw:
 		copyRawUnmapped(d.lastRaw, &d.state)
-	} else {
+	default:
 		d.state.Mapped = false
+	}
+	// A user mapping override changes buttons and axes only; motion still comes
+	// from the native report.
+	if d.hasDirect {
+		d.state.Motion = d.directState.Motion
 	}
 }
 

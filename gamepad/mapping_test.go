@@ -459,6 +459,20 @@ func TestWindowsHIDDirectReportsDualShock4DualSenseSwitchPro(t *testing.T) {
 	if swSt.Axes[AxisLeftX] < 0.95 || swSt.Axes[AxisLeftY] > -0.95 || swSt.Axes[AxisRightX] != 0 || swSt.Axes[AxisRightY] != 0 {
 		t.Fatalf("unexpected Switch Pro 0x30 axes: %+v", swSt.Axes)
 	}
+	// Three IMU samples: X = 13371 (2000 deg/s), Y = -13371, Z = 0.
+	for _, off := range []int{19, 31, 43} {
+		binary.LittleEndian.PutUint16(swFull[off:], uint16(13371))
+		binary.LittleEndian.PutUint16(swFull[off+2:], uint16(65536-13371))
+		binary.LittleEndian.PutUint16(swFull[off+4:], 0)
+	}
+	swSt, _, ok = parseSwitchProReport(swFull)
+	wantGyro := 13371.0 * 0.070 * math.Pi / 180.0
+	if !ok || !swSt.Motion.Present ||
+		math.Abs(float64(swSt.Motion.GyroX)-wantGyro) > 1e-3 ||
+		math.Abs(float64(swSt.Motion.GyroY)) > 1e-3 ||
+		math.Abs(float64(swSt.Motion.GyroZ)+wantGyro) > 1e-3 {
+		t.Fatalf("unexpected Switch Pro 0x30 motion: ok=%v st=%+v", ok, swSt)
+	}
 
 	// 7. Switch Pro Bluetooth simple report (0x3F).
 	swSimple := make([]byte, 12)
@@ -476,6 +490,9 @@ func TestWindowsHIDDirectReportsDualShock4DualSenseSwitchPro(t *testing.T) {
 		swBT.Buttons[ButtonBack] != 1 || swBT.Buttons[ButtonDPadLeft] != 1 ||
 		swBT.Axes[AxisLeftX] != -1 || swBT.Axes[AxisLeftY] != 1 {
 		t.Fatalf("unexpected Switch Pro 0x3F state: ok=%v st=%+v", ok, swBT)
+	}
+	if swBT.Motion.Present {
+		t.Fatalf("Switch Pro 0x3F simple report must not report motion: %+v", swBT.Motion)
 	}
 
 	// 8. Switch Pro USB init packets & XInput path filtering.
