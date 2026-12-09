@@ -29,7 +29,7 @@ type HardwareRenderer struct {
 	closed bool
 }
 
-// NewHardwareRenderer creates a hardware GPU renderer whose surface is width by height pixels of FormatRGBA8Unorm, with an optional depthFormat (such as FormatDepth24Plus) and DefaultFramesInFlight ring-buffer slots. On a machine with no hardware GPU, or a target with no headless backend, it returns an Error with ErrUnsupported: fall back to NewSoftwareRenderer.
+// NewHardwareRenderer creates a hardware GPU renderer whose surface is width by height pixels of FormatRGBA8Unorm, with an optional depthFormat (such as FormatDepth24Plus) and DefaultFramesInFlight ring-buffer slots. The program must link the host's backend: NSGo apps and nsgotest do, and any other program imports package gpu/headless for its side effect. On a machine with no hardware GPU, or a target with no headless backend, it returns an Error with ErrUnsupported: fall back to NewSoftwareRenderer.
 func NewHardwareRenderer(width, height int, depthFormat TextureFormat) (*HardwareRenderer, error) {
 	if width <= 0 || height <= 0 {
 		return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("renderer size %dx%d must be positive", width, height)}
@@ -46,7 +46,7 @@ func NewHardwareRenderer(width, height int, depthFormat TextureFormat) (*Hardwar
 	}
 	host, ok := driver.GPUHeadlessHost.(driver.GPUHeadlessMaker)
 	if !ok {
-		return nil, Error{Code: ErrUnsupported, Message: "the program links no GPU backend: link an NSGo app's or nsgotest's"}
+		return nil, Error{Code: ErrUnsupported, Message: "the program links no GPU backend: import github.com/nsgo-dev/nsgo/gpu/headless"}
 	}
 	backend, err := host.NewGPUHeadless(cfg, width, height, r.receive)
 	if err != nil {

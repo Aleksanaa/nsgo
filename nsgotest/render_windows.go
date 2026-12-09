@@ -4,10 +4,14 @@ package nsgotest
 
 import (
 	"image"
+	"runtime"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/windows"
 )
+
+// Keep Go's startup goroutine on the main thread, as internal/backend does, since package windows locks none.
+func init() { runtime.LockOSThread() }
 
 // PlatformTextEngine returns the host's native text engine (DirectWrite on
 // Windows), or nil where no windowless engine is available. Pass it to

@@ -28,7 +28,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -51,11 +50,8 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
-func init() {
-	// The window belongs to the thread that creates it: main's.
-	runtime.LockOSThread()
-	seedTimeZone()
-}
+// init locks no thread: a window belongs to the thread that creates it, main's, so internal/backend and nsgotest lock Go's startup goroutine to it, and a program that links only the headless GPU device (gpu/headless) keeps its main goroutine free.
+func init() { seedTimeZone() }
 
 // Options configure the window.
 type Options struct {
