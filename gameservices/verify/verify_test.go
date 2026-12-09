@@ -109,6 +109,8 @@ func TestValidateApplePublicKeyURL(t *testing.T) {
 		"https://apple.com.evil.example/public-key/gc.cer",
 		"https://user@static.gc.apple.com/public-key/gc.cer",
 		"https://static.gc.apple.com:8443/public-key/gc.cer",
+		"https://static.gc.apple.com/public-key/gc.cer?v=1",
+		"https://static.gc.apple.com/public-key/gc.cer#frag",
 		"ftp://static.gc.apple.com/public-key/gc.cer",
 	}
 	for _, raw := range invalid {
@@ -451,5 +453,24 @@ func TestPlayGamesVerifier(t *testing.T) {
 	}
 	if _, err := v.Verify(context.Background(), "bad-player-code"); err == nil {
 		t.Fatal("expected error when players/me returns 403")
+	}
+}
+
+func TestGameCenterVerifierNilReceiver(t *testing.T) {
+	now := time.Now()
+	key, cert, _ := generateRSAKeyAndCert(t, now.Add(-time.Hour), now.Add(time.Hour), nil, nil)
+	proof := signRSA(t, key, verify.GameCenterProof{
+		PublicKeyURL: "https://static.gc.apple.com/public-key/gc.cer",
+		Salt:         []byte("salt"),
+		Timestamp:    uint64(now.UnixMilli()),
+		TeamPlayerID: "T:nil",
+		BundleID:     "com.example.game",
+	})
+	var v *verify.GameCenterVerifier
+	if err := v.VerifyWithCertificate(proof, cert); err != nil {
+		t.Fatalf("nil VerifyWithCertificate: %v", err)
+	}
+	if err := v.Verify(context.Background(), verify.GameCenterProof{}); !errors.Is(err, verify.ErrInvalidProof) {
+		t.Fatalf("nil Verify empty proof = %v, want ErrInvalidProof", err)
 	}
 }

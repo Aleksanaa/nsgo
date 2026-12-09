@@ -31,6 +31,7 @@ const (
 	defaultCertTTL   = 1 * time.Hour
 	defaultTimeout   = 10 * time.Second
 	maxCertBytes     = 64 << 10
+	maxCachedCerts   = 64
 )
 
 // Sentinel errors returned by package verify.
@@ -89,6 +90,9 @@ func ValidateApplePublicKeyURL(rawURL string) (*url.URL, error) {
 	if port := u.Port(); port != "" && port != "443" {
 		return nil, ErrInvalidPublicKeyURL
 	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return nil, ErrInvalidPublicKeyURL
+	}
 	return u, nil
 }
 
@@ -142,6 +146,9 @@ type GameCenterVerifier struct {
 // Verify checks proof's fields, bundle ID, timestamp freshness, public key URL
 // and cryptographic signature against Apple's signing certificate.
 func (v *GameCenterVerifier) Verify(ctx context.Context, proof GameCenterProof) error {
+	if v == nil {
+		v = &GameCenterVerifier{}
+	}
 	if proof.PublicKeyURL == "" {
 		return fmt.Errorf("%w: public_key_url is required", ErrInvalidProof)
 	}
@@ -161,6 +168,9 @@ func (v *GameCenterVerifier) Verify(ctx context.Context, proof GameCenterProof) 
 // VerifyWithCertificate checks proof's fields, bundle ID, timestamp freshness
 // and cryptographic signature using cert without downloading PublicKeyURL.
 func (v *GameCenterVerifier) VerifyWithCertificate(proof GameCenterProof, cert *x509.Certificate) error {
+	if v == nil {
+		v = &GameCenterVerifier{}
+	}
 	if err := v.validateProofMeta(proof); err != nil {
 		return err
 	}
@@ -281,6 +291,26 @@ func (v *GameCenterVerifier) certificate(ctx context.Context, publicKeyURL strin
 			v.mu.Lock()
 			if v.certs == nil {
 				v.certs = map[string]cachedCert{}
+			}
+			for k, existing := range v.certs {
+				if !now.Before(existing.expires) || !now.Before(existing.cert.NotAfter) {
+					delete(v.certs, k)
+				}
+			}
+			if _, exists := v.certs[publicKeyURL]; !exists && len(v.certs) >= maxCachedCerts {
+				var evictKey string
+				var evictExp time.Time
+				first := true
+				for k, existing := range v.certs {
+					if first || existing.expires.Before(evictExp) {
+						evictKey = k
+						evictExp = existing.expires
+						first = false
+					}
+				}
+				if !first {
+					delete(v.certs, evictKey)
+				}
 			}
 			v.certs[publicKeyURL] = cachedCert{cert: cert, expires: exp}
 			v.mu.Unlock()
