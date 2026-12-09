@@ -11,7 +11,7 @@ order: 87
 nsgo build -target web
 ```
 
-Serve the folder over HTTP. File names carry content hashes, so cache them forever; revalidate `index.html`, `nsgo.json` and `manifest.webmanifest`.
+Serve the folder over HTTP. File names carry content hashes, so cache them forever; revalidate `index.html`, `nsgo.json` and `manifest.webmanifest` ([caching and repeat visits](#caching-and-repeat-visits)).
 
 - A strict Content Security Policy works: `script-src 'self' 'wasm-unsafe-eval'`, with no inline styles needed on modern browsers.
 - `index.html` preloads the WebAssembly module (`<link rel="preload" as="fetch" crossorigin>`) and `modulepreload`s the loader so the download starts with the page.
@@ -62,6 +62,22 @@ await mount(null, url.href, { config });
 ```
 
 Allow CORS from the page's origin. [Embedding](embedding.md#web) mounts into an element instead.
+
+## Caching and repeat visits
+
+A release names every file but the entry files and `nsgo-sw.js` by its content. The browser therefore downloads the module again only when the release changes: no separate version endpoint or client-side cache is needed. Configure each host that serves the files, a CDN included:
+
+| Files | `Cache-Control` |
+| --- | --- |
+| `index.html`, `nsgo.json`, `manifest.webmanifest`, and `nsgo-sw.js` when `web.offline` is on | `no-cache` |
+| Every other file | `public, max-age=31536000, immutable` |
+
+- `nsgo.json` is the release descriptor: it names the hashed module, loader, worker, scripts and resources. Its content changes when any of them does, and `updater.Check` compares it with HTTP caching disabled.
+- A host that cannot set a header per file may serve everything with `no-cache`: each hashed file then costs one revalidation, answered with `304 Not Modified` when the host sends `ETag` or `Last-Modified`, instead of a download. `no-cache` stores the file and revalidates it; `no-store` would download it every time.
+- The first visit benefits from the module preload, `web.compress`'s compressed copy and the host's Brotli or gzip negotiation. Repeat visits should transfer no module.
+- To keep repeat visits working after the HTTP cache evicts the module, or offline, enable [Offline web packages](#offline-web-packages). Its service worker precaches the module with integrity hashes in a cache named after the release, and serves it without the network.
+
+Do not add a version endpoint, a second Cache API layer or version metadata in `localStorage`: they add a startup round trip, duplicate the service worker's cache, and can serve a release the browser's cache would have updated.
 
 ## Installed web app
 
