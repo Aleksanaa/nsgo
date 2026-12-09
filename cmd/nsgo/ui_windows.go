@@ -4,20 +4,34 @@ package main
 
 import (
 	"syscall"
-	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
-// enableVT asks the console to interpret escape sequences, which cmd.exe
-// does not do on its own: without it, colors and the spinner's line
-// clearing would print as text.
-func enableVT() {
-	const enableVirtualTerminalProcessing = 0x0004
-	kernel32 := syscall.NewLazyDLL("kernel32.dll")
-	getConsoleMode := kernel32.NewProc("GetConsoleMode")
-	setConsoleMode := kernel32.NewProc("SetConsoleMode")
+// enableVT asks the Windows console to interpret ANSI escape sequences and
+// reports whether stderr supports them: without VT mode, colors and in-place
+// progress updates would print raw escape codes.
+func enableVT() bool {
+	h := windows.Handle(syscall.Stderr)
 	var mode uint32
-	if r, _, _ := getConsoleMode.Call(uintptr(syscall.Stderr), uintptr(unsafe.Pointer(&mode))); r == 0 {
-		return
+	if err := windows.GetConsoleMode(h, &mode); err != nil {
+		return false
 	}
-	setConsoleMode.Call(uintptr(syscall.Stderr), uintptr(mode|enableVirtualTerminalProcessing))
+	if mode&windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0 {
+		return true
+	}
+	return windows.SetConsoleMode(h, mode|windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING) == nil
+}
+
+// stderrWidth returns the visible column width of the Windows console attached
+// to stderr, or 0 when unavailable.
+func stderrWidth() int {
+	var info windows.ConsoleScreenBufferInfo
+	if err := windows.GetConsoleScreenBufferInfo(windows.Handle(syscall.Stderr), &info); err != nil {
+		return 0
+	}
+	if w := int(info.Window.Right - info.Window.Left + 1); w > 0 {
+		return w
+	}
+	return 0
 }

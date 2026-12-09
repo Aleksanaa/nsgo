@@ -162,3 +162,95 @@ func TestStepPrintsItsStartWhenStderrIsRedirected(t *testing.T) {
 		t.Fatalf("the step ended with %q, want it to start %q", ended, want)
 	}
 }
+
+type recordingWriter struct {
+	writes []string
+}
+
+func (w *recordingWriter) Write(p []byte) (int, error) {
+	w.writes = append(w.writes, string(p))
+	return len(p), nil
+}
+
+func TestScreenUpdatesInPlaceAtomically(t *testing.T) {
+	var rec recordingWriter
+	s := screen{w: &rec, width: func() int { return 80 }}
+	a := &Step{label: "building windows", stage: "compiling Go", start: time.Now()}
+	b := &Step{label: "building web", stage: "compressing wasm", start: time.Now()}
+	s.steps = []*Step{a, b}
+
+	// First draw writes both lines in one synchronized write without \x1b[2K blanking.
+	s.draw()
+	if len(rec.writes) != 1 {
+		t.Fatalf("first draw performed %d writes, want 1", len(rec.writes))
+	}
+	w0 := rec.writes[0]
+	if !strings.HasPrefix(w0, syncBegin) || !strings.HasSuffix(w0, syncEnd) {
+		t.Fatalf("first draw missing synchronized update framing: %q", w0)
+	}
+	if strings.Contains(w0, "\x1b[2K") {
+		t.Fatalf("first draw blanked lines with CSI 2K instead of in-place overwrite: %q", w0)
+	}
+	if !strings.Contains(w0, "building windows") || !strings.Contains(w0, "building web") || s.drawn != 2 {
+		t.Fatalf("first draw = %q (drawn=%d), want both steps", w0, s.drawn)
+	}
+
+	// Subsequent spinner tick overwrites both lines in place in a single write:
+	// moves back up 1 row (\r\x1b[1A), writes both lines with \x1b[K, no blank-then-redraw.
+	s.frame++
+	a.stage = "linking"
+	s.draw()
+	if len(rec.writes) != 2 {
+		t.Fatalf("second draw performed %d total writes, want 2", len(rec.writes))
+	}
+	w1 := rec.writes[1]
+	if !strings.HasPrefix(w1, syncBegin+"\r\x1b[1A") || !strings.HasSuffix(w1, syncEnd) {
+		t.Fatalf("second draw = %q, want synchronized in-place move up 1 row", w1)
+	}
+	if strings.Contains(w1, "\x1b[2K") {
+		t.Fatalf("second draw blanked lines with CSI 2K: %q", w1)
+	}
+	if !strings.Contains(w1, "linking\x1b[K") {
+		t.Fatalf("second draw did not clear trailing chars with CSI K: %q", w1)
+	}
+
+	// Emitting a completed line while shrinking from 2 steps to 1 step runs in one write
+	// and updates the remaining spinner without blanking first.
+	s.steps = []*Step{b}
+	s.emitLinesLocked([]string{"  ✓ built windows (1.2s)"})
+	if len(rec.writes) != 3 {
+		t.Fatalf("emit performed %d total writes, want 3", len(rec.writes))
+	}
+	w2 := rec.writes[2]
+	if !strings.HasPrefix(w2, syncBegin+"\r\x1b[1A") || !strings.HasSuffix(w2, syncEnd) {
+		t.Fatalf("emit = %q, want synchronized atomic update", w2)
+	}
+	if !strings.Contains(w2, "✓ built windows (1.2s)\x1b[K\n") || !strings.Contains(w2, "building web") || s.drawn != 1 {
+		t.Fatalf("emit = %q (drawn=%d), want done line above remaining spinner", w2, s.drawn)
+	}
+
+	// Clearing the last remaining step removes it in one write with CSI J.
+	s.steps = nil
+	s.draw()
+	if len(rec.writes) != 4 {
+		t.Fatalf("final clear performed %d total writes, want 4", len(rec.writes))
+	}
+	if w3 := rec.writes[3]; w3 != syncBegin+"\r\x1b[J"+syncEnd || s.drawn != 0 {
+		t.Fatalf("final clear = %q (drawn=%d), want synchronized CSI J clear", w3, s.drawn)
+	}
+}
+
+func TestFormatStepLineFitsTerminalWidth(t *testing.T) {
+	s := &Step{
+		label: "building windows_x64",
+		stage: "compiling a very long intermediate step name that would otherwise wrap",
+		start: time.Now(),
+	}
+	line := formatStepLine("⠋", s, 39) // 40-col terminal leaves 1 col unused
+	if w := runeWidth(line); w > 39 {
+		t.Fatalf("formatted line width = %d (%q), want <= 39", w, line)
+	}
+	if !strings.HasSuffix(line, "…") {
+		t.Fatalf("clipped line %q should end with ellipsis", line)
+	}
+}

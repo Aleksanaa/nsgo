@@ -32,9 +32,8 @@ import (
 type terminal struct{ tty, color bool }
 
 var terminalOf = sync.OnceValue(func() terminal {
-	enableVT()
 	info, err := os.Stderr.Stat()
-	tty := err == nil && info.Mode()&os.ModeCharDevice != 0
+	tty := err == nil && info.Mode()&os.ModeCharDevice != 0 && enableVT()
 	return terminal{tty: tty, color: tty && os.Getenv("NO_COLOR") == ""}
 })
 
@@ -196,10 +195,27 @@ func report(err error) {
 // it, a line each.
 type screen struct {
 	terminalLog io.Writer
+	// w and width override os.Stderr and stderrWidth in tests.
+	w     io.Writer
+	width func() int
 	sync.Mutex
 	steps []*Step
 	drawn int
 	frame int
+}
+
+func (o *screen) writer() io.Writer {
+	if o.w != nil {
+		return o.w
+	}
+	return os.Stderr
+}
+
+func (o *screen) cols() int {
+	if o.width != nil {
+		return o.width()
+	}
+	return stderrWidth()
 }
 
 var out screen
@@ -249,60 +265,225 @@ func line(text string) { emit(margin + text) }
 func emit(text string) {
 	out.Lock()
 	defer out.Unlock()
-	if out.terminalLog != nil {
-		fmt.Fprintln(out.terminalLog, text)
+	out.emitLinesLocked([]string{text})
+}
+
+const (
+	// DEC synchronized update (mode 2026) tells terminals such as Windows
+	// Terminal, iTerm2, Ghostty and Kitty to hold repainting until the whole
+	// frame is written, eliminating intermediate flicker; terminals without
+	// it ignore the private mode sequence.
+	syncBegin = "\x1b[?2026h"
+	syncEnd   = "\x1b[?2026l"
+)
+
+func moveToBlockStart(buf *bytes.Buffer, drawn int) {
+	if drawn <= 0 {
 		return
 	}
-	out.clear()
-	fmt.Fprint(os.Stderr, text)
-	if !strings.HasSuffix(text, "\n") {
-		fmt.Fprintln(os.Stderr)
+	buf.WriteByte('\r')
+	if drawn > 1 {
+		fmt.Fprintf(buf, "\x1b[%dA", drawn-1)
 	}
-	out.draw()
+}
+
+// emitLinesLocked writes lines above any active spinners and updates the
+// spinner block in place in a single write. The caller holds o's lock.
+func (o *screen) emitLinesLocked(lines []string) {
+	if o.terminalLog != nil {
+		for _, text := range lines {
+			fmt.Fprintln(o.terminalLog, text)
+		}
+		return
+	}
+	if o.drawn == 0 && len(o.steps) == 0 {
+		var buf bytes.Buffer
+		for _, text := range lines {
+			buf.WriteString(text)
+			if !strings.HasSuffix(text, "\n") {
+				buf.WriteByte('\n')
+			}
+		}
+		_, _ = o.writer().Write(buf.Bytes())
+		return
+	}
+	var buf bytes.Buffer
+	buf.WriteString(syncBegin)
+	moveToBlockStart(&buf, o.drawn)
+	emitted := 0
+	for _, text := range lines {
+		text = strings.TrimSuffix(text, "\n")
+		for sub := range strings.SplitSeq(text, "\n") {
+			buf.WriteString(sub)
+			buf.WriteString("\x1b[K\n")
+			emitted++
+		}
+	}
+	o.writeSteps(&buf, o.drawn-emitted)
+	buf.WriteString(syncEnd)
+	_, _ = o.writer().Write(buf.Bytes())
 }
 
 // clear removes the spinner lines, leaving the cursor at the start of the
 // first. The caller holds out's lock.
 func (o *screen) clear() {
-	if o.terminalLog != nil {
+	if o.terminalLog != nil || o.drawn == 0 {
 		return
 	}
-	if o.drawn == 0 {
-		return
-	}
-	fmt.Fprint(os.Stderr, "\r\x1b[2K"+strings.Repeat("\x1b[1A\x1b[2K", o.drawn-1))
+	var buf bytes.Buffer
+	buf.WriteString(syncBegin)
+	moveToBlockStart(&buf, o.drawn)
+	buf.WriteString("\x1b[J")
+	buf.WriteString(syncEnd)
 	o.drawn = 0
+	_, _ = o.writer().Write(buf.Bytes())
 }
 
-// draw shows the running steps' spinners, a line each, or clears them when
-// none runs. The caller holds out's lock.
+// draw updates the running steps' spinners in place in a single write, or
+// clears them when none runs. The caller holds out's lock.
 func (o *screen) draw() {
-	if o.terminalLog != nil {
+	if o.terminalLog != nil || (len(o.steps) == 0 && o.drawn == 0) {
 		return
 	}
-	o.clear()
+	var buf bytes.Buffer
+	buf.WriteString(syncBegin)
+	moveToBlockStart(&buf, o.drawn)
+	o.writeSteps(&buf, o.drawn)
+	buf.WriteString(syncEnd)
+	_, _ = o.writer().Write(buf.Bytes())
+}
+
+// writeSteps writes each active step's spinner line followed by EL (\x1b[K)
+// so existing content is overwritten in place without blanking first, then
+// clears any leftover rows when the block shrank. prevRows is how many old
+// spinner rows remain from the cursor downward.
+func (o *screen) writeSteps(buf *bytes.Buffer, prevRows int) {
 	if len(o.steps) == 0 {
+		if prevRows > 0 {
+			buf.WriteString("\x1b[J")
+		}
+		o.drawn = 0
 		return
 	}
-	lines := make([]string, len(o.steps))
-	for i, s := range o.steps {
-		label := []rune(s.label)
-		if len(label) > 64 {
-			label = append(label[:63], '…')
-		}
-		line := fmt.Sprintf("%s%s %s", margin, cyan(spinnerFrames[o.frame%len(spinnerFrames)]), string(label))
-		if elapsed := time.Since(s.start); elapsed >= time.Second {
-			line += " " + dim(fmt.Sprintf("%ds", int(elapsed.Seconds())))
-		}
-		if s.stage != "" {
-			line += " " + dim("· "+s.stage)
-		}
-		lines[i] = line
+	maxCols := 0
+	if cols := o.cols(); cols > 1 {
+		// Leave one column unused so terminals (especially Windows ConHost)
+		// never auto-wrap the cursor onto an extra physical row.
+		maxCols = cols - 1
 	}
-	// The cursor stays at the end of the last line: the next line printed
-	// replaces them.
-	fmt.Fprint(os.Stderr, strings.Join(lines, "\n"))
-	o.drawn = len(lines)
+	frame := cyan(spinnerFrames[o.frame%len(spinnerFrames)])
+	for i, s := range o.steps {
+		if i > 0 {
+			buf.WriteByte('\n')
+		}
+		buf.WriteString(formatStepLine(frame, s, maxCols))
+		buf.WriteString("\x1b[K")
+	}
+	if len(o.steps) < prevRows {
+		buf.WriteString("\x1b[J")
+	}
+	o.drawn = len(o.steps)
+}
+
+func formatStepLine(spinner string, s *Step, maxCols int) string {
+	label := clipRunes(s.label, 64)
+	elapsed := ""
+	if d := time.Since(s.start); d >= time.Second {
+		elapsed = fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	stageText := s.stage
+	if maxCols > 0 {
+		// Prefix is margin (2) + spinner (1) + space (1) = 4 columns.
+		const prefixCols = len(margin) + 2
+		avail := max(maxCols-prefixCols, 0)
+		if avail == 0 {
+			return margin + spinner
+		}
+		if labelW := runeWidth(label); labelW > avail {
+			return margin + spinner + " " + clipWidth(label, avail)
+		} else {
+			avail -= labelW
+		}
+		if elapsed != "" {
+			if ew := 1 + len(elapsed); ew <= avail {
+				avail -= ew
+			} else {
+				elapsed = ""
+			}
+		}
+		if stageText != "" {
+			// " · " takes 3 columns.
+			if avail > 3 {
+				stageText = clipWidth(stageText, avail-3)
+			} else {
+				stageText = ""
+			}
+		}
+	}
+	line := margin + spinner + " " + label
+	if elapsed != "" {
+		line += " " + dim(elapsed)
+	}
+	if stageText != "" {
+		line += " " + dim("· "+stageText)
+	}
+	return line
+}
+
+func clipRunes(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 1 {
+		return "…"
+	}
+	return string(append(r[:maxRunes-1], '…'))
+}
+
+func runeWidth(s string) int {
+	w := 0
+	for _, r := range s {
+		w += cellWidth(r)
+	}
+	return w
+}
+
+func clipWidth(s string, maxCols int) string {
+	if runeWidth(s) <= maxCols {
+		return s
+	}
+	if maxCols <= 1 {
+		return "…"
+	}
+	var out []rune
+	w := 0
+	for _, r := range s {
+		cw := cellWidth(r)
+		if w+cw > maxCols-1 {
+			break
+		}
+		out = append(out, r)
+		w += cw
+	}
+	return string(append(out, '…'))
+}
+
+func cellWidth(r rune) int {
+	// CJK / fullwidth ranges occupy two terminal cells.
+	if r >= 0x1100 && (r <= 0x115f ||
+		r == 0x2329 || r == 0x232a ||
+		(r >= 0x2e80 && r <= 0xa4cf && r != 0x303f) ||
+		(r >= 0xac00 && r <= 0xd7a3) ||
+		(r >= 0xf900 && r <= 0xfaff) ||
+		(r >= 0xfe10 && r <= 0xfe19) ||
+		(r >= 0xfe30 && r <= 0xfe6f) ||
+		(r >= 0xff00 && r <= 0xff60) ||
+		(r >= 0xffe0 && r <= 0xffe6) ||
+		(r >= 0x20000 && r <= 0x3fffd)) {
+		return 2
+	}
+	return 1
 }
 
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
@@ -413,33 +594,44 @@ func lineIn(ctx context.Context, text string) {
 // done ends the step with "✓ message (time, note)", without the note when
 // it is empty, under the lines it held.
 func (s *Step) done(message, extra string) {
-	s.remove()
 	elapsed := formatDuration(time.Since(s.start))
 	if extra != "" {
 		elapsed += ", " + extra
 	}
-	done("%s %s", message, dim("("+elapsed+")"))
+	s.finish(margin + green("✓") + " " + message + " " + dim("("+elapsed+")"))
 }
 
 // fail ends a step that failed, without a line of its own: only the lines
 // it held print.
-func (s *Step) fail() { s.remove() }
+func (s *Step) fail() { s.finish("") }
 
 // remove takes the step's spinner away, if it had one, and prints the
-// lines it held.
-func (s *Step) remove() {
+// lines it held in a single update.
+func (s *Step) remove() { s.finish("") }
+
+// finish removes the step's spinner and prints any held lines and finalLine
+// above the remaining spinners in a single atomic update.
+func (s *Step) finish(finalLine string) {
 	out.Lock()
+	defer out.Unlock()
 	held := s.held
 	s.held = nil
 	for i, step := range out.steps {
 		if step == s {
 			out.steps = append(out.steps[:i], out.steps[i+1:]...)
-			out.draw()
 			break
 		}
 	}
-	out.Unlock()
+	var lines []string
 	for _, l := range held {
-		line(l)
+		lines = append(lines, margin+l)
+	}
+	if finalLine != "" {
+		lines = append(lines, finalLine)
+	}
+	if len(lines) > 0 {
+		out.emitLinesLocked(lines)
+	} else {
+		out.draw()
 	}
 }

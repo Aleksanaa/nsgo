@@ -1,7 +1,6 @@
-//go:build !windows
+//go:build !windows && !unix
 
 package main
 
-// enableVT does nothing: terminals outside Windows interpret escape
-// sequences themselves.
-func enableVT() {}
+func enableVT() bool   { return true }
+func stderrWidth() int { return 0 }
