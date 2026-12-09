@@ -9,7 +9,7 @@ import (
 // Every edit script rebuilds both sides from the other.
 func TestMyersEditsRebuildBothSides(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
-	for trial := 0; trial < 300; trial++ {
+	for range 300 {
 		a := make([]int, rng.Intn(40))
 		b := make([]int, rng.Intn(40))
 		for i := range a {
