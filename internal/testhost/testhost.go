@@ -72,6 +72,10 @@ type Options struct {
 	FPS bool
 	// PickImages, when set, answers the photo picks the app asks for in place of the system's picker: done takes the files picked, none when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their picker.
 	PickImages func(driver.PickRequest, func([]driver.PickedFile))
+	// PickFiles, when set, answers the file picks the app asks for in place of the system's picker: done takes the files picked, none when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their picker.
+	PickFiles func(driver.FilesRequest, func([]driver.File))
+	// PickDirectories, when set, answers the folder picks the app asks for in place of the system's picker: done takes the folders picked, none when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their picker.
+	PickDirectories func(driver.DirectoriesRequest, func([]driver.Directory))
 	// TakePhoto, when set, answers the camera requests the app asks for in place of the system's camera: done takes the photo, an error, or nil for a cancellation, and may be called on any goroutine. Tests use it on every target.
 	TakePhoto func(driver.PickRequest, func(*driver.PickedFile, error))
 	// ScanCode, when set, answers the codes the app asks to scan in place of the platform's camera, on every target: done takes the code read, nil when the user closes the scanner, or why it failed, and may be called on any goroutine.

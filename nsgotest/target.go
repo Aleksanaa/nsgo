@@ -404,6 +404,25 @@ func (a *App) targetOptions(t *target) testhost.Options {
 			done(files)
 		})
 	}
+	pickFiles := func(r driver.FilesRequest, done func([]driver.File)) {
+		a.PostTest(func() {
+			var files []driver.File
+			if a.PickFiles != nil {
+				files = a.PickFiles(filePick(r))
+			}
+			done(files)
+		})
+	}
+	pickDirectories := func(r driver.DirectoriesRequest, done func([]driver.Directory)) {
+		a.PostTest(func() {
+			var dirs []driver.Directory
+			if a.PickDirectories != nil {
+				dirs = a.PickDirectories(directoryPick(r))
+			}
+			a.recordPersistedDirectories(r.Persist, dirs)
+			done(dirs)
+		})
+	}
 	// The test sets TakePhoto after Start, so the answer reads it as each request comes, on the test's goroutine; without one the user cancels, as headless.
 	takePhoto := func(r driver.PickRequest, done func(*driver.PickedFile, error)) {
 		a.PostTest(func() {
@@ -437,8 +456,10 @@ func (a *App) targetOptions(t *target) testhost.Options {
 		Observe:    t.observe,
 		Event:      t.surfaceEvent,
 		FrameRate:  t.observeFrameRate,
-		PickImages: pickImages,
-		TakePhoto:  takePhoto,
+		PickImages:      pickImages,
+		PickFiles:       pickFiles,
+		PickDirectories: pickDirectories,
+		TakePhoto:       takePhoto,
 		ScanCode:   scanCode,
 		DiskSpace:  a.diskSpace,
 		UserDirs:   a.targetUserDirs(),

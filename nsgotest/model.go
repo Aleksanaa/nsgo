@@ -1136,6 +1136,10 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemPickFiles:
 			pick := filePick(*it.Files())
 			a.FilePicks = append(a.FilePicks, pick)
+			if a.target != nil {
+				// The target's engine asks targetOptions' PickFiles.
+				break
+			}
 			var files []driver.File
 			if a.PickFiles != nil {
 				files = a.PickFiles(pick)
@@ -1144,23 +1148,15 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemPickDirectories:
 			pick := directoryPick(*it.Directories())
 			a.DirectoryPicks = append(a.DirectoryPicks, pick)
+			if a.target != nil {
+				// The target's engine asks targetOptions' PickDirectories.
+				break
+			}
 			var dirs []driver.Directory
 			if a.PickDirectories != nil {
 				dirs = a.PickDirectories(pick)
 			}
-			if pick.Persist {
-				for i := range dirs {
-					if dirs[i].Token == "" && dirs[i].Path != "" {
-						dirs[i].Token = dirs[i].Path
-					}
-					if dirs[i].Token != "" {
-						if a.PersistedDirectories == nil {
-							a.PersistedDirectories = map[string]driver.Directory{}
-						}
-						a.PersistedDirectories[dirs[i].Token] = dirs[i]
-					}
-				}
-			}
+			a.recordPersistedDirectories(pick.Persist, dirs)
 			a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: dirs})
 		case driver.ItemOpenDirectory:
 			ev := driver.Event{Kind: driver.EventFiles, Count: it.Count}
@@ -1210,6 +1206,13 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.RevealedFiles = append(a.RevealedFiles, it.Open().Path)
 			ok := a.RevealFile == nil || a.RevealFile(it.Open().Path)
 			a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: ok})
+		case driver.ItemRecentFile:
+			if it.On {
+				a.RecentFiles = nil
+				a.RecentFilesCleared++
+			} else if it.Value != "" {
+				a.RecentFiles = append(a.RecentFiles, it.Value)
+			}
 		case driver.ItemTrashFile:
 			a.TrashedFiles = append(a.TrashedFiles, it.Open().Path)
 			ev := driver.Event{Kind: driver.EventFiles, Count: it.Count}
@@ -2568,4 +2571,21 @@ func (v *View) setValue(text string) {
 	}
 	v.Selection = driver.TextRange{Start: min(v.Selection.Start, n), End: min(v.Selection.End, n)}
 	v.Text = text
+}
+
+func (a *App) recordPersistedDirectories(persist bool, dirs []driver.Directory) {
+	if !persist {
+		return
+	}
+	for i := range dirs {
+		if dirs[i].Token == "" && dirs[i].Path != "" {
+			dirs[i].Token = dirs[i].Path
+		}
+		if dirs[i].Token != "" {
+			if a.PersistedDirectories == nil {
+				a.PersistedDirectories = map[string]driver.Directory{}
+			}
+			a.PersistedDirectories[dirs[i].Token] = dirs[i]
+		}
+	}
 }

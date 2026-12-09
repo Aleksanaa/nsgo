@@ -145,3 +145,92 @@ func TestScanCodeAnswersTheApp(t *testing.T) {
 		t.Fatalf("scans recorded %+v, want two of a QR code", app.Scans)
 	}
 }
+
+func filesApp(cx *core.Scope) core.Node {
+	got := core.NewSignal(cx, "none")
+	return core.View{Children: []core.Node{
+		core.View{Role: core.RoleButton, Label: "Pick Files", TestID: "pick-files", Style: core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+			OnPress: func(core.PressEvent) {
+				cx.PickFiles(core.PickFilesOptions{Multiple: true, Limit: 2, Types: []string{".txt"}}, func(files []core.File, err error) {
+					if err != nil {
+						got.Set("error: " + err.Error())
+						return
+					}
+					if len(files) == 0 {
+						got.Set("files 0")
+						return
+					}
+					got.Set(fmt.Sprintf("files %d %s", len(files), files[0].Path))
+				})
+			}},
+		core.View{Role: core.RoleButton, Label: "Pick Dirs", TestID: "pick-dirs", Style: core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+			OnPress: func(core.PressEvent) {
+				cx.PickDirectories(core.PickDirectoriesOptions{Limit: 1}, func(dirs []core.Directory, err error) {
+					if err != nil {
+						got.Set("error: " + err.Error())
+						return
+					}
+					if len(dirs) == 0 {
+						got.Set("dirs 0")
+						return
+					}
+					got.Set(fmt.Sprintf("dirs %d %s", len(dirs), dirs[0].Path))
+				})
+			}},
+		core.Text{ContentFunc: got.Get},
+	}}
+}
+
+// TestPickFilesAnswersTheApp checks that App.PickFiles answers cx.PickFiles headless and on desktop targets without opening a system panel (#3600).
+func TestPickFilesAnswersTheApp(t *testing.T) {
+	skipOtherTargets(t)
+	app := nsgotest.Start(t, filesApp)
+	called := 0
+	app.PickFiles = func(r nsgotest.FilePick) []core.File {
+		called++
+		return []core.File{{Path: "/tmp/a.txt"}}
+	}
+	app.Press("id:pick-files")
+	app.WaitFor("text:files 1 /tmp/a.txt", 5*time.Second)
+	if called != 1 || len(app.FilePicks) != 1 || app.FilePicks[0].Limit != 2 {
+		t.Fatalf("PickFiles was asked %d times for %+v, want once for limit 2", called, app.FilePicks)
+	}
+}
+
+// TestPickFilesWithoutAnAnswerCancels checks that without App.PickFiles the pick cancels without opening a system panel.
+func TestPickFilesWithoutAnAnswerCancels(t *testing.T) {
+	skipOtherTargets(t)
+	app := nsgotest.Start(t, filesApp)
+	app.Press("id:pick-files")
+	app.WaitFor("text:files 0", 5*time.Second)
+	if len(app.FilePicks) != 1 {
+		t.Fatalf("FilePicks = %+v, want 1", app.FilePicks)
+	}
+}
+
+// TestPickDirectoriesAnswersTheApp checks that App.PickDirectories answers cx.PickDirectories headless and on desktop targets without opening a system panel (#3600).
+func TestPickDirectoriesAnswersTheApp(t *testing.T) {
+	skipOtherTargets(t)
+	app := nsgotest.Start(t, filesApp)
+	called := 0
+	app.PickDirectories = func(r nsgotest.DirectoryPick) []core.Directory {
+		called++
+		return []core.Directory{{Path: "/tmp/project"}}
+	}
+	app.Press("id:pick-dirs")
+	app.WaitFor("text:dirs 1 /tmp/project", 5*time.Second)
+	if called != 1 || len(app.DirectoryPicks) != 1 || app.DirectoryPicks[0].Limit != 1 {
+		t.Fatalf("PickDirectories was asked %d times for %+v, want once for limit 1", called, app.DirectoryPicks)
+	}
+}
+
+// TestPickDirectoriesWithoutAnAnswerCancels checks that without App.PickDirectories the pick cancels without opening a system panel.
+func TestPickDirectoriesWithoutAnAnswerCancels(t *testing.T) {
+	skipOtherTargets(t)
+	app := nsgotest.Start(t, filesApp)
+	app.Press("id:pick-dirs")
+	app.WaitFor("text:dirs 0", 5*time.Second)
+	if len(app.DirectoryPicks) != 1 {
+		t.Fatalf("DirectoryPicks = %+v, want 1", app.DirectoryPicks)
+	}
+}

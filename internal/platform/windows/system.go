@@ -524,6 +524,12 @@ func (w *window) pickImages(r driver.PickRequest, id uint32) {
 
 // pickFiles queues a pick of the files r offers.
 func (w *window) pickFiles(r driver.FilesRequest, id uint32) {
+	if t := w.opts.test; t != nil && t.options.PickFiles != nil {
+		t.options.PickFiles(r, func(files []driver.File) {
+			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Data: files})
+		})
+		return
+	}
 	w.queueDialog(func() {
 		paths, err := w.fileDialog(r)
 		ev := driver.Event{Kind: driver.EventFiles, Count: id}
@@ -541,6 +547,12 @@ func (w *window) pickFiles(r driver.FilesRequest, id uint32) {
 
 // pickDirectories queues a pick of folders.
 func (w *window) pickDirectories(r driver.DirectoriesRequest, id uint32) {
+	if t := w.opts.test; t != nil && t.options.PickDirectories != nil {
+		t.options.PickDirectories(r, func(dirs []driver.Directory) {
+			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Data: dirs})
+		})
+		return
+	}
 	w.queueDialog(func() {
 		paths, err := w.folderDialog(r)
 		ev := driver.Event{Kind: driver.EventFiles, Count: id}

@@ -292,6 +292,12 @@ func (s *surface) pickImages(r driver.PickRequest, id uint32) {
 
 // pickFiles shows an open panel for the files r offers and answers with their paths.
 func (s *surface) pickFiles(r driver.FilesRequest, id uint32) {
+	if s.test != nil && s.test.options.PickFiles != nil {
+		s.test.options.PickFiles(r, func(files []driver.File) {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Data: files})
+		})
+		return
+	}
 	panel := objc.ID(apple.Class("NSOpenPanel")).Send(sel("openPanel"))
 	panel.Send(sel("setCanChooseFiles:"), true)
 	panel.Send(sel("setCanChooseDirectories:"), false)
@@ -313,6 +319,12 @@ func (s *surface) pickFiles(r driver.FilesRequest, id uint32) {
 
 // pickDirectories shows an open panel for folders and answers with their paths.
 func (s *surface) pickDirectories(r driver.DirectoriesRequest, id uint32) {
+	if s.test != nil && s.test.options.PickDirectories != nil {
+		s.test.options.PickDirectories(r, func(dirs []driver.Directory) {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Data: dirs})
+		})
+		return
+	}
 	panel := objc.ID(apple.Class("NSOpenPanel")).Send(sel("openPanel"))
 	panel.Send(sel("setCanChooseFiles:"), false)
 	panel.Send(sel("setCanChooseDirectories:"), true)

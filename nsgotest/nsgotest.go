@@ -364,12 +364,17 @@ type App struct {
 	PickScreenColor func() (driver.Color, bool)
 	// FilePicks are the file picks the app asked for, oldest first.
 	// PickFiles answers each with the files the user picks; with none
-	// the user cancels.
+	// the user cancels. It answers headless and under `nsgo test -target`
+	// macos, windows and linux, in place of the system's picker; on the
+	// other targets the system's picker shows and PickFiles is not asked.
 	FilePicks []FilePick
 	PickFiles func(r FilePick) []core.File
 	// DirectoryPicks are the folder picks the app asked for, oldest
 	// first. PickDirectories answers each with the folders the user
-	// picks; with none the user cancels.
+	// picks; with none the user cancels. It answers headless and under
+	// `nsgo test -target` macos, windows and linux, in place of the
+	// system's picker; on the other targets the system's picker shows and
+	// PickDirectories is not asked.
 	DirectoryPicks  []DirectoryPick
 	PickDirectories func(r DirectoryPick) []core.Directory
 	// PersistedDirectories holds persisted folders keyed by Directory.Token.
@@ -396,6 +401,11 @@ type App struct {
 	// answers whether the manager accepted each request; nil accepts all.
 	RevealedFiles []string
 	RevealFile    func(path string) bool
+	// RecentFiles are the paths desktop.AddRecentFile recorded, oldest first,
+	// absolute as the platform receives them; desktop.ClearRecentFiles empties
+	// it and increments RecentFilesCleared.
+	RecentFiles        []string
+	RecentFilesCleared int
 	// TrashedFiles records paths moved to the system trash. TrashFile returns the path in the trash, or "" as Linux does, and an error, which may be core.ErrNoTrash; nil trashes each with no path.
 	TrashedFiles []string
 	TrashFile    func(path string) (string, error)
