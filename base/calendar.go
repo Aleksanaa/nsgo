@@ -372,18 +372,20 @@ func (g *calendarGrid) shows(day time.Time) bool {
 
 // stop is the day Tab reaches: the cursor's, else the selected one shown,
 // else today, else the first shown that can be picked, else the page's
-// first.
+// first. A day the calendar disables is no stop, so the grid stays
+// reachable while the cursor, the value or today is disabled.
 func (g *calendarGrid) stop() time.Time {
-	if day := g.cursor.Get(); !day.IsZero() {
-		return day
-	}
 	page := g.page.Get()
 	last := page.AddDate(0, g.months(), 0)
 	shown := func(d time.Time) bool { return !d.IsZero() && !d.Before(page) && d.Before(last) }
+	reaches := func(d time.Time) bool { return shown(d) && !g.disabled(d) }
+	if day := g.cursor.Get(); !day.IsZero() && reaches(day) {
+		return day
+	}
 	switch start := g.shown.Get().Start; {
-	case shown(start):
+	case reaches(start):
 		return start
-	case shown(g.today):
+	case reaches(g.today):
 		return g.today
 	}
 	for d := page; d.Before(last); d = d.AddDate(0, 0, 1) {

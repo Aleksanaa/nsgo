@@ -3,6 +3,9 @@ package base
 import (
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func date(y int, m time.Month, d int) time.Time { return NewDate(y, m, d, TimeOfDay{}) }
@@ -103,5 +106,24 @@ func TestSegmentsEditATime(t *testing.T) {
 	m.step(1)
 	if m.time.Minute != 0 {
 		t.Fatalf("step past 59: %+v", m)
+	}
+}
+
+func TestCalendarStopSkipsDisabledToday(t *testing.T) {
+	today := date(2026, 1, 15)
+	var g *calendarGrid
+	var cx *core.Scope
+	nsgotest.Start(t, func(s *core.Scope) core.Node {
+		cx = s
+		g = newCalendarGrid(s, CalendarConfig{DisabledMatcher: func(day time.Time) bool { return day.Equal(today) }},
+			func() DateValue { return DateValue{} })
+		return core.View{}
+	}, nsgotest.WallTime(today))
+	got := core.Untracked(cx, g.stop)
+	if g.disabled(got) {
+		t.Fatalf("stop is a day the calendar disables: %v", got)
+	}
+	if want := date(2026, 1, 1); got != want {
+		t.Fatalf("stop = %v, want the first enabled day %v", got, want)
 	}
 }
