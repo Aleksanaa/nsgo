@@ -301,3 +301,21 @@ func TestSignVerifiesWithOsslsigncode(t *testing.T) {
 		t.Errorf("osslsigncode verify:\n%s", out)
 	}
 }
+
+// TestParsePERefusesHeadersEndingInTheOptionalHeader checks that an image
+// whose SizeOfHeaders leaves out the certificate table entry is refused
+// rather than read past its headers.
+func TestParsePERefusesHeadersEndingInTheOptionalHeader(t *testing.T) {
+	data := make([]byte, 0x138)
+	copy(data, "MZ")
+	binary.LittleEndian.PutUint32(data[0x3c:], 0x40)
+	copy(data[0x40:], "PE\x00\x00")
+	binary.LittleEndian.PutUint16(data[0x46:], 0)    // NumberOfSections
+	binary.LittleEndian.PutUint16(data[0x54:], 0xE0) // SizeOfOptionalHeader
+	optional := 0x58
+	binary.LittleEndian.PutUint16(data[optional:], 0x10b)
+	binary.LittleEndian.PutUint32(data[optional+60:], 0x10) // SizeOfHeaders
+	if _, err := parsePE(data); err == nil {
+		t.Fatal("parsePE accepted headers that end before the certificate table entry")
+	}
+}

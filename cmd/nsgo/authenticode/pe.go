@@ -89,7 +89,10 @@ func parsePE(data []byte) (*peHeader, error) {
 		h.sections = append(h.sections, peSection{offset, size})
 	}
 	sort.Slice(h.sections, func(i, j int) bool { return h.sections[i].offset < h.sections[j].offset })
-	if h.sizeHeaders <= 0 || h.sizeHeaders > len(data) {
+	// The digest reads the headers up to SizeOfHeaders, past the optional
+	// header and its certificate table entry, so headers that end before
+	// them would slice outside the image.
+	if h.sizeHeaders <= 0 || h.sizeHeaders > len(data) || h.sizeHeaders < optional+sizeOfOptional {
 		return nil, errors.New("the headers' size is not the image's")
 	}
 	return h, nil
