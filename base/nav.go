@@ -59,8 +59,12 @@ func (n *Nav[R]) Push(route R) {
 	n.entries.Update(func(es []navEntry[R]) []navEntry[R] { return append(es, n.wrap([]R{route})...) })
 }
 
-// Pop removes up to count routes from the top, keeping the first.
+// Pop removes up to count routes from the top, keeping the first. A count
+// of 0 or less removes nothing.
 func (n *Nav[R]) Pop(count int) {
+	if count <= 0 {
+		return
+	}
 	n.entries.Update(func(es []navEntry[R]) []navEntry[R] {
 		return es[:max(len(es)-count, min(len(es), 1))]
 	})
