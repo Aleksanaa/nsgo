@@ -171,12 +171,36 @@ func sheetContent(cx *core.Scope, side core.Placement, children []core.Node, noG
 // tooltipBubble is a tooltip's look: content in the page's color on a
 // small bubble of the text's.
 func tooltipBubble(cx *core.Scope, content string, contentFunc func() string) core.Node {
+	return tooltipBubbleShortcut(cx, content, contentFunc, "")
+}
+
+func tooltipBubbleShortcut(cx *core.Scope, content string, contentFunc func() string, shortcut string) core.Node {
 	colors := ColorsOf(cx)
-	return core.View{Style: core.Style{CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280)},
+	label := core.Text{Content: content, ContentFunc: contentFunc, Style: TypeCaption, StyleFunc: Colored(colors.Background)}
+	if shortcut == "" || Touch(cx) {
+		return core.View{Style: core.Style{CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280)},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: colors.Text(), Shadows: FinOf(cx).Raised().Shadows}
+			},
+			Children: []core.Node{label}}
+	}
+	label.Style = TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})
+	key := core.Text{
+		ContentFunc: func() string { return cx.KeyLabel(shortcut) },
+		MaxLines:    1,
+		Style:       TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
+		StyleFunc:   func() core.Style { return core.Style{Color: Alpha(colors.Background(), 0.6)} },
+	}
+	return core.View{
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+			CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280),
+		},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Text(), Shadows: FinOf(cx).Raised().Shadows}
 		},
-		Children: []core.Node{core.Text{Content: content, ContentFunc: contentFunc, Style: TypeCaption, StyleFunc: Colored(colors.Background)}}}
+		Children: []core.Node{label, key},
+	}
 }
 
 // Inherited is no color, for an icon in the color of the text it is in.

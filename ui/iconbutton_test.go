@@ -228,3 +228,53 @@ func TestIconButtonGhostFillsWhileSelected(t *testing.T) {
 		t.Fatalf("a ghost button no longer selected = %x, want no fill", got)
 	}
 }
+
+func TestIconButtonTooltipShowsPlatformShortcutAndHidesOnTouch(t *testing.T) {
+	cases := []struct {
+		name string
+		env  core.Environment
+		want string
+	}{
+		{"macos", core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US"}, "⌘="},
+		{"windows", core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US"}, "Ctrl+="},
+		{"linux", core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop, Locale: "en-US"}, "Ctrl+="},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app, _ := start(t, tc.env, func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{AlignItems: core.AlignStart, Padding: core.All(40), Gap: 12}, Children: []core.Node{
+					IconButton{Icon: lucide.Plus, Label: "Zoom in", Shortcut: "mod+=", TestID: "zoom"},
+					IconButton{Icon: lucide.X, Label: "Hidden", Tooltip: func() string { return "" }, Shortcut: "mod+w", TestID: "empty"},
+				}}
+			})
+			app.Hover("id:zoom")
+			app.Advance(600 * time.Millisecond)
+			app.Find("text:Zoom in")
+			app.Find("text:" + tc.want)
+			app.HoverOut()
+			app.Settle()
+
+			// Empty Tooltip shows no tooltip and no shortcut.
+			app.Hover("id:empty")
+			app.Advance(600 * time.Millisecond)
+			if app.Exists("text:Hidden") || app.Exists("text:⌘W") || app.Exists("text:Ctrl+W") {
+				t.Fatal("empty Tooltip showed a tooltip or shortcut")
+			}
+		})
+	}
+
+	// On a touch environment, tooltip shows the label alone without the shortcut.
+	t.Run("touch", func(t *testing.T) {
+		touchEnv := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en-US"}
+		app, _ := start(t, touchEnv, func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{AlignItems: core.AlignStart, Padding: core.All(40)}, Children: []core.Node{
+				IconButton{Icon: lucide.Plus, Label: "Zoom in", Shortcut: "mod+=", TestID: "zoom"},
+			}}
+		})
+		app.Hover("id:zoom")
+		app.Advance(600 * time.Millisecond)
+		if app.Exists("text:⌘=") || app.Exists("text:Ctrl+=") {
+			t.Fatal("touch tooltip showed a keyboard shortcut")
+		}
+	})
+}

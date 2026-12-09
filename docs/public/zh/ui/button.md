@@ -33,7 +33,7 @@ ui.Button{Text: "继续", Size: ui.SizeLarge,
 
 ## 图标按钮
 
-`ui.IconButton` 只有图标。请给它 `Label`：屏幕阅读器会读出它，桌面上它还会作为提示显示。
+`ui.IconButton` 只有图标。请给它 `Label`：屏幕阅读器会读出它，桌面上它还会作为提示显示。设置 `Shortcut`（如 `"mod+="`）会在桌面提示文字旁显示对应平台格式的快捷键；按键由应用自己绑定。
 
 ```go preview=button/icon
 ui.IconButton{Icon: lucide.Trash, Label: "删除", Variant: ui.IconButtonGhost, OnPress: remove}

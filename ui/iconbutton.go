@@ -29,6 +29,8 @@ type IconButton struct {
 	LabelFunc func() string
 	// Tooltip, when set, says the tooltip in place of the label, and follows it; one that returns "" shows none.
 	Tooltip func() string
+	// Shortcut is the keys that press it, such as "mod+=", shown after the tooltip text as the platform writes them, except on touch screens. The app binds the keys.
+	Shortcut string
 	Variant IconButtonVariant
 	// Size is 28 for IconButtonGhost and 32 for a circle when 0.
 	Size core.Points
@@ -131,9 +133,9 @@ func (b IconButton) tooltip(cx *core.Scope) core.Node {
 		if b.Label == "" {
 			return nil
 		}
-		return tooltipBubble(cx, b.Label, nil)
+		return tooltipBubbleShortcut(cx, b.Label, nil, b.Shortcut)
 	}
-	return core.Show{When: func() bool { return text() != "" }, Then: func(cx *core.Scope) core.Node { return tooltipBubble(cx, "", text) }}
+	return core.Show{When: func() bool { return text() != "" }, Then: func(cx *core.Scope) core.Node { return tooltipBubbleShortcut(cx, "", text, b.Shortcut) }}
 }
 
 // glyph is the icon's size, ratio of size unless IconSize sets it.
