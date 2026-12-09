@@ -284,6 +284,7 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 		TextureCompressionASTC: astc,
 	}
 	ev.Adapter = metalAdapter()
+	ev.Adapter.API = driver.GPUAPIMetal
 	return ev
 }
 

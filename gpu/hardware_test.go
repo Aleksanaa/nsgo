@@ -4,6 +4,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -222,6 +223,9 @@ func TestHardwareRendererSurfaceImage(t *testing.T) {
 	}
 	if adapter := dev.Capabilities().Adapter; adapter.Description == "" || dev.Adapter() != adapter {
 		t.Errorf("hardware renderer Adapter = %+v (dev=%+v), want non-empty Description", adapter, dev.Adapter())
+	}
+	if api, want := dev.Adapter().API, hardwareAPI(); api != want && (want != gpu.APIOpenGL || api != gpu.APIOpenGLES) {
+		t.Errorf("hardware renderer Adapter.API = %q, want %q", api, want)
 	}
 	enc := dev.BeginEncoder()
 	p := enc.BeginRenderPass(gpu.RenderPassDesc{})
@@ -695,5 +699,26 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 	qTimings := q.Timings()
 	if len(qTimings) != 1 || qTimings[0] != timings[1] || q.LastDuration() != timings[1].Duration {
 		t.Errorf("TimestampQuery timings = %+v (last=%v), want [%+v]", qTimings, q.LastDuration(), timings[1])
+	}
+}
+
+// hardwareAPI is the graphics API the host's hardware renderer runs on; Linux's may run OpenGL ES where EGL offers no desktop OpenGL.
+func hardwareAPI() gpu.GraphicsAPI {
+	switch runtime.GOOS {
+	case "darwin", "ios":
+		return gpu.APIMetal
+	case "windows":
+		return gpu.APIDirect3D11
+	case "linux":
+		return gpu.APIOpenGL
+	}
+	return ""
+}
+
+func TestSoftwareRendererAdapterAPI(t *testing.T) {
+	r := gpu.NewSoftwareRenderer(4, 4, gpu.FormatUndefined)
+	defer r.Close()
+	if api := r.Device().Adapter().API; api != gpu.APISoftware {
+		t.Errorf("software renderer Adapter.API = %q, want %q", api, gpu.APISoftware)
 	}
 }

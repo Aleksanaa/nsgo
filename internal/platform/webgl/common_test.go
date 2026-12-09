@@ -262,7 +262,7 @@ func TestGPUViewControllerLifecycle(t *testing.T) {
 	// Mark Ready on WebGPU -> generation 1.
 	wantAdapter := driver.GPUAdapterInfo{Vendor: "apple", Architecture: "metal-3", Description: "Apple M3"}
 	readyEv := c.MarkReady(BackendWebGPU, driver.GPUFormatBGRA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{StorageBuffers: true, Depth32Float: true}, wantAdapter)
-	if readyEv == nil || readyEv.Kind != driver.GPUEventDeviceReady || readyEv.Generation != 1 || readyEv.Width != 400 || readyEv.Height != 200 || readyEv.SurfaceFormat != driver.GPUFormatBGRA8Unorm || readyEv.Adapter != wantAdapter {
+	if readyEv == nil || readyEv.Kind != driver.GPUEventDeviceReady || readyEv.Generation != 1 || readyEv.Width != 400 || readyEv.Height != 200 || readyEv.SurfaceFormat != driver.GPUFormatBGRA8Unorm || readyEv.Adapter != withAPI(wantAdapter, driver.GPUAPIWebGPU) {
 		t.Fatalf("unexpected ready event: %+v", readyEv)
 	}
 
@@ -332,7 +332,7 @@ func TestGPUViewControllerLifecycle(t *testing.T) {
 	// Restore (e.g. fallback to WebGL 2) bumps generation to 2.
 	glAdapter := driver.GPUAdapterInfo{Vendor: "Google Inc.", Description: "ANGLE (Apple, Apple M3)"}
 	restoredEv := c.MarkReady(BackendWebGL2, driver.GPUFormatRGBA8Unorm, driver.DefaultGPULimits(), driver.GPUFeatures{Depth32Float: true}, glAdapter)
-	if restoredEv == nil || restoredEv.Generation != 2 || restoredEv.SurfaceFormat != driver.GPUFormatRGBA8Unorm || restoredEv.Adapter != glAdapter {
+	if restoredEv == nil || restoredEv.Generation != 2 || restoredEv.SurfaceFormat != driver.GPUFormatRGBA8Unorm || restoredEv.Adapter != withAPI(glAdapter, driver.GPUAPIWebGL2) {
 		t.Fatalf("unexpected restored ready event: %+v", restoredEv)
 	}
 	if c.AcceptFrame(driver.GPUFrame{ViewID: 42, Generation: 1}) {
@@ -459,4 +459,10 @@ func TestDecodeDrawIndirectArgs(t *testing.T) {
 	if _, _, _, _, _, ok := decodeDrawIndexedIndirectArgs(idxBuf, 8); ok {
 		t.Error("expected short indexed indirect buffer to fail")
 	}
+}
+
+// withAPI is a with its API set to api, as MarkReady reports it.
+func withAPI(a driver.GPUAdapterInfo, api string) driver.GPUAdapterInfo {
+	a.API = api
+	return a
 }

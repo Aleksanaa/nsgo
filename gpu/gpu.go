@@ -958,15 +958,38 @@ type Features struct {
 }
 
 // AdapterInfo identifies the active GPU adapter where the platform exposes it.
-// Fields not reported by the backend remain empty.
+// Fields not reported by the backend remain empty, except API, which every backend sets.
 type AdapterInfo struct {
+	// API is the graphics API the device runs on.
+	API          GraphicsAPI
 	Vendor       string
 	Architecture string
 	Description  string
 }
 
+// GraphicsAPI names the graphics API a Device runs on, as AdapterInfo.API reports it. Its values are stable strings, fit for render manifests and bug reports.
+type GraphicsAPI string
+
+const (
+	// APISoftware is NSGo's software GPU: NewSoftwareRenderer, and nsgotest's headless views.
+	APISoftware GraphicsAPI = driver.GPUAPISoftware
+	// APIMetal is Metal, on macOS and iOS.
+	APIMetal GraphicsAPI = driver.GPUAPIMetal
+	// APIDirect3D11 is Direct3D 11, on Windows.
+	APIDirect3D11 GraphicsAPI = driver.GPUAPIDirect3D11
+	// APIOpenGL is desktop OpenGL, on Linux.
+	APIOpenGL GraphicsAPI = driver.GPUAPIOpenGL
+	// APIOpenGLES is OpenGL ES: on Android, and on Linux where GTK or EGL offers no desktop OpenGL.
+	APIOpenGLES GraphicsAPI = driver.GPUAPIOpenGLES
+	// APIWebGPU is WebGPU, in browsers that have it.
+	APIWebGPU GraphicsAPI = driver.GPUAPIWebGPU
+	// APIWebGL2 is WebGL 2: in browsers without WebGPU, and in mini games.
+	APIWebGL2 GraphicsAPI = driver.GPUAPIWebGL2
+)
+
 func adapterFromDriver(a driver.GPUAdapterInfo) AdapterInfo {
 	return AdapterInfo{
+		API:          GraphicsAPI(a.API),
 		Vendor:       a.Vendor,
 		Architecture: a.Architecture,
 		Description:  a.Description,

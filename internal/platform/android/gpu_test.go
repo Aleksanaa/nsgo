@@ -706,7 +706,7 @@ func TestGPUEventDecoding(t *testing.T) {
 			ge.Limits.MaxTextureDimension3D != 2048 ||
 			ge.Limits.MaxUniformBufferSize != 65536 || ge.Limits.MinUniformBufferAlignment != 256 ||
 			ge.Features.StorageBuffers || ge.Features.Compute || !ge.Features.MSAA4x || !ge.Features.Depth32Float || !ge.Features.Anisotropy || !ge.Features.Texture3D ||
-			ge.Adapter != (driver.GPUAdapterInfo{}) {
+			ge.Adapter != (driver.GPUAdapterInfo{API: driver.GPUAPIOpenGLES}) {
 			t.Fatalf("DeviceReady payload mismatch: %+v", ge)
 		}
 
@@ -715,7 +715,7 @@ func TestGPUEventDecoding(t *testing.T) {
 		w.str("Adreno (TM) 740")
 		_, evWithAdapter := readGPUEvent(&reader{buf: w.buf})
 		geWithAdapter := evWithAdapter.Data.(*driver.GPUEvent)
-		if want := (driver.GPUAdapterInfo{Vendor: "Qualcomm", Description: "Adreno (TM) 740"}); geWithAdapter.Adapter != want {
+		if want := (driver.GPUAdapterInfo{API: driver.GPUAPIOpenGLES, Vendor: "Qualcomm", Description: "Adreno (TM) 740"}); geWithAdapter.Adapter != want {
 			t.Fatalf("DeviceReady Adapter = %+v, want %+v", geWithAdapter.Adapter, want)
 		}
 	}

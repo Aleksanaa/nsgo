@@ -241,7 +241,7 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 		SurfaceColorSpace: driver.GPUColorSpaceSRGB,
 		Limits:            lim,
 		Features:          feat,
-		Adapter:           driver.GPUAdapterInfo{Vendor: goString(glGetString(gpuGLVendor)), Description: renderer},
+		Adapter:           driver.GPUAdapterInfo{API: glAPIName(es), Vendor: goString(glGetString(gpuGLVendor)), Description: renderer},
 	}
 	return nil
 }

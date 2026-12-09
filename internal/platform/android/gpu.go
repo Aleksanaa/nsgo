@@ -590,6 +590,8 @@ func readGPUEvent(r *reader) (uint32, driver.Event) {
 	}
 	switch ge.Kind {
 	case driver.GPUEventDeviceReady:
+		// GpuView.java renders with OpenGL ES.
+		ge.Adapter.API = driver.GPUAPIOpenGLES
 		ge.Width = int(r.u32())
 		ge.Height = int(r.u32())
 		ge.SurfaceFormat = driver.GPUTextureFormat(r.byte())

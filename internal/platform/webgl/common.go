@@ -685,6 +685,10 @@ func (c *Controller) MarkReady(backend BackendKind, surfaceFmt driver.GPUTexture
 	c.limits = limits
 	c.features = features
 	c.adapter = adapter
+	c.adapter.API = driver.GPUAPIWebGL2
+	if backend == BackendWebGPU {
+		c.adapter.API = driver.GPUAPIWebGPU
+	}
 	return &driver.GPUEvent{
 		Kind:          driver.GPUEventDeviceReady,
 		Generation:    c.Generation,

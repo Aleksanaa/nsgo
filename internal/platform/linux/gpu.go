@@ -928,7 +928,7 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 				SurfaceColorSpace: surfCS,
 				Limits:            lim,
 				Features:          feat,
-				Adapter:           glAdapterInfo(),
+				Adapter:           glAdapterInfo(es),
 			},
 		})
 	}
@@ -940,11 +940,22 @@ const (
 	gpuGLRenderer = 0x1F01
 )
 
-func glAdapterInfo() driver.GPUAdapterInfo {
+// glAPIName is the graphics API of a context that runs OpenGL ES when es is set.
+func glAPIName(es bool) string {
+	if es {
+		return driver.GPUAPIOpenGLES
+	}
+	return driver.GPUAPIOpenGL
+}
+
+// glAdapterInfo identifies the current context's adapter, which runs OpenGL ES when es is set.
+func glAdapterInfo(es bool) driver.GPUAdapterInfo {
+	api := glAPIName(es)
 	if glGetString == nil {
-		return driver.GPUAdapterInfo{}
+		return driver.GPUAdapterInfo{API: api}
 	}
 	return driver.GPUAdapterInfo{
+		API:         api,
 		Vendor:      goString(glGetString(gpuGLVendor)),
 		Description: goString(glGetString(gpuGLRenderer)),
 	}

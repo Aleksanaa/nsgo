@@ -1383,12 +1383,25 @@ const (
 )
 
 // GPUAdapterInfo identifies the active GPU adapter where the platform exposes it.
-// Fields not reported by the backend remain empty.
+// Fields not reported by the backend remain empty, except API, which every backend sets.
 type GPUAdapterInfo struct {
+	// API is the graphics API the device runs on: one of the GPUAPI constants.
+	API          string
 	Vendor       string
 	Architecture string
 	Description  string
 }
+
+// The graphics APIs a GPUAdapterInfo names, which gpu.GraphicsAPI's constants repeat.
+const (
+	GPUAPISoftware   = "software"
+	GPUAPIMetal      = "metal"
+	GPUAPIDirect3D11 = "direct3d11"
+	GPUAPIOpenGL     = "opengl"
+	GPUAPIOpenGLES   = "opengles"
+	GPUAPIWebGPU     = "webgpu"
+	GPUAPIWebGL2     = "webgl2"
+)
 
 // GPUEvent is the payload carried in Event.Data for EventGPU.
 type GPUEvent struct {

@@ -1471,6 +1471,7 @@ func (c *d3dGPUController) MountOrResize(pw, ph uint32) bool {
 		if p, ok := c.ops.(interface{ AdapterInfo() driver.GPUAdapterInfo }); ok {
 			adapter = p.AdapterInfo()
 		}
+		adapter.API = driver.GPUAPIDirect3D11
 		feats := d3d11Features()
 		if ts, ok := c.ops.(d3dTimestampOps); ok && ts.SupportsTimestampQueries() {
 			c.timestampQueries = true
