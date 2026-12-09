@@ -4,9 +4,11 @@ package apple
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"testing"
@@ -453,6 +455,153 @@ func TestImageViewDecodedCacheHitAndEvents(t *testing.T) {
 	if _, ok := decodedCache.get(key); ok {
 		t.Fatal("SetImageCacheLimit(0) should evict decodedCache entries")
 	}
+}
+
+func makeAnimatedGIF(t *testing.T, w, h, frames int) []byte {
+	t.Helper()
+	pal := color.Palette{
+		color.RGBA{R: 255, G: 0, B: 0, A: 255},
+		color.RGBA{R: 0, G: 255, B: 0, A: 255},
+	}
+	g := &gif.GIF{
+		Config: image.Config{ColorModel: pal, Width: w, Height: h},
+	}
+	base := image.NewPaletted(image.Rect(0, 0, w, h), pal)
+	for i := range frames {
+		m := base
+		if i > 0 {
+			m = image.NewPaletted(image.Rect(i%w, 0, i%w+1, 1), pal)
+			m.SetColorIndex(i%w, 0, uint8(i%len(pal)))
+		}
+		g.Image = append(g.Image, m)
+		g.Delay = append(g.Delay, 5)
+	}
+	var buf bytes.Buffer
+	if err := gif.EncodeAll(&buf, g); err != nil {
+		t.Fatalf("gif.EncodeAll(%dx%d, %d frames): %v", w, h, frames, err)
+	}
+	return buf.Bytes()
+}
+
+func TestAnimatedFrameLimit(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		frames, w, h int
+		budget       int64
+		want         int
+	}{
+		{"zero frames", 0, 100, 100, maxAnimationBytes, 0},
+		{"single frame", 1, 100, 100, maxAnimationBytes, 1},
+		{"non-positive budget", 4, 100, 100, 0, 1},
+		{"non-positive width", 4, 0, 100, maxAnimationBytes, 1},
+		{"non-positive height", 4, 100, 0, maxAnimationBytes, 1},
+		{"small animation fits", 10, 100, 100, maxAnimationBytes, 10},
+		{"exact 48 MiB boundary fits", 12, 1024, 1024, maxAnimationBytes, 12},
+		{"one frame over 48 MiB falls back to still", 13, 1024, 1024, maxAnimationBytes, 1},
+		{"2000x2000 3 frames fits", 3, 2000, 2000, maxAnimationBytes, 3},
+		{"2000x2000 4 frames falls back to still", 4, 2000, 2000, maxAnimationBytes, 1},
+		{"single oversized frame falls back to still", 2, 4000, 4000, maxAnimationBytes, 1},
+		{"overflow dimensions fall back to still", 2, 1 << 30, 1 << 30, maxAnimationBytes, 1},
+	} {
+		if got := animatedFrameLimit(c.frames, c.w, c.h, c.budget); got != c.want {
+			t.Errorf("%s: animatedFrameLimit(%d, %d, %d, %d) = %d, want %d",
+				c.name, c.frames, c.w, c.h, c.budget, got, c.want)
+		}
+	}
+}
+
+func TestDecodeAnimatedFrameMemoryCap(t *testing.T) {
+	ctx := context.Background()
+	fullReq := request{scale: 1, ratio: 1}
+
+	t.Run("within budget keeps all frames", func(t *testing.T) {
+		data := makeAnimatedGIF(t, 64, 64, 4)
+		d, err := decode(ctx, data, fullReq)
+		if err != nil {
+			t.Fatalf("decode failed: %v", err)
+		}
+		defer d.release()
+		if d.image == 0 {
+			t.Fatal("d.image = 0, want decoded first frame")
+		}
+		if len(d.frames) != 4 {
+			t.Fatalf("len(d.frames) = %d, want 4", len(d.frames))
+		}
+		if len(d.frames) != len(d.delays) {
+			t.Fatalf("len(d.frames) = %d != len(d.delays) = %d", len(d.frames), len(d.delays))
+		}
+		if d.frames[0] != d.image {
+			t.Fatal("d.frames[0] != d.image")
+		}
+		for i, f := range d.frames {
+			if f == 0 {
+				t.Fatalf("d.frames[%d] = 0", i)
+			}
+		}
+		totalBytes := int64(len(d.frames)) * int64(cgImageGetWidth(d.image)) * int64(cgImageGetHeight(d.image)) * 4
+		if totalBytes > maxAnimationBytes {
+			t.Fatalf("total decoded bytes %d exceeds maxAnimationBytes %d", totalBytes, maxAnimationBytes)
+		}
+
+		// 3 frames of 2000x2000 = 48,000,000 bytes <= 48 MiB (50,331,648 bytes): all 3 frames decode.
+		nearCap := makeAnimatedGIF(t, 2000, 2000, 3)
+		dNear, err := decode(ctx, nearCap, fullReq)
+		if err != nil {
+			t.Fatalf("near-cap decode failed: %v", err)
+		}
+		defer dNear.release()
+		if len(dNear.frames) != 3 || len(dNear.delays) != 3 {
+			t.Fatalf("near-cap decode got %d frames and %d delays, want 3/3", len(dNear.frames), len(dNear.delays))
+		}
+	})
+
+	t.Run("exceeding budget degrades cleanly to still frame", func(t *testing.T) {
+		// 4 frames of 2000x2000 = 64,000,000 bytes > 48 MiB (50,331,648 bytes).
+		data := makeAnimatedGIF(t, 2000, 2000, 4)
+		d, err := decode(ctx, data, fullReq)
+		if err != nil {
+			t.Fatalf("decode failed: %v", err)
+		}
+		defer d.release()
+		if d.image == 0 {
+			t.Fatal("d.image = 0, want decoded first still frame")
+		}
+		if len(d.frames) != 0 || len(d.delays) != 0 {
+			t.Fatalf("got %d frames and %d delays, want 0/0 (single still frame fallback)", len(d.frames), len(d.delays))
+		}
+		if cgImageGetWidth(d.image) != 2000 || cgImageGetHeight(d.image) != 2000 {
+			t.Fatalf("decoded size = %dx%d, want 2000x2000", cgImageGetWidth(d.image), cgImageGetHeight(d.image))
+		}
+
+		// Downscaled via request.limit so all 4 frames fit within 48 MiB.
+		scaled, err := decode(ctx, data, request{scale: 1, ratio: 1, limit: 200})
+		if err != nil {
+			t.Fatalf("scaled decode failed: %v", err)
+		}
+		defer scaled.release()
+		if len(scaled.frames) != 4 || len(scaled.delays) != 4 {
+			t.Fatalf("scaled decode got %d frames and %d delays, want 4/4", len(scaled.frames), len(scaled.delays))
+		}
+	})
+
+	t.Run("oversized single frame degrades cleanly to still frame", func(t *testing.T) {
+		// Single frame of 4000x4000 = 64,000,000 bytes > 48 MiB budget.
+		data := makeAnimatedGIF(t, 4000, 4000, 2)
+		d, err := decode(ctx, data, fullReq)
+		if err != nil {
+			t.Fatalf("decode failed: %v", err)
+		}
+		defer d.release()
+		if d.image == 0 {
+			t.Fatal("d.image = 0, want decoded first still frame")
+		}
+		if len(d.frames) != 0 || len(d.delays) != 0 {
+			t.Fatalf("got %d frames and %d delays, want 0/0 (single still frame fallback)", len(d.frames), len(d.delays))
+		}
+		if cgImageGetWidth(d.image) != 4000 || cgImageGetHeight(d.image) != 4000 {
+			t.Fatalf("decoded size = %dx%d, want 4000x4000", cgImageGetWidth(d.image), cgImageGetHeight(d.image))
+		}
+	})
 }
 
 func BenchmarkDecodedImageCacheHitVsDecode(b *testing.B) {

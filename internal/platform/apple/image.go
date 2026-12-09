@@ -199,8 +199,32 @@ type decoded struct {
 	alpha  map[uintptr]imageAlpha
 }
 
-// maxFrames bounds the frames of an animated image, as NSH's iOS does.
-const maxFrames = 600
+const (
+	// maxFrames bounds the frames of an animated image, as NSH's iOS does.
+	maxFrames = 600
+	// maxAnimationBytes bounds the total decoded pixel buffer of an animated
+	// image, matching imagedecode.MaxAnimationBytes (48 MiB): larger animations
+	// decode their first frame only.
+	maxAnimationBytes = 48 << 20
+)
+
+// animatedFrameLimit returns how many frames of a w×h animation fit within
+// budget bytes, matching imagedecode's rule: all frames when they fit, or 1
+// still frame when they exceed budget.
+func animatedFrameLimit(frames, w, h int, budget int64) int {
+	if frames <= 1 || budget <= 0 || w <= 0 || h <= 0 {
+		return min(max(frames, 0), 1)
+	}
+	maxPixels := budget / 4
+	if int64(w) > maxPixels/int64(h) {
+		return 1
+	}
+	frameBytes := int64(w) * int64(h) * 4
+	if int64(frames) > budget/frameBytes {
+		return 1
+	}
+	return frames
+}
 
 // release releases the images d holds.
 func (d *decoded) release() {
@@ -290,22 +314,24 @@ func decode(ctx context.Context, data []byte, r request) (decoded, error) {
 		return decoded{}, errors.New("apple: cannot decode the image")
 	}
 	// An animated image plays unblurred, as NSH's does.
-	// Cap total decoded animation memory to 64 MB to prevent high-res GIF/WebP spikes.
-	const maxAnimatedBytes = 64 * 1024 * 1024
 	if !r.still && r.blur <= 0 {
-		if delays, loops, ok := animation(src); ok {
-			d := decoded{image: img, width: w, height: h, scale: r.scale, points: pointsOf(w, h, r.scale), frames: []uintptr{img}, loops: loops}
-			frameBytes := max(1, cgImageGetWidth(img)*cgImageGetHeight(img)*4)
-			limit := min(len(delays), max(1, maxAnimatedBytes/frameBytes))
-			for i := 1; i < limit; i++ {
-				f := cgImageSourceCreateThumbnail(src, i, opts)
-				if f == 0 {
-					break
+		n := min(cgImageSourceGetCount(src), maxFrames)
+		if animatedFrameLimit(n, cgImageGetWidth(img), cgImageGetHeight(img), maxAnimationBytes) > 1 {
+			if delays, loops, ok := animation(src); ok {
+				d := decoded{image: img, width: w, height: h, scale: r.scale, points: pointsOf(w, h, r.scale), frames: make([]uintptr, 1, len(delays)), loops: loops}
+				d.frames[0] = img
+				for i := 1; i < len(delays); i++ {
+					f := cgImageSourceCreateThumbnail(src, i, opts)
+					if f == 0 {
+						break
+					}
+					d.frames = append(d.frames, f)
 				}
-				d.frames = append(d.frames, f)
+				if len(d.frames) > 1 {
+					d.delays = delays[:len(d.frames)]
+					return d, nil
+				}
 			}
-			d.delays = delays[:len(d.frames)]
-			return d, nil
 		}
 	}
 	if r.blur > 0 {
