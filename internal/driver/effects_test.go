@@ -321,6 +321,35 @@ func TestCustomKeyframesCycleAtAndNormalize(t *testing.T) {
 	if pulse.Equal(pulse3) {
 		t.Error("different custom KeyframeAnimations reported Equal")
 	}
+
+	// Sanitize invalid per-step easing curves (NaN/Inf -> linear, X1/X2 clamped to [0, 1]).
+	badCurve := KeyframeAnimation{
+		Keyframes: CustomKeyframes(
+			KeyframeStep{Offset: 0, Opacity: Alpha(0), Easing: Curve{X1: -0.5, Y1: -0.2, X2: 1.4, Y2: 1.3}},
+			KeyframeStep{Offset: 0.5, Opacity: Alpha(0.5), Easing: Curve{X1: float32(math.NaN()), Y1: 0, X2: 1, Y2: 1}},
+			KeyframeStep{Offset: 1, Opacity: Alpha(1)},
+		),
+	}
+	_, badFrames := badCurve.Cycle()
+	if badFrames[0].Easing != (Curve{X1: 0, Y1: -0.2, X2: 1, Y2: 1.3}) {
+		t.Errorf("clamped easing = %+v, want {0 -0.2 1 1.3}", badFrames[0].Easing)
+	}
+	if badFrames[1].Easing != (Curve{}) {
+		t.Errorf("NaN easing = %+v, want linear Curve{}", badFrames[1].Easing)
+	}
+
+	// Duplicate offsets at 0 take the later stop at t=0, matching Android Keyframes.apply.
+	dupZero := KeyframeAnimation{
+		Keyframes: CustomKeyframes(
+			KeyframeStep{Offset: 0, Opacity: Alpha(0.1)},
+			KeyframeStep{Offset: 0, Opacity: Alpha(0.5)},
+			KeyframeStep{Offset: 1, Opacity: Alpha(1)},
+		),
+		Duration: time.Second,
+	}
+	if k, running := dupZero.At(0); !running || math.Abs(float64(k.Opacity-0.5)) > 1e-6 {
+		t.Errorf("dupZero.At(0) = (%+v, %v), want opacity 0.5", k, running)
+	}
 }
 
 func TestTransformMatrices(t *testing.T) {

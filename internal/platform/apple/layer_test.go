@@ -648,4 +648,48 @@ func TestCustomKeyframeAnimationBuildsCALayerAnimations(t *testing.T) {
 	if math.Abs(mid.M41-25) > 1e-4 {
 		t.Errorf("mid translateX = %v, want 25 (0.25 * 100)", mid.M41)
 	}
+
+	// Re-styling with an equal CustomKeyframes (distinct pointer) keeps the existing animation.
+	pulseCopy := pulse
+	pulseCopy.Animation.Keyframes = driver.CustomKeyframes(
+		driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1), Scale: 1},
+		driver.KeyframeStep{Offset: 0.5, Opacity: driver.Alpha(0.35), TranslateX: 0.25},
+		driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(1), Scale: 1},
+	)
+	StyleLayer(layer, &pulse, &pulseCopy, 0)
+	if after := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.opacity")); after != opAnim {
+		t.Error("equal custom keyframes restarted CAKeyframeAnimation")
+	}
+
+	// Sub-1.0 Style.Opacity multiplies the keyframe opacity (0.5 * 0.35 = 0.175 -> delta -0.325).
+	half := pulseCopy
+	half.Opacity = 0.5
+	StyleLayer(layer, &pulseCopy, &half, 0)
+	halfOpAnim := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.opacity"))
+	halfValues := halfOpAnim.Send(sel("values"))
+	if got := objc.Send[float64](halfValues.Send(sel("objectAtIndex:"), 1), sel("doubleValue")); math.Abs(got-(-0.325)) > 1e-5 {
+		t.Errorf("sub-1.0 base opacity delta[1] = %v, want -0.325", got)
+	}
+
+	// Eased 360-degree rotation splits into multiple intermediate steps so Core Animation spins.
+	easedSpin := driver.ViewStyle{
+		Opacity: 1,
+		Animation: driver.KeyframeAnimation{
+			Keyframes: driver.CustomKeyframes(
+				driver.KeyframeStep{Offset: 0, Rotate: 0},
+				driver.KeyframeStep{Offset: 1, Rotate: 360},
+			),
+			Duration: time.Second,
+			Easing:   driver.EaseInOut,
+		},
+	}
+	StyleLayer(layer, &half, &easedSpin, 0)
+	spinAnim := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.transform"))
+	if spinAnim == 0 {
+		t.Fatal("eased spin transform animation not attached")
+	}
+	spinValues := spinAnim.Send(sel("values"))
+	if n := objc.Send[int](spinValues, sel("count")); n <= 4 {
+		t.Fatalf("eased 360deg spin values count = %d, want > 4 split steps", n)
+	}
 }

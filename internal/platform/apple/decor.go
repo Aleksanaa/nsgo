@@ -62,10 +62,11 @@ type decor struct {
 	gradients []objc.ID
 	mask      objc.ID
 	// keyframes is the animation the layer runs, made for a box of
-	// keyframedAt.
-	keyframes   driver.KeyframeAnimation
-	keyframed   bool
-	keyframedAt CGSize
+	// keyframedAt and base opacity keyframedOpacity.
+	keyframes        driver.KeyframeAnimation
+	keyframed        bool
+	keyframedAt      CGSize
+	keyframedOpacity float32
 	// at is the bounds origin the layers sit at: a scroll view's is its
 	// offset, and the layers stay with the box, not the content.
 	at CGPoint
@@ -192,7 +193,7 @@ func applyDecor(layer objc.ID, vs *driver.ViewStyle, bound uint16) {
 	e := vs.Effects
 	if d == nil {
 		plain := !vs.Rounded() && vs.BorderStyle == 0 && vs.Outline == (driver.Outline{}) && e == nil &&
-			vs.Animation == (driver.KeyframeAnimation{}) && vs.ChildPerspective == 0 && !vs.BackfaceHidden &&
+			!vs.Animation.Active() && vs.ChildPerspective == 0 && !vs.BackfaceHidden &&
 			vs.BlendMode == 0 && vs.Origin == (driver.Point{}) && vs.OriginZ == 0
 		if plain {
 			return
@@ -905,7 +906,7 @@ func toCA(m driver.Matrix3D) transform3D {
 // transform and its opacity, so it goes on top of them. The transform's
 // steps turn and scale around the center, wherever the anchor point is.
 func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
-	if a == d.keyframes && (d.keyframed || !a.Active()) {
+	if a.Equal(d.keyframes) && (d.keyframed && d.keyframedOpacity == d.vs.Opacity || !a.Active()) {
 		return
 	}
 	d.keyframes = a
@@ -914,6 +915,7 @@ func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
 	}
 	dur, frames := a.Cycle()
 	d.keyframed = dur > 0
+	d.keyframedOpacity = d.vs.Opacity
 	if dur <= 0 {
 		return
 	}
@@ -925,6 +927,7 @@ func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
 	moves := objc.ID(Class("NSMutableArray")).Send(sel("array"))
 	var fades, times []float64
 	timings := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	baseOpacity := float64(d.vs.Opacity)
 	for i, k := range frames {
 		t := driver.Transform{
 			TranslateX: driver.Points(k.TranslateX) * driver.Points(b.Size.Width),
@@ -934,7 +937,7 @@ func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
 		}
 		m := driver.Translate3D(cx, cy, 0).Mul(t.Matrix(driver.Point{})).Mul(driver.Translate3D(-cx, -cy, 0))
 		moves.Send(selAddObject, objc.ID(Class("NSValue")).Send(sel("valueWithCATransform3D:"), toCA(m)))
-		fades = append(fades, float64(k.Opacity)-1)
+		fades = append(fades, baseOpacity*(float64(k.Opacity)-1))
 		times = append(times, float64(k.Offset))
 		if i < len(frames)-1 {
 			timings.Send(selAddObject, timing(k.Easing))
@@ -976,7 +979,8 @@ func turnStep(radius float64) float64 {
 	return 90
 }
 
-// splitTurns adds steps to linear steps that turn further than turnStep.
+// splitTurns adds steps to segments that turn further than turnStep so
+// Core Animation does not collapse or cut across large rotations.
 func splitTurns(frames []driver.Keyframe, radius float64) []driver.Keyframe {
 	step := turnStep(radius)
 	var out []driver.Keyframe
@@ -984,13 +988,28 @@ func splitTurns(frames []driver.Keyframe, radius float64) []driver.Keyframe {
 		if i > 0 {
 			prev := frames[i-1]
 			turn := k.Rotate - prev.Rotate
-			if n := int(math.Ceil(math.Abs(float64(turn)) / step)); n > 1 && prev.Easing == (driver.Curve{}) {
-				for j := 1; j < n; j++ {
-					f := float32(j) / float32(n)
-					lerp := func(a, b float32) float32 { return a + (b-a)*f }
-					out = append(out, driver.Keyframe{Offset: lerp(prev.Offset, k.Offset), Opacity: lerp(prev.Opacity, k.Opacity),
-						Scale: lerp(prev.Scale, k.Scale), Rotate: lerp(prev.Rotate, k.Rotate),
-						TranslateX: lerp(prev.TranslateX, k.TranslateX), TranslateY: lerp(prev.TranslateY, k.TranslateY)})
+			if n := int(math.Ceil(math.Abs(float64(turn)) / step)); n > 1 && k.Offset > prev.Offset {
+				eased := prev.Easing != (driver.Curve{})
+				steps := n
+				if eased {
+					steps = max(n*2, 16)
+					out[len(out)-1].Easing = driver.Curve{}
+				}
+				lerp := func(a, b, f float32) float32 { return a + (b-a)*f }
+				for j := 1; j < steps; j++ {
+					t := float64(j) / float64(steps)
+					f := float32(t)
+					if eased {
+						f = float32(prev.Easing.At(t))
+					}
+					out = append(out, driver.Keyframe{
+						Offset:     lerp(prev.Offset, k.Offset, float32(t)),
+						Opacity:    lerp(prev.Opacity, k.Opacity, f),
+						Scale:      lerp(prev.Scale, k.Scale, f),
+						Rotate:     lerp(prev.Rotate, k.Rotate, f),
+						TranslateX: lerp(prev.TranslateX, k.TranslateX, f),
+						TranslateY: lerp(prev.TranslateY, k.TranslateY, f),
+					})
 				}
 			}
 		}

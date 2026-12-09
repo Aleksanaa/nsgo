@@ -500,7 +500,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 				m.sendImage(v)
 			}
 		}
-		if v.style.Animation != anim {
+		if !v.style.Animation.Equal(anim) {
 			m.keyframes(v)
 		}
 		if v.animated.Set != 0 {

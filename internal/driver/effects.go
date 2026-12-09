@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"hash/maphash"
 	"math"
 	"slices"
 	"time"
@@ -406,7 +407,7 @@ func CustomKeyframes(steps ...KeyframeStep) Keyframes {
 			Rotate:     finite(s.Rotate, 0),
 			TranslateX: finite(s.TranslateX, 0),
 			TranslateY: finite(s.TranslateY, 0),
-			Easing:     s.Easing,
+			Easing:     sanitizeCurve(s.Easing),
 		}
 	}
 	if hasOffset {
@@ -454,6 +455,33 @@ func (k Keyframes) Equal(o Keyframes) bool {
 		return k.custom == nil && o.custom == nil
 	}
 	return slices.Equal(k.custom.stops, o.custom.stops)
+}
+
+// WriteHash writes k's value identity into h without allocating.
+func (k Keyframes) WriteHash(h *maphash.Hash) {
+	maphash.WriteComparable(h, k.builtin)
+	if k.custom == nil {
+		maphash.WriteComparable(h, 0)
+		return
+	}
+	maphash.WriteComparable(h, len(k.custom.stops))
+	for _, stop := range k.custom.stops {
+		maphash.WriteComparable(h, stop)
+	}
+}
+
+func sanitizeCurve(c Curve) Curve {
+	if c == (Curve{}) {
+		return Curve{}
+	}
+	for _, v := range [...]float32{c.X1, c.Y1, c.X2, c.Y2} {
+		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+			return Curve{}
+		}
+	}
+	c.X1 = min(max(c.X1, 0), 1)
+	c.X2 = min(max(c.X2, 0), 1)
+	return c
 }
 
 // MovesBounds reports whether any step of k changes the view's transform
@@ -588,7 +616,7 @@ func (a KeyframeAnimation) At(t time.Duration) (Keyframe, bool) {
 		if x > b.Offset {
 			continue
 		}
-		f := float32(0)
+		f := float32(1)
 		if b.Offset > a.Offset {
 			f = float32(a.Easing.At(float64((x - a.Offset) / (b.Offset - a.Offset))))
 		}

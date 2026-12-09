@@ -297,7 +297,7 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 	// The first style shows at once, unless the view was created by an
 	// earlier batch: then it changes from the default style.
 	styled := v.styled || v.born != w.batch
-	if s.Animation != v.style.Animation || !styled {
+	if !s.Animation.Equal(v.style.Animation) || !styled {
 		v.keyframeStart = time.Now()
 		if s.Animation.Active() && !w.motionReduced() {
 			w.animate(v)

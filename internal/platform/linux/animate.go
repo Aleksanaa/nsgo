@@ -58,7 +58,7 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 	if canTransition {
 		from = *w.styleOf(v)
 	}
-	if s.Animation != v.style.Animation || !styled {
+	if !s.Animation.Equal(v.style.Animation) || !styled {
 		v.keyframeStart = time.Now()
 		if s.Animation.Active() && !w.motionReduced() {
 			w.animate(v)

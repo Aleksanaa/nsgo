@@ -277,7 +277,7 @@ func (t *Tree) syncDevDrawn(now time.Time) {
 			s := *it.ViewStyle
 			from := v.baseStyle()
 			styled := v.styled || !d.batchCreated[it.ID]
-			if s.Animation != v.style.Animation || !styled {
+			if !s.Animation.Equal(v.style.Animation) || !styled {
 				v.keyframeStart = now
 				if keyframeMovesBounds(s.Animation.Keyframes) && !reduce && !t.isDevNode(it.ID) {
 					moved = true

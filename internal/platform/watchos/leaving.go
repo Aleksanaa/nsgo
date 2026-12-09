@@ -423,7 +423,7 @@ func (t *watchTree) setNodeStyle(n *watchNode, st *driver.ViewStyle, now time.Ti
 		}
 	}
 	styled := n.styled || n.born != t.batch
-	if st.Animation != n.style.Animation || !styled {
+	if !st.Animation.Equal(n.style.Animation) || !styled {
 		if st.Animation.Active() && !reduced {
 			n.kfStart = now
 			n.hasKF = true

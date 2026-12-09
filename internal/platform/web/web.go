@@ -356,17 +356,18 @@ type view struct {
 	// bringing it in.
 	style *driver.ViewStyle
 	// keyframes is the keyframe animation the Web Animations in running
-	// play.
-	keyframes    driver.KeyframeAnimation
-	running      []js.Value
-	animated     driver.AnimatedValues
-	styleTr      *driver.StyleTransition
-	styled       bool
-	born         uint64
-	framed       bool
-	layoutAnim   js.Value
-	layoutMotion *driver.LayoutMotion
-	appearAnim   js.Value
+	// play, scaled to keyframeOpacity.
+	keyframes       driver.KeyframeAnimation
+	keyframeOpacity float32
+	running         []js.Value
+	animated        driver.AnimatedValues
+	styleTr         *driver.StyleTransition
+	styled          bool
+	born            uint64
+	framed          bool
+	layoutAnim      js.Value
+	layoutMotion    *driver.LayoutMotion
+	appearAnim      js.Value
 
 	component      driver.NativeComponent // a native view's
 	componentTried bool

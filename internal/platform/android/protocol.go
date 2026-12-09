@@ -138,7 +138,8 @@ func writeLayoutTransition(w *writer, tr *driver.LayoutTransition) {
 func writeKeyframes(w *writer, a driver.KeyframeAnimation) {
 	d, frames := a.Cycle()
 	if len(frames) > 255 {
-		frames = frames[:255]
+		last := frames[len(frames)-1]
+		frames = append(frames[:254:254], last)
 	}
 	w.u32(uint32(max(d.Milliseconds(), 0)))
 	w.u32(uint32(max(a.Delay.Milliseconds(), 0)))
