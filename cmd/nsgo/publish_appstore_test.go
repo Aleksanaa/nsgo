@@ -410,8 +410,8 @@ func TestAppStorePhasedReleaseLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("enable: %v", err)
 		}
-		if srv.createdPhasedState != "ACTIVE" {
-			t.Errorf("created phasedReleaseState = %q, want ACTIVE", srv.createdPhasedState)
+		if srv.createdPhasedState != "INACTIVE" {
+			t.Errorf("created phasedReleaseState = %q, want INACTIVE", srv.createdPhasedState)
 		}
 		if st.PhasedRelease == nil || st.PhasedRelease.State != phasedReleaseInactive {
 			t.Errorf("status = %+v", st)
@@ -691,8 +691,8 @@ support_url: https://example.com/support
 		}, dir); err != nil {
 			t.Fatalf("first publish: %v", err)
 		}
-		if srv.createdPhasedState != "ACTIVE" {
-			t.Fatalf("createdPhasedState = %q, want ACTIVE", srv.createdPhasedState)
+		if srv.createdPhasedState != "INACTIVE" {
+			t.Fatalf("createdPhasedState = %q, want INACTIVE", srv.createdPhasedState)
 		}
 
 		// Second run sees existing INACTIVE phased release and does not POST again.
@@ -722,8 +722,8 @@ support_url: https://example.com/support
 		}, dir); err != nil {
 			t.Fatalf("publish with -phased-release: %v", err)
 		}
-		if srv.createdPhasedState != "ACTIVE" {
-			t.Errorf("createdPhasedState = %q, want ACTIVE", srv.createdPhasedState)
+		if srv.createdPhasedState != "INACTIVE" {
+			t.Errorf("createdPhasedState = %q, want INACTIVE", srv.createdPhasedState)
 		}
 	})
 
