@@ -521,14 +521,16 @@ func (v *view) place(f driver.Bounds) {
 		if v.sc != nil {
 			v.sizeScroll()
 		}
-		if v.video != nil {
-			v.video.Layout()
-		}
 		if (v.clipHeld || v.sc == nil) && v.content != v.native {
 			// As last drawn, animated corners and all: only the view's own layer leaves the clip out. The perspective's centre follows the size too.
 			held := *v.drawnStyle()
 			held.Clip = v.clipHeld
 			v.fitHolder(&held)
+		}
+		if v.video != nil {
+			if vh := videos.Load(); vh != nil {
+				vh.layout(v)
+			}
 		}
 	}
 	if v.image != nil {

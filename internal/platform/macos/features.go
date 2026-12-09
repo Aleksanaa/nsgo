@@ -37,6 +37,7 @@ type videoOps struct {
 	create    func(*view)
 	configure func(*view, *driver.VideoConfig)
 	seek      func(*view, time.Duration)
+	layout    func(*view)
 	close     func(*view)
 }
 
@@ -179,6 +180,11 @@ func (*surface) EnableVideo() {
 		seek: func(v *view, d time.Duration) {
 			if v.video != nil {
 				v.video.Seek(d)
+			}
+		},
+		layout: func(v *view) {
+			if v.video != nil {
+				v.video.Layout()
 			}
 		},
 		close: func(v *view) {

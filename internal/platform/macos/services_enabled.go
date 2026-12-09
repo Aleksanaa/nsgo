@@ -29,6 +29,7 @@ type videoView interface {
 	Seek(time.Duration)
 	PictureInPictureCommand(uint32)
 	SetHolder(objc.ID)
+	Layout()
 	View() objc.ID
 	HitTestAlpha(driver.Point) bool
 	SampleHitTestAlpha() bool

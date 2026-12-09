@@ -25,6 +25,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	alphaclips "github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
@@ -496,4 +497,135 @@ func TestVideoHTTPHeadersAndReactiveSource(t *testing.T) {
 		t.Errorf("redirects = %d, first and second ranges = %d and %d, want two streamed sources",
 			redirects.Load(), firstRanges.Load(), secondRanges.Load())
 	}
+}
+
+type layoutSpyVideo struct {
+	onLayout func()
+}
+
+func (*layoutSpyVideo) Configure(*driver.VideoConfig)  {}
+func (*layoutSpyVideo) Seek(time.Duration)             {}
+func (*layoutSpyVideo) PictureInPictureCommand(uint32) {}
+func (*layoutSpyVideo) SetHolder(objc.ID)              {}
+func (s *layoutSpyVideo) Layout()                      { s.onLayout() }
+func (*layoutSpyVideo) View() objc.ID                  { return 0 }
+func (*layoutSpyVideo) HitTestAlpha(driver.Point) bool { return false }
+func (*layoutSpyVideo) SampleHitTestAlpha() bool       { return false }
+func (*layoutSpyVideo) ClearHitTestAlpha()             {}
+func (*layoutSpyVideo) Close()                         {}
+
+// TestClippedVideoPlaceResizesHolderBeforeLayout verifies that (*view).place fits a clipped video's container holder before invoking videoOps.layout, and that the real AVPlayerLayer and shown view synchronously match the resized clip holder.
+func TestClippedVideoPlaceResizesHolderBeforeLayout(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "alpha.mov")
+	if err := os.WriteFile(src, alphaclips.HEVCAlpha, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	card := driver.ViewStyle{
+		Clip:         true,
+		CornerRadius: 16,
+		Effects:      &driver.Effects{Shadows: []driver.BoxShadow{{Blur: 12, Color: driver.RGBA(0, 0x59)}}},
+	}
+
+	t.Run("fitHolder runs before video layout", func(t *testing.T) {
+		onMain(func() {
+			loadAppKit()
+			s := &surface{}
+			s.EnableVideo()
+			native := objc.ID(classView).Send(selNew)
+			defer native.Send(selRelease)
+			native.Send(selSetWantsLayer, true)
+			native.Send(selSetFrame, apple.Rect(0, 0, 120, 80))
+			native.Send(sel("setAutoresizesSubviews:"), false)
+			v := &view{kind: driver.KindVideo, native: native, content: native, surface: s, frame: driver.Bounds{Size: driver.Size{Width: 120, Height: 80}}}
+			views[native] = v
+			defer delete(views, native)
+
+			if !v.holdClip(&card) || v.content == v.native {
+				t.Error("clipped video with shadow did not create a clip holder")
+				return
+			}
+			holder := v.content
+			defer delete(views, holder)
+			defer apple.ForgetHolder(holder.Send(selLayer))
+
+			v.drawn, v.styled = &card, true
+			v.holderFit = false
+
+			var calls int
+			var fitDuringLayout bool
+			var boundsDuringLayout apple.CGRect
+			v.video = &layoutSpyVideo{onLayout: func() {
+				calls++
+				fitDuringLayout = v.holderFit
+				boundsDuringLayout = objc.Send[apple.CGRect](v.content, selBounds)
+			}}
+
+			v.place(driver.Bounds{Size: driver.Size{Width: 360, Height: 200}})
+			if calls != 1 {
+				t.Errorf("video layout calls = %d, want 1", calls)
+				return
+			}
+			if !fitDuringLayout {
+				t.Error("video layout ran before fitHolder updated the clip holder")
+			}
+			if want := apple.Rect(0, 0, 360, 200); boundsDuringLayout != want {
+				t.Errorf("clip holder bounds during video layout = %+v, want %+v", boundsDuringLayout, want)
+			}
+		})
+	})
+
+	t.Run("real video layer syncs to resized clip holder", func(t *testing.T) {
+		onMain(func() {
+			loadAppKit()
+			s := &surface{}
+			s.EnableVideo()
+			native := objc.ID(classView).Send(selNew)
+			defer native.Send(selRelease)
+			native.Send(selSetWantsLayer, true)
+			native.Send(selSetFrame, apple.Rect(0, 0, 120, 80))
+			native.Send(sel("setAutoresizesSubviews:"), false)
+			v := &view{kind: driver.KindVideo, native: native, content: native, surface: s, frame: driver.Bounds{Size: driver.Size{Width: 120, Height: 80}}}
+			views[native] = v
+			defer delete(views, native)
+
+			vh := videos.Load()
+			vh.create(v)
+			defer vh.close(v)
+			vh.configure(v, &driver.VideoConfig{
+				Source:           src,
+				Paused:           true,
+				Muted:            true,
+				Rate:             1,
+				ResizeMode:       driver.Contain,
+				ProgressInterval: 100 * time.Millisecond,
+			})
+			if !v.holdClip(&card) || v.content == v.native {
+				t.Error("clipped video with shadow did not create a clip holder")
+				return
+			}
+			holder := v.content
+			defer delete(views, holder)
+			defer apple.ForgetHolder(holder.Send(selLayer))
+			holder.Send(sel("setAutoresizesSubviews:"), false)
+
+			v.drawn, v.styled = &card, true
+			v.place(driver.Bounds{Size: driver.Size{Width: 360, Height: 200}})
+
+			want := apple.Rect(0, 0, 360, 200)
+			if got := objc.Send[apple.CGRect](holder, sel("frame")); got != want {
+				t.Errorf("clip holder frame = %+v, want %+v", got, want)
+			}
+			shown := v.video.View()
+			if shown == 0 {
+				t.Error("video has no shown view")
+				return
+			}
+			if got := objc.Send[apple.CGRect](shown, sel("frame")); got != want {
+				t.Errorf("shown frame = %+v, want %+v", got, want)
+			}
+			if got := objc.Send[apple.CGRect](shown.Send(selLayer), sel("frame")); got != want {
+				t.Errorf("AVPlayerLayer frame = %+v, want %+v", got, want)
+			}
+		})
+	})
 }
