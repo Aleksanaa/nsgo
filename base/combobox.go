@@ -3,7 +3,6 @@ package base
 import (
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
 	"github.com/nsgo-dev/nsgo/core"
@@ -285,7 +284,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 			// The chosen title, selected: typing replaces it.
 			if !c.Multiple && !typed.GetUntracked() {
 				if title := core.Untracked(cx, chosenTitle); title != "" {
-					field.SetSelection(0, utf8.RuneCountInString(title))
+					field.SetSelection(0, utf16Len(title))
 				}
 			}
 		},
