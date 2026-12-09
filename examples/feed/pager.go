@@ -3,7 +3,6 @@ package main
 import (
 	"math"
 	"strconv"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -125,12 +124,13 @@ func (s *pageSlide) row(pages []core.Node, settle func(int)) core.View {
 }
 
 func (s *pageSlide) show(ref *core.Ref, i int, animated bool) {
+	animate := animated && !core.Untracked(s.cx, s.cx.Env().ReduceMotion)
 	w := s.width.GetUntracked()
 	if !s.byPan {
-		ref.ScrollTo(core.Point{X: core.Points(i) * w}, animated)
+		ref.ScrollTo(core.Point{X: core.Points(i) * w}, animate)
 		return
 	}
-	if !animated || s.cx.Env().ReduceMotion() {
+	if !animate {
 		s.slide(i, nil)
 		return
 	}
@@ -171,16 +171,15 @@ func (a *App) tabPager(cx *core.Scope, idPrefix string, titles []string, selecte
 	var scrollerRef core.Ref
 	shown, glide := -1, -1
 	jump := func(i int, animated bool) {
+		animate := animated && !core.Untracked(cx, cx.Env().ReduceMotion)
 		shown = i
-		if animated {
+		if animate {
 			glide = i
 		} else {
 			glide = -1
 		}
-		slide.show(&scrollerRef, i, animated)
-		if !animated || slide.byPan {
-			pos.Set(float32(i))
-		}
+		slide.show(&scrollerRef, i, animate)
+		pos.Set(float32(i))
 	}
 
 	cx.Effect(func() {
@@ -311,6 +310,7 @@ func (a *App) tabPager(cx *core.Scope, idPrefix string, titles []string, selecte
 	})
 
 	pager := core.Scroll{
+		TestID:        idPrefix + "-pager",
 		Horizontal:    true,
 		HideIndicator: true,
 		Ref:           &scrollerRef,
@@ -344,9 +344,6 @@ func (a *App) tabPager(cx *core.Scope, idPrefix string, titles []string, selecte
 		},
 		Children: []core.Node{pageRow},
 	}
-
-	// Keep the transition duration constant referenced for clarity.
-	_ = time.Millisecond
 
 	return column(fill, "", strip, pager)
 }

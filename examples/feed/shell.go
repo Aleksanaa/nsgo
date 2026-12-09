@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -8,6 +10,13 @@ const (
 	navBarHeight       core.Points = 64
 	navIndicatorHeight core.Points = 32
 )
+
+func (a *App) fadeMotion() core.Transition {
+	if a.cx.Env().ReduceMotion() {
+		return core.Transition{}
+	}
+	return fadeThrough
+}
 
 type destination struct {
 	id      string
@@ -27,22 +36,58 @@ func (a *App) shell(cx *core.Scope, dests []destination) core.Node {
 		// Park faded-out destinations offscreen after their transition ends so
 		// horizontal drags in the active tab never hit a hidden sibling.
 		away := core.NewSignal(cx, !seen)
+		var stopPark func() bool
+		cancelPark := func() {
+			if stopPark != nil {
+				stopPark()
+				stopPark = nil
+			}
+		}
+		cx.Effect(func() {
+			active := on()
+			reduced := cx.Env().ReduceMotion()
+			cancelPark()
+			if active {
+				seen = true
+				away.Set(false)
+				return
+			}
+			if !seen || reduced {
+				away.Set(true)
+				return
+			}
+			// Fallback timer parks the destination even if OnTransitionEnd
+			// does not fire, while keeping rapid tab switches smooth.
+			stopPark = cx.AfterFunc(fadeThrough.Duration+30*time.Millisecond, func() {
+				stopPark = nil
+				if !on() {
+					away.Set(true)
+				}
+			})
+		})
 		sections[i] = core.View{
+			TestID:                      "dest-" + d.id,
+			AccessibilityElementsHidden: func() bool { return !on() },
 			Style: core.Style{
-				Position:   core.Absolute,
-				Top:        core.Pt(0),
-				Bottom:     core.Pt(0),
-				Transition: fadeThrough,
+				Position: core.Absolute,
+				Top:      core.Pt(0),
+				Bottom:   core.Pt(0),
 			},
 			StyleFunc: func() core.Style {
 				var st core.Style
 				if on() {
-					st = core.Style{Opacity: core.Alpha(1)}
+					st = core.Style{
+						Opacity:    core.Alpha(1),
+						Transition: a.fadeMotion(),
+					}
 				} else {
 					st = core.Style{
 						Opacity:       core.Alpha(0),
 						PointerEvents: core.PointerEventsNone,
 						Transform:     core.Transform{Scale: 0.96},
+					}
+					if !away.Get() {
+						st.Transition = a.fadeMotion()
 					}
 				}
 				if away.Get() && !on() {
@@ -52,7 +97,12 @@ func (a *App) shell(cx *core.Scope, dests []destination) core.Node {
 				}
 				return st
 			},
-			OnTransitionEnd: func() { away.Set(!on()) },
+			OnTransitionEnd: func() {
+				if !on() {
+					cancelPark()
+					away.Set(true)
+				}
+			},
 			Children: []core.Node{core.Show{
 				When: func() bool { seen = seen || on(); return seen },
 				Then: d.content,
@@ -133,13 +183,17 @@ func (a *App) navItem(i int, d destination, isRail bool) core.Node {
 			Right:        core.Pt(0),
 			Bottom:       core.Pt(0),
 			CornerRadius: 16,
-			Transition:   fadeThrough,
 		},
 		StyleFunc: func() core.Style {
+			st := core.Style{Transition: a.fadeMotion()}
 			if on() {
-				return core.Style{Opacity: core.Alpha(1), Transform: core.Transform{ScaleX: 1}}
+				st.Opacity = core.Alpha(1)
+				st.Transform = core.Transform{ScaleX: 1}
+			} else {
+				st.Opacity = core.Alpha(0)
+				st.Transform = core.Transform{ScaleX: 0.3}
 			}
-			return core.Style{Opacity: core.Alpha(0), Transform: core.Transform{ScaleX: 0.3}}
+			return st
 		},
 	}
 	glyph := iconToggle(d.icon, 22, on, "text-on-primary-container", "text-on-surface-variant")

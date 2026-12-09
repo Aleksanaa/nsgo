@@ -97,7 +97,7 @@ func (a *App) devicesPage(*core.Scope) core.Node {
 				Gap:          8,
 				Overflow:     core.Hidden,
 			},
-			OnPress: func(core.PressEvent) { a.nav.Push(route{kind: routeTopic, id: t.id}) },
+			OnPress: func(core.PressEvent) { a.nav.Open(route{kind: routeTopic, id: t.id}) },
 			Children: []core.Node{
 				row(core.Style{AlignItems: core.AlignCenter, Gap: 8}, "",
 					label(t.name, textHeading, 600, "text-on-surface"),
@@ -139,7 +139,7 @@ func (a *App) explorePage(*core.Scope) core.Node {
 				CornerRadius: 20,
 				Overflow:     core.Hidden,
 			},
-			OnPress:  func(core.PressEvent) { a.nav.Push(route{kind: routeTopic, id: t.id}) },
+			OnPress:  func(core.PressEvent) { a.nav.Open(route{kind: routeTopic, id: t.id}) },
 			Children: []core.Node{label("# "+t.name, textSecondary, 500, "text-on-secondary-container")},
 		}, a.hoverable))
 	}
@@ -151,7 +151,7 @@ func (a *App) explorePage(*core.Scope) core.Node {
 				column(core.Style{Padding: core.Edges{Left: 16, Right: 16, Top: 4, Bottom: 24}, Gap: 16}, "",
 					row(core.Style{Wrap: core.Wrap, Gap: 8}, "", chips...),
 					label("Popular Discussions", textSecondary, 600, "text-on-surface-variant"),
-					column(core.Style{Gap: 12}, "", a.postCards(posts[:3])...),
+					column(core.Style{Gap: 12}, "", a.postCards(posts[:3], a.nav.Open)...),
 				),
 			},
 		},
@@ -263,20 +263,20 @@ func (a *App) postList(items []post) core.Node {
 	return core.Scroll{
 		Style: fill,
 		Children: []core.Node{
-			column(core.Style{Padding: core.Edges{Left: 16, Right: 16, Top: 12, Bottom: 24}, Gap: 12}, "", a.postCards(items)...),
+			column(core.Style{Padding: core.Edges{Left: 16, Right: 16, Top: 12, Bottom: 24}, Gap: 12}, "", a.postCards(items, a.nav.Open)...),
 		},
 	}
 }
 
-func (a *App) postCards(items []post) []core.Node {
+func (a *App) postCards(items []post, open func(route)) []core.Node {
 	nodes := make([]core.Node, 0, len(items))
 	for _, p := range items {
-		nodes = append(nodes, a.postCard(p))
+		nodes = append(nodes, a.postCard(p, open))
 	}
 	return nodes
 }
 
-func (a *App) postCard(p post) core.Node {
+func (a *App) postCard(p post, open func(route)) core.Node {
 	au := findAuthor(p.authorID)
 	tp := findTopic(p.topicID)
 	liked := func() bool { return a.liked.Get()[p.id] }
@@ -299,7 +299,7 @@ func (a *App) postCard(p post) core.Node {
 			Gap:          10,
 			Overflow:     core.Hidden,
 		},
-		OnPress: func(core.PressEvent) { a.nav.Push(route{kind: routePost, id: p.id}) },
+		OnPress: func(core.PressEvent) { open(route{kind: routePost, id: p.id}) },
 		Children: []core.Node{
 			row(core.Style{AlignItems: core.AlignCenter, Gap: 10}, "",
 				avatarBadge(au.name, 32),
@@ -506,7 +506,7 @@ func (a *App) topicDetailPage(tp topic) core.Node {
 						),
 						label(tp.tagline, textSecondary, 400, "text-on-surface-variant"),
 					),
-					column(core.Style{Gap: 12}, "", a.postCards(postsForTopic(tp.id))...),
+					column(core.Style{Gap: 12}, "", a.postCards(postsForTopic(tp.id), a.nav.Push)...),
 				),
 			},
 		},
@@ -531,7 +531,7 @@ func (a *App) authorDetailPage(au author) core.Node {
 						label(au.bio, textSecondary, 400, "text-on-surface-variant"),
 						label(fmt.Sprintf("%s followers · %d posts", au.followers, au.posts), textCaption, 500, "text-primary"),
 					),
-					column(core.Style{Gap: 12}, "", a.postCards(postsForAuthor(au.id))...),
+					column(core.Style{Gap: 12}, "", a.postCards(postsForAuthor(au.id), a.nav.Push)...),
 				),
 			},
 		},

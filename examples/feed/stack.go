@@ -76,14 +76,15 @@ type pageStack struct {
 	cx  *core.Scope
 	nav *base.Nav[route]
 
-	layers        *core.Signal[[]*pageLayer]
-	nextID        int
-	fromList      bool
-	shell         core.Ref
-	shellScrim    core.Ref
-	settling      *core.Signal[bool]
-	transitioning *core.Signal[bool]
-	resumeInput   func() bool
+	layers           *core.Signal[[]*pageLayer]
+	nextID           int
+	shell            core.Ref
+	shellScrim       core.Ref
+	settling         *core.Signal[bool]
+	stopSettling     func() bool
+	transitioning    *core.Signal[bool]
+	resumeInput      func() bool
+	inputBlockedTill time.Time
 }
 
 func (a *App) newPageStack(cx *core.Scope) *pageStack {
@@ -124,14 +125,20 @@ func (s *pageStack) Depth() int {
 	return n
 }
 
+// Open opens a route from the list pane. In expanded split mode it replaces
+// any existing detail stack instead of stacking on top of it.
+func (s *pageStack) Open(r route) {
+	if !s.native() && s.a.size.GetUntracked() == expanded {
+		s.Clear()
+	}
+	s.Push(r)
+}
+
 func (s *pageStack) Push(r route) {
 	if s.native() {
 		s.blockInput(nativePageMotion)
 		s.nav.Push(r)
 		return
-	}
-	if s.fromList && s.a.size.GetUntracked() == expanded {
-		s.Clear()
 	}
 	s.cx.Run(func() {
 		s.nextID++
@@ -199,13 +206,19 @@ func (s *pageStack) leave(l *pageLayer) {
 }
 
 func (s *pageStack) blockInput(duration time.Duration) {
+	until := s.cx.Now().Add(duration)
+	if s.resumeInput != nil && !until.After(s.inputBlockedTill) {
+		return
+	}
 	if s.resumeInput != nil {
 		s.resumeInput()
 	}
+	s.inputBlockedTill = until
 	s.transitioning.Set(true)
 	s.cx.Run(func() {
 		s.resumeInput = s.cx.AfterFunc(duration, func() {
 			s.resumeInput = nil
+			s.inputBlockedTill = time.Time{}
 			s.transitioning.Set(false)
 		})
 	})
@@ -238,10 +251,17 @@ func (s *pageStack) dropTop() {
 	if l == nil {
 		return
 	}
+	if s.stopSettling != nil {
+		s.stopSettling()
+		s.stopSettling = nil
+	}
 	s.settling.Set(true)
 	s.layers.Set(slices.DeleteFunc(slices.Clone(s.layers.GetUntracked()), func(x *pageLayer) bool { return x == l }))
 	s.cx.Run(func() {
-		s.cx.AfterFunc(pageMotion, func() { s.settling.Set(false) })
+		s.stopSettling = s.cx.AfterFunc(pageMotion, func() {
+			s.stopSettling = nil
+			s.settling.Set(false)
+		})
 	})
 }
 
@@ -333,8 +353,6 @@ func (s *pageStack) view(cx *core.Scope, shell func(*core.Scope) core.Node, page
 			}
 			return fill
 		},
-		OnMouseDown:    func(core.MouseButtonEvent) { s.fromList = true },
-		OnTouchCapture: func(core.TouchEvent) { s.fromList = true },
 		Children: []core.Node{
 			s.under(&s.shell, &s.shellScrim, func() bool { return s.covers(-1) }, shell(cx), nil),
 		},
@@ -359,9 +377,7 @@ func (s *pageStack) view(cx *core.Scope, shell func(*core.Scope) core.Node, page
 			}
 			return fillAbs.Merge(core.Style{PointerEvents: core.PointerEventsBoxNone})
 		},
-		Class:          "border-outline-variant",
-		OnMouseDown:    func(core.MouseButtonEvent) { s.fromList = false },
-		OnTouchCapture: func(core.TouchEvent) { s.fromList = false },
+		Class: "border-outline-variant",
 		Children: []core.Node{
 			core.Show{
 				When: func() bool { return size.Get() == expanded && s.Depth() == 0 },
