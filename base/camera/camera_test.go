@@ -208,3 +208,139 @@ func TestViewShownAgainKeepsItsCamera(t *testing.T) {
 		t.Fatalf("shown again the camera moved from %v,%v ×%v to %v,%v ×%v", x, y, zoom, nx, ny, nz)
 	}
 }
+
+func TestViewFitInsetsAndDynamicUpdates(t *testing.T) {
+	var state State
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return View{
+			TestID:    "plane",
+			State:     &state,
+			FitInsets: core.Edges{Top: 56, Bottom: 120},
+			Style:     core.Style{Width: core.Pt(900), Height: core.Pt(700)},
+			Content:   core.View{TestID: "board", Style: core.Style{Width: core.Pt(800), Height: core.Pt(600)}},
+		}
+	}, nsgotest.Size(900, 700), nsgotest.Environment(driver.Environment{ReduceMotion: true, Idiom: driver.IdiomDesktop}))
+	app.Settle()
+
+	// Visible viewport between top=56 and bottom=120 has height 524, center y = 56 + 262 = 318.
+	vh := 700.0 - 56 - 120
+	wantZoom := (vh - 64) / 600.0
+	wantCenterX := 450.0
+	wantCenterY := 56.0 + vh/2
+	x, y, zoom := state.Camera()
+	if !near(zoom, wantZoom) || !near(x+400*zoom, wantCenterX) || !near(y+300*zoom, wantCenterY) {
+		t.Fatalf("initial inset fit = (%v, %v, ×%v), want center (%v, %v) ×%v", x, y, zoom, wantCenterX, wantCenterY, wantZoom)
+	}
+	if state.Moved() {
+		t.Fatal("initial inset fit marked state moved")
+	}
+
+	// Reveal centers a node that sits under the top bar (view y < 56+16) in the inset rect.
+	nodeTop := core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 40, Height: 40}}
+	app.Post(func() {
+		// Zoom to 1 and place nodeTop at view y = 10 (under the 56pt top bar).
+		state.v.move(camera{x: 100, y: 10, zoom: 1}, false)
+		state.Reveal(nodeTop)
+	})
+	app.Settle()
+	if p := state.ToView(core.Point{X: 20, Y: 20}); !near(float64(p.X), wantCenterX) || !near(float64(p.Y), wantCenterY) {
+		t.Fatalf("revealed node under top bar centered at %v, want (%v, %v)", p, wantCenterX, wantCenterY)
+	}
+
+	// Re-fit, then change insets dynamically via SetInsets: while not moved it refits.
+	app.Post(state.Fit)
+	app.Settle()
+	app.Post(func() {
+		state.SetInsets(core.Edges{Top: 100, Bottom: 100, Left: 80})
+	})
+	app.Settle()
+	vw2, vh2 := 900.0-80, 700.0-200
+	wantZoom2 := (vh2 - 64) / 600.0
+	wantCenterX2, wantCenterY2 := 80.0+vw2/2, 100.0+vh2/2
+	x, y, zoom = state.Camera()
+	if !near(zoom, wantZoom2) || !near(x+400*zoom, wantCenterX2) || !near(y+300*zoom, wantCenterY2) || state.Moved() {
+		t.Fatalf("dynamic SetInsets refit = (%v, %v, ×%v, moved=%v), want center (%v, %v) ×%v", x, y, zoom, state.Moved(), wantCenterX2, wantCenterY2, wantZoom2)
+	}
+
+	// After the user pans, changing insets must not move the camera.
+	app.Pan("id:plane", driver.Point{X: 20, Y: 20}, driver.Point{X: 60, Y: 40})
+	px, py, pz := state.Camera()
+	app.Post(func() {
+		state.SetInsets(core.Edges{Top: 10, Bottom: 10})
+	})
+	app.Settle()
+	if nx, ny, nz := state.Camera(); !near(nx, px) || !near(ny, py) || !near(nz, pz) {
+		t.Fatalf("SetInsets after user pan moved camera from (%v,%v,×%v) to (%v,%v,×%v)", px, py, pz, nx, ny, nz)
+	}
+}
+
+func TestStateZoomLimitsAndCanZoom(t *testing.T) {
+	// Before mount, answers from defaults.
+	var unmounted State
+	if lo, hi := unmounted.ZoomLimits(); !near(lo, defaultMinZoom) || !near(hi, defaultMaxZoom) {
+		t.Fatalf("unmounted ZoomLimits = (%v, %v), want (%v, %v)", lo, hi, defaultMinZoom, defaultMaxZoom)
+	}
+	if !unmounted.CanZoomIn() || !unmounted.CanZoomOut() {
+		t.Fatalf("unmounted CanZoom = (%v, %v), want (true, true)", unmounted.CanZoomIn(), unmounted.CanZoomOut())
+	}
+
+	// Default limits on a mounted view.
+	h := newHarness(t)
+	if lo, hi := h.state.ZoomLimits(); !near(lo, defaultMinZoom) || !near(hi, defaultMaxZoom) {
+		t.Fatalf("default ZoomLimits = (%v, %v), want (%v, %v)", lo, hi, defaultMinZoom, defaultMaxZoom)
+	}
+
+	// Custom limits and reactive CanZoomIn/CanZoomOut effects.
+	var state State
+	var canIn, canOut []bool
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.Effect(func() {
+			canIn = append(canIn, state.CanZoomIn())
+			canOut = append(canOut, state.CanZoomOut())
+		})
+		return View{
+			TestID:  "plane",
+			State:   &state,
+			MinZoom: 0.25,
+			MaxZoom: 8,
+			Style:   core.Style{Width: core.Pt(400), Height: core.Pt(300)},
+			Content: core.View{Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}},
+		}
+	}, nsgotest.Size(400, 300), nsgotest.Environment(driver.Environment{ReduceMotion: true}))
+	app.Settle()
+
+	if lo, hi := state.ZoomLimits(); !near(lo, 0.25) || !near(hi, 8) {
+		t.Fatalf("custom ZoomLimits = (%v, %v), want (0.25, 8)", lo, hi)
+	}
+	if !state.CanZoomIn() || !state.CanZoomOut() {
+		t.Fatalf("initial CanZoom = (%v, %v), want (true, true)", state.CanZoomIn(), state.CanZoomOut())
+	}
+
+	// Zoom in until hitting MaxZoom=8.
+	for range 20 {
+		app.Post(state.ZoomIn)
+		app.Settle()
+	}
+	if state.CanZoomIn() {
+		t.Fatalf("CanZoomIn at max zoom %v = true, want false", state.Zoom())
+	}
+	if len(canIn) == 0 || canIn[len(canIn)-1] {
+		t.Fatalf("effect did not observe CanZoomIn=false: %v", canIn)
+	}
+
+	// One ZoomOut restores CanZoomIn.
+	app.Post(state.ZoomOut)
+	app.Settle()
+	if !state.CanZoomIn() || !canIn[len(canIn)-1] {
+		t.Fatalf("ZoomOut did not restore CanZoomIn: current=%v history=%v", state.CanZoomIn(), canIn)
+	}
+
+	// Zoom out until hitting MinZoom=0.25.
+	for range 30 {
+		app.Post(state.ZoomOut)
+		app.Settle()
+	}
+	if state.CanZoomOut() || canOut[len(canOut)-1] {
+		t.Fatalf("CanZoomOut at min zoom %v = true, want false (history=%v)", state.Zoom(), canOut)
+	}
+}

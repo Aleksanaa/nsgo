@@ -47,9 +47,13 @@ type View struct {
 	// tools, and take the pointer before it.
 	Children []core.Node
 	// MinZoom and MaxZoom bound the zoom, .1 and 4 when 0; FitMargin keeps
-	// what a fit shows from the view's edges, 32 points when 0.
+	// what a fit shows from the inset viewport's edges, 32 points when 0.
+	// FitInsets reserves room along each edge covered by floating chrome
+	// (such as toolbars or panels over the plane) so Fit, FitBounds, Center,
+	// Reveal and centered ZoomIn/ZoomOut stay clear of them.
 	MinZoom, MaxZoom float64
 	FitMargin        core.Points
+	FitInsets        core.Edges
 	// Label describes the plane for assistive technology. TestID names
 	// the plane, and with -pointer after it the layer taking the pointer.
 	Label     string
@@ -65,9 +69,11 @@ type View struct {
 // per plane. Its methods run on the UI's goroutine; those moving the
 // camera do nothing while no view shows it.
 type State struct {
-	v     *view
-	cam   camera
-	moved bool
+	v         *view
+	cam       camera
+	moved     bool
+	insets    core.Edges
+	insetsSet bool
 }
 
 // camera shows the content's point p at x + p·zoom in the view.
@@ -104,17 +110,52 @@ func (s *State) Reveal(b core.Bounds) {
 	}
 }
 
-// ZoomIn and ZoomOut scale the view around its center.
+// SetInsets updates the per-edge room reserved for floating chrome over the
+// plane (overriding View.FitInsets). While the camera is fitted (!Moved()),
+// changing the insets refits the content inside the new viewport.
+func (s *State) SetInsets(insets core.Edges) {
+	s.insets = insets
+	s.insetsSet = true
+	if s.v != nil {
+		s.v.setInsets(insets)
+	}
+}
+
+// ZoomIn and ZoomOut scale the view around the center of its inset viewport.
 func (s *State) ZoomIn() {
 	if s.v != nil {
-		s.v.zoomAt(s.v.width/2, s.v.height/2, zoomStep, true)
+		vx, vy, vw, vh := s.v.viewport()
+		s.v.zoomAt(vx+vw/2, vy+vh/2, zoomStep, true)
 	}
 }
 
 func (s *State) ZoomOut() {
 	if s.v != nil {
-		s.v.zoomAt(s.v.width/2, s.v.height/2, 1/zoomStep, true)
+		vx, vy, vw, vh := s.v.viewport()
+		s.v.zoomAt(vx+vw/2, vy+vh/2, 1/zoomStep, true)
 	}
+}
+
+// ZoomLimits are the least and greatest zoom the view showing the camera
+// allows, or the defaults (.1, 4) while no view shows it.
+func (s *State) ZoomLimits() (min, max float64) {
+	if s.v != nil {
+		return s.v.zoomLimits()
+	}
+	return defaultMinZoom, defaultMaxZoom
+}
+
+// CanZoomIn and CanZoomOut report whether a ZoomIn or ZoomOut would change the
+// target zoom, tracked reactively like Zoom(). While no view shows the state,
+// they compare against the default zoom limits (.1, 4).
+func (s *State) CanZoomIn() bool {
+	_, hi := s.ZoomLimits()
+	return s.Zoom() < hi*(1-1e-6)
+}
+
+func (s *State) CanZoomOut() bool {
+	lo, _ := s.ZoomLimits()
+	return s.Zoom() > lo*(1+1e-6)
 }
 
 // Moved says the user moved the camera since the content was last
@@ -177,6 +218,7 @@ type view struct {
 	height   float64
 	contentW float64
 	contentH float64
+	insets   core.Edges
 }
 
 // Render implements core.Node.
@@ -188,9 +230,13 @@ func (spec View) Render(cx *core.Scope) core.Node {
 	if s.cam.zoom == 0 {
 		s.cam.zoom = 1
 	}
+	insets := spec.FitInsets
+	if s.insetsSet {
+		insets = s.insets
+	}
 	v := &view{cx: cx, s: s, spec: spec, x: core.NewAnimatedValue(cx, s.cam.x), y: core.NewAnimatedValue(cx, s.cam.y),
 		zoom: core.NewAnimatedValue(cx, s.cam.zoom), going: core.NewSignal(cx, s.cam), panning: core.NewSignal(cx, false),
-		shown: core.NewSignal(cx, false)}
+		shown: core.NewSignal(cx, false), insets: insets}
 	s.v = v
 	cx.Cleanup(func() {
 		if s.v == v {
@@ -257,14 +303,32 @@ func (v *view) move(c camera, animated bool) {
 	v.run = v.cx.StartAnimation(core.Parallel(core.Spring(v.x, c.x, spring), core.Spring(v.y, c.y, spring), core.Spring(v.zoom, c.zoom, spring)), nil)
 }
 
+func (v *view) viewport() (x, y, w, h float64) {
+	left := max(0, float64(v.insets.Left))
+	right := max(0, float64(v.insets.Right))
+	top := max(0, float64(v.insets.Top))
+	bottom := max(0, float64(v.insets.Bottom))
+	return left, top, max(1, v.width-left-right), max(1, v.height-top-bottom)
+}
+
+func (v *view) setInsets(in core.Edges) {
+	if in == v.insets {
+		return
+	}
+	v.insets = in
+	if !v.s.moved {
+		v.place()
+	}
+}
+
 // fit shows the whole content and keeps it fitted.
 func (v *view) fit(animated bool) {
 	v.fitBounds(core.Bounds{Size: core.Size{Width: core.Points(v.contentW), Height: core.Points(v.contentH)}}, animated)
 	v.s.moved = false
 }
 
-// fitBounds shows b centered, no larger than its size, as the user moving
-// there would.
+// fitBounds shows b centered in the inset viewport, no larger than its size,
+// as the user moving there would.
 func (v *view) fitBounds(b core.Bounds, animated bool) {
 	w, h := float64(b.Size.Width), float64(b.Size.Height)
 	if v.width == 0 || w <= 0 || h <= 0 {
@@ -272,29 +336,33 @@ func (v *view) fitBounds(b core.Bounds, animated bool) {
 	}
 	lo, _ := v.zoomLimits()
 	m := v.margin()
-	zoom := clamp(min(max(1, v.width-2*m)/w, max(1, v.height-2*m)/h), lo, 1)
+	vx, vy, vw, vh := v.viewport()
+	zoom := clamp(min(max(1, vw-2*m)/w, max(1, vh-2*m)/h), lo, 1)
 	v.s.moved = true
-	v.move(camera{v.width/2 - (float64(b.Origin.X)+w/2)*zoom, v.height/2 - (float64(b.Origin.Y)+h/2)*zoom, zoom}, animated)
+	v.move(camera{vx + vw/2 - (float64(b.Origin.X)+w/2)*zoom, vy + vh/2 - (float64(b.Origin.Y)+h/2)*zoom, zoom}, animated)
 }
 
-// center pans to center b at the zoom shown.
+// center pans to center b in the inset viewport at the zoom shown.
 func (v *view) center(b core.Bounds) {
 	if v.width == 0 {
 		return
 	}
 	c := v.s.cam
+	vx, vy, vw, vh := v.viewport()
 	mx, my := float64(b.Origin.X+b.Size.Width/2), float64(b.Origin.Y+b.Size.Height/2)
 	v.s.moved = true
-	v.move(camera{v.width/2 - mx*c.zoom, v.height/2 - my*c.zoom, c.zoom}, true)
+	v.move(camera{vx + vw/2 - mx*c.zoom, vy + vh/2 - my*c.zoom, c.zoom}, true)
 }
 
-// reveal centers b unless it shows whole, clear of the view's edges.
+// reveal centers b in the inset viewport unless it shows whole, clear of the
+// inset viewport's edges.
 func (v *view) reveal(b core.Bounds) {
 	c := v.s.cam
+	vx, vy, vw, vh := v.viewport()
 	x, y := c.x+float64(b.Origin.X)*c.zoom, c.y+float64(b.Origin.Y)*c.zoom
 	w, h := float64(b.Size.Width)*c.zoom, float64(b.Size.Height)*c.zoom
 	const inset = 16
-	if x >= inset && y >= inset && x+w <= v.width-inset && y+h <= v.height-inset {
+	if x >= vx+inset && y >= vy+inset && x+w <= vx+vw-inset && y+h <= vy+vh-inset {
 		return
 	}
 	v.center(b)
