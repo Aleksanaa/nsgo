@@ -31,6 +31,9 @@ type WindowStack struct {
 	nextZ     int
 	anonSeq   int
 	entries   map[string]*floatingWindowEntry
+	// layout changes when the viewport or a window's size is first known,
+	// so a window placed from them is placed again.
+	layout *core.Signal[int]
 }
 
 type floatingWindowEntry struct {
@@ -57,6 +60,7 @@ func NewWindowStack(cx *core.Scope) *WindowStack {
 		ZBase:   defaultFloatingZBase,
 		cx:      cx,
 		entries: make(map[string]*floatingWindowEntry),
+		layout:  core.NewSignal(cx, 0),
 	}
 }
 
@@ -94,9 +98,18 @@ func (s *WindowStack) entry(id string) *floatingWindowEntry {
 // stack's windows. FloatingWindow updates this automatically from its layer's
 // OnLayout; call SetViewport directly only when clamping before first layout.
 func (s *WindowStack) SetViewport(size core.Size) {
-	if size.Width > 0 && size.Height > 0 {
+	if size.Width > 0 && size.Height > 0 && (size.Width != s.viewportW || size.Height != s.viewportH) {
 		s.viewportW = size.Width
 		s.viewportH = size.Height
+		s.sizeChanged()
+	}
+}
+
+// sizeChanged has the windows placed from the viewport and their measured
+// sizes placed again.
+func (s *WindowStack) sizeChanged() {
+	if s.layout != nil {
+		s.layout.Update(func(n int) int { return n + 1 })
 	}
 }
 
@@ -120,6 +133,9 @@ func (s *WindowStack) clampOffset(e *floatingWindowEntry, x, y core.Points) (cor
 }
 
 func (s *WindowStack) originOf(e *floatingWindowEntry) core.Point {
+	if s.layout != nil {
+		s.layout.Get()
+	}
 	ox, oy := e.offX.Get(), e.offY.Get()
 	if s.viewportW <= 0 || s.viewportH <= 0 {
 		return core.Point{X: ox, Y: oy}
@@ -500,9 +516,9 @@ func (w FloatingWindow) Render(cx *core.Scope) core.Node {
 				stack.BringToFront(id)
 			},
 			OnLayout: func(b core.Bounds) {
-				if b.Size.Width > 0 && b.Size.Height > 0 {
-					e.w = b.Size.Width
-					e.h = b.Size.Height
+				if b.Size.Width > 0 && b.Size.Height > 0 && (e.w != b.Size.Width || e.h != b.Size.Height) {
+					e.w, e.h = b.Size.Width, b.Size.Height
+					stack.sizeChanged()
 				}
 			},
 			StyleFunc: func() core.Style {
