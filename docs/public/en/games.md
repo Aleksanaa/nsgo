@@ -35,7 +35,7 @@ cx.RequestAnimationFrame(loop)
 ```
 
 - `gamepad.Pads(cx)` lists connected controllers, with their `Family` (Xbox, PlayStation, Nintendo), whether they are `Mapped` to the standard layout, and whether they `CanRumble`.
-- `Pad.Motion` reports the controller's rotation rate in radians per second when it has a gyroscope, such as a Switch Pro Controller over USB or Bluetooth on Windows.
+- `Pad.Motion` reports the controller's rotation rate in radians per second when it has a gyroscope, such as a Switch Pro Controller on Windows, or from the Linux `hid-nintendo` IMU node.
 - `gamepad.AddMappings(text)` loads additional SDL GameControllerDB lines (overriding built-in entries) for non-standard browsers, Windows raw HID pads and Linux evdev controllers.
 - `gamepad.Rumble` vibrates; it stops on its own after the duration or when the app leaves the foreground.
 - `gamepad.EnableFocusNavigation(cx)` lets the controller move focus through menus; `gamepad.CaptureInput(cx)` pauses that during play.
