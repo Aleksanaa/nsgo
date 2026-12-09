@@ -47,6 +47,7 @@ const (
 )
 
 func (e ImageError) Error() string { return "nsgo: image: " + string(e) }
+
 type imageNode struct {
 	config driver.ImageConfig
 	sent   driver.ImageConfig // as resolved for the pixel ratio

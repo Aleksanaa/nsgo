@@ -39,8 +39,8 @@ import (
 )
 
 const (
-	defaultAppleAuthBaseURL        = "https://idmsa.apple.com/appleauth/auth"
-	defaultAppleAppStoreBaseURL    = "https://appstoreconnect.apple.com"
+	defaultAppleAuthBaseURL           = "https://idmsa.apple.com/appleauth/auth"
+	defaultAppleAppStoreBaseURL       = "https://appstoreconnect.apple.com"
 	defaultAppleWebDeveloperPortalURL = "https://developer.apple.com"
 
 	// Public production widget key shipped by Apple's App Store Connect login page.
@@ -54,10 +54,10 @@ const (
 	appleWebAuthSessionCacheVersion  = 1
 	appleWebAuthSessionCacheMaxBytes = 16 << 20
 	appleWebAuthSessionDirEnv        = "NSGO_APPLE_WEB_SESSION_DIR"
-	appleWebIDEnv                = "NSGO_APPLE_ID"
-	appleWebPasswordEnv          = "NSGO_APPLE_PASSWORD"
-	appleWebProviderEnv          = "NSGO_APPLE_PROVIDER"
-	appleWeb2FACommandEnv        = "NSGO_APPLE_2FA_CODE_COMMAND"
+	appleWebIDEnv                    = "NSGO_APPLE_ID"
+	appleWebPasswordEnv              = "NSGO_APPLE_PASSWORD"
+	appleWebProviderEnv              = "NSGO_APPLE_PROVIDER"
+	appleWeb2FACommandEnv            = "NSGO_APPLE_2FA_CODE_COMMAND"
 
 	appleWebDeveloperPortalTeamsPath = "/services-account/QH65B2/account/listTeams.action"
 )

@@ -930,7 +930,6 @@ func (c *appStoreClient) listEULATerritories(ctx context.Context, eulaID string)
 	return territories, nil
 }
 
-
 func reportAppStoreDeclarationsSync(declPath string, changes []string, dryRun bool) {
 	for _, change := range changes {
 		detail("%s", change)

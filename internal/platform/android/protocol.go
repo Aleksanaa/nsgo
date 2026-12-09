@@ -680,6 +680,7 @@ func readSixthCapabilities(r *reader) byte {
 	}
 	return 0
 }
+
 // nowPlayingSupported reports whether a runtime with these third and fifth capability bytes publishes Now Playing: it reads extNowPlaying, an extended message, only when it also reads extended messages.
 func nowPlayingSupported(third, fifth byte) bool {
 	return fifth&capNowPlaying != 0 && third&capExtendedMessages != 0
@@ -747,6 +748,7 @@ func readAccessibilityFlags(r *reader, env *driver.Environment) {
 	env.MonoAudio = flags&a11yMonoAudio != 0
 	env.SwitchControl = flags&a11ySwitchControl != 0
 }
+
 // capFolderHandles is the fourth capability byte's bit for a runtime that keeps opened document descriptors across folder reads (Protocol.CAP_FOLDER_HANDLES): an older runtime treats every folder op other than folderList as a stateless folderRead, so Go opens handles only when this bit is set.
 const capFolderHandles = 16
 

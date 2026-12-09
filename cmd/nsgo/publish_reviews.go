@@ -932,7 +932,6 @@ type ascAppVersionRef struct {
 	platform string
 }
 
-
 func (c *appStoreClient) resolveAppStoreVersionsForReviews(ctx context.Context, appID, version, platform string) ([]ascAppVersionRef, error) {
 	q := url.Values{
 		"filter[versionString]": {version},

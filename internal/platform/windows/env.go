@@ -800,6 +800,7 @@ func desktopPointForPixel(x, y int32) (driver.Point, bool) {
 	}
 	return driver.Point{}, false
 }
+
 // cursorPoint converts the native cursor pixels through the display that
 // contains them, rather than through the app window's current DPI.
 func cursorPoint() (driver.Point, bool) {

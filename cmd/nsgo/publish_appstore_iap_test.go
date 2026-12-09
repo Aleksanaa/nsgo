@@ -102,14 +102,14 @@ func newFakeASCIAPServer(t *testing.T) (*fakeASCIAPServer, *appStoreClient) {
 		t.Fatal(err)
 	}
 	f := &fakeASCIAPServer{
-		key:                   key,
-		keyID:                 "KEYIAP1234",
-		issuer:                "issuer-iap-0001",
-		iaps:                  map[string]map[string]any{},
-		iapLocs:               map[string]map[string]any{},
-		iapPriceSchedules:     map[string]map[string]any{},
-		iapAvailabilities:     map[string]map[string]any{},
-		iapScreenshots:        map[string]map[string]any{},
+		key:                 key,
+		keyID:               "KEYIAP1234",
+		issuer:              "issuer-iap-0001",
+		iaps:                map[string]map[string]any{},
+		iapLocs:             map[string]map[string]any{},
+		iapPriceSchedules:   map[string]map[string]any{},
+		iapAvailabilities:   map[string]map[string]any{},
+		iapScreenshots:      map[string]map[string]any{},
 		iapOfferCodes:       map[string]map[string]any{},
 		iapOfferCustomCodes: map[string][]map[string]any{},
 		iapSubmissions:      map[string]string{},
@@ -125,7 +125,7 @@ func newFakeASCIAPServer(t *testing.T) (*fakeASCIAPServer, *appStoreClient) {
 		subOfferCodes:       map[string]map[string]any{},
 		subOfferCustomCodes: map[string][]map[string]any{},
 		subSubmissions:      map[string]string{},
-		uploadedBytes:         map[string][]byte{},
+		uploadedBytes:       map[string][]byte{},
 		assetByID: map[string]struct {
 			kind     string
 			parentID string

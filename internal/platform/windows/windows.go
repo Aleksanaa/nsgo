@@ -474,9 +474,9 @@ type window struct {
 	panelHoverLayout bool // re-pick after a resize layout that missed the frame
 
 	// What other goroutines hand the main thread.
-	mu       sync.Mutex
-	tasks    []func()
-	closed   chan struct{} // closed in wmDestroy so callers waiting on the window stop immediately
+	mu         sync.Mutex
+	tasks      []func()
+	closed     chan struct{} // closed in wmDestroy so callers waiting on the window stop immediately
 	gpuMu      sync.Mutex
 	gpuQueue   []driver.GPUFrame
 	gpuSources map[driver.NodeID]*winGPUSourceSlot

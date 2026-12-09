@@ -66,11 +66,11 @@ type gpuRender struct {
 	freshColor           bool
 	freshDepth           bool
 	last                 objc.ID // the command buffer committed last
-	timestampCounterSet objc.ID
-	calCPU, calGPU      uint64
-	samplePoolMu        sync.Mutex
-	samplePool          []metalSampleBuf
-	samplePoolClosed    bool
+	timestampCounterSet  objc.ID
+	calCPU, calGPU       uint64
+	samplePoolMu         sync.Mutex
+	samplePool           []metalSampleBuf
+	samplePoolClosed     bool
 
 	sourceCtx    context.Context
 	sourceCancel context.CancelFunc

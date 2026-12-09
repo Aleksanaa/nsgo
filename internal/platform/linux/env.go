@@ -336,6 +336,7 @@ func (w *window) windowCapabilities() driver.WindowCapabilities {
 		DockPanels:         w.canDockPanels(),
 	}
 }
+
 // deviceIdentity returns the name GNOME's and KDE's settings show, machine-info's PRETTY_HOSTNAME or else the hostname, read on every environment refresh so a rename reaches the app, and the hardware's model.
 func deviceIdentity() (name, model string) {
 	if data, err := os.ReadFile("/etc/machine-info"); err == nil {

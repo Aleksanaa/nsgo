@@ -83,13 +83,13 @@ type publishStatusWait struct {
 }
 
 type appStoreStatusReport struct {
-	App           appStoreAppSummary        `json:"app"`
-	LatestBuild   *appStoreBuildStatus      `json:"latestBuild,omitempty"`
-	Builds        []appStoreBuildStatus     `json:"builds,omitempty"`
-	TestFlight    *appStoreTestFlightStatus `json:"testFlight,omitempty"`
-	Version       *appStoreStatusVersion    `json:"version,omitempty"`
-	Review        *appStoreReviewStatus     `json:"review,omitempty"`
-	PhasedRelease *appStoreStatusPhasedRelease    `json:"phasedRelease,omitempty"`
+	App           appStoreAppSummary           `json:"app"`
+	LatestBuild   *appStoreBuildStatus         `json:"latestBuild,omitempty"`
+	Builds        []appStoreBuildStatus        `json:"builds,omitempty"`
+	TestFlight    *appStoreTestFlightStatus    `json:"testFlight,omitempty"`
+	Version       *appStoreStatusVersion       `json:"version,omitempty"`
+	Review        *appStoreReviewStatus        `json:"review,omitempty"`
+	PhasedRelease *appStoreStatusPhasedRelease `json:"phasedRelease,omitempty"`
 }
 
 type appStoreAppSummary struct {

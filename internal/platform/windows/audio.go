@@ -41,9 +41,9 @@ type windowAudio struct {
 	output          *soundOutput
 	voiceTimer      *time.Timer
 	voiceGeneration uint64
-	mono        bool
-	routeEnum   *comObject
-	routeNotify *wasapiNotifier
+	mono            bool
+	routeEnum       *comObject
+	routeNotify     *wasapiNotifier
 }
 
 func (w *window) audioCommand(id uint32, r *driver.AudioRequest) {

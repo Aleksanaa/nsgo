@@ -58,7 +58,6 @@ var (
 	glCompressedTexSubImage2D         func(target uint32, level, x, y, w, h int32, format uint32, imageSize int32, data unsafe.Pointer)
 	glCompressedTexImage3D            func(target uint32, level int32, internalFormat uint32, w, h, d, border, imageSize int32, data unsafe.Pointer)
 	glCompressedTexSubImage3D         func(target uint32, level, x, y, z, w, h, d int32, format uint32, imageSize int32, data unsafe.Pointer)
-	glGetStringi                      func(name, index uint32) uintptr
 	glGenSamplers                     func(n int32, out *uint32)
 	glDeleteSamplers                  func(n int32, ids *uint32)
 	glBindSampler                     func(unit, sampler uint32)
@@ -244,7 +243,6 @@ func loadGPUFuncs() bool {
 			opt(&glGetQueryObjectuiv, "glGetQueryObjectuiv")
 			opt(&glGetQueryObjectui64v, "glGetQueryObjectui64v")
 			opt(&glGetQueryObjectui64vEXT, "glGetQueryObjectui64vEXT")
-			opt(&glGetStringi, "glGetStringi")
 
 			if !ok {
 				log.Printf("nsgo: gpu: libepoxy lacks required OpenGL 3.3 / ES 3.0 functions")

@@ -116,7 +116,7 @@ type storeOneTimeProductSpec struct {
 	ReviewNote                 string                                  `yaml:"review_note"`
 	AppStore                   yaml.Node                               `yaml:"app_store"`
 	Localizations              map[string]storeProductLocalizationSpec `yaml:"localizations"`
-	Price                      *playStorePriceSpec                         `yaml:"price"`
+	Price                      *playStorePriceSpec                     `yaml:"price"`
 	RegionalPrices             map[string]storeRegionPriceOverride     `yaml:"regional_prices"`
 	PurchaseOptions            []playPurchaseOptionSpec                `yaml:"purchase_options"`
 	OfferTags                  []string                                `yaml:"offer_tags"`
@@ -129,7 +129,7 @@ type playPurchaseOptionSpec struct {
 	State          string                              `yaml:"state"` // active (default) | inactive
 	Buy            *playBuyOptionSpec                  `yaml:"buy"`
 	Rent           *playRentOptionSpec                 `yaml:"rent"`
-	Price          *playStorePriceSpec                     `yaml:"price"`
+	Price          *playStorePriceSpec                 `yaml:"price"`
 	RegionalPrices map[string]storeRegionPriceOverride `yaml:"regional_prices"`
 	OfferTags      []string                            `yaml:"offer_tags"`
 	Offers         []playOneTimeOfferSpec              `yaml:"offers"`
@@ -155,17 +155,17 @@ type playOneTimeOfferSpec struct {
 	PriceChangeBehavior string                                `yaml:"price_change_behavior"`
 	RedemptionLimit     *int                                  `yaml:"redemption_limit"`
 	RelativeDiscount    *float64                              `yaml:"relative_discount"`
-	AbsoluteDiscount    *playStorePriceSpec                       `yaml:"absolute_discount"`
+	AbsoluteDiscount    *playStorePriceSpec                   `yaml:"absolute_discount"`
 	NoOverride          bool                                  `yaml:"no_override"`
 	RegionalConfigs     map[string]playOneTimeOfferRegionSpec `yaml:"regional_configs"`
 	OfferTags           []string                              `yaml:"offer_tags"`
 }
 
 type playOneTimeOfferRegionSpec struct {
-	Available        *bool           `yaml:"available"`
-	RelativeDiscount *float64        `yaml:"relative_discount"`
+	Available        *bool               `yaml:"available"`
+	RelativeDiscount *float64            `yaml:"relative_discount"`
 	AbsoluteDiscount *playStorePriceSpec `yaml:"absolute_discount"`
-	NoOverride       bool            `yaml:"no_override"`
+	NoOverride       bool                `yaml:"no_override"`
 }
 
 type storeSubscriptionSpec struct {
@@ -196,7 +196,7 @@ type playBasePlanSpec struct {
 	RenewalType             string                              `yaml:"renewal_type"`
 	LegacyCompatible        bool                                `yaml:"legacy_compatible"`
 	LegacyCompatibleOfferID string                              `yaml:"legacy_compatible_offer_id"`
-	Price                   *playStorePriceSpec                     `yaml:"price"`
+	Price                   *playStorePriceSpec                 `yaml:"price"`
 	RegionalPrices          map[string]storeRegionPriceOverride `yaml:"regional_prices"`
 	OtherRegions            *storeOtherRegionsPriceSpec         `yaml:"other_regions"`
 	OfferTags               []string                            `yaml:"offer_tags"`
@@ -230,17 +230,17 @@ type playSubscriptionOfferPhase struct {
 	Duration         string                              `yaml:"duration"`
 	RecurrenceCount  int                                 `yaml:"recurrence_count"`
 	Free             bool                                `yaml:"free"`
-	Price            *playStorePriceSpec                     `yaml:"price"`
+	Price            *playStorePriceSpec                 `yaml:"price"`
 	RelativeDiscount *float64                            `yaml:"relative_discount"`
-	AbsoluteDiscount *playStorePriceSpec                     `yaml:"absolute_discount"`
+	AbsoluteDiscount *playStorePriceSpec                 `yaml:"absolute_discount"`
 	RegionalPrices   map[string]playSubOfferPhaseRegSpec `yaml:"regional_prices"`
 	OtherRegions     *playSubOfferPhaseOtherRegionsSpec  `yaml:"other_regions"`
 }
 
 type playSubOfferPhaseRegSpec struct {
-	Free             bool            `yaml:"free"`
+	Free             bool                `yaml:"free"`
 	Price            *playStorePriceSpec `yaml:"price"`
-	RelativeDiscount *float64        `yaml:"relative_discount"`
+	RelativeDiscount *float64            `yaml:"relative_discount"`
 	AbsoluteDiscount *playStorePriceSpec `yaml:"absolute_discount"`
 }
 

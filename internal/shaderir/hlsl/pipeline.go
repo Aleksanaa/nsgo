@@ -198,12 +198,12 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	var wgDecls []string
 	for i, wt := range p.Workgroups {
 		elem := wt
-		var dims string
+		var dims strings.Builder
 		for elem.Main == shaderir.Array && len(elem.Sub) > 0 {
-			dims += fmt.Sprintf("[%d]", elem.Length)
+			fmt.Fprintf(&dims, "[%d]", elem.Length)
 			elem = elem.Sub[0]
 		}
-		wgDecls = append(wgDecls, fmt.Sprintf("groupshared %s W%d%s;", w.typeStr(elem), i, dims))
+		wgDecls = append(wgDecls, fmt.Sprintf("groupshared %s W%d%s;", w.typeStr(elem), i, dims.String()))
 	}
 	headerWithHelpers := append(append([]string{}, header...), varyings...)
 	headerWithHelpers = append(headerWithHelpers, nonComputeHelpers...)

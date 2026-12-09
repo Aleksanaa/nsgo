@@ -1870,6 +1870,7 @@ func TestSetMainViewInheritsAppRootContext(t *testing.T) {
 		t.Fatalf("seen = %q, want %q", seen, wantSeen)
 	}
 }
+
 // Opened windows, panels and tray views inherit WindowCapabilities from the
 // app's environment before the platform reports their own environment, and a
 // docked panel clears only per-window CanPlaceWindows (#2906).

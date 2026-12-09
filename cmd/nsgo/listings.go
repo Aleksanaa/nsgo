@@ -77,16 +77,16 @@ type microsoftStoreManifestConfig struct {
 }
 
 type appStoreManifestConfig struct {
-	BundleID            string                `yaml:"bundle_id"`
-	AppID               string                `yaml:"app_id"`
-	Platform            string                `yaml:"platform"`
-	Version             string                `yaml:"version"`
-	Copyright           string                `yaml:"copyright"`
-	PrimaryCategory     string                `yaml:"primary_category"`
-	SecondaryCategory   string                `yaml:"secondary_category"`
-	PhasedRelease       *bool                 `yaml:"phased_release"`
-	ReleaseType         string                `yaml:"release_type"`
-	EarliestReleaseDate string                `yaml:"earliest_release_date"`
+	BundleID            string                   `yaml:"bundle_id"`
+	AppID               string                   `yaml:"app_id"`
+	Platform            string                   `yaml:"platform"`
+	Version             string                   `yaml:"version"`
+	Copyright           string                   `yaml:"copyright"`
+	PrimaryCategory     string                   `yaml:"primary_category"`
+	SecondaryCategory   string                   `yaml:"secondary_category"`
+	PhasedRelease       *bool                    `yaml:"phased_release"`
+	ReleaseType         string                   `yaml:"release_type"`
+	EarliestReleaseDate string                   `yaml:"earliest_release_date"`
 	AppClip             appStoreAppClipConfig    `yaml:"app_clip"`
 	FeedbackEmail       string                   `yaml:"feedback_email"`
 	BetaReview          appStoreBetaReviewConfig `yaml:"beta_review"`

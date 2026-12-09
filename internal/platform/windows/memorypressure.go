@@ -13,24 +13,11 @@ import (
 var (
 	createMemoryResourceNotification = kernel32.NewProc("CreateMemoryResourceNotification")
 	queryMemoryResourceNotification  = kernel32.NewProc("QueryMemoryResourceNotification")
-	globalMemoryStatusEx             = kernel32.NewProc("GlobalMemoryStatusEx")
 	memCreateEventW                  = kernel32.NewProc("CreateEventW")
 	memSetEvent                      = kernel32.NewProc("SetEvent")
 	memWaitForMultipleObjects        = kernel32.NewProc("WaitForMultipleObjects")
 	memWaitForSingleObject           = kernel32.NewProc("WaitForSingleObject")
 )
-
-type memoryStatusEx struct {
-	Length               uint32
-	MemoryLoad           uint32
-	TotalPhys            uint64
-	AvailPhys            uint64
-	TotalPageFile        uint64
-	AvailPageFile        uint64
-	TotalVirtual         uint64
-	AvailVirtual         uint64
-	AvailExtendedVirtual uint64
-}
 
 func currentMemoryPressureLevel() driver.MemoryPressure {
 	var st memoryStatusEx

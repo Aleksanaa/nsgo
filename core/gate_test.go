@@ -93,6 +93,7 @@ var gated = map[string]service{
 	"OnOtherAudioChange":            serviceAudio,
 	"AudioAllowed":                  serviceAudio,
 	"OnAudioAllowed":                serviceAudio,
+	"SetAudioMonoOutput":            serviceAudio,
 	"AuthSession":                   serviceAuthSession,
 	"Locate":                        serviceLocation,
 	"WatchLocation":                 serviceLocation,

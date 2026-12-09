@@ -501,6 +501,7 @@ func navigatorKeyboardAvailable(g js.Value) bool {
 	kb := nav.Get("keyboard")
 	return kb.Truthy() && kb.Get("getLayoutMap").Type() == js.TypeFunction
 }
+
 // simulate has env report os (Options.OS) as the platform it runs on, its idiom a phone for iOS and Android and a desktop otherwise. The web, or none, leaves env the browser's.
 func simulate(env *driver.Environment, os driver.OS) {
 	if os == "" || os == driver.OSWeb {

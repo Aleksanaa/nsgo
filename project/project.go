@@ -591,7 +591,7 @@ type AndroidConfig struct {
 	// AndroidManifest.xml as dev.oneo.nsgo.play_integrity_project.
 	PlayIntegrityProject int64 `yaml:"play_integrity_project"`
 	// PlayGames configures Google Play Games Services on Android.
-	PlayGames AndroidPlayGamesConfig `yaml:"play_games"`
+	PlayGames AndroidPlayGamesConfig    `yaml:"play_games"`
 	Channels  map[string]AndroidChannel `yaml:"channels"`
 }
 

@@ -39,7 +39,7 @@ type linuxAudio struct {
 	latencyReads []latencyRead
 	// retired holds closed players' pipelines that were seeking: tearing down a flushing seek at once can block or contend with GStreamer's streaming thread, so a seeking pipeline goes once its seek finishes or times out.
 	retired []retiredStream
-	mono bool
+	mono    bool
 	// deviceMonitor watches GStreamer's Audio/Sink device provider for route changes.
 	deviceMonitor uintptr
 	monitorBus    uintptr

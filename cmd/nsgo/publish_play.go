@@ -23,14 +23,14 @@ import (
 
 type playPublishOptions struct {
 	track, listings, name, action, symbols, dataSafety string
-	fraction                                  *float64
-	priority                                  *int
-	changesNotSentForReview                   bool
-	internalSharing                           bool
-	jsonOut                                   bool
-	dryRun                                    bool
-	client                                    *googlePlayClient
-	stdout                                    io.Writer
+	fraction                                           *float64
+	priority                                           *int
+	changesNotSentForReview                            bool
+	internalSharing                                    bool
+	jsonOut                                            bool
+	dryRun                                             bool
+	client                                             *googlePlayClient
+	stdout                                             io.Writer
 }
 
 func validPlayFraction(f float64) bool { return f > 0 && f < 1 }
@@ -368,24 +368,24 @@ func uploadGooglePlayBundleResultWithTesters(ctx context.Context, c *googlePlayC
 		noteLocales = append(noteLocales, n.Language)
 	}
 	return playPublishResult{
-			Package:                 app.Package,
-			Track:                   current.ID,
-			VersionCode:             uploaded,
-			EditID:                  editID,
-			Committed:               true,
-			Status:                  release.Status,
-			RolloutFraction:         release.UserFraction,
-			ReleaseName:             o.name,
-			InAppUpdatePriority:     o.priority,
-			ReleaseNotesLocales:     noteLocales,
-			ChangesNotSentForReview: o.changesNotSentForReview,
-		}, playBundleUploadResult{
-			trackID:        current.ID,
-			trackCreated:   created,
-			testersApplied: testers.declared,
-			testersUpdated: testersUpdated,
-			testerCount:    len(testers.groups),
-		}, nil
+		Package:                 app.Package,
+		Track:                   current.ID,
+		VersionCode:             uploaded,
+		EditID:                  editID,
+		Committed:               true,
+		Status:                  release.Status,
+		RolloutFraction:         release.UserFraction,
+		ReleaseName:             o.name,
+		InAppUpdatePriority:     o.priority,
+		ReleaseNotesLocales:     noteLocales,
+		ChangesNotSentForReview: o.changesNotSentForReview,
+	}, playBundleUploadResult{
+		trackID:        current.ID,
+		trackCreated:   created,
+		testersApplied: testers.declared,
+		testersUpdated: testersUpdated,
+		testerCount:    len(testers.groups),
+	}, nil
 }
 
 // updateGooglePlayRollout changes the only staged release in place. Increase,

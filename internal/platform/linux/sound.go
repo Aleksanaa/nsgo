@@ -35,46 +35,46 @@ const (
 )
 
 var (
-	gstInitCheck             func(uintptr, uintptr, *uintptr) int32
-	gstParseLaunch           func(*byte, *uintptr) uintptr
-	gstParseBin              func(*byte, int32, *uintptr) uintptr
-	gstObjectUnref           func(uintptr)
-	gstMiniObjectUnref       func(uintptr)
-	gstElementFactoryFind    func(*byte) uintptr
-	gstElementSetState       func(uintptr, int32) int32
-	gstElementGetState       func(uintptr, *int32, *int32, uint64) int32
-	gstElementRunningTime    func(uintptr) uint64
-	gstElementSyncState      func(uintptr) int32
-	gstElementGetBus         func(uintptr) uintptr
-	gstElementGetStaticPad   func(uintptr, *byte) uintptr
-	gstElementGetRequestPad  func(uintptr, *byte) uintptr
-	gstElementReleasePad     func(uintptr, uintptr)
-	gstPadLink               func(uintptr, uintptr) int32
-	gstPadUnlink             func(uintptr, uintptr) int32
-	gstPadSetOffset          func(uintptr, int64)
-	gstBinGetByName          func(uintptr, *byte) uintptr
-	gstBinAdd                func(uintptr, uintptr) int32
-	gstBinRemove             func(uintptr, uintptr) int32
-	gstBinRecalculateLatency func(uintptr) int32
-	gstBusPopFiltered        func(uintptr, uint32) uintptr
-	gstMessageParseError     func(uintptr, *uintptr, uintptr)
-	gstBufferNewAllocate     func(uintptr, uintptr, uintptr) uintptr
-	gstBufferFill            func(uintptr, uintptr, unsafe.Pointer, uintptr) uintptr
-	gstBufferGetSize         func(uintptr) uintptr
-	gstBufferExtract         func(uintptr, uintptr, unsafe.Pointer, uintptr) uintptr
-	gstSampleGetBuffer       func(uintptr) uintptr
-	gstAppSrcPushBuffer      func(uintptr, uintptr) int32
-	gstAppSrcEndOfStream     func(uintptr) int32
-	gstAppSinkTryPullSample  func(uintptr, uint64) uintptr
-	gstAppSinkIsEOS          func(uintptr) int32
-	gstQueryNewLatency       func() uintptr
-	gstElementQuery          func(uintptr, uintptr) int32
-	gstQueryParseLatency     func(uintptr, *int32, *uint64, *uint64)
-	gstElementQueryPosition  func(uintptr, int32, *int64) int32
-	gstQueryNewSeeking       func(int32) uintptr
-	gstQueryParseSeeking     func(uintptr, *int32, *int32, *int64, *int64)
-	gstCapsFromString        func(*byte) uintptr
-	gObjectSetPtr            func(uintptr, *byte, uintptr, uintptr)
+	gstInitCheck              func(uintptr, uintptr, *uintptr) int32
+	gstParseLaunch            func(*byte, *uintptr) uintptr
+	gstParseBin               func(*byte, int32, *uintptr) uintptr
+	gstObjectUnref            func(uintptr)
+	gstMiniObjectUnref        func(uintptr)
+	gstElementFactoryFind     func(*byte) uintptr
+	gstElementSetState        func(uintptr, int32) int32
+	gstElementGetState        func(uintptr, *int32, *int32, uint64) int32
+	gstElementRunningTime     func(uintptr) uint64
+	gstElementSyncState       func(uintptr) int32
+	gstElementGetBus          func(uintptr) uintptr
+	gstElementGetStaticPad    func(uintptr, *byte) uintptr
+	gstElementGetRequestPad   func(uintptr, *byte) uintptr
+	gstElementReleasePad      func(uintptr, uintptr)
+	gstPadLink                func(uintptr, uintptr) int32
+	gstPadUnlink              func(uintptr, uintptr) int32
+	gstPadSetOffset           func(uintptr, int64)
+	gstBinGetByName           func(uintptr, *byte) uintptr
+	gstBinAdd                 func(uintptr, uintptr) int32
+	gstBinRemove              func(uintptr, uintptr) int32
+	gstBinRecalculateLatency  func(uintptr) int32
+	gstBusPopFiltered         func(uintptr, uint32) uintptr
+	gstMessageParseError      func(uintptr, *uintptr, uintptr)
+	gstBufferNewAllocate      func(uintptr, uintptr, uintptr) uintptr
+	gstBufferFill             func(uintptr, uintptr, unsafe.Pointer, uintptr) uintptr
+	gstBufferGetSize          func(uintptr) uintptr
+	gstBufferExtract          func(uintptr, uintptr, unsafe.Pointer, uintptr) uintptr
+	gstSampleGetBuffer        func(uintptr) uintptr
+	gstAppSrcPushBuffer       func(uintptr, uintptr) int32
+	gstAppSrcEndOfStream      func(uintptr) int32
+	gstAppSinkTryPullSample   func(uintptr, uint64) uintptr
+	gstAppSinkIsEOS           func(uintptr) int32
+	gstQueryNewLatency        func() uintptr
+	gstElementQuery           func(uintptr, uintptr) int32
+	gstQueryParseLatency      func(uintptr, *int32, *uint64, *uint64)
+	gstElementQueryPosition   func(uintptr, int32, *int64) int32
+	gstQueryNewSeeking        func(int32) uintptr
+	gstQueryParseSeeking      func(uintptr, *int32, *int32, *int64, *int64)
+	gstCapsFromString         func(*byte) uintptr
+	gObjectSetPtr             func(uintptr, *byte, uintptr, uintptr)
 	gstDeviceMonitorNew       func() uintptr
 	gstDeviceMonitorAddFilter func(uintptr, *byte, uintptr) uint32
 	gstDeviceMonitorGetBus    func(uintptr) uintptr
