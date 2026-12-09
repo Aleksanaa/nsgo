@@ -82,7 +82,7 @@ func (w *window) captureTexture(id driver.NodeID) (uintptr, error) {
 		}
 	}
 	r := &region
-	scale := float64(max(gtkWidgetGetScaleFactorG(w.surface), 1))
+	scale := float64(max(gtkWidgetGetScaleFactor(w.surface), 1))
 	left := math.Floor(max(float64(r.x), 0) * scale)
 	top := math.Floor(max(float64(r.y), 0) * scale)
 	right := math.Ceil(min(float64(r.x+r.w), width) * scale)
