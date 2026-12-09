@@ -532,7 +532,7 @@ type Keyframe struct {
 // Cycle returns a's duration and steps, with their defaults filled in.
 func (a KeyframeAnimation) Cycle() (time.Duration, []Keyframe) {
 	d := a.Duration
-	ease := a.Easing
+	ease := sanitizeCurve(a.Easing)
 	if a.Keyframes.custom != nil && len(a.Keyframes.custom.stops) > 0 {
 		d = cmpOr(d, time.Second)
 		src := a.Keyframes.custom.stops

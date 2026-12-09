@@ -107,6 +107,36 @@ func TestClassifyStyleInvalidation(t *testing.T) {
 			mutate:  func(_, next *driver.ViewStyle) { next.Cursor = driver.Cursor(1) },
 			wantInv: invalidateNone,
 		},
+		{
+			name: "equal custom keyframes with distinct pointers need no invalidation",
+			mutate: func(old, next *driver.ViewStyle) {
+				old.Animation = driver.KeyframeAnimation{
+					Keyframes: driver.CustomKeyframes(
+						driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1)},
+						driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(0.5)},
+					),
+				}
+				next.Animation = driver.KeyframeAnimation{
+					Keyframes: driver.CustomKeyframes(
+						driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1)},
+						driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(0.5)},
+					),
+				}
+			},
+			wantInv: invalidateNone,
+		},
+		{
+			name: "changed custom keyframes invalidate both",
+			mutate: func(old, next *driver.ViewStyle) {
+				old.Animation = driver.KeyframeAnimation{
+					Keyframes: driver.CustomKeyframes(driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1)}),
+				}
+				next.Animation = driver.KeyframeAnimation{
+					Keyframes: driver.CustomKeyframes(driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(0.5)}),
+				}
+			},
+			wantInv: invalidateBoth,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

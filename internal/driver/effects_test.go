@@ -322,20 +322,31 @@ func TestCustomKeyframesCycleAtAndNormalize(t *testing.T) {
 		t.Error("different custom KeyframeAnimations reported Equal")
 	}
 
-	// Sanitize invalid per-step easing curves (NaN/Inf -> linear, X1/X2 clamped to [0, 1]).
+	// Sanitize invalid per-step and animation-level easing curves (NaN/Inf -> linear, X1/X2 clamped to [0, 1]).
 	badCurve := KeyframeAnimation{
 		Keyframes: CustomKeyframes(
 			KeyframeStep{Offset: 0, Opacity: Alpha(0), Easing: Curve{X1: -0.5, Y1: -0.2, X2: 1.4, Y2: 1.3}},
 			KeyframeStep{Offset: 0.5, Opacity: Alpha(0.5), Easing: Curve{X1: float32(math.NaN()), Y1: 0, X2: 1, Y2: 1}},
 			KeyframeStep{Offset: 1, Opacity: Alpha(1)},
 		),
+		Easing: Curve{X1: -1, Y1: 0.2, X2: 2, Y2: 0.8},
 	}
 	_, badFrames := badCurve.Cycle()
 	if badFrames[0].Easing != (Curve{X1: 0, Y1: -0.2, X2: 1, Y2: 1.3}) {
 		t.Errorf("clamped easing = %+v, want {0 -0.2 1 1.3}", badFrames[0].Easing)
 	}
-	if badFrames[1].Easing != (Curve{}) {
-		t.Errorf("NaN easing = %+v, want linear Curve{}", badFrames[1].Easing)
+	if badFrames[1].Easing != (Curve{X1: 0, Y1: 0.2, X2: 1, Y2: 0.8}) {
+		t.Errorf("NaN step easing fallback = %+v, want sanitized animation easing {0 0.2 1 0.8}", badFrames[1].Easing)
+	}
+	nanAnimCurve := KeyframeAnimation{
+		Keyframes: CustomKeyframes(
+			KeyframeStep{Offset: 0, Opacity: Alpha(0)},
+			KeyframeStep{Offset: 1, Opacity: Alpha(1)},
+		),
+		Easing: Curve{X1: float32(math.Inf(1)), Y1: 0, X2: 1, Y2: 1},
+	}
+	if _, frames := nanAnimCurve.Cycle(); frames[0].Easing != (Curve{}) {
+		t.Errorf("Inf animation easing = %+v, want linear Curve{}", frames[0].Easing)
 	}
 
 	// Duplicate offsets at 0 take the later stop at t=0, matching Android Keyframes.apply.

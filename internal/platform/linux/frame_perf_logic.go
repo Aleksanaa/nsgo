@@ -32,7 +32,7 @@ func classifyStyleInvalidation(old, next *driver.ViewStyle, hadTransition, hasTr
 		return invalidateNone, false
 	}
 	// Visibility or active transitions/keyframes may alter both placement and paint.
-	if old.Hidden != next.Hidden || hadTransition || hasTransition || old.Animation != next.Animation {
+	if old.Hidden != next.Hidden || hadTransition || hasTransition || !old.Animation.Equal(next.Animation) {
 		return invalidateBoth, allocSelf
 	}
 	transformChanged := old.Transform != next.Transform || old.Origin != next.Origin || old.OriginZ != next.OriginZ

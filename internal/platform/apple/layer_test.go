@@ -649,22 +649,24 @@ func TestCustomKeyframeAnimationBuildsCALayerAnimations(t *testing.T) {
 		t.Errorf("mid translateX = %v, want 25 (0.25 * 100)", mid.M41)
 	}
 
-	// Re-styling with an equal CustomKeyframes (distinct pointer) keeps the existing animation.
+	// Re-styling through RestyleLayer with an equal CustomKeyframes (distinct pointer) keeps the existing animation and takes the fast path.
 	pulseCopy := pulse
 	pulseCopy.Animation.Keyframes = driver.CustomKeyframes(
 		driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1), Scale: 1},
 		driver.KeyframeStep{Offset: 0.5, Opacity: driver.Alpha(0.35), TranslateX: 0.25},
 		driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(1), Scale: 1},
 	)
-	StyleLayer(layer, &pulse, &pulseCopy, 0)
+	if RestyleLayerGeometry(layer, &pulse, &pulseCopy, 0, 0, nil) {
+		t.Error("equal custom keyframes missed RestyleLayer fast path")
+	}
 	if after := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.opacity")); after != opAnim {
 		t.Error("equal custom keyframes restarted CAKeyframeAnimation")
 	}
 
-	// Sub-1.0 Style.Opacity multiplies the keyframe opacity (0.5 * 0.35 = 0.175 -> delta -0.325).
+	// Sub-1.0 Style.Opacity through RestyleLayer rescales additive keyframe opacity (0.5 * 0.35 = 0.175 -> delta -0.325).
 	half := pulseCopy
 	half.Opacity = 0.5
-	StyleLayer(layer, &pulseCopy, &half, 0)
+	RestyleLayer(layer, &pulseCopy, &half, 0, 0)
 	halfOpAnim := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.opacity"))
 	halfValues := halfOpAnim.Send(sel("values"))
 	if got := objc.Send[float64](halfValues.Send(sel("objectAtIndex:"), 1), sel("doubleValue")); math.Abs(got-(-0.325)) > 1e-5 {

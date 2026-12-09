@@ -228,12 +228,17 @@ func RestyleLayerGeometry(layer objc.ID, shown, vs *driver.ViewStyle, view objc.
 	return false
 }
 
-// onlyMoves reports whether b differs from a in its opacity and transform alone (ignoring Transition, which RestyleLayer checks before calling it). An opacity under filters is drawn with them on iOS (layoutFilters).
+// onlyMoves reports whether b differs from a in its opacity and transform alone (ignoring Transition, which RestyleLayer checks before calling it). An opacity under filters is drawn with them on iOS (layoutFilters), and an active keyframe animation scales its additive opacity deltas by base opacity.
 func onlyMoves(a, b *driver.ViewStyle) bool {
 	x, y := *a, *b
 	x.Transition, y.Transition = driver.Transition{}, driver.Transition{}
 	x.Transform, y.Transform = driver.Transform{}, driver.Transform{}
-	if x.Effects != nil && len(x.Effects.Filters) > 0 {
+	if !x.Animation.Equal(y.Animation) {
+		return false
+	}
+	animating := x.Animation.Active()
+	x.Animation, y.Animation = driver.KeyframeAnimation{}, driver.KeyframeAnimation{}
+	if (x.Effects != nil && len(x.Effects.Filters) > 0) || animating {
 		return x == y
 	}
 	x.Opacity, y.Opacity = 0, 0
