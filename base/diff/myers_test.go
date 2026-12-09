@@ -72,9 +72,11 @@ func TestMyersFallsBackPastTheTraceLimit(t *testing.T) {
 		t.Fatalf("ops = %d, want %d (all deleted then inserted)", len(ops), 2*n)
 	}
 	for i, o := range ops {
-		if want := opDelete; i >= n {
+		want := opDelete
+		if i >= n {
 			want = opInsert
-		} else if o != want {
+		}
+		if o != want {
 			t.Fatalf("op %d = %v, want %v", i, o, want)
 		}
 	}
