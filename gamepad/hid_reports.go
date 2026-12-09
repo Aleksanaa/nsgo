@@ -400,7 +400,9 @@ func parseSwitchProReport(report []byte) (driver.GamepadState, rawGamepadInput, 
 		st.Axes[AxisLeftY] = normalizeSwitchPro12Bit(lyRaw, true)
 		st.Axes[AxisRightX] = normalizeSwitchPro12Bit(rxRaw, false)
 		st.Axes[AxisRightY] = normalizeSwitchPro12Bit(ryRaw, true)
-		st.Motion = switchProMotion(report)
+		if report[0] == 0x30 {
+			st.Motion = switchProMotion(report)
+		}
 
 		var hat uint8
 		if dUp > 0 {
@@ -588,7 +590,16 @@ func buildSwitchProInitPackets() [][]byte {
 	setMode[10] = 0x03 // subcommand: set input report mode
 	setMode[11] = 0x30 // full 60Hz input report
 
-	return [][]byte{handshake, disableTimeout, setMode}
+	// Subcommand 0x40 (enable IMU) -> 0x01 so 0x30 reports carry live gyro/accel samples.
+	enableIMU := make([]byte, 49)
+	enableIMU[0] = 0x01
+	enableIMU[1] = 0x01 // packet counter
+	enableIMU[2], enableIMU[3], enableIMU[4], enableIMU[5] = 0x00, 0x01, 0x40, 0x40
+	enableIMU[6], enableIMU[7], enableIMU[8], enableIMU[9] = 0x00, 0x01, 0x40, 0x40
+	enableIMU[10] = 0x40 // subcommand: enable IMU
+	enableIMU[11] = 0x01 // enabled
+
+	return [][]byte{handshake, disableTimeout, setMode, enableIMU}
 }
 
 // normalizeHIDAxis converts a raw HID axis reading in [logicalMin, logicalMax]

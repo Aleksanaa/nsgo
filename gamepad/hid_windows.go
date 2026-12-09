@@ -695,6 +695,9 @@ func (d *winHIDDevice) processReportLocked(report []byte) {
 		}
 	case directHIDSwitchPro:
 		if st, raw, ok := parseSwitchProReport(report); ok {
+			if len(report) > 0 && report[0] == 0x21 && d.hasDirect {
+				st.Motion = d.directState.Motion
+			}
 			d.directState = st
 			d.hasDirect = true
 			d.lastRaw = raw

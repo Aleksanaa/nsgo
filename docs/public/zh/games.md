@@ -34,7 +34,9 @@ loop = func(time.Time) {
 cx.RequestAnimationFrame(loop)
 ```
 
-- `gamepad.Pads(cx)` 列出已连接的手柄，包括 `Family`（Xbox、PlayStation、Nintendo）和是否 `CanRumble`。
+- `gamepad.Pads(cx)` 列出已连接的手柄，包括 `Family`（Xbox、PlayStation、Nintendo）、是否已映射到标准布局（`Mapped`）和是否 `CanRumble`。
+- `Pad.Motion` 在手柄带陀螺仪时报告角速度（弧度/秒），目前支持 Windows 上的 Switch Pro 手柄与 Linux `hid-nintendo` IMU 节点。
+- `gamepad.AddMappings(text)` 加载额外的 SDL GameControllerDB 映射行（覆盖内置映射），用于非标准浏览器、Windows 原始 HID 和 Linux evdev 手柄。
 - `gamepad.Rumble` 让手柄震动；到时间或应用离开前台时自动停止。
 - `gamepad.EnableFocusNavigation(cx)` 让手柄在菜单中移动焦点；游戏中用 `gamepad.CaptureInput(cx)` 暂停它。
 

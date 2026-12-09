@@ -459,7 +459,7 @@ func TestWindowsHIDDirectReportsDualShock4DualSenseSwitchPro(t *testing.T) {
 	if swSt.Axes[AxisLeftX] < 0.95 || swSt.Axes[AxisLeftY] > -0.95 || swSt.Axes[AxisRightX] != 0 || swSt.Axes[AxisRightY] != 0 {
 		t.Fatalf("unexpected Switch Pro 0x30 axes: %+v", swSt.Axes)
 	}
-	// Three IMU samples: X = 13371 (2000 deg/s), Y = -13371, Z = 0.
+	// Three IMU samples: X = 13371 (~936 deg/s at 0.070 deg/s/LSB), Y = -13371, Z = 0.
 	for _, off := range []int{19, 31, 43} {
 		binary.LittleEndian.PutUint16(swFull[off:], uint16(13371))
 		binary.LittleEndian.PutUint16(swFull[off+2:], uint16(65536-13371))
@@ -472,6 +472,23 @@ func TestWindowsHIDDirectReportsDualShock4DualSenseSwitchPro(t *testing.T) {
 		math.Abs(float64(swSt.Motion.GyroY)) > 1e-3 ||
 		math.Abs(float64(swSt.Motion.GyroZ)+wantGyro) > 1e-3 {
 		t.Fatalf("unexpected Switch Pro 0x30 motion: ok=%v st=%+v", ok, swSt)
+	}
+	// Subcommand replies (0x21) carry reply payloads in bytes 13..48, never IMU data.
+	swSub := append([]byte(nil), swFull...)
+	swSub[0] = 0x21
+	if subSt, _, ok := parseSwitchProReport(swSub); !ok || subSt.Motion.Present {
+		t.Fatalf("Switch Pro 0x21 reply must not report motion: ok=%v motion=%+v", ok, subSt.Motion)
+	}
+	// A truncated 0x30 report (< 49 bytes) parses buttons/axes without reporting motion.
+	if shortSt, _, ok := parseSwitchProReport(swFull[:20]); !ok || shortSt.Motion.Present {
+		t.Fatalf("short Switch Pro 0x30 report must not report motion: ok=%v motion=%+v", ok, shortSt.Motion)
+	}
+	// Verify driver->Pad motion conversion preserves gyroscope radians/sec.
+	pads := fromDriverPads([]driver.GamepadState{swSt})
+	if len(pads) != 1 || !pads[0].Motion.Present ||
+		math.Abs(float64(pads[0].Motion.GyroX)-wantGyro) > 1e-3 ||
+		math.Abs(float64(pads[0].Motion.GyroZ)+wantGyro) > 1e-3 {
+		t.Fatalf("fromDriverPads dropped motion: %+v", pads)
 	}
 
 	// 7. Switch Pro Bluetooth simple report (0x3F).
@@ -496,7 +513,7 @@ func TestWindowsHIDDirectReportsDualShock4DualSenseSwitchPro(t *testing.T) {
 	}
 
 	// 8. Switch Pro USB init packets & XInput path filtering.
-	if pkts := buildSwitchProInitPackets(); len(pkts) != 3 || pkts[0][0] != 0x80 || pkts[1][1] != 0x04 || pkts[2][10] != 0x03 {
+	if pkts := buildSwitchProInitPackets(); len(pkts) != 4 || pkts[0][0] != 0x80 || pkts[1][1] != 0x04 || pkts[2][10] != 0x03 || pkts[3][10] != 0x40 || pkts[3][11] != 0x01 {
 		t.Fatalf("unexpected Switch Pro init packets")
 	}
 	if !isXInputDevicePath(`\\?\HID#VID_045E&PID_0B13&IG_00#7&1234&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}`) {
