@@ -152,3 +152,52 @@ func TestRasterCanvasSharpUnderStyleTransformAndScrollZoom(t *testing.T) {
 		check(t, scroll, 3)
 	})
 }
+
+func TestStaticCanvasRasterSharedAcrossViews(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	d := driver.NewDrawing(nil)
+	d.SetFillColor(driver.RGB(0x336699)).FillRect(0, 0, 24, 24)
+
+	w := &window{animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: 2}}
+	defer w.releaseRasterCache()
+
+	v1 := &view{id: 1, kind: driver.KindCanvas, style: driver.ViewStyle{Opacity: 1}}
+	v2 := &view{id: 2, kind: driver.KindCanvas, style: driver.ViewStyle{Opacity: 1}}
+	w.views = []*view{nil, v1, v2}
+	w.setCanvas(v1, d)
+	w.setCanvas(v2, d)
+
+	w.rasterize(v1, 48, 48, 2)
+	r1 := v1.canvas.raster
+	if r1 == nil {
+		t.Fatal("v1 did not produce a raster")
+	}
+	if r1.refs != 2 {
+		t.Fatalf("r1.refs = %d after caching, want 2 (view + cache)", r1.refs)
+	}
+
+	cached := w.cachedRaster(d, 48, 48, 2)
+	if cached != r1 {
+		t.Fatalf("cachedRaster returned %p, want %p", cached, r1)
+	}
+	v2.canvas.raster = cached.retain()
+	if r1.refs != 3 {
+		t.Fatalf("r1.refs = %d after sharing with v2, want 3", r1.refs)
+	}
+
+	// Releasing both views keeps the raster alive in the window cache.
+	v1.canvas.raster.release()
+	v1.canvas.raster = nil
+	v2.canvas.raster.release()
+	v2.canvas.raster = nil
+	if r1.refs != 1 || r1.surface == 0 {
+		t.Fatalf("after releasing views: refs=%d surface=%#x, want refs=1 and live surface", r1.refs, r1.surface)
+	}
+
+	w.releaseRasterCache()
+	if r1.refs != 0 || r1.surface != 0 || len(r1.tiles) != 0 {
+		t.Fatalf("after releaseRasterCache: refs=%d surface=%#x tiles=%d, want all freed", r1.refs, r1.surface, len(r1.tiles))
+	}
+}

@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"container/list"
 	"math"
 	"unsafe"
 
@@ -73,8 +74,16 @@ const maxStretched = 4096
 // canvas wider or taller is not drawn.
 const maxRaster = 32767
 
+// Bounds for the per-window static canvas raster cache.
+const (
+	maxCachedRasters      = 256
+	maxCachedRasterPixels = 16 * 1024 * 1024
+	maxCachedRasterEntry  = maxCachedRasterPixels / 4
+)
+
 // canvasRaster is a canvas's pixels.
 type canvasRaster struct {
+	refs    int
 	surface uintptr // ARGB32 at scale
 	pw, ph  int
 	scale   float64
@@ -85,6 +94,88 @@ type canvasRaster struct {
 	tiles []uintptr
 	// static is what the ops before the split painted, or 0.
 	static uintptr
+}
+
+type canvasRasterKey struct {
+	drawing *driver.Drawing
+	pw, ph  int
+	scale   float64
+}
+
+type canvasRasterEntry struct {
+	key    canvasRasterKey
+	raster *canvasRaster
+	pixels int
+}
+
+// canvasRasterCache retains recently rasterized static drawings so repeated
+// instances and remounted virtual-list rows reuse GPU textures without
+// re-running Cairo on the main thread.
+type canvasRasterCache struct {
+	order   list.List
+	entries map[canvasRasterKey]*list.Element
+	pixels  int
+}
+
+func (w *window) cachedRaster(d *driver.Drawing, pw, ph int, scale float64) *canvasRaster {
+	rc := w.rasterCache
+	if rc == nil || d == nil {
+		return nil
+	}
+	el, ok := rc.entries[canvasRasterKey{drawing: d, pw: pw, ph: ph, scale: scale}]
+	if !ok {
+		return nil
+	}
+	rc.order.MoveToFront(el)
+	return el.Value.(*canvasRasterEntry).raster
+}
+
+func (w *window) cacheRaster(d *driver.Drawing, r *canvasRaster) {
+	if d == nil || r == nil || r.pw <= 0 || r.ph <= 0 {
+		return
+	}
+	pixels := r.pw * r.ph
+	if pixels > maxCachedRasterEntry {
+		return
+	}
+	if w.rasterCache == nil {
+		w.rasterCache = &canvasRasterCache{entries: make(map[canvasRasterKey]*list.Element)}
+	}
+	rc := w.rasterCache
+	key := canvasRasterKey{drawing: d, pw: r.pw, ph: r.ph, scale: r.scale}
+	if el, ok := rc.entries[key]; ok {
+		ent := el.Value.(*canvasRasterEntry)
+		if ent.raster != r {
+			ent.raster.release()
+			ent.raster = r.retain()
+		}
+		rc.order.MoveToFront(el)
+		return
+	}
+	el := rc.order.PushFront(&canvasRasterEntry{key: key, raster: r.retain(), pixels: pixels})
+	rc.entries[key] = el
+	rc.pixels += pixels
+	for rc.order.Len() > maxCachedRasters || rc.pixels > maxCachedRasterPixels {
+		back := rc.order.Back()
+		if back == nil {
+			break
+		}
+		ent := rc.order.Remove(back).(*canvasRasterEntry)
+		delete(rc.entries, ent.key)
+		rc.pixels -= ent.pixels
+		ent.raster.release()
+	}
+}
+
+func (w *window) releaseRasterCache() {
+	rc := w.rasterCache
+	if rc == nil {
+		return
+	}
+	for el := rc.order.Front(); el != nil; el = el.Next() {
+		el.Value.(*canvasRasterEntry).raster.release()
+	}
+	w.rasterCache = nil
 }
 
 // canvasDraw is what of a canvas must be drawn again.
@@ -212,6 +303,21 @@ func (w *window) snapshotCanvas(v *view, snap uintptr, width, height float64) {
 		return
 	}
 	if !fits || dirty {
+		if len(v.drawing.Slots) == 0 {
+			if cached := w.cachedRaster(v.drawing, pw, ph, scale); cached != nil {
+				if c.raster != cached {
+					c.raster.release()
+					c.raster = cached.retain()
+				}
+				c.whole, c.area = false, driver.Bounds{}
+				r = c.raster
+				if r == nil || len(r.tiles) != tiles(pw, ph, r.textureSide()) {
+					return
+				}
+				appendTiles(snap, r, scale, v.drawing.ResolutionScale() < 1, v.drawing.Smooth())
+				return
+			}
+		}
 		if !fits {
 			c.whole = true
 		}
@@ -338,7 +444,7 @@ func appendTiles(snap uintptr, r *canvasRaster, scale float64, stretched, smooth
 func (w *window) rasterize(v *view, pw, ph int, scale float64) {
 	c := &v.canvas
 	r := c.raster
-	if r == nil || r.scale != scale || r.pw != pw || r.ph != ph {
+	if r == nil || r.refs > 1 || r.scale != scale || r.pw != pw || r.ph != ph {
 		r.release()
 		c.raster = nil
 		if pw <= 0 || ph <= 0 || pw > maxRaster || ph > maxRaster {
@@ -353,7 +459,7 @@ func (w *window) rasterize(v *view, pw, ph int, scale float64) {
 			return
 		}
 		cairoSurfaceSetDeviceScale(surf, scale, scale)
-		r = &canvasRaster{surface: surf, pw: pw, ph: ph, scale: scale,
+		r = &canvasRaster{refs: 1, surface: surf, pw: pw, ph: ph, scale: scale,
 			side: tileSide(pw, ph, v.drawing.ResolutionScale() < 1)}
 		c.raster = r
 		c.whole = true
@@ -395,22 +501,26 @@ func (w *window) rasterize(v *view, pw, ph int, scale float64) {
 	}
 	ops := w.animator.CanvasOps(v.id, v.drawing)
 	size := rect{w: float64(pw) / scale, h: float64(ph) / scale}
+	var waited bool
 	switch {
 	case over:
-		w.playCanvasFrom(v, cr, size, ops, split, nil)
+		waited = w.playCanvasFrom(v, cr, size, ops, split, nil)
 	case c.whole && split.At > 0:
 		// A full play keeps what the static part painted.
-		w.playCanvasFrom(v, cr, size, ops, driver.CanvasSplit{}, func(at int) {
+		waited = w.playCanvasFrom(v, cr, size, ops, driver.CanvasSplit{}, func(at int) {
 			if at == split.At {
 				r.keepStatic()
 			}
 		})
 	default:
-		w.playCanvasFrom(v, cr, size, ops, driver.CanvasSplit{}, nil)
+		waited = w.playCanvasFrom(v, cr, size, ops, driver.CanvasSplit{}, nil)
 	}
 	cairoDestroy(cr)
 	cairoSurfaceFlush(r.surface)
 	r.texture(x0, y0, x1, y1)
+	if c.whole && len(v.drawing.Slots) == 0 && !waited && len(r.tiles) == tiles(pw, ph, r.textureSide()) {
+		w.cacheRaster(v.drawing, r)
+	}
 }
 
 // tiles is how many textures show pw × ph pixels.
@@ -505,11 +615,28 @@ func (r *canvasRaster) texture(x0, y0, x1, y1 int) {
 	}
 }
 
-// release lets r's surfaces and textures go; r may be nil.
+// retain increments r's reference count; r may be nil.
+func (r *canvasRaster) retain() *canvasRaster {
+	if r != nil {
+		if r.refs <= 0 {
+			r.refs = 1
+		}
+		r.refs++
+	}
+	return r
+}
+
+// release drops one reference to r and frees its surfaces and textures when
+// the last owner releases it; r may be nil.
 func (r *canvasRaster) release() {
 	if r == nil {
 		return
 	}
+	if r.refs > 1 {
+		r.refs--
+		return
+	}
+	r.refs = 0
 	for _, t := range r.tiles {
 		if t != 0 {
 			gObjectUnref(t)

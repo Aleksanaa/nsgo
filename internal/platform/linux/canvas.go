@@ -206,8 +206,8 @@ func (w *window) playCanvas(v *view, cr uintptr, r rect) {
 // playCanvasFrom replays ops into cr at r, leaving out what split skips
 // (raster.go) and calling before, when set, with each op's index first.
 func (w *window) playCanvasFrom(v *view, cr uintptr, r rect, ops []driver.DrawOp, split driver.CanvasSplit,
-	before func(at int)) {
-	w.playCanvasOps(v, v.drawing, cr, r, ops, split, before)
+	before func(at int)) bool {
+	return w.playCanvasOps(v, v.drawing, cr, r, ops, split, before)
 }
 
 func (w *window) playCanvasOps(v *view, d *driver.Drawing, cr uintptr, r rect, ops []driver.DrawOp, split driver.CanvasSplit,

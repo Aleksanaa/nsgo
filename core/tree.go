@@ -102,6 +102,8 @@ type Tree struct {
 	lists        []*node
 	pips         []*node
 	accessories  []*node
+	// iconDrawings caches SVG drawings that measure text via t.text, keyed with t.fonts.
+	textIconDrawings parseCache[textIconDrawingKey, *driver.Drawing]
 	// labels registers elements declaring label associations; labelled also holds controls named by those labels in the previous round.
 	labels, labelled []*node
 	// tooltips registers anchors; described retains their previous description targets.
