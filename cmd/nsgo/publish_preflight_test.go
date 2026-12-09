@@ -140,12 +140,18 @@ compliance:
 	if err != nil {
 		t.Fatal(err)
 	}
+	symbolsBytes, err := extractBundleNativeSymbols(bytes.NewReader(bundleBytes), int64(len(bundleBytes)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const deobPath = "/upload" + testPlayEdit + "/apks/19/deobfuscationFiles/nativeCode?uploadType=media"
 	o := playPublishOptions{
 		track: "internal",
 		client: mockPlay(t, []playExchange{
 			{http.MethodPost, testPlayEdits, `{}`, `{"id":"edit1"}`, 0},
 			{http.MethodGet, testPlayTrack, "", `{"track":"internal","releases":[{"versionCodes":["18"]}]}`, 0},
 			{http.MethodPost, testPlayUpload, string(bundleBytes), `{"versionCode":19}`, 0},
+			{http.MethodPost, deobPath, string(symbolsBytes), `{}`, 0},
 			{http.MethodPut, testPlayTrack, `{"track":"internal","releases":[{"versionCodes":["19"],"status":"completed"}]}`, `{"track":"internal"}`, 0},
 			{http.MethodPost, testPlayEdit + ":commit", "", `{"id":"edit1"}`, 0},
 		}),

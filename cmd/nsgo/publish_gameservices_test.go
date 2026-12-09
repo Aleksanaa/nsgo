@@ -1424,7 +1424,7 @@ func TestPublishGamesCommandFlagsTotalPointsAndAPIErrors(t *testing.T) {
 
 	t.Run("CLI rejects unknown store", func(t *testing.T) {
 		dir := writeValidGameServicesFixture(t, t.TempDir())
-		err := publishGamesCommand(t.Context(), []string{"-store", "steam", "-dry-run", dir})
+		err := publishGamesCommand(t.Context(), []string{"-store", "epic", "-dry-run", dir})
 		if err == nil || !strings.Contains(err.Error(), "unknown -store") {
 			t.Fatalf("got %v, want unknown -store error", err)
 		}

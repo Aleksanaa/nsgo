@@ -941,8 +941,8 @@ func TestDXGIVendorNameAndAdapterPropagation(t *testing.T) {
 		}
 	}
 
-	want := driver.GPUAdapterInfo{Vendor: "NVIDIA", Description: "NVIDIA GeForce RTX 4090"}
-	ops := &fakeD3D11OpsWithAdapter{fakeD3D11Ops: &fakeD3D11Ops{}, adapter: want}
+	input := driver.GPUAdapterInfo{Vendor: "NVIDIA", Description: "NVIDIA GeForce RTX 4090"}
+	ops := &fakeD3D11OpsWithAdapter{fakeD3D11Ops: &fakeD3D11Ops{}, adapter: input}
 	var ready *driver.GPUEvent
 	ctrl := newD3DGPUController(ops, func(ev *driver.GPUEvent) {
 		if ev.Kind == driver.GPUEventDeviceReady {
@@ -952,6 +952,8 @@ func TestDXGIVendorNameAndAdapterPropagation(t *testing.T) {
 	if !ctrl.MountOrResize(64, 64) {
 		t.Fatal("MountOrResize failed")
 	}
+	want := input
+	want.API = driver.GPUAPIDirect3D11
 	if ready == nil || ready.Adapter != want {
 		t.Fatalf("ready Adapter = %+v, want %+v", ready, want)
 	}

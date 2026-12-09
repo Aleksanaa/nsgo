@@ -8,7 +8,6 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/canvas2d"
 )
 
 // pixelCanvas keeps the backing canvas and upload buffers across versions of
@@ -26,7 +25,26 @@ func newPixelCanvas(el js.Value) *pixelCanvas {
 }
 
 func newPixelCanvasInSpace(el js.Value, cs driver.ImageColorSpace) *pixelCanvas {
-	return &pixelCanvas{el: el, ctx: canvas2d.Context2D(el, cs), colorSpace: cs}
+	return &pixelCanvas{el: el, ctx: pixelContext2D(el, cs), colorSpace: cs}
+}
+
+// pixelContext2D avoids importing internal/platform/canvas2d from pixels.go so
+// apps without Canvas do not link canvas2d into their WebAssembly bundle.
+func pixelContext2D(el js.Value, cs driver.ImageColorSpace) (ctx js.Value) {
+	if cs == driver.ImageColorSpaceDisplayP3 {
+		func() {
+			defer func() {
+				if recover() != nil {
+					ctx = js.Undefined()
+				}
+			}()
+			ctx = el.Call("getContext", "2d", map[string]any{"colorSpace": "display-p3"})
+		}()
+		if ctx.Truthy() {
+			return ctx
+		}
+	}
+	return el.Call("getContext", "2d")
 }
 
 // put writes the core's dense, premultiplied copy as straight ImageData.

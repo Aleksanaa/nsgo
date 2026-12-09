@@ -39,11 +39,11 @@ func Root(cx *core.Scope) core.Node {
 	}
 	// Every tab has an icon, so iOS and Android show their own tab bar: SystemIcon names an SF Symbol on iOS, and Icon draws the tab where it names none, as on Android, and in the bar other platforms draw.
 	tabs := []ui.ShellTab{
-		{Text: "Home", SystemIcon: "house", Icon: lucide.House, TestID: "home",
+		{Text: "Home", SystemIcon: "house", Icon: lucide.House, SectionTestID: "home",
 			Content: func(cx *core.Scope) core.Node { return homeTab(cx, s) }},
-		{Text: "Saved", SystemIcon: "bookmark", Icon: lucide.Bookmark, TestID: "saved", Badge: s.savedBadge,
+		{Text: "Saved", SystemIcon: "bookmark", Icon: lucide.Bookmark, SectionTestID: "saved", Badge: s.savedBadge,
 			Content: func(cx *core.Scope) core.Node { return savedTab(cx, s) }},
-		{Text: "Settings", SystemIcon: "gearshape", Icon: lucide.Settings, TestID: "settings",
+		{Text: "Settings", SystemIcon: "gearshape", Icon: lucide.Settings, SectionTestID: "settings",
 			Content: func(cx *core.Scope) core.Node { return settingsTab(cx, s) }},
 	}
 	// The stored tab opens the app unless it names none of the tabs, as after the app drops one.
