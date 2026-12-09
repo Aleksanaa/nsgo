@@ -392,13 +392,22 @@ func TestMenuKeysSkipEditingRolesAndKeepTheFirst(t *testing.T) {
 
 func TestMenuShortcutsLeaveFieldsTheirKeys(t *testing.T) {
 	w := &window{chrome: chrome{keys: map[string]menuRef{}}}
-	w.menuKeys([]driver.MenuEntry{{Label: "Run", Shortcut: "mod+r", NotInText: true}})
+	w.menuKeys([]driver.MenuEntry{
+		{Label: "Run", Shortcut: "mod+r", NotInText: true},
+		{Role: driver.MenuUndo, ID: 7},
+	})
 	if ref := w.chrome.keys["mod+r"]; !ref.notInText {
 		t.Fatalf("mod+r = %+v", ref)
+	}
+	if ref, ok := w.chrome.keys["mod+z"]; !ok || ref.id != 7 || ref.role != driver.MenuUndo {
+		t.Fatalf("mod+z = %+v, %v", ref, ok)
 	}
 	w.focus = &view{}
 	if w.menuShortcut("mod+r") {
 		t.Fatal("the menu took a focused field's key")
+	}
+	if w.menuShortcut("mod+z") {
+		t.Fatal("the menu took an editing role shortcut while a field had focus")
 	}
 }
 

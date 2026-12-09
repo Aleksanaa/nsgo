@@ -38,6 +38,10 @@ func TestMenuShortcutEditing(t *testing.T) {
 		{"linux unmodified key not editing", OSLinux, []MenuEntry{{Label: "Reload", Shortcut: "f5"}}, []string{"f5"}, false, "Reload"},
 		{"windows unmodified key while editing", OSWindows, []MenuEntry{{Label: "Reload", Shortcut: "f5"}}, []string{"f5"}, true, "Reload"},
 		{"mac unmodified key while editing", OSMacOS, []MenuEntry{{Label: "Reload", Shortcut: "f5"}}, []string{"f5"}, true, "Reload"},
+		{"windows editing role with OnSelect", OSWindows, []MenuEntry{{Label: "Undo", Role: MenuUndo, ID: 1}}, []string{"mod+z", "ctrl+z"}, false, "Undo"},
+		{"linux editing role with OnSelect", OSLinux, []MenuEntry{{Label: "Undo", Role: MenuUndo, ID: 1}}, []string{"mod+z", "ctrl+z"}, false, "Undo"},
+		{"windows editing role without OnSelect", OSWindows, []MenuEntry{{Label: "Undo", Role: MenuUndo}}, []string{"mod+z", "ctrl+z"}, false, ""},
+		{"linux editing role without OnSelect", OSLinux, []MenuEntry{{Label: "Undo", Role: MenuUndo}}, []string{"mod+z", "ctrl+z"}, false, ""},
 	} {
 		e, ok := MenuShortcut(c.entries, c.names, c.os, c.editing, true)
 		if got := map[bool]string{true: e.Label}[ok]; got != c.want {

@@ -237,8 +237,8 @@ func shortcutOf(e *driver.MenuEntry) string {
 	return driver.MenuShortcutKey(*e, false)
 }
 
-// menuKeys gathers the shortcuts of entries' items, but the editing
-// roles': the focused GtkEntry handles those keys itself.
+// menuKeys gathers the shortcuts of entries' items, skipping editing roles
+// without OnSelect (ID == 0), whose keys the focused GtkEntry handles itself.
 func (w *window) menuKeys(entries []driver.MenuEntry) {
 	for i := range entries {
 		e := &entries[i]
@@ -247,7 +247,7 @@ func (w *window) menuKeys(entries []driver.MenuEntry) {
 		case len(e.Items) > 0:
 			w.menuKeys(e.Items)
 		default:
-			if k := shortcutOf(e); k != "" && !e.Role.EditsText() {
+			if k := shortcutOf(e); k != "" && (!e.Role.EditsText() || e.ID != 0) {
 				if _, taken := w.chrome.keys[k]; !taken {
 					w.chrome.keys[k] = menuRef{e.ID, e.Role, e.NotInText}
 				}
