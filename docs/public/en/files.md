@@ -61,6 +61,26 @@ if err := store.SetItem("tab", "library"); err != nil {
 - On the web, storage is `localStorage`; set [`web.storage: indexeddb`](web.md#web-storage) for more.
 - Storage is not encrypted: keep tokens in [secrets](#secrets).
 
+### Local SQLite with GORM
+
+For local relational data (offline caches, drafts or sync queues), import `gorm.io/gorm` with `github.com/ncruces/go-sqlite3/gormlite` and require `github.com/ncruces/go-sqlite3@v0.38.2` directly so the app uses the pure-Go driver with no cgo and no JIT. Do not use `gorm.io/driver/sqlite` (`github.com/mattn/go-sqlite3`): NSGo builds desktop and `android_arm64` targets with `CGO_ENABLED=0`, where `mattn/go-sqlite3` compiles a stub that fails at runtime.
+
+Open durable databases inside `cx.DataDir()` in WAL mode with a busy timeout (keep regenerable caches in `cx.CacheDir()`), and run queries off the engine goroutine:
+
+```go
+path := filepath.Join(cx.DataDir(), "app.db")
+u := &url.URL{
+	Scheme:   "file",
+	Path:     filepath.ToSlash(path),
+	RawQuery: "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)",
+}
+db, err := gorm.Open(gormlite.Open(u.String()), &gorm.Config{})
+```
+
+- For in-memory databases (including the web, which has no local filesystem or `cx.DataDir()`), open `file:/app.db?vfs=memdb` with `sqlDB.SetMaxOpenConns(1)` instead of `:memory:`, which creates a separate empty database per pooled connection.
+- On `web`, bundling SQLite and GORM increases the Wasm module significantly (a minimal NSGo app measures ~39 MB raw, ~7.3 MB brotli / ~9.0 MB gzip). Apps that want SQLite natively without that web cost can isolate database code under `//go:build !js` with a `//go:build js` fallback backed by `cx.Storage()` or memory.
+- Verified on macOS arm64 (`nsgotest` WAL round-trip and `nsgo build` under the default license policy) and web (`nsgo build`); remaining per-target verification and platform caveats (iOS/watchOS/tvOS, Android, Windows, Linux, HarmonyOS and mini programs) are tracked in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+
 ### The user's folders
 
 `desktop.UserDir` returns the Documents, Downloads, Desktop, Pictures, Music or Videos folder on desktops. Elsewhere it fails, and the app asks with a picker instead:

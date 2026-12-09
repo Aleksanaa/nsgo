@@ -1,0 +1,6 @@
+name: NSGoSQLiteFixture
+id: dev.nsgo.test.sqlite3186
+version: 1.0.0
+build:
+  targets: [macos_arm64]
+  open: false
