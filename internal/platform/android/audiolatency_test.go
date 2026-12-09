@@ -50,4 +50,32 @@ func TestAudioEnvironmentTailAndCapabilities(t *testing.T) {
 	if m := regexp.MustCompile(`static final int CAP_AUDIO_EVENTS = (\d+);`).FindSubmatch(protocol); m == nil || string(m[1]) != strconv.Itoa(capAudioEvents) {
 		t.Errorf("Protocol.java CAP_AUDIO_EVENTS = %q, want %d", m, capAudioEvents)
 	}
+	// Verify readResize / readEnvironment decodes OtherAudioPlaying after orientation and a11y flags.
+	for _, wantOther := range []bool{false, true} {
+		var w writer
+		w.floats(844, 390)
+		w.u32(0) // no folds
+		writeBaseEnvironment(&w, "en-US")
+		w.byte(1)
+		for range 4 {
+			w.str("")
+		}
+		w.byte(capExtendedMessages) // third
+		w.flags(false)              // no display
+		w.str("")                   // openedURL
+		w.byte(0)                   // fourth
+		w.byte(capAudioEvents)      // fifth
+		w.byte(0)                   // interfaceOrientation
+		w.byte(a11yCaptions)        // a11yFlags
+		if wantOther {
+			w.byte(1)
+		} else {
+			w.byte(0)
+		}
+		r := reader{buf: w.buf}
+		_, _, env := readResize(&r)
+		if env == nil || !env.Captions || env.OtherAudioPlaying != wantOther || len(r.buf) != 0 {
+			t.Errorf("readResize wantOther=%v: env=%+v rem=%d", wantOther, env, len(r.buf))
+		}
+	}
 }
