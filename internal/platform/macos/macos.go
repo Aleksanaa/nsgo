@@ -2230,6 +2230,25 @@ func (s *surface) releaseKeys() {
 	}
 }
 
+// releaseNonModifierKeys reports the up of every non-modifier key whose down was reported, keeping any modifier keys still held. Used when Command comes up because AppKit drops NSEventTypeKeyUp for non-modifier keys released while Command is held (#3567).
+func (s *surface) releaseNonModifierKeys(mods driver.Modifiers) {
+	if s.engine == nil || len(s.keysHeld) == 0 {
+		return
+	}
+	var codes []uint16
+	for code := range s.keysHeld {
+		if _, isMod := modifierKeys[code]; !isMod {
+			codes = append(codes, code)
+		}
+	}
+	slices.Sort(codes)
+	for _, code := range codes {
+		held := s.keysHeld[code]
+		delete(s.keysHeld, code)
+		s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods})
+	}
+}
+
 // modifierKeys are the AppKit key codes of the modifier keys, with the device-dependent flag that is set while each is down, as flagsChanged reports a modifier going down or up.
 var modifierKeys = map[uint16]struct {
 	name string
@@ -2239,7 +2258,7 @@ var modifierKeys = map[uint16]struct {
 	58: {"alt", 0x20}, 61: {"alt", 0x40}, 55: {"meta", 0x08}, 54: {"meta", 0x10},
 }
 
-// modifierKey reports a modifier key going down or coming up alone, which AppKit sends as flagsChanged, not keyDown or keyUp: its down as keyDown does, while the surface has the keys, and its up, whose flags no longer hold it, wherever the focus went since. The event goes on to AppKit whatever a view answers, as no binding takes a modifier alone.
+// modifierKey reports a modifier key going down or coming up alone, which AppKit sends as flagsChanged, not keyDown or keyUp: its down as keyDown does, while the surface has the keys, and its up, whose flags no longer hold it, wherever the focus went since. When the last Command key comes up, any non-modifier keys still tracked in keysHeld are released too because AppKit suppresses their keyUp events while Command is held (#3567). The event goes on to AppKit whatever a view answers, as no binding takes a modifier alone.
 func (s *surface) modifierKey(event objc.ID) {
 	code := objc.Send[uint16](event, sel("keyCode"))
 	m, ok := modifierKeys[code]
@@ -2248,7 +2267,11 @@ func (s *surface) modifierKey(event objc.ID) {
 	}
 	flags := objc.Send[uint](event, sel("modifierFlags"))
 	if flags&m.flag == 0 {
-		s.keyUp(code, apple.Modifiers(flags))
+		mods := apple.Modifiers(flags)
+		s.keyUp(code, mods)
+		if m.name == "meta" && !mods.Platform {
+			s.releaseNonModifierKeys(mods)
+		}
 		return
 	}
 	if s.hasKeys() {
