@@ -800,11 +800,6 @@ func mapWebGamepad(db *mappingDB, index int, rawID, browserMapping string, rawBu
 // macOS/Windows: axis 9 with neutral > 1.05) or as a pair of digital axes
 // (Firefox on Linux: unused trailing X/Y axes).
 func extractWebHat(m *controllerMapping, rawAxes []float32) (uint8, bool) {
-	for i, v := range rawAxes {
-		if !m.usesAxis(i) && (v > 1.05 || v < -1.05) {
-			return hatCentered, true
-		}
-	}
 	if len(rawAxes) >= 10 && !m.usesAxis(9) {
 		return decodeWebPOVHat(rawAxes[9]), true
 	}

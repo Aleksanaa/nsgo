@@ -256,6 +256,7 @@ type winHIDDevice struct {
 	axes       []winHIDAxisSpec
 	hats       []winHIDAxisSpec
 
+	ioMu       sync.Mutex
 	fileHandle syscall.Handle
 	canWrite   bool
 	ledR       byte
@@ -534,15 +535,33 @@ func (m *winHIDManager) removeDevice(hDevice uintptr) bool {
 		dev.rumbleTimer = nil
 	}
 	dev.rumbleGen++
-	fh := dev.fileHandle
-	dev.fileHandle = syscall.InvalidHandle
 	dev.canWrite = false
 	m.mu.Unlock()
 
+	dev.closeFile()
+	return true
+}
+
+func (d *winHIDDevice) closeFile() {
+	d.ioMu.Lock()
+	fh := d.fileHandle
+	d.fileHandle = syscall.InvalidHandle
 	if fh != syscall.InvalidHandle {
 		_, _, _ = procCloseHandle.Call(uintptr(fh))
 	}
-	return true
+	d.ioMu.Unlock()
+}
+
+func (d *winHIDDevice) writeReport(pkt []byte) {
+	if len(pkt) == 0 {
+		return
+	}
+	d.ioMu.Lock()
+	defer d.ioMu.Unlock()
+	if d.fileHandle == syscall.InvalidHandle {
+		return
+	}
+	writeWindowsHID(d.fileHandle, pkt)
 }
 
 func (m *winHIDManager) nextFreeIDLocked() int {
@@ -595,6 +614,8 @@ func (m *winHIDManager) onRawInput(lParam uintptr) {
 }
 
 func (d *winHIDDevice) initializeDevice() {
+	d.ioMu.Lock()
+	defer d.ioMu.Unlock()
 	if d.fileHandle == syscall.InvalidHandle {
 		return
 	}
@@ -861,7 +882,7 @@ func (m *winHIDManager) findByIDLocked(id int) *winHIDDevice {
 func (m *winHIDManager) rumble(id int, lowFreq, highFreq float32, duration time.Duration) {
 	m.mu.Lock()
 	dev := m.findByIDLocked(id)
-	if dev == nil || !dev.canWrite || dev.fileHandle == syscall.InvalidHandle {
+	if dev == nil || !dev.canWrite {
 		m.mu.Unlock()
 		return
 	}
@@ -871,36 +892,30 @@ func (m *winHIDManager) rumble(id int, lowFreq, highFreq float32, duration time.
 	}
 	dev.rumbleGen++
 	gen := dev.rumbleGen
-	fh := dev.fileHandle
 	pkt := dev.buildRumblePacketLocked(lowFreq, highFreq)
 	if duration > 0 && (lowFreq > 0 || highFreq > 0) && len(pkt) > 0 {
 		dev.rumbleTimer = time.AfterFunc(duration, func() {
 			m.mu.Lock()
 			cur := m.findByIDLocked(id)
-			if cur == nil || cur.rumbleGen != gen || !cur.canWrite || cur.fileHandle == syscall.InvalidHandle {
+			if cur == nil || cur.rumbleGen != gen || !cur.canWrite {
 				m.mu.Unlock()
 				return
 			}
 			cur.rumbleTimer = nil
 			stopPkt := cur.buildRumblePacketLocked(0, 0)
-			stopFH := cur.fileHandle
 			m.mu.Unlock()
-			if len(stopPkt) > 0 {
-				writeWindowsHID(stopFH, stopPkt)
-			}
+			cur.writeReport(stopPkt)
 		})
 	}
 	m.mu.Unlock()
 
-	if len(pkt) > 0 {
-		writeWindowsHID(fh, pkt)
-	}
+	dev.writeReport(pkt)
 }
 
 func (m *winHIDManager) stopRumble(id int) {
 	m.mu.Lock()
 	dev := m.findByIDLocked(id)
-	if dev == nil || !dev.canWrite || dev.fileHandle == syscall.InvalidHandle {
+	if dev == nil || !dev.canWrite {
 		m.mu.Unlock()
 		return
 	}
@@ -909,13 +924,10 @@ func (m *winHIDManager) stopRumble(id int) {
 		dev.rumbleTimer = nil
 	}
 	dev.rumbleGen++
-	fh := dev.fileHandle
 	pkt := dev.buildRumblePacketLocked(0, 0)
 	m.mu.Unlock()
 
-	if len(pkt) > 0 {
-		writeWindowsHID(fh, pkt)
-	}
+	dev.writeReport(pkt)
 }
 
 func (d *winHIDDevice) buildRumblePacketLocked(lowFreq, highFreq float32) []byte {
@@ -1069,7 +1081,8 @@ func parseHIDCaps(preparsed []byte) (numButtons int, axes []winHIDAxisSpec, hats
 					lMin = 0
 					lMax = (1 << vc.bitSize) - 1
 				}
-				for u := uMin; u <= uMax; u++ {
+				for u32 := uint32(uMin); u32 <= uint32(uMax); u32++ {
+					u := uint16(u32)
 					if seenUsage[u] {
 						continue
 					}
