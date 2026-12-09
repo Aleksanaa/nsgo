@@ -2,6 +2,7 @@ package harmony_test
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -290,4 +291,67 @@ func TestPackageDeclaresPermissions(t *testing.T) {
 		return
 	}
 	t.Fatal("the HAP has no module.json")
+}
+
+// TestPackageEscapesAppText checks that an app name with JSON syntax makes a
+// module.json and pack.info that still parse.
+func TestPackageEscapesAppText(t *testing.T) {
+	dir := t.TempDir()
+	site := filepath.Join(dir, "web")
+	if err := os.MkdirAll(site, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(site, "index.html"), []byte("<html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	name := `My "App" $1`
+	hap, err := harmony.Package(dir, site, name, "dev.example.quotes", "1.0.0", 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.OpenReader(hap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	files := map[string][]byte{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[f.Name] = data
+	}
+	var module struct {
+		App struct {
+			Label       string `json:"label"`
+			VersionName string `json:"versionName"`
+		} `json:"app"`
+	}
+	if err := json.Unmarshal(files["module.json"], &module); err != nil {
+		t.Fatalf("module.json is not JSON: %v\n%s", err, files["module.json"])
+	}
+	if module.App.Label != name || module.App.VersionName != "1.0.0" {
+		t.Errorf("module.json names %q %q, want %q 1.0.0", module.App.Label, module.App.VersionName, name)
+	}
+	var pack struct {
+		Summary struct {
+			App struct {
+				Version struct {
+					Name string `json:"name"`
+				} `json:"version"`
+			} `json:"app"`
+		} `json:"summary"`
+	}
+	if err := json.Unmarshal(files["pack.info"], &pack); err != nil {
+		t.Fatalf("pack.info is not JSON: %v\n%s", err, files["pack.info"])
+	}
+	if pack.Summary.App.Version.Name != "1.0.0" {
+		t.Errorf("pack.info names version %q, want 1.0.0", pack.Summary.App.Version.Name)
+	}
 }

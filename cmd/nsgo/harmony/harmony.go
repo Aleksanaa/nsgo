@@ -15,6 +15,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -120,6 +121,13 @@ func PackageWithHost(dir, site, hostDir, name, bundle, version string, code int,
 	return packageFrom(dir, site, name, bundle, version, code, os.DirFS(hostDir), ".", false, perms)
 }
 
+// jsonString is s as a JSON string, so an app name or version with JSON
+// syntax keeps the module's JSON valid.
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
 // packageFrom writes the HAP from a host tree and the web build in site.
 // When swap is set, the placeholder bundle is replaced by bundle in every
 // host file, the bytecode included; otherwise the host already carries the
@@ -166,17 +174,17 @@ func packageFrom(dir, site, name, bundle, version string, code int, hfs fs.FS, r
 		switch n {
 		case "module.json":
 			s := string(data)
-			s = reName.ReplaceAllString(s, "\"versionName\":\""+version+"\"")
-			s = reCode.ReplaceAllString(s, "\"versionCode\":"+strconv.Itoa(code))
-			s = reLabel.ReplaceAllString(s, "\"label\":\""+name+"\"")
+			s = reName.ReplaceAllLiteralString(s, "\"versionName\":"+jsonString(version))
+			s = reCode.ReplaceAllLiteralString(s, "\"versionCode\":"+strconv.Itoa(code))
+			s = reLabel.ReplaceAllLiteralString(s, "\"label\":"+jsonString(name))
 			if len(perms) > 0 {
 				s = addPermissions(s, perms)
 			}
 			data = []byte(s)
 		case "pack.info":
 			s := string(data)
-			s = rePackVer.ReplaceAllString(s,
-				"\"version\":{\"code\":"+strconv.Itoa(code)+",\"name\":\""+version+"\"}")
+			s = rePackVer.ReplaceAllLiteralString(s,
+				"\"version\":{\"code\":"+strconv.Itoa(code)+",\"name\":"+jsonString(version)+"}")
 			data = []byte(s)
 		}
 		if err := add(n, data); err != nil {
