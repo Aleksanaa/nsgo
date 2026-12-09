@@ -235,8 +235,10 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 		// A touchscreen's fingers are reported by their sequences (touch.go).
 		w.touch(w.fingers.Down(w.listensTouches(), at))
 	}
-	// A press on the surface leaves the focused field or page, but not a press on the focused field itself, which the test host's presses bring here after giving it the focus. A focused control keeps the focus, as on the other desktops: a press does not move it, and a handler that wants it elsewhere focuses that view itself.
-	if f := w.focusedEntry(); f != nil && !w.onEntry(f, at) || w.focusedWeb() != nil {
+	// A press on the surface leaves the focused field or page, unless it hits
+	// the focused field itself or a NoFocus control (such as a suggestion row
+	// or toolbar button) that intentionally keeps keyboard focus in the field.
+	if f := w.focusedEntry(); (f != nil && !w.onEntry(f, at) || w.focusedWeb() != nil) && !w.keepsFocusOnPress(at) {
 		w.focusEntry(nil)
 	}
 	w.pressOutside(at)
@@ -272,6 +274,22 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 	if button == 1 && !w.pressConsumed {
 		w.startLongPress(at)
 	}
+}
+
+// keepsFocusOnPress reports whether a press at at hits a NoFocus interactive
+// view (such as a suggestion row or toolbar button) that should leave a
+// focused text field undisturbed.
+func (w *window) keepsFocusOnPress(at driver.Point) bool {
+	root := w.view(w.root)
+	if root == nil {
+		return false
+	}
+	v := hit(root, at, func(v *view) bool {
+		m := v.events
+		return v.kind == driver.KindInput || v.kind == driver.KindWeb ||
+			m.Has(driver.EventPress) || m.Has(driver.EventLongPress) || m.Has(driver.EventPressDown) || m.Has(driver.EventPressUp)
+	})
+	return v != nil && v.props.NoFocus
 }
 
 // pressEdge reports kind, a press going down or up at at, to the innermost
