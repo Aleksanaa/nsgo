@@ -44,6 +44,8 @@ type Options struct {
 	// TitleBar and TitleBarHeight open the main window with its title bar so (nsgo.WindowTitleBar).
 	TitleBar       driver.TitleBarStyle
 	TitleBarHeight driver.Points
+	// NativeInactiveAppearance is the main window's (nsgo.WindowNativeInactiveAppearance).
+	NativeInactiveAppearance bool
 	// ID names the app's directories and storage (engine.AppDirs).
 	ID string
 	// Updates is the build's update channel and defaults.
@@ -249,6 +251,8 @@ type surface struct {
 	// embedded is set for a host's view (NewView): the host owns the
 	// window, its chrome and the menu bar.
 	embedded bool
+	// nativeInactiveAppearance leaves the window's appearance to AppKit even when it shows Liquid Glass.
+	nativeInactiveAppearance bool
 	// glassActive is set once the window keeps its glass active.
 	glassActive bool
 	// rtl is the app's direction (driver.ItemDirection), which AppKit's

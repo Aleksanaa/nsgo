@@ -271,6 +271,8 @@ type SurfaceConfig struct {
 	// TitleBar and TitleBarHeight open a window with its title bar so, applied before it first shows, as WindowSetTitleBar's TitleBar and Height set it later, so a hidden title bar never shows the system's first; the platform reports the area its controls keep in Environment.TitleBar from its first report.
 	TitleBar       TitleBarStyle
 	TitleBarHeight Points
+	// NativeInactiveAppearance lets macOS draw inactive chrome and Liquid Glass normally.
+	NativeInactiveAppearance bool
 	// Tray is the tray icon a SurfaceTrayIcon draws.
 	Tray uint32
 	// Scene is the platform's number for the scene a SurfaceScene shows in, EventOpenScene's Count.

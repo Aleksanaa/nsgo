@@ -75,6 +75,10 @@ type WindowOptions struct {
 	// TitleBar and TitleBarHeight open the window with its title bar so, as desktop.SetTitleBar sets it later: with TitleBarHidden the content fills the window up to its top edge from its first frame, and the system's title bar never shows first. TitleBarHeight is the app's bar's height, 0 to 200 points, in which the platform centers its window controls; 0 is the platform's. desktop.TitleBar reads TitleBarHeight on top as the content mounts, and the area the platform's controls keep from the first frame the window shows.
 	TitleBar       TitleBarStyle
 	TitleBarHeight Points
+	// NativeInactiveAppearance lets AppKit dim both Liquid Glass and the title
+	// bar when the window is inactive. By default, a window that shows Liquid
+	// Glass keeps both looking active. Only macOS 26 and later use this option.
+	NativeInactiveAppearance bool
 }
 
 // PanelDock is the core's part of desktop.PanelDock, which apps use to keep a panel centered along a display's usable edge. Its zero value is undocked.
@@ -197,7 +201,7 @@ func (cx *Scope) openWindow(opts WindowOptions, content func(cx *Scope) Node, ma
 		Width: size.Width, Height: size.Height, Frame: opts.Frame, Hidden: opts.Hidden, Material: opts.Material, Constraints: limits,
 		Workspaces: opts.Workspaces, PointerEvents: cx.windowPointer(opts.PointerEvents),
 		Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Maximized: opts.Maximized && !limits.NoMaximize,
-		TitleBar: opts.TitleBar, TitleBarHeight: titleBarHeight(opts.TitleBarHeight), Main: main}, content)
+		TitleBar: opts.TitleBar, TitleBarHeight: titleBarHeight(opts.TitleBarHeight), NativeInactiveAppearance: opts.NativeInactiveAppearance, Main: main}, content)
 	if opts.Key != "" {
 		w.key = opts.Key
 		if rt.keyed == nil {

@@ -46,7 +46,7 @@ func startOwn(app engine.App, opts Options) *surface {
 		Windows: &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height, Frame: opts.Frame,
 			Material: opts.Material, Constraints: opts.Constraints, Transparent: opts.Transparent, NoShadow: opts.NoShadow,
 			SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Hidden: opts.Hidden, Maximized: opts.Maximized,
-			TitleBar: opts.TitleBar, TitleBarHeight: opts.TitleBarHeight}}
+			TitleBar: opts.TitleBar, TitleBarHeight: opts.TitleBarHeight, NativeInactiveAppearance: opts.NativeInactiveAppearance}}
 	eopts.SetDirs(engine.AppDirs(opts.ID))
 	eopts.UserDir = engine.SystemUserDir(nil)
 	downloadDir := eopts.DataDir
@@ -126,6 +126,7 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 	window.Send(sel("setReleasedWhenClosed:"), false)
 	s := newSurface(opts, false)
 	s.id, s.kind, s.hideOnBlur, s.noActivate = cfg.ID, cfg.Kind, cfg.HideOnBlur, cfg.NoActivate
+	s.nativeInactiveAppearance = cfg.NativeInactiveAppearance
 	// The engine pins the environment of every surface it attaches, so a window reads its reduced motion as the app does: a test's pin, not the machine's setting.
 	s.envPin = o.envPin
 	s.dock = cfg.Dock

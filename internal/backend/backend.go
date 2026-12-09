@@ -63,6 +63,8 @@ type Options struct {
 	// TitleBar and TitleBarHeight open the main window with its title bar so (nsgo.WindowTitleBar).
 	TitleBar       core.TitleBarStyle
 	TitleBarHeight core.Points
+	// NativeInactiveAppearance is the main window's (nsgo.WindowNativeInactiveAppearance).
+	NativeInactiveAppearance bool
 	// Parent is the window NewView's view is made in (Windows).
 	Parent uintptr
 }

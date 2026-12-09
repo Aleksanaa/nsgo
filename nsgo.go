@@ -152,6 +152,14 @@ func WindowTitleBar(style core.TitleBarStyle, height core.Points) Option {
 	return func(o *options) { o.platform.TitleBar, o.platform.TitleBarHeight = style, height }
 }
 
+// WindowNativeInactiveAppearance lets AppKit draw the main window's Liquid
+// Glass and title bar in their native inactive state, as
+// desktop.WindowOptions.NativeInactiveAppearance does for other windows.
+// Only macOS 26 and later use this option.
+func WindowNativeInactiveAppearance() Option {
+	return func(o *options) { o.platform.NativeInactiveAppearance = true }
+}
+
 // WindowConstraints limits the main window's content size and what the
 // user may do to it: desktop.SetWindowConstraints says how, and changes
 // them later. desktop.OpenWindow's windows take their own from

@@ -60,6 +60,8 @@ nsgo.Run(App, nsgo.WindowTitleBar(core.TitleBarHidden, 40))
 
 `desktop.TitleBar` reads the bar's height and where the window controls sit. Without a menu bar, Alt or F10 opens the application menu on Windows and Linux.
 
+On macOS 26 and later, a window with Liquid Glass keeps its glass and title bar looking active even when the window loses focus. Set `NativeInactiveAppearance: true` in `desktop.WindowOptions` or pass `nsgo.WindowNativeInactiveAppearance()` for the main window to let AppKit dim both normally. This does not change other windows or an embedding host's chrome.
+
 ## Transparent windows
 
 `desktop.WindowOptions{Transparent: true}` (or `nsgo.WindowTransparent()`) draws no background, so the desktop shows wherever the app draws nothing, as for a desktop pet. `NoShadow` drops the shadow, and `SkipTaskbar` keeps it off the taskbar. `desktop.CanMakeWindowsTransparent` says whether the current window supports it, and `desktop.Capabilities(cx).Transparent` whether a window or panel opened in this session will.

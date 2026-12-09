@@ -15,6 +15,92 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
+// AppKit uses the window's active appearance for both its chrome and its
+// Liquid Glass. Query that state directly without taking the user's focus.
+func TestLiquidGlassNativeInactiveAppearance(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		glassClass := apple.Class("NSGlassEffectView")
+		if glassClass == 0 {
+			t.Skip("NSGlassEffectView requires macOS 26 or later")
+		}
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		host := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 200, 120), uint(styleTitled|styleClosable), uint(2), false)
+		host.Send(sel("setReleasedWhenClosed:"), false)
+		defer host.Send(selRelease)
+		defer host.Send(sel("close"))
+		active := sel("_hasActiveAppearance")
+		for _, selector := range []objc.SEL{active, sel("_setForceMainAppearance:")} {
+			if !objc.Send[bool](host, sel("respondsToSelector:"), selector) {
+				t.Skip("AppKit does not expose the active appearance selectors")
+			}
+		}
+		hostWasActive := objc.Send[bool](host, active)
+		glass := func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Width: core.Pt(80), Height: core.Pt(48), GlassEffect: core.GlassRegular}}
+		}
+		hasGlass := func(s *surface) bool {
+			for _, v := range s.views {
+				if v != nil && v.backdrop != 0 && objc.Send[bool](v.backdrop, sel("isKindOfClass:"), glassClass) {
+					return true
+				}
+			}
+			return false
+		}
+		embedded := NewView(glass, Options{})
+		defer embedded.Close()
+		host.Send(sel("setContentView:"), objc.ID(embedded.Handle()))
+
+		const mainTitle, optedOutTitle, defaultTitle = "Glass main", "Glass opt-out", "Glass default"
+		previousOwn, previousDir, previousID, previousCache := own, macDownloadDir, macDownloadID, macCacheDir
+		owner := startOwn(core.AppRoot(func(cx *core.Scope) {
+			cx.SetMainView(glass)
+			cx.OpenWindow(core.WindowOptions{Title: optedOutTitle, Hidden: true, NativeInactiveAppearance: true}, glass)
+			cx.OpenWindow(core.WindowOptions{Title: defaultTitle, Hidden: true}, glass)
+		}), Options{Title: mainTitle, Width: 200, Height: 120, Hidden: true, NativeInactiveAppearance: true})
+		defer func() {
+			for s := range surfaces {
+				if s.windowOwner == owner {
+					s.destroy()
+				}
+			}
+			owner.destroy()
+			own, macDownloadDir, macDownloadID, macCacheDir = previousOwn, previousDir, previousID, previousCache
+		}()
+
+		windows := make(map[string]objc.ID, 3)
+		if !panelTestPump(func() bool {
+			for s := range surfaces {
+				if s.windowOwner == owner && s.window != 0 && hasGlass(s) {
+					windows[apple.GoString(s.window.Send(sel("title")))] = s.window
+				}
+			}
+			return len(windows) == 3 && hasGlass(embedded.s)
+		}, 3*time.Second) {
+			t.Fatalf("Liquid Glass did not mount in all four windows (app windows: %v, embedded: %v)", windows, hasGlass(embedded.s))
+		}
+		check := func(w objc.ID, label string, wantActive bool) {
+			t.Helper()
+			if w == 0 || w.Send(sel("standardWindowButton:"), uint(0)) == 0 {
+				t.Fatalf("%s is missing its native close button", label)
+			}
+			if objc.Send[bool](w, sel("isKeyWindow")) || objc.Send[bool](w, sel("isMainWindow")) {
+				t.Fatalf("%s took focus", label)
+			}
+			if got := objc.Send[bool](w, active); got != wantActive {
+				t.Errorf("%s active appearance = %t, want %t", label, got, wantActive)
+			}
+		}
+		check(windows[mainTitle], mainTitle, false)
+		check(windows[optedOutTitle], optedOutTitle, false)
+		check(windows[defaultTitle], defaultTitle, true)
+		check(host, "embedded host", hostWasActive)
+	})
+}
+
 func TestMaterialCode(t *testing.T) {
 	cases := map[driver.WindowMaterial]int{
 		driver.WindowMaterialWindow:       12,
