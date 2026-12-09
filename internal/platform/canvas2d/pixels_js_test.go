@@ -57,7 +57,7 @@ func TestTintedImageReadsForeignImageData(t *testing.T) {
 		return scratch
 	}}
 	tint := driver.Color(0xff8040ff)
-	got := p.tintedImage(js.Global().Get("Object").New(), 2, 2, tint)
+	got := p.tintedImage(js.Global().Get("Object").New(), 2, 2, tint, driver.ImageColorSpaceSRGB)
 	if !got.Truthy() {
 		t.Fatal("tintedImage returned no canvas")
 	}

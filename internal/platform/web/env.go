@@ -386,6 +386,7 @@ func (s *surface) environment() driver.Environment {
 		AudioSchedule:         webAudioAvailable(),
 		CanLockPointer:        webCanLockPointer(s.doc),
 		CanRenderDrawings:     true,
+		WideColor:             webWideColor(g, s.doc),
 		AudioPlaybackControls: webAudioAvailable(),
 		AudioRequiresGesture:  webAudioAvailable() && !s.audioGesture,
 		HapticPatterns:        hapticPatternsAvailable(nav),
@@ -546,4 +547,30 @@ func (s *surface) localeSettings(locale string) driver.LocaleSettings {
 	}
 	s.watch.settingsFor, s.watch.settings = locale, out
 	return out
+}
+
+// webWideColor reports whether the browser reports a P3 display gamut and its
+// 2D canvas accepts a display-p3 rendering context.
+func webWideColor(g, doc js.Value) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	mm := g.Get("matchMedia")
+	if mm.Type() != js.TypeFunction || !mm.Invoke("(color-gamut: p3)").Get("matches").Bool() {
+		return false
+	}
+	if !doc.Truthy() {
+		return false
+	}
+	probe := doc.Call("createElement", "canvas")
+	probe.Set("width", 1)
+	probe.Set("height", 1)
+	ctx := probe.Call("getContext", "2d", map[string]any{"colorSpace": "display-p3"})
+	if !ctx.Truthy() || ctx.Get("getContextAttributes").Type() != js.TypeFunction {
+		return false
+	}
+	attrs := ctx.Call("getContextAttributes")
+	return attrs.Truthy() && attrs.Get("colorSpace").String() == "display-p3"
 }

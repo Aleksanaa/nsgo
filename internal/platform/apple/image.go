@@ -25,10 +25,12 @@ var (
 	cfDataCreate                 func(alloc uintptr, bytes *byte, n int) uintptr
 	cfDictionaryGetValue         func(dict, key uintptr) uintptr
 	cfNumberGetValue             func(num uintptr, kind int, value unsafe.Pointer) bool
-	cgImageGetWidth              func(uintptr) int
-	cgImageGetHeight             func(uintptr) int
-	cgImageGetAlphaInfo          func(uintptr) uint32
-	cgImageSourceCreateWithData  func(data, options uintptr) uintptr
+	cgImageGetWidth                 func(uintptr) int
+	cgImageGetHeight                func(uintptr) int
+	cgImageGetAlphaInfo             func(uintptr) uint32
+	cgImageGetColorSpace            func(uintptr) uintptr
+	cgImageCreateCopyWithColorSpace func(image, space uintptr) uintptr
+	cgImageSourceCreateWithData     func(data, options uintptr) uintptr
 	cgImageSourceCopyProperties  func(src uintptr, i int, options uintptr) uintptr
 	cgImageSourceCreateImage     func(src uintptr, i int, options uintptr) uintptr
 	cgImageSourceCreateThumbnail func(src uintptr, i int, options uintptr) uintptr
@@ -73,6 +75,8 @@ func loadImage(cf, cg uintptr) {
 	reg(&cgImageGetWidth, cg, "CGImageGetWidth")
 	reg(&cgImageGetHeight, cg, "CGImageGetHeight")
 	reg(&cgImageGetAlphaInfo, cg, "CGImageGetAlphaInfo")
+	reg(&cgImageGetColorSpace, cg, "CGImageGetColorSpace")
+	reg(&cgImageCreateCopyWithColorSpace, cg, "CGImageCreateCopyWithColorSpace")
 	reg(&cgColorSpaceCreateWithName, cg, "CGColorSpaceCreateWithName")
 	reg(&cgDataProviderCreateWithData, cg, "CGDataProviderCreateWithCFData")
 	reg(&cgImageCreate, cg, "CGImageCreate")
@@ -468,28 +472,74 @@ func DecodeStillRGBA(data []byte, cover int, scale float32) (*StillRGBA, error) 
 	}, nil
 }
 
+// cgColorSpace returns the CoreGraphics CGColorSpaceRef for cs, defaulting to
+// sRGB for ImageColorSpaceSRGB or if the requested named space is unavailable.
+func cgColorSpace(cs driver.ImageColorSpace) uintptr {
+	switch cs {
+	case driver.ImageColorSpaceDisplayP3:
+		ensureHDRColorSpaces()
+		if cgDisplayP3 != 0 {
+			return cgDisplayP3
+		}
+	case driver.ImageColorSpaceExtendedLinearSRGB:
+		ensureHDRColorSpaces()
+		if cgExtendedLinearSRGB != 0 {
+			return cgExtendedLinearSRGB
+		}
+	}
+	return srgb
+}
+
+// retagColorSpace returns a CGImage re-tagged with cs (releasing img when a
+// copy is created), or img unchanged when cs is sRGB or retagging fails.
+func retagColorSpace(img uintptr, cs driver.ImageColorSpace) uintptr {
+	if img == 0 || cs == driver.ImageColorSpaceSRGB {
+		return img
+	}
+	space := cgColorSpace(cs)
+	if space == 0 || cgImageGetColorSpace(img) == space {
+		return img
+	}
+	if tagged := cgImageCreateCopyWithColorSpace(img, space); tagged != 0 {
+		Release(img)
+		return tagged
+	}
+	return img
+}
+
 // RGBAImage returns a CGImage of a copy of pix, premultiplied RGBA rows of w
 // pixels, or 0. The caller releases it with Release.
 func RGBAImage(pix []byte, w, h int) uintptr { return rgbaImage(pix, w, h) }
 
 // rgbaImage returns a CGImage of a copy of pix, premultiplied RGBA rows of w pixels, or 0.
 func rgbaImage(pix []byte, w, h int) uintptr {
+	return rgbaImageWithSpace(pix, w, h, srgb)
+}
+
+func rgbaImageInSpace(pix []byte, w, h int, cs driver.ImageColorSpace) uintptr {
+	return rgbaImageWithSpace(pix, w, h, cgColorSpace(cs))
+}
+
+func rgbaImageWithSpace(pix []byte, w, h int, space uintptr) uintptr {
 	if w <= 0 || h <= 0 || len(pix) < w*h*4 {
 		return 0
+	}
+	if space == 0 {
+		space = srgb
 	}
 	cfData := cfDataCreate(0, &pix[0], w*h*4)
 	defer Release(cfData)
 	provider := cgDataProviderCreateWithData(cfData)
 	defer Release(provider)
 	const premultipliedLast = 1
-	return cgImageCreate(w, h, 8, 32, w*4, srgb, premultipliedLast, provider, 0, true, 0)
+	return cgImageCreate(w, h, 8, 32, w*4, space, premultipliedLast, provider, 0, true, 0)
 }
 
 // pixelsImage makes a CGImage of src's pixels, as the core copied them, blurred as r asks: at once, on the main thread, with no load or decode. Its natural size is the one src declares, else a point a pixel.
 func pixelsImage(src driver.ImageSource, r request) decoded {
 	p := src.Pixels
 	w, h := p.Rect.Dx(), p.Rect.Dy()
-	img := rgbaImage(p.Pix, w, h)
+	img := rgbaImageInSpace(p.Pix, w, h, src.ColorSpace)
 	if img == 0 {
 		return decoded{}
 	}

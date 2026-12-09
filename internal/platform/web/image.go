@@ -138,13 +138,13 @@ func (p *picture) load(s *surface, v *view, src driver.ImageSource) bool {
 	if src.Pixels != nil {
 		b := src.Pixels.Rect
 		p.pixels = driver.Size{Width: driver.Points(b.Dx()), Height: driver.Points(b.Dy())}
-		if p.bitmap == nil {
+		if p.bitmap == nil || p.bitmap.colorSpace != src.ColorSpace {
 			p.release()
 			el := p.layer.Get("ownerDocument").Call("createElement", "canvas")
 			el.Set("className", "nsgo-el")
 			el.Call("setAttribute", "aria-hidden", "true")
 			p.layer.Call("appendChild", el)
-			p.bitmap = newPixelCanvas(el)
+			p.bitmap = newPixelCanvasInSpace(el, src.ColorSpace)
 			p.bitmapCSS = newCSSBox(el)
 		}
 		return false
@@ -211,7 +211,8 @@ func (p *picture) load(s *surface, v *view, src driver.ImageSource) bool {
 
 func sameSource(a, b driver.ImageSource) bool {
 	return a.URI == b.URI && len(a.Data) == len(b.Data) && (len(a.Data) == 0 || &a.Data[0] == &b.Data[0]) &&
-		a.Compressed.Same(b.Compressed) && a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version
+		a.Compressed.Same(b.Compressed) && a.Pixels == b.Pixels && a.Offscreen.Same(b.Offscreen) && a.Version == b.Version &&
+		a.ColorSpace == b.ColorSpace
 }
 
 // imageURL returns where the browser loads encoded src from: an object URL

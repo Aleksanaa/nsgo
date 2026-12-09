@@ -1887,9 +1887,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | (switchControl ? Protocol.A11Y_SWITCH_CONTROL : 0));
             // Optional trailing audio state byte: whether another app's music is active (AudioManager.isMusicActive).
             d.writeByte(Audio.otherAudioPlaying(getContext()) ? 1 : 0);
-            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2 and Protocol.CAP_COMPRESSED_ASTC.
+            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC and Protocol.CAP_WIDE_COLOR.
+            boolean wideColor = Build.VERSION.SDK_INT >= 26 && config.isScreenWideColorGamut();
             d.writeByte((GpuView.available(getContext()) ? Protocol.CAP_COMPRESSED_ETC2 : 0)
-                    | (CompressedCanvasBlitter.supportsASTC(getContext()) ? Protocol.CAP_COMPRESSED_ASTC : 0));
+                    | (CompressedCanvasBlitter.supportsASTC(getContext()) ? Protocol.CAP_COMPRESSED_ASTC : 0)
+                    | (wideColor ? Protocol.CAP_WIDE_COLOR : 0));
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

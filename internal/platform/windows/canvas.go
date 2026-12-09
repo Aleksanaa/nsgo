@@ -1108,7 +1108,9 @@ func (c *canvasPlayer) image(op *driver.DrawOp) {
 		})
 		return
 	}
-	s := c.p.canvasImage(*imgSrc)
+	effSrc := *imgSrc
+	effSrc.ColorSpace = c.drawing.ImageColorSpace(op)
+	s := c.p.canvasImage(effSrc)
 	if s == nil || s.pic == nil {
 		c.waited = c.waited || (s != nil && s.load != nil)
 		return
@@ -1160,7 +1162,7 @@ func (s *imageSlot) canvasBitmap(dc *comObject, op *driver.DrawOp) *comObject {
 	src := s.pic.frames[0].Pix
 	pix := make([]byte, len(src))
 	driver.TintImagePixels(pix, src, op.Color, true, true)
-	s.canvasTint = pictureBitmap(dc, s.pic, pix)
+	s.canvasTint = pictureBitmap(dc, s.pic, pix, s.src.ColorSpace)
 	s.canvasTintColor, s.canvasTintGeneration = op.Color, gfxGeneration
 	return s.canvasTint
 }
@@ -1405,7 +1407,7 @@ func pixelCount(p *image.RGBA) int { return p.Rect.Dx() * p.Rect.Dy() }
 // canvasFrame returns the slot of src's pixels, made at once. The window keeps the latest few, by the core's copy, the most recently drawn last: a canvas that draws again at the same versions makes none anew, and the rest go, as each version is a copy of its own.
 func (w *window) canvasFrame(src driver.ImageSource) *imageSlot {
 	for i, s := range w.canvasFrames {
-		if s.src.Pixels == src.Pixels {
+		if s.src.Pixels == src.Pixels && s.src.ColorSpace == src.ColorSpace {
 			copy(w.canvasFrames[i:], w.canvasFrames[i+1:])
 			w.canvasFrames[len(w.canvasFrames)-1] = s
 			return s

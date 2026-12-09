@@ -48,6 +48,7 @@ d.DrawSVGIn(badge, 12, 12, 180, 60)
 ```
 
 - `SetImageSmoothing(false)` keeps pixel art sharp.
+- `ImageSource.ColorSpace` and `Drawing.SetColorSpace` tag pixel buffers and canvas image draws as `core.ImageColorSpaceSRGB` (the default), `core.ImageColorSpaceDisplayP3` or `core.ImageColorSpaceExtendedLinearSRGB` on Apple, Windows, Android and the web; Linux (Cairo) draws sRGB only. Check `cx.Env().WideColor()` to see whether the current surface can display colors outside sRGB.
 - `DrawAtlas` draws many sprites from one image with per-sprite 2×3 affine transforms (`core.AtlasTransform`, including mirroring) and multiply tint colors (`core.AtlasSprite`); `DrawVertices` draws a textured mesh; `DrawTintedImage` tints one.
 - `SetTextRendering(core.TextRenderingGeometricPrecision)` lets moving text glide instead of snapping to pixels.
 

@@ -67,7 +67,7 @@ func (s *surface) paintChange(v *view) {
 	if !reached {
 		return
 	}
-	ctx := v.inner.Call("getContext", "2d")
+	ctx := canvas2d.Context2D(v.inner, canvasContextSpace(v.canvasWide))
 	ctx.Call("save")
 	ctx.Call("setTransform", 1, 0, 0, 1, 0, 0)
 	ctx.Call("beginPath")
@@ -138,6 +138,45 @@ type canvasRect struct {
 	x, y, w, h float64
 }
 
+func canvasContextSpace(wide bool) driver.ImageColorSpace {
+	if wide {
+		return driver.ImageColorSpaceDisplayP3
+	}
+	return driver.ImageColorSpaceSRGB
+}
+
+func drawingNeedsWideColor(d *driver.Drawing) bool {
+	if d == nil {
+		return false
+	}
+	for i := range d.Ops {
+		if d.ImageColorSpace(&d.Ops[i]) == driver.ImageColorSpaceDisplayP3 {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureCanvasColorSpace swaps v.inner to a fresh <canvas> element when
+// switching between sRGB and Display P3, since a browser locks a <canvas>'s
+// 2D context color space on the first getContext("2d") call.
+func (s *surface) ensureCanvasColorSpace(v *view, wantWide bool) {
+	if v.canvasWide == wantWide || !v.inner.Truthy() {
+		return
+	}
+	parent := v.inner.Get("parentNode")
+	if !parent.Truthy() {
+		v.canvasWide = wantWide
+		return
+	}
+	fresh := s.doc.Call("createElement", "canvas")
+	fresh.Set("className", v.inner.Get("className"))
+	fresh.Get("style").Set("cssText", v.inner.Get("style").Get("cssText"))
+	parent.Call("replaceChild", fresh, v.inner)
+	v.inner = fresh
+	v.canvasWide = wantWide
+}
+
 func (r canvasRect) contains(o canvasRect) bool {
 	if o.w <= 0 || o.h <= 0 {
 		return true
@@ -174,11 +213,12 @@ func (s *surface) paint(v *view) {
 		}
 	}
 	pw, ph := int(math.Ceil(tile.w*ratio)), int(math.Ceil(tile.h*ratio))
+	s.ensureCanvasColorSpace(v, drawingNeedsWideColor(v.drawing))
 	// Setting the size clears the canvas and resets its context.
 	v.inner.Set("width", pw)
 	v.inner.Set("height", ph)
 	if pw > 0 && ph > 0 {
-		ctx := v.inner.Call("getContext", "2d")
+		ctx := canvas2d.Context2D(v.inner, canvasContextSpace(v.canvasWide))
 		// Bracket the full play with save/restore so the context returns to its defaults before any subsequent partial replay.
 		ctx.Call("save")
 		ctx.Call("setTransform", ratio, 0, 0, ratio, -tile.x*ratio, -tile.y*ratio)

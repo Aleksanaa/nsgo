@@ -671,6 +671,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.trimMemoryCap.Store(trimMemorySupported(third, fifth))
 			s.compressedETC2.Store(sixth&capCompressedETC2 != 0)
 			s.compressedASTC.Store(sixth&capCompressedASTC != 0)
+			env.WideColor = sixth&capWideColor != 0
 			// The bulk hello waits for the first environment, which says whether the runtime reads extended messages: one that does not keeps both sides on complete messages (errNoExtendedMessages).
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
 				_ = s.sendExtended(extBulk, func(*writer) {})
@@ -1565,7 +1566,8 @@ type imageView struct {
 	cancel              context.CancelFunc
 	size                driver.Size // the view's, which an SVG is drawn for
 	// A pixel source keeps the same request across frames. A style update with the same copy sends no pixels.
-	pixels *image.RGBA
+	pixels          *image.RGBA
+	pixelColorSpace driver.ImageColorSpace
 }
 
 func (v *imageView) stop() {
@@ -1624,8 +1626,8 @@ func (s *surface) trackImages(tv *treeView, b *driver.MountBatch, frames *[]pixe
 			if px != nil {
 				// A pixel source needs no placeholder, loader or load events.
 				source, placeholder = driver.ImageSource{}, driver.ImageSource{}
-				if px != v.pixels {
-					*frames = append(*frames, pixelFrame{item: i, pixels: px})
+				if px != v.pixels || c.Source.ColorSpace != v.pixelColorSpace {
+					*frames = append(*frames, pixelFrame{item: i, pixels: px, colorSpace: c.Source.ColorSpace})
 				}
 			}
 			// A decoded source turning nearest reloads at its full size; pixels are never downsampled.
@@ -1641,7 +1643,7 @@ func (s *surface) trackImages(tv *treeView, b *driver.MountBatch, frames *[]pixe
 					loads = append(loads, imageLoad{ctx, tv.id, it.ID, v.request, source, placeholder, v.events, v.size})
 				}
 			}
-			v.pixels = px
+			v.pixels, v.pixelColorSpace = px, c.Source.ColorSpace
 			v.sampling = c.Sampling
 			requests = append(requests, v.request)
 		}

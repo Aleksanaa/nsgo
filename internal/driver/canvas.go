@@ -59,7 +59,8 @@ type Drawing struct {
 	// chained Bind leaves the preceding op untouched.
 	noBind bool
 
-	sampling ImageSampling
+	sampling   ImageSampling
+	colorSpace ImageColorSpace
 	// shader shades the images drawn (SetShader).
 	shader        *Shader
 	shaded        bool
@@ -194,6 +195,7 @@ func (d *Drawing) Reset() {
 	d.pathAside = false
 	d.noBind = false
 	d.sampling = ImageSamplingSmooth
+	d.colorSpace = ImageColorSpaceSRGB
 	d.shader = nil
 	d.shaded = false
 	d.textRendering = TextRenderingAuto
@@ -205,6 +207,7 @@ func (d *Drawing) Reset() {
 // Restore, rather than recording it as an op.
 type savedDrawing struct {
 	sampling      ImageSampling
+	colorSpace    ImageColorSpace
 	shader        *Shader
 	textRendering TextRendering
 }
@@ -220,6 +223,18 @@ func (d *Drawing) Image(op *DrawOp) *ImageSource {
 		return nil
 	}
 	return img
+}
+
+// ImageColorSpace returns the effective color space for op: op.ColorSpace when
+// non-zero, otherwise the referenced ImageSource's ColorSpace.
+func (d *Drawing) ImageColorSpace(op *DrawOp) ImageColorSpace {
+	if op != nil && op.ColorSpace != ImageColorSpaceSRGB {
+		return op.ColorSpace
+	}
+	if src := d.Image(op); src != nil {
+		return src.ColorSpace
+	}
+	return ImageColorSpaceSRGB
 }
 
 // AtlasSprites returns the sprite list recorded for a DrawAtlas op, or nil
@@ -268,7 +283,8 @@ func (d *Drawing) addImage(img ImageSource) int32 {
 func sameDrawingImage(a, b ImageSource) bool {
 	if a.URI != b.URI || a.Size != b.Size || a.Scales != b.Scales ||
 		len(a.Data) != len(b.Data) || (len(a.Data) > 0 && &a.Data[0] != &b.Data[0]) ||
-		a.Pixels != b.Pixels || a.Offscreen != b.Offscreen || a.Version != b.Version {
+		a.Pixels != b.Pixels || a.Offscreen != b.Offscreen || a.Version != b.Version ||
+		a.ColorSpace != b.ColorSpace {
 		return false
 	}
 	if len(a.Variants) == 0 && len(b.Variants) == 0 {
@@ -413,6 +429,9 @@ type DrawOp struct {
 	// ImageIndex is a 1-based index into Drawing.Images (0 means no image).
 	ImageIndex int32
 	Sampling   ImageSampling
+	// ColorSpace overrides the source's ColorSpace for image ops when non-zero
+	// (Drawing.SetColorSpace). The zero value defers to ImageSource.ColorSpace.
+	ColorSpace ImageColorSpace
 	// VertexStart and VertexLen select a DrawVertices op's vertices in Drawing.Vertices.
 	VertexStart int32
 	VertexLen   int32
@@ -984,6 +1003,7 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 	}
 	if o.ImageIndex > 0 {
 		o.Sampling = d.sampling
+		o.ColorSpace = d.colorSpace
 		if d.shader != nil {
 			o.Shader = ShaderPaint{d.shader}
 		}
@@ -997,7 +1017,7 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 }
 
 func (d *Drawing) Save() *Drawing {
-	d.saved = append(d.saved, savedDrawing{d.sampling, d.shader, d.textRendering})
+	d.saved = append(d.saved, savedDrawing{d.sampling, d.colorSpace, d.shader, d.textRendering})
 	return d.op(DrawOp{Kind: DrawSave})
 }
 
@@ -1006,7 +1026,7 @@ func (d *Drawing) Restore() *Drawing {
 		s := d.saved[n-1]
 		d.saved[n-1] = savedDrawing{}
 		d.saved = d.saved[:n-1]
-		d.sampling, d.shader, d.textRendering = s.sampling, s.shader, s.textRendering
+		d.sampling, d.colorSpace, d.shader, d.textRendering = s.sampling, s.colorSpace, s.shader, s.textRendering
 	}
 	return d.op(DrawOp{Kind: DrawRestore})
 }
@@ -1018,6 +1038,15 @@ func (d *Drawing) SetImageSmoothing(enabled bool) *Drawing {
 	if !enabled {
 		d.sampling = ImageSamplingNearest
 	}
+	return d
+}
+
+// SetColorSpace selects the color space for subsequent image draws. When
+// ImageColorSpaceSRGB (the zero value), each draw uses its ImageSource.ColorSpace;
+// a non-zero value overrides the source's color space. Save and Restore keep
+// this setting.
+func (d *Drawing) SetColorSpace(cs ImageColorSpace) *Drawing {
+	d.colorSpace = cs
 	return d
 }
 

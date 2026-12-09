@@ -1437,7 +1437,11 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 	locale, rtl := apple.Locale()
 	thermal, lowPower := apple.ProcessPower()
 	appearance := apple.GoString(s.native.Send(sel("effectiveAppearance")).Send(sel("name")))
-	displays, displayID := displaySnapshot(s.window.Send(sel("screen")))
+	currentScreen := s.window.Send(sel("screen"))
+	if currentScreen == 0 {
+		currentScreen = objc.ID(apple.Class("NSScreen")).Send(sel("mainScreen"))
+	}
+	displays, displayID := displaySnapshot(currentScreen)
 	probed := driver.EnvLazy(macProbed.Load())
 	var lazyMask driver.EnvLazy
 
@@ -1542,6 +1546,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		WebInputFeatures:   driver.WebInputFeaturesAll,
 		CanLockPointer:     true,
 		CanRenderDrawings:  true,
+		WideColor:          screenWideColor(currentScreen),
 		HasWebView:         true,
 		SignInWithApple:    apple.AppleSignInAvailable(),
 		Purchases:          purchasesOK,

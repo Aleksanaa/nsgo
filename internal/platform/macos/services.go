@@ -607,6 +607,17 @@ func displaySnapshot(current objc.ID) ([]driver.DisplayInfo, string) {
 	return out, currentID
 }
 
+func screenWideColor(screen objc.ID) bool {
+	if screen == 0 {
+		return false
+	}
+	const nsDisplayGamutP3 = 2
+	if objc.Send[bool](screen, sel("respondsToSelector:"), sel("canRepresentDisplayGamut:")) {
+		return objc.Send[bool](screen, sel("canRepresentDisplayGamut:"), int64(nsDisplayGamutP3))
+	}
+	return false
+}
+
 func screenHDR(screen objc.ID) (hdr, supported bool, headroom float32) {
 	if screen == 0 {
 		return false, false, 0

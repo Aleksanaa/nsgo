@@ -49,7 +49,9 @@ func (c *canvasPlayer) atlas(op *driver.DrawOp) {
 		c.atlasImages(op, sprites)
 		return
 	}
-	s := c.p.canvasImage(*imgSrc)
+	effSrc := *imgSrc
+	effSrc.ColorSpace = c.drawing.ImageColorSpace(op)
+	s := c.p.canvasImage(effSrc)
 	if s == nil || s.pic == nil {
 		c.waited = c.waited || (s != nil && s.load != nil)
 		return
@@ -83,7 +85,7 @@ func (c *canvasPlayer) atlas(op *driver.DrawOp) {
 				src := s.pic.frames[0].Pix
 				pix := make([]byte, len(src))
 				driver.TintImagePixels(pix, src, rgbTint, true, true)
-				bmp = pictureBitmap(c.p.dc, s.pic, pix)
+				bmp = pictureBitmap(c.p.dc, s.pic, pix, s.src.ColorSpace)
 				if bmp == nil {
 					continue
 				}

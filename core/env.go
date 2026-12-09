@@ -106,6 +106,7 @@ type Env struct {
 	canWatchPointer   *Signal[bool]
 	customCursor      *Signal[bool]
 	canRenderDrawings *Signal[bool]
+	wideColor         *Signal[bool]
 	secureRandom      *Signal[bool]
 	// systemDark is the system's appearance, which a forced one hides.
 	systemDark       bool
@@ -239,6 +240,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		canWatchPointer:           f(),
 		customCursor:              f(),
 		canRenderDrawings:         f(),
+		wideColor:                 f(),
 		secureRandom:              NewSignal(cx, true),
 		appearance:                NewSignal(cx, AppearanceSystem),
 		appleKeys:                 f(),
@@ -400,6 +402,7 @@ func (e *Env) set(v Environment) {
 	e.canWatchPointer.Set(v.CanWatchPointer && !v.Simulated)
 	e.customCursor.Set(supportsCustomCursor(v))
 	e.canRenderDrawings.Set(v.CanRenderDrawings)
+	e.wideColor.Set(v.WideColor)
 	e.secureRandom.Set(!v.WeakRandom)
 	e.material.Set(v.WindowMaterial)
 	e.clear.Set(v.WindowTransparent)
@@ -889,6 +892,12 @@ func (e *Env) SupportsCustomCursor() bool { return e.customCursor.Get() }
 // the web. Elsewhere RenderDrawing fails with CodeUnavailable without asking
 // the platform.
 func (e *Env) CanRenderDrawings() bool { return e.canRenderDrawings.Get() }
+
+// WideColor reports whether this surface can display colors outside sRGB (such
+// as Display P3). It is false on Linux (Cairo is sRGB-only) and on displays or
+// contexts limited to sRGB, so apps can convert wide-gamut images to sRGB
+// instead of letting them clip silently.
+func (e *Env) WideColor() bool { return e.wideColor.Get() }
 
 // HasSecureRandom reports whether crypto/rand, and everything seeded from it (keys, nonces, tokens, math/rand/v2's default source), reads cryptographically secure bytes here. It is true on every target but a mini program or mini game on a host without a secure random source: Alipay, Douyin's sandbox, a Douyin base library before 2.87.0, and Douyin mini games, whose API documents none. There the app still starts, but crypto/rand serves ChaCha20 seeded from weak entropy (the time, performance.now and Math.random), which an attacker who can guess when the app started may reproduce; an app that makes secrets should make them on its server, or refuse the feature, when this is false.
 func (e *Env) HasSecureRandom() bool { return e.secureRandom.Get() }

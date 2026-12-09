@@ -18,6 +18,15 @@ const (
 	ImageSamplingNearest = driver.ImageSamplingNearest
 )
 
+const (
+	// ImageColorSpaceSRGB is standard sRGB (the zero value).
+	ImageColorSpaceSRGB = driver.ImageColorSpaceSRGB
+	// ImageColorSpaceDisplayP3 is Display P3 primaries with the sRGB transfer function.
+	ImageColorSpaceDisplayP3 = driver.ImageColorSpaceDisplayP3
+	// ImageColorSpaceExtendedLinearSRGB is linear-light extended-range sRGB (scRGB).
+	ImageColorSpaceExtendedLinearSRGB = driver.ImageColorSpaceExtendedLinearSRGB
+)
+
 // Block-compressed texture formats accepted by CompressedImage.
 const (
 	CompressedUndefined          = driver.CompressedUndefined

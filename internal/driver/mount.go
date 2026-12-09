@@ -1033,6 +1033,33 @@ const (
 	ImageSamplingNearest
 )
 
+// ImageColorSpace selects the color space of an image source's pixels or a
+// canvas image draw. The zero value is sRGB.
+type ImageColorSpace uint8
+
+const (
+	// ImageColorSpaceSRGB is standard sRGB (the zero value).
+	ImageColorSpaceSRGB ImageColorSpace = iota
+	// ImageColorSpaceDisplayP3 is Display P3 primaries with the sRGB transfer function.
+	ImageColorSpaceDisplayP3
+	// ImageColorSpaceExtendedLinearSRGB is linear-light extended-range sRGB (scRGB).
+	ImageColorSpaceExtendedLinearSRGB
+)
+
+// String returns a human-readable identifier for c.
+func (c ImageColorSpace) String() string {
+	switch c {
+	case ImageColorSpaceSRGB:
+		return "sRGB"
+	case ImageColorSpaceDisplayP3:
+		return "DisplayP3"
+	case ImageColorSpaceExtendedLinearSRGB:
+		return "ExtendedLinearSRGB"
+	default:
+		return "Unknown"
+	}
+}
+
 // ImageConfig is an image view's source and look.
 type ImageConfig struct {
 	Source       ImageSource
@@ -1620,6 +1647,10 @@ type ImageSource struct {
 	// Variants, for a source whose variants are not asset: files (a TSX
 	// bundle's data: URLs), are the URIs of the scales past 1x by scale.
 	Variants map[float32]string
+	// ColorSpace declares the color space of this image source's pixels (zero value is ImageColorSpaceSRGB).
+	// For Pixels buffers and canvas image draws, backends that support wide color tag the image with
+	// this space; Linux (Cairo) draws sRGB only.
+	ColorSpace ImageColorSpace
 	// sourceCheck, when non-nil, validates HTTP redirect hops and local file
 	// re-checks in imageload. Core sets it for restricted scopes via
 	// SetImageSourceCheck.
@@ -1660,22 +1691,25 @@ func (s ImageSource) Density() float32 {
 
 // Key returns a string naming the image s loads, for caches: its URI, a digest of its bytes or compressed blocks, an offscreen canvas's ID and version, or where its pixels are and their version. Bytes are named by what they hold, not where: a collected buffer's address can come back in a new buffer of the same length, which must not be handed the image cached for the old one (#738).
 func (s ImageSource) Key() string {
-	if s.svgKey != "" {
-		return s.svgKey
+	var key string
+	switch {
+	case s.svgKey != "":
+		key = s.svgKey
+	case s.Offscreen != nil:
+		key = fmt.Sprintf("offscreen:%d:%d", s.Offscreen.ID, s.Offscreen.Version)
+	case s.Pixels != nil:
+		key = fmt.Sprintf("pixels:%p:%d", s.Pixels, s.Version)
+	case s.Compressed != nil:
+		key = s.Compressed.Key()
+	case len(s.Data) > 0:
+		key = fmt.Sprintf("data:%x", Sum256(s.Data))
+	default:
+		key = s.URI
 	}
-	if s.Offscreen != nil {
-		return fmt.Sprintf("offscreen:%d:%d", s.Offscreen.ID, s.Offscreen.Version)
+	if key != "" && s.ColorSpace != ImageColorSpaceSRGB {
+		return fmt.Sprintf("%s|cs:%d", key, s.ColorSpace)
 	}
-	if s.Pixels != nil {
-		return fmt.Sprintf("pixels:%p:%d", s.Pixels, s.Version)
-	}
-	if s.Compressed != nil {
-		return s.Compressed.Key()
-	}
-	if len(s.Data) > 0 {
-		return fmt.Sprintf("data:%x", Sum256(s.Data))
-	}
-	return s.URI
+	return key
 }
 
 // Same reports whether s and o load the same image: inline data must be the same bytes, not equal ones, compressed images the same descriptor and backing slices, pixels the same buffer at the same Version, and offscreen canvases the same ID and Version.
@@ -1683,6 +1717,7 @@ func (s ImageSource) Same(o ImageSource) bool {
 	return s.URI == o.URI && s.Size == o.Size && s.Scales == o.Scales && len(s.Data) == len(o.Data) &&
 		(len(s.Data) == 0 || &s.Data[0] == &o.Data[0]) && s.Compressed.Same(o.Compressed) &&
 		s.Pixels == o.Pixels && s.Offscreen.Same(o.Offscreen) && s.Version == o.Version &&
+		s.ColorSpace == o.ColorSpace &&
 		(s.sourceCheck != nil) == (o.sourceCheck != nil) && s.svgKey == o.svgKey
 }
 

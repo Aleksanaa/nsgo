@@ -329,6 +329,7 @@ type view struct {
 	// canvasTile is the drawing-point rectangle painted in inner, and canvasSliced whether inner is positioned as a visible sub-rectangle.
 	canvasTile   canvasRect
 	canvasSliced bool
+	canvasWide   bool
 	// canvasLast are the ops the <canvas> was last played with, bound
 	// arguments in, for the damage of the next change.
 	canvasLast []driver.DrawOp

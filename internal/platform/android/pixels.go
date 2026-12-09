@@ -12,9 +12,10 @@ import (
 // pixelFrame belongs to an item of a mount batch. Canvas frames have the
 // key their draw operations use. An image view has only one frame.
 type pixelFrame struct {
-	item   int
-	key    string
-	pixels *image.RGBA
+	item       int
+	key        string
+	pixels     *image.RGBA
+	colorSpace driver.ImageColorSpace
 }
 
 // trackCanvasPixels names the frames each drawing uses and sends its new
@@ -29,11 +30,15 @@ func (v *treeView) trackCanvasPixels(b *driver.MountBatch, frames *[]pixelFrame)
 		case driver.ItemCanvas:
 			var current map[string]*image.RGBA
 			if it.Drawing != nil {
-				for _, img := range it.Drawing.Images {
-					if img.Pixels == nil {
+				for j := range it.Drawing.Ops {
+					op := &it.Drawing.Ops[j]
+					img := it.Drawing.Image(op)
+					if img == nil || img.Pixels == nil {
 						continue
 					}
-					px, key := img.Pixels, img.Key()
+					eff := *img
+					eff.ColorSpace = it.Drawing.ImageColorSpace(op)
+					px, key := eff.Pixels, eff.Key()
 					if current[key] != nil {
 						continue
 					}
@@ -46,7 +51,7 @@ func (v *treeView) trackCanvasPixels(b *driver.MountBatch, frames *[]pixelFrame)
 					current[key] = px
 					canvases[i] = append(canvases[i], key)
 					if v.canvasPixels[it.ID][key] != px {
-						*frames = append(*frames, pixelFrame{i, key, px})
+						*frames = append(*frames, pixelFrame{i, key, px, eff.ColorSpace})
 					}
 				}
 			}
@@ -84,11 +89,18 @@ func (s *surface) sendBatch(frames []pixelFrame, body func(*writer)) error {
 		header.str(frame.key)
 		header.u32(uint32(px.Rect.Dx()))
 		header.u32(uint32(px.Rect.Dy()))
-		if err := checkMessage(msgPixelFrame, len(header.buf)+len(px.Pix)); err != nil {
+		payload := px.Pix
+		if frame.colorSpace != driver.ImageColorSpaceSRGB {
+			tagged := make([]byte, len(px.Pix)+1)
+			copy(tagged, px.Pix)
+			tagged[len(px.Pix)] = byte(frame.colorSpace)
+			payload = tagged
+		}
+		if err := checkMessage(msgPixelFrame, len(header.buf)+len(payload)); err != nil {
 			log.Printf("nsgo: pixel frame: %v", err)
 			continue
 		}
-		if err := s.sendParts(msgPixelFrame, header.buf, px.Pix); err != nil {
+		if err := s.sendParts(msgPixelFrame, header.buf, payload); err != nil {
 			return err
 		}
 	}

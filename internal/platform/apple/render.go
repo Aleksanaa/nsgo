@@ -177,6 +177,9 @@ func (r *drawingRenderer) image(src driver.ImageSource, ratio float64) *loadedIm
 		}
 		if err == nil {
 			d, err = decode(r.ctx, data, request{mode: driver.Stretch, ratio: key.ratio, scale: uriScale(src.URI)})
+			if err == nil && d.image != 0 && src.ColorSpace != driver.ImageColorSpaceSRGB {
+				d.image = retagColorSpace(d.image, src.ColorSpace)
+			}
 		}
 		if err != nil {
 			d.release()

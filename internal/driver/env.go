@@ -226,6 +226,9 @@ type Environment struct {
 	CustomCursor bool
 	// CanRenderDrawings says ItemRenderDrawing plays a drawing into pixels off the screen here.
 	CanRenderDrawings bool
+	// WideColor says the surface can show colors outside sRGB (such as Display P3).
+	// False on Linux (Cairo is sRGB-only) and on sRGB-only displays or contexts.
+	WideColor bool
 	// WeakRandom says crypto/rand reads bytes from weak entropy here (core.Env.HasSecureRandom): set by the mini-program backend, mini games included, on a host without a secure random source (Alipay, Douyin's sandbox, a Douyin base library before 2.87.0, Douyin mini games, whose API documents none), whose runtime seeds its generator from the time and Math.random rather than refuse to start; false on every other backend, whose crypto/rand is secure.
 	WeakRandom bool
 	// Lazy marks capability groups left deferred from this snapshot so the

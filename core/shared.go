@@ -231,6 +231,8 @@ type (
 	OffscreenCanvas = driver.OffscreenCanvas
 	// ImageSampling selects the filter used when scaling raster images.
 	ImageSampling = driver.ImageSampling
+	// ImageColorSpace selects the color space of an image source's pixels or a canvas image draw.
+	ImageColorSpace = driver.ImageColorSpace
 	// Interpolation maps a node through piecewise-linear ranges.
 	Interpolation = driver.Interpolation
 	// KeyboardAppearance is the look of iOS's keyboard; the default follows the

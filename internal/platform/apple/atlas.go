@@ -100,18 +100,20 @@ func (p *player) atlas(op *driver.DrawOp) {
 	if imgSrc == nil || len(sprites) == 0 {
 		return
 	}
-	if imgSrc.Offscreen != nil {
+	effSrc := *imgSrc
+	effSrc.ColorSpace = p.drawing.ImageColorSpace(op)
+	if effSrc.Offscreen != nil {
 		p.atlasImages(op, sprites)
 		return
 	}
 	var im *loadedImage
 	if p.host.image != nil {
-		im = p.host.image(*imgSrc, p.host.Ratio)
+		im = p.host.image(effSrc, p.host.Ratio)
 		if !im.ready() {
 			return
 		}
 	} else {
-		im = canvasImage(*imgSrc, p.host)
+		im = canvasImage(effSrc, p.host)
 		if !im.ready() {
 			p.waited = p.waited || im == nil || !im.failed
 			return
@@ -121,7 +123,7 @@ func (p *player) atlas(op *driver.DrawOp) {
 		p.drawCompressedMetal(op, im)
 		return
 	}
-	if p.atlasFast(op, imgSrc, sprites, im) {
+	if p.atlasFast(op, &effSrc, sprites, im) {
 		return
 	}
 	p.atlasCG(op, sprites, im)

@@ -913,12 +913,14 @@ func (p *player) image(op *driver.DrawOp) {
 	if imgSrc == nil {
 		return
 	}
+	effSrc := *imgSrc
+	effSrc.ColorSpace = p.drawing.ImageColorSpace(op)
 	var cgImg uintptr
 	var imgWidth float64
 	var points driver.Size
 	var loaded *loadedImage
 	if p.host.image != nil {
-		img := p.host.image(*imgSrc, p.host.Ratio)
+		img := p.host.image(effSrc, p.host.Ratio)
 		if !img.ready() {
 			return
 		}
@@ -927,16 +929,16 @@ func (p *player) image(op *driver.DrawOp) {
 			return
 		}
 		cgImg, imgWidth, points, loaded = img.image, img.width, img.points, img
-	} else if imgSrc.Offscreen != nil {
+	} else if effSrc.Offscreen != nil {
 		var waited bool
-		cgImg, imgWidth, _, points, waited = offscreenImage(*imgSrc, p.host)
+		cgImg, imgWidth, _, points, waited = offscreenImage(effSrc, p.host)
 		p.waited = p.waited || waited
 		if cgImg == 0 {
 			return
 		}
 		defer Release(cgImg)
 	} else {
-		img := canvasImage(*imgSrc, p.host)
+		img := canvasImage(effSrc, p.host)
 		if !img.ready() {
 			p.waited = p.waited || img == nil || !img.failed
 			return
@@ -1075,12 +1077,20 @@ func (img *loadedImage) tinted(tint driver.Color) uintptr {
 	return tinted
 }
 
-// tintedImage returns a new premultiplied sRGB copy of image with its channels multiplied by tint, or 0; the caller releases it.
+// tintedImage returns a new premultiplied copy of image in image's color space (falling back to sRGB) with its channels multiplied by tint, or 0; the caller releases it.
 func tintedImage(image uintptr, tint driver.Color) uintptr {
 	w, h := cgImageGetWidth(image), cgImageGetHeight(image)
 	bitmapsLoaded.Do(loadBitmaps)
 	const premultipliedLast = 1
-	ctx := cgBitmapContextCreate(0, uintptr(w), uintptr(h), 8, uintptr(w*4), srgb, premultipliedLast)
+	space := cgImageGetColorSpace(image)
+	if space == 0 {
+		space = srgb
+	}
+	ctx := cgBitmapContextCreate(0, uintptr(w), uintptr(h), 8, uintptr(w*4), space, premultipliedLast)
+	if ctx == 0 && space != srgb {
+		space = srgb
+		ctx = cgBitmapContextCreate(0, uintptr(w), uintptr(h), 8, uintptr(w*4), space, premultipliedLast)
+	}
 	if ctx == 0 {
 		return 0
 	}
@@ -1089,7 +1099,7 @@ func tintedImage(image uintptr, tint driver.Color) uintptr {
 	data := cgBitmapContextGetData(ctx)
 	pix := unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&data))), w*h*4)
 	driver.TintImagePixels(pix, pix, tint, false, true)
-	return rgbaImage(pix, w, h)
+	return rgbaImageWithSpace(pix, w, h, space)
 }
 
 // canvasImageUse counts the images drawn; canvasPass is its value when the last pass of drawing ended, so images used since are the current pass's, which eviction keeps, and canvasLastPass its value when the pass before ended; canvasPassPosted says an endCanvasPass is posted.
@@ -1322,6 +1332,9 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 			err = loadCompressedCanvas(compLoaded, comp, uriScale(src.URI), src.Size)
 		} else if err == nil {
 			d, err = decode(ctx, data, request{mode: driver.Stretch, ratio: max(host.Ratio, 1), scale: uriScale(src.URI)})
+			if err == nil && d.image != 0 && src.ColorSpace != driver.ImageColorSpaceSRGB {
+				d.image = retagColorSpace(d.image, src.ColorSpace)
+			}
 		}
 		OnMain(func() {
 			cancel()
@@ -1375,8 +1388,9 @@ func canvasImage(src driver.ImageSource, host CanvasHost) *loadedImage {
 var canvasFrames []pixelFrame
 
 type pixelFrame struct {
-	pixels *image.RGBA
-	image  *loadedImage
+	pixels     *image.RGBA
+	colorSpace driver.ImageColorSpace
+	image      *loadedImage
 	// used is canvasImageUse as it was last drawn.
 	used uint64
 }
@@ -1396,7 +1410,7 @@ func pixelCount(p *image.RGBA) int { return p.Rect.Dx() * p.Rect.Dy() }
 func canvasFrame(src driver.ImageSource) *loadedImage {
 	useCanvasImage()
 	for i, f := range canvasFrames {
-		if f.pixels == src.Pixels {
+		if f.pixels == src.Pixels && f.colorSpace == src.ColorSpace {
 			f.used = canvasImageUse
 			copy(canvasFrames[i:], canvasFrames[i+1:])
 			canvasFrames[len(canvasFrames)-1] = f
@@ -1410,7 +1424,7 @@ func canvasFrame(src driver.ImageSource) *loadedImage {
 	}
 	trimCanvasFrames(1, pixelCount(src.Pixels))
 	canvasFramePixels += pixelCount(src.Pixels)
-	canvasFrames = append(canvasFrames, pixelFrame{src.Pixels, im, canvasImageUse})
+	canvasFrames = append(canvasFrames, pixelFrame{src.Pixels, src.ColorSpace, im, canvasImageUse})
 	return im
 }
 

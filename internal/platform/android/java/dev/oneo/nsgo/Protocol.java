@@ -298,6 +298,8 @@ final class Protocol {
     /** The environment's sixth capability byte's bits for a runtime that uploads NSGC ETC2/ASTC compressed canvas textures natively on GLES 3.0 (capCompressedETC2, capCompressedASTC in protocol.go). */
     static final int CAP_COMPRESSED_ETC2 = 1;
     static final int CAP_COMPRESSED_ASTC = 2;
+    /** The environment's sixth capability byte's bit for a device whose screen supports wide color gamut (capWideColor in protocol.go). */
+    static final int CAP_WIDE_COLOR = 4;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;

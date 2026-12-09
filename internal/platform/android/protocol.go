@@ -590,7 +590,8 @@ func readEnvironment(r *reader) driver.Environment {
 	env.InterfaceOrientation = readInterfaceOrientation(r)
 	readAccessibilityFlags(r, &env)
 	env.OtherAudioPlaying = readAudioEnvironmentTail(r)
-	_ = readSixthCapabilities(r)
+	sixth := readSixthCapabilities(r)
+	env.WideColor = sixth&capWideColor != 0
 	return env
 }
 
@@ -668,9 +669,11 @@ func readAudioEnvironmentTail(r *reader) bool {
 }
 
 // capCompressedETC2 and capCompressedASTC are the sixth capability byte's bits for a runtime that uploads NSGC compressed canvas textures natively on OpenGL ES 3.0 (Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC); older runtimes receive CPU-decoded PNGs instead.
+// capWideColor is the sixth capability byte's bit for a device whose screen reports wide color gamut support (Configuration.isScreenWideColorGamut, Protocol.CAP_WIDE_COLOR).
 const (
 	capCompressedETC2 = 1
 	capCompressedASTC = 2
+	capWideColor      = 4
 )
 
 // readSixthCapabilities reads the sixth capability byte after the trailing audio state byte; older runtimes leave it absent and read as 0.

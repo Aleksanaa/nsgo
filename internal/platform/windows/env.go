@@ -253,6 +253,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		WebInputFeatures:      driver.WebInputFeaturesAll,
 		CanLockPointer:        true,
 		CanRenderDrawings:     true,
+		WideColor:             displayWideColor(displays, displayID),
 		OSVersion:             osVersion(),
 		Idiom:                 driver.IdiomDesktop,
 		TitleBar:              w.titleBarArea(),

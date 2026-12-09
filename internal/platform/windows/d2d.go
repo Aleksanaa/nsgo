@@ -96,6 +96,7 @@ const (
 
 	// ID2D1DeviceContext
 	dcCreateBitmap                = 57
+	dcCreateColorContext          = 59
 	dcCreateBitmapFromDxgiSurface = 62
 	dcCreateEffect                = 63
 	dcCreateCommandList           = 67
