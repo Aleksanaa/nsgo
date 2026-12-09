@@ -68,6 +68,7 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_PROCESS_CHANNEL", featProcessChannel)
 	checkBit("FEAT_NATIVE_CHECKPOINT", featNativeCheckpoint)
 	checkBit("FEAT_TEXT_BATCH", featTextBatch)
+	checkBit("FEAT_VIDEO_FRAMES", featVideoFrames)
 }
 
 // TestHandshakeCompatibilityMatrix verifies protocol negotiation across matching peers,

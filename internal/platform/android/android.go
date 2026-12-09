@@ -162,6 +162,8 @@ const (
 	msgEngineHandshake = 48
 	// msgPurchaseReply answers extPurchase or delivers an unsolicited transaction update as JSON (Purchases.java, purchases.go).
 	msgPurchaseReply = 49
+	// msgVideoFrameReply answers extVideoFrame: its request ID, an error ("" for none), the video's display size and length in milliseconds, then the frame as PNG (videoframe.go).
+	msgVideoFrameReply = 50
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -202,6 +204,8 @@ const (
 	extEngineHandshake = 21
 	// extPurchase sends an in-app purchase request as JSON to the embedded host's NsgoBillingBridge (purchases.go, Purchases.java), answered by msgPurchaseReply.
 	extPurchase = 22
+	// extVideoFrame asks the runtime's MediaMetadataRetriever (VideoFrame.java) for a frame for core.ExtractVideoFrame: request ID, position in milliseconds, maximum edge and path, answered by msgVideoFrameReply (videoframe.go).
+	extVideoFrame = 23
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -455,6 +459,7 @@ func connect(opts Options) *surface {
 			driver.ReportAttest(attestUnavailable(msg))
 		}
 	})
+	videoFrames.surface.Store(s)
 	driver.ConnectDownloads(func(command driver.DownloadCommand) error {
 		msg := marshalDownloadCommandJSON(command)
 		err := s.sendExtended(extDownload, func(w *writer) { w.buf = append(w.buf, msg...) })
@@ -867,6 +872,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			driver.ReportGameServices(slices.Clone(payload))
 		case msgAttestReport:
 			driver.ReportAttest(slices.Clone(payload))
+		case msgVideoFrameReply:
+			videoFrames.deliver(slices.Clone(payload))
 		case msgGPUEvent:
 			s.gpuEvent(&r)
 		case msgAudioOutputReport:

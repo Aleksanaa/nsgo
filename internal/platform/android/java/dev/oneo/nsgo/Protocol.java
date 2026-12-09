@@ -177,6 +177,8 @@ final class Protocol {
                 return true;
             case EXT_PURCHASE:
                 return true;
+            case EXT_VIDEO_FRAME:
+                return true;
             default:
                 return false;
         }
@@ -306,8 +308,10 @@ final class Protocol {
     static final long FEAT_PROCESS_CHANNEL = 1L << 4;
     static final long FEAT_NATIVE_CHECKPOINT = 1L << 5;
     static final long FEAT_TEXT_BATCH = 1L << 6;
+    /** Reads EXT_VIDEO_FRAME and answers with VIDEO_FRAME_REPLY (featVideoFrames in handshake.go). */
+    static final long FEAT_VIDEO_FRAMES = 1L << 7;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
-            | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH;
+            | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_VIDEO_FRAMES;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -405,6 +409,8 @@ final class Protocol {
                 | ((payload[offset + 2] & 0xff) << 8)
                 | (payload[offset + 3] & 0xff);
     }
+    /** Asks for a video frame for core.ExtractVideoFrame (VideoFrame): request ID, position in milliseconds, maximum edge and path, answered by VIDEO_FRAME_REPLY. */
+    static final int EXT_VIDEO_FRAME = 23;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_NOW_PLAYING and publishes through a MediaSession (capNowPlaying in protocol.go). */
     static final int CAP_NOW_PLAYING = 4;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_AGE_SIGNALS with Play's Age Signals SDK present (capAgeSignals in protocol.go). */
@@ -551,6 +557,8 @@ final class Protocol {
     static final int ENGINE_HANDSHAKE = 48;
     /** Answers EXT_PURCHASE or delivers an unsolicited transaction update as JSON (Purchases, purchases.go). */
     static final int PURCHASE_REPLY = 49;
+    /** Answers EXT_VIDEO_FRAME: request ID, error ("" for none), display width and height, length in milliseconds, then the frame's PNG (VideoFrame, videoframe.go). */
+    static final int VIDEO_FRAME_REPLY = 50;
 
     // MemoryPressure levels, matching driver.MemoryPressure.
     static final int MEMORY_PRESSURE_WARNING = 1;
