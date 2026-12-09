@@ -1236,10 +1236,12 @@ func (r *gpuRender) readTexture(f *frameRun, op *driver.GPUResourceOp) {
 		return
 	}
 	rb.format = t.desc.Format
+	// Metal stores these as the software GPU reads them back, a pixel at a time, little-endian, so they copy as they are; BGRA swaps to RGBA once read.
 	switch t.desc.Format {
-	case driver.GPUFormatRGBA8Unorm, driver.GPUFormatRGBA8UnormSRGB, driver.GPUFormatBGRA8Unorm, driver.GPUFormatBGRA8UnormSRGB:
+	case driver.GPUFormatRGBA8Unorm, driver.GPUFormatRGBA8UnormSRGB, driver.GPUFormatBGRA8Unorm, driver.GPUFormatBGRA8UnormSRGB,
+		driver.GPUFormatRGBA16Float, driver.GPUFormatRGBA32Float, driver.GPUFormatR32Float, driver.GPUFormatRG11B10Float, driver.GPUFormatRGB10A2Unorm:
 	default:
-		rb.failure = "Metal reads back only 8-bit RGBA and BGRA textures"
+		rb.failure = fmt.Sprintf("Metal cannot read back a %s texture", t.desc.Format)
 		return
 	}
 	if t.desc.SampleCount > 1 {
@@ -1267,7 +1269,7 @@ func (r *gpuRender) readTexture(f *frameRun, op *driver.GPUResourceOp) {
 		}
 		slice, oz = 0, uint(reg.Z)
 	}
-	rb.row, rb.rows = uint(reg.Width)*4, uint(reg.Height)
+	rb.row, rb.rows = uint(reg.Width)*uint(t.desc.Format.BytesPerPixel()), uint(reg.Height)
 	rb.stride = (rb.row + mtlReadbackAlignment - 1) &^ (mtlReadbackAlignment - 1)
 	rb.buffer = mtlDevice.Send(sel("newBufferWithLength:options:"), rb.stride*rb.rows, uint(0))
 	if rb.buffer == 0 {

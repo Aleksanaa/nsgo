@@ -1,6 +1,7 @@
 package linux
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"slices"
@@ -2194,14 +2195,43 @@ func (c *glGPUContext) execReadback(op driver.GPUResourceOp, defaultFBO uint32, 
 		return glGPUReadback{id: op.ReadbackID}
 	}
 
-	pixels := make([]byte, int(w*h*4))
 	c.gl.PixelStorei(gpuGLPackAlignment, 1)
 	c.gl.PixelStorei(gpuGLPackRowLength, 0)
 	glY := int32(reg.Y)
 	if flipY {
 		glY = glFlipYRect(int32(reg.Y), int32(h), int32(targetH))
 	}
-	c.gl.ReadPixels(int32(reg.X), glY, int32(w), int32(h), gpuGLRGBA, gpuGLUnsignedByte, pixels)
+	// The software GPU's layout: float formats as the format stores them, which OpenGL ES reads back only as RGBA floats, so they are read so and encoded; RGB10A2Unorm packed as GL_UNSIGNED_INT_2_10_10_10_REV stores it, which OpenGL ES also allows; the rest as 8-bit RGBA.
+	var format driver.GPUTextureFormat
+	if !op.ReadbackSurface {
+		format = c.textures[op.ID].format
+	}
+	var pixels []byte
+	switch format {
+	case driver.GPUFormatRGBA16Float, driver.GPUFormatRGBA32Float, driver.GPUFormatR32Float, driver.GPUFormatRG11B10Float:
+		floats := make([]byte, int(w*h*16))
+		c.gl.ReadPixels(int32(reg.X), glY, int32(w), int32(h), gpuGLRGBA, gpuGLFloat, floats)
+		bpp := driver.GPUReadbackBytesPerPixel(format)
+		pixels = make([]byte, int(w*h)*bpp)
+		for i := range int(w * h) {
+			src := i
+			if flipY {
+				src = (int(h)-1-i/int(w))*int(w) + i%int(w)
+			}
+			var px [4]float32
+			for ch := range px {
+				px[ch] = math.Float32frombits(binary.LittleEndian.Uint32(floats[src*16+ch*4:]))
+			}
+			driver.EncodeGPUReadbackPixel(pixels[i*bpp:(i+1)*bpp], format, px)
+		}
+		flipY = false
+	case driver.GPUFormatRGB10A2Unorm:
+		pixels = make([]byte, int(w*h*4))
+		c.gl.ReadPixels(int32(reg.X), glY, int32(w), int32(h), gpuGLRGBA, gpuGLUnsignedInt2101010R, pixels)
+	default:
+		pixels = make([]byte, int(w*h*4))
+		c.gl.ReadPixels(int32(reg.X), glY, int32(w), int32(h), gpuGLRGBA, gpuGLUnsignedByte, pixels)
+	}
 	c.gl.BindFramebuffer(gpuGLReadFramebuffer, defaultFBO)
 	if flipY {
 		flipRowsRGBA(pixels, int(w), int(h))

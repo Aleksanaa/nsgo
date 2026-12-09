@@ -3775,8 +3775,10 @@ func (d *Device) Submit(cmds ...*CommandBuffer) {
 	d.dispatchFrame(frame)
 }
 
-// ReadTexture asynchronously copies region of tex back to CPU RGBA bytes and
+// ReadTexture asynchronously copies region of tex back to CPU bytes and
 // invokes fn on the engine goroutine, or in a HardwareRenderer's WaitIdle.
+//
+// The bytes run top row first, a pixel after another with no row padding, in the same layout on every backend for these formats: the 8-bit RGBA and BGRA formats as four bytes R, G, B, A; FormatRGBA16Float as four little-endian half floats; FormatRGBA32Float as four little-endian float32s; FormatR32Float as one; and FormatRG11B10Float and FormatRGB10A2Unorm as the little-endian uint32 they pack. Metal refuses other formats; for FormatR8Unorm and FormatRG8Unorm, Direct3D 11 returns the bytes the texture stores, and OpenGL and the software GPU four bytes RGBA. The software GPU reads a depth texture back as a little-endian float32 per texel.
 func (d *Device) ReadTexture(tex *Texture, region TextureRegion, fn func(rgba []byte, err error)) {
 	if !d.alive() {
 		if fn != nil {

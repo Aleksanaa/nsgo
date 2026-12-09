@@ -121,7 +121,9 @@ func (d *Device) BeginEncoder() *Encoder
 func (d *Device) Submit(cmds ...*CommandBuffer)
 
 // ReadTexture copies a texture region back to CPU memory asynchronously and
-// invokes fn on the engine goroutine (used for screenshots, picking, and CI).
+// invokes fn on the engine goroutine (used for screenshots, picking, and CI),
+// in one byte layout on every backend for the 8-bit RGBA and BGRA formats,
+// RGBA16Float, RGBA32Float, R32Float, RG11B10Float and RGB10A2Unorm (#3606).
 func (d *Device) ReadTexture(tex *Texture, region TextureRegion, fn func(rgba []byte, err error))
 ```
 

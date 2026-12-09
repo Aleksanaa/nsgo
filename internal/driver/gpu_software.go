@@ -3681,6 +3681,14 @@ func readbackBytesPerPixel(format GPUTextureFormat) int {
 	}
 }
 
+// GPUReadbackBytesPerPixel is how many bytes a pixel of a color texture of format takes in a GPUOpReadTexture's pixels: as the format stores it for RGBA16Float, RGBA32Float, R32Float, RG11B10Float and RGB10A2Unorm, and 8-bit RGBA otherwise.
+func GPUReadbackBytesPerPixel(format GPUTextureFormat) int { return readbackBytesPerPixel(format) }
+
+// EncodeGPUReadbackPixel writes the linear color c into dst as a GPUOpReadTexture's pixels hold a pixel of a color texture of format, which a hardware backend that reads the texture as floats uses to match the software GPU's layout. dst holds GPUReadbackBytesPerPixel(format) bytes.
+func EncodeGPUReadbackPixel(dst []byte, format GPUTextureFormat, c [4]float32) {
+	encodePixelBytes(dst, format, c)
+}
+
 func encodePixelBytes(dst []byte, format GPUTextureFormat, c [4]float32) {
 	switch format {
 	case GPUFormatRGBA8UnormSRGB, GPUFormatBGRA8UnormSRGB:

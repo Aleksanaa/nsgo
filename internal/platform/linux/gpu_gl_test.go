@@ -129,6 +129,7 @@ type mockGL struct {
 	blitScissorEnabled []bool
 	execLog            []string
 	readPixelsCalls    [][4]int32
+	readPixelsTypes    [][2]uint32 // each ReadPixels call's format and type
 	readPixelsSource   []byte
 	eglImageTargets    []uintptr
 }
@@ -415,6 +416,7 @@ func (m *mockGL) BlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1
 func (m *mockGL) ReadBuffer(uint32) {}
 func (m *mockGL) ReadPixels(x, y, width, height int32, format, typ uint32, dst []byte) {
 	m.readPixelsCalls = append(m.readPixelsCalls, [4]int32{x, y, width, height})
+	m.readPixelsTypes = append(m.readPixelsTypes, [2]uint32{format, typ})
 	if len(m.readPixelsSource) >= len(dst) {
 		copy(dst, m.readPixelsSource[:len(dst)])
 	}
@@ -1470,4 +1472,58 @@ func TestGLGPUCompressedTextureFormatsAndUpload(t *testing.T) {
 	if len(gl.texUploads) != 1 || len(gl.texUploads[0].data) != 32 {
 		t.Fatalf("expected 1 compressed texUpload of 32 bytes, got %+v", gl.texUploads)
 	}
+}
+
+// A rendered float or packed texture reads back in the software GPU's layout: RGBA16Float as little-endian half floats, RGB10A2Unorm packed, both top row first (#3606).
+func TestGLGPUReadbackFloatAndPackedFormats(t *testing.T) {
+	for _, es := range []bool{false, true} {
+		gl := newMockGL()
+		ctx := newGLGPUContext(gl, es, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+		rendered := func(id driver.GPUID, format driver.GPUTextureFormat) []driver.GPUResourceOp {
+			return []driver.GPUResourceOp{{Kind: driver.GPUOpCreateTexture, ID: id, Texture: &driver.GPUTextureDesc{Width: 1, Height: 2, Format: format, Usage: driver.GPUTextureRenderAttachment | driver.GPUTextureCopySrc}}}
+		}
+		pass := func(id driver.GPUID) driver.GPUPass {
+			return driver.GPUPass{ColorAttachments: []driver.GPUColorAttachment{{Texture: id, LoadOp: driver.GPULoadClear}}}
+		}
+
+		// glReadPixels returns rows bottom first: the bottom pixel (0.5, 1, 2.5, 1), the top (-2, 0.25, 0, 0.5).
+		gl.readPixelsSource = packFloats(0.5, 1, 2.5, 1, -2, 0.25, 0, 0.5)
+		frame := driver.GPUFrame{Generation: 1, Ops: append(rendered(1, driver.GPUFormatRGBA16Float),
+			driver.GPUResourceOp{Kind: driver.GPUOpReadTexture, ID: 1, ReadbackID: 1}), Passes: []driver.GPUPass{pass(1)}}
+		rbs, errs := ctx.executeFrame(frame, 0, 1, 2)
+		if len(errs) != 0 || len(rbs) != 1 {
+			t.Fatalf("es=%v RGBA16Float: readbacks %+v, errs %+v", es, rbs, errs)
+		}
+		want := []byte{0x00, 0xc0, 0x00, 0x34, 0x00, 0x00, 0x00, 0x38, 0x00, 0x38, 0x00, 0x3c, 0x00, 0x41, 0x00, 0x3c}
+		if !bytes.Equal(rbs[0].pixels, want) {
+			t.Errorf("es=%v RGBA16Float readback = % x, want % x", es, rbs[0].pixels, want)
+		}
+		if got := gl.readPixelsTypes[len(gl.readPixelsTypes)-1]; got != [2]uint32{gpuGLRGBA, gpuGLFloat} {
+			t.Errorf("es=%v RGBA16Float read as %#x, want RGBA FLOAT", es, got)
+		}
+
+		// RGB10A2Unorm reads packed, as GL_UNSIGNED_INT_2_10_10_10_REV stores it.
+		gl.readPixelsSource = []byte{1, 2, 3, 4, 5, 6, 7, 8}
+		frame = driver.GPUFrame{Generation: 1, Ops: append(rendered(2, driver.GPUFormatRGB10A2Unorm),
+			driver.GPUResourceOp{Kind: driver.GPUOpReadTexture, ID: 2, ReadbackID: 2}), Passes: []driver.GPUPass{pass(2)}}
+		rbs, errs = ctx.executeFrame(frame, 0, 1, 2)
+		if len(errs) != 0 || len(rbs) != 1 {
+			t.Fatalf("es=%v RGB10A2Unorm: readbacks %+v, errs %+v", es, rbs, errs)
+		}
+		if want := []byte{5, 6, 7, 8, 1, 2, 3, 4}; !bytes.Equal(rbs[0].pixels, want) {
+			t.Errorf("es=%v RGB10A2Unorm readback = %v, want %v", es, rbs[0].pixels, want)
+		}
+		if got := gl.readPixelsTypes[len(gl.readPixelsTypes)-1]; got != [2]uint32{gpuGLRGBA, gpuGLUnsignedInt2101010R} {
+			t.Errorf("es=%v RGB10A2Unorm read as %#x, want RGBA UNSIGNED_INT_2_10_10_10_REV", es, got)
+		}
+	}
+}
+
+// packFloats is vals as little-endian float32s.
+func packFloats(vals ...float32) []byte {
+	out := make([]byte, 0, len(vals)*4)
+	for _, v := range vals {
+		out = binary.LittleEndian.AppendUint32(out, math.Float32bits(v))
+	}
+	return out
 }
