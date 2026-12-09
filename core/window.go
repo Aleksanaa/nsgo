@@ -1232,7 +1232,7 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 	case driver.EventMemoryPressure:
 		level := MemoryPressure(ev.Index)
 		if level == MemoryPressureWarning || level == MemoryPressureCritical {
-			t.within(t.root, func() { rt.memoryPressure(level) })
+			t.within(t.root, func() { rt.memoryPressure(t, level) })
 		}
 	default:
 		return false

@@ -1369,6 +1369,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 			it.Kind == driver.ItemRenderDrawing ||
 			it.Kind == driver.ItemDiskSpace || it.Kind == driver.ItemDiscovery ||
 			it.Kind == driver.ItemNowPlaying || it.Kind == driver.ItemAgeRange ||
+			it.Kind == driver.ItemTrimMemory ||
 			it.Kind == driver.ItemPermission && it.Permission().Name == driver.PermissionLocalNetwork
 	}
 	if slices.ContainsFunc(b.Items, outsideBatch) {
@@ -1401,6 +1402,11 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 			case driver.ItemAgeRange:
 				if fn, ok := andAgeSignals.Get(); ok {
 					fn(s, v.id, it.Count)
+				}
+			case driver.ItemTrimMemory:
+				imageload.Trim()
+				if s.trimMemoryCap.Load() {
+					_ = s.sendExtended(extTrimMemory, func(*writer) {})
 				}
 			case driver.ItemPermission:
 				driver.AnswerPermission(it.Count, *it.Permission(), func(string) int { return driver.PermissionNotGated }, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
@@ -1491,11 +1497,6 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 		case driver.ItemReleaseImage:
 			if fn, ok := andImageRelease.Get(); ok {
 				fn(v, it.Value)
-			}
-		case driver.ItemTrimMemory:
-			imageload.Trim()
-			if s.trimMemoryCap.Load() {
-				_ = s.sendExtended(extTrimMemory, func(*writer) {})
 			}
 		}
 	}

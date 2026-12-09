@@ -35,12 +35,12 @@ func (cx *Scope) OnMemoryPressure(fn func(MemoryPressure)) {
 	})
 }
 
-func (rt *runtime) memoryPressure(level MemoryPressure) {
+func (rt *runtime) memoryPressure(t *Tree, level MemoryPressure) {
 	for _, h := range slices.Clone(rt.memoryPressures) {
 		if h.owner.Disposed() {
 			continue
 		}
-		rt.tree.within(h.owner, func() { h.fn(level) })
+		t.within(h.owner, func() { h.fn(level) })
 	}
 	rt.trimMemory(level)
 }

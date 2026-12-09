@@ -17,7 +17,7 @@ func TestMemoryPressureProtocolAndCapability(t *testing.T) {
 	if capTrimMemory == 0 || capTrimMemory&(capTrimMemory-1) != 0 {
 		t.Fatalf("capTrimMemory %d is not a single bit", capTrimMemory)
 	}
-	if capTrimMemory&(capWebSnapshot|capWebSubresources|capNowPlaying) != 0 {
+	if capTrimMemory&(capWebSnapshot|capWebSubresources|capNowPlaying|capAgeSignals|capAttest) != 0 {
 		t.Fatalf("capTrimMemory %d collides with existing fifth capability bits", capTrimMemory)
 	}
 
