@@ -57,7 +57,8 @@ func scanNativeLibs(b *Bundle, _ Config) []Finding {
 		compatNote = " android:pageSizeCompat is set, so 16 KB devices will run in compatibility mode with a warning dialog."
 	}
 	for _, lib := range b.NativeLibs {
-		if !lib.ValidELF {
+		// 16 KB page alignment only applies to 64-bit native libraries (arm64-v8a / x86_64).
+		if !lib.ValidELF || !lib.ELF.Is64 {
 			continue
 		}
 		if lib.ELF.MinAlign < page16KB {

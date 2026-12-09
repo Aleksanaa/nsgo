@@ -585,6 +585,23 @@ func TestNativeLibsScannerRules(t *testing.T) {
 		}
 	})
 
+	t.Run("32bit-4kb-ignored-when-64bit-16kb", func(t *testing.T) {
+		aab := buildCraftedAAB(t, baseCleanManifest(), map[string][]byte{
+			"base/lib/armeabi-v7a/libapp.so": buildELF(false, true, 4096),
+			"base/lib/arm64-v8a/libapp.so":   buildELF(true, true, 16384),
+		}, true)
+		res, _, err := RunReader(bytes.NewReader(aab), int64(len(aab)), Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.Passed {
+			t.Fatalf("32-bit 4KB .so should not fail 16KB check when 64-bit is 16KB aligned: %v", FormatFailure(res))
+		}
+		if _, ok := findRule(res.Findings, "native-libs-16kb-alignment"); ok {
+			t.Fatalf("unexpected native-libs-16kb-alignment finding for 32-bit .so: %+v", res.Findings)
+		}
+	})
+
 	t.Run("missing-arm64", func(t *testing.T) {
 		aab := buildCraftedAAB(t, baseCleanManifest(), map[string][]byte{
 			"base/lib/armeabi-v7a/libapp.so": buildELF(false, true, 16384),

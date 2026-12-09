@@ -422,7 +422,12 @@ func scanNonPlayBillingSDKs(b *Bundle) []Finding {
 		}
 	}
 
+	metaKeys := make([]string, 0, len(b.Manifest.MetaData))
 	for key := range b.Manifest.MetaData {
+		metaKeys = append(metaKeys, key)
+	}
+	slices.Sort(metaKeys)
+	for _, key := range metaKeys {
 		for _, sdk := range nonPlayBillingSDKs {
 			for _, prefix := range sdk.prefixes {
 				if strings.HasPrefix(key, prefix) {
