@@ -161,6 +161,15 @@ func (cx *Scope) DismissKeyboard() {
 	}
 }
 
+// ClearTextSelection clears any active selectable-text highlight on the
+// window and cancels any in-progress text-selection drag.
+func (cx *Scope) ClearTextSelection() {
+	if t := cx.tree(); t != nil {
+		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemClearTextSelection})
+		t.changed = true
+	}
+}
+
 // SetClipboard puts text on the system clipboard, replacing what it
 // holds.
 func (cx *Scope) SetClipboard(text string) {

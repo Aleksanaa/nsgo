@@ -1675,6 +1675,9 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemSetClipboard:
 			w.setClipboard(it.Value)
 			continue
+		case driver.ItemClearTextSelection:
+			w.clearSelection()
+			continue
 		case driver.ItemSetClipboardItems:
 			items, _ := it.Data().([]driver.ClipboardItem)
 			err := w.writeClipboardItems(items)

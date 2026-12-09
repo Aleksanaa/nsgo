@@ -146,6 +146,7 @@ var itemKindNames = map[ItemKind]string{
 	ItemAgeRange:                "ItemAgeRange",
 	ItemWatchPointer:            "ItemWatchPointer",
 	ItemTrimMemory:              "ItemTrimMemory",
+	ItemClearTextSelection:      "ItemClearTextSelection",
 }
 
 // String returns the kind's name, as a log or an event prints it.

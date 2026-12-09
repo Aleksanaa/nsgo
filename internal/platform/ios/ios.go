@@ -1733,6 +1733,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 				pasteboard.Send(sel("setString:"), apple.NSString(it.Value))
 			}
 			continue
+		case driver.ItemClearTextSelection:
+			s.clearSelection()
+			continue
 		case driver.ItemReadClipboard:
 			s.readClipboard(it)
 			continue

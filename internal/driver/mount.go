@@ -446,6 +446,8 @@ const (
 	ItemWatchPointer
 	// ItemTrimMemory asks the platform to drop its rebuildable unkept caches (encoded/decoded image caches and canvas images) after memory pressure handlers return. Count carries the MemoryPressure level.
 	ItemTrimMemory
+	// ItemClearTextSelection clears any active selectable-text highlight and cancels an in-progress text-selection drag.
+	ItemClearTextSelection
 )
 
 // EditAction is an editing action of an input's touch edit menu (ItemEditMenu, EventEditAction).
