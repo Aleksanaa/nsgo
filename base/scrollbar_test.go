@@ -2,6 +2,7 @@ package base_test
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -138,4 +139,55 @@ func TestScrollbarEscapeCancelsADrag(t *testing.T) {
 	if got := app.Find("dragged").Offset.Y; got != 0 {
 		t.Errorf("after Escape the target is at %v, want where the drag started", got)
 	}
+}
+
+func TestScrollbarDragIsTheUsersDragOfItsTarget(t *testing.T) {
+	var target *core.Ref
+	var shown *core.Signal[bool]
+	var got []string
+	note := func(name string) func(core.ScrollEvent) {
+		return func(core.ScrollEvent) { got = append(got, name) }
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		target, shown = &core.Ref{}, core.NewSignal(cx, true)
+		bar := core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(0), Width: core.Pt(24)}
+		return core.View{Style: core.Style{Width: core.Pt(390), Height: core.Pt(200)}, Children: []core.Node{
+			core.Scroll{Ref: target, TestID: "held", HideIndicator: true, Style: core.Style{FlexGrow: 1},
+				OnScrollDragStart: note("drag start"), OnScrollDragEnd: note("drag end"), OnScrollEnd: note("scroll end"),
+				Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(1000)}}}},
+			core.Show{When: shown.Get, Then: func(*core.Scope) core.Node {
+				return base.Scrollbar{TestID: "hbar", Mode: func() base.ScrollbarMode { return base.ScrollbarAlways }, Style: bar,
+					Scroll: func() *core.Ref { return target }}
+			}},
+		}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}), nsgotest.Size(390, 400))
+
+	f := app.Touch("hbar", core.Point{X: 12, Y: 10})
+	f.Move(core.Point{X: 12, Y: 110})
+	if want := []string{"drag start"}; !slices.Equal(got, want) {
+		t.Fatalf("while the thumb is held the target reported %q, want %q", got, want)
+	}
+	f.Lift()
+	if want := []string{"drag start", "drag end", "scroll end"}; !slices.Equal(got, want) {
+		t.Fatalf("after the release the target reported %q, want %q", got, want)
+	}
+
+	got = nil
+	f = app.Touch("hbar", core.Point{X: 12, Y: 110})
+	f.Move(core.Point{X: 12, Y: 60})
+	app.Key("escape")
+	if want := []string{"drag start", "drag end", "scroll end"}; !slices.Equal(got, want) {
+		t.Fatalf("Escape left the target reporting %q, want %q", got, want)
+	}
+	f.Lift()
+
+	got = nil
+	f = app.Touch("hbar", core.Point{X: 12, Y: 10})
+	f.Move(core.Point{X: 12, Y: 60})
+	shown.Set(false)
+	app.Advance(0)
+	if want := []string{"drag start", "drag end", "scroll end"}; !slices.Equal(got, want) {
+		t.Fatalf("a bar gone mid-drag left the target reporting %q, want %q", got, want)
+	}
+	f.Lift()
 }

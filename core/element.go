@@ -910,6 +910,29 @@ func (r *Ref) dropScrollBy() {
 	}
 }
 
+// BeginScrollDrag reports that the user took hold of the element, a
+// Scroll or List, through a control drawn over it, such as
+// base.Scrollbar's thumb: its OnScrollDragStart runs, as for a finger or
+// the platform's scroll bar.
+func (r *Ref) BeginScrollDrag() { r.reportScrollDrag(driver.EventScrollDragStart) }
+
+// EndScrollDrag reports that the user let go of what BeginScrollDrag
+// took: OnScrollDragEnd runs, then OnScrollEnd, as for the platform's
+// scroll bar let go where nothing moves on.
+func (r *Ref) EndScrollDrag() {
+	r.reportScrollDrag(driver.EventScrollDragEnd)
+	r.reportScrollDrag(driver.EventScrollEnd)
+}
+
+func (r *Ref) reportScrollDrag(kind driver.EventKind) {
+	if !r.placed() {
+		return
+	}
+	if n := r.scroller(); n != nil {
+		r.t.dispatchScroll(n, driver.Event{Kind: kind, ID: n.id, Point: n.scroll.offset})
+	}
+}
+
 // ScrollToEnd scrolls the element, a Scroll, List or multiline Input, to the end of its content. A list keeps following the end as the rows there are
 // measured, until the user scrolls away.
 func (r *Ref) ScrollToEnd(animated bool) {

@@ -86,7 +86,9 @@ type scrollbarCtl struct {
 	overTrack  *core.Signal[bool]
 	overThumb  *core.Signal[bool]
 	dragging   *core.Signal[bool]
-	from       float32
+	// held is the target a drag of the thumb holds (Ref.BeginScrollDrag).
+	held *core.Ref
+	from float32
 	// start is where the target was as the drag began, which Escape
 	// returns it to.
 	start    float32
@@ -321,7 +323,7 @@ func (c *scrollbarCtl) pressTrack(e core.ResponderEvent) {
 	offset := c.offsetAt(along - thumb/2)
 	c.start = c.offset()
 	c.from = offset
-	c.dragging.Set(true)
+	c.grab()
 	c.scrollTo(offset)
 }
 
@@ -333,7 +335,16 @@ func (c *scrollbarCtl) pressThumb(core.ResponderEvent) {
 	})
 	c.from = min(max(offset, 0), r)
 	c.start = c.from
+	c.grab()
+}
+
+// grab starts a drag of the thumb, which the target reports as the
+// user's, so the app holds off moving its content meanwhile.
+func (c *scrollbarCtl) grab() {
 	c.dragging.Set(true)
+	if c.held = core.Untracked(c.cx, c.s.Scroll); c.held != nil {
+		c.held.BeginScrollDrag()
+	}
 }
 
 // offset is the target's offset now, within its range.
@@ -372,7 +383,15 @@ func (c *scrollbarCtl) dragBy(e core.ResponderEvent) {
 func (c *scrollbarCtl) release(core.ResponderEvent) {
 	if c.dragging.GetUntracked() {
 		c.dragging.Set(false)
+		c.letGo()
 		c.touch()
+	}
+}
+
+func (c *scrollbarCtl) letGo() {
+	if r := c.held; r != nil {
+		c.held = nil
+		r.EndScrollDrag()
 	}
 }
 
@@ -386,6 +405,9 @@ func (s Scrollbar) Render(cx *core.Scope) core.Node {
 		rail: core.NewSignal[float32](cx, 0), active: core.NewSignal(cx, false), overTrack: core.NewSignal(cx, false),
 		overThumb: core.NewSignal(cx, false), dragging: core.NewSignal(cx, false),
 		opacity: core.NewAnimatedValue(cx, 0), position: core.NewAnimatedValue(cx, 0), fade: scrollbarFade{start: cx.Now()}}
+	// A bar that goes mid-drag lets its target go, or the app would wait
+	// for a release that never comes.
+	cx.Cleanup(c.letGo)
 	target := func() *core.Ref {
 		if s.Scroll != nil {
 			return s.Scroll()
