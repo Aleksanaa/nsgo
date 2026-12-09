@@ -261,7 +261,7 @@ Code written on a desktop first often breaks on a phone: Go's `ios` satisfies th
 
 ## Debugging
 
-On Apple targets, the default Go logger writes public unified-log entries under the running bundle ID and category `nsgo`, including packaged launches without a terminal. Keep secrets out of logs; custom writers and `slog` handlers own their output. [Packaged logs](https://nsgo.dev/docs/debugging.md#packaged-apple-apps-logs)
+Set `NSGO_LOG` (`debug`, `info` default, `warn`, or `error`) to control NSGo's own diagnostic verbosity; errors are always written. On Apple targets, the default Go logger writes public unified-log entries under the running bundle ID and category `nsgo` (with error-level diagnostics written as errors), including packaged launches without a terminal. Keep secrets out of logs; custom writers and `slog` handlers own their output. [Packaged logs](https://nsgo.dev/docs/debugging.md#packaged-apple-apps-logs)
 
 Run `nsgo dev -target native -debug` with Delve on `PATH` to attach a debugger to a desktop app. Reconnect to the printed loopback address after a Go rebuild. [Running and debugging](https://nsgo.dev/docs/debugging.md#go-debugger)
 

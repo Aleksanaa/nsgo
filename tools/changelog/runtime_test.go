@@ -60,6 +60,7 @@ func buildRuntimeTemplate() (string, error) {
 		} {
 			cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
 			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "XDG_CONFIG_HOME="+dir)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				runtimeTemplateErr = errors.New("git " + strings.Join(args, " ") + ": " + err.Error() + "\n" + string(out))
 				return
@@ -84,6 +85,7 @@ func runtimeCheckout(t *testing.T) (root string, commit func(msg string, files m
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git unavailable")
 	}
+	isolateGit(t)
 	tmpl, err := buildRuntimeTemplate()
 	if err != nil {
 		t.Fatal(err)

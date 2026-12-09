@@ -109,7 +109,7 @@ A failed build or a panic while rendering shows over the app, with buttons to co
 
 ### Logs
 
-`log.Print` output and NSGo's own diagnostics show in the terminal. `NSGO_LOG` picks the lowest level NSGo writes: `debug`, `info` (the default), `warn` or `error`. Warnings and errors are always written; info adds lifecycle details.
+`log.Print` output and NSGo's own diagnostics show in the terminal. `NSGO_LOG` picks the lowest level NSGo writes: `debug`, `info` (the default), `warn` or `error`. Errors are always written; `warn`, `info` and `debug` progressively include lower-severity details.
 
 ```sh
 NSGO_LOG=debug nsgo dev

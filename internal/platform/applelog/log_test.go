@@ -111,3 +111,49 @@ func TestUnavailableNativeKeepsStderr(t *testing.T) {
 		t.Fatal("native setup failure replaced stderr")
 	}
 }
+
+func TestEmitUsesInstalledSinkAndRespectsCustomLogOutput(t *testing.T) {
+	origWriter := log.Default().Writer()
+	origFlags := log.Default().Flags()
+	origState := installedTarget.Swap(nil)
+	t.Cleanup(func() {
+		installedTarget.Store(origState)
+		log.Default().SetOutput(origWriter)
+		log.Default().SetFlags(origFlags)
+	})
+
+	type entry struct {
+		kind byte
+		text string
+	}
+	var got []entry
+	var mirror bytes.Buffer
+	w := &writer{stderr: &mirror, mirror: true, emit: func(text string) {}}
+	installedTarget.Store(&installedState{
+		emit:   func(kind byte, text string) { got = append(got, entry{kind, text}) },
+		mirror: true,
+		writer: w,
+	})
+	log.Default().SetOutput(w)
+	log.Default().SetFlags(0)
+
+	Emit("info line", false)
+	Emit("err line\n", true)
+	if len(got) != 2 || got[0] != (entry{defaultType, "info line"}) || got[1] != (entry{errorType, "err line"}) {
+		t.Fatalf("emitted = %+v", got)
+	}
+	if mirror.String() != "info line\nerr line\n" {
+		t.Fatalf("mirror = %q", mirror.String())
+	}
+
+	// Redirecting log.SetOutput(custom) must receive Emit diagnostics instead of bypassing them.
+	var custom bytes.Buffer
+	log.Default().SetOutput(&custom)
+	Emit("after redirect", true)
+	if len(got) != 2 {
+		t.Fatalf("emitted to replaced sink: %+v", got)
+	}
+	if custom.String() != "after redirect\n" {
+		t.Fatalf("custom output = %q", custom.String())
+	}
+}

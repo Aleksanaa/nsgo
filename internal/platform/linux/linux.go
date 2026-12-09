@@ -2323,13 +2323,15 @@ func (w *window) wheel(at driver.Point, dx, dy float64, eased bool) {
 			offset.Y += driver.Points(dy)
 		}
 		from := v.offset
-		w.interruptScroll(v) // the wheel takes over
+		w.stopWheelScrolls(under, v)
+		w.interruptScrollAnimation(v) // the wheel takes over
 		if w.scrollTo(v, offset) {
 			w.wheeled = v
 			w.wheelTurned(v, v.offset.X-from.X+v.offset.Y-from.Y)
 			return
 		}
 	}
+	w.stopWheelScrolls(under, nil)
 }
 
 // background is the color behind v: its own or its nearest ancestor's.

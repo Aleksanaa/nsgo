@@ -126,12 +126,14 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 	}
 	if p != nil {
 		// Presses on a popup painter never reach native widgets in w.surface:
-		// focus a KindInput inside the popup itself, and never let a native
-		// widget behind the popup in w.surface swallow the popup's press.
-		if target := popupInputTarget(p.v, at); target != nil {
-			if button == 1 && !target.input.Disabled {
-				w.focusEntry(target)
-			}
+		// focus an enabled KindInput inside the popup itself on primary click,
+		// and never let a native widget behind the popup in w.surface swallow
+		// the popup's press.
+		if target := popupInputTarget(p.v, at); target != nil && button == 1 && !target.input.Disabled {
+			w.lastPointer = at
+			w.engine.InputModality(driver.ModalityPointer)
+			w.pressOutside(at)
+			w.focusEntry(target)
 			w.pressConsumed, w.pressedDown, w.dragOut.from = true, false, nil
 			return
 		}
@@ -147,7 +149,7 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 		// A host's widget takes the keys once pressed. A focused control in it already has them, and grabbing the surface would blur it.
 		gtkWidgetGrabFocus(w.surface)
 	}
-	w.pointerDown(at, button, device, gtkEventControllerGetCurrentEventState(gesture), int(n))
+	w.pointerDownAt(at, button, device, gtkEventControllerGetCurrentEventState(gesture), int(n), p != nil)
 }
 
 // popupInputTarget returns the KindInput inside popup overlay v when a press
@@ -177,20 +179,24 @@ func (w *window) onEntry(v *view, at driver.Point) bool {
 // pointerDown follows a press of button at surface point at, the clicks'
 // press in a row, with modifiers state.
 func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, state uint32, clicks int) {
+	w.pointerDownAt(at, button, device, state, clicks, false)
+}
+
+func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, state uint32, clicks int, fromPopup bool) {
 	w.shieldScroll.reset()
 	w.lastPointer, w.pressConsumed, w.pressedDown, w.windowMove = at, false, false, nil
 	// Only this press may drag files out: panDown notes its view, and a press that returns before it (a braked touch, a scroll bar, a text selection) leaves none.
 	w.dragOut.from = nil
 	// On X11 the released GTK 4 gives a touch's events the core pointer as their device, whose source is the mouse, so a touch is also known by its event's type.
 	touch := button == 1 && (isTouch(device) || w.currentEvent != 0 && gdkEventGetEventType(w.currentEvent) == gdkTouchBegin)
-	if !touch && w.beginWindowResize(button, device, at) {
+	if !fromPopup && !touch && w.beginWindowResize(button, device, at) {
 		w.touching = nil
 		w.pressConsumed = true
 		w.panning = nil
 		return
 	}
 	// The test host's presses come here without the shield, which takes the caption buttons' first.
-	if w.captionPress(at, button) {
+	if !fromPopup && w.captionPress(at, button) {
 		w.touching = nil
 		w.pressConsumed = true
 		w.panning = nil

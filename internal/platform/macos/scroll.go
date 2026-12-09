@@ -1010,6 +1010,9 @@ func (v *view) canScroll(dx, dy driver.Points) bool {
 		return false
 	}
 	d, pos := v.wheelDelta(dx, dy), v.pos()
+	if p := v.sc.phase; p.kind == wheeling && !p.gesture && p.duration > 0 && (p.to-pos)*d >= 0 {
+		pos = min(max(p.to, min(lo, pos)), max(hi, pos))
+	}
 	return d > 0 && pos < hi-0.5 || d < 0 && pos > lo+0.5
 }
 
@@ -1111,8 +1114,12 @@ func (v *view) wheelBy(dx, dy driver.Points, at time.Duration) {
 		// Turns while the wheel eases go on from where it is going, so
 		// fast turns keep their distance; a reversed one from what shows.
 		base := pos
-		if p.duration > 0 && (p.to-pos)*d >= 0 {
-			base = min(max(p.to, min(lo, pos)), max(hi, pos))
+		if p.duration > 0 {
+			if (p.to-pos)*d >= 0 {
+				base = min(max(p.to, min(lo, pos)), max(hi, pos))
+			} else {
+				p.total = 0
+			}
 		}
 		// Past an edge (the spinner's room), wheels only move back.
 		to = min(max(base+d, min(lo, base)), max(hi, base))

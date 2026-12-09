@@ -263,11 +263,13 @@ func (w *window) step(v *view, now time.Time) bool {
 		}
 	}
 	if m := v.wheeling; m != nil {
-		at, done := scrollbar.WheelOffset(m, now)
-		if v.scroll.Behavior.NoScroll || done {
-			v.wheeling = nil
-		}
-		if !v.scroll.Behavior.NoScroll {
+		if v.scroll.Behavior.NoScroll {
+			w.interruptScroll(v)
+		} else {
+			at, done := scrollbar.WheelOffset(m, now)
+			if done {
+				v.wheeling = nil
+			}
 			w.scrollTo(v, at)
 		}
 	}

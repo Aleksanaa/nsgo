@@ -740,7 +740,7 @@ func TestReleaseAndroidBundleWritesMatchingNativeSymbols(t *testing.T) {
 	}
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"go.mod":    "module example.com/symtest\n\ngo 1.27.4\n",
+		"go.mod":    "module example.com/symtest\n\ngo 1.27.5\n",
 		"nsgo.yaml": "name: SymTest\nid: dev.example.symtest\nversion: 1.0.0\nupdates:\n  channel: store\n",
 		"main.go":   "package main\nfunc main() {}\n",
 	})

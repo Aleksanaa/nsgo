@@ -11,6 +11,7 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"math"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -62,11 +63,13 @@ func writePNGChunk(buf *bytes.Buffer, typ string, data []byte) {
 }
 
 type apngFrameSpec struct {
-	w, h      int
-	x, y      int
+	seq       uint32
+	w, h      uint32
+	x, y      uint32
 	delay     time.Duration
 	disposeOp byte
 	blendOp   byte
+	usesIDAT  bool
 	idats     [][]byte
 }
 
@@ -74,10 +77,16 @@ func parseFCTL(d []byte) (apngFrameSpec, error) {
 	if len(d) < 26 {
 		return apngFrameSpec{}, errAPNG
 	}
-	w := int(binary.BigEndian.Uint32(d[4:8]))
-	h := int(binary.BigEndian.Uint32(d[8:12]))
-	x := int(binary.BigEndian.Uint32(d[12:16]))
-	y := int(binary.BigEndian.Uint32(d[16:20]))
+	seq := binary.BigEndian.Uint32(d[0:4])
+	w := binary.BigEndian.Uint32(d[4:8])
+	h := binary.BigEndian.Uint32(d[8:12])
+	x := binary.BigEndian.Uint32(d[12:16])
+	y := binary.BigEndian.Uint32(d[16:20])
+	disposeOp := d[24]
+	blendOp := d[25]
+	if w == 0 || h == 0 || disposeOp > 2 || blendOp > 1 {
+		return apngFrameSpec{}, errAPNG
+	}
 	num := int(binary.BigEndian.Uint16(d[20:22]))
 	den := int(binary.BigEndian.Uint16(d[22:24]))
 	if den == 0 {
@@ -85,13 +94,14 @@ func parseFCTL(d []byte) (apngFrameSpec, error) {
 	}
 	delay := time.Duration(num) * time.Second / time.Duration(den)
 	return apngFrameSpec{
+		seq:       seq,
 		w:         w,
 		h:         h,
 		x:         x,
 		y:         y,
 		delay:     delay,
-		disposeOp: d[24],
-		blendOp:   d[25],
+		disposeOp: disposeOp,
+		blendOp:   blendOp,
 	}, nil
 }
 
@@ -127,36 +137,65 @@ parsedHeader:
 		return decodeStill(data, PNG, straight)
 	}
 
-	cw := int(binary.BigEndian.Uint32(ihdr[0:4]))
-	ch := int(binary.BigEndian.Uint32(ihdr[4:8]))
-	if err := checkBitmap(cw, ch); err != nil {
-		return nil, err
+	cw32 := binary.BigEndian.Uint32(ihdr[0:4])
+	ch32 := binary.BigEndian.Uint32(ihdr[4:8])
+	if cw32 == 0 || ch32 == 0 {
+		return nil, errAPNG
 	}
+	if uint64(cw32)*uint64(ch32) > MaxPixels {
+		return nil, ErrTooLarge
+	}
+	cw, ch := int(cw32), int(ch32)
 
 	var shared []pngChunk
 	var frames []apngFrameSpec
 	var cur *apngFrameSpec
 	seenIDAT := false
+	var expectSeq uint32
 	for _, c := range chunks {
 		switch c.typ {
 		case "PLTE", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP":
-			shared = append(shared, c)
+			if !seenIDAT {
+				shared = append(shared, c)
+			}
 		case "fcTL":
 			spec, err := parseFCTL(c.data)
 			if err != nil {
 				return nil, err
 			}
+			if spec.seq != expectSeq {
+				return nil, errAPNG
+			}
+			expectSeq++
+			if uint64(spec.w)*uint64(spec.h) > MaxPixels {
+				return nil, ErrTooLarge
+			}
+			if uint64(spec.x)+uint64(spec.w) > uint64(cw32) || uint64(spec.y)+uint64(spec.h) > uint64(ch32) {
+				return nil, errAPNG
+			}
+			if !seenIDAT {
+				// Frame 0 uses IDAT and must match the full IHDR canvas at (0, 0).
+				if len(frames) > 0 || spec.x != 0 || spec.y != 0 || spec.w != cw32 || spec.h != ch32 {
+					return nil, errAPNG
+				}
+				spec.usesIDAT = true
+			}
 			frames = append(frames, spec)
 			cur = &frames[len(frames)-1]
 		case "IDAT":
 			seenIDAT = true
-			if cur != nil {
+			if cur != nil && cur.usesIDAT {
 				cur.idats = append(cur.idats, c.data)
 			}
 		case "fdAT":
-			if !seenIDAT || cur == nil || len(c.data) < 4 {
-				continue
+			if !seenIDAT || cur == nil || cur.usesIDAT || len(c.data) < 4 {
+				return nil, errAPNG
 			}
+			seq := binary.BigEndian.Uint32(c.data[0:4])
+			if seq != expectSeq {
+				return nil, errAPNG
+			}
+			expectSeq++
 			cur.idats = append(cur.idats, c.data[4:])
 		}
 	}
@@ -165,30 +204,29 @@ parsedHeader:
 	}
 
 	keep := min(len(frames), MaxFrames)
-	if keep*cw*ch*4 > MaxAnimationBytes {
+	if int64(keep)*int64(cw)*int64(ch)*4 > MaxAnimationBytes {
 		keep = 1
 	}
 
+	plays := int(min(uint64(numPlays), uint64(math.MaxInt)))
 	img := &Image{
 		Width:  cw,
 		Height: ch,
-		Plays:  int(numPlays),
+		Plays:  plays,
 		Size:   driver.Size{Width: driver.Points(cw), Height: driver.Points(ch)},
 	}
 	canvas := image.NewRGBA(image.Rect(0, 0, cw, ch))
+	var saved []byte
 	var frameBuf bytes.Buffer
 	ihdrCopy := make([]byte, len(ihdr))
 	copy(ihdrCopy, ihdr)
 
 	for i, f := range frames[:keep] {
-		if f.w <= 0 || f.h <= 0 || len(f.idats) == 0 {
+		if len(f.idats) == 0 {
 			continue
 		}
-		if f.w*f.h > MaxPixels {
-			return nil, ErrTooLarge
-		}
-		binary.BigEndian.PutUint32(ihdrCopy[0:4], uint32(f.w))
-		binary.BigEndian.PutUint32(ihdrCopy[4:8], uint32(f.h))
+		binary.BigEndian.PutUint32(ihdrCopy[0:4], f.w)
+		binary.BigEndian.PutUint32(ihdrCopy[4:8], f.h)
 
 		frameBuf.Reset()
 		frameBuf.Write(pngSig)
@@ -209,25 +247,25 @@ parsedHeader:
 			break
 		}
 
-		var prev []byte
 		if f.disposeOp == 2 { // APNG_DISPOSE_OP_PREVIOUS
-			prev = bytes.Clone(canvas.Pix)
+			saved = append(saved[:0], canvas.Pix...)
 		}
 
 		b := m.Bounds()
-		r := image.Rect(f.x, f.y, f.x+b.Dx(), f.y+b.Dy()).Intersect(canvas.Rect)
+		fx, fy := int(f.x), int(f.y)
+		r := image.Rect(fx, fy, fx+b.Dx(), fy+b.Dy()).Intersect(canvas.Rect)
 		op := draw.Over
 		if f.blendOp == 0 { // APNG_BLEND_OP_SOURCE
 			op = draw.Src
 		}
-		draw.Draw(canvas, r, m, b.Min.Add(r.Min.Sub(image.Pt(f.x, f.y))), op)
+		draw.Draw(canvas, r, m, b.Min.Add(r.Min.Sub(image.Pt(fx, fy))), op)
 		img.Frames = append(img.Frames, Frame{Pix: bytes.Clone(canvas.Pix), Delay: frameDelay(f.delay)})
 
 		switch f.disposeOp {
 		case 1: // APNG_DISPOSE_OP_BACKGROUND
 			draw.Draw(canvas, r, image.Transparent, image.Point{}, draw.Src)
 		case 2: // APNG_DISPOSE_OP_PREVIOUS
-			copy(canvas.Pix, prev)
+			copy(canvas.Pix, saved)
 		}
 	}
 	if len(img.Frames) == 0 {

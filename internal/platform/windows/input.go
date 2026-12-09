@@ -1553,8 +1553,8 @@ func (w *window) ime(message uint32, wParam, lParam uintptr) (uintptr, bool) {
 			re.suppressNotify++
 			res, _ := re.sendMessage(wmImeChar, wParam, lParam)
 			re.suppressNotify--
-			changed, _ := in.syncFromRichEdit()
-			if changed || (in.editable() && in.model.text != in.reBaseline) {
+			in.syncFromRichEdit()
+			if in.editable() && in.model.text != in.reBaseline {
 				in.afterEdit(true)
 			}
 			return res, true
@@ -1671,6 +1671,8 @@ func (in *textInput) insert(text string) {
 			re.suppressNotify--
 			changed, _ := in.syncFromRichEdit()
 			in.afterEdit(changed)
+		} else {
+			in.reportRichEditText()
 		}
 		return
 	}
@@ -2062,6 +2064,7 @@ func (w *window) fieldChar(unit uint16) {
 		s, e := in.model.selection()
 		kept, ok, whole := in.fs.Insert(in.model.text, driver.UTF16Len(in.model.text[s:e]), string(text))
 		if !ok {
+			in.reportRichEditText()
 			return
 		}
 		re.suppressNotify++
