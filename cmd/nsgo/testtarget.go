@@ -131,6 +131,20 @@ func runTargetTests(ctx context.Context, p *project, opts testOptions) error {
 	if opts.fps {
 		env = append(env, "NSGO_TEST_FPS=1")
 	}
+	var events *targetJSON
+	if opts.jsonOutput {
+		events = newTargetJSON(testPackageName(p), os.Stdout)
+	}
+	// finish ends the -json stream with the package's result before the summary.
+	finish := func() error {
+		if events != nil {
+			failed := slices.ContainsFunc(r.results, func(t *testResult) bool { return t.Status == "fail" })
+			if err := events.finish(failed); err != nil {
+				return err
+			}
+		}
+		return r.finish(opts, nil)
+	}
 	depth := runDepth(opts.run)
 tests:
 	for _, name := range names {
@@ -150,7 +164,7 @@ tests:
 			cancel()
 			if _, ok := errors.AsType[*targetDeviceLostError](err); ok {
 				// The tests that ran still get their summary and JUnit report; the rest did not run.
-				return errors.Join(err, r.finish(opts, nil))
+				return errors.Join(err, finish())
 			}
 			if timedOut {
 				code, err = -1, timeoutError(opts.timeout)
@@ -160,6 +174,11 @@ tests:
 			dir := shots
 			if repeated {
 				dir = filepath.Join(shots, fmt.Sprintf("run-%d", iteration))
+			}
+			if events != nil {
+				if err := events.convert(ctx, out.String()); err != nil {
+					return err
+				}
 			}
 			t, saved := targetResult(name, depth, out.String(), code, err, dir, savedPaths, runner.fetch)
 			if t.Elapsed == 0 {
@@ -179,7 +198,7 @@ tests:
 			}
 		}
 	}
-	return r.finish(opts, nil)
+	return finish()
 }
 
 // withTargetFailFast enables fail-fast both between target test invocations and inside the test process itself, so library repetitions and sibling subtests stop at the first failure too.
