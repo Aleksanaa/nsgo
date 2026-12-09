@@ -786,8 +786,9 @@ func (e *tokenEditor) flushSink(composed bool) {
 	} else if from < to {
 		e.applyEdit(from, to, kind)
 	}
-	e.typed = text
-	if len(text) > 256 && e.composing.GetUntracked() == "" {
+	cur := e.sink.GetUntracked()
+	e.typed = cur
+	if len(cur) > 256 && e.composing.GetUntracked() == "" {
 		e.typed = ""
 		e.sink.Set("")
 	}

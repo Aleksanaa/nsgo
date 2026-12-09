@@ -583,3 +583,30 @@ func TestComposerTokenUncontrolledAndPhone(t *testing.T) {
 		t.Fatalf("submitted = %+v, want %+v", submitted, want)
 	}
 }
+
+func TestComposerControlledClearInsideOnTokensChangeKeepsSinkSynced(t *testing.T) {
+	var draft *core.Signal[Draft]
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		draft = core.NewSignalFunc(cx, Draft{}, Draft.Equal)
+		return Composer{
+			Label:     "Message",
+			SendLabel: "Send",
+			Tokens:    draft.Get,
+			OnTokensChange: func(next Draft) {
+				if next.Text() == "!" {
+					draft.Set(Draft{})
+					return
+				}
+				draft.Set(next)
+			},
+		}
+	})
+	app.Type("id:composer", "!")
+	if got := draft.GetUntracked().Text(); got != "" {
+		t.Fatalf("after rejected char, text = %q, want empty", got)
+	}
+	app.Type("id:composer", "ok")
+	if got := draft.GetUntracked().Text(); got != "ok" {
+		t.Fatalf("after typing ok, text = %q, want ok", got)
+	}
+}
