@@ -29,7 +29,7 @@ func TestAttestCapabilityAndProtocol(t *testing.T) {
 			t.Errorf("third=%d fifth=%d: attestSupported = %v, want %v", tc.third, tc.fifth, got, tc.want)
 		}
 	}
-	if capAttest&(capWebSnapshot|capWebSubresources|capNowPlaying) != 0 {
+	if capAttest&(capWebSnapshot|capWebSubresources|capNowPlaying|capAgeSignals) != 0 {
 		t.Errorf("capAttest %d shares a bit of the fifth capability byte", capAttest)
 	}
 

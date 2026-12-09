@@ -202,6 +202,7 @@ func signIOSClip(ctx context.Context, p *project, app, identity string) error {
 		return err
 	}
 	entitlements["application-identifier"] = signedAppID(appID, id)
+	delete(entitlements, appAttestEntitlement)
 	if err := p.clipProject().claimKeychainAccessGroups(entitlements, entitlements, id, "sign.clip_profile"); err != nil {
 		return err
 	}

@@ -401,7 +401,7 @@ func connect(opts Options) *surface {
 			return
 		}
 		err := s.sendExtended(extAttest, func(w *writer) { w.buf = append(w.buf, msg...) })
-		if errors.Is(err, errNoExtendedMessages) {
+		if err != nil {
 			driver.ReportAttest(attestUnavailable(msg))
 		}
 	})

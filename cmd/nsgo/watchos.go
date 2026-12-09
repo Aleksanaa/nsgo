@@ -470,6 +470,7 @@ func signWatchStore(ctx context.Context, p *project, stubApp, watchApp string) e
 	}
 
 	watchEnts["application-identifier"] = signedAppID(watchAppID, watchID)
+	delete(watchEnts, appAttestEntitlement)
 	watchProject := *p
 	watchProject.ID = watchID
 	if err := watchProject.claimSignInWithApple(watchEnts, watchEnts); err != nil {
@@ -495,6 +496,7 @@ func signWatchStore(ctx context.Context, p *project, stubApp, watchApp string) e
 	for _, key := range []string{
 		signInWithAppleEntitlement,
 		declaredAgeRangeEntitlement,
+		appAttestEntitlement,
 		associatedDomainsEntitlement,
 		kvStoreEntitlement,
 		icloudContainersEntitlement,
