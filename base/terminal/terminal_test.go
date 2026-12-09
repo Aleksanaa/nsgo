@@ -575,3 +575,33 @@ func TestTerminalSetCursorBlinkConcurrent(t *testing.T) {
 	}()
 	wg.Wait()
 }
+
+func TestTerminalPid(t *testing.T) {
+	connTerm := protocolTerminal(t, Options{})
+	if got := connTerm.Pid(); got != 0 {
+		t.Fatalf("Conn-backed terminal Pid() = %d, want 0", got)
+	}
+
+	term := newTerminal(t, Options{Command: []string{"/bin/sh", "-c", "printf 'PID=%d\\n' $$; sleep 5"}})
+	if got := term.Pid(); got != 0 {
+		t.Fatalf("unlaunched terminal Pid() = %d, want 0", got)
+	}
+	term.Resize(40, 10)
+
+	deadline := time.Now().Add(5 * time.Second)
+	var pid int
+	for time.Now().Before(deadline) {
+		pid = term.Pid()
+		if pid > 0 && strings.Contains(term.Text(), fmt.Sprintf("PID=%d", pid)) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if pid <= 0 {
+		t.Fatalf("launched terminal Pid() = %d, want > 0", pid)
+	}
+	wantLine := fmt.Sprintf("PID=%d", pid)
+	if !strings.Contains(term.Text(), wantLine) {
+		t.Fatalf("terminal output %q does not contain %q", term.Text(), wantLine)
+	}
+}

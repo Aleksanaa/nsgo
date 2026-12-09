@@ -497,6 +497,18 @@ func (t *Terminal) Done() <-chan struct{} { return t.done }
 // program that could not start.
 func (t *Terminal) ExitCode() int { return int(t.code.Load()) }
 
+// Pid returns the OS process ID of the spawned PTY child process, or 0 if the
+// terminal uses an external Conn, has not launched yet, or is running on a
+// platform without local PTY processes.
+func (t *Terminal) Pid() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.proc == nil {
+		return 0
+	}
+	return t.proc.Pid()
+}
+
 // Title returns the title the program set (OSC 0, OSC 2).
 func (t *Terminal) Title() string {
 	t.mu.Lock()
