@@ -434,7 +434,7 @@ func publishStoreListingsResult(ctx context.Context, o storePublishOptions, path
 		return nil, usageError(errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play"))
 	}
 	if o.dataSafety != "" && !slices.Contains(o.stores, storeTargetPlay) {
-		return errors.New("publish: -data-safety requires Google Play")
+		return nil, usageError(errors.New("publish: -data-safety requires Google Play"))
 	}
 	var p *project
 	baseDir := path

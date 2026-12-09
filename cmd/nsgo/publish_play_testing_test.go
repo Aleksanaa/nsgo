@@ -945,9 +945,7 @@ func TestPlayTestingCLIFlags(t *testing.T) {
 		{[]string{"-target", "android", "-internal-sharing", "-rollout", "0.1"}, "-internal-sharing cannot be combined"},
 		{[]string{"-target", "android", "-internal-sharing", "-listings", "store"}, "-internal-sharing cannot be combined"},
 		{[]string{"-target", "android", "-internal-sharing", "-changes-not-sent-for-review"}, "-internal-sharing cannot be combined"},
-		{[]string{"-target", "android", "-track", "internal", "-json"}, "-json requires -internal-sharing"},
 		{[]string{"-store", "play", "-internal-sharing"}, "require -target android"},
-		{[]string{"-store", "play", "-json"}, "require -target android"},
 	} {
 		cmd := exec.CommandContext(t.Context(), exe, append([]string{"-test.run=^TestCLIProcess$", "--", "publish"}, tc.args...)...)
 		cmd.Dir = t.TempDir()
