@@ -54,12 +54,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Play Review's empty translucent host launches the store's card. -->
-        <activity
-            android:name="com.google.android.play.core.common.PlayCoreDialogWrapperActivity"
-            android:exported="false"
-            android:stateNotNeeded="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- Serves the app's files to the apps it hands them to: the
              clipboard's image, a file it opens and the files it shares;
              nsgo build names its authority after the app's package. -->

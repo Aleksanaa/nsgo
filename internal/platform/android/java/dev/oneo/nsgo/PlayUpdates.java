@@ -91,7 +91,7 @@ final class PlayUpdates {
         return "Play update: " + (cause == null ? error : cause).toString();
     }
 
-    /** Standalone runtimes bundle this SDK; embedded hosts supply it through Gradle. */
+    /** Embedding Android hosts supply this SDK through Gradle. */
     private static final class SDK implements Client {
         final Method create, request, addListener, successful, result, exception;
         final Method availability, allowed, options, build, launch;

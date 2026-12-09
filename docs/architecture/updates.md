@@ -83,7 +83,7 @@ A store bans an app that carries a self-updater or sends its users to other down
 
 ## Who installed the app
 
-A build cannot know every channel it ends up in, so where the system says who installed the app, the backend checks that first, as the app starts, and leaves an app a store installed to that store (`Config.Store`): its checks answer with that store as the reason and the daily schedule never runs. Google Play is the exception for a manual check: `android.withoutUpdateChecks` sends a capability-guarded extended message to `PlayUpdates.java`, whose reflected SDK reports failure or handles its own consent UI. The app never downloads an APK from its appcast for a store install.
+A build cannot know every channel it ends up in, so where the system says who installed the app, the backend checks that first, as the app starts, and leaves an app a store installed to that store (`Config.Store`): its checks answer with that store as the reason and the daily schedule never runs. Google Play is the exception for a manual check in an `-embed` Gradle host that bundles `com.google.android.play:app-update`: `android.withoutUpdateChecks` sends a capability-guarded extended message to `PlayUpdates.java`, whose reflected SDK reports failure or handles its own consent UI (standalone APKs bundle no Google Play SDK bytecode, [#3634](https://github.com/nsgo-dev/nsgo/issues/3634)). The app never downloads an APK from its appcast for a store install.
 
 | Target | Sign | Store |
 | --- | --- | --- |

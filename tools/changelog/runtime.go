@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// The Android runtime's prebuilt files, which pull requests leave alone (AGENTS.md), and what they are built from: build.sh compiles ../java with javac and d8, adds the Play Review bytecode play_review.py fetches, shrunk with play-review.pro.
+// The Android runtime's prebuilt files, which pull requests leave alone (AGENTS.md), and what they are built from: build.sh compiles ../java with javac and d8.
 const (
 	runtimeDir      = "internal/platform/android/runtime"
 	runtimeWorkflow = "android-runtime.yml"
@@ -26,8 +26,6 @@ var (
 	runtimeInputs = []string{
 		"internal/platform/android/java",
 		runtimeDir + "/build.sh",
-		runtimeDir + "/play_review.py",
-		runtimeDir + "/play-review.pro",
 	}
 	// runtimeMagic is how each file starts: a dex's header, and a jar's first zip entry.
 	runtimeMagic = map[string][]byte{"classes.dex": []byte("dex\n"), "classes.jar": []byte("PK\x03\x04")}

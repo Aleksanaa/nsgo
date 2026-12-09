@@ -147,7 +147,7 @@ Android, Windows, Linux and the web answer `PurchasesUnavailable` for now. Tests
 
 ## Store reviews
 
-`cx.RequestReview()` asks the App Store or Google Play for a rating prompt. The store decides whether to show it. An Android host app that embeds NSGo adds the Play Review library and keeps its classes:
+`cx.RequestReview()` asks the App Store or Google Play for a rating prompt. The store decides whether to show it. On Android, standalone `nsgo build` APKs do not bundle Google Play SDK bytecode; an Android host app built with `nsgo build -embed` adds `com.google.android.play:review` in Gradle and keeps its classes:
 
 ```proguard
 -keep class com.google.android.play.core.review.ReviewManagerFactory { *; }

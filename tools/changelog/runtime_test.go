@@ -38,7 +38,6 @@ func buildRuntimeTemplate() (string, error) {
 			filepath.Join(fragmentDir, "new.md"):                     "### Added\n- Add new.\n",
 			"internal/platform/android/java/dev/oneo/nsgo/Main.java": "class Main {}\n",
 			runtimeDir + "/build.sh":                                 "#!/bin/sh\n",
-			runtimeDir + "/play_review.py":                           "",
 			runtimeDir + "/classes.dex":                              committedDex,
 			runtimeDir + "/classes.jar":                              committedJar,
 		}
@@ -251,7 +250,7 @@ func TestRuntimeStale(t *testing.T) {
 	check(true, "change the Java")
 	commit("rebuild only the dex", map[string]string{runtimeDir + "/classes.dex": "dex\n035 rebuilt"})
 	check(false, "")
-	for _, input := range []string{runtimeDir + "/build.sh", runtimeDir + "/play_review.py", runtimeDir + "/play-review.pro"} {
+	for _, input := range []string{runtimeDir + "/build.sh"} {
 		commit("change "+input, map[string]string{input: "changed\n"})
 		check(true, "change "+input)
 		commit("rebuild after "+input, map[string]string{runtimeDir + "/classes.jar": "PK\x03\x04" + input})

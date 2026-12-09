@@ -780,16 +780,15 @@ func TestStoreReviewDialogManifest(t *testing.T) {
 		if n.name == "package" && n.string(t, "name") == "com.android.vending" {
 			store = true
 		}
-		if n.name != "activity" || n.string(t, "name") != "com.google.android.play.core.common.PlayCoreDialogWrapperActivity" {
-			return
-		}
-		wrapper = true
-		if n.value(t, "exported") != 0 || n.value(t, "stateNotNeeded") == 0 || n.value(t, "theme") != 0x01030010 {
-			t.Error("Play Review wrapper lost its private, translucent, disposable activity configuration")
+		if n.name == "activity" && n.string(t, "name") == "com.google.android.play.core.common.PlayCoreDialogWrapperActivity" {
+			wrapper = true
 		}
 	})
-	if !wrapper || !store {
-		t.Fatalf("Play Review wrapper = %v, Play Store visibility = %v", wrapper, store)
+	if wrapper {
+		t.Fatal("standalone manifest unexpectedly declares PlayCoreDialogWrapperActivity")
+	}
+	if !store {
+		t.Fatal("standalone manifest lost com.android.vending package visibility")
 	}
 }
 

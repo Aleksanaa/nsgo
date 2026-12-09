@@ -4,6 +4,7 @@ package android
 
 import (
 	"encoding/binary"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -40,8 +41,10 @@ func TestRequestReviewEncodesWithNoExtraPayload(t *testing.T) {
 	}
 }
 
-// The Android CI runner rebuilds the runtime before packaging test apps. Check class definitions, rather than mere string references in NSGo's reflection.
-func TestStandaloneReviewSDKClasses(t *testing.T) {
+// The Android CI runner rebuilds the runtime before packaging test apps. Verify
+// that the standalone DEX defines no proprietary Google Play / Play Services
+// classes (#3111, #3634); embedding hosts supply those SDKs via Gradle.
+func TestStandaloneRuntimeHasNoProprietaryPlaySDK(t *testing.T) {
 	data := androidruntime.ClassesDex
 	if len(data) < 112 {
 		t.Fatal("runtime DEX header is missing")
@@ -49,7 +52,6 @@ func TestStandaloneReviewSDKClasses(t *testing.T) {
 	u32 := func(at uint32) uint32 { return binary.LittleEndian.Uint32(data[at : at+4]) }
 	stringsAt, typesAt := u32(60), u32(68)
 	classes, classesAt := u32(96), u32(100)
-	defined := map[string]bool{}
 	for i := range classes {
 		class := u32(classesAt + i*32)
 		name := u32(typesAt + class*4)
@@ -66,18 +68,9 @@ func TestStandaloneReviewSDKClasses(t *testing.T) {
 		for data[end] != 0 {
 			end++
 		}
-		defined[string(data[at:end])] = true
-	}
-	for _, class := range []string{
-		"Lcom/google/android/play/core/review/ReviewManagerFactory;",
-		"Lcom/google/android/play/core/review/ReviewManager;",
-		"Lcom/google/android/play/core/review/ReviewInfo;",
-		"Lcom/google/android/play/core/common/PlayCoreDialogWrapperActivity;",
-		"Lcom/google/android/gms/tasks/Task;",
-		"Lcom/google/android/gms/tasks/OnCompleteListener;",
-	} {
-		if !defined[class] {
-			t.Errorf("standalone runtime lacks SDK class %s", class)
+		desc := string(data[at:end])
+		if strings.HasPrefix(desc, "Lcom/google/android/play/") || strings.HasPrefix(desc, "Lcom/google/android/gms/") {
+			t.Errorf("standalone runtime unexpectedly defines proprietary SDK class %s", desc)
 		}
 	}
 }
