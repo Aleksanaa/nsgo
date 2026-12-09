@@ -159,7 +159,7 @@ Windows moves a scroll view, a multiline editor and `OnWheel` 33 points for each
 
 Linux moves a scroll view 48 points a notch and eases every turn GTK reports in wheel units, a high-resolution wheel's fractions of a notch included, the same way through `scrollbar.WheelBase` and `WheelOffset`, which Windows shares; a scroll view's `ItemScrollBy` shifts the pending movement with the offset. Surface-unit touchpad deltas keep their direct offsets and glide, and reduced motion keeps notches immediate.
 
-macOS eases discrete line-based mouse-wheel turns (`!hasPreciseScrollingDeltas`, 40 points a line) with the same duration and curve in its own scroll state (`wheelBy`, `tickScroll`); phaseless precise pixel-delta streams (`hasPreciseScrollingDeltas`, such as smooth wheels and mouse smooth-scrolling utilities), trackpad gestures and the system's momentum stay direct.
+macOS applies a mouse's phaseless scroll events directly (40 points a line, or the event's precise deltas as reported) without adding wheel easing, matching AppKit's native scroll feel; trackpad gestures and the system's momentum stay direct as well.
 
 `View.OnWheel`, which NSH lacks, takes the wheel and touchpad scrolls over a view before the scroll views around it, for what pans and zooms itself, such as a flow diagram; a scroll view inside the view takes its own first. `WheelEvent.Delta` is how far the content moves, a notch about 100 points as browsers scroll, and `Touchpad` tells a touch surface's scroll from a wheel's turns. The engine adds queued turns of one view up rather than replacing them.
 

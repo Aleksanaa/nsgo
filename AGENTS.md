@@ -21,6 +21,7 @@ NSGo is a cross-platform native UI engine with a Go backend, ported from the des
 - Break public APIs whenever that makes them cleaner and simpler, without asking first: a clean, concise API matters more than compatibility, so prefer one way to do a thing over a new field beside an old one. Record each break under `### Breaking` with how to update (decided by the user, 2026-12-02).
 - Do nothing implicitly by device: no size, form or behavior that changes on its own for a desktop, a phone or a TV, such as larger controls on desktops and smaller ones on phones. The app chooses them: `ui`'s touch sizes, small windows' forms and system controls follow only the `ui.SetAdapt` it sets, and `core` and `base` never change a size or form by device; only what a device cannot do, such as hover without a pointer, branches on input ([device differences](docs/architecture/device-differences.md)).
 - Use native views, at MyGo's quality: a component shows the same on every platform. What one platform has natively, such as iOS's Liquid Glass, others imitate the same way rather than drop.
+- Keep each platform's native input feel: never invent interaction behavior that the platform itself does not have, such as easing mouse-wheel turns on macOS where AppKit moves them directly (decided by the user, 2026-12-09).
 - Build the web as a desktop app, not a web page: it looks and behaves as NSGo does on macOS, Windows and Linux, never as a site does, such as a pointing hand over buttons.
 
 ## Components

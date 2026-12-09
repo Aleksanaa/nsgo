@@ -78,7 +78,7 @@ func TestScrollIndicatorPointer(t *testing.T) {
 					return
 				}
 				if tc.preference == "WhenScrolling" {
-					v.wheelBy(0, 20, mediaTime(), false)
+					v.wheelBy(0, 20, mediaTime())
 					check("wheel scrolled", true)
 				}
 				fade()
@@ -91,7 +91,7 @@ func TestScrollIndicatorPointer(t *testing.T) {
 					t.Fatal("a press on the faded thumb grabbed it rather than the content")
 				}
 				if tc.preference == "WhenScrolling" {
-					v.wheelBy(0, 20, mediaTime(), false)
+					v.wheelBy(0, 20, mediaTime())
 				} else {
 					mouseMoved(v.native, 0, event)
 				}
