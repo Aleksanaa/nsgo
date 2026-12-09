@@ -34,6 +34,9 @@ type scrollState struct {
 	zoom    objc.ID     // the zoom view, while it zooms
 	refresh objc.ID     // the UIRefreshControl, while refreshable
 	tap     objc.ID     // the keyboard's tap recognizer
+
+	zoomPanYield objc.ID // the single-finger pan gate on iOS, while zoomable
+
 	// room is the top inset kept for the app's own refresh indicator
 	// while it refreshes.
 	room driver.Points
@@ -434,7 +437,14 @@ func (v *view) setZoomable(on bool) {
 		z.Send(selRelease)
 		s.zoom = z
 		v.layoutZoom()
+		if !onTV() {
+			s.zoomPanYield = addZoomPanYield(v.native)
+		}
 	case !on && s.zoom != 0:
+		if s.zoomPanYield != 0 {
+			v.native.Send(sel("removeGestureRecognizer:"), s.zoomPanYield)
+			s.zoomPanYield = 0
+		}
 		v.native.Send(sel("setZoomScale:"), 1.0)
 		z := s.zoom
 		s.zoom = 0

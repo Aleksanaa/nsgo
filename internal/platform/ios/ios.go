@@ -487,6 +487,7 @@ func loadUIKit() {
 	classInput = register("NsgoInput", uiView, []*objc.Protocol{objc.GetProtocol("UITextFieldDelegate"),
 		objc.GetProtocol("UITextViewDelegate")}, append(common, inputMethods()...))
 	registerInput()
+	registerScrollGestures()
 	classScroll = register("NsgoScrollView", apple.Class("UIScrollView"),
 		[]*objc.Protocol{objc.GetProtocol("UIScrollViewDelegate")},
 		append(append(scrollMethods(), behaviorMethods()...), objc.MethodDef{Cmd: sel("scrollViewDidScroll:"), Fn: scrolled}))

@@ -3,8 +3,6 @@
 package ios
 
 import (
-	"math"
-
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
@@ -24,6 +22,46 @@ var (
 	selIsDescendant  = sel("isDescendantOfView:")
 )
 
+var classZoomPanYield objc.Class
+
+func registerScrollGestures() {
+	no := func(objc.ID, objc.SEL, objc.ID) bool { return false }
+	classZoomPanYield = register("NsgoZoomPanYield", apple.Class("UIPanGestureRecognizer"),
+		[]*objc.Protocol{objc.GetProtocol("UIGestureRecognizerDelegate")}, []objc.MethodDef{
+			{Cmd: sel("shouldBeRequiredToFailByGestureRecognizer:"), Fn: zoomPanYieldRequired},
+			{Cmd: sel("gestureRecognizerShouldBegin:"), Fn: zoomPanYieldShouldBegin},
+			{Cmd: sel("canPreventGestureRecognizer:"), Fn: no},
+			{Cmd: sel("canBePreventedByGestureRecognizer:"), Fn: no},
+		})
+}
+
+// A zooming UIScrollView's pan can stay possible until lift rather than
+// ask to begin when it can't move along the drag. Its ancestors would
+// wait for it the entire time. A plain pan knows the direction at its
+// own native slop, even when the scroll pan never asks. It recognizes
+// only to fail its own scroll pan, never to scroll or cancel touches.
+func addZoomPanYield(scroll objc.ID) objc.ID {
+	r := objc.ID(classZoomPanYield).Send(selAlloc).Send(sel("initWithTarget:action:"), objc.ID(0), objc.SEL(0))
+	r.Send(selSetDeleg, r)
+	r.Send(sel("setMaximumNumberOfTouches:"), 1)
+	r.Send(sel("setCancelsTouchesInView:"), false)
+	r.Send(sel("setDelaysTouchesEnded:"), false)
+	scroll.Send(sel("addGestureRecognizer:"), r)
+	r.Send(selRelease)
+	return r
+}
+
+func zoomPanYieldRequired(self objc.ID, _ objc.SEL, other objc.ID) bool {
+	// UIKit can establish failure dependencies before either recognizer
+	// has a translation. Link the two pans without deciding who wins yet.
+	s := self.Send(selView)
+	return s != 0 && other == s.Send(selPanRecognizer) && anyScrollableAncestor(s, nil)
+}
+
+func zoomPanYieldShouldBegin(self objc.ID, _ objc.SEL, r objc.ID) bool {
+	return scrollPanYields(self.Send(selView), r, true)
+}
+
 func scrollMethods() []objc.MethodDef {
 	return []objc.MethodDef{
 		{Cmd: sel("gestureRecognizerShouldBegin:"), Fn: scrollPanShouldBegin},
@@ -42,19 +80,30 @@ func scrollPanShouldBegin(self objc.ID, cmd objc.SEL, r objc.ID) bool {
 	if v := scrollView(self); v != nil && v.handleBlocksPan(r) {
 		return false
 	}
-	d := objc.Send[apple.CGPoint](r, selTranslation, self)
+	return !scrollPanYields(self, r, false) && apple.SendSuper[bool](self, cmd, r)
+}
+
+func scrollPanYields(s, r objc.ID, horizontalOnly bool) bool {
+	d := objc.Send[apple.CGPoint](r, selTranslation, s)
 	if d == (apple.CGPoint{}) {
-		d = objc.Send[apple.CGPoint](r, selVelocity, self)
+		d = objc.Send[apple.CGPoint](r, selVelocity, s)
 	}
-	if d != (apple.CGPoint{}) && !canScroll(self, d) {
-		scrollClass := apple.Class("UIScrollView")
-		for p := self.Send(selSuperview); p != 0; p = p.Send(selSuperview) {
-			if objc.Send[bool](p, selIsKindOf, scrollClass) && canScroll(p, d) {
-				return false
-			}
+	return panYieldsToAncestor(d.X, d.Y, horizontalOnly, func(horizontal bool, delta float64) bool {
+		return canScroll(s, horizontal, delta)
+	}, func(horizontal bool, delta float64) bool {
+		return anyScrollableAncestor(s, func(p objc.ID) bool { return canScroll(p, horizontal, delta) })
+	})
+}
+
+func anyScrollableAncestor(s objc.ID, accepts func(objc.ID) bool) bool {
+	scrollClass := apple.Class("UIScrollView")
+	for p := s.Send(selSuperview); p != 0; p = p.Send(selSuperview) {
+		if objc.Send[bool](p, selIsKindOf, scrollClass) && objc.Send[bool](p, sel("isScrollEnabled")) &&
+			(accepts == nil || accepts(p)) {
+			return true
 		}
 	}
-	return apple.SendSuper[bool](self, cmd, r)
+	return false
 }
 
 // scrollPanWaits makes a scroll view's pan wait for the pans of the
@@ -82,18 +131,15 @@ func scrollPanWaits(self objc.ID, cmd objc.SEL, r, other objc.ID) bool {
 	return false
 }
 
-// canScroll reports whether scroll view s can move its content the way a
-// finger dragging by d goes, along d's main axis.
-func canScroll(s objc.ID, d apple.CGPoint) bool {
-	const slack = 0.5 // offsets land on fractions of a point
+// canScroll reports whether s can move its content as a finger moves by
+// delta along the chosen axis.
+func canScroll(s objc.ID, horizontal bool, delta float64) bool {
 	at := objc.Send[apple.CGPoint](s, selContentOffset)
 	size := objc.Send[apple.CGSize](s, sel("contentSize"))
 	in := objc.Send[edgeInsets](s, sel("adjustedContentInset"))
 	seen := objc.Send[apple.CGRect](s, selBounds).Size
-	if math.Abs(d.X) > math.Abs(d.Y) {
-		maxX := size.Width + in.Right - seen.Width
-		return d.X > 0 && at.X > -in.Left+slack || d.X < 0 && at.X < maxX-slack
+	if horizontal {
+		return scrollAxisCanMove(at.X, -in.Left, size.Width+in.Right-seen.Width, delta)
 	}
-	maxY := size.Height + in.Bottom - seen.Height
-	return d.Y > 0 && at.Y > -in.Top+slack || d.Y < 0 && at.Y < maxY-slack
+	return scrollAxisCanMove(at.Y, -in.Top, size.Height+in.Bottom-seen.Height, delta)
 }
