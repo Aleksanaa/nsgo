@@ -52,14 +52,21 @@ func parsePatch(text string) ([]filePatch, error) {
 	}
 	strip := func(p string) string {
 		p = strings.TrimSpace(p)
+		if strings.HasPrefix(p, `"`) {
+			if unquoted, rest, ok := cutGitQuoted(p); ok && (rest == "" || strings.HasPrefix(rest, "\t")) {
+				return stripGitPath(unquoted)
+			}
+		}
 		if i := strings.IndexByte(p, '\t'); i >= 0 {
 			p = p[:i]
 		}
-		if p == "/dev/null" {
-			return ""
-		}
-		if strings.HasPrefix(p, "a/") || strings.HasPrefix(p, "b/") {
-			return p[2:]
+		return stripGitPath(p)
+	}
+	unquote := func(p string) string {
+		if strings.HasPrefix(p, `"`) {
+			if unquoted, rest, ok := cutGitQuoted(p); ok && rest == "" {
+				return unquoted
+			}
 		}
 		return p
 	}
@@ -122,13 +129,13 @@ func parsePatch(text string) ([]filePatch, error) {
 		case f != nil && strings.HasPrefix(line, "deleted file mode"):
 			f.status = FileDeleted
 		case f != nil && strings.HasPrefix(line, "rename from "):
-			f.status, f.oldPath = FileRenamed, line[len("rename from "):]
+			f.status, f.oldPath = FileRenamed, unquote(line[len("rename from "):])
 		case f != nil && strings.HasPrefix(line, "rename to "):
-			f.path = line[len("rename to "):]
+			f.path = unquote(line[len("rename to "):])
 		case f != nil && strings.HasPrefix(line, "copy from "):
-			f.status, f.oldPath = FileCopied, line[len("copy from "):]
+			f.status, f.oldPath = FileCopied, unquote(line[len("copy from "):])
 		case f != nil && strings.HasPrefix(line, "copy to "):
-			f.path = line[len("copy to "):]
+			f.path = unquote(line[len("copy to "):])
 		case f != nil && (strings.HasPrefix(line, "Binary files") || strings.HasPrefix(line, "GIT binary patch")):
 			f.binary = true
 		case strings.HasPrefix(line, "@@ "):
@@ -190,7 +197,9 @@ func splitGitHeader(rest string) (old, path string, ok bool) {
 		if old, rest, ok = cutGitQuoted(rest); !ok {
 			return "", "", false
 		}
-		rest = strings.TrimPrefix(rest, " ")
+		if rest, ok = strings.CutPrefix(rest, " "); !ok {
+			return "", "", false
+		}
 		if strings.HasPrefix(rest, `"`) {
 			path, rest, ok = cutGitQuoted(rest)
 			return old, path, ok && rest == ""
@@ -202,8 +211,17 @@ func splitGitHeader(rest string) (old, path string, ok bool) {
 			return rest[:i], path, true
 		}
 	}
+	if len(rest)%2 == 1 {
+		mid := len(rest) / 2
+		if rest[mid] == ' ' && strings.HasPrefix(rest, "a/") && strings.HasPrefix(rest[mid+1:], "b/") && rest[2:mid] == rest[mid+3:] {
+			return rest[:mid], rest[mid+1:], true
+		}
+	}
 	if i := strings.Index(rest, " b/"); i >= 0 {
 		return rest[:i], rest[i+1:], true
+	}
+	if old, path, ok = strings.Cut(rest, " "); ok && old != "" && path != "" {
+		return old, path, true
 	}
 	return "", "", false
 }
