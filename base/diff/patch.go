@@ -209,8 +209,8 @@ func (f filePatch) texts() (old, new string, oldNums, newNums []int) {
 				newNums = append(newNums, ni)
 				ni++
 			default:
-				o.WriteString(text + "\n")
-				n.WriteString(text + "\n")
+				o.WriteString(text + eol(last && h.noEOL[0]))
+				n.WriteString(text + eol(last && h.noEOL[1]))
 				oldNums, newNums = append(oldNums, oi), append(newNums, ni)
 				oi, ni = oi+1, ni+1
 			}

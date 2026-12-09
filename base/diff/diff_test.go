@@ -973,3 +973,14 @@ func TestDiffViewFitContentRevealsInTheOuterScroll(t *testing.T) {
 		t.Fatalf("after SetScrollOffset(200) the scroll is at %v", y)
 	}
 }
+
+func TestPatchContextLineWithoutFinalLineBreak(t *testing.T) {
+	files, err := parsePatch("diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n@@ -1,3 +1,3 @@\n a\n-b\n+c\n d\n\\ No newline at end of file\n")
+	if err != nil || len(files) != 1 {
+		t.Fatalf("files %d, err %v", len(files), err)
+	}
+	old, new, _, _ := files[0].texts()
+	if old != "a\nb\nd" || new != "a\nc\nd" {
+		t.Fatalf("texts %q %q", old, new)
+	}
+}
