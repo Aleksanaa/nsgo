@@ -136,7 +136,7 @@ The emulator runs on a desktop CPU, so these establish that the mechanisms work,
 
 ## Open questions
 
-- The execution model: this WebAssembly carrier, or a native Go `.so` loaded through N-API that reaches ArkUI's C API with purego, as NSH's Rust backend does. The native route cannot satisfy the rule that a target builds with Go and Xcode alone, because Go has no upstream `ohos` target and a fork would be needed.
+- **Execution model (decided 2026-12-09, [#478](https://github.com/nsgo-dev/nsgo/issues/478)):** Keep the ArkWeb WebAssembly carrier + ArkTS host rather than rewriting the backend around a native Go `.so` loaded through N-API. Upstream Go has no `ohos` target, and an N-API engine would require hand-written C/N-API glue plus an OHOS NDK, conflicting with NSGo's zero-NDK / no-handwritten-C principles; this can be revisited only if upstream Go ships first-class OpenHarmony support.
 - Whether the preview stays as a tier of its own once the native layer exists. It is the only thing that runs today and costs nothing to keep, but it shows DOM where the native layer shows ArkUI.
 - Native `Scroll` around engine-positioned nodes: offsets cost 1–4 ms, a window of 30 rows holds 60 fps, and the platform's spring overscroll shows in the offsets themselves, so the engine clamps its window index rather than the offset. A rebuilt window costs one dropped frame where reusing rows would not.
 
