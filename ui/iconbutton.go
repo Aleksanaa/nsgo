@@ -31,7 +31,7 @@ type IconButton struct {
 	Tooltip func() string
 	// Shortcut is the keys that press it, such as "mod+=", shown after the tooltip text as the platform writes them, except on touch screens. The app binds the keys.
 	Shortcut string
-	Variant IconButtonVariant
+	Variant  IconButtonVariant
 	// Size is 28 for IconButtonGhost and 32 for a circle when 0.
 	Size core.Points
 	// IconSize is the glyph's, 60% of Size for IconButtonGhost and 45% for

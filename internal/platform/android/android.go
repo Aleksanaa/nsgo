@@ -277,7 +277,7 @@ type surface struct {
 	compressedETC2  atomic.Bool
 	compressedASTC  atomic.Bool
 	scrollTargetCap atomic.Bool
-	nowPlaying     nowPlayingState
+	nowPlaying      nowPlayingState
 	// perf measures the surface when an app or test asks (-fps).
 	perf *performance
 
@@ -1956,10 +1956,10 @@ func readMessageInto(r *bufio.Reader, scratch *[]byte) (byte, []byte, error) {
 }
 
 var (
-	defaultsOnce      sync.Once
-	defaultsVal       []byte
-	defaultsSTOnce    sync.Once
-	defaultsSTVal     []byte
+	defaultsOnce   sync.Once
+	defaultsVal    []byte
+	defaultsSTOnce sync.Once
+	defaultsSTVal  []byte
 )
 
 // defaults are a new view's style and props as writeViewStyle and

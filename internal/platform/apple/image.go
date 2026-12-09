@@ -22,28 +22,28 @@ import (
 )
 
 var (
-	cfDataCreate                 func(alloc uintptr, bytes *byte, n int) uintptr
-	cfDictionaryGetValue         func(dict, key uintptr) uintptr
-	cfNumberGetValue             func(num uintptr, kind int, value unsafe.Pointer) bool
+	cfDataCreate                    func(alloc uintptr, bytes *byte, n int) uintptr
+	cfDictionaryGetValue            func(dict, key uintptr) uintptr
+	cfNumberGetValue                func(num uintptr, kind int, value unsafe.Pointer) bool
 	cgImageGetWidth                 func(uintptr) int
 	cgImageGetHeight                func(uintptr) int
 	cgImageGetAlphaInfo             func(uintptr) uint32
 	cgImageGetColorSpace            func(uintptr) uintptr
 	cgImageCreateCopyWithColorSpace func(image, space uintptr) uintptr
 	cgImageSourceCreateWithData     func(data, options uintptr) uintptr
-	cgImageSourceCopyProperties  func(src uintptr, i int, options uintptr) uintptr
-	cgImageSourceCreateImage     func(src uintptr, i int, options uintptr) uintptr
-	cgImageSourceCreateThumbnail func(src uintptr, i int, options uintptr) uintptr
-	cgImageSourceGetCount        func(src uintptr) int
-	cgColorSpaceCreateWithName   func(name uintptr) uintptr
-	cgDataProviderCreateWithData func(data uintptr) uintptr
-	cgImageCreate                func(w, h, bits, pixelBits, row int, space uintptr, info uint32, provider, decode uintptr, interpolate bool, intent int32) uintptr
-	srgb                         uintptr
-	cgExtendedLinearSRGB         uintptr
-	cgITUR2100PQ                 uintptr
-	cgITUR2100HLG                uintptr
-	cgDisplayP3                  uintptr
-	cfTrue                       uintptr
+	cgImageSourceCopyProperties     func(src uintptr, i int, options uintptr) uintptr
+	cgImageSourceCreateImage        func(src uintptr, i int, options uintptr) uintptr
+	cgImageSourceCreateThumbnail    func(src uintptr, i int, options uintptr) uintptr
+	cgImageSourceGetCount           func(src uintptr) int
+	cgColorSpaceCreateWithName      func(name uintptr) uintptr
+	cgDataProviderCreateWithData    func(data uintptr) uintptr
+	cgImageCreate                   func(w, h, bits, pixelBits, row int, space uintptr, info uint32, provider, decode uintptr, interpolate bool, intent int32) uintptr
+	srgb                            uintptr
+	cgExtendedLinearSRGB            uintptr
+	cgITUR2100PQ                    uintptr
+	cgITUR2100HLG                   uintptr
+	cgDisplayP3                     uintptr
+	cfTrue                          uintptr
 	// The dictionaries of the animated formats, each with its delay keys
 	// (unclamped first) and loop count.
 	animatedKeys                  [][4]uintptr
