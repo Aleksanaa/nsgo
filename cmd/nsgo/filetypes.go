@@ -72,9 +72,28 @@ func (p *project) documentTypesPlist(macIcons bool) string {
 	}
 	var docs, exported, imported strings.Builder
 	for _, f := range p.FileTypes {
+		if f.Folders && !macIcons {
+			continue
+		}
 		role, rank := "Editor", "Owner"
 		if f.Role == "viewer" {
 			role = "Viewer"
+		}
+		if f.Folders {
+			name := f.Name
+			if name == "" {
+				name = "Folder"
+			}
+			docs.WriteString("\t\t<dict>\n")
+			fmt.Fprintf(&docs, "\t\t\t<key>CFBundleTypeName</key><string>%s</string>\n", xmlText(name))
+			fmt.Fprintf(&docs, "\t\t\t<key>CFBundleTypeRole</key><string>%s</string>\n", role)
+			docs.WriteString("\t\t\t<key>LSHandlerRank</key><string>Alternate</string>\n")
+			docs.WriteString("\t\t\t<key>LSItemContentTypes</key><array><string>public.folder</string></array>\n")
+			if iconName := fileTypeIconName(f); macIcons && iconName != "" {
+				fmt.Fprintf(&docs, "\t\t\t<key>CFBundleTypeIconFile</key><string>%s</string>\n", xmlText(iconName))
+			}
+			docs.WriteString("\t\t</dict>\n")
+			continue
 		}
 		decls := &exported
 		if !fileTypeOwned(f, p.ID) {
@@ -108,6 +127,9 @@ func (p *project) documentTypesPlist(macIcons bool) string {
 		}
 		decls.WriteString("</dict>\n")
 		decls.WriteString("\t\t</dict>\n")
+	}
+	if docs.Len() == 0 {
+		return ""
 	}
 	out := "\t<key>CFBundleDocumentTypes</key>\n\t<array>\n" + docs.String() + "\t</array>"
 	if exported.Len() > 0 {

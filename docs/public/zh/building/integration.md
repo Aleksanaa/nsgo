@@ -29,6 +29,8 @@ file_types:
     # role: viewer                 # 默认为 editor
     # conforms: [public.json]      # 默认为 public.data
     # mime: [application/json]     # 已有的 MIME 类型；省略时 Linux 自行推断
+  # - name: Project Folder
+  #   folders: true                # 支持打开文件夹（macOS 注册 Alternate 级别的 public.folder；Linux 添加 inode/directory）
 ```
 
 应用通过 `desktop.OnOpenFiles` 接收它们，应用已在运行时也一样：
@@ -39,7 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 
 - 在 Windows 和 Linux 上，启动参数中的文件路径会被打开；`nsgo.LaunchFiles(parse)` 让命令行应用自己决定哪些参数是文件。
 - iOS 会把文档复制成临时文件；要保留请移到 `cx.DataDir()`。
-- `desktop.AddRecentFile` 加入"最近打开"和跳转列表。
+- `desktop.AddRecentFile` 加入"最近打开"和跳转列表。若应用以文件夹作为项目单位，请在 `file_types` 中声明 `folders: true`，让 macOS 在"最近打开"与程序坞菜单中保留文件夹（`LSHandlerRank: Alternate`，不会抢占访达默认打开方式）并在 Linux 的桌面条目中加入 `inode/directory`；Linux 的 `GtkRecentManager` 本身支持记录文件夹，而 Windows 跳转列表仅对注册了文件夹关联的应用显示文件夹。
 - `desktop.SetDockMenu` 设置程序坞或任务栏图标上的操作。
 
 ## 链接

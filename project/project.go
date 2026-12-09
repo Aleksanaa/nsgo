@@ -493,6 +493,10 @@ type FileType struct {
 	Role string `yaml:"role"`
 	// Conforms are the types it is a kind of: public.data by default.
 	Conforms []string `yaml:"conforms"`
+	// Folders registers the app as opening folders (macOS public.folder with
+	// Alternate rank so AddRecentFile keeps folders, and Linux inode/directory).
+	// A folder entry needs no extensions.
+	Folders bool `yaml:"folders"`
 }
 
 // Command is one of nsgo.yaml's commands shipped beside desktop executables.

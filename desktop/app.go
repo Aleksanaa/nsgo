@@ -183,7 +183,7 @@ func RegisterHotKey(cx *core.Scope, key string, fn func()) *HotKey { return cx.R
 // it hidden.
 func SetDockVisible(cx *core.Scope, on bool) { cx.SetDockVisible(on) }
 
-// AddRecentFile records path as a document the user opened, which the system offers again: in the Dock menu and File › Open Recent on macOS, for the types nsgo.yaml's file_types declares, and in the Recent category of the Jump List on Windows, for the types the app is registered to open. Linux records it in the desktop's recently used files under the app's ID, respecting GTK's history setting. Choosing one reaches OnOpenFiles. Elsewhere it does nothing.
+// AddRecentFile records path as a document the user opened, which the system offers again: in the Dock menu and File › Open Recent on macOS, for the types nsgo.yaml's file_types declares (add an entry with folders: true so macOS keeps folders), and in the Recent category of the Jump List on Windows, for the types the app is registered to open (Windows shows folders in the Jump List only for apps registered for them, which NSGo's installer does not register). Linux records both files and folders in the desktop's recently used files under the app's ID, respecting GTK's history setting. Choosing one reaches OnOpenFiles. Elsewhere it does nothing.
 func AddRecentFile(cx *core.Scope, path string) { cx.AddRecentFile(path) }
 
 // ClearRecentFiles forgets the documents AddRecentFile recorded, the app's alone.

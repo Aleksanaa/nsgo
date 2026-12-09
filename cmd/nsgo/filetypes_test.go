@@ -72,6 +72,10 @@ func TestFileTypesAreChecked(t *testing.T) {
 		"- name: Flow\n  extensions: [flow]\n  mime: [video/*]":             "not a media type",
 		"- name: Flow\n  extensions: [flow]\n  mime: ['video/mp4;foo=bar']": "not a media type",
 		"- name: Flow\n  extensions: [flow]\n  mime: [video/mp4/extra]":     "not a media type",
+		"- name: Folder\n  folders: true\n  extensions: [flow]":             "cannot also list extensions",
+		"- name: Folder\n  folders: true\n  conforms: [public.data]":        "cannot set conforms",
+		"- name: Folder\n  folders: true\n  id: com.example.folder":         "folders uses public.folder",
+		"- folders: true\n- name: Project\n  folders: true":                 "listed twice",
 	} {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{"nsgo.yaml": "name: Flow\nfile_types:\n" + yamlItems(yaml)})
@@ -120,5 +124,72 @@ func TestFileTypesRegisterInTheIOSPlist(t *testing.T) {
 	}
 	if got := (&project{}).iosFileTypesPlist(iOS); got != "" {
 		t.Fatalf("an app without file types declared documents: %s", got)
+	}
+}
+
+func TestFileTypesFolders(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"nsgo.yaml": `name: Flow
+id: me.oneo.flow
+file_types:
+  - name: Project Folder
+    folders: true
+`})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.FileTypes) != 1 || !p.FileTypes[0].Folders || p.FileTypes[0].ID != "public.folder" {
+		t.Fatalf("loaded folder file type = %+v", p.FileTypes)
+	}
+
+	// macOS Info.plist lists public.folder with Alternate rank and no UTI declaration.
+	path := filepath.Join(t.TempDir(), "Info.plist")
+	if err := writePlist(path, p, macPlist, p.fileTypesPlist()); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	plist := string(data)
+	for _, want := range []string{
+		"<key>CFBundleDocumentTypes</key>",
+		"<key>CFBundleTypeName</key><string>Project Folder</string>",
+		"<key>CFBundleTypeRole</key><string>Editor</string>",
+		"<key>LSHandlerRank</key><string>Alternate</string>",
+		"<key>LSItemContentTypes</key><array><string>public.folder</string></array>",
+	} {
+		if !strings.Contains(plist, want) {
+			t.Errorf("macOS Info.plist lacks %q:\n%s", want, plist)
+		}
+	}
+	if strings.Contains(plist, "UTExportedTypeDeclarations") || strings.Contains(plist, "UTImportedTypeDeclarations") {
+		t.Errorf("macOS Info.plist declared a UTI for public.folder:\n%s", plist)
+	}
+	if lint, err := exec.LookPath("plutil"); err == nil {
+		if out, err := exec.Command(lint, "-lint", path).CombinedOutput(); err != nil {
+			t.Errorf("plutil: %s", out)
+		}
+	}
+
+	// iOS omits folder-only entries.
+	if got := p.iosFileTypesPlist(iOS); got != "" {
+		t.Errorf("iOS Info.plist included folders entry: %s", got)
+	}
+
+	// Linux adds inode/directory with no shared-mime-info XML.
+	types, defs, err := p.linuxFileTypes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(types) != 1 || types[0] != "inode/directory" || len(defs) != 0 {
+		t.Errorf("linuxFileTypes = (%v, %q), want ([inode/directory], empty)", types, defs)
+	}
+
+	// Windows installer skips folder entries cleanly.
+	plan, err := windowsInstallerPlan(t.Context(), p, t.TempDir(), "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.FileTypes) != 0 {
+		t.Errorf("windows installer FileTypes = %+v, want empty", plan.FileTypes)
 	}
 }

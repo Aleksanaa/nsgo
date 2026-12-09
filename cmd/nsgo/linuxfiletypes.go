@@ -17,6 +17,13 @@ func (p *project) linuxFileTypes() (types []string, definitions []byte, err erro
 		}
 	}
 	for _, f := range p.FileTypes {
+		if f.Folders {
+			add("inode/directory")
+			for _, m := range f.MIME {
+				add(m)
+			}
+			continue
+		}
 		custom := "application/x-" + strings.ToLower(f.ID)
 		var extensions []string
 		if len(f.MIME) > 0 {

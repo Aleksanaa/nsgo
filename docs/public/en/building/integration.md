@@ -29,6 +29,8 @@ file_types:
     # role: viewer                 # editor by default
     # conforms: [public.json]      # public.data by default
     # mime: [application/json]     # existing MIME types; otherwise inferred on Linux
+  # - name: Project Folder
+  #   folders: true                # opens folders (macOS public.folder with Alternate rank; Linux inode/directory)
 ```
 
 The app hears them with `desktop.OnOpenFiles`, also when it is already running:
@@ -39,7 +41,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 
 - On Windows and Linux, file paths among the launch arguments open; `nsgo.LaunchFiles(parse)` lets a command-line app decide which arguments are files.
 - iOS copies documents into temporary files; move them to `cx.DataDir()` to keep them.
-- `desktop.AddRecentFile` adds to Open Recent and the Jump List.
+- `desktop.AddRecentFile` adds to Open Recent and the Jump List. For project folders, declare an entry with `folders: true` so macOS records them in File › Open Recent and the Dock menu (`LSHandlerRank: Alternate` keeps Finder from claiming folders) and Linux adds `inode/directory` to the desktop entry; Linux `GtkRecentManager` already records folders, while Windows Jump Lists show folders only for apps registered as folder handlers.
 - `desktop.SetDockMenu` sets actions on the app's Dock or taskbar icon.
 
 ## Links

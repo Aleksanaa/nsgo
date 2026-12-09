@@ -429,24 +429,40 @@ func (c *Config) validateFileTypes() error {
 	for i := range c.FileTypes {
 		f := &c.FileTypes[i]
 		key := fmt.Sprintf("file_types[%d]", i)
-		if f.Name == "" {
-			return fmt.Errorf("%s.name is required", key)
-		}
-		if len(f.Extensions) == 0 {
-			return fmt.Errorf("%s.extensions is required", key)
-		}
-		for _, ext := range f.Extensions {
-			if !extensionPattern.MatchString(ext) {
-				return fmt.Errorf("%s.extensions: %q is not an extension; write flow, not .flow", key, ext)
+		if f.Folders {
+			if f.Name == "" {
+				f.Name = "Folder"
+			}
+			if len(f.Extensions) > 0 {
+				return fmt.Errorf("%s: folders cannot also list extensions", key)
+			}
+			if len(f.Conforms) > 0 {
+				return fmt.Errorf("%s: folders uses public.folder and cannot set conforms", key)
+			}
+			if f.ID != "" && f.ID != "public.folder" {
+				return fmt.Errorf("%s.id %q: folders uses public.folder", key, f.ID)
+			}
+			f.ID = "public.folder"
+		} else {
+			if f.Name == "" {
+				return fmt.Errorf("%s.name is required", key)
+			}
+			if len(f.Extensions) == 0 {
+				return fmt.Errorf("%s.extensions is required", key)
+			}
+			for _, ext := range f.Extensions {
+				if !extensionPattern.MatchString(ext) {
+					return fmt.Errorf("%s.extensions: %q is not an extension; write flow, not .flow", key, ext)
+				}
+			}
+			if f.ID == "" {
+				f.ID = c.ID + "." + strings.ToLower(f.Extensions[0])
 			}
 		}
 		for _, m := range f.MIME {
 			if !mimePattern.MatchString(m) {
 				return fmt.Errorf("%s.mime: %q is not a media type, as video/mp4", key, m)
 			}
-		}
-		if f.ID == "" {
-			f.ID = c.ID + "." + strings.ToLower(f.Extensions[0])
 		}
 		if !utiPattern.MatchString(f.ID) {
 			return fmt.Errorf("%s.id %q is not a type identifier, as com.example.app.doc", key, f.ID)
@@ -885,6 +901,9 @@ func (c *Config) validateQuickLookExtension(ql *QuickLook, key, suffix string) e
 	}
 	if len(ql.Types) == 0 {
 		for _, f := range c.FileTypes {
+			if f.Folders {
+				continue
+			}
 			ql.Types = append(ql.Types, f.ID)
 		}
 	}

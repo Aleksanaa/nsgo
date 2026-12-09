@@ -319,6 +319,9 @@ func msixManifest(p *project, arch string) ([]byte, error) {
 	}
 
 	for _, t := range p.FileTypes {
+		if t.Folders || len(t.Extensions) == 0 {
+			continue
+		}
 		ft := msixFileType{Name: slug(t.Extensions[0]), DisplayName: t.Name}
 		if ft.Name == "" {
 			ft.Name = "file"
