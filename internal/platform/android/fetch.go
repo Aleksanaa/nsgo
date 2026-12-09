@@ -156,7 +156,7 @@ func (f *downloads) close() {
 	f.waiting = nil
 	f.mu.Unlock()
 	for _, d := range waiting {
-		close(d.done)
+		d.done <- nil
 	}
 }
 
@@ -166,7 +166,7 @@ func (s *surface) fetched(r *reader) {
 	n, part := r.u32(), r.byte()
 	f.mu.Lock()
 	d := f.waiting[n]
-	if part == fetchedDone {
+	if part != fetchedProgress {
 		delete(f.waiting, n)
 	}
 	f.mu.Unlock()

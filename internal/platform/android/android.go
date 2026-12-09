@@ -447,6 +447,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.textRPC.close()
 			s.assets.close()
 			s.folders.close()
+			s.downloads.close()
 			s.closeAudioOutputs()
 			s.out.Close()
 			s.envMu.Lock()
