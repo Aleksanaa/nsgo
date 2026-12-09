@@ -920,6 +920,11 @@ func (c *Config) validateQuickLookExtension(ql *QuickLook, key, suffix string) e
 		}
 		seen[uti] = true
 	}
+	for i, pattern := range ql.Resources {
+		if err := validateGlobPattern(pattern, "fonts/**"); err != nil {
+			return fmt.Errorf("%s.resources[%d] %q: %w", key, i, pattern, err)
+		}
+	}
 	return nil
 }
 

@@ -546,6 +546,26 @@ type QuickLook struct {
 	// (QLSupportedContentTypes).
 	// When omitted, all UTIs declared in file_types are used.
 	Types []string `yaml:"types"`
+	// Resources lists globs relative to resources/ (such as "fonts/**" or
+	// "icons/*.png") copied into the extension's Contents/Resources. When
+	// omitted (nil), all of resources/ is copied; an explicit empty list
+	// (`resources: []`) copies no app resources, leaving only what NSGo
+	// writes there (such as the privacy manifest).
+	Resources []string `yaml:"resources"`
+}
+
+// IncludesResource reports whether rel (a slash-separated path relative to
+// resources/) should be copied into the QuickLook extension's bundle.
+func (q *QuickLook) IncludesResource(rel string) bool {
+	if q == nil || q.Resources == nil {
+		return true
+	}
+	for _, pattern := range q.Resources {
+		if MatchWebOfflineGlob(pattern, rel) {
+			return true
+		}
+	}
+	return false
 }
 
 // Keyboard is nsgo.yaml's keyboard section: a system keyboard extension or

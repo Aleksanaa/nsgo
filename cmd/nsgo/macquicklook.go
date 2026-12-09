@@ -143,7 +143,7 @@ func (ext quickLookExtension) add(ctx context.Context, p *project, app, arch, mi
 		return fmt.Errorf("%s: %s built no executable; is it a main package?", ext.key, ext.Main)
 	}
 	resources := filepath.Join(contents, "Resources")
-	if err := copyResources(p, resources); err != nil {
+	if err := copyQuickLookResources(p, ext.QuickLook, resources); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(resources, 0o755); err != nil {

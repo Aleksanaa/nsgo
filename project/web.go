@@ -480,8 +480,12 @@ func (c *Config) validateWebOffline() error {
 }
 
 func validateWebOfflinePattern(pattern string) error {
+	return validateGlobPattern(pattern, "resources/level1/**")
+}
+
+func validateGlobPattern(pattern, example string) error {
 	if pattern == "" || pattern == "." || strings.ContainsAny(pattern, "\\:\x00\r\n") {
-		return errors.New("must be a relative glob with forward slashes, such as resources/level1/**")
+		return fmt.Errorf("must be a relative glob with forward slashes, such as %s", example)
 	}
 	if strings.HasSuffix(pattern, "/") {
 		return fmt.Errorf("must not end with /; write %s** to match files in a folder", pattern)
@@ -494,7 +498,7 @@ func validateWebOfflinePattern(pattern string) error {
 			continue
 		}
 		if strings.Contains(seg, "**") {
-			return errors.New("** must be its own path segment, such as resources/level1/**")
+			return fmt.Errorf("** must be its own path segment, such as %s", example)
 		}
 		if _, err := path.Match(seg, ""); err != nil {
 			return fmt.Errorf("invalid glob pattern: %w", err)

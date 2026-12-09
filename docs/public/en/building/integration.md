@@ -108,13 +108,17 @@ quicklook:
   main: ./cmd/quicklook      # Go main package calling nsgo.RunQuickLook
   # id: dev.example.app.quicklook  # <id>.quicklook by default
   # types: [dev.example.app.doc]   # defaults to all UTIs declared in file_types
+  # resources: [fonts/**]          # globs under resources/ to copy; omit for all, [] for none
 quicklook_thumbnail:
   main: ./cmd/thumbnail      # Go main package calling nsgo.RunQuickLookThumbnail
   # id: dev.example.app.thumbnail  # <id>.thumbnail by default
   # types: [dev.example.app.doc]   # defaults to all UTIs declared in file_types
+  # resources: []                  # copy no app resources into the thumbnail extension
 ```
 
 The preview's package calls `nsgo.RunQuickLook(Preview)`, which gets the file's path; the thumbnail's calls `nsgo.RunQuickLookThumbnail(Thumbnail)`, which gets the path and size. Both run sandboxed, with read access to that file only. Thumbnails cannot draw GPU views, video or web pages.
+
+- By default each extension gets a copy of the app's `resources/` folder. Set `resources` on `quicklook` or `quicklook_thumbnail` to a list of forward-slash globs relative to `resources/` (such as `fonts/**` or `icons/*.png`) to copy only what that extension reads, or `resources: []` to copy no app resources (NSGo still writes the extension's privacy manifest). The app's own `Contents/Resources` is unchanged.
 
 ## App Clips
 

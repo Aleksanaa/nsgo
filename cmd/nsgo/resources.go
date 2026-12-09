@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 // resourcesDir is the directory beside nsgo.yaml whose files packages
@@ -24,6 +26,26 @@ const resourcesDir = "resources"
 // stays executable, for programs the app ships and starts.
 func copyResources(p *project, root string) error {
 	return walkResourcesFiltered(p, nil, func(rel string, data []byte, mode fs.FileMode) error {
+		if (p.channel() == channelSteam || p.steamDevelopment()) && strings.EqualFold(path.Base(rel), steamAppIDFile) {
+			return nil
+		}
+		return writeResource(root, rel, data, mode)
+	})
+}
+
+// copyQuickLookResources copies only the app resources matching ql.Resources
+// into a QuickLook extension's Contents/Resources. When ql.Resources is nil
+// (omitted), all of resources/ is copied; an explicit empty list copies none
+// without reading app resources from disk.
+func copyQuickLookResources(p *project, ql *projectcfg.QuickLook, root string) error {
+	if ql != nil && ql.Resources != nil && len(ql.Resources) == 0 {
+		return nil
+	}
+	var excluded func(string) bool
+	if ql != nil && ql.Resources != nil {
+		excluded = func(rel string) bool { return !ql.IncludesResource(rel) }
+	}
+	return walkResourcesFiltered(p, excluded, func(rel string, data []byte, mode fs.FileMode) error {
 		if (p.channel() == channelSteam || p.steamDevelopment()) && strings.EqualFold(path.Base(rel), steamAppIDFile) {
 			return nil
 		}

@@ -400,3 +400,77 @@ func TestMacStoreQuickLookProvisioning(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildMacAppFiltersQuickLookResources(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS .app bundle build needs darwin codesign")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod": "module qlfilter\n\ngo 1.26\n",
+		"nsgo.yaml": `name: Scenra
+id: dev.example.scenra
+version: 1.2.3
+file_types:
+  - name: Scenra Scene
+    extensions: [scenra]
+quicklook:
+  main: ./cmd/quicklook
+  resources:
+    - fonts/**
+    - preview.txt
+quicklook_thumbnail:
+  main: ./cmd/thumbnail
+  resources: []
+`,
+		"main.go":               "package main\nfunc main() {}\n",
+		"cmd/quicklook/main.go": "package main\nfunc main() {}\n",
+		"cmd/thumbnail/main.go": "package main\nfunc main() {}\n",
+		"resources/bin/helper":  "large helper binary",
+		"resources/fonts/a.ttf": "font",
+		"resources/preview.txt": "preview",
+	})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Release = true
+
+	app, err := buildMacApp(t.Context(), p, t.TempDir(), runtime.GOARCH)
+	if err != nil {
+		t.Fatalf("buildMacApp: %v", err)
+	}
+
+	assertExists := func(path string) {
+		t.Helper()
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("expected %s to exist: %v", path, err)
+		}
+	}
+	assertMissing := func(path string) {
+		t.Helper()
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("expected %s to be omitted, got err=%v", path, err)
+		}
+	}
+
+	// The main app keeps all resources, including bin/helper.
+	appRes := filepath.Join(app, "Contents", "Resources")
+	assertExists(filepath.Join(appRes, "bin", "helper"))
+	assertExists(filepath.Join(appRes, "fonts", "a.ttf"))
+	assertExists(filepath.Join(appRes, "preview.txt"))
+
+	// The preview extension gets only matching globs plus its privacy manifest.
+	qlRes := filepath.Join(macQuickLookAppex(app), "Contents", "Resources")
+	assertExists(filepath.Join(qlRes, "fonts", "a.ttf"))
+	assertExists(filepath.Join(qlRes, "preview.txt"))
+	assertExists(filepath.Join(qlRes, "PrivacyInfo.xcprivacy"))
+	assertMissing(filepath.Join(qlRes, "bin", "helper"))
+
+	// The thumbnail extension with resources: [] gets no app resources, only its privacy manifest.
+	thumbRes := filepath.Join(macQuickLookThumbnailAppex(app), "Contents", "Resources")
+	assertExists(filepath.Join(thumbRes, "PrivacyInfo.xcprivacy"))
+	assertMissing(filepath.Join(thumbRes, "bin", "helper"))
+	assertMissing(filepath.Join(thumbRes, "fonts", "a.ttf"))
+	assertMissing(filepath.Join(thumbRes, "preview.txt"))
+}

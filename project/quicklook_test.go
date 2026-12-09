@@ -160,6 +160,7 @@ func TestLoadQuickLookThumbnailValidationErrors(t *testing.T) {
 		{"id outside app id", "name: App\nid: dev.example.app\nquicklook_thumbnail:\n  main: ./t\n  id: com.other.thumbnail\n  types: [dev.example.app.doc]\n", "quicklook_thumbnail.id"},
 		{"no types", "name: App\nid: dev.example.app\nquicklook_thumbnail:\n  main: ./t\n", "quicklook_thumbnail needs types or file_types"},
 		{"collides with preview", "name: App\nid: dev.example.app\nquicklook:\n  main: ./q\n  types: [dev.example.app.doc]\nquicklook_thumbnail:\n  main: ./t\n  id: dev.example.app.quicklook\n  types: [dev.example.app.doc]\n", "collides with the QuickLook preview"},
+		{"invalid thumbnail resources glob", "name: App\nid: dev.example.app\nquicklook_thumbnail:\n  main: ./t\n  types: [dev.example.app.doc]\n  resources: [../secret]\n", "quicklook_thumbnail.resources[0]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -169,4 +170,94 @@ func TestLoadQuickLookThumbnailValidationErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoadQuickLookResources(t *testing.T) {
+	t.Run("omitted includes all resources", func(t *testing.T) {
+		dir := t.TempDir()
+		writeYAML(t, dir, `name: Scenra
+id: dev.example.scenra
+quicklook:
+  main: ./cmd/quicklook
+  types: [dev.example.scenra.doc]
+`)
+		cfg, err := project.Load(dir)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.QuickLook.Resources != nil {
+			t.Fatalf("Resources = %#v, want nil when omitted", cfg.QuickLook.Resources)
+		}
+		if !cfg.QuickLook.IncludesResource("bin/helper") || !cfg.QuickLook.IncludesResource("fonts/mono.ttf") {
+			t.Fatal("omitted resources should include all files")
+		}
+	})
+
+	t.Run("empty list excludes all app resources", func(t *testing.T) {
+		dir := t.TempDir()
+		writeYAML(t, dir, `name: Scenra
+id: dev.example.scenra
+quicklook:
+  main: ./cmd/quicklook
+  types: [dev.example.scenra.doc]
+  resources: []
+`)
+		cfg, err := project.Load(dir)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.QuickLook.Resources == nil || len(cfg.QuickLook.Resources) != 0 {
+			t.Fatalf("Resources = %#v, want non-nil empty slice", cfg.QuickLook.Resources)
+		}
+		if cfg.QuickLook.IncludesResource("bin/helper") || cfg.QuickLook.IncludesResource("theme.txt") {
+			t.Fatal("resources: [] should exclude all app resources")
+		}
+	})
+
+	t.Run("glob list includes only matching paths", func(t *testing.T) {
+		dir := t.TempDir()
+		writeYAML(t, dir, `name: Scenra
+id: dev.example.scenra
+quicklook:
+  main: ./cmd/quicklook
+  types: [dev.example.scenra.doc]
+  resources:
+    - fonts/**
+    - preview/*.png
+    - theme.txt
+`)
+		cfg, err := project.Load(dir)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		for _, want := range []string{"fonts/mono.ttf", "fonts/sub/bold.otf", "preview/icon.png", "theme.txt"} {
+			if !cfg.QuickLook.IncludesResource(want) {
+				t.Errorf("IncludesResource(%q) = false, want true", want)
+			}
+		}
+		for _, skip := range []string{"bin/helper", "preview/sub/icon.png", "other.txt"} {
+			if cfg.QuickLook.IncludesResource(skip) {
+				t.Errorf("IncludesResource(%q) = true, want false", skip)
+			}
+		}
+	})
+
+	t.Run("invalid globs fail validation", func(t *testing.T) {
+		for _, tc := range []struct{ name, pattern, want string }{
+			{"empty", `""`, "quicklook.resources[0]"},
+			{"trailing slash", `"fonts/"`, "write fonts/**"},
+			{"leading slash", `"/fonts/**"`, "without .. or a leading /"},
+			{"parent traversal", `"../secret/**"`, "without .. or a leading /"},
+			{"inline doublestar", `"fonts/a**b.ttf"`, "own path segment"},
+			{"bad bracket", `"fonts/[unclosed"`, "invalid glob pattern"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := t.TempDir()
+				writeYAML(t, dir, "name: App\nid: dev.example.app\nquicklook:\n  main: ./q\n  types: [dev.example.app.doc]\n  resources: ["+tc.pattern+"]\n")
+				if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("Load error = %v, want substring %q", err, tc.want)
+				}
+			})
+		}
+	})
 }
