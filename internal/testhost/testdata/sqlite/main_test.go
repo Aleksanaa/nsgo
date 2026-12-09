@@ -12,6 +12,8 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+func TestMain(m *testing.M) { nsgotest.Main(m) }
+
 func TestSQLiteWALRoundTrip(t *testing.T) {
 	var dataDir string
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {

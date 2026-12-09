@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 
 	"github.com/ncruces/go-sqlite3/gormlite"
@@ -13,13 +14,16 @@ import (
 )
 
 func openDB(dataDir string) (*gorm.DB, error) {
-	path := filepath.Join(dataDir, "app.db")
-	u := &url.URL{
-		Scheme:   "file",
-		Path:     filepath.ToSlash(path),
-		RawQuery: "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)",
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create data dir: %w", err)
 	}
-	db, err := gorm.Open(gormlite.Open(u.String()), &gorm.Config{
+	// Use file:<escaped-path> rather than url.URL{Scheme:"file", Path:...}:
+	// on Windows url.URL formats "C:/..." as "file://C:/..." (UNC path), and
+	// ncruces/go-sqlite3's POSIX Wasm build does not strip a leading "/" from
+	// "file:///C:/...".
+	p := (&url.URL{Path: filepath.ToSlash(filepath.Join(dataDir, "app.db"))}).EscapedPath()
+	dsn := "file:" + p + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	db, err := gorm.Open(gormlite.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {

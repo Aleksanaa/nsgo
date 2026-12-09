@@ -65,21 +65,21 @@ if err := store.SetItem("tab", "library"); err != nil {
 
 For local relational data (offline caches, drafts or sync queues), import `gorm.io/gorm` with `github.com/ncruces/go-sqlite3/gormlite` and require `github.com/ncruces/go-sqlite3@v0.38.2` directly so the app uses the pure-Go driver with no cgo and no JIT. Do not use `gorm.io/driver/sqlite` (`github.com/mattn/go-sqlite3`): NSGo builds desktop and `android_arm64` targets with `CGO_ENABLED=0`, where `mattn/go-sqlite3` compiles a stub that fails at runtime.
 
-Open durable databases inside `cx.DataDir()` in WAL mode with a busy timeout (keep regenerable caches in `cx.CacheDir()`), and run queries off the engine goroutine:
+Open durable databases inside `cx.DataDir()` in WAL mode with a busy timeout (keep regenerable caches in `cx.CacheDir()`), and run queries off the engine goroutine. Build the SQLite URI with `"file:" + (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()` rather than `url.URL{Scheme: "file", Path: ...}`: on Windows, `url.URL` turns `C:/...` into `file://C:/...` (a UNC path), and `ncruces/go-sqlite3`'s POSIX Wasm SQLite build does not strip a leading `/` from `file:///C:/...`:
 
 ```go
-path := filepath.Join(cx.DataDir(), "app.db")
-u := &url.URL{
-	Scheme:   "file",
-	Path:     filepath.ToSlash(path),
-	RawQuery: "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)",
+if err := os.MkdirAll(cx.DataDir(), 0o755); err != nil {
+	return nil, err
 }
-db, err := gorm.Open(gormlite.Open(u.String()), &gorm.Config{})
+p := (&url.URL{Path: filepath.ToSlash(filepath.Join(cx.DataDir(), "app.db"))}).EscapedPath()
+dsn := "file:" + p + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+db, err := gorm.Open(gormlite.Open(dsn), &gorm.Config{})
 ```
 
-- For in-memory databases (including the web, which has no local filesystem or `cx.DataDir()`), open `file:/app.db?vfs=memdb` with `sqlDB.SetMaxOpenConns(1)` instead of `:memory:`, which creates a separate empty database per pooled connection.
+- For in-memory databases (including the web, which has no local filesystem or `cx.DataDir()`), import `github.com/ncruces/go-sqlite3/vfs/memdb` and open `file:/app.db?vfs=memdb` with `sqlDB.SetMaxOpenConns(1)` instead of `:memory:` (which creates a separate empty database per pooled connection). If the app closes all connections and reopens the database in the same process, call `memdb.Create("app.db", nil)` once (without a leading `/`) so SQLite does not drop the database when its last connection closes.
+- Keep `sqlDB.SetMaxOpenConns(1)` for local app databases: on 64-bit targets each `ncruces/go-sqlite3` connection reserves 256 MB of virtual address space (`mmap(..., PROT_NONE)`, committing 320 KB initially and growing on demand); on tight-memory targets such as watchOS, lower that cap with `sqlite3.WithMaxMemory`.
 - On `web`, bundling SQLite and GORM increases the Wasm module significantly (a minimal NSGo app measures ~39 MB raw, ~7.3 MB brotli / ~9.0 MB gzip). Apps that want SQLite natively without that web cost can isolate database code under `//go:build !js` with a `//go:build js` fallback backed by `cx.Storage()` or memory.
-- Verified on macOS arm64 (`nsgotest` WAL round-trip and `nsgo build` under the default license policy) and web (`nsgo build`); remaining per-target verification and platform caveats (iOS/watchOS/tvOS, Android, Windows, Linux, HarmonyOS and mini programs) are tracked in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
+- Verified across macOS (arm64 and x86_64), Windows x64, Linux x86_64, iOS 27 simulator, Android 35 arm64 emulator (including WAL crash recovery after hard process kill on macOS, Linux, Windows and Android) and web Chrome (`vfs=memdb`); remaining target checks (live tvOS/watchOS simulators, physical devices, Windows arm64, HarmonyOS and mini programs) are tracked in the [roadmap](https://github.com/nsgo-dev/nsgo/blob/main/docs/roadmap.md).
 
 ### The user's folders
 

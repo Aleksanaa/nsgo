@@ -4,13 +4,20 @@ package main
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/ncruces/go-sqlite3/gormlite"
+	"github.com/ncruces/go-sqlite3/vfs/memdb"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
+var initMemDB sync.Once
+
 func openDB(string) (*gorm.DB, error) {
+	initMemDB.Do(func() {
+		memdb.Create("app.db", nil)
+	})
 	db, err := gorm.Open(gormlite.Open("file:/app.db?vfs=memdb"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
