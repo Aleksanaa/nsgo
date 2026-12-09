@@ -462,6 +462,38 @@ func richEditSingleLineYOffset(boxHeight, lineHeight float32) float32 {
 	return (boxHeight - lineHeight) / 2
 }
 
+// richEditYOffset returns the vertical offset in DIPs applied when drawing and
+// hit-testing RichEdit so its first line's baseline matches core.Text
+// (multiline) or the centered DirectWrite line box (single-line). RichEdit's
+// exact line spacing (rule 4) places glyphs at the top of the line without
+// half-leading, and some font families also get a positive top inset (line0Top)
+// on line 0 inside msftedit.dll (#3261).
+func richEditYOffset(multiline bool, boxHeight, lineHeight, fontHeight, line0Top float32) float32 {
+	var halfLeading float32
+	if lineHeight > 0 && fontHeight > 0 {
+		halfLeading = (lineHeight - fontHeight) / 2
+	}
+	var center float32
+	if !multiline {
+		lh := lineHeight
+		if lh <= 0 {
+			lh = fontHeight
+		}
+		center = richEditSingleLineYOffset(boxHeight, lh)
+	}
+	return center + halfLeading - line0Top
+}
+
+// richEditClientHeight returns the virtual client height in DIPs needed so
+// RichEdit does not clip the bottom of its first line when a negative yOffset
+// shifts the control upward into the content box.
+func richEditClientHeight(boxHeight, yOffset float32) float32 {
+	if yOffset < 0 {
+		return boxHeight - yOffset
+	}
+	return boxHeight
+}
+
 // richEditMasked reports whether cfg masks text with password bullets. Multiline fields ignore Masked, matching the other NSGo backends.
 func richEditMasked(cfg driver.InputConfig) bool {
 	return cfg.Masked && !cfg.Multiline

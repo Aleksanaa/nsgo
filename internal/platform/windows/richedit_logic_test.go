@@ -309,6 +309,34 @@ func TestRichEditTextNormalizationAndUnits(t *testing.T) {
 	}
 }
 
+func TestRichEditYOffsetAndClientHeight(t *testing.T) {
+	// Multiline with explicit LineHeight adds half-leading and cancels any per-font line0Top inset (#3261).
+	if got := richEditYOffset(true, 64, 23.68, 21.28, 0); got < 1.19 || got > 1.21 {
+		t.Errorf("multiline Segoe UI yOffset = %v, want ~1.20", got)
+	}
+	if got := richEditYOffset(true, 64, 23.68, 19.34, 16); got < -13.84 || got > -13.82 {
+		t.Errorf("multiline Sarasa yOffset = %v, want ~-13.83", got)
+	}
+	// Single-line centers the line box, adds half-leading, and cancels line0Top.
+	if got := richEditYOffset(false, 32, 20, 17.29, 0); got < 7.35 || got > 7.36 {
+		t.Errorf("single-line Segoe UI yOffset = %v, want ~7.355", got)
+	}
+	if got := richEditYOffset(false, 32, 20, 15.72, 13); got < -4.87 || got > -4.85 {
+		t.Errorf("single-line Sarasa yOffset = %v, want ~-4.86", got)
+	}
+	// Single-line without LineHeight centers fontHeight and cancels line0Top.
+	if got := richEditYOffset(false, 32, 0, 15.72, 13); got < -4.87 || got > -4.85 {
+		t.Errorf("single-line Sarasa (no LineHeight) yOffset = %v, want ~-4.86", got)
+	}
+	// Virtual client height expands only when yOffset is negative so shifted lines are not clipped.
+	if got := richEditClientHeight(32, 6); got != 32 {
+		t.Errorf("richEditClientHeight(32, 6) = %v, want 32", got)
+	}
+	if got := richEditClientHeight(32, -13.5); got != 45.5 {
+		t.Errorf("richEditClientHeight(32, -13.5) = %v, want 45.5", got)
+	}
+}
+
 func TestRichEditCaretAndScrollState(t *testing.T) {
 	var c richEditCaretState
 	if c.drawable() {

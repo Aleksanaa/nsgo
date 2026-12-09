@@ -547,3 +547,100 @@ func TestRichEditNormalizedValueDoesNotReportEdits(t *testing.T) {
 		}
 	})
 }
+
+// TestRichEditFirstLineMatchesTextBaseline verifies that a windowless RichEdit
+// input places its first line's ink at the same baseline as core.Text with the
+// same style (multiline) and stays centered without clipping (single-line) (#3261).
+func TestRichEditFirstLineMatchesTextBaseline(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if !richEditAvailable() {
+		t.Skip("msftedit.dll windowless RichEdit unavailable on this architecture")
+	}
+
+	const (
+		rowHeight = 64.0
+		padTop    = 8.0
+		padLeft   = 8.0
+		title     = "nsgo-richedit-baseline"
+	)
+	ink := core.RGB(0x000000)
+	textStyle := core.Style{FontFamily: "Segoe UI", FontSize: 16, LineHeight: 23.68, Color: ink}
+	mk := func(child core.Node) core.Node {
+		return core.View{
+			Style:    core.Style{Height: core.Pt(rowHeight), Padding: core.Edges{Top: padTop, Left: padLeft}},
+			Children: []core.Node{child},
+		}
+	}
+	app := func(*core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{
+				Direction:  core.Column,
+				Width:      core.Pt(320),
+				Height:     core.Pt(3 * rowHeight),
+				Background: core.RGB(0xffffff),
+			},
+			Children: []core.Node{
+				mk(core.Text{Content: "H", Style: textStyle}),
+				mk(core.Input{
+					TestID: "multi", Multiline: true, DefaultValue: "H", AutoFocus: true,
+					Style: core.Style{FontFamily: "Segoe UI", FontSize: 16, LineHeight: 23.68, Height: core.Pt(48), Color: ink},
+				}),
+				mk(core.Input{
+					TestID: "single", Multiline: false, DefaultValue: "H",
+					Style: core.Style{FontFamily: "Segoe UI", FontSize: 13, LineHeight: 20, Height: core.Pt(32), Color: ink},
+				}),
+			},
+		}
+	}
+
+	hwnd := startApp(t, title, app, 320, 3*rowHeight)
+	var scale float64
+	onMain(t, hwnd, func(w *window) {
+		scale = float64(w.scale)
+		w.redrawAll()
+		w.paint()
+	})
+
+	img, err := captureClient(hwnd)
+	if err != nil {
+		t.Fatalf("captureClient: %v", err)
+	}
+	firstInk := func(row int) (top, bottom float64) {
+		top, bottom = -1, -1
+		y0 := float64(row) * rowHeight
+		yStart := max(int(y0*scale)+1, 0)
+		yEnd := min(int((y0+rowHeight)*scale), img.Bounds().Dy())
+		xStart := max(int(padLeft*scale)-2, 0)
+		xEnd := min(int((padLeft+60)*scale), img.Bounds().Dx())
+		for py := yStart; py < yEnd; py++ {
+			for px := xStart; px < xEnd; px++ {
+				c := img.RGBAAt(px, py)
+				if c.R < 128 && c.G < 128 && c.B < 128 {
+					y := float64(py)/scale - y0
+					if top < 0 {
+						top = y
+					}
+					bottom = y
+					break
+				}
+			}
+		}
+		return top, bottom
+	}
+
+	textTop, _ := firstInk(0)
+	multiTop, _ := firstInk(1)
+	singleTop, singleBottom := firstInk(2)
+	if textTop < 0 || multiTop < 0 || singleTop < 0 {
+		t.Fatalf("missing ink in capture: text=%.2f multi=%.2f single=%.2f", textTop, multiTop, singleTop)
+	}
+	if diff := multiTop - textTop; diff < -1.0 || diff > 1.0 {
+		t.Errorf("multiline Input ink top = %.2f, Text ink top = %.2f (diff = %.2f, want within 1.0 pt)", multiTop, textTop, diff)
+	}
+	if singleTop < padTop || singleBottom > padTop+32 {
+		t.Errorf("single-line Input ink [%.2f..%.2f] escaped its 32 pt content box [%.2f..%.2f]",
+			singleTop, singleBottom, padTop, padTop+32)
+	}
+}
