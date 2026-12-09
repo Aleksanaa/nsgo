@@ -535,15 +535,14 @@ type window struct {
 	animating        []*view
 	ticking          bool
 	clock            *frameClock // made as it first ticks
-	// frameWanted is set while the app waits for a display frame, by the
-	// engine goroutine; clockOn mirrors ticking for it, as a running clock
-	// serves the frame without a message to the window.
-	frameWanted, clockOn atomic.Bool
-	chrome               chrome
-	webs                 map[*webView]bool
-	cookies              *cookieView            // the hidden web view of the cookie requests, nil for none
-	cacheDir             string                 // where web views keep their profile
-	frames               []func(time.Time) bool // frame clients (onFrame)
+	// The engine goroutine sets frameWanted when the app needs a display
+	// frame. A clock already at fullRate serves it without a window message.
+	frameWanted, fullRate atomic.Bool
+	chrome                chrome
+	webs                  map[*webView]bool
+	cookies               *cookieView            // the hidden web view of the cookie requests, nil for none
+	cacheDir              string                 // where web views keep their profile
+	frames                []func(time.Time) bool // frame clients (onFrame)
 	// animator runs the animated values on the frame clock, whose times
 	// count from epoch.
 	animator *driver.Animator
@@ -1375,12 +1374,11 @@ func (w *window) Mount(b *driver.MountBatch) {
 }
 
 // RequestFrame implements engine.Platform: the app waits for the next
-// display frame. Called from the engine goroutine, it posts to the window,
-// whose frame clock runs on the UI thread, only to start the clock: an app
-// asking every frame keeps it running, and its next tick serves the frame.
+// display frame. The engine goroutine only posts to start the clock or
+// bring it back to the compositor's rate.
 func (w *window) RequestFrame() {
 	w.frameWanted.Store(true)
-	if !w.clockOn.Load() {
+	if !w.fullRate.Load() {
 		postMessageW.Call(w.hwnd, wmFrame, 0, 0)
 	}
 }
@@ -3003,7 +3001,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmFrame:
-		w.startClock()
+		if w.frameWanted.Load() {
+			w.startClock()
+		}
 		return 0
 	case wmGPU:
 		if g := gpus.Load(); g != nil {
@@ -3563,18 +3563,17 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if g := gpus.Load(); g != nil {
 			g.releaseAll(w)
 		}
-		if w.primary {
-			postQuitMessage.Call(0)
-			return 0
-		}
-		// The host's loop goes on: the view's app ends with its window,
-		// and its timers.
 		w.ticking = false
-		w.clockOn.Store(false)
+		w.fullRate.Store(false)
 		if w.clock != nil {
 			w.clock.close()
 			w.clock = nil
 		}
+		if w.primary {
+			postQuitMessage.Call(0)
+			return 0
+		}
+		// An embedded host's loop goes on, but the view's app ends with its window.
 		if w.engine != nil {
 			w.engine.Close()
 		}

@@ -76,11 +76,12 @@ func (w *window) stopPerf() {
 // measuring starts timing main-thread work when a monitor measures, and
 // returns what records it; dirty says the work changes what shows.
 func (w *window) measuring(dirty bool) func() {
-	if w.hud == nil {
+	h := w.hud
+	if h == nil {
 		return func() {}
 	}
 	start := time.Now()
-	return func() { w.hud.monitor.RecordWork(time.Since(start), dirty) }
+	return func() { h.monitor.RecordWork(time.Since(start), dirty) }
 }
 
 // vsync closes the monitor's frame at a composition.

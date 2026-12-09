@@ -5,7 +5,6 @@ package windows
 import (
 	"math"
 	"slices"
-	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -23,8 +22,7 @@ const (
 	wmTimer = 0x0113
 	// wmTick is a frame of the frame clock.
 	wmTick = 0x8000 + 7
-	// frameInterval is a frame's length where the compositor gives none.
-	frameInterval  = 16 * time.Millisecond
+
 	scrollDuration = 300 * time.Millisecond
 
 	allProperties = driver.TransitionOpacity | driver.TransitionBackground | driver.TransitionTransform |
@@ -254,9 +252,7 @@ func (v *view) shownStyle() *driver.ViewStyle {
 // applyAnimations applies a batch's changes to the animation graph.
 func (w *window) applyAnimations(ops []driver.AnimationOp) {
 	w.animator.Apply(ops)
-	if w.animator.Running() {
-		w.startClock()
-	}
+	w.updateClock()
 }
 
 // animatedChanged gives the views whose bound values changed their new
@@ -415,102 +411,64 @@ func (w *window) stepPanelFrame(now time.Time) {
 	w.repickPanelHover()
 }
 
-// frameClock follows the compositor, as NSH's ticker does: a goroutine
-// waits for each composition (DwmFlush) and posts wmTick, one at a time,
-// while the window animates, and parks while it does not. A timer's
-// ticks fall between the compositor's frames, which the system's timer
-// granularity (15.6 ms by default) makes uneven too.
-type frameClock struct {
-	hwnd uintptr
-	wake chan struct{}
-	done chan struct{}
-	// running is set while ticks are wanted; posted while one waits for
-	// the window.
-	running, posted atomic.Bool
-	// epoch and composed time the last composition: when DwmFlush returned for it, since epoch, or zero for none since the clock started.
-	epoch    time.Time
-	composed atomic.Int64
-}
-
-func newFrameClock(hwnd uintptr) *frameClock {
-	c := &frameClock{hwnd: hwnd, wake: make(chan struct{}, 1), done: make(chan struct{}), epoch: time.Now()}
-	go c.run()
-	return c
-}
-
-// frameTime is when the last composition ended, as DwmFlush returned for it, the frame a tick serves: the zero time, the engine's clock, where none did since the clock started or DwmFlush fails.
-func (c *frameClock) frameTime() time.Time {
-	if n := c.composed.Load(); n > 0 {
-		return c.epoch.Add(time.Duration(n))
-	}
-	return time.Time{}
-}
-
-// minTick is the least time between ticks, should DwmFlush return at
-// once (nothing composing yet): faster than any display's frames.
-const minTick = 3 * time.Millisecond
-
-func (c *frameClock) run() {
-	var last time.Time
-	for {
-		if !c.running.Load() {
-			select {
-			case <-c.wake:
-				continue
-			case <-c.done:
-				return
-			}
-		}
-		// It fails where nothing composes (a session without a desktop):
-		// a frame's length then.
-		if hr, _, _ := dwmFlush.Call(); int32(hr) < 0 {
-			c.composed.Store(0)
-			time.Sleep(frameInterval)
-		} else {
-			c.composed.Store(int64(max(time.Since(c.epoch), 1)))
-			if since := time.Since(last); since < minTick {
-				time.Sleep(minTick - since)
-			}
-		}
-		last = time.Now()
-		select {
-		case <-c.done:
-			return
-		default:
-		}
-		if c.running.Load() && c.posted.CompareAndSwap(false, true) {
-			postMessageW.Call(c.hwnd, wmTick, 0, 0)
-		}
-	}
-}
-
-func (c *frameClock) start() {
-	c.composed.Store(0)
-	c.running.Store(true)
-	select {
-	case c.wake <- struct{}{}:
-	default:
-	}
-}
-
-func (c *frameClock) stop() { c.running.Store(false) }
-
-// close ends the goroutine.
-func (c *frameClock) close() { close(c.done) }
-
-// startClock starts the frame clock, which tick stops when nothing
-// animates: no transition, scroll or layout animation, no animated value
-// running, no moving panel, and no frame client.
+// startClock brings work that needs display frames to the compositor's
+// rate, even if a capped animation already has the clock running.
 func (w *window) startClock() {
-	if w.ticking {
+	if !w.fullRate.Load() {
+		w.setClockPace(frameDisplay)
+	}
+}
+
+func (w *window) setClockPace(pace time.Duration) {
+	if pace != frameDisplay {
+		w.fullRate.Store(false)
+		// A request that saw the old full rate did not post wmFrame.
+		if w.frameWanted.Load() {
+			pace = frameDisplay
+		}
+	}
+	if pace != frameStopped && !w.ticking && w.clock == nil {
+		hwnd := w.hwnd
+		w.clock = newFrameClock(func() bool {
+			hr, _, _ := dwmFlush.Call()
+			return int32(hr) >= 0
+		}, func() bool {
+			ok, _, _ := postMessageW.Call(hwnd, wmTick, 0, 0)
+			return ok != 0
+		})
+	}
+	if w.clock != nil {
+		w.clock.setPace(pace)
+	}
+	w.ticking = pace != frameStopped
+	if pace == frameDisplay {
+		w.fullRate.Store(true)
+	}
+}
+
+// updateClock runs only capped animation values on a timer. Everything
+// else either starts the compositor clock or keeps it running.
+func (w *window) updateClock() {
+	if len(w.animating) > 0 || len(w.frames) > 0 || w.panelMotion.Active() || w.hud != nil {
+		w.startClock()
 		return
 	}
-	if w.clock == nil {
-		w.clock = newFrameClock(w.hwnd)
+	if !w.animator.Running() {
+		w.setClockPace(frameStopped)
+		return
 	}
-	w.clock.start()
-	w.ticking = true
-	w.clockOn.Store(true)
+	if rate := w.animator.FrameRate(); rate > 0 {
+		refresh := 60.0
+		for _, d := range w.env.Displays {
+			if d.ID == w.env.DisplayID && d.RefreshRate > 0 {
+				refresh = d.RefreshRate
+				break
+			}
+		}
+		w.setClockPace(animationFramePace(rate, refresh))
+		return
+	}
+	w.startClock()
 }
 
 // reportScroll reports a scroll view's offset. While the app waits for a
@@ -523,29 +481,37 @@ func (w *window) reportScroll(ev driver.Event) {
 
 // ticked runs the frame the clock posted.
 func (w *window) ticked() {
-	if w.clock != nil {
-		w.clock.posted.Store(false)
+	if w.clock == nil {
+		return
+	}
+	now := time.Now()
+	frame, ok := w.clock.take(now)
+	if !ok || !w.ticking {
+		return
+	}
+	if frame.paced && (w.fullRate.Load() || w.frameWanted.Load()) {
+		// Display work arrived after the timer posted. Let the
+		// compositor, not this old timer tick, serve it.
+		w.startClock()
+		return
 	}
 	w.vsync()
-	if w.ticking {
-		done := w.measuring(true)
-		w.tick()
-		done()
-	}
+	done := w.measuring(true)
+	w.tick(now, frame)
+	done()
 }
 
 // tick moves every animation to now, runs the frame clients and repaints.
-func (w *window) tick() {
+func (w *window) tick(now time.Time, frame frameTick) {
 	defer w.reportGeometry()
-	now := time.Now()
 	if w.panelMotion.Active() {
-		frameTime := w.clock.frameTime()
-		if frameTime.IsZero() {
-			frameTime = now
+		at := frame.composed
+		if at.IsZero() {
+			at = now
 		}
-		w.stepPanelFrame(frameTime)
+		w.stepPanelFrame(at)
 		// Changing the frame can apply a batch that closes the panel.
-		if w.hwnd == 0 {
+		if w.clock == nil {
 			return
 		}
 	}
@@ -643,21 +609,13 @@ func (w *window) tick() {
 		w.animator.Step(now.Sub(w.epoch))
 	}
 	w.animatedChanged()
-	if w.frameWanted.Swap(false) && w.engine != nil {
-		w.engine.FrameAt(w.clock.frameTime())
+	if w.clock == nil {
+		return
 	}
-	// A monitor closes a frame at every composition. A frame the engine
-	// asks for as the clock stops either finds it stopped and starts it, or
-	// keeps it going here.
-	if len(live) == 0 && len(w.frames) == 0 && !w.animator.Running() && !w.panelMotion.Active() && w.hud == nil {
-		w.clockOn.Store(false)
-		if w.frameWanted.Load() {
-			w.clockOn.Store(true)
-		} else {
-			w.clock.stop()
-			w.ticking = false
-		}
+	if !frame.paced && w.frameWanted.Swap(false) && w.engine != nil {
+		w.engine.FrameAt(frame.composed)
 	}
+	w.updateClock()
 }
 
 // keyframe returns the step of v's keyframe animation now, and whether
