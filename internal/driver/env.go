@@ -562,6 +562,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanWatchPointer == other.CanWatchPointer &&
 		e.CustomCursor == other.CustomCursor &&
 		e.CanRenderDrawings == other.CanRenderDrawings &&
+		e.WideColor == other.WideColor &&
 		e.WeakRandom == other.WeakRandom &&
 		e.Lazy == other.Lazy
 }
