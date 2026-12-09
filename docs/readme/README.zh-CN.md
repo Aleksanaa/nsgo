@@ -193,6 +193,15 @@ go tool nsgo test                   # 运行所有包的测试
   </picture></a>
 </p>
 
+## Star 历史
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Star 增长曲线" width="100%">
+  </picture></a>
+</p>
+
 ## 许可证
 
 本项目以 [Apache License 2.0](../../LICENSE) 授权。NSGo 是 NSH 的移植，[NOTICE](../../NOTICE) 记录了移植所需的署名。

@@ -182,6 +182,15 @@ Pertanyaan, ide, dan apa yang Anda bangun dengan NSGo disambut di nsgo-dev-commu
   </picture></a>
 </p>
 
+## Riwayat Star
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Grafik riwayat Star" width="100%">
+  </picture></a>
+</p>
+
 ## Lisensi
 
 Dilisensikan di bawah [Apache License, Version 2.0](../../LICENSE). NSGo adalah port dari NSH, dan [NOTICE](../../NOTICE) mencatat atribusi yang menjadi kewajiban port tersebut.

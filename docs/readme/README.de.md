@@ -182,6 +182,15 @@ Fragen, Ideen und alles, was Sie mit NSGo bauen, sind in nsgo-dev-community will
   </picture></a>
 </p>
 
+## Star-Verlauf
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Star-Verlaufsdiagramm" width="100%">
+  </picture></a>
+</p>
+
 ## Lizenz
 
 Lizenziert unter der [Apache License, Version 2.0](../../LICENSE). NSGo ist eine Portierung von NSH, und [NOTICE](../../NOTICE) hält die Namensnennung fest, die diese Portierung schuldet.

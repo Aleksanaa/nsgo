@@ -182,6 +182,15 @@ Sorularınız, fikirleriniz ve NSGo ile geliştirdikleriniz için `nsgo-dev-comm
   </picture></a>
 </p>
 
+## Star Geçmişi
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Star geçmişi grafiği" width="100%">
+  </picture></a>
+</p>
+
 ## Lisans
 
 [Apache License, Version 2.0](../../LICENSE) altında lisanslanmıştır. NSGo, NSH'nin bir portudur ve [NOTICE](../../NOTICE) bu portun atıf kayıtlarını içerir.

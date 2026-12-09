@@ -182,6 +182,15 @@ go tool nsgo test                   # 모든 패키지의 테스트 실행
   </picture></a>
 </p>
 
+## Star 히스토리
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Star 추이 차트" width="100%">
+  </picture></a>
+</p>
+
 ## 라이선스
 
 [Apache License 2.0](../../LICENSE)에 따라 라이선스가 부여됩니다. NSGo는 NSH의 포트이며, 이에 따른 저작자 표시는 [NOTICE](../../NOTICE)에 기록되어 있습니다.

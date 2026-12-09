@@ -182,6 +182,15 @@ go tool nsgo test                   # тесты каждого пакета
   </picture></a>
 </p>
 
+## История звёзд
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="График истории звёзд" width="100%">
+  </picture></a>
+</p>
+
 ## Лицензия
 
 Распространяется по [лицензии Apache версии 2.0](../../LICENSE). NSGo — порт NSH, и в [NOTICE](../../NOTICE) указано авторство, которым этот порт обязан.

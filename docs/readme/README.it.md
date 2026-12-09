@@ -182,6 +182,15 @@ Domande, idee e ciò che costruisci con NSGo sono benvenuti in nsgo-dev-communit
   </picture></a>
 </p>
 
+## Cronologia delle stelle
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Grafico della cronologia delle stelle" width="100%">
+  </picture></a>
+</p>
+
 ## Licenza
 
 Distribuito sotto la [Apache License, Version 2.0](../../LICENSE). NSGo è un port di NSH, e [NOTICE](../../NOTICE) riporta l'attribuzione dovuta per questo port.

@@ -182,6 +182,15 @@ go tool nsgo test                   # すべてのパッケージのテストを
   </picture></a>
 </p>
 
+## Star の推移
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Star の推移グラフ" width="100%">
+  </picture></a>
+</p>
+
 ## ライセンス
 
 [Apache License 2.0](../../LICENSE) のもとで提供しています。NSGo は NSH の移植であり、移植に伴う帰属表示は [NOTICE](../../NOTICE) に記載しています。

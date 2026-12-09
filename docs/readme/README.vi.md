@@ -182,6 +182,15 @@ Câu hỏi, ý tưởng và những gì bạn xây dựng với NSGo đều đư
   </picture></a>
 </p>
 
+## Lịch sử Star
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Biểu đồ lịch sử Star" width="100%">
+  </picture></a>
+</p>
+
 ## Giấy phép
 
 Phát hành theo [Apache License, Version 2.0](../../LICENSE). NSGo là bản port của NSH, và [NOTICE](../../NOTICE) ghi nhận phần ghi công mà bản port này cần có.

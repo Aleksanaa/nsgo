@@ -182,6 +182,15 @@ A [Hayabuild](https://haya.build/) patrocina a CI do NSGo: seu serviço de build
   </picture></a>
 </p>
 
+## Histórico de estrelas
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Gráfico do histórico de estrelas" width="100%">
+  </picture></a>
+</p>
+
 ## Licença
 
 Licenciado sob a [Apache License, Version 2.0](../../LICENSE). O NSGo é um port do NSH, e o [NOTICE](../../NOTICE) registra a atribuição que esse port deve.

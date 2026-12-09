@@ -182,6 +182,15 @@ Las preguntas, ideas y lo que construyas con NSGo son bienvenidos en nsgo-dev-co
   </picture></a>
 </p>
 
+## Historial de estrellas
+
+<p align="center">
+  <a href="https://www.starhistory.link/nsgo-dev/nsgo"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=default&theme=blue">
+    <img src="https://www.starhistory.link/nsgo-dev/nsgo.svg?style=light&theme=blue" alt="Gráfico del historial de estrellas" width="100%">
+  </picture></a>
+</p>
+
 ## Licencia
 
 Publicado bajo la [Licencia Apache, versión 2.0](../../LICENSE). NSGo es un port de NSH, y [NOTICE](../../NOTICE) recoge la atribución que ese port le debe.
