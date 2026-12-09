@@ -1,7 +1,6 @@
 package core
 
 import (
-	"log"
 	"maps"
 	"slices"
 	"strings"
@@ -9,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // KeyEvent is a key going down on a hardware keyboard while a view has the keyboard focus (View.OnKeyDown), or coming up after it went down there (View.OnKeyUp).
@@ -517,7 +517,7 @@ func (t *Tree) confinedMay(o *Scope, kind confinedRefusal, what string) bool {
 	}
 	if _, ok := c.values[kind]; !ok {
 		c.values[kind] = true
-		log.Printf("nsgo: a confined view %s while the keyboard focus was elsewhere and the user's input had not landed on the view; refused", what)
+		logging.Warnf("nsgo: a confined view %s while the keyboard focus was elsewhere and the user's input had not landed on the view; refused", what)
 	}
 	return false
 }

@@ -2,10 +2,11 @@ package core
 
 import (
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // StorageQuota is the most an app may keep, in UTF-8 bytes of its keys and
@@ -118,7 +119,7 @@ func (s *Store) load() {
 	entries, err := s.backend.Load()
 	if err != nil {
 		s.loadErr = err
-		log.Printf("nsgo: the app's storage could not be read: %v", err)
+		logging.Errorf("nsgo: the app's storage could not be read: %v", err)
 		return
 	}
 	for k, v := range entries {

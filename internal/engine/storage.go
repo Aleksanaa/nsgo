@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // AppDirs returns app id's data, cache and logs directories on this system: Application Support, Caches and, on macOS, Logs in Library on Apple platforms, %APPDATA%, %LOCALAPPDATA% and its Logs on Windows, XDG_DATA_HOME, XDG_CACHE_HOME and XDG_STATE_HOME on Linux, each with a directory named by id, or "default" when id names no directory. Android's runtime supplies the app's data and cache directories. On iOS, watchOS and Android, logs go in the data directory. All are "" on the web.
@@ -214,7 +214,7 @@ func (f *fileStorage) read() (map[string]string, error) {
 		if rerr := os.Rename(f.path, aside); rerr != nil {
 			return nil, fmt.Errorf("%s: %w; it could not be set aside (%v)", f.path, err, rerr)
 		}
-		log.Printf("nsgo: the app's storage could not be parsed: %v; it was set aside as %s", err, aside)
+		logging.Errorf("nsgo: the app's storage could not be parsed: %v; it was set aside as %s", err, aside)
 		return nil, nil
 	}
 	return entries, nil
@@ -254,7 +254,7 @@ func (f *fileStorage) flush() {
 		f.mu.Unlock()
 		err := writeFile(f.path, data)
 		if err != nil {
-			log.Printf("nsgo: the app's storage could not be written: %v", err)
+			logging.Errorf("nsgo: the app's storage could not be written: %v", err)
 		}
 	}
 }

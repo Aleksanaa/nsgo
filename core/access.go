@@ -1,11 +1,11 @@
 package core
 
 import (
-	"log"
 	goruntime "runtime"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Access says what code under a scope may reach (NSH's nsh_core::access): a host gives it to code it did not write, such as a plugin, with Scope.ProvideAccess. Without one, as for an app's own code, everything is allowed. Core checks it where each request is made, whoever makes it, so a Go component showing the code's data is held to it too: images, videos and web views refused show nothing and report OnError, and the services fail as AccessDenied or answer as the system would with nothing there.
@@ -347,7 +347,7 @@ func (cx *Scope) denied(kind service, resource string) bool {
 			cx.rt.refusals = map[service]bool{}
 		}
 		cx.rt.refusals[kind] = true
-		log.Printf("nsgo: %v", err)
+		logging.Warnf("nsgo: %v", err)
 	}
 	return true
 }

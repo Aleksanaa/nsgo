@@ -1,12 +1,12 @@
 package core
 
 import (
-	"log"
 	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // List renders a long run of rows lazily, as NSH's <List>: only the rows
@@ -1223,7 +1223,7 @@ func (t *Tree) runListUpdate(l *node) bool {
 				if ln.spec.TestID != "" {
 					label = " " + ln.spec.TestID
 				}
-				log.Printf("core: List%s created %d views while reusing %d cell(s); avoid Dynamic inside List.Row or set List.RowType to recycle by row kind", label, rebuilt, ln.reusedInPass)
+				logging.Warnf("core: List%s created %d views while reusing %d cell(s); avoid Dynamic inside List.Row or set List.RowType to recycle by row kind", label, rebuilt, ln.reusedInPass)
 			}
 		}
 	}

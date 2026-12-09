@@ -3,7 +3,6 @@ package core
 import (
 	"errors"
 	"fmt"
-	"log"
 	"maps"
 	"math/rand/v2"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // WebView shows a web page in the platform's web view, which fills the view and takes its own pointer, wheel and keyboard input. Pages reach the app with window.nsgo.postMessage(data), which OnMessage and OnMessageFrom receive from the pages MessageOrigins allows; Ref.PostMessage dispatches a MessageEvent on the page's window.
@@ -234,7 +234,7 @@ func messageOrigins(origins []string) []string {
 		case o == "*" || o == "null":
 			out = append(out, o)
 		case w == "null":
-			log.Printf("nsgo: WebView.MessageOrigins: %q is no origin, such as https://example.com", o)
+			logging.Warnf("nsgo: WebView.MessageOrigins: %q is no origin, such as https://example.com", o)
 		default:
 			out = append(out, w)
 		}
@@ -293,7 +293,7 @@ func (t *Tree) restrictWeb(n *node, c *driver.WebConfig) {
 					t.rt.refusals = map[service]bool{}
 				}
 				t.rt.refusals[key] = true
-				log.Printf("nsgo: a web view's %s needs the %q capability's media", m.name, AccessWebView)
+				logging.Warnf("nsgo: a web view's %s needs the %q capability's media", m.name, AccessWebView)
 			}
 		}
 	}
@@ -379,7 +379,7 @@ func (t *Tree) dispatchWeb(n *node, ev driver.Event) {
 				if ev.MainFrame {
 					from = "a page of " + ev.Origin
 				}
-				log.Printf("nsgo: a web view dropped a message from %s, which its MessageOrigins do not allow", from)
+				logging.Warnf("nsgo: a web view dropped a message from %s, which its MessageOrigins do not allow", from)
 			}
 			return
 		}
@@ -476,7 +476,7 @@ func (r *Ref) SendInput(in WebInput) {
 		return
 	}
 	if r.t.rt.restricted && refusal(accessOf(r.n.owner), AccessRequest{Permission: AccessWebView, Method: AccessInput}) != nil {
-		log.Printf("nsgo: a web view's trusted input needs the %q capability's input", AccessWebView)
+		logging.Warnf("nsgo: a web view's trusted input needs the %q capability's input", AccessWebView)
 		return
 	}
 	env := r.n.owner.Env()
@@ -488,7 +488,7 @@ func (r *Ref) SendInput(in WebInput) {
 		in.Button = web.held
 	}
 	if !Untracked(r.n.owner, func() bool { return env.CanSendWebInput(in) }) {
-		log.Printf("nsgo: this platform's web views take no such trusted input: %+v", in)
+		logging.Warnf("nsgo: this platform's web views take no such trusted input: %+v", in)
 		return
 	}
 	switch in.Kind {

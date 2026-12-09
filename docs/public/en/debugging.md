@@ -103,13 +103,21 @@ Pick fixtures, a language, light or dark, a size and a direction. Saving keeps y
 
 ## Errors
 
-A failed build or a panic while rendering shows over the app, with buttons to copy it and build again. Command+R (Control+R elsewhere) rebuilds at any time. `log.Print` output shows in the terminal.
+A failed build or a panic while rendering shows over the app, with buttons to copy it and build again. Command+R (Control+R elsewhere) rebuilds at any time.
 
 `nsgo check` vets the app; `-target all` vets every platform from a Mac.
 
+### Logs
+
+`log.Print` output and NSGo's own diagnostics show in the terminal. `NSGO_LOG` picks the lowest level NSGo writes: `debug`, `info` (the default), `warn` or `error`. Warnings and errors are always written; info adds lifecycle details.
+
+```sh
+NSGO_LOG=debug nsgo dev
+```
+
 ### Packaged Apple apps' logs
 
-On Apple platforms, the Go logger writes to the unified log. In Console, filter by the bundle ID, or:
+On Apple platforms, the Go logger writes to the unified log, and error-level diagnostics arrive as errors. In Console, filter by the bundle ID, or:
 
 ```sh
 log show --last 10m --predicate 'subsystem == "dev.example.hello"'

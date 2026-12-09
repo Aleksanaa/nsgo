@@ -16,8 +16,12 @@ import (
 
 const entryBytes = 960
 
-var installOnce sync.Once
-var installed bool
+var (
+	installOnce     sync.Once
+	installed       bool
+	installedSink   *nativeLog
+	installedMirror bool
+)
 
 // Install routes the default Go logger to the main bundle's unified log. It leaves a custom writer alone. A terminal, file or pipe still gets its output, except when Xcode already shows the unified log; development always keeps it. The first call owns the process-wide standard logger, as it does stderr.
 func Install(development bool) bool {
@@ -41,7 +45,30 @@ func install(standard *log.Logger, development bool) bool {
 	_, legacyDebugger := os.LookupEnv("OS_ACTIVITY_DT_MODE")
 	mirror := mirrorStderr(development, goesSomewhere(os.Stderr), debugger || legacyDebugger, os.Getenv("OS_ACTIVITY_MODE") == "disable")
 	standard.SetOutput(&writer{stderr: os.Stderr, mirror: mirror, emit: func(text string) { sink.write(defaultType, text) }})
+	installedSink, installedMirror = sink, mirror
 	return true
+}
+
+// Emit writes one diagnostic to the unified log, as an error when isError, and mirrors it to stderr when Install decided to. A platform calls it for each diagnostic whose level it knows; logging in this app sends them here.
+func Emit(text string, isError bool) {
+	if installedSink == nil {
+		return
+	}
+	kind := defaultType
+	if isError {
+		kind = errorType
+	}
+	text = clean(text)
+	parts(text, func(part string) { installedSink.write(kind, part) })
+	if installedMirror {
+		_, _ = os.Stderr.WriteString(text + "\n")
+	}
+}
+
+// clean makes one entry's text valid: the store takes UTF-8 under about 1 KiB with no NUL.
+func clean(text string) string {
+	text = strings.TrimSuffix(text, "\n")
+	return strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", "\\0"), "\uFFFD")
 }
 
 func subsystem(api *systemAPI) string {
@@ -90,9 +117,7 @@ func (w *writer) Write(data []byte) (int, error) {
 	if len(data) == 0 {
 		return 0, nil
 	}
-	text := strings.TrimSuffix(string(data), "\n")
-	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", "\\0"), "\uFFFD")
-	parts(text, w.emit)
+	parts(clean(string(data)), w.emit)
 	if w.mirror {
 		return w.stderr.Write(data)
 	}

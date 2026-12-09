@@ -93,6 +93,7 @@ nsgo
 ├── Core
 │   ├── core                             Elements, styles, reactive graph, shadow tree
 │   ├── internal/layout                  Block, flexbox and grid layout
+│   ├── internal/logging                 Leveled diagnostics and the platform log sink
 │   └── internal/shader, shader/wgsl     The shader compilers
 │
 ├── Protocol

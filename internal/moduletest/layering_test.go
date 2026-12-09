@@ -51,6 +51,7 @@ var layers = []struct {
 	{"internal/mimeinfo", nil},
 	// The shortcut stroke splitter the runtime, the nsgo tool and the terminal share is the standard library's alone.
 	{"internal/keystroke", nil},
+	{"internal/logging", nil},
 	{"internal/appstartup", nil},
 	{"internal/processstart", nil},
 	{"internal/webload", nil},
@@ -65,9 +66,9 @@ var layers = []struct {
 	{"internal/shaderir/", []string{"internal/shaderir"}},
 	{"internal/shader", []string{"internal/shaderir"}},
 	{"internal/shader/wgsl", []string{"internal/shaderir"}},
-	{"core", []string{"internal/crashreport", "internal/devtools", "internal/driver", "internal/layout", "internal/processstart", "internal/shader", "internal/shader/wgsl", "internal/shaderir"}},
+	{"core", []string{"internal/crashreport", "internal/devtools", "internal/driver", "internal/layout", "internal/logging", "internal/processstart", "internal/shader", "internal/shader/wgsl", "internal/shaderir"}},
 	{"automation", []string{"core"}},
-	{"internal/engine", []string{"core", "internal/driver", "internal/testhost"}},
+	{"internal/engine", []string{"core", "internal/driver", "internal/logging", "internal/testhost"}},
 	{"internal/testhost", []string{"core", "internal/driver"}},
 	{"internal/platform/android/runtime", nil},
 	{"internal/platform/applelog", nil},
@@ -119,7 +120,7 @@ var layers = []struct {
 	{"nsgotest", []string{"core", "desktop/locales", "gamepad", "internal/automation", "internal/devtools", "internal/driver", "internal/platform/apple", "internal/platform/imageload", "internal/platform/linux", "internal/platform/perfhud", "internal/platform/windows", "internal/processstart", "internal/shaderir/", "internal/testhost", "keyboard", "miniprogram", "screencapture", "widget"}},
 	{"", []string{"core", "internal/backend", "internal/dev", "internal/driver", "internal/engine", "keyboard"}},
 	// The backend runs the app on the platform build tags pick, with the launch flags, the dev client, restarts and, where the platform's updater keeps no schedule, update checks.
-	{"internal/backend", []string{"core", "internal/crashreport", "internal/dev", "internal/driver", "internal/engine", "internal/platform/", "internal/restart", "updater"}},
+	{"internal/backend", []string{"core", "internal/crashreport", "internal/dev", "internal/driver", "internal/engine", "internal/logging", "internal/platform/", "internal/restart", "updater"}},
 	// The dev client nsgo.Run starts in nsgo dev's builds; release builds link its no-op Start and Wrap alone.
 	{"internal/dev", []string{"core", "internal/engine"}},
 	{"internal/restart", []string{"internal/platform/appimage"}},

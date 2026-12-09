@@ -1,9 +1,10 @@
 package core
 
 import (
-	"log"
 	"slices"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // A node's Tailwind classes (NSH's core/classes.rs): resolved for the
@@ -501,7 +502,7 @@ func (rt *runtime) reportClassesWithoutPeers(l *classList, where string) {
 		key := where + "\x00" + token
 		if _, seen := rt.reported.get(key); !seen {
 			rt.reported.put(key, true)
-			log.Printf("core: class %q is unsupported in %s: peer variants require sibling views", token, where)
+			logging.Warnf("core: class %q is unsupported in %s: peer variants require sibling views", token, where)
 		}
 	}
 }
@@ -511,7 +512,7 @@ func (rt *runtime) reportUnknown(l *classList) {
 	for _, u := range l.unknown {
 		if _, seen := rt.reported.get(u); !seen {
 			rt.reported.put(u, true)
-			log.Printf("core: unknown class %q", u)
+			logging.Warnf("core: unknown class %q", u)
 		}
 	}
 }

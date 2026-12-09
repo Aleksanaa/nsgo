@@ -4,7 +4,6 @@ package engine
 
 import (
 	"context"
-	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // SharedMounter is a Platform that applies each batch within Mount, on
@@ -483,7 +483,7 @@ func (e *Engine) logPerf(m *PerfMonitor) {
 		case <-e.done:
 			return
 		case <-tick.C:
-			log.Print("nsgo: perf ", m.Snapshot())
+			logging.Infof("nsgo: perf %v", m.Snapshot())
 		}
 	}
 }
@@ -522,7 +522,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	var pending []chan struct{}
 	var taken []message
 	report := func(err error) {
-		log.Printf("nsgo: the app failed: %v", err)
+		logging.Errorf("nsgo: the app failed: %v", err)
 		if opts.Host.OnError != nil {
 			opts.Host.OnError(err)
 		}
@@ -565,7 +565,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			continue
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			log.Printf("nsgo: the app's directory could not be made: %v", err)
+			logging.Errorf("nsgo: the app's directory could not be made: %v", err)
 		}
 	}
 	if opts.DataDir != "" && opts.Observe == nil {
@@ -858,7 +858,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 func faultCleanup(fn func()) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("nsgo: fault cleanup failed: %v\n%s", r, debug.Stack())
+			logging.Errorf("nsgo: fault cleanup failed: %v\n%s", r, debug.Stack())
 		}
 	}()
 	fn()
@@ -1348,7 +1348,7 @@ func (e *Engine) close(forced bool) {
 		<-e.exited
 	case <-e.exited:
 	case <-timer.C:
-		log.Print("nsgo: an OnQuit handler outlasted its time; the app ends without it")
+		logging.Warnf("nsgo: an OnQuit handler outlasted its time; the app ends without it")
 	}
 }
 
@@ -1364,7 +1364,7 @@ func (e *Engine) Hide() {
 	case <-done:
 	case <-e.exited:
 	case <-timer.C:
-		log.Print("nsgo: an OnQuit handler outlasted its time; the app hides without it")
+		logging.Warnf("nsgo: an OnQuit handler outlasted its time; the app hides without it")
 	}
 }
 

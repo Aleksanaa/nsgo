@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"sync"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // Host is the channel between an app and the host app that embeds it,
@@ -120,7 +121,7 @@ func (h *Host) Send(name string, data any) error {
 // keepEvent appends ev to q, dropping the oldest past HostInbox.
 func keepEvent(q []hostEvent, ev hostEvent, where string) []hostEvent {
 	if len(q) >= HostInbox {
-		log.Printf("nsgo: the %s inbox is full: event %q is dropped", where, q[0].name)
+		logging.Warnf("nsgo: the %s inbox is full: event %q is dropped", where, q[0].name)
 		q = q[1:]
 	}
 	return append(q, ev)
@@ -512,7 +513,7 @@ func (a *hostApp) openURL(u string, answer func(handled bool)) bool {
 	a.rt.asHost(func() {
 		defer func() {
 			if r := recover(); r != nil {
-				log.Printf("nsgo: the host's URL handler panicked: %v", r)
+				logging.Errorf("nsgo: the host's URL handler panicked: %v", r)
 				reply(false)
 			}
 		}()
