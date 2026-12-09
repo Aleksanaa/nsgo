@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/icu"
 )
 
 // Text is one text of an area: its node, its content as ItemText gave it,
@@ -79,6 +80,16 @@ func (s *Selection) Key(i int) uint64 { return uint64(s.Texts[i].ID) }
 func (s *Selection) OffsetAt(i int, p driver.Point) int {
 	t := s.Texts[i]
 	return t.Layout.HitTest(driver.Point{X: p.X - t.Box.Origin.X, Y: p.Y - t.Box.Origin.Y}).Offset
+}
+
+// WordRange implements driver.WordBreaker with ICU.
+func (*Selection) WordRange(text string, offset int) (int, int) {
+	return icu.WordRange(text, offset)
+}
+
+// NextWord implements driver.WordBreaker with ICU.
+func (*Selection) NextWord(text string, offset int, dir int) int {
+	return icu.NextWord(text, offset, dir)
 }
 
 // RangeRects implements driver.SelectionCharacters.

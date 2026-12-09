@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/icu"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -26,6 +27,16 @@ func PlatformTextEngine() driver.TextEngine {
 type headlessTextEngine struct {
 	w   window
 	gen uint64
+}
+
+// WordRange implements driver.WordBreaker with ICU.
+func (*headlessTextEngine) WordRange(text string, offset int) (int, int) {
+	return icu.WordRange(text, offset)
+}
+
+// NextWord implements driver.WordBreaker with ICU.
+func (*headlessTextEngine) NextWord(text string, offset int, dir int) int {
+	return icu.NextWord(text, offset, dir)
 }
 
 func (e *headlessTextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {

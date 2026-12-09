@@ -36,6 +36,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/icu"
 )
 
 const (
@@ -603,6 +604,16 @@ type preparedText struct {
 	step, baseline float32
 	layout         *comObject // the engine's, for measuring
 	inlines        []*inlineObject
+}
+
+// WordRange implements driver.WordBreaker with icu.dll.
+func (*window) WordRange(text string, offset int) (int, int) {
+	return icu.WordRange(text, offset)
+}
+
+// NextWord implements driver.WordBreaker with icu.dll.
+func (*window) NextWord(text string, offset int, dir int) int {
+	return icu.NextWord(text, offset, dir)
 }
 
 // Prepare implements core.TextEngine on the engine goroutine.
