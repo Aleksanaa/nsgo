@@ -94,7 +94,7 @@ textview.TextView{
 }
 ```
 
-- **Fórmulas y diagramas**: añade [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) o [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) a `Plugins` para dibujar TeX y Mermaid. Cualquier `textview.Plugin` puede dibujar un lenguaje de código.
+- **Fórmulas y diagramas**: añade [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich) (`rich.Plugins()` para ambos, o `nsgo-rich/formula` / `nsgo-rich/diagram` por separado para aislar el enlazado) a `Plugins` para dibujar TeX y Mermaid. Cualquier `textview.Plugin` puede dibujar un lenguaje de código.
 - **Streaming**: `Options.Streaming` muestra un documento que llega a trozos, como la respuesta de un chat, sin mostrar Markdown a medio escribir. `FadeIn` hace aparecer los caracteres nuevos.
 - **Búsqueda**: un `textview.Search` busca y resalta texto en varias vistas:
 

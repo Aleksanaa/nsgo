@@ -94,7 +94,7 @@ textview.TextView{
 }
 ```
 
-- **Formüller ve diyagramlar**: TeX ve Mermaid çizmek için [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) veya [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) paketini `Plugins`'e ekleyin. Herhangi bir `textview.Plugin` bir kod dilini çizebilir.
+- **Formüller ve diyagramlar**: TeX ve Mermaid çizmek için [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich) paketini (ikisi için `rich.Plugins()`, bağlantı yalıtımı için ayrı ayrı `nsgo-rich/formula` / `nsgo-rich/diagram`) `Plugins`'e ekleyin. Herhangi bir `textview.Plugin` bir kod dilini çizebilir.
 - **Akış**: `Options.Streaming`, sohbet yanıtı gibi parça parça gelen bir belgeyi yarım yazılmış Markdown'u titretmeden gösterir. `FadeIn` yeni karakterleri yavaşça belirtir.
 - **Arama**: bir `textview.Search`, metni görünümler arasında bulur ve vurgular:
 

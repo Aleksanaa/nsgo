@@ -17,7 +17,7 @@ NSGo 0.5.0 带来了微信与抖音小游戏两个实验性构建目标、更快
 - **TSX 运行时迁移至 moejs**：TSX 应用由 `goja` 切换为 `moejs`，执行速度提升 2 至 7 倍并大幅降低内存分配；`tsx.Limits.Memory` 现在能够覆盖对象、闭包与定长内置对象的内存上限控制。
 - **将 `nsgo mcp` 操作录制为 `nsgotest` 测试**：Agent 通过 `nsgo mcp` 驱动运行中的应用时，可逐步记录操作并将 `view:` 引用转为稳定选择器，最终导出可通过 `go tool nsgo test` 无头回放的 `_test.go` 测试文件。
 - **桌面端能力增强**：支持通过 `core.View.Desktop.DragFiles` 与 `OnDragFilesEnd` 向 Finder、资源管理器或 Linux 文件管理器拖出文件，支持剪贴板文件写入、默认与应用融合的桌面标题栏，以及无跳动恢复窗口尺寸位置。
-- **公式与图表插件化拆分**：数学公式和 Mermaid 图表迁出为独立模块 [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) 与 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)，通过 `textview.Plugin` 接入 `TextView`。
+- **公式与图表插件化拆分**：数学公式和 Mermaid 图表迁出为独立模块 `nsgo-formula` 与 `nsgo-diagram`（后续已合并至 [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich)），通过 `textview.Plugin` 接入 `TextView`。
 
 ## 其他重要改进
 

@@ -94,7 +94,7 @@ textview.TextView{
 }
 ```
 
-- **수식과 다이어그램**: [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula)나 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram)을 `Plugins`에 넣으면 TeX와 Mermaid를 그립니다. 어떤 `textview.Plugin`이든 코드 언어를 그릴 수 있습니다.
+- **수식과 다이어그램**: [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich)(둘 다 쓰려면 `rich.Plugins()`, 링크 격리가 필요하면 `nsgo-rich/formula` / `nsgo-rich/diagram`을 개별적으로)를 `Plugins`에 넣으면 TeX와 Mermaid를 그립니다. 어떤 `textview.Plugin`이든 코드 언어를 그릴 수 있습니다.
 - **스트리밍**: `Options.Streaming`은 채팅 답변처럼 조금씩 도착하는 문서를, 반쯤 쓴 Markdown이 깜빡이지 않게 보여 줍니다. `FadeIn`은 새 글자를 서서히 나타냅니다.
 - **검색**: `textview.Search`는 여러 뷰에 걸쳐 텍스트를 찾아 강조합니다.
 

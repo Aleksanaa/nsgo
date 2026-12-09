@@ -17,7 +17,7 @@ NSGo 0.5.0 brings two new experimental targets for mini games, a faster JavaScri
 - **moejs for TSX apps**: TSX applications now run on `moejs` instead of `goja` — running two to seven times faster with far fewer allocations, and enforcing `tsx.Limits.Memory` across objects, closures, and sized built-ins.
 - **Record `nsgo mcp` sessions into `nsgotest`**: Agents driving a live app through `nsgo mcp` can record steps, turn `view:` references into stable selectors, and export a replayable headless `_test.go` test file.
 - **Desktop integration**: Apps can drag files out to Finder, Explorer, and Linux file managers (`core.View.Desktop.DragFiles` and `OnDragFilesEnd`), copy files to the clipboard, blend desktop title bars with the app by default, and restore saved window frames without jumping.
-- **Modularized plugins**: Formulas and Mermaid diagrams now live in standalone modules — [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) and [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) — integrated with `TextView` via `textview.Plugin`.
+- **Modularized plugins**: Formulas and Mermaid diagrams now live in standalone modules — `nsgo-formula` and `nsgo-diagram` (later consolidated into [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich)) — integrated with `TextView` via `textview.Plugin`.
 
 ## Notable additions
 

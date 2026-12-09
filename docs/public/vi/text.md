@@ -94,7 +94,7 @@ textview.TextView{
 }
 ```
 
-- **Công thức và sơ đồ**: thêm [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) hoặc [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) vào `Plugins` để vẽ TeX và Mermaid. Bất kỳ `textview.Plugin` nào cũng vẽ được một ngôn ngữ mã.
+- **Công thức và sơ đồ**: thêm [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich) (`rich.Plugins()` cho cả hai, hoặc tách riêng `nsgo-rich/formula` / `nsgo-rich/diagram` để cô lập kích thước liên kết) vào `Plugins` để vẽ TeX và Mermaid. Bất kỳ `textview.Plugin` nào cũng vẽ được một ngôn ngữ mã.
 - **Streaming**: `Options.Streaming` hiển thị tài liệu đến từng phần, như câu trả lời chat, mà không nháy Markdown viết dở. `FadeIn` làm ký tự mới hiện dần.
 - **Tìm kiếm**: `textview.Search` tìm và tô sáng văn bản qua nhiều view:
 

@@ -94,7 +94,7 @@ textview.TextView{
 }
 ```
 
-- **Rumus dan diagram**: tambahkan [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) atau [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) ke `Plugins` untuk menggambar TeX dan Mermaid. `textview.Plugin` apa pun bisa menggambar bahasa kode.
+- **Rumus dan diagram**: tambahkan [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich) (`rich.Plugins()` untuk keduanya, atau `nsgo-rich/formula` / `nsgo-rich/diagram` secara terpisah untuk isolasi penautan) ke `Plugins` untuk menggambar TeX dan Mermaid. `textview.Plugin` apa pun bisa menggambar bahasa kode.
 - **Streaming**: `Options.Streaming` menampilkan dokumen yang datang bertahap, seperti balasan chat, tanpa memunculkan Markdown setengah jadi. `FadeIn` memudarkan karakter baru masuk.
 - **Pencarian**: `textview.Search` menemukan dan menyorot teks di beberapa view:
 

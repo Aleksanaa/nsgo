@@ -94,7 +94,7 @@ textview.TextView{
 }
 ```
 
-- **数式と図**：[NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) や [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) を `Plugins` に加えると、TeX と Mermaid を描きます。どの `textview.Plugin` もコード言語を描けます。
+- **数式と図**：[NSGo Rich](https://github.com/nsgo-dev/nsgo-rich)（両方使う場合は `rich.Plugins()`、リンクサイズを分離したい場合は `nsgo-rich/formula` や `nsgo-rich/diagram` を個別に）を `Plugins` に加えると、TeX と Mermaid を描きます。どの `textview.Plugin` もコード言語を描けます。
 - **ストリーミング**：`Options.Streaming` は、チャットの返答のように少しずつ届くドキュメントを、書きかけの Markdown をちらつかせずに表示します。`FadeIn` は新しい文字をフェードインさせます。
 - **検索**：`textview.Search` は複数のビューにまたがって文字を検索し強調します。
 

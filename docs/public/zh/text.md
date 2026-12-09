@@ -96,7 +96,7 @@ textview.TextView{
 }
 ```
 
-- **公式和图表**：把 [NSGo Formula](https://github.com/nsgo-dev/nsgo-formula) 或 [NSGo Diagram](https://github.com/nsgo-dev/nsgo-diagram) 加入 `Plugins`，即可绘制 TeX 和 Mermaid。任何 `textview.Plugin` 都可以绘制一种代码语言。
+- **公式和图表**：把 [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich)（同时启用两者用 `rich.Plugins()`，或按需单独导入 `nsgo-rich/formula` / `nsgo-rich/diagram` 以隔离链接体积）加入 `Plugins`，即可绘制 TeX 和 Mermaid。任何 `textview.Plugin` 都可以绘制一种代码语言。
 - **流式内容**：`Options.Streaming` 显示分段到达的文档（比如聊天回复），不会闪现写了一半的 Markdown。`FadeIn` 让新字符淡入。
 - **搜索**：`textview.Search` 在多个视图中查找并高亮文字：
 
