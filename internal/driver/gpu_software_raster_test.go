@@ -2,8 +2,10 @@ package driver
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"math"
+	"reflect"
 	"runtime"
 	"sync"
 	"testing"
@@ -258,12 +260,19 @@ fn fs_main(in: Stage) -> @location(0) vec4<f32> {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, workers := range []int{1, 2} {
+	for _, workers := range []int{1, 2, 4} {
 		t.Run(fmt.Sprintf("workers=%d", workers), func(t *testing.T) {
 			dev := NewGPUSoftwareDevice(8, 8, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm})
 			defer dev.Close()
 			dev.rasterWorkers = workers
-			vertices := packF32s(-1, -1, 3, -1, -1, 3)
+			dev.vertexWorkers = workers
+			// Repeat the fullscreen triangle past vertexParallelMinVerts so parallel vertex workers execute concurrently with aggregate locals.
+			const tris = 96
+			rawVerts := make([]float32, 0, tris*6)
+			for range tris {
+				rawVerts = append(rawVerts, -1, -1, 3, -1, -1, 3)
+			}
+			vertices := packF32s(rawVerts...)
 			_, err := dev.Submit(GPUFrame{
 				Ops: []GPUResourceOp{
 					{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(vertices)), Usage: GPUBufferVertex, Data: vertices}},
@@ -281,7 +290,7 @@ fn fs_main(in: Stage) -> @location(0) vec4<f32> {
 					Commands: []GPUCommand{
 						{Kind: GPUCmdSetPipeline, ID: 2},
 						{Kind: GPUCmdSetVertexBuffer, ID: 1},
-						{Kind: GPUCmdDraw, U0: 3},
+						{Kind: GPUCmdDraw, U0: tris * 3},
 					},
 				}},
 			})
@@ -294,6 +303,389 @@ fn fs_main(in: Stage) -> @location(0) vec4<f32> {
 				if got := pixels[i : i+4]; !bytes.Equal(got, want) {
 					t.Fatalf("pixel %d = %v, want %v", i/4, got, want)
 				}
+			}
+		})
+	}
+}
+
+func TestSoftwareComputeAggregateLocals(t *testing.T) {
+	const src = `
+struct Cell { value: f32 }
+alias Cells = array<Cell, 2>;
+struct Values { cells: Cells }
+struct Result { data: Values }
+
+@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+
+fn makeResult(x: f32, fill: bool) -> Result {
+	var v: Values;
+	if fill {
+		v.cells[0].value = x;
+	}
+	return Result(v);
+}
+
+fn difference(a: Result, b: Result) -> f32 {
+	return a.data.cells[0].value - b.data.cells[0].value;
+}
+
+@compute @workgroup_size(4, 2, 1)
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+	var v: Values;
+	let prev = v.cells[0].value;
+	let idx = gid.y * 8u + gid.x;
+	let id = f32(idx);
+	v.cells[0].value = id + 1.0;
+	let copied = v;
+	v.cells[0].value = 99.0;
+
+	var carry = 0.0;
+	for (var i = 0; i < 2; i = i + 1) {
+		var block: Values;
+		carry = carry + block.cells[0].value;
+		block.cells[0] = v.cells[0];
+	}
+
+	// Both makeResult calls reuse the same call frame; the first return value
+	// must be detached before the second call resets its aggregate local.
+	let diff = difference(makeResult(id + 2.0, true), makeResult(0.0, false));
+	out[idx] = prev * 1000.0 + carry * 100.0 + copied.cells[0].value + diff;
+}
+`
+	p, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const count = 16
+	dev := NewGPUSoftwareDevice(4, 4, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm})
+	defer dev.Close()
+	_, err = dev.Submit(GPUFrame{
+		Ops: []GPUResourceOp{
+			{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: count * 4, Usage: GPUBufferStorage}},
+			{Kind: GPUOpCreateBindGroupLayout, ID: 2, BindGroupLayout: &GPUBindGroupLayoutDesc{
+				Entries: []GPUBindGroupLayoutEntry{{Binding: 0, Visibility: GPUStageCompute, Type: GPUBindingStorage}},
+			}},
+			{Kind: GPUOpCreateBindGroup, ID: 3, BindGroup: &GPUBindGroupDesc{
+				Layout:  2,
+				Entries: []GPUBindGroupEntry{{Binding: 0, Buffer: 1, Size: count * 4}},
+			}},
+			{Kind: GPUOpCreateComputePipeline, ID: 4, ComputePipeline: &GPUComputePipelineDesc{
+				Compute: GPUShaderStage{IR: p.IR, EntryPoint: "cs_main"},
+				Layouts: []GPUID{2},
+			}},
+		},
+		Passes: []GPUPass{{
+			IsCompute: true,
+			Commands: []GPUCommand{
+				{Kind: GPUCmdSetComputePipeline, ID: 4},
+				{Kind: GPUCmdSetBindGroup, Slot: 0, ID: 3},
+				{Kind: GPUCmdDispatch, U0: 2, U1: 1, U2: 1},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, ok := dev.ReadBuffer(1)
+	if !ok || len(data) != count*4 {
+		t.Fatalf("ReadBuffer(1) ok=%v len=%d, want %d", ok, len(data), count*4)
+	}
+	for i := range count {
+		got := math.Float32frombits(binary.LittleEndian.Uint32(data[i*4 : i*4+4]))
+		want := float32(2*i + 3)
+		if got != want {
+			t.Fatalf("invocation %d: out = %v, want %v", i, got, want)
+		}
+	}
+}
+
+func TestSoftwareAggregateLocalsMultiDrawAndPipelineSwitch(t *testing.T) {
+	const srcA = `
+struct Cell { value: f32 }
+struct Values { cells: array<Cell, 2> }
+struct Result { data: Values }
+struct Stage {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) carry: f32,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>) -> Stage {
+	var v: Values;
+	var out: Stage;
+	out.pos = vec4<f32>(pos, 0.0, 1.0);
+	out.carry = v.cells[0].value;
+	v.cells[0].value = 1.0;
+	return out;
+}
+
+fn makeResult(x: f32, fill: bool) -> Result {
+	var v: Values;
+	if fill {
+		v.cells[0].value = x;
+	}
+	return Result(v);
+}
+
+fn difference(a: Result, b: Result) -> f32 {
+	return a.data.cells[0].value - b.data.cells[0].value;
+}
+
+@fragment
+fn fs_main(in: Stage) -> @location(0) vec4<f32> {
+	var v: Values;
+	let prev = v.cells[0].value;
+	v.cells[0].value = 0.25;
+	let copied = v;
+	v.cells[0].value = 0.9;
+	var loopCarry = 0.0;
+	for (var i = 0; i < 2; i = i + 1) {
+		var scope: Values;
+		loopCarry = loopCarry + scope.cells[0].value;
+		scope.cells[0] = v.cells[0];
+	}
+	let blue = difference(makeResult(0.75, true), makeResult(0.0, false));
+	return vec4<f32>(prev + in.carry + loopCarry, copied.cells[0].value, blue, 1.0);
+}
+`
+	const srcB = `
+struct Pair { a: f32, b: f32 }
+struct Bag { pairs: array<Pair, 3> }
+struct Stage {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) carry: f32,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>) -> Stage {
+	var b: Bag;
+	var out: Stage;
+	out.pos = vec4<f32>(pos, 0.0, 1.0);
+	out.carry = b.pairs[1].b;
+	b.pairs[1].b = 0.8;
+	return out;
+}
+
+fn buildPair(a: f32, b: f32, fill: bool) -> Pair {
+	var p: Pair;
+	if fill {
+		p.a = a;
+		p.b = b;
+	}
+	return p;
+}
+
+fn combinePairs(x: Pair, y: Pair) -> vec2<f32> {
+	return vec2<f32>(x.a - y.a, x.b - y.b);
+}
+
+@fragment
+fn fs_main(in: Stage) -> @location(0) vec4<f32> {
+	var bag: Bag;
+	let prev = bag.pairs[2].a;
+	bag.pairs[2].a = 0.5;
+	let snap = bag;
+	bag.pairs[2].a = 1.0;
+	let rg = combinePairs(buildPair(0.5, 0.25, true), buildPair(0.0, 0.0, false));
+	return vec4<f32>(rg.x + prev + in.carry, snap.pairs[2].a, rg.y, 1.0);
+}
+`
+	progA, err := wgsl.CompilePipeline(srcA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	progB, err := wgsl.CompilePipeline(srcB)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	leftQuad := packF32s(
+		-1, -1, 0, -1, 0, 1,
+		-1, -1, 0, 1, -1, 1,
+	)
+	rightQuad := packF32s(
+		0, -1, 1, -1, 1, 1,
+		0, -1, 1, 1, 0, 1,
+	)
+	vbLayout := []GPUVertexBufferLayout{{
+		Stride: 8, Attributes: []GPUVertexAttribute{{Format: GPUVertexFloat32x2, Location: 0}},
+	}}
+
+	setup := func(workers int) (*GPUSoftwareDevice, GPUFrame) {
+		dev := NewGPUSoftwareDevice(32, 32, GPUViewConfig{ColorFormat: GPUFormatRGBA8Unorm})
+		dev.rasterWorkers = workers
+		_, err := dev.Submit(GPUFrame{
+			Ops: []GPUResourceOp{
+				{Kind: GPUOpCreateBuffer, ID: 1, Buffer: &GPUBufferDesc{Size: uint64(len(leftQuad)), Usage: GPUBufferVertex, Data: leftQuad}},
+				{Kind: GPUOpCreateBuffer, ID: 2, Buffer: &GPUBufferDesc{Size: uint64(len(rightQuad)), Usage: GPUBufferVertex, Data: rightQuad}},
+				{Kind: GPUOpCreatePipeline, ID: 10, Pipeline: &GPUPipelineDesc{
+					Vertex:        GPUShaderStage{IR: progA.IR, EntryPoint: "vs_main"},
+					Fragment:      GPUShaderStage{IR: progA.IR, EntryPoint: "fs_main"},
+					VertexBuffers: vbLayout,
+					Targets:       []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, WriteMask: GPUColorWriteAll}},
+				}},
+				{Kind: GPUOpCreatePipeline, ID: 11, Pipeline: &GPUPipelineDesc{
+					Vertex:        GPUShaderStage{IR: progB.IR, EntryPoint: "vs_main"},
+					Fragment:      GPUShaderStage{IR: progB.IR, EntryPoint: "fs_main"},
+					VertexBuffers: vbLayout,
+					Targets:       []GPUColorTargetState{{Format: GPUFormatRGBA8Unorm, WriteMask: GPUColorWriteAll}},
+				}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame := GPUFrame{
+			Passes: []GPUPass{{
+				ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore}},
+				Commands: []GPUCommand{
+					{Kind: GPUCmdSetPipeline, ID: 10},
+					{Kind: GPUCmdSetVertexBuffer, ID: 1},
+					{Kind: GPUCmdDraw, U0: 6},
+					{Kind: GPUCmdSetPipeline, ID: 11},
+					{Kind: GPUCmdSetVertexBuffer, ID: 2},
+					{Kind: GPUCmdDraw, U0: 6},
+					{Kind: GPUCmdSetPipeline, ID: 10},
+					{Kind: GPUCmdSetVertexBuffer, ID: 1},
+					{Kind: GPUCmdDraw, U0: 6},
+					{Kind: GPUCmdSetPipeline, ID: 11},
+					{Kind: GPUCmdSetVertexBuffer, ID: 2},
+					{Kind: GPUCmdDraw, U0: 6},
+				},
+			}},
+		}
+		return dev, frame
+	}
+
+	serialDev, serialFrame := setup(1)
+	defer serialDev.Close()
+	if _, err := serialDev.Submit(serialFrame); err != nil {
+		t.Fatal(err)
+	}
+	want := serialDev.SurfaceImage().Pix
+	wantLeft := []byte{0, 64, 191, 255}
+	wantRight := []byte{128, 128, 64, 255}
+	for y := range 32 {
+		for x := range 32 {
+			off := (y*32 + x) * 4
+			expected := wantLeft
+			if x >= 16 {
+				expected = wantRight
+			}
+			if got := want[off : off+4]; !bytes.Equal(got, expected) {
+				t.Fatalf("serial pixel (%d,%d) = %v, want %v", x, y, got, expected)
+			}
+		}
+	}
+
+	dev, frame := setup(4)
+	defer dev.Close()
+	for _, workers := range []int{4, 2, 4, 1, 4} {
+		dev.rasterWorkers = workers
+		if _, err := dev.Submit(frame); err != nil {
+			t.Fatalf("workers=%d: %v", workers, err)
+		}
+		if got := dev.SurfaceImage().Pix; !bytes.Equal(got, want) {
+			t.Fatalf("workers=%d: pixels differ from serial render", workers)
+		}
+		if dev.drawScratch.localStorage == nil {
+			t.Fatalf("workers=%d: expected drawScratch.localStorage map to be retained across passes", workers)
+		}
+		if n := len(dev.drawScratch.localStorage); n != 0 {
+			t.Fatalf("workers=%d: drawScratch.localStorage retained %d entries after pass, want 0", workers, n)
+		}
+		if dev.rasterPool != nil {
+			seen := map[uintptr]string{
+				reflect.ValueOf(dev.drawScratch.localStorage).Pointer(): "drawScratch",
+			}
+			for k, w := range dev.rasterPool.workers {
+				if w.ctx.localStorage == nil {
+					t.Fatalf("workers=%d: expected worker[%d].ctx.localStorage map to be retained", workers, k)
+				}
+				if n := len(w.ctx.localStorage); n != 0 {
+					t.Fatalf("workers=%d: worker[%d].ctx.localStorage retained %d entries after draw, want 0", workers, k, n)
+				}
+				ptr := reflect.ValueOf(w.ctx.localStorage).Pointer()
+				if owner, dup := seen[ptr]; dup {
+					t.Fatalf("workers=%d: worker[%d].ctx.localStorage aliases %s", workers, k, owner)
+				}
+				seen[ptr] = fmt.Sprintf("worker[%d]", k)
+			}
+		}
+	}
+
+	// Destroying pipeline 10 and continuing with pipeline 11 must remain clean.
+	if _, err := dev.Submit(GPUFrame{
+		Ops: []GPUResourceOp{{Kind: GPUOpDestroyPipeline, ID: 10}},
+		Passes: []GPUPass{{
+			ColorAttachments: []GPUColorAttachment{{LoadOp: GPULoadClear, StoreOp: GPUStoreStore}},
+			Commands: []GPUCommand{
+				{Kind: GPUCmdSetPipeline, ID: 11},
+				{Kind: GPUCmdSetVertexBuffer, ID: 2},
+				{Kind: GPUCmdDraw, U0: 6},
+			},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(dev.drawScratch.localStorage) != 0 {
+		t.Fatalf("drawScratch.localStorage retained %d entries after destroy+draw, want 0", len(dev.drawScratch.localStorage))
+	}
+	for k, w := range dev.rasterPool.workers {
+		if len(w.ctx.localStorage) != 0 {
+			t.Fatalf("worker[%d].ctx.localStorage retained %d entries after destroy+draw, want 0", k, len(w.ctx.localStorage))
+		}
+	}
+}
+
+func TestSoftwareIRFieldCountArrayBounds(t *testing.T) {
+	cases := []struct {
+		name string
+		typ  shaderir.Type
+		want int
+	}{
+		{
+			name: "zero_length_array",
+			typ:  shaderir.Type{Main: shaderir.Array, Length: 0, Sub: []shaderir.Type{{Main: shaderir.Float}}},
+			want: 0,
+		},
+		{
+			name: "negative_length_array",
+			typ:  shaderir.Type{Main: shaderir.Array, Length: -1, Sub: []shaderir.Type{{Main: shaderir.Float}}},
+			want: 0,
+		},
+		{
+			name: "empty_sub_array",
+			typ:  shaderir.Type{Main: shaderir.Array, Length: 4},
+			want: 0,
+		},
+		{
+			name: "nested_struct_array",
+			typ: shaderir.Type{
+				Main:   shaderir.Array,
+				Length: 3,
+				Sub: []shaderir.Type{{
+					Main: shaderir.Struct,
+					Sub:  []shaderir.Type{{Main: shaderir.Float}, {Main: shaderir.Vec4}},
+				}},
+			},
+			want: 9,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := irFieldCount(tc.typ)
+			if got != tc.want {
+				t.Fatalf("irFieldCount = %d, want %d", got, tc.want)
+			}
+			buf := make([]irVal, got)
+			rem := buf
+			v := resetIRVal(tc.typ, &rem)
+			if len(rem) != 0 {
+				t.Fatalf("resetIRVal left %d unused slots, want 0", len(rem))
+			}
+			if tc.want == 0 && (len(v.fields) != 0 || v.borrowed) {
+				t.Fatalf("zero-sized array produced fields=%d borrowed=%v, want 0/false", len(v.fields), v.borrowed)
 			}
 		})
 	}

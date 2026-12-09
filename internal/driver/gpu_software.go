@@ -1525,10 +1525,11 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 			vpX:            vpX, vpY: vpY, vpW: vpW, vpH: vpH,
 			vpMinD: vpMinD, vpMaxD: vpMaxD,
 			scX: int(scX), scY: int(scY), scW: int(scW), scH: int(scH),
-			blendConst: blendConst,
-			stencilRef: stencilRef,
-			sp:         pipe.prog,
-			callStack:  s.callStack[:0],
+			blendConst:   blendConst,
+			stencilRef:   stencilRef,
+			sp:           pipe.prog,
+			callStack:    s.callStack[:0],
+			localStorage: s.localStorage,
 		}
 		activeWorkers := d.beginRasterDraw(ctx, nb, nv, fLocalN)
 		// Also on an error return, so the triangles before it are drawn as a serial raster would have drawn them, and worker draw references are always cleared.
@@ -1759,7 +1760,7 @@ func (d *GPUSoftwareDevice) ensureRasterPool() *rasterPool {
 	return d.rasterPool
 }
 
-// finishRasterDraw flushes any remaining batched triangles, clears per-draw references from active workers, and returns the draw's call stack to the device's scratch storage.
+// finishRasterDraw flushes any remaining batched triangles, clears per-draw references from active workers, and returns the draw's call stack and aggregate local storage to the device's scratch storage.
 func (d *GPUSoftwareDevice) finishRasterDraw(ctx *softDrawCtx, activeWorkers int) {
 	if activeWorkers > 1 && d.rasterPool != nil {
 		d.rasterPool.flush(ctx, activeWorkers)
@@ -1769,6 +1770,7 @@ func (d *GPUSoftwareDevice) finishRasterDraw(ctx *softDrawCtx, activeWorkers int
 		ctx.batch = nil
 	}
 	d.drawScratch.callStack = ctx.callStack[:0]
+	d.drawScratch.localStorage = ctx.localStorage
 }
 
 type softVBSlot struct {
@@ -1789,6 +1791,7 @@ type softDrawScratch struct {
 	bindVal      []irVal
 	bindHit      []bool
 	callStack    []irVal
+	localStorage map[irLocalFrame][][]irVal
 	clipA        []shadedVertex
 	clipB        []shadedVertex
 	vertex       vertexChunk
@@ -1800,6 +1803,7 @@ func (s *softDrawScratch) resetPass() {
 	clear(s.colorTargets)
 	s.colorTargets = s.colorTargets[:0]
 	clear(s.bindVal)
+	clear(s.localStorage)
 	s.ctx = softDrawCtx{}
 	s.vertex.clearDrawRefs()
 }
@@ -1866,6 +1870,7 @@ func (w *rasterWorker) prepare(base *softDrawCtx, workers, band, nb, nv, fLocalN
 func (w *rasterWorker) clearDrawRefs() {
 	clear(w.ctx.bindingCache)
 	clear(w.ctx.bindingCached)
+	clear(w.ctx.localStorage)
 	w.ctx.dev = nil
 	w.ctx.prog = nil
 	w.ctx.pipe = nil
@@ -2072,13 +2077,14 @@ func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint6
 	vc.workers = slices.Grow(vc.workers[:0], workers-1)[:workers-1]
 	for k := range vc.workers {
 		w := &vc.workers[k]
-		vertLocals, bindVal, bindHit, callStack := w.ctx.vertLocals, w.ctx.bindingCache, w.ctx.bindingCached, w.ctx.callStack
+		vertLocals, bindVal, bindHit, callStack, localStorage := w.ctx.vertLocals, w.ctx.bindingCache, w.ctx.bindingCached, w.ctx.callStack, w.ctx.localStorage
 		w.ctx = *ctx
 		w.ctx.vertLocals = slices.Grow(vertLocals[:0], vLocalN)[:vLocalN]
 		w.ctx.bindingCache = slices.Grow(bindVal[:0], nb)[:nb]
 		w.ctx.bindingCached = slices.Grow(bindHit[:0], nb)[:nb]
 		clear(w.ctx.bindingCached)
 		w.ctx.callStack = callStack[:0]
+		w.ctx.localStorage = localStorage
 		// A vertex worker only shades vertices; clipping, batching and rasterizing stay on the draw's goroutine.
 		w.ctx.fragLocals, w.ctx.interpVaryings, w.ctx.clipBufA, w.ctx.clipBufB, w.ctx.batch = nil, nil, nil, nil, nil
 		w.attrs = slices.Grow(w.attrs[:0], na)[:na]
@@ -2166,7 +2172,8 @@ func (vc *vertexChunk) clearDrawRefs() {
 	for k := range workers {
 		w := &workers[k]
 		clear(w.ctx.bindingCache)
-		w.ctx = softDrawCtx{vertLocals: w.ctx.vertLocals, bindingCache: w.ctx.bindingCache, bindingCached: w.ctx.bindingCached, callStack: w.ctx.callStack}
+		clear(w.ctx.localStorage)
+		w.ctx = softDrawCtx{vertLocals: w.ctx.vertLocals, bindingCache: w.ctx.bindingCache, bindingCached: w.ctx.bindingCached, callStack: w.ctx.callStack, localStorage: w.ctx.localStorage}
 	}
 }
 
@@ -3653,6 +3660,9 @@ func irFieldCount(t shaderir.Type) int {
 		}
 		return n
 	case shaderir.Array:
+		if t.Length <= 0 || len(t.Sub) == 0 {
+			return 0
+		}
 		return t.Length * (1 + irFieldCount(t.Sub[0]))
 	}
 	return 0
@@ -3670,6 +3680,9 @@ func resetIRVal(t shaderir.Type, storage *[]irVal) irVal {
 			v.fields[i] = resetIRVal(sub, storage)
 		}
 	case shaderir.Array:
+		if t.Length <= 0 || len(t.Sub) == 0 {
+			return v
+		}
 		v.fields, *storage = (*storage)[:t.Length:t.Length], (*storage)[t.Length:]
 		for i := range t.Length {
 			v.fields[i] = resetIRVal(t.Sub[0], storage)
