@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/bits"
 	"runtime"
 	"slices"
 	"strings"
@@ -20,6 +21,35 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
 )
+
+// Hot Metal render command encoder selectors cached once so draws and bind
+// group updates never look up selector strings or dispatch through reflection.
+var (
+	selSetVertexBufferOffsetAtIndex   = sel("setVertexBuffer:offset:atIndex:")
+	selSetFragmentBufferOffsetAtIndex = sel("setFragmentBuffer:offset:atIndex:")
+	selSetVertexBufferOffsetOnly      = sel("setVertexBufferOffset:atIndex:")
+	selSetFragmentBufferOffsetOnly    = sel("setFragmentBufferOffset:atIndex:")
+	selSetVertexTextureAtIndex        = sel("setVertexTexture:atIndex:")
+	selSetFragmentTextureAtIndex      = sel("setFragmentTexture:atIndex:")
+	selSetVertexSamplerStateAtIndex   = sel("setVertexSamplerState:atIndex:")
+	selSetFragmentSamplerStateAtIndex = sel("setFragmentSamplerState:atIndex:")
+	selSetRenderPipelineState         = sel("setRenderPipelineState:")
+	selSetDepthStencilState           = sel("setDepthStencilState:")
+	selSetFrontFacingWinding          = sel("setFrontFacingWinding:")
+	selSetCullMode                    = sel("setCullMode:")
+	selSetStencilReferenceValue       = sel("setStencilReferenceValue:")
+	selDrawPrimitives                 = sel("drawPrimitives:vertexStart:vertexCount:")
+	selDrawPrimitivesInstanced        = sel("drawPrimitives:vertexStart:vertexCount:instanceCount:")
+	selDrawPrimitivesInstancedBase    = sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:")
+	selDrawPrimitivesIndirect         = sel("drawPrimitives:indirectBuffer:indirectBufferOffset:")
+	selDrawIndexedPrimitives          = sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:")
+	selDrawIndexedPrimitivesBase      = sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:")
+	selDrawIndexedPrimitivesIndirect  = sel("drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:")
+	selMTLLength                      = sel("length")
+	selEndEncoding                    = sel("endEncoding")
+)
+
+const maxFastBindGroups = 8
 
 // A gpu.View on macOS and iOS draws with Metal (docs/architecture/gpu.md). Its GPULayer is a CAMetalLayer whose render goroutine owns every Metal resource the view's frames create: frames arrive from the engine goroutine through Submit, independent of view-tree commits, and run in order on the layer's command queue. Passes that target the view draw into a persistent surface texture, which a presenting frame copies into the layer's next drawable, so a pass that loads the surface sees the last frame and ReadSurface reads what the view shows.
 
@@ -58,9 +88,11 @@ type gpuRender struct {
 	buffers   map[driver.GPUID]objc.ID
 	textures  map[driver.GPUID]*gpuTexture
 	samplers  map[driver.GPUID]objc.ID
-	layouts   map[driver.GPUID]*driver.GPUBindGroupLayoutDesc
-	groups    map[driver.GPUID]*driver.GPUBindGroupDesc
+	layouts   map[driver.GPUID]*gpuBindGroupLayout
+	groups    map[driver.GPUID]*gpuBindGroup
 	pipelines map[driver.GPUID]*gpuPipeline
+	// bindRecorder is set only in tests to record Metal bind-group calls without a live MTLRenderCommandEncoder.
+	bindRecorder func(op gpuBindOp)
 	// surface is what passes targeting the view draw into, resolved from msaa when the view samples more than once; depth is its depth buffer. fresh says their contents are undefined until a pass clears them.
 	surface, msaa, depth *gpuTexture
 	freshColor           bool
@@ -105,13 +137,115 @@ type gpuBindingSlot struct {
 	Slot    uint32
 }
 
+type gpuBindOpKind uint8
+
+const (
+	gpuBindVertexBuffer gpuBindOpKind = iota
+	gpuBindFragmentBuffer
+	gpuBindVertexBufferOffset
+	gpuBindFragmentBufferOffset
+	gpuBindVertexTexture
+	gpuBindFragmentTexture
+	gpuBindVertexSampler
+	gpuBindFragmentSampler
+)
+
+type gpuBindOp struct {
+	kind   gpuBindOpKind
+	obj    objc.ID
+	offset uint
+	slot   uint
+}
+
+type gpuBindGroupLayout struct {
+	desc *driver.GPUBindGroupLayoutDesc
+	// dynamicBindings holds the layout's binding numbers with HasDynamicOffset,
+	// sorted ascending once when the layout is created.
+	dynamicBindings []uint32
+}
+
+func newBindGroupLayout(desc *driver.GPUBindGroupLayoutDesc) *gpuBindGroupLayout {
+	if desc == nil {
+		return nil
+	}
+	var dynamic []uint32
+	for _, e := range desc.Entries {
+		if e.HasDynamicOffset {
+			dynamic = append(dynamic, e.Binding)
+		}
+	}
+	slices.Sort(dynamic)
+	return &gpuBindGroupLayout{desc: desc, dynamicBindings: dynamic}
+}
+
+type gpuBindGroupEntry struct {
+	entry        driver.GPUBindGroupEntry
+	dynamicIndex int // index into SetBindGroup.DynamicOffsets, or -1
+	visibility   driver.GPUShaderStageFlags
+}
+
+type gpuBindGroup struct {
+	desc    *driver.GPUBindGroupDesc
+	entries []gpuBindGroupEntry
+}
+
+func (r *gpuRender) newBindGroup(desc *driver.GPUBindGroupDesc) *gpuBindGroup {
+	if desc == nil {
+		return nil
+	}
+	layout := r.layouts[desc.Layout]
+	entries := make([]gpuBindGroupEntry, len(desc.Entries))
+	for i, e := range desc.Entries {
+		dynIdx := -1
+		vis := driver.GPUStageVertex | driver.GPUStageFragment
+		if layout != nil {
+			if idx, ok := slices.BinarySearch(layout.dynamicBindings, e.Binding); ok {
+				dynIdx = idx
+			}
+			for _, le := range layout.desc.Entries {
+				if le.Binding == e.Binding {
+					if le.Visibility != 0 {
+						vis = le.Visibility
+					}
+					break
+				}
+			}
+		}
+		entries[i] = gpuBindGroupEntry{entry: e, dynamicIndex: dynIdx, visibility: vis}
+	}
+	return &gpuBindGroup{desc: desc, entries: entries}
+}
+
 type gpuPipeline struct {
 	desc             *driver.GPUPipelineDesc
 	vertex, fragment objc.ID // MTLFunctions
 	slots            []gpuBindingSlot
+	groupSlots       [maxFastBindGroups][]gpuBindingSlot
+	extraSlots       []gpuBindingSlot
 	depthState       objc.ID
 	// states are the pipeline's Metal states by the depth attachment's pixel format, which Metal fixes in each.
 	states map[uint]objc.ID
+}
+
+func (p *gpuPipeline) indexSlots() {
+	for i := range p.groupSlots {
+		p.groupSlots[i] = nil
+	}
+	p.extraSlots = nil
+	for _, s := range p.slots {
+		if s.Group < maxFastBindGroups {
+			p.groupSlots[s.Group] = append(p.groupSlots[s.Group], s)
+		} else {
+			p.extraSlots = append(p.extraSlots, s)
+		}
+	}
+}
+
+func (p *gpuPipeline) slotsFor(group uint32) []gpuBindingSlot {
+	if group < maxFastBindGroups {
+		return p.groupSlots[group]
+	}
+	return p.extraSlots
 }
 
 func (p *gpuPipeline) release() {
@@ -164,7 +298,7 @@ func newGPURender(layer, queue objc.ID, cfg driver.GPUViewConfig, format driver.
 		wake: make(chan struct{}, 1), done: make(chan struct{}),
 		sourceCtx: ctx, sourceCancel: cancel,
 		buffers: map[driver.GPUID]objc.ID{}, textures: map[driver.GPUID]*gpuTexture{}, samplers: map[driver.GPUID]objc.ID{},
-		layouts: map[driver.GPUID]*driver.GPUBindGroupLayoutDesc{}, groups: map[driver.GPUID]*driver.GPUBindGroupDesc{},
+		layouts: map[driver.GPUID]*gpuBindGroupLayout{}, groups: map[driver.GPUID]*gpuBindGroup{},
 		pipelines:           map[driver.GPUID]*gpuPipeline{},
 		timestampCounterSet: cs, calCPU: calCPU, calGPU: calGPU,
 	}
@@ -679,6 +813,7 @@ func gpuNewPipeline(p *driver.GPUPipelineDesc) (*gpuPipeline, error) {
 		slots[i] = gpuBindingSlot{s.Group, s.Binding, s.Kind, s.Slot}
 	}
 	gp := &gpuPipeline{desc: p, slots: slots, states: map[uint]objc.ID{}}
+	gp.indexSlots()
 	gp.vertex = lib.Send(sel("newFunctionWithName:"), NSString(src.VertexEntry))
 	if p.Fragment.IR != nil {
 		gp.fragment = lib.Send(sel("newFunctionWithName:"), NSString(src.FragmentEntry))
@@ -1059,11 +1194,19 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		r.samplers[op.ID].Send(selRelease)
 		delete(r.samplers, op.ID)
 	case driver.GPUOpCreateBindGroupLayout:
-		r.layouts[op.ID] = op.BindGroupLayout
+		if op.BindGroupLayout == nil {
+			delete(r.layouts, op.ID)
+			return
+		}
+		r.layouts[op.ID] = newBindGroupLayout(op.BindGroupLayout)
 	case driver.GPUOpDestroyBindGroupLayout:
 		delete(r.layouts, op.ID)
 	case driver.GPUOpCreateBindGroup:
-		r.groups[op.ID] = op.BindGroup
+		if op.BindGroup == nil {
+			delete(r.groups, op.ID)
+			return
+		}
+		r.groups[op.ID] = r.newBindGroup(op.BindGroup)
 	case driver.GPUOpDestroyBindGroup:
 		delete(r.groups, op.ID)
 	case driver.GPUOpCreatePipeline:
@@ -1380,17 +1523,23 @@ type passState struct {
 	width, height uint32
 	depthFormat   uint
 	pipeline      *gpuPipeline
-	groups        map[uint32]driver.GPUCommand
-	dirty         bool
-	index         objc.ID
-	indexOffset   uint64
-	indexFormat   driver.GPUIndexFormat
-	noScissor     bool // the scissor rectangle is empty, so draws draw nothing
+	groups        [maxFastBindGroups]driver.GPUCommand
+	extraGroups   map[uint32]driver.GPUCommand
+	setGroups     uint64 // fast bind groups set in this pass
+	dirtyGroups   uint64 // fast bind groups needing bind before the next draw
+	dirtyExtra    bool   // any extra bind group (>= maxFastBindGroups) needs bind
+	// boundIDs records the group ID currently bound on enc for the bound pipeline,
+	// so updating only dynamic offsets on the same group emits offset-only calls.
+	boundIDs    [maxFastBindGroups]driver.GPUID
+	index       objc.ID
+	indexOffset uint64
+	indexFormat driver.GPUIndexFormat
+	noScissor   bool // the scissor rectangle is empty, so draws draw nothing
 }
 
 func (r *gpuRender) pass(f *frameRun, passIdx int, p *driver.GPUPass) {
 	desc := objc.ID(Class("MTLRenderPassDescriptor")).Send(sel("renderPassDescriptor"))
-	ps := passState{groups: map[uint32]driver.GPUCommand{}}
+	var ps passState
 	colors := p.ColorAttachments
 	// A pass with neither color nor depth draws into the view; a depth-only pass, such as a shadow map's, has no color attachment at all.
 	if len(colors) == 0 && p.DepthStencil == nil {
@@ -1508,7 +1657,7 @@ func (r *gpuRender) pass(f *frameRun, passIdx int, p *driver.GPUPass) {
 			break
 		}
 	}
-	ps.enc.Send(sel("endEncoding"))
+	Msg(ps.enc, selEndEncoding)
 }
 
 func (r *gpuRender) command(ps *passState, c driver.GPUCommand) error {
@@ -1533,12 +1682,17 @@ func (r *gpuRender) command(ps *passState, c driver.GPUCommand) error {
 		if err != nil {
 			return fmt.Errorf("Metal could not make pipeline %q's state: %v", p.desc.Label, err)
 		}
-		ps.pipeline, ps.dirty = p, true
-		e.Send(sel("setRenderPipelineState:"), state)
-		e.Send(sel("setDepthStencilState:"), p.depthState)
+		if ps.pipeline != p {
+			ps.pipeline = p
+			ps.boundIDs = [maxFastBindGroups]driver.GPUID{}
+			ps.dirtyGroups = ps.setGroups
+			ps.dirtyExtra = len(ps.extraGroups) > 0
+		}
+		Msg(e, selSetRenderPipelineState, uintptr(state))
+		Msg(e, selSetDepthStencilState, uintptr(p.depthState))
 		// MTLWinding has clockwise first.
-		e.Send(sel("setFrontFacingWinding:"), uint(1-p.desc.Primitive.FrontFace))
-		e.Send(sel("setCullMode:"), uint(p.desc.Primitive.CullMode))
+		Msg(e, selSetFrontFacingWinding, uintptr(1-p.desc.Primitive.FrontFace))
+		Msg(e, selSetCullMode, uintptr(p.desc.Primitive.CullMode))
 		if ds := p.desc.DepthStencil; ds != nil && (ds.DepthBias != 0 || ds.DepthBiasSlopeScale != 0) {
 			e.Send(sel("setDepthBias:slopeScale:clamp:"), float32(ds.DepthBias), ds.DepthBiasSlopeScale, float32(0))
 		}
@@ -1546,13 +1700,27 @@ func (r *gpuRender) command(ps *passState, c driver.GPUCommand) error {
 		if r.groups[c.ID] == nil {
 			return fmt.Errorf("a render pass sets bind group %d, which does not exist", c.ID)
 		}
-		ps.groups[c.Slot], ps.dirty = c, true
+		if c.Slot < maxFastBindGroups {
+			bit := uint64(1) << c.Slot
+			if ps.setGroups&bit != 0 && ps.groups[c.Slot].ID == c.ID && slices.Equal(ps.groups[c.Slot].DynamicOffsets, c.DynamicOffsets) {
+				return nil
+			}
+			ps.groups[c.Slot] = c
+			ps.setGroups |= bit
+			ps.dirtyGroups |= bit
+		} else {
+			if ps.extraGroups == nil {
+				ps.extraGroups = map[uint32]driver.GPUCommand{}
+			}
+			ps.extraGroups[c.Slot] = c
+			ps.dirtyExtra = true
+		}
 	case driver.GPUCmdSetVertexBuffer:
 		b := r.buffers[c.ID]
 		if b == 0 {
 			return fmt.Errorf("a render pass sets vertex buffer %d, which does not exist", c.ID)
 		}
-		e.Send(sel("setVertexBuffer:offset:atIndex:"), b, uint(c.Offset), uint(c.Slot))
+		Msg(e, selSetVertexBufferOffsetAtIndex, uintptr(b), uintptr(c.Offset), uintptr(c.Slot))
 	case driver.GPUCmdSetIndexBuffer:
 		b := r.buffers[c.ID]
 		if b == 0 {
@@ -1560,7 +1728,7 @@ func (r *gpuRender) command(ps *passState, c driver.GPUCommand) error {
 		}
 		ps.index, ps.indexOffset, ps.indexFormat = b, c.Offset, c.IndexFormat
 	case driver.GPUCmdSetStencilReference:
-		e.Send(sel("setStencilReferenceValue:"), c.U0)
+		Msg(e, selSetStencilReferenceValue, uintptr(c.U0))
 	case driver.GPUCmdSetBlendConstant:
 		e.Send(sel("setBlendColorRed:green:blue:alpha:"), c.F0, c.F1, c.F2, c.F3)
 	case driver.GPUCmdDraw, driver.GPUCmdDrawInstanced, driver.GPUCmdDrawIndexed, driver.GPUCmdDrawIndexedInstanced, driver.GPUCmdDrawIndirect, driver.GPUCmdDrawIndexedIndirect:
@@ -1573,12 +1741,11 @@ func (r *gpuRender) draw(ps *passState, c driver.GPUCommand) error {
 	if ps.pipeline == nil {
 		return fmt.Errorf("a render pass draws without a pipeline")
 	}
-	if ps.dirty {
-		r.bindGroups(ps)
-		ps.dirty = false
-	}
 	if ps.noScissor {
 		return nil
+	}
+	if ps.dirtyGroups != 0 || ps.dirtyExtra {
+		r.bindGroups(ps)
 	}
 	e := ps.enc
 	topology := [...]uint{3, 4, 1, 2, 0} // TriangleList, TriangleStrip, LineList, LineStrip, PointList as MTLPrimitiveType
@@ -1588,23 +1755,23 @@ func (r *gpuRender) draw(ps *passState, c driver.GPUCommand) error {
 	primitive := topology[ps.pipeline.desc.Primitive.Topology]
 	switch c.Kind {
 	case driver.GPUCmdDraw:
-		e.Send(sel("drawPrimitives:vertexStart:vertexCount:"), primitive, uint(c.U1), uint(c.U0))
+		Msg(e, selDrawPrimitives, uintptr(primitive), uintptr(c.U1), uintptr(c.U0))
 	case driver.GPUCmdDrawInstanced:
 		if c.U3 == 0 {
-			e.Send(sel("drawPrimitives:vertexStart:vertexCount:instanceCount:"), primitive, uint(c.U2), uint(c.U0), uint(c.U1))
+			Msg(e, selDrawPrimitivesInstanced, uintptr(primitive), uintptr(c.U2), uintptr(c.U0), uintptr(c.U1))
 		} else {
-			e.Send(sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"), primitive, uint(c.U2), uint(c.U0), uint(c.U1), uint(c.U3))
+			Msg(e, selDrawPrimitivesInstancedBase, uintptr(primitive), uintptr(c.U2), uintptr(c.U0), uintptr(c.U1), uintptr(c.U3))
 		}
 	case driver.GPUCmdDrawIndirect:
 		indirect := r.buffers[c.ID]
 		if indirect == 0 {
 			return fmt.Errorf("a render pass draws indirectly from buffer %d, which does not exist", c.ID)
 		}
-		length := uint64(indirect.Send(sel("length")))
+		length := uint64(Msg(indirect, selMTLLength))
 		if c.Offset%4 != 0 || c.Offset > length || length-c.Offset < 16 {
 			return fmt.Errorf("indirect draw offset %d exceeds buffer %d length %d", c.Offset, c.ID, length)
 		}
-		e.Send(sel("drawPrimitives:indirectBuffer:indirectBufferOffset:"), primitive, indirect, uint(c.Offset))
+		Msg(e, selDrawPrimitivesIndirect, uintptr(primitive), uintptr(indirect), uintptr(c.Offset))
 	case driver.GPUCmdDrawIndexedIndirect:
 		if ps.index == 0 {
 			return fmt.Errorf("a render pass draws indexed without an index buffer")
@@ -1613,12 +1780,12 @@ func (r *gpuRender) draw(ps *passState, c driver.GPUCommand) error {
 		if indirect == 0 {
 			return fmt.Errorf("a render pass draws indirectly from buffer %d, which does not exist", c.ID)
 		}
-		length := uint64(indirect.Send(sel("length")))
+		length := uint64(Msg(indirect, selMTLLength))
 		if c.Offset%4 != 0 || c.Offset > length || length-c.Offset < 20 {
 			return fmt.Errorf("indirect indexed draw offset %d exceeds buffer %d length %d", c.Offset, c.ID, length)
 		}
-		e.Send(sel("drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:"),
-			primitive, uint(ps.indexFormat), ps.index, uint(ps.indexOffset), indirect, uint(c.Offset))
+		Msg(e, selDrawIndexedPrimitivesIndirect,
+			uintptr(primitive), uintptr(ps.indexFormat), uintptr(ps.index), uintptr(ps.indexOffset), uintptr(indirect), uintptr(c.Offset))
 	default:
 		if ps.index == 0 {
 			return fmt.Errorf("a render pass draws indexed without an index buffer")
@@ -1633,73 +1800,140 @@ func (r *gpuRender) draw(ps *passState, c driver.GPUCommand) error {
 		}
 		offset := uint(ps.indexOffset + uint64(first)*size)
 		if c.I0 == 0 && firstInstance == 0 {
-			e.Send(sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"),
-				primitive, uint(count), uint(ps.indexFormat), ps.index, offset, uint(instances))
+			Msg(e, selDrawIndexedPrimitives,
+				uintptr(primitive), uintptr(count), uintptr(ps.indexFormat), uintptr(ps.index), uintptr(offset), uintptr(instances))
 		} else {
-			e.Send(sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:"),
-				primitive, uint(count), uint(ps.indexFormat), ps.index, offset, uint(instances), int(c.I0), uint(firstInstance))
+			Msg(e, selDrawIndexedPrimitivesBase,
+				uintptr(primitive), uintptr(count), uintptr(ps.indexFormat), uintptr(ps.index), uintptr(offset), uintptr(instances), uintptr(int(c.I0)), uintptr(firstInstance))
 		}
 	}
 	return nil
 }
 
-// bindGroups binds the pass's groups' resources to the Metal slots the bound pipeline's shader gave their @group and @binding, in both stages.
+// bindGroups binds only the dirty bind groups' resources to the Metal slots
+// the bound pipeline's shader gave their @group and @binding, honoring shader
+// stage visibility and using offset-only updates when only dynamic offsets
+// changed on an already-bound group.
 func (r *gpuRender) bindGroups(ps *passState) {
+	for dirty := ps.dirtyGroups; dirty != 0; {
+		group := uint32(bits.TrailingZeros64(dirty))
+		dirty &^= uint64(1) << group
+		r.bindGroup(ps, group, ps.groups[group])
+	}
+	ps.dirtyGroups = 0
+	if ps.dirtyExtra {
+		for group, set := range ps.extraGroups {
+			r.bindGroup(ps, group, set)
+		}
+		ps.dirtyExtra = false
+	}
+}
+
+func (r *gpuRender) bindGroup(ps *passState, group uint32, set driver.GPUCommand) {
+	g := r.groups[set.ID]
+	if g == nil {
+		return
+	}
+	fast := group < maxFastBindGroups
+	offsetOnly := fast && ps.boundIDs[group] == set.ID
+	slots := ps.pipeline.slotsFor(group)
+	if len(slots) == 0 {
+		if fast {
+			ps.boundIDs[group] = set.ID
+		}
+		return
+	}
+	hasFragment := ps.pipeline.fragment != 0
 	e := ps.enc
-	for group, set := range ps.groups {
-		g := r.groups[set.ID]
-		if g == nil {
+	for i := range g.entries {
+		ge := &g.entries[i]
+		if offsetOnly && ge.dynamicIndex < 0 {
 			continue
 		}
-		dynamic := r.dynamicOffsets(g, set.DynamicOffsets)
-		for _, entry := range g.Entries {
-			for _, s := range ps.pipeline.slots {
-				if s.Group != group || s.Binding != entry.Binding {
+		bindVertex := ge.visibility&driver.GPUStageVertex != 0
+		bindFragment := hasFragment && ge.visibility&driver.GPUStageFragment != 0
+		if !bindVertex && !bindFragment {
+			continue
+		}
+		for _, s := range slots {
+			if s.Group != group || s.Binding != ge.entry.Binding {
+				continue
+			}
+			switch s.Kind {
+			case shaderir.BindingUniformBuffer, shaderir.BindingStorageBufferRead:
+				b := r.buffers[ge.entry.Buffer]
+				if b == 0 {
 					continue
 				}
-				switch s.Kind {
-				case shaderir.BindingUniformBuffer, shaderir.BindingStorageBufferRead:
-					if b := r.buffers[entry.Buffer]; b != 0 {
-						offset := uint(entry.Offset + uint64(dynamic[entry.Binding]))
-						e.Send(sel("setVertexBuffer:offset:atIndex:"), b, offset, uint(s.Slot))
-						e.Send(sel("setFragmentBuffer:offset:atIndex:"), b, offset, uint(s.Slot))
+				var dyn uint64
+				if ge.dynamicIndex >= 0 && ge.dynamicIndex < len(set.DynamicOffsets) {
+					dyn = uint64(set.DynamicOffsets[ge.dynamicIndex])
+				}
+				offset := uint(ge.entry.Offset + dyn)
+				if offsetOnly {
+					if bindVertex {
+						r.encBind(e, gpuBindOp{kind: gpuBindVertexBufferOffset, offset: offset, slot: uint(s.Slot)})
 					}
-				case shaderir.BindingTexture:
-					if t := r.textures[entry.Texture]; t != nil {
-						e.Send(sel("setVertexTexture:atIndex:"), t.object, uint(s.Slot))
-						e.Send(sel("setFragmentTexture:atIndex:"), t.object, uint(s.Slot))
+					if bindFragment {
+						r.encBind(e, gpuBindOp{kind: gpuBindFragmentBufferOffset, offset: offset, slot: uint(s.Slot)})
 					}
-				case shaderir.BindingSampler:
-					if sm := r.samplers[entry.Sampler]; sm != 0 {
-						e.Send(sel("setVertexSamplerState:atIndex:"), sm, uint(s.Slot))
-						e.Send(sel("setFragmentSamplerState:atIndex:"), sm, uint(s.Slot))
+				} else {
+					if bindVertex {
+						r.encBind(e, gpuBindOp{kind: gpuBindVertexBuffer, obj: b, offset: offset, slot: uint(s.Slot)})
+					}
+					if bindFragment {
+						r.encBind(e, gpuBindOp{kind: gpuBindFragmentBuffer, obj: b, offset: offset, slot: uint(s.Slot)})
+					}
+				}
+			case shaderir.BindingTexture:
+				if t := r.textures[ge.entry.Texture]; t != nil {
+					if bindVertex {
+						r.encBind(e, gpuBindOp{kind: gpuBindVertexTexture, obj: t.object, slot: uint(s.Slot)})
+					}
+					if bindFragment {
+						r.encBind(e, gpuBindOp{kind: gpuBindFragmentTexture, obj: t.object, slot: uint(s.Slot)})
+					}
+				}
+			case shaderir.BindingSampler:
+				if sm := r.samplers[ge.entry.Sampler]; sm != 0 {
+					if bindVertex {
+						r.encBind(e, gpuBindOp{kind: gpuBindVertexSampler, obj: sm, slot: uint(s.Slot)})
+					}
+					if bindFragment {
+						r.encBind(e, gpuBindOp{kind: gpuBindFragmentSampler, obj: sm, slot: uint(s.Slot)})
 					}
 				}
 			}
 		}
 	}
+	if fast {
+		ps.boundIDs[group] = set.ID
+	}
 }
 
-// dynamicOffsets pairs offsets with g's layout entries that take them, in binding order, as WebGPU does.
-func (r *gpuRender) dynamicOffsets(g *driver.GPUBindGroupDesc, offsets []uint32) map[uint32]uint32 {
-	l := r.layouts[g.Layout]
-	if l == nil || len(offsets) == 0 {
-		return nil
+func (r *gpuRender) encBind(e objc.ID, op gpuBindOp) {
+	if r.bindRecorder != nil {
+		r.bindRecorder(op)
+		return
 	}
-	var bindings []uint32
-	for _, e := range l.Entries {
-		if e.HasDynamicOffset {
-			bindings = append(bindings, e.Binding)
-		}
+	switch op.kind {
+	case gpuBindVertexBuffer:
+		Msg(e, selSetVertexBufferOffsetAtIndex, uintptr(op.obj), uintptr(op.offset), uintptr(op.slot))
+	case gpuBindFragmentBuffer:
+		Msg(e, selSetFragmentBufferOffsetAtIndex, uintptr(op.obj), uintptr(op.offset), uintptr(op.slot))
+	case gpuBindVertexBufferOffset:
+		Msg(e, selSetVertexBufferOffsetOnly, uintptr(op.offset), uintptr(op.slot))
+	case gpuBindFragmentBufferOffset:
+		Msg(e, selSetFragmentBufferOffsetOnly, uintptr(op.offset), uintptr(op.slot))
+	case gpuBindVertexTexture:
+		Msg(e, selSetVertexTextureAtIndex, uintptr(op.obj), uintptr(op.slot))
+	case gpuBindFragmentTexture:
+		Msg(e, selSetFragmentTextureAtIndex, uintptr(op.obj), uintptr(op.slot))
+	case gpuBindVertexSampler:
+		Msg(e, selSetVertexSamplerStateAtIndex, uintptr(op.obj), uintptr(op.slot))
+	case gpuBindFragmentSampler:
+		Msg(e, selSetFragmentSamplerStateAtIndex, uintptr(op.obj), uintptr(op.slot))
 	}
-	slices.Sort(bindings)
-	out := make(map[uint32]uint32, len(bindings))
-	for i, b := range bindings {
-		if i < len(offsets) {
-			out[b] = offsets[i]
-		}
-	}
-	return out
 }
 
 // present copies the surface into the layer's next drawable and presents it.

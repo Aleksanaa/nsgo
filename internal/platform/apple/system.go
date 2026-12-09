@@ -84,7 +84,7 @@ func Msg(id objc.ID, sel objc.SEL, args ...uintptr) uintptr {
 		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel), args[0], args[1], args[2], args[3])
 		return r
 	}
-	var all [8]uintptr
+	var all [12]uintptr
 	if len(args) > len(all)-2 {
 		panic("apple: too many arguments to Msg")
 	}
