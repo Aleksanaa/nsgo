@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"unicode"
@@ -38,8 +39,8 @@ const (
 )
 
 // myers is the shortest edit script from a to b, Myers' O(ND) algorithm
-// over the middle the common prefix and suffix leave; past maxD steps the
-// rest is one change.
+// over the middle the common prefix and suffix leave; past maxD steps, or
+// past the cells its trace may keep, the rest is one change.
 func myers[T comparable](a, b []T, maxD int) []op {
 	pre := 0
 	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
@@ -72,33 +73,34 @@ func middle[T comparable](a, b []T, maxD int) []op {
 		}
 		return out
 	}
-	off := n + m
-	v := make([]int, 2*off+2)
-	var trace [][]int
+	maxD = min(maxD, traceMaxD())
+	prev := band{base: -1, vals: make([]int, 3)}
+	trace := []band{prev}
 	found := false
 	for d := 0; d <= n+m && d <= maxD; d++ {
-		trace = append(trace, append([]int(nil), v...))
+		cur := band{base: -d - 1, vals: make([]int, 2*d+3)}
 		for k := -d; k <= d; k += 2 {
 			var x int
-			if k == -d || k != d && v[off+k-1] < v[off+k+1] {
-				x = v[off+k+1]
+			if k == -d || k != d && prev.get(k-1) < prev.get(k+1) {
+				x = prev.get(k + 1)
 			} else {
-				x = v[off+k-1] + 1
+				x = prev.get(k-1) + 1
 			}
 			y := x - k
 			for x < n && y < m && a[x] == b[y] {
 				x, y = x+1, y+1
 			}
-			v[off+k] = x
+			cur.set(k, x)
 			if x >= n && y >= m {
 				found = true
 				break
 			}
 		}
+		trace = append(trace, cur)
 		if found {
-			trace = append(trace, v)
 			break
 		}
+		prev = cur
 	}
 	if !found {
 		out := make([]op, 0, n+m)
@@ -117,12 +119,12 @@ func middle[T comparable](a, b []T, maxD int) []op {
 		vd := trace[d]
 		k := x - y
 		var prevK int
-		if k == -d || k != d && vd[off+k-1] < vd[off+k+1] {
+		if k == -d || k != d && vd.get(k-1) < vd.get(k+1) {
 			prevK = k + 1
 		} else {
 			prevK = k - 1
 		}
-		prevX := vd[off+prevK]
+		prevX := vd.get(prevK)
 		prevY := prevX - prevK
 		for x > prevX && y > prevY {
 			rev = append(rev, opEqual)
@@ -146,6 +148,36 @@ func middle[T comparable](a, b []T, maxD int) []op {
 		out[len(rev)-1-i] = o
 	}
 	return out
+}
+
+// band is the frontier of Myers' search at one distance, from
+// -distance-1 to distance+1: the values the next distance and the
+// backtrace read.
+type band struct {
+	base int
+	vals []int
+}
+
+func (b band) get(k int) int { return b.vals[k-b.base] }
+
+func (b band) set(k, x int) { b.vals[k-b.base] = x }
+
+// traceCellLimit bounds the cells a trace keeps, about 32 MiB of int on
+// 64-bit platforms. Past it the diff falls back to one change, as past
+// maxD.
+const traceCellLimit = 4_000_000
+
+// traceMaxD is the largest distance a trace of bands of 2d+3 cells fits
+// in traceCellLimit: (d+1)(d+4) cells.
+func traceMaxD() int {
+	d := int(math.Sqrt(float64(traceCellLimit)))
+	for (d+2)*(d+5) <= traceCellLimit {
+		d++
+	}
+	for d > 0 && (d+1)*(d+4) > traceCellLimit {
+		d--
+	}
+	return d
 }
 
 // hunk is a change: old lines oldStart to oldEnd replaced by new lines
