@@ -106,6 +106,7 @@ type Tree struct {
 	labels, labelled []*node
 	// tooltips registers anchors; described retains their previous description targets.
 	tooltips, described []*node
+	tooltipsDirty       bool
 	headerViews         []*node
 	inputBars           []*node
 	status              statusBars
@@ -346,6 +347,7 @@ const (
 	flagChildrenQueued
 	flagPeerQueued
 	flagClassKidsQueued
+	flagHasTooltip
 )
 
 // nodeExtra holds rare per-node element payloads and feature state, allocated
@@ -1356,6 +1358,11 @@ func (t *Tree) childrenChanged(n *node) {
 	if n == nil {
 		return
 	}
+	if n.hasFlag(flagHasTooltip) {
+		t.tooltipsDirty = true
+	} else {
+		t.noteTooltipChange(n)
+	}
 	n.invalidateFlat()
 	if n.flags&flagChildrenQueued != 0 && n.childrenDirty && n.layoutDirty && len(t.relationSources) == 0 &&
 		(!t.peerStyled || n.flags&flagPeerQueued != 0) && n.flags&flagClassKidsQueued != 0 {
@@ -1397,6 +1404,7 @@ func (t *Tree) markGroups(n *node) {
 func (t *Tree) mark(n *node) {
 	t.changed = true
 	t.fastTextsOverflow = true
+	t.noteTooltipChange(n)
 	for n != nil && n.kind == 0 {
 		n = n.parent
 	}
@@ -1414,6 +1422,7 @@ func (t *Tree) mark(n *node) {
 // without marking its style, props or event mask dirty.
 func (t *Tree) markContent(n *node) {
 	t.changed = true
+	t.noteTooltipChange(n)
 	for n != nil && n.kind == 0 {
 		n = n.parent
 	}
@@ -1476,6 +1485,12 @@ func (t *Tree) carry(n *node) {
 			p.dirtyKids = true
 		}
 	}
+	if n.hasFlag(flagHasTooltip) {
+		t.markTooltipAncestors(n.parent)
+		t.tooltipsDirty = true
+	} else {
+		t.noteTooltipChange(n)
+	}
 }
 
 // markAll has the next commit resolve and compare every node, as after a
@@ -1518,6 +1533,9 @@ func (t *Tree) discard(n *node) {
 		return
 	}
 	n.deleted = true
+	if len(t.tooltips) > 0 || len(t.described) > 0 {
+		t.tooltipsDirty = true
+	}
 	if n.ink != nil {
 		delete(n.ink.nodes, n)
 	}
@@ -1892,6 +1910,9 @@ func (t *Tree) finishRestyle(n *node, z int, sticky bool, lines int, overflow El
 	if n.style.Display != display && len(t.keys) > 0 {
 		// The bindings of what it hides leave the keymap, and come back as it shows (keyActive).
 		t.keysChanged = true
+	}
+	if (n.style.Display != display || n.style.Visibility != visibility) && n.hasFlag(flagHasTooltip) {
+		t.tooltipsDirty = true
 	}
 	// Roots are placed by style the layout leaves out of theirs.
 	if n.lstyle != nil && !n.isRoot && n.hoist == nil {

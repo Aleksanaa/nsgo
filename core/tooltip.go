@@ -24,6 +24,8 @@ func (t *Tree) mountTooltip(cx *Scope, n *node, tip Node) {
 	content.ownExtra().tooltipOwner = n
 	content.ownProps().ElementsHidden = true
 	t.tooltips = append(t.tooltips, n)
+	t.tooltipsDirty = true
+	t.markTooltipAncestors(n)
 	if h, ok := tip.(HintTooltip); ok {
 		hint, change := h.Hint(cx, anchor)
 		n.ownExtra().tip = &tooltipHooks{content: content, show: func() { change(HintHover) }, hide: func() { change(HintLeave) },
@@ -210,11 +212,45 @@ func tooltipTargets(anchor *node) []*node {
 	return targets
 }
 
+// markTooltipAncestors marks n and its logical ancestors with flagHasTooltip
+// so visibility or structural changes above a tooltip anchor invalidate
+// tooltip descriptions.
+func (t *Tree) markTooltipAncestors(n *node) {
+	for p := n; p != nil && !p.hasFlag(flagHasTooltip); p = p.parent {
+		p.flags |= flagHasTooltip
+	}
+}
+
+// noteTooltipChange marks tooltip descriptions dirty when a change to n may
+// affect a tooltip's text, targets, visibility, or trigger label.
+func (t *Tree) noteTooltipChange(n *node) {
+	if n == nil || len(t.tooltips) == 0 || t.tooltipsDirty {
+		return
+	}
+	if n.hasFlag(flagHasTooltip) {
+		if !n.created || n.hoist != nil || n.sent.props == nil || n.props.ElementsHidden != n.sent.props.ElementsHidden {
+			t.tooltipsDirty = true
+			return
+		}
+	}
+	for p := n; p != nil; p = p.parent {
+		if p.tooltipOwner != nil || p.tip != nil {
+			t.tooltipsDirty = true
+			return
+		}
+	}
+}
+
 // updateTooltipDescriptions runs after text and visible labels resolve. Keep the app's description separate from this projection, so changes, removal and nested tooltips restore the control's own description.
 func (t *Tree) updateTooltipDescriptions() {
 	if len(t.tooltips) == 0 && len(t.described) == 0 {
+		t.tooltipsDirty = false
 		return
 	}
+	if !t.tooltipsDirty && !t.fullRound {
+		return
+	}
+	t.tooltipsDirty = false
 	live := t.tooltips[:0]
 	next := make(map[*node]string)
 	for _, anchor := range t.tooltips {

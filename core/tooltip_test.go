@@ -165,3 +165,74 @@ func TestRebuiltTooltipFreesTheOldView(t *testing.T) {
 		t.Fatal("the view rebuilt away stays in memory")
 	}
 }
+
+func TestTooltipDescriptionsDirtyTracking(t *testing.T) {
+	var unrelated *Signal[int]
+	var bg *Signal[Color]
+	var hideParent *Signal[bool]
+	var tipText *Signal[string]
+	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+		unrelated = NewSignal(cx, 0)
+		bg = NewSignal(cx, RGB(0x111111))
+		hideParent = NewSignal(cx, false)
+		tipText = NewSignal(cx, "First hint")
+		return View{Children: []Node{
+			View{
+				TestID: "parent",
+				StyleFunc: func() Style {
+					st := Style{Background: bg.Get()}
+					if hideParent.Get() {
+						st.Display = DisplayNone
+					}
+					return st
+				},
+				Children: []Node{
+					View{
+						TestID:  "trigger",
+						Label:   "Save",
+						Role:    RoleButton,
+						Tooltip: Text{ContentFunc: tipText.Get},
+					},
+				},
+			},
+			Text{TestID: "other", ContentFunc: func() string { return fmt.Sprint(unrelated.Get()) }},
+		}}
+	})
+	h.commit()
+	trigger := h.find("trigger")
+	if got := trigger.sent.props.Description; got != "First hint" {
+		t.Fatalf("initial description = %q, want %q", got, "First hint")
+	}
+
+	// Unrelated sibling update and ancestor background-only change must not dirty tooltip descriptions.
+	unrelated.Set(1)
+	if h.tree.tooltipsDirty {
+		t.Fatal("unrelated sibling change marked tooltipsDirty")
+	}
+	h.commit()
+
+	bg.Set(RGB(0x222222))
+	if h.tree.tooltipsDirty {
+		t.Fatal("ancestor background change marked tooltipsDirty")
+	}
+	h.commit()
+
+	// Tooltip text change updates description.
+	tipText.Set("Second hint")
+	h.commit()
+	if got := trigger.sent.props.Description; got != "Second hint" {
+		t.Fatalf("updated description = %q, want %q", got, "Second hint")
+	}
+
+	// Hiding an ancestor clears the description; showing restores it.
+	hideParent.Set(true)
+	h.commit()
+	if got := trigger.sent.props.Description; got != "" {
+		t.Fatalf("hidden ancestor description = %q, want empty", got)
+	}
+	hideParent.Set(false)
+	h.commit()
+	if got := trigger.sent.props.Description; got != "Second hint" {
+		t.Fatalf("restored description = %q, want %q", got, "Second hint")
+	}
+}
