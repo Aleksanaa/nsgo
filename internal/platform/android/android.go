@@ -274,8 +274,9 @@ type surface struct {
 	// trimMemoryCap is set once the runtime's environment says it reads extTrimMemory (capTrimMemory).
 	trimMemoryCap atomic.Bool
 	// compressedETC2 and compressedASTC are set when the runtime supports native GLES 3.0 NSGC canvas textures.
-	compressedETC2 atomic.Bool
-	compressedASTC atomic.Bool
+	compressedETC2  atomic.Bool
+	compressedASTC  atomic.Bool
+	scrollTargetCap atomic.Bool
 	nowPlaying     nowPlayingState
 	// perf measures the surface when an app or test asks (-fps).
 	perf *performance
@@ -671,6 +672,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.trimMemoryCap.Store(trimMemorySupported(third, fifth))
 			s.compressedETC2.Store(sixth&capCompressedETC2 != 0)
 			s.compressedASTC.Store(sixth&capCompressedASTC != 0)
+			s.scrollTargetCap.Store(sixth&capScrollTarget != 0)
 			env.WideColor = sixth&capWideColor != 0
 			// The bulk hello waits for the first environment, which says whether the runtime reads extended messages: one that does not keeps both sides on complete messages (errNoExtendedMessages).
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
@@ -1474,7 +1476,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encode(w, batch, first, requests, nativeItems, shaderItems, canvasesMap)
+			encodeWith(w, batch, first, s.scrollTargetCap.Load(), requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil || len(pending) == 0 {
 			break
@@ -1954,39 +1956,48 @@ func readMessageInto(r *bufio.Reader, scratch *[]byte) (byte, []byte, error) {
 }
 
 var (
-	defaultsOnce sync.Once
-	defaultsVal  []byte
+	defaultsOnce      sync.Once
+	defaultsVal       []byte
+	defaultsSTOnce    sync.Once
+	defaultsSTVal     []byte
 )
 
 // defaults are a new view's style and props as writeViewStyle and
 // writeViewProps write them, which a surface's first batch carries:
 // NsgoView starts each view it creates in them, with no events, so the
 // core sends neither for a view that keeps them.
-func defaults() []byte {
-	defaultsOnce.Do(func() {
-		defaultsVal = func() []byte {
-			style, props := driver.DefaultViewStyle, driver.ViewProps{}
-			var sw, pw writer
-			writeViewStyle(&sw, &style)
-			writeViewProps(&pw, &props)
-			var w writer
-			w.u32(uint32(len(sw.buf)))
-			w.buf = append(w.buf, sw.buf...)
-			w.u32(uint32(len(pw.buf)))
-			w.buf = append(w.buf, pw.buf...)
-			return w.buf
-		}()
-	})
+func defaults(sendScrollTarget bool) []byte {
+	build := func() []byte {
+		style, props := driver.DefaultViewStyle, driver.ViewProps{}
+		var sw, pw writer
+		writeViewStyle(&sw, &style)
+		writeViewPropsWith(&pw, &props, sendScrollTarget)
+		var w writer
+		w.u32(uint32(len(sw.buf)))
+		w.buf = append(w.buf, sw.buf...)
+		w.u32(uint32(len(pw.buf)))
+		w.buf = append(w.buf, pw.buf...)
+		return w.buf
+	}
+	if sendScrollTarget {
+		defaultsSTOnce.Do(func() { defaultsSTVal = build() })
+		return defaultsSTVal
+	}
+	defaultsOnce.Do(func() { defaultsVal = build() })
 	return defaultsVal
 }
 
 // encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled and the desktop-only ItemMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
 func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+	encodeWith(w, b, first, false, requests, nativeItems, shaderItems, canvasesMap)
+}
+
+func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
 	if first {
-		w.buf = append(w.buf, defaults()...)
+		w.buf = append(w.buf, defaults(sendScrollTarget)...)
 	}
 	w.u32(uint32(len(b.Items)))
 	for i := range b.Items {
@@ -2065,7 +2076,7 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 		case driver.ItemEvents:
 			w.u64(uint64(it.Events))
 		case driver.ItemViewProps:
-			writeViewProps(w, it.ViewProps)
+			writeViewPropsWith(w, it.ViewProps, sendScrollTarget)
 		case driver.ItemScrollConfig:
 			writeScrollConfig(w, it.Scroll())
 		case driver.ItemScrollContent:

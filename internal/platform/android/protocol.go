@@ -389,6 +389,10 @@ func writeStyle(w *writer, t *driver.TextStyle, prepareSurface bool) {
 
 // writeViewProps writes a view's props as NsgoView.props reads it.
 func writeViewProps(w *writer, p *driver.ViewProps) {
+	writeViewPropsWith(w, p, false)
+}
+
+func writeViewPropsWith(w *writer, p *driver.ViewProps, sendScrollTarget bool) {
 	role := p.Role
 	if role == driver.RoleAlertDialog {
 		// The runtime knows a dialog, which names its pane alike.
@@ -449,6 +453,9 @@ func writeViewProps(w *writer, p *driver.ViewProps) {
 		w.u32(uint32(id))
 	}
 	w.u32(uint32(max(p.Level, 0)))
+	if sendScrollTarget {
+		w.u32(uint32(p.ScrollTarget))
+	}
 }
 
 // forcedLanguage returns the BCP 47 tag to apply as Android 13's per-app
@@ -670,10 +677,12 @@ func readAudioEnvironmentTail(r *reader) bool {
 
 // capCompressedETC2 and capCompressedASTC are the sixth capability byte's bits for a runtime that uploads NSGC compressed canvas textures natively on OpenGL ES 3.0 (Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC); older runtimes receive CPU-decoded PNGs instead.
 // capWideColor is the sixth capability byte's bit for a device whose screen reports wide color gamut support (Configuration.isScreenWideColorGamut, Protocol.CAP_WIDE_COLOR).
+// capScrollTarget is the sixth capability byte's bit for a runtime that reads ViewProps.ScrollTarget after Level and forwards touch drags on Group to the target scroll view (Protocol.CAP_SCROLL_TARGET).
 const (
 	capCompressedETC2 = 1
 	capCompressedASTC = 2
 	capWideColor      = 4
+	capScrollTarget   = 8
 )
 
 // readSixthCapabilities reads the sixth capability byte after the trailing audio state byte; older runtimes leave it absent and read as 0.

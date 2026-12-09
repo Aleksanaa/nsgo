@@ -308,6 +308,11 @@ func TestScrollsAtPassesThroughViewsThatTakeNoPointer(t *testing.T) {
 	if got := scrollsAt(root, at, nil); len(got) != 0 {
 		t.Fatalf("scrollsAt under a view that takes the pointer = %v", got)
 	}
+	// Naming the scroll view as ScrollTarget hands scrolls over the overlay to it.
+	overlay.props.ScrollTarget = scroll.id
+	if got := scrollsAt(root, at, nil); len(got) != 1 || got[0] != scroll {
+		t.Fatalf("scrollsAt with ScrollTarget = %v, want [%v]", got, scroll)
+	}
 }
 
 // TestBarAtPassesThroughViewsThatTakeNoPointer grabs the bar of a scroll

@@ -1340,6 +1340,9 @@ type ViewProps struct {
 	// PanScrollHandoff: the view's pan shares a drag with the scroll view
 	// inside it where the drag starts, on iOS (View.PanScrollHandoff).
 	PanScrollHandoff bool
+	// ScrollTarget, when non-zero, names the scroll view that scrolls starting
+	// on this view go to (View.ScrollTarget).
+	ScrollTarget NodeID
 	// SelectionArea is a view's, Selectable and SelectionColor a text's.
 	SelectionArea  bool
 	Selectable     Selectable

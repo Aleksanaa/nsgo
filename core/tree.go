@@ -191,6 +191,8 @@ type Tree struct {
 	// says what they follow changed.
 	followers   []*node
 	followMoved bool
+	// scrollTargets are the views whose ScrollTarget names a scroll view.
+	scrollTargets []*node
 	// framesMoved says a frame, a scroll, a deletion, a restyle layout reads or a Visibility changed the boxes the layout audit draws since a round last looked; auditRead, bumpAudit and tickAudit are what keep them up to date, nil until DevTools' overlay mounts (keepAudit).
 	framesMoved bool
 	auditRead   func() bool
@@ -337,7 +339,8 @@ type nodeExtra struct {
 	pointerLocked *Signal[bool]
 
 	responder *Responder // a view's part in the touch responder
-	follow    *following // what its frame follows (View.Follow)
+	follow       *following // what its frame follows (View.Follow)
+	scrollTarget *Ref       // scroll view this view hands scrolls to (View.ScrollTarget)
 	match     string     // View.MatchID
 	// tip is the tooltip's: what shows it as the pointer comes onto the
 	// view or the keyboard's focus into it, and hides it.
@@ -2302,6 +2305,9 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 	}
 	if v.Follow != nil {
 		t.bindFollow(cx, n, v)
+	}
+	if v.ScrollTarget != nil {
+		t.bindScrollTarget(cx, n, v.ScrollTarget)
 	}
 	if focusable := v.Focusable; focusable != nil {
 		p := n.ownProps()

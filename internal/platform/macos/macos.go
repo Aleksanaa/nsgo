@@ -197,8 +197,9 @@ type view struct {
 	axValInt                             int
 	axValText                            string
 
-	windowDrag driver.WindowDrag
-	activation driver.PanActivation
+	windowDrag   driver.WindowDrag
+	activation   driver.PanActivation
+	scrollTarget driver.NodeID
 
 	// A text's content, links and selection, and whether a view is an
 	// area.
@@ -3092,6 +3093,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.setProps(it.ViewProps)
 			p := it.ViewProps
 			v.windowDrag, v.activation, v.area, v.selectable = p.WindowDrag, p.PanActivation, p.SelectionArea, p.Selectable
+			v.scrollTarget = p.ScrollTarget
 			v.selActions = p.SelectionActionList()
 			v.disabled = p.Disabled
 			if v.disabled && s.dragTarget == v {

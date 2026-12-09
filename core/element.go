@@ -94,6 +94,13 @@ type View struct {
 	// when it moves to another view.
 	Follow           func() *Ref
 	FollowTransition *LayoutTransition
+	// ScrollTarget, when set, names the scroll view that scrolls over this
+	// view go to: a desktop's wheel and touchpad over the view go to it, and a
+	// drag on a touch screen that starts on the view and goes along the scroll
+	// view's axis drags it, with the platform's own feel and glide. Views
+	// inside that take the drag, such as a scroll view across it, keep it.
+	// It is read at each commit, so it may name the scroll view shown now.
+	ScrollTarget func() *Ref
 	// MatchID makes the view one with a view of the same ID that the
 	// commit inserting it removes, as SwiftUI's matchedGeometryEffect and
 	// Motion's layoutId: under Scope.AnimateLayout's Update, it moves and

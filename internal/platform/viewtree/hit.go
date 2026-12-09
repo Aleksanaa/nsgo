@@ -104,3 +104,79 @@ func barIn[V Node[V]](v V, p driver.Point) (V, driver.Point, bool) {
 	}
 	return none, p, took
 }
+
+// Find returns the first node in v's subtree for which match reports true.
+func Find[V Node[V]](v V, match func(V) bool) (V, bool) {
+	if match(v) {
+		return v, true
+	}
+	_, kids := v.PointerChildren(driver.Point{})
+	for _, child := range kids {
+		if found, ok := Find(child, match); ok {
+			return found, true
+		}
+	}
+	var none V
+	return none, false
+}
+
+// ScrollsAt appends the scroll views along the frontmost pointer path,
+// outermost first. When a view on the path names a scroll target through
+// target, the ancestor walk redirects to that target, keeping inner scroll
+// views ahead of the redirected target.
+func ScrollsAt[V Node[V]](v V, p driver.Point, isScroll func(V) bool, target func(V) (V, bool), parent func(V) (V, bool), out []V) []V {
+	hit, _ := ViewsAt(v, p, func(n V) bool {
+		if isScroll(n) {
+			return true
+		}
+		_, ok := target(n)
+		return ok
+	}, nil)
+	if len(hit) == 0 {
+		return out
+	}
+	hasTarget := false
+	for _, n := range hit {
+		if !isScroll(n) {
+			hasTarget = true
+			break
+		}
+	}
+	if !hasTarget {
+		return append(out, hit...)
+	}
+	var rev []V
+	seen := map[V]bool{}
+	for _, n := range slices.Backward(hit) {
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		if isScroll(n) {
+			rev = append(rev, n)
+			continue
+		}
+		if next, ok := target(n); ok && !seen[next] {
+			cur := next
+			for !seen[cur] {
+				seen[cur] = true
+				if isScroll(cur) {
+					rev = append(rev, cur)
+				} else if chained, ok := target(cur); ok && !seen[chained] {
+					cur = chained
+					continue
+				}
+				p, hasParent := parent(cur)
+				if !hasParent {
+					break
+				}
+				cur = p
+			}
+			break
+		}
+	}
+	for _, r := range slices.Backward(rev) {
+		out = append(out, r)
+	}
+	return out
+}

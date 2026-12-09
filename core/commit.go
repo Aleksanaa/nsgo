@@ -354,6 +354,7 @@ func (t *Tree) commitRound() {
 		len(t.deleted) == 0 && len(t.commands) == 0 && len(t.classParents) == 0 &&
 		len(t.peerParents) == 0 && len(t.anchoredScrolls) == 0 &&
 		len(t.scrollAnchors) == 0 && len(t.labels) == 0 && len(t.tooltips) == 0 &&
+		len(t.scrollTargets) == 0 &&
 		len(t.view.hosted) == 0 && len(t.frames) == 0 && !t.keysChanged &&
 		!t.topBgDirty && !t.hasAttachments && !t.hasGroups && t.updateListsFn == nil &&
 		t.nav == nil &&
@@ -407,6 +408,7 @@ func (t *Tree) commitRound() {
 		}
 		t.timeLayout()
 	}
+	t.updateScrollTargets()
 	t.markHeaderScrolls()
 	t.markEdgeScrolls()
 	t.revealViews()

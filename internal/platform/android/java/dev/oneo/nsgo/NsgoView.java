@@ -1887,11 +1887,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | (switchControl ? Protocol.A11Y_SWITCH_CONTROL : 0));
             // Optional trailing audio state byte: whether another app's music is active (AudioManager.isMusicActive).
             d.writeByte(Audio.otherAudioPlaying(getContext()) ? 1 : 0);
-            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC and Protocol.CAP_WIDE_COLOR.
+            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC, Protocol.CAP_WIDE_COLOR and Protocol.CAP_SCROLL_TARGET.
             boolean wideColor = Build.VERSION.SDK_INT >= 26 && config.isScreenWideColorGamut();
             d.writeByte((GpuView.available(getContext()) ? Protocol.CAP_COMPRESSED_ETC2 : 0)
                     | (CompressedCanvasBlitter.supportsASTC(getContext()) ? Protocol.CAP_COMPRESSED_ASTC : 0)
-                    | (wideColor ? Protocol.CAP_WIDE_COLOR : 0));
+                    | (wideColor ? Protocol.CAP_WIDE_COLOR : 0)
+                    | Protocol.CAP_SCROLL_TARGET);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -7317,6 +7318,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         n.labelledBy = new int[in.readInt()];
         for (int i = 0; i < n.labelledBy.length; i++) n.labelledBy[i] = in.readInt();
         n.level = in.readInt();
+        n.scrollTarget = in.readInt();
         if (n.view instanceof TextNode) ((TextNode) n.view).selectable(selectable, Text.argb(selectionColor));
         View view = n.accessible();
         // A text field's ItemInput enables it.
@@ -7553,6 +7555,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         private View routed;
         /** Whether the touch reached the group outside its bounds and slop: only children may take it. */
         boolean childrenOnly;
+        /** Scroll-target drag handoff state (View.ScrollTarget). */
+        private View scrollTargetView;
+        private boolean scrollTargetForwarding;
+        private float scrollTargetDownX, scrollTargetDownY;
+        private long scrollTargetDownTime;
+        private final int[] scrollLocSelf = new int[2];
+        private final int[] scrollLocTarget = new int[2];
 
         final Object backdropState = Backdrop.createState();
         private final Backdrop.Callbacks backdropCallbacks = new Backdrop.Callbacks() {
@@ -7677,15 +7686,87 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             super.requestDisallowInterceptTouchEvent(disallow);
         }
 
+        private View resolveScrollTarget() {
+            if (node == null || node.scrollTarget == 0) return null;
+            Node target = nodes.get(node.scrollTarget);
+            if (target == null || target.view == null || target.view == this) return null;
+            if (target.view instanceof Scrolling.VScroll || target.view instanceof Scrolling.HScroll) {
+                return target.view;
+            }
+            return null;
+        }
+
+        private MotionEvent translateToTarget(MotionEvent e, View target) {
+            getLocationInWindow(scrollLocSelf);
+            target.getLocationInWindow(scrollLocTarget);
+            MotionEvent copy = MotionEvent.obtain(e);
+            copy.offsetLocation(scrollLocSelf[0] - scrollLocTarget[0], scrollLocSelf[1] - scrollLocTarget[1]);
+            return copy;
+        }
+
+        @Override
+        public boolean shouldDelayChildPressedState() {
+            return resolveScrollTarget() != null || super.shouldDelayChildPressedState();
+        }
+
         @Override
         public boolean onInterceptTouchEvent(MotionEvent e) {
             // A box-only group takes its children's touches.
             if (node != null && node.pointerEvents == Protocol.POINTER_EVENTS_BOX_ONLY) return true;
-            return gestures.owns(node) || super.onInterceptTouchEvent(e);
+            if (gestures.owns(node)) return true;
+            View target = resolveScrollTarget();
+            int action = e.getActionMasked();
+            if (target != null) {
+                if (action == MotionEvent.ACTION_DOWN) {
+                    scrollTargetView = target;
+                    scrollTargetForwarding = false;
+                    scrollTargetDownX = e.getX();
+                    scrollTargetDownY = e.getY();
+                    scrollTargetDownTime = e.getDownTime();
+                } else if (action == MotionEvent.ACTION_MOVE && scrollTargetView == target && !scrollTargetForwarding) {
+                    float dx = Math.abs(e.getX() - scrollTargetDownX);
+                    float dy = Math.abs(e.getY() - scrollTargetDownY);
+                    int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                    boolean vertical = target instanceof Scrolling.VScroll;
+                    if ((vertical && dy > slop && dy > dx) || (!vertical && dx > slop && dx > dy)) {
+                        scrollTargetForwarding = true;
+                        // Prime the target scroll view with ACTION_DOWN at the drag origin before forwarding moves.
+                        MotionEvent down = MotionEvent.obtain(
+                                scrollTargetDownTime, e.getEventTime(), MotionEvent.ACTION_DOWN,
+                                scrollTargetDownX, scrollTargetDownY, e.getMetaState());
+                        MotionEvent localDown = translateToTarget(down, target);
+                        down.recycle();
+                        target.onTouchEvent(localDown);
+                        localDown.recycle();
+                        MotionEvent localMove = translateToTarget(e, target);
+                        target.onTouchEvent(localMove);
+                        localMove.recycle();
+                        return true;
+                    }
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    scrollTargetView = null;
+                    scrollTargetForwarding = false;
+                }
+            } else if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                scrollTargetView = null;
+                scrollTargetForwarding = false;
+            }
+            return super.onInterceptTouchEvent(e);
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (scrollTargetForwarding && scrollTargetView != null) {
+                MotionEvent local = translateToTarget(e, scrollTargetView);
+                scrollTargetView.onTouchEvent(local);
+                local.recycle();
+                int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    scrollTargetForwarding = false;
+                    scrollTargetView = null;
+                }
+                return true;
+            }
             if (!ownTouch() && !gestures.owns(node)) return false;
             if (gestures.owns(node)) {
                 // The gesture took the press: end the view's own once.
@@ -7698,6 +7779,40 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 return true;
             }
             boolean handled = super.onTouchEvent(e);
+            if (!handled && resolveScrollTarget() != null) {
+                int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    scrollTargetView = resolveScrollTarget();
+                    scrollTargetForwarding = false;
+                    scrollTargetDownX = e.getX();
+                    scrollTargetDownY = e.getY();
+                    scrollTargetDownTime = e.getDownTime();
+                    return true;
+                } else if (action == MotionEvent.ACTION_MOVE && scrollTargetView != null) {
+                    float dx = Math.abs(e.getX() - scrollTargetDownX);
+                    float dy = Math.abs(e.getY() - scrollTargetDownY);
+                    int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                    boolean vertical = scrollTargetView instanceof Scrolling.VScroll;
+                    if ((vertical && dy > slop && dy > dx) || (!vertical && dx > slop && dx > dy)) {
+                        scrollTargetForwarding = true;
+                        MotionEvent down = MotionEvent.obtain(
+                                scrollTargetDownTime, e.getEventTime(), MotionEvent.ACTION_DOWN,
+                                scrollTargetDownX, scrollTargetDownY, e.getMetaState());
+                        MotionEvent localDown = translateToTarget(down, scrollTargetView);
+                        down.recycle();
+                        scrollTargetView.onTouchEvent(localDown);
+                        localDown.recycle();
+                        MotionEvent localMove = translateToTarget(e, scrollTargetView);
+                        scrollTargetView.onTouchEvent(localMove);
+                        localMove.recycle();
+                        return true;
+                    }
+                    return true;
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    scrollTargetView = null;
+                    scrollTargetForwarding = false;
+                }
+            }
             return handled || node != null && node.followsGestures();
         }
     }
@@ -8376,6 +8491,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         boolean disabled, selected, checked, mixed, focusable, noFocus, pressed, busy;
         boolean invalid, labelPress;
         int labelFor;
+        int scrollTarget;
         int[] labelledBy = new int[0];
         String label = "", text = "", testID = "";
         String described;

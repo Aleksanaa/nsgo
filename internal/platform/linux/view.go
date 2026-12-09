@@ -286,10 +286,26 @@ func (v *view) PointerReach(p driver.Point) (local driver.Point, self, children 
 }
 
 // scrollsAt appends the scroll views under p, outermost first; p is in
-// the coordinates of v's parent's content.
+// the coordinates of v's parent's content. A view with ScrollTarget redirects
+// the ancestor walk to its target scroll view, keeping inner scroll views ahead
+// of the redirected target.
 func scrollsAt(v *view, p driver.Point, out []*view) []*view {
-	out, _ = viewsAt(v, p, func(v *view) bool { return v.kind == driver.KindScroll }, out)
-	return out
+	return viewtree.ScrollsAt(v, p,
+		func(n *view) bool { return n.kind == driver.KindScroll },
+		func(n *view) (*view, bool) {
+			tid := n.props.ScrollTarget
+			if tid == 0 {
+				return nil, false
+			}
+			if n.win != nil {
+				t := n.win.view(tid)
+				return t, t != nil
+			}
+			return viewtree.Find(v, func(c *view) bool { return c.id == tid })
+		},
+		func(n *view) (*view, bool) { return n.parent, n.parent != nil },
+		out,
+	)
 }
 
 func viewsAt(v *view, p driver.Point, match func(*view) bool, out []*view) ([]*view, bool) {

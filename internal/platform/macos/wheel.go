@@ -572,10 +572,26 @@ func (s *surface) scrollsAt(event objc.ID) []*view {
 	}
 	hit := s.hitTestAt(loc, true)
 	var out []*view
-	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
-		if v := views[n]; v != nil && v.native == n && s.alive(v) {
-			out = append(out, v)
+	var seen map[*view]bool
+	for n := hit; n != 0 && n != up; {
+		if v := views[n]; v != nil && v.native == n && int(v.id) < len(s.views) && s.views[v.id] == v {
+			if seen[v] {
+				break
+			}
+			if seen == nil {
+				seen = map[*view]bool{}
+			}
+			seen[v] = true
+			if s.alive(v) {
+				out = append(out, v)
+			} else if tid := v.scrollTarget; tid != 0 && int(tid) < len(s.views) {
+				if target := s.views[tid]; target != nil && s.alive(target) && !seen[target] {
+					n = target.native
+					continue
+				}
+			}
 		}
+		n = n.Send(selSuperview)
 	}
 	return out
 }

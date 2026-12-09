@@ -130,3 +130,58 @@ func TestHitStopsAtModalBoundary(t *testing.T) {
 		t.Fatalf("hidden modal blocked behind view: got %p, want %p", got, behind)
 	}
 }
+
+func TestScrollsAtFollowsScrollTarget(t *testing.T) {
+	outer := &testNode{}
+	target := &testNode{}
+	inner := &testNode{}
+	overlay := &testNode{children: []*testNode{inner}}
+	root := &testNode{children: []*testNode{outer, overlay}}
+	outer.children = []*testNode{target}
+
+	parents := map[*testNode]*testNode{
+		outer:   root,
+		overlay: root,
+		target:  outer,
+		inner:   overlay,
+	}
+	scrolls := map[*testNode]bool{
+		outer:  true,
+		target: true,
+		inner:  true,
+	}
+	targets := map[*testNode]*testNode{
+		overlay: target,
+	}
+	isScroll := func(v *testNode) bool { return scrolls[v] }
+	getTarget := func(v *testNode) (*testNode, bool) {
+		n, ok := targets[v]
+		return n, ok && n != nil
+	}
+	getParent := func(v *testNode) (*testNode, bool) {
+		p, ok := parents[v]
+		return p, ok && p != nil
+	}
+
+	p := driver.Point{X: 10, Y: 10}
+	// Inner scroll view stays ahead (innermost) of the redirected target and its outer scroll ancestor.
+	got := ScrollsAt(root, p, isScroll, getTarget, getParent, nil)
+	if !slices.Equal(got, []*testNode{outer, target, inner}) {
+		t.Fatalf("ScrollsAt with inner scroll = %v, want [outer target inner]", got)
+	}
+
+	// Over the overlay itself (no inner scroll), scrolls redirect to target and its outer scroll ancestor.
+	overlay.children = nil
+	got = ScrollsAt(root, p, isScroll, getTarget, getParent, nil)
+	if !slices.Equal(got, []*testNode{outer, target}) {
+		t.Fatalf("ScrollsAt over overlay = %v, want [outer target]", got)
+	}
+
+	// Cycle protection: redirecting back to overlay terminates without looping and still walks target's scroll ancestor.
+	targets[target] = overlay
+	scrolls[target] = false
+	got = ScrollsAt(root, p, isScroll, getTarget, getParent, nil)
+	if !slices.Equal(got, []*testNode{outer}) {
+		t.Fatalf("ScrollsAt with cycle = %v, want [outer]", got)
+	}
+}
