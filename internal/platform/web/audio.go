@@ -377,6 +377,9 @@ func (a *webAudio) setMono(on bool) {
 	}
 	if on {
 		for _, p := range a.players {
+			if p.el.Truthy() && a.activated {
+				p.output()
+			}
 			p.attachMonoElement()
 		}
 	}

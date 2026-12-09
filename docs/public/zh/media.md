@@ -21,7 +21,8 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` 设置每次播放的 `Volume`、`Rate` 和 `Pan`。`Play` 返回一个句柄，用来修改或停止这次播放。
+- `audio.Voice` 设置每次播放的 `Volume`、`Rate` 和 `Pan`。`Play` 返回 `audio.Playback` 句柄，用来调整设置、`Pause`、`Resume` 或 `Stop` 这次播放，并观察 `Paused` 与 `Ended`。
+- `audio.SetMonoOutput(cx, true)` 将音效、播放器和 `audio.Output` 混缩为单声道，把左右声道等量合入双声道并忽略声像偏移。Windows 和 Android 上 `audio.Player` 保持立体声，`Sound` 与 `audio.Output` 混缩为单声道。
 - `audio.NewPlayer` 流式播放长音频，支持 `Play`、`Pause`、`Seek`、`SetVolume`、`SetRate` 和 `SetMuted`。
 - Apple 平台、Windows、Android 和 Web 能播放 WAV、AAC 和 MP3；Linux 使用 GStreamer。`cx.Env().CanPlayAudio()` 说明能否播放。
 - 浏览器要等用户按下某处后才能出声：先加载，再在按下时播放。

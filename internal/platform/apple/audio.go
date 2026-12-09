@@ -903,7 +903,13 @@ func (a *Audio) controlPlayback(id uint32, r *driver.AudioRequest) {
 					}
 					if a.engine != 0 && objc.Send[bool](a.engine, sel("isRunning")) {
 						v.player.Send(sel("play"))
+						return
 					}
+					OnMain(func() {
+						if !a.closed && v.generation == gen && v.sound != 0 {
+							a.finishVoice(v, false)
+						}
+					})
 				})
 			default:
 				v.pan = r.Pan

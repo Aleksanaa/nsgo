@@ -22,7 +22,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 ```
 
 - `audio.Voice` sets each playback's `Volume`, `Rate` and `Pan`. `Play` returns an `audio.Playback` handle to adjust settings, `Pause`, `Resume` or `Stop` that playback, and observe `Paused` and `Ended`.
-- `audio.SetMonoOutput(cx, true)` mixes sounds, players and `audio.Output` down to mono, summing left and right equally to both channels and ignoring voice pan.
+- `audio.SetMonoOutput(cx, true)` mixes sounds, players and `audio.Output` down to mono, summing left and right equally to both channels and ignoring voice pan. On Windows and Android, `audio.Player` stays stereo while `Sound` and `audio.Output` mix down to mono.
 - `audio.NewPlayer` streams long audio, with `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` and `SetMuted`.
 - WAV, AAC and MP3 play on Apple platforms, Windows, Android and the web; Linux uses GStreamer. `cx.Env().CanPlayAudio()` says whether audio works.
 - Browsers play only after the user presses something: load ahead, then play from a press.
