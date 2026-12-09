@@ -168,9 +168,23 @@ func (p *picture) load(s *surface, v *view, src driver.ImageSource) bool {
 				p.bitmap = newPixelCanvas(el)
 				p.bitmapCSS = newCSSBox(el)
 			}
-		} else if p.bitmap != nil {
-			p.bitmap.el.Call("remove")
-			p.bitmap, p.bitmapCSS = nil, nil
+			if p == &v.image.source {
+				s.send(v, driver.Event{Kind: driver.EventLoad, Size: p.pixels})
+				s.send(v, driver.Event{Kind: driver.EventLoadEnd})
+			}
+		} else {
+			if p.bitmap != nil {
+				p.bitmap.el.Call("remove")
+				p.bitmap, p.bitmapCSS = nil, nil
+			}
+			if p == &v.image.source {
+				msg := "cannot decode compressed image"
+				if cerr != nil {
+					msg = cerr.Error()
+				}
+				s.send(v, driver.Event{Kind: driver.EventError, Text: msg})
+				s.send(v, driver.Event{Kind: driver.EventLoadEnd})
+			}
 		}
 		return false
 	}

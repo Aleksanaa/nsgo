@@ -68,6 +68,18 @@ final class CompressedCanvasBlitter {
     private static boolean initTried;
     private static boolean initFailed;
 
+    /** Clears cached GL handles when ShaderNode recreates its shared EGL context (GL thread only). */
+    static void resetGL() {
+        program = 0;
+        vao = 0;
+        vbo = 0;
+        fbo = 0;
+        uTexSize = 0;
+        uFlags = 0;
+        initTried = false;
+        initFailed = false;
+    }
+
     private static final String VERT_SRC = "#version 300 es\n"
             + "layout(location=0) in vec2 aPos;\n"
             + "layout(location=1) in vec2 aUV;\n"
@@ -301,7 +313,9 @@ final class CompressedCanvasBlitter {
             RectF dst = new RectF(x0 / scaleX, y0 / scaleY, (x0 + bw) / scaleX, (y0 + bh) / scaleY);
             canvas.drawBitmap(rendered, null, dst, drawPaint);
         } finally {
-            rendered.recycle();
+            if (!canvas.isHardwareAccelerated()) {
+                rendered.recycle();
+            }
         }
     }
 
@@ -430,16 +444,27 @@ final class CompressedCanvasBlitter {
         int out = 0;
         for (int i = 0; i < count; i++) {
             float sx = sprites.getFloat(), sy = sprites.getFloat(), sw = sprites.getFloat(), sh = sprites.getFloat();
-            float c = sprites.getFloat(), s = sprites.getFloat(), tx = sprites.getFloat(), ty = sprites.getFloat();
-            float alpha = Math.max(0f, Math.min(1f, sprites.getFloat())) * stateAlpha;
-            if (alpha <= 0f || sw <= 0f || sh <= 0f) continue;
+            float a = sprites.getFloat(), b = sprites.getFloat(), c = sprites.getFloat(), d = sprites.getFloat();
+            float tx = sprites.getFloat(), ty = sprites.getFloat();
+            int rawColor = sprites.getInt();
+            float cr, cg, cb, ca;
+            if (rawColor == 0) {
+                cr = stateAlpha; cg = stateAlpha; cb = stateAlpha; ca = stateAlpha;
+            } else {
+                int argb = Text.argb(rawColor);
+                ca = (Color.alpha(argb) / 255f) * stateAlpha;
+                cr = (Color.red(argb) / 255f) * ca;
+                cg = (Color.green(argb) / 255f) * ca;
+                cb = (Color.blue(argb) / 255f) * ca;
+            }
+            if (ca <= 0f || sw <= 0f || sh <= 0f) continue;
             float x0 = tx, y0 = ty;
-            float x1 = c * sw + tx, y1 = s * sw + ty;
-            float x2 = -s * sh + tx, y2 = c * sh + ty;
-            float x3 = c * sw - s * sh + tx, y3 = s * sw + c * sh + ty;
+            float x1 = a * sw + tx, y1 = b * sw + ty;
+            float x2 = c * sh + tx, y2 = d * sh + ty;
+            float x3 = a * sw + c * sh + tx, y3 = b * sw + d * sh + ty;
             float u0 = sx * p.scale, v0 = sy * p.scale;
             float u1 = (sx + sw) * p.scale, v1 = (sy + sh) * p.scale;
-            putQuad(verts, out, x0, y0, x1, y1, x2, y2, x3, y3, u0, v0, u1, v1, alpha, alpha, alpha, alpha);
+            putQuad(verts, out, x0, y0, x1, y1, x2, y2, x3, y3, u0, v0, u1, v1, cr, cg, cb, ca);
             out += 6 * 8;
         }
         if (out > 0) drawTriangles(canvas, scaleX, scaleY, viewW, viewH, ctm, tex, verts, out / 8, nearest, paint);

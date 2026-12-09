@@ -66,18 +66,15 @@ func uploadCompressedMetal(c *driver.CompressedImage) objc.ID {
 				okAll = false
 				break
 			}
-			blocksX := (lv.Width + bw - 1) / bw
-			blocksY := (lv.Height + bh - 1) / bh
-			stride := lv.BytesPerRow
-			if stride == 0 {
-				stride = blocksX * bpb
-			}
-			need := uint64(blocksY-1)*uint64(stride) + uint64(blocksX*bpb)
-			if blocksY == 0 || uint64(len(lv.Data)) < need {
+			packed, err := driver.PackCompressedBlocks(gpuFmt, lv.Width, lv.Height, driver.GPUDataLayout{BytesPerRow: lv.BytesPerRow}, lv.Data)
+			if err != nil || len(packed) == 0 {
 				okAll = false
 				break
 			}
-			buf := mtlDevice.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&lv.Data[0]), uint(len(lv.Data)), uint(0))
+			blocksX := (lv.Width + bw - 1) / bw
+			blocksY := (lv.Height + bh - 1) / bh
+			stride := blocksX * bpb
+			buf := mtlDevice.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&packed[0]), uint(len(packed)), uint(0))
 			if buf == 0 {
 				okAll = false
 				break

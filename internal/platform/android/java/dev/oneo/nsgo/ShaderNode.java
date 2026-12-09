@@ -420,6 +420,7 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
         context = null;
         config = null;
         failed = false;
+        CompressedCanvasBlitter.resetGL();
         makeContext();
     }
 

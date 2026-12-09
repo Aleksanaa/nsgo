@@ -120,17 +120,16 @@ func TestCompressedAtlasAndCanvasOpsParity(t *testing.T) {
 	buildDrawing := func(src driver.ImageSource) *driver.Drawing {
 		d := driver.NewDrawing(nil)
 		// 1. DrawAtlas: two 4x4 sprites placed at (0,0) and (8,0) scaled 2x -> [0,8)x[0,8) red, [8,16)x[0,8) green.
-		d.DrawAtlas(src,
-			[]driver.Bounds{
-				{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 4, Height: 4}},
-				{Origin: driver.Point{X: 4, Y: 0}, Size: driver.Size{Width: 4, Height: 4}},
+		d.DrawAtlas(src, []driver.AtlasSprite{
+			{
+				Rect:      driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 4, Height: 4}},
+				Transform: driver.AtlasTransform{A: 2, D: 2},
 			},
-			[]driver.RSXform{
-				{SCos: 2, SSin: 0, TX: 0, TY: 0},
-				{SCos: 2, SSin: 0, TX: 8, TY: 0},
+			{
+				Rect:      driver.Bounds{Origin: driver.Point{X: 4, Y: 0}, Size: driver.Size{Width: 4, Height: 4}},
+				Transform: driver.AtlasTransform{A: 2, D: 2, TX: 8},
 			},
-			[]float32{1, 1},
-		)
+		})
 		// 2. DrawImageIn: full atlas drawn at (0,8) sized 16x8.
 		d.DrawImageIn(src, 0, 8, 16, 8)
 		// 3. DrawVertices: textured quad sampling right (green) half at (0,16)..(16,24).

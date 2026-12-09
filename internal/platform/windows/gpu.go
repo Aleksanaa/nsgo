@@ -1053,20 +1053,35 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 			dbox.front = cp.DstTex.OriginZ
 			dbox.back = cp.DstTex.OriginZ + layers
 		}
+		var dboxPtr uintptr
+		mipW := max(dt.desc.Width>>cp.DstTex.MipLevel, 1)
+		mipH := max(dt.desc.Height>>cp.DstTex.MipLevel, 1)
+		if is3D || cp.DstTex.OriginX != 0 || cp.DstTex.OriginY != 0 || cp.Width != mipW || cp.Height != mipH {
+			if dt.desc.Format.IsCompressed() {
+				bw, bh := dt.desc.Format.BlockSize()
+				if bw > 1 {
+					dbox.right = ((dbox.right + bw - 1) / bw) * bw
+				}
+				if bh > 1 {
+					dbox.bottom = ((dbox.bottom + bh - 1) / bh) * bh
+				}
+			}
+			dboxPtr = uintptr(unsafe.Pointer(&dbox))
+		}
 		// Uniform-only buffers cannot use CopySubresourceRegion; upload directly from cbShadow.
 		if sh.buf == nil {
 			if cp.SrcLayout.Offset+uint64(copyBytes) > uint64(len(sb.cbShadow)) {
 				return 0, nil
 			}
 			if is3D {
-				ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(cp.DstTex.MipLevel), uintptr(unsafe.Pointer(&dbox)),
+				ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(cp.DstTex.MipLevel), dboxPtr,
 					uintptr(unsafe.Pointer(&sb.cbShadow[cp.SrcLayout.Offset])), uintptr(rowPitch), uintptr(sliceBytes))
 				return 0, nil
 			}
 			for l := range layers {
 				dstSub := d3dCalcSubresource(cp.DstTex.MipLevel, cp.DstTex.ArrayLayer+l, dt.texDesc.mipLevels)
 				off := cp.SrcLayout.Offset + uint64(l*sliceBytes)
-				ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(dstSub), uintptr(unsafe.Pointer(&dbox)),
+				ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(dstSub), dboxPtr,
 					uintptr(unsafe.Pointer(&sb.cbShadow[off])), uintptr(rowPitch), 0)
 			}
 			return 0, nil
@@ -1099,13 +1114,13 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 		}
 		bytes := unsafe.Slice(mapped.pData, copyBytes)
 		if is3D {
-			ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(cp.DstTex.MipLevel), uintptr(unsafe.Pointer(&dbox)),
+			ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(cp.DstTex.MipLevel), dboxPtr,
 				uintptr(unsafe.Pointer(&bytes[0])), uintptr(rowPitch), uintptr(sliceBytes))
 		} else {
 			for l := range layers {
 				dstSub := d3dCalcSubresource(cp.DstTex.MipLevel, cp.DstTex.ArrayLayer+l, dt.texDesc.mipLevels)
 				off := l * sliceBytes
-				ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(dstSub), uintptr(unsafe.Pointer(&dbox)),
+				ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(dstSub), dboxPtr,
 					uintptr(unsafe.Pointer(&bytes[off])), uintptr(rowPitch), 0)
 			}
 		}

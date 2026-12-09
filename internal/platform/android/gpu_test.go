@@ -947,6 +947,8 @@ func TestGPUEventCompressedFeatureBitsAndCanvasEnvelope(t *testing.T) {
 	w.u32(256)
 	w.byte((1 << 2) | (1 << 5) | (1 << 6) | (1 << 7)) // MSAA4x + Texture3D + ETC2 + ASTC
 	w.u32(2048)                                       // MaxTextureDimension3D
+	w.str("ARM")                                      // Adapter.Vendor
+	w.str("Mali-G78")                                 // Adapter.Description
 	w.byte(1 << 0)                                    // feats2: TextureCompressionBC
 	_, ev := readGPUEvent(&reader{buf: w.buf})
 	ge := ev.Data.(*driver.GPUEvent)
