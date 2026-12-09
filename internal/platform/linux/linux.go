@@ -1816,6 +1816,9 @@ func (w *window) apply(b *driver.MountBatch) {
 				to = scrollbar.KeepStart(old, inset, to)
 			}
 			v.scroll = *it.Scroll()
+			if v.scroll.VirtualTotal != oldCfg.VirtualTotal || v.scroll.VirtualOrigin != oldCfg.VirtualOrigin {
+				w.changed(v)
+			}
 			w.configureScrollZoom(v, &oldCfg)
 			if to != v.offset {
 				w.moveOffset(v, to)

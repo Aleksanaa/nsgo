@@ -338,10 +338,10 @@ type nodeExtra struct {
 	// pointerLocked is allocated only when a Ref observes its pointer lock.
 	pointerLocked *Signal[bool]
 
-	responder *Responder // a view's part in the touch responder
+	responder    *Responder // a view's part in the touch responder
 	follow       *following // what its frame follows (View.Follow)
 	scrollTarget *Ref       // scroll view this view hands scrolls to (View.ScrollTarget)
-	match     string     // View.MatchID
+	match        string     // View.MatchID
 	// tip is the tooltip's: what shows it as the pointer comes onto the
 	// view or the keyboard's focus into it, and hides it.
 	tip *tooltipHooks
@@ -2799,6 +2799,7 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 		refreshing: v.Refreshing, onRefresh: v.OnRefresh, onScroll: v.OnScroll, throttle: v.ScrollEventThrottle,
 		onDragStart: v.OnScrollDragStart, onDragEnd: v.OnScrollDragEnd,
 		onMomentum: v.OnMomentumStart, onMomentumEnd: v.OnMomentumEnd, onScrollEnd: v.OnScrollEnd,
+		virtualRange: v.VirtualRange, onVirtualScroll: v.OnVirtualScroll,
 		minZoom: v.MinZoomScale, maxZoom: v.MaxZoomScale, zoom: v.ZoomScale, zoomFunc: v.ZoomScaleFunc,
 		noBouncesZoom: v.NoBouncesZoom, noPinch: v.NoPinchZoom, centerContent: v.CenterContent})
 	t.rebind(n, boundValues{scroll: v.OffsetValues, pull: v.PullValue})
@@ -3431,6 +3432,10 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			if devtools.Available && t.devDrawn != nil && ev.Kind == driver.EventScrollEnd {
 				t.devDrawnScrollEnd(n)
 			}
+			t.dispatchScroll(n, ev)
+		}
+	case driver.EventVirtualScroll:
+		if n.scroll != nil {
 			t.dispatchScroll(n, ev)
 		}
 	case driver.EventScroll:

@@ -80,6 +80,9 @@ type scrollPhase struct {
 	velocity                         float32
 	last, start, duration            time.Duration
 	gesture, momentum, user, settles bool
+	// A virtual scrollbar thumb drag's logical start and current offset.
+	virtual                bool
+	virtualFrom, virtualAt float64
 	// A zooming view's: rawAt and rawZoom are where a gesture's deltas
 	// and a pinch's put the offset and the zoom before the rubber band,
 	// and zoom is an easing (zoom.go).
@@ -902,10 +905,13 @@ func (v *view) scrollTo(p driver.Point, animated bool) {
 	to := min(max(v.main(p), lo), hi)
 	s.applied++
 	s.report = true
-	v.interrupt()
+	draggingVirtual := s.phase.kind == onThumb && s.phase.virtual
+	if !draggingVirtual {
+		v.interrupt()
+	}
 	if v.zooms() {
 		v.panTo(v.clampAt(p, s.zoom), animated)
-	} else if animated {
+	} else if animated && !draggingVirtual {
 		v.animateTo(to, scrollbar.Animation, false, true)
 	} else {
 		v.moveTo(to)
@@ -1219,8 +1225,13 @@ func (v *view) thumbRect() (driver.Bounds, driver.Points, bool) {
 func (v *view) bar() scrollbar.Bar {
 	s := v.sc
 	z := driver.Points(s.zoom)
-	return scrollbar.Bar{Horizontal: s.config.Horizontal, RTL: v.surface != nil && v.surface.rtl, Frame: v.frame.Size,
-		Content: driver.Size{Width: s.content.Width * z, Height: s.content.Height * z}, Offset: s.at, Inset: s.config.Behavior.ContentInset}
+	b := scrollbar.Bar{Horizontal: s.config.Horizontal, RTL: v.surface != nil && v.surface.rtl, Frame: v.frame.Size,
+		Content: driver.Size{Width: s.content.Width * z, Height: s.content.Height * z}, Offset: s.at, Inset: s.config.Behavior.ContentInset,
+		VirtualTotal: s.config.VirtualTotal, VirtualOrigin: s.config.VirtualOrigin}
+	if s.phase.kind == onThumb && s.phase.virtual {
+		b.VirtualAt, b.HasVirtualAt = s.phase.virtualAt, true
+	}
+	return b
 }
 
 // onThumbTrack reports whether p, in the view, is on the indicator's track along the edge, which narrows on a view short across it (scrollbar.Bar.GrabWidth).
@@ -1246,7 +1257,12 @@ func (v *view) grabsThumb(p driver.Point) bool {
 func (v *view) thumbBegin() {
 	v.interrupt()
 	s := v.sc
-	s.phase = scrollPhase{kind: onThumb, from: v.pos()}
+	p := scrollPhase{kind: onThumb, from: v.pos()}
+	if s.config.VirtualTotal > float64(v.viewport()) {
+		at := s.config.VirtualOrigin + float64(v.pos())
+		p.virtual, p.virtualFrom, p.virtualAt = true, at, at
+	}
+	s.phase = p
 	s.shown, s.alpha, s.dark = mediaTime(), 1, v.surface.env.Dark
 	v.updateOverlay()
 	v.tickOn()
@@ -1264,6 +1280,19 @@ func (v *view) thumbMove(moved driver.Point) {
 	if !ok || travel <= 0 {
 		return
 	}
+	if s.phase.virtual {
+		span := max(s.config.VirtualTotal-float64(v.viewport()), 0)
+		target := min(max(s.phase.virtualFrom+float64(v.main(moved))*span/float64(travel), 0), span)
+		if target == s.phase.virtualAt {
+			return
+		}
+		s.phase.virtualAt = target
+		v.updateOverlay()
+		if v.surface != nil && v.surface.engine != nil {
+			v.surface.engine.Dispatch(driver.Event{Kind: driver.EventVirtualScroll, ID: v.id, VirtualOffset: target, Count: s.applied})
+		}
+		return
+	}
 	start, end := v.restLimits()
 	lo, hi := v.limits()
 	v.moveTo(min(max(s.phase.from+v.main(moved)*(end-start)/travel, lo), hi))
@@ -1278,6 +1307,7 @@ func (v *view) thumbEnd() {
 	}
 	s.phase = scrollPhase{}
 	s.shown = mediaTime()
+	v.updateOverlay()
 	v.tickOn()
 	v.emit(driver.EventScrollDragEnd)
 	v.release(0, 0)

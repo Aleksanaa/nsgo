@@ -217,3 +217,49 @@ func TestVerticalBarMirrorsInRTL(t *testing.T) {
 		t.Fatal("RTL vertical bar still hits right edge")
 	}
 }
+
+func TestVirtualBarIndicatorThumbAndDrag(t *testing.T) {
+	// 1,000,000-row table (28,000,000 pt) shown through a 1,000,000 pt 1:1 window.
+	b := Bar{
+		Frame:         driver.Size{Width: 100, Height: 600},
+		Content:       driver.Size{Width: 100, Height: 1_000_000},
+		Offset:        driver.Point{Y: 500_000},
+		VirtualTotal:  28_000_000,
+		VirtualOrigin: 13_500_000,
+	}
+	ind, travel, ok := b.Indicator()
+	if !ok || travel <= 0 {
+		t.Fatalf("virtual indicator = %v %v %v, want visible", ind, travel, ok)
+	}
+	// Logical offset is 14,000,000 out of 27,999,400 (~50% down the track).
+	mid := IndicatorMargin + travel/2
+	if ind.Origin.Y < mid-1 || ind.Origin.Y > mid+1 {
+		t.Fatalf("virtual indicator Y = %v, want near middle %v", ind.Origin.Y, mid)
+	}
+	if ind.Size.Height != indicatorMin {
+		t.Fatalf("virtual indicator height = %v, want %v", ind.Size.Height, indicatorMin)
+	}
+	// Dragging the indicator to the bottom reaches the virtual end.
+	d := b.PressIndicator(driver.Point{X: 95, Y: ind.Origin.Y + ind.Size.Height/2})
+	got, isVirtual := d.VirtualOffset(driver.Point{X: 95, Y: 1000})
+	if !isVirtual || got != 28_000_000-600 {
+		t.Fatalf("VirtualOffset(bottom) = (%v, %v), want (%v, true)", got, isVirtual, 28_000_000-600)
+	}
+	// Dragging a classic Thumb() bar off-thumb centers under the pointer across the virtual range.
+	td := b.Press(driver.Point{X: 95, Y: 300})
+	got, isVirtual = td.VirtualOffset(driver.Point{X: 95, Y: 300})
+	if !isVirtual || got < 13_900_000 || got > 14_100_000 {
+		t.Fatalf("Thumb Press(middle) = (%v, %v), want near 14,000,000", got, isVirtual)
+	}
+	// Overscrolling at row 0 (VirtualOrigin == 0) shrinks the indicator like an ordinary scroll view.
+	top := Bar{
+		Frame:        driver.Size{Width: 100, Height: 300},
+		Content:      driver.Size{Width: 100, Height: 600},
+		Offset:       driver.Point{Y: -40},
+		VirtualTotal: 600,
+	}
+	topInd, _, _ := top.Indicator()
+	if topInd.Size.Height >= 148 {
+		t.Fatalf("overscrolled virtual indicator height = %v, want < 148", topInd.Size.Height)
+	}
+}

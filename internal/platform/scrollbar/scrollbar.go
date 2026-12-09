@@ -34,6 +34,14 @@ type Bar struct {
 	Offset         driver.Point
 	// Inset is the content inset, which scrolls as part of the content.
 	Inset driver.Edges
+	// VirtualTotal, when greater than 0, maps the bar onto the logical
+	// content length [0, VirtualTotal] with Offset 0 at VirtualOrigin.
+	// While HasVirtualAt is set (an active thumb drag), the bar shows
+	// VirtualAt instead of VirtualOrigin + Offset.
+	VirtualTotal  float64
+	VirtualOrigin float64
+	VirtualAt     float64
+	HasVirtualAt  bool
 }
 
 // along returns the bar's lengths along its axis: the view's, the
@@ -49,14 +57,51 @@ func (b Bar) along() (frame, content, offset, thumb driver.Points) {
 	return frame, content, offset, min(max(frame*frame/content, MinLength), frame)
 }
 
+// virtualAlong returns the bar's lengths in float64 for a virtual range:
+// frame, total logical length, logical offset, and edge overscroll.
+func (b Bar) virtualAlong() (frame, total, logical, over float64) {
+	inStart, inEnd := b.Inset.Top, b.Inset.Bottom
+	f, c, off := b.Frame.Height, b.Content.Height, b.Offset.Y
+	if b.Horizontal {
+		inStart, inEnd = b.Inset.Left, b.Inset.Right
+		f, c, off = b.Frame.Width, b.Content.Width, b.Offset.X
+	}
+	frame = float64(f)
+	content := float64(c + inStart + inEnd)
+	offset := float64(off + inStart)
+	total = b.VirtualTotal + float64(inStart+inEnd)
+	if b.HasVirtualAt {
+		logical = b.VirtualAt + float64(inStart)
+		return frame, total, logical, 0
+	}
+	logical = b.VirtualOrigin + offset
+	if b.VirtualOrigin <= 0 && offset < 0 {
+		over = -offset
+	} else if b.VirtualOrigin+content >= total-0.5 && offset > content-frame {
+		over = offset - (content - frame)
+	}
+	return frame, total, logical, over
+}
+
 // Thumb returns the thumb's rectangle in the scroll view, or false when
 // the content fits and there is nothing to scroll.
 func (b Bar) Thumb() (driver.Bounds, bool) {
-	frame, content, offset, length := b.along()
-	if length == 0 {
-		return driver.Bounds{}, false
+	var at, length driver.Points
+	if b.VirtualTotal > 0 {
+		frame, total, logical, _ := b.virtualAlong()
+		if total <= frame || frame <= 0 {
+			return driver.Bounds{}, false
+		}
+		l := min(max(frame*frame/total, float64(MinLength)), frame)
+		t := min(max(logical/(total-frame), 0), 1)
+		at, length = driver.Points(t*(frame-l)), driver.Points(l)
+	} else {
+		frame, content, offset, l := b.along()
+		if l == 0 {
+			return driver.Bounds{}, false
+		}
+		at, length = min(max(offset/(content-frame), 0), 1)*(frame-l), l
 	}
-	at := min(max(offset/(content-frame), 0), 1) * (frame - length)
 	if b.Horizontal {
 		return driver.Bounds{Origin: driver.Point{X: at, Y: b.Frame.Height - Inset - Thickness},
 			Size: driver.Size{Width: length, Height: Thickness}}, true
@@ -74,8 +119,21 @@ func (b Bar) Thumb() (driver.Bounds, bool) {
 // fits. It is macOS's: IndicatorMargin at each end, no shorter than
 // indicatorMin, and shrinking while the content is pulled past an edge.
 func (b Bar) Indicator() (rect driver.Bounds, travel driver.Points, ok bool) {
-	frame, content, offset, _ := b.along()
-	start, length, ok := Indicator(frame, content, offset)
+	var frame, start, length driver.Points
+	if b.VirtualTotal > 0 {
+		f, total, logical, over := b.virtualAlong()
+		if total <= f+0.5 || f <= float64(4*IndicatorMargin) {
+			return driver.Bounds{}, 0, false
+		}
+		track := f - 2*float64(IndicatorMargin)
+		l := min(max(track*f/total-over, float64(indicatorMin)), track)
+		t := min(max(logical/(total-f), 0), 1)
+		frame, start, length, ok = driver.Points(f), driver.Points(float64(IndicatorMargin)+(track-l)*t), driver.Points(l), true
+	} else {
+		var content, offset driver.Points
+		frame, content, offset, _ = b.along()
+		start, length, ok = Indicator(frame, content, offset)
+	}
 	if !ok {
 		return driver.Bounds{}, 0, false
 	}
@@ -127,11 +185,14 @@ func (b Bar) Contains(p driver.Point) bool {
 
 // Drag follows the pointer pressing a bar.
 type Drag struct {
-	bar   Bar
-	from  driver.Points // where the pointer took the thumb, along the axis
-	start driver.Points // the offset then
-	track driver.Points // how far the thumb travels along its track
-	span  driver.Points // how far the content can move
+	bar     Bar
+	from    driver.Points // where the pointer took the thumb, along the axis
+	start   driver.Points // the offset then
+	track   driver.Points // how far the thumb travels along its track
+	span    driver.Points // how far the content can move
+	virtual bool
+	vStart  float64
+	vSpan   float64
 }
 
 // Shift moves the drag along with the core moving the offset by d along
@@ -141,11 +202,27 @@ func (d *Drag) Shift(by driver.Points) { d.start += by }
 // Press starts dragging the bar from p, in the scroll view. Off the
 // thumb, the thumb first jumps to center under p.
 func (b Bar) Press(p driver.Point) Drag {
-	frame, content, offset, length := b.along()
 	at := p.Y
 	if b.Horizontal {
 		at = p.X
 	}
+	if b.VirtualTotal > 0 {
+		frame, total, logical, _ := b.virtualAlong()
+		rect, ok := b.Thumb()
+		if !ok {
+			return Drag{bar: b, from: at, virtual: true, vStart: logical}
+		}
+		thumb, length := rect.Origin.Y, rect.Size.Height
+		if b.Horizontal {
+			thumb, length = rect.Origin.X, rect.Size.Width
+		}
+		d := Drag{bar: b, from: at, track: driver.Points(frame) - length, virtual: true, vStart: logical, vSpan: max(total-frame, 0)}
+		if d.track > 0 && (at < thumb || at >= thumb+length) {
+			d.vStart = float64(at-length/2) / float64(d.track) * d.vSpan
+		}
+		return d
+	}
+	frame, content, offset, length := b.along()
 	d := Drag{bar: b, from: at, start: offset, track: frame - length, span: content - frame}
 	if thumb := min(max(offset/(content-frame), 0), 1) * d.track; length > 0 && d.track > 0 &&
 		(at < thumb || at >= thumb+length) {
@@ -158,11 +235,27 @@ func (b Bar) Press(p driver.Point) Drag {
 // p, in the scroll view. Off the thumb, the thumb first jumps to center
 // under p.
 func (b Bar) PressIndicator(p driver.Point) Drag {
-	frame, content, offset, _ := b.along()
-	at, start, length := p.Y, driver.Points(0), driver.Points(0)
+	at := p.Y
 	if b.Horizontal {
 		at = p.X
 	}
+	if b.VirtualTotal > 0 {
+		frame, total, logical, _ := b.virtualAlong()
+		if rect, travel, ok := b.Indicator(); ok {
+			start, length := rect.Origin.Y, rect.Size.Height
+			if b.Horizontal {
+				start, length = rect.Origin.X, rect.Size.Width
+			}
+			d := Drag{bar: b, from: at, track: travel, virtual: true, vStart: logical, vSpan: max(total-frame, 0)}
+			if travel > 0 && (at < start || at >= start+length) {
+				d.vStart = float64(at-IndicatorMargin-length/2) / float64(travel) * d.vSpan
+			}
+			return d
+		}
+		return Drag{bar: b, from: at, virtual: true, vStart: logical}
+	}
+	frame, content, offset, _ := b.along()
+	var start, length driver.Points
 	if rect, travel, ok := b.Indicator(); ok {
 		start, length = rect.Origin.Y, rect.Size.Height
 		if b.Horizontal {
@@ -175,6 +268,27 @@ func (b Bar) PressIndicator(p driver.Point) Drag {
 		return d
 	}
 	return Drag{bar: b, from: at, start: offset}
+}
+
+// VirtualOffset returns the requested logical offset in [0, VirtualTotal-frame]
+// when the drag is over a virtual range, or false for an ordinary scroll bar.
+func (d Drag) VirtualOffset(p driver.Point) (float64, bool) {
+	if !d.virtual {
+		return 0, false
+	}
+	if d.track <= 0 || d.vSpan <= 0 {
+		return 0, true
+	}
+	at := p.Y
+	if d.bar.Horizontal {
+		at = p.X
+	}
+	inStart := float64(d.bar.Inset.Top)
+	if d.bar.Horizontal {
+		inStart = float64(d.bar.Inset.Left)
+	}
+	to := min(max(d.vStart+float64(at-d.from)*d.vSpan/float64(d.track), 0), d.vSpan)
+	return max(to-inStart, 0), true
 }
 
 // Offset returns where the content scrolls to with the pointer at p, in

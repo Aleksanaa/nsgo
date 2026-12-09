@@ -494,3 +494,81 @@ func TestCappedMultilineInputDoesNotOverflowParentScroll(t *testing.T) {
 		t.Fatalf("scroll content = %+v, want {300 200} (multiline input must not overflow parent scroll)", sc.scroll.content)
 	}
 }
+
+type virtualTestBar struct {
+	watched *[]ScrollEvent
+	target  **Ref
+}
+
+func (b virtualTestBar) Scrollbar(cx *Scope, target *Ref, _ bool) Node {
+	*b.target = target
+	cx.WatchScroll(func() *Ref { return target }, func(e ScrollEvent) {
+		*b.watched = append(*b.watched, e)
+	})
+	return View{}
+}
+
+func TestScrollVirtualRangeConfigEventsAndBar(t *testing.T) {
+	var (
+		origin  *Signal[float64]
+		watched []ScrollEvent
+		barRef  *Ref
+		scrubs  []float64
+		scrollR Ref
+	)
+	h := newHost(t, Size{Width: 300, Height: 600}, func(cx *Scope) Node {
+		origin = NewSignal(cx, 13_500_000.0)
+		return Scroll{
+			Ref:    &scrollR,
+			TestID: "vscroll",
+			Bar:    virtualTestBar{watched: &watched, target: &barRef},
+			VirtualRange: func() ScrollRange {
+				return ScrollRange{Total: 28_000_000, Origin: origin.Get()}
+			},
+			OnVirtualScroll: func(offset float64) { scrubs = append(scrubs, offset) },
+			Style:           Style{Width: Pt(300), Height: Pt(600)},
+			Children:        []Node{View{Style: Style{Height: Pt(1_000_000)}}},
+		}
+	})
+	h.commit()
+	sc := h.find("vscroll")
+	if sc.scroll.config.VirtualTotal != 28_000_000 || sc.scroll.config.VirtualOrigin != 13_500_000 {
+		t.Fatalf("ScrollConfig virtual range = (%v, %v), want (28M, 13.5M)", sc.scroll.config.VirtualTotal, sc.scroll.config.VirtualOrigin)
+	}
+	// Dispatching EventVirtualScroll invokes OnVirtualScroll.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventVirtualScroll, ID: sc.id, VirtualOffset: 7_000_000})
+	h.commit()
+	if len(scrubs) != 1 || scrubs[0] != 7_000_000 {
+		t.Fatalf("OnVirtualScroll = %v, want [7000000]", scrubs)
+	}
+	// ScrollbarMaker's watched ref sees the scaled virtual range and maps ScrollTo back to OnVirtualScroll.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: sc.id, Point: Point{Y: 500_000}})
+	h.commit()
+	if len(watched) == 0 {
+		t.Fatal("bar did not receive WatchScroll")
+	}
+	last := watched[len(watched)-1]
+	if last.ContentSize.Height != virtualBarExtent {
+		t.Fatalf("bar ContentSize.Height = %v, want %v", last.ContentSize.Height, virtualBarExtent)
+	}
+	wantScaled := Points((14_000_000.0 / (28_000_000.0 - 600.0)) * (virtualBarExtent - 600.0))
+	if last.Offset.Y < wantScaled-2 || last.Offset.Y > wantScaled+2 {
+		t.Fatalf("bar Offset.Y = %v, want ~%v", last.Offset.Y, wantScaled)
+	}
+	barRef.ScrollTo(Point{Y: Points((virtualBarExtent - 600) / 4)}, false)
+	if len(scrubs) != 2 || scrubs[1] < 6_990_000 || scrubs[1] > 7_010_000 {
+		t.Fatalf("bar ScrollTo mapped to %v, want ~7,000,000", scrubs)
+	}
+	// Updating VirtualOrigin emits a new ItemScrollConfig.
+	origin.Set(20_000_000)
+	b := h.commit()
+	found := false
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemScrollConfig && it.ID == sc.id && it.Scroll().VirtualOrigin == 20_000_000 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("updating VirtualRange origin did not emit ItemScrollConfig")
+	}
+}

@@ -632,8 +632,15 @@ type Scroll struct {
 	// OffsetValues follow the offset on the platform's main thread, in
 	// the same frame as it scrolls.
 	OffsetValues AnimatedXY
-	OnLayout     func(Bounds)
-	Ref          *Ref
+	// VirtualRange, when Total exceeds the scroll view's content size,
+	// places and sizes the scroll bar within [0, Total] at Origin + Offset
+	// while the scroll view itself scrolls 1:1 over its own content.
+	// Dragging the scroll bar reports the requested logical offset to
+	// OnVirtualScroll.
+	VirtualRange    func() ScrollRange
+	OnVirtualScroll func(float64)
+	OnLayout        func(Bounds)
+	Ref             *Ref
 	// Role and Label are what it is for assistive technology, as a list
 	// box's, and Busy says it is still loading.
 	Role      Role
@@ -654,6 +661,10 @@ func (s Scroll) mountIn(t *Tree, cx *Scope, parent *node) { t.mountScroll(cx, pa
 type Ref struct {
 	t *Tree
 	n *node
+	// virtualBar marks the ref passed to a Scroll's own ScrollbarMaker so
+	// WatchScroll and ScrollTo map through VirtualRange while the app's
+	// own Ref keeps the scroll view's 1:1 window coordinates.
+	virtualBar bool
 }
 
 // placed reports whether a live element carries the ref in the tree.
@@ -809,6 +820,10 @@ func (r *Ref) ScrollTo(at Point, animated bool) {
 		return
 	}
 	if r.n.scroll != nil {
+		if r.virtualBar && r.n.scroll.config.VirtualTotal > 0 {
+			r.t.virtualBarScrollTo(r.n, at)
+			return
+		}
 		r.t.scrollTo(r.n, at, animated)
 		return
 	}

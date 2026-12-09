@@ -54,6 +54,8 @@ type webBar struct {
 // thumb travels.
 type barDrag struct {
 	from, start, span, travel driver.Points
+	virtual                   bool
+	vStart, vSpan, vAt        float64
 }
 
 // barStyle adds barCSS to the page once.
@@ -72,11 +74,17 @@ func (s *surface) barGeometry(v *view) (scrollbar.Bar, bool) {
 			return scrollbar.Bar{}, false
 		}
 		b := v.border
-		return scrollbar.Bar{Horizontal: sc.config.Horizontal, RTL: s.rtl,
-			Frame:   driver.Size{Width: v.size.Width - b.Left - b.Right, Height: v.size.Height - b.Top - b.Bottom},
-			Content: sc.extent,
-			Offset:  driver.Point{X: driver.Points(v.el.Get("scrollLeft").Float()), Y: driver.Points(v.el.Get("scrollTop").Float())},
-		}, true
+		geom := scrollbar.Bar{Horizontal: sc.config.Horizontal, RTL: s.rtl,
+			Frame:         driver.Size{Width: v.size.Width - b.Left - b.Right, Height: v.size.Height - b.Top - b.Bottom},
+			Content:       sc.extent,
+			Offset:        driver.Point{X: driver.Points(v.el.Get("scrollLeft").Float()), Y: driver.Points(v.el.Get("scrollTop").Float())},
+			VirtualTotal:  sc.config.VirtualTotal,
+			VirtualOrigin: sc.config.VirtualOrigin,
+		}
+		if v.bar != nil && v.bar.drag != nil && v.bar.drag.virtual {
+			geom.VirtualAt, geom.HasVirtualAt = v.bar.drag.vAt, true
+		}
+		return geom, true
 	}
 	in := v.input
 	if in == nil || in.config == nil || !in.config.Multiline || in.config.HideIndicator || !v.inner.Truthy() {
@@ -314,8 +322,18 @@ func (s *surface) barDown(v *view, e js.Value) {
 	e.Call("preventDefault")
 	e.Call("stopPropagation")
 	at, start := along(geom, v.barPoint(e.Get("clientX").Float(), e.Get("clientY").Float()), geom.Offset)
-	_, span := along(geom, driver.Point{}, driver.Point{X: geom.Content.Width - geom.Frame.Width, Y: geom.Content.Height - geom.Frame.Height})
-	b.drag = &barDrag{from: at, start: start, span: span, travel: travel}
+	if geom.VirtualTotal > 0 {
+		frame := float64(geom.Frame.Height)
+		if geom.Horizontal {
+			frame = float64(geom.Frame.Width)
+		}
+		vSpan := max(geom.VirtualTotal-frame, 0)
+		vStart := min(max(geom.VirtualOrigin+float64(start), 0), vSpan)
+		b.drag = &barDrag{from: at, travel: travel, virtual: true, vStart: vStart, vSpan: vSpan, vAt: vStart}
+	} else {
+		_, span := along(geom, driver.Point{}, driver.Point{X: geom.Content.Width - geom.Frame.Width, Y: geom.Content.Height - geom.Frame.Height})
+		b.drag = &barDrag{from: at, start: start, span: span, travel: travel}
+	}
 	b.grab.Call("setPointerCapture", e.Get("pointerId"))
 	if sc := v.sc; sc != nil {
 		sc.smooth = nil
@@ -340,6 +358,15 @@ func (s *surface) barMove(v *view, e js.Value) {
 		return
 	}
 	at, _ := along(geom, v.barPoint(e.Get("clientX").Float(), e.Get("clientY").Float()), driver.Point{})
+	if d.virtual {
+		target := min(max(d.vStart+float64(at-d.from)*d.vSpan/float64(d.travel), 0), d.vSpan)
+		d.vAt = target
+		s.showBar(v)
+		if v.sc != nil {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventVirtualScroll, ID: v.id, VirtualOffset: target, Count: v.sc.applied})
+		}
+		return
+	}
 	to := float64(min(max(d.start+(at-d.from)*d.span/d.travel, 0), d.span))
 	switch {
 	case v.sc == nil:
@@ -361,6 +388,7 @@ func (s *surface) barUp(v *view) {
 	}
 	b.drag = nil
 	b.shown = now()
+	s.placeBar(v)
 	if sc := v.sc; sc != nil && s.view(v.id) == v {
 		sc.bar = false
 		s.scrollEvent(v, driver.EventScrollDragEnd)

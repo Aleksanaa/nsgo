@@ -254,7 +254,8 @@ func (c *ScrollConfig) Equal(o *ScrollConfig) bool {
 		c.Refreshable == o.Refreshable && c.Refreshing == o.Refreshing &&
 		c.MinZoomScale == o.MinZoomScale && c.MaxZoomScale == o.MaxZoomScale && c.ZoomScale == o.ZoomScale &&
 		c.NoBouncesZoom == o.NoBouncesZoom && c.NoPinchZoom == o.NoPinchZoom && c.CenterContent == o.CenterContent &&
-		slices.EqualFunc(c.Edges[:], o.Edges[:], func(a, b ScrollEdge) bool { return a.Equal(&b) })
+		slices.EqualFunc(c.Edges[:], o.Edges[:], func(a, b ScrollEdge) bool { return a.Equal(&b) }) &&
+		c.VirtualTotal == o.VirtualTotal && c.VirtualOrigin == o.VirtualOrigin
 }
 
 // ClampZoom returns z within c's zoom scales.

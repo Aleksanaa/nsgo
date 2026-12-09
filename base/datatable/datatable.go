@@ -559,6 +559,7 @@ type dataTable struct {
 	// dataRev of what is drawn over the data (selection, marks).
 	layoutRev, dataRev *core.Signal[int]
 	scrollX, scrollY   *core.Signal[core.Points]
+	originX, originY   *core.Signal[float64]
 	viewport           *core.Signal[core.Size]
 	hover              *core.Signal[int]
 	focused            *core.Signal[bool]
@@ -597,6 +598,7 @@ func newDataTable(cx *core.Scope, p DataTable) *dataTable {
 	t := &dataTable{p: p, cx: cx, st: &tableState{columns: newTableColumns(nil), loadMoreAt: -1, anchorRow: -1},
 		layoutRev: core.NewSignal(cx, 0), dataRev: core.NewSignal(cx, 0),
 		scrollX: core.NewSignal(cx, core.Points(0)), scrollY: core.NewSignal(cx, core.Points(0)),
+		originX: core.NewSignal(cx, 0.0), originY: core.NewSignal(cx, 0.0),
 		viewport: core.NewSignal(cx, core.Size{}), hover: core.NewSignal(cx, -1), tip: core.NewSignal(cx, noHit), tipAt: noHit, focused: core.NewSignal(cx, false), focusRef: &core.Ref{},
 		drag: core.NewSignal(cx, tableDrag{from: -1}), vscroll: &core.Ref{}, hscroll: &core.Ref{},
 		stripRef: &core.Ref{},
@@ -606,6 +608,7 @@ func newDataTable(cx *core.Scope, p DataTable) *dataTable {
 	}
 	t.syncColumns()
 	t.sizes = core.NewMemo(cx, t.measureSizes)
+	t.syncOrigins()
 	t.follow = newTableFollow(cx, t)
 	t.syncSelection()
 	t.report()
@@ -858,11 +861,27 @@ func (t *dataTable) leadWidth() float32 {
 	return max(t.st.digit*float32(digits), 40)
 }
 
+// syncOrigins keeps sliding window origins within the table's content
+// when rows or columns shrink.
+func (t *dataTable) syncOrigins() {
+	t.cx.Effect(func() {
+		g := t.sizes.Get()
+		t.cx.Untrack(func() {
+			if o := t.originY.GetUntracked(); o > g.y.maxOrigin() || !g.y.scaled() && o != 0 {
+				t.scrollToContentY(g.y.contentAt(o, float64(t.scrollY.GetUntracked())), false)
+			}
+			if o := t.originX.GetUntracked(); o > g.x.maxOrigin() || !g.x.scaled() && o != 0 {
+				t.scrollToContentX(g.x.contentAt(o, float64(t.scrollX.GetUntracked())), false)
+			}
+		})
+	})
+}
+
 // geo is the sizes and offsets now (tracked).
 func (t *dataTable) geo() tableGeo {
 	g := t.sizes.Get()
-	g.cx = g.x.contentOffset(float64(t.scrollX.Get()))
-	g.cy = g.y.contentOffset(float64(t.scrollY.Get()))
+	g.cx = g.x.contentAt(t.originX.Get(), float64(t.scrollX.Get()))
+	g.cy = g.y.contentAt(t.originY.Get(), float64(t.scrollY.Get()))
 	return g
 }
 
@@ -1178,11 +1197,46 @@ func (t *dataTable) revealSelection() {
 	}
 }
 
+func (t *dataTable) scrollToContentY(target float64, animated bool) {
+	g := t.untrackedGeo()
+	origin := t.originY.GetUntracked()
+	nextOrigin, scroll, jumped := g.y.jump(origin, target)
+	if jumped {
+		animated = false
+	}
+	if nextOrigin != origin {
+		t.cx.Batch(func() {
+			t.originY.Set(nextOrigin)
+			t.scrollY.Set(core.Points(scroll))
+		})
+	}
+	t.vscroll.ScrollTo(core.Point{Y: core.Points(scroll)}, animated)
+}
+
+func (t *dataTable) scrollToContentX(target float64, animated bool) {
+	g := t.untrackedGeo()
+	origin := t.originX.GetUntracked()
+	nextOrigin, scroll, jumped := g.x.jump(origin, target)
+	if jumped {
+		animated = false
+	}
+	if nextOrigin != origin {
+		t.cx.Batch(func() {
+			t.originX.Set(nextOrigin)
+			t.scrollX.Set(core.Points(scroll))
+		})
+	}
+	t.hscroll.ScrollTo(core.Point{X: core.Points(scroll)}, animated)
+	if t.hlead.take(false) {
+		t.stripRef.ScrollTo(core.Point{X: core.Points(g.x.scrollPoints(g.x.contentAt(nextOrigin, scroll)))}, false)
+	}
+}
+
 func (t *dataTable) revealRow(row int) {
 	g := t.untrackedGeo()
 	top := float64(row) * float64(g.rowHeight)
 	if to := g.y.reveal(g.cy, top, top+float64(g.rowHeight)); to != g.cy {
-		t.vscroll.ScrollTo(core.Point{Y: core.Points(g.y.scrollPoints(to))}, false)
+		t.scrollToContentY(to, false)
 	}
 }
 
@@ -1198,7 +1252,7 @@ func (t *dataTable) revealColumn(def int) {
 	}
 	start := c.start(display) - c.fixedWidth()
 	if to := g.x.reveal(g.cx, start, start+float64(c.displayWidth(display))); to != g.cx {
-		t.hscroll.ScrollTo(core.Point{X: core.Points(g.x.scrollPoints(to))}, false)
+		t.scrollToContentX(to, false)
 	}
 }
 
@@ -1209,7 +1263,7 @@ func (t *dataTable) scrollToRow(row int, animated bool) {
 		return
 	}
 	top := float64(min(max(row, 0), rows-1)) * float64(g.rowHeight)
-	t.vscroll.ScrollTo(core.Point{Y: core.Points(g.y.scrollPoints(top))}, animated)
+	t.scrollToContentY(top, animated)
 }
 
 func (t *dataTable) scrollToColumn(key string, animated bool) {
@@ -1218,9 +1272,8 @@ func (t *dataTable) scrollToColumn(key string, animated bool) {
 	if !c.hasDef(def) || !c.scrolls(c.displayOf(def)) {
 		return
 	}
-	g := t.untrackedGeo()
 	start := c.start(c.displayOf(def)) - c.fixedWidth()
-	t.hscroll.ScrollTo(core.Point{X: core.Points(g.x.scrollPoints(start))}, animated)
+	t.scrollToContentX(start, animated)
 }
 
 // tableHit is what a press landed on: a row and a column (-1 for none),
@@ -1433,7 +1486,7 @@ func (t *dataTable) resizeMove(offset core.Points) {
 	end := c.start(display) - c.fixedWidth() + float64(c.displayWidth(display))
 	if end > g.cx+g.x.viewport {
 		if to := g.x.reveal(g.cx, end-1, end); to != g.cx {
-			t.hscroll.ScrollTo(core.Point{X: core.Points(g.x.scrollPoints(to))}, false)
+			t.scrollToContentX(to, false)
 		}
 	}
 }

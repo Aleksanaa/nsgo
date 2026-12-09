@@ -31,6 +31,9 @@ type ScrollConfig struct {
 	CenterContent bool
 	// Edges records top, right, bottom and left effects in that order.
 	Edges [4]ScrollEdge
+	// VirtualTotal and VirtualOrigin mirror driver.ScrollConfig's virtual scrollbar range.
+	VirtualTotal  float64
+	VirtualOrigin float64
 }
 
 func scrollConfig(c driver.ScrollConfig) ScrollConfig {
@@ -52,6 +55,8 @@ func scrollConfig(c driver.ScrollConfig) ScrollConfig {
 		NoPinchZoom:   c.NoPinchZoom,
 		CenterContent: c.CenterContent,
 		Edges:         c.Edges,
+		VirtualTotal:  c.VirtualTotal,
+		VirtualOrigin: c.VirtualOrigin,
 	}
 }
 
@@ -70,6 +75,8 @@ func (c *ScrollConfig) scrollConfig() *driver.ScrollConfig {
 		NoPinchZoom:   c.NoPinchZoom,
 		CenterContent: c.CenterContent,
 		Edges:         c.Edges,
+		VirtualTotal:  c.VirtualTotal,
+		VirtualOrigin: c.VirtualOrigin,
 	}
 }
 

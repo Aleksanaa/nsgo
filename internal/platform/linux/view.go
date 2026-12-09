@@ -502,12 +502,18 @@ type barDrag struct {
 	v            *view
 	from, origin driver.Point
 	drag         scrollbar.Drag
+	virtual      bool
+	virtualAt    float64
 }
 
 // bar returns a scroll view's scroll bar.
 func (v *view) bar() scrollbar.Bar {
-	return scrollbar.Bar{Horizontal: v.scroll.Horizontal, RTL: v.win != nil && v.win.dir == gtkTextDirRTL, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
-		Inset: v.scroll.Behavior.ContentInset}
+	b := scrollbar.Bar{Horizontal: v.scroll.Horizontal, RTL: v.win != nil && v.win.dir == gtkTextDirRTL, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
+		Inset: v.scroll.Behavior.ContentInset, VirtualTotal: v.scroll.VirtualTotal, VirtualOrigin: v.scroll.VirtualOrigin}
+	if v.win != nil && v.win.barDrag != nil && v.win.barDrag.v == v && v.win.barDrag.virtual {
+		b.VirtualAt, b.HasVirtualAt = v.win.barDrag.virtualAt, true
+	}
+	return b
 }
 
 // hoverBars shows the bars of the scroll views under at, the pointer.
@@ -553,7 +559,14 @@ func (w *window) dragBar(at driver.Point) {
 		return
 	}
 	w.interruptScroll(d.v) // the bar takes over
-	w.scrollTo(d.v, d.drag.Offset(driver.Point{X: at.X - d.origin.X, Y: at.Y - d.origin.Y}))
+	local := driver.Point{X: at.X - d.origin.X, Y: at.Y - d.origin.Y}
+	if target, ok := d.drag.VirtualOffset(local); ok {
+		d.virtual, d.virtualAt = true, target
+		gtkWidgetQueueDraw(w.surface)
+		w.engine.Dispatch(driver.Event{Kind: driver.EventVirtualScroll, ID: d.v.id, VirtualOffset: target, Count: d.v.applied})
+		return
+	}
+	w.scrollTo(d.v, d.drag.Offset(local))
 	gtkWidgetQueueDraw(w.surface)
 }
 

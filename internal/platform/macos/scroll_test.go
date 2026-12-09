@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
 func TestALongScrollCommitsOnlyWhenItEnds(t *testing.T) {
@@ -424,4 +426,79 @@ func TestMouseWheelLinesScrollAsBrowsersDo(t *testing.T) {
 			t.Errorf("wheelPoints(%v, %v, %v) = (%v, %v), want (%v, %v)", c.dx, c.dy, c.precise, x, y, c.wantX, c.wantY)
 		}
 	}
+}
+
+func TestVirtualScrollbarThumbDragSurvivesScrollTo(t *testing.T) {
+	got := make(chan driver.Event, 4)
+	eng := engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, e driver.Event) {
+			if e.Kind == driver.EventVirtualScroll {
+				got <- e
+			}
+		},
+	})
+	defer eng.Close()
+
+	nextEvent := func(what string) driver.Event {
+		t.Helper()
+		select {
+		case ev := <-got:
+			return ev
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: timed out waiting for EventVirtualScroll", what)
+			return driver.Event{}
+		}
+	}
+
+	onMain(func() {
+		loadAppKit()
+		s := &surface{native: objc.ID(classView).Send(selNew), engine: eng, animator: driver.NewAnimator(func(driver.Event) {})}
+		defer s.native.Send(selRelease)
+		defer func() { s.closed = true }()
+		v := s.create(driver.KindScroll, 1)
+		defer v.native.Send(selRelease)
+		defer delete(views, v.native)
+		s.views = []*view{nil, v}
+		v.frame = driver.Bounds{Size: driver.Size{Width: 400, Height: 600}}
+
+		v.setContent(driver.Size{Width: 400, Height: 1_000_000})
+		v.configureScroll(&driver.ScrollConfig{VirtualTotal: 28_000_000, VirtualOrigin: 0})
+		v.sizeScroll()
+
+		// AXScrollBar reflects the virtual fraction (50% at 13.5M origin + 0.5M offset).
+		v.configureScroll(&driver.ScrollConfig{VirtualTotal: 28_000_000, VirtualOrigin: 13_500_000})
+		v.scrollTo(driver.Point{Y: 500_000}, false)
+		if scrolled := v.axScrolled(); scrolled < 0.499 || scrolled > 0.501 {
+			t.Fatalf("axScrolled = %v, want ~0.5", scrolled)
+		}
+
+		// Dragging the virtual thumb emits EventVirtualScroll and keeps the drag active across ItemScrollTo.
+		v.thumbBegin()
+		_, travel, ok := v.thumbRect()
+		if !ok || travel <= 0 {
+			t.Fatalf("thumbRect = travel %v ok %v", travel, ok)
+		}
+		v.thumbMove(driver.Point{Y: travel / 4})
+		first := nextEvent("first virtual thumb move")
+		if first.VirtualOffset < 20_500_000 || first.VirtualOffset > 21_500_000 {
+			t.Fatalf("first virtual target = %v, want ~21,000,000", first.VirtualOffset)
+		}
+
+		// Simulate engine answering with a window jump (ItemScrollConfig + ItemScrollTo) mid-drag.
+		v.configureScroll(&driver.ScrollConfig{VirtualTotal: 28_000_000, VirtualOrigin: 20_500_000})
+		v.scrollTo(driver.Point{Y: 500_000}, false)
+		if v.sc.phase.kind != onThumb || !v.sc.phase.virtual {
+			t.Fatalf("scrollTo cancelled active virtual thumb drag: phase = %+v", v.sc.phase)
+		}
+
+		v.thumbMove(driver.Point{Y: travel / 2})
+		second := nextEvent("second virtual thumb move")
+		if second.VirtualOffset <= first.VirtualOffset {
+			t.Fatalf("second virtual target = %v, want > %v", second.VirtualOffset, first.VirtualOffset)
+		}
+		v.thumbEnd()
+		if v.sc.phase.kind != atRest {
+			t.Fatalf("after thumbEnd: phase = %+v, want atRest", v.sc.phase)
+		}
+	})
 }

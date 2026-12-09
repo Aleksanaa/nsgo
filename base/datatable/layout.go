@@ -10,19 +10,113 @@ import (
 // columns' order and widths, what a key moves the selection to, and the
 // window of rows or columns made.
 
-// maxExtent is the longest a scroll view's content is made: platforms keep
-// offsets and sizes in 32-bit floats, so past it the offset is scaled to
-// the content's.
-const maxExtent = 3_000_000.0
+// maxExtent is the longest an unwindowed scroll view's content is made:
+// platforms keep offsets and sizes in 32-bit floats and browsers cap DOM
+// scroll heights, so past it the scroll view scrolls 1:1 over a sliding
+// window of windowExtent points while the scroll bar maps the full range.
+const (
+	maxExtent    = 3_000_000.0
+	windowExtent = 1_000_000.0
+	windowMargin = 200_000.0
+)
 
 // tableAxis is one axis of a table: the content's and the viewport's
 // lengths.
 type tableAxis struct{ total, viewport float64 }
 
-// extent is the length of the box the scroll view holds.
+// extent is the length of a scaled scroll bar's box.
 func (a tableAxis) extent() float64 { return math.Min(a.total, maxExtent) }
 
 func (a tableAxis) scaled() bool { return a.total > maxExtent }
+
+// windowExtent is the length of the 1:1 native scroll view along this axis:
+// total while unscaled, else a sliding window large enough for continuous
+// scrolling and small enough to keep sub-pixel float32 precision everywhere.
+func (a tableAxis) windowExtent() float64 {
+	if !a.scaled() {
+		return a.total
+	}
+	return math.Min(a.total, math.Max(windowExtent, a.viewport*4))
+}
+
+// maxOrigin is the largest content offset a sliding window's 0 may sit at.
+func (a tableAxis) maxOrigin() float64 {
+	if !a.scaled() {
+		return 0
+	}
+	return math.Max(a.total-a.windowExtent(), 0)
+}
+
+// contentAt is the content offset for a 1:1 scroll view at scroll whose
+// window starts at origin.
+func (a tableAxis) contentAt(origin, scroll float64) float64 {
+	if !a.scaled() {
+		origin = 0
+	}
+	return clampF(origin+scroll, 0, math.Max(a.total-a.viewport, 0))
+}
+
+// idealOrigin centers the sliding window around content, pinning to 0 near
+// the start and maxOrigin near the end so both table edges stop and bounce
+// natively without rebasing.
+func (a tableAxis) idealOrigin(content float64) float64 {
+	if !a.scaled() {
+		return 0
+	}
+	w := a.windowExtent()
+	maxO := a.maxOrigin()
+	if content <= w/2 {
+		return 0
+	}
+	if content >= a.total-w/2 {
+		return maxO
+	}
+	return clampF(math.Round(content-(w-a.viewport)/2), 0, maxO)
+}
+
+// rebase reports whether a continuous scroll near an inner edge of the
+// sliding window should shift its origin, returning the new origin and
+// shift (newOrigin - origin).
+func (a tableAxis) rebase(origin, scroll float64) (nextOrigin, shift float64, ok bool) {
+	if !a.scaled() {
+		return 0, 0, false
+	}
+	w := a.windowExtent()
+	maxO := a.maxOrigin()
+	span := math.Max(w-a.viewport, 0)
+	margin := math.Min(windowMargin, span/4)
+	needLow := origin > 0 && scroll < margin
+	needHigh := origin < maxO && scroll > span-margin
+	if !needLow && !needHigh {
+		return origin, 0, false
+	}
+	next := a.idealOrigin(a.contentAt(origin, scroll))
+	if next == origin {
+		return origin, 0, false
+	}
+	return next, next - origin, true
+}
+
+// jump places target within the 1:1 sliding window. When target is already
+// comfortably inside the current window, jumped is false so the caller may
+// scroll smoothly; otherwise nextOrigin centers on target.
+func (a tableAxis) jump(origin, target float64) (nextOrigin, scroll float64, jumped bool) {
+	target = clampF(target, 0, math.Max(a.total-a.viewport, 0))
+	if !a.scaled() {
+		return 0, target, false
+	}
+	w := a.windowExtent()
+	maxO := a.maxOrigin()
+	span := math.Max(w-a.viewport, 0)
+	margin := math.Min(windowMargin/2, span/4)
+	inLow := origin >= 0 && (origin == 0 || target >= origin+margin)
+	inHigh := origin <= maxO && (origin == maxO || target <= origin+span-margin)
+	if inLow && inHigh {
+		return origin, clampF(target-origin, 0, span), false
+	}
+	next := a.idealOrigin(target)
+	return next, clampF(target-next, 0, span), true
+}
 
 // ratio is content points per scroll point.
 func (a tableAxis) ratio() float64 {

@@ -353,6 +353,10 @@ const (
 	EventPointerWatch
 	// EventMemoryPressure reports system memory pressure: Index is a MemoryPressure level (MemoryPressureWarning or MemoryPressureCritical). It names no view and has no EventMask bit.
 	EventMemoryPressure
+	// EventVirtualScroll reports that the user dragged a scroll view's
+	// scroll bar over its virtual range (ScrollConfig.VirtualTotal > 0),
+	// asking for the logical offset in VirtualOffset. It has no EventMask bit.
+	EventVirtualScroll
 )
 
 // EventFullScreenError and EventOrientationError Index values.
@@ -509,6 +513,9 @@ type Event struct {
 	// set when Value carries an explicit target value for the action.
 	CanvasNode string
 	HasValue   bool
+	// VirtualOffset is EventVirtualScroll's requested logical scroll offset
+	// along the scroll view's axis, in content points.
+	VirtualOffset float64
 }
 
 // Mergeable reports whether a later event of the same kind and view
@@ -516,7 +523,7 @@ type Event struct {
 // mouse moves and a gesture's moves, never its first or last report.
 func (e Event) Mergeable() bool {
 	switch e.Kind {
-	case EventScroll, EventProgress, EventMouseMove, EventCaretMove:
+	case EventScroll, EventVirtualScroll, EventProgress, EventMouseMove, EventCaretMove:
 		return true
 	case EventPan, EventPinch, EventRotation, EventTouch:
 		return e.Phase == GestureChanged

@@ -315,6 +315,9 @@ func (w *window) releaseBar() {
 	if d == nil || d.v.deleted {
 		return
 	}
+	if d.virtual {
+		gtkWidgetQueueDraw(w.surface)
+	}
 	w.scrollEvent(d.v, driver.EventScrollDragEnd)
 	w.settle(d.v, 0)
 }

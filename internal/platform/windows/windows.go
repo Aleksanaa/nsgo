@@ -1981,6 +1981,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			if v.scroll.HideIndicator {
 				v.barAlpha = 0
 				w.redrawView(v)
+			} else if v.scroll.VirtualTotal != oldCfg.VirtualTotal || v.scroll.VirtualOrigin != oldCfg.VirtualOrigin {
+				w.redrawView(v)
 			}
 			w.configureScrollZoom(v, &oldCfg)
 			if to != v.offset {
@@ -2570,9 +2572,11 @@ func (w *window) endPreciseScroll(g *preciseScroll, at driver.Point) {
 // barDrag is the pointer dragging a scroll bar: origin is the scroll
 // view's in the window.
 type barDrag struct {
-	v      *view
-	origin driver.Point
-	drag   scrollbar.Drag
+	v         *view
+	origin    driver.Point
+	drag      scrollbar.Drag
+	virtual   bool
+	virtualAt float64
 }
 
 // bar returns a scroll view's or multiline input's scroll bar.
@@ -2580,8 +2584,12 @@ func (v *view) bar() scrollbar.Bar {
 	if v.kind == driver.KindInput && v.field != nil && v.field.multiline() {
 		return v.field.bar()
 	}
-	return scrollbar.Bar{Horizontal: v.scroll.Horizontal, RTL: v.window != nil && v.window.rtl, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
-		Inset: v.scroll.Behavior.ContentInset}
+	b := scrollbar.Bar{Horizontal: v.scroll.Horizontal, RTL: v.window != nil && v.window.rtl, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
+		Inset: v.scroll.Behavior.ContentInset, VirtualTotal: v.scroll.VirtualTotal, VirtualOrigin: v.scroll.VirtualOrigin}
+	if v.window != nil && v.window.barDrag != nil && v.window.barDrag.v == v && v.window.barDrag.virtual {
+		b.VirtualAt, b.HasVirtualAt = v.window.barDrag.virtualAt, true
+	}
+	return b
 }
 
 // hoverBars shows the bars of the scroll views and multiline inputs under at, the pointer.
@@ -2654,7 +2662,15 @@ func (w *window) dragBar(at driver.Point) {
 		return
 	}
 	w.interruptScroll(d.v) // the bar takes over
-	offset := d.drag.Offset(driver.Point{X: at.X - d.origin.X, Y: at.Y - d.origin.Y})
+	local := driver.Point{X: at.X - d.origin.X, Y: at.Y - d.origin.Y}
+	if target, ok := d.drag.VirtualOffset(local); ok {
+		d.virtual, d.virtualAt = true, target
+		w.showBar(d.v)
+		w.redrawView(d.v)
+		w.engine.Dispatch(driver.Event{Kind: driver.EventVirtualScroll, ID: d.v.id, VirtualOffset: target, Count: d.v.applied})
+		return
+	}
+	offset := d.drag.Offset(local)
 	if in := d.v.field; in != nil {
 		in.setScroll(float32(offset.Y), true)
 		return

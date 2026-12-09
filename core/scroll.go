@@ -33,21 +33,32 @@ type ScrollEvent struct {
 	Stale bool
 }
 
+// ScrollRange maps a scroll view's scroll bar onto a larger logical content
+// range [0, Total] while the scroll view itself scrolls 1:1 over a sliding
+// window starting at Origin. When Total <= 0, the scroll view uses its own
+// content size.
+type ScrollRange struct {
+	Total  float64
+	Origin float64
+}
+
 // scrollSpec is what Scroll and List give a scroll view, beside its
 // direction and indicator.
 type scrollSpec struct {
-	behavior      ScrollBehavior
-	behaviorFunc  func() ScrollBehavior
-	offset        Point // the initial one
-	refreshing    func() bool
-	onRefresh     func()
-	onScroll      func(ScrollEvent)
-	throttle      time.Duration
-	onDragStart   func(ScrollEvent)
-	onDragEnd     func(ScrollEvent)
-	onMomentum    func(ScrollEvent)
-	onMomentumEnd func(ScrollEvent)
-	onScrollEnd   func(ScrollEvent)
+	behavior        ScrollBehavior
+	behaviorFunc    func() ScrollBehavior
+	offset          Point // the initial one
+	refreshing      func() bool
+	onRefresh       func()
+	onScroll        func(ScrollEvent)
+	throttle        time.Duration
+	onDragStart     func(ScrollEvent)
+	onDragEnd       func(ScrollEvent)
+	onMomentum      func(ScrollEvent)
+	onMomentumEnd   func(ScrollEvent)
+	onScrollEnd     func(ScrollEvent)
+	virtualRange    func() ScrollRange
+	onVirtualScroll func(float64)
 	// Zooming, for Scroll only.
 	minZoom, maxZoom, zoom float32
 	zoomFunc               func() float32
@@ -140,6 +151,21 @@ func (t *Tree) bindScrollSpec(cx *Scope, n *node, s scrollSpec) {
 			}
 		})
 	}
+	if f := s.virtualRange; f != nil {
+		cx.renderEffect(func() {
+			vr := f()
+			if vr.Total < 0 || vr.Total != vr.Total {
+				vr.Total = 0
+			}
+			if vr.Origin < 0 || vr.Origin != vr.Origin {
+				vr.Origin = 0
+			}
+			if vr.Total != sc.config.VirtualTotal || vr.Origin != sc.config.VirtualOrigin {
+				sc.config.VirtualTotal, sc.config.VirtualOrigin = vr.Total, vr.Origin
+				t.touch(n)
+			}
+		})
+	}
 	if s.offset != (Point{}) {
 		t.scrollTo(n, s.offset, false)
 	}
@@ -214,6 +240,10 @@ func (t *Tree) dispatchScroll(n *node, ev driver.Event) {
 		call(sc.on.onMomentumEnd)
 	case driver.EventScrollEnd:
 		call(sc.on.onScrollEnd)
+	case driver.EventVirtualScroll:
+		if fn := sc.on.onVirtualScroll; fn != nil {
+			t.within(n.owner, func() { fn(ev.VirtualOffset) })
+		}
 	case driver.EventRefresh:
 		// The platform shows its spinner as the pull ends; the next
 		// config tells it whether the app keeps it.

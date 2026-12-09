@@ -450,14 +450,14 @@ func TestDataTableReadsTheCellsNearTheView(t *testing.T) {
 		}
 	}, nsgotest.Size(400, 400))
 	// 10 rows of 4 or 5 columns in view, one more each way, and 5 rows
-	// made each way. A million rows scale the scroll view's offsets: 6
-	// points scroll a row or two.
-	app.Scroll("id:data-table-scroll", 60)
+	// made each way. Even with a million rows the scroll view moves 1:1
+	// in content points: 64 points scroll two 32-point rows.
+	app.Scroll("id:data-table-scroll", 600)
 	from := rows[0]
 	reads = 0
-	app.Scroll("id:data-table-scroll", 6)
+	app.Scroll("id:data-table-scroll", 64)
 	if reads == 0 || reads > 3*7 {
-		t.Errorf("a scroll of a row or two read %d texts, want the rows coming near the view's", reads)
+		t.Errorf("a scroll of two rows read %d texts, want the rows coming near the view's", reads)
 	}
 	reads = 0
 	tick.Set(1)
@@ -470,10 +470,80 @@ func TestDataTableReadsTheCellsNearTheView(t *testing.T) {
 	}
 	app.Find(fmt.Sprintf("text:R%dC1·1", rows[0]+1))
 	app.Scroll("id:data-table-scroll", 3000)
-	if rows[0] < 10 {
+	if rows[0] < 100 {
 		t.Fatalf("visible rows %v after scrolling", rows)
 	}
 	app.Find(fmt.Sprintf("text:R%dC1·1", rows[0]+1))
+}
+
+// TestDataTableLargeTableScrollsOneToOneAndRebases checks that a million-row
+// table scrolls 1:1 in content points (matching ordinary Scroll and List feel),
+// exposes its full virtual range to the scroll bar, rebases seamlessly during
+// long scrolls, and resets its window when the row count shrinks.
+func TestDataTableLargeTableScrollsOneToOneAndRebases(t *testing.T) {
+	var (
+		ref   datatable.Ref
+		count *core.Signal[int]
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		count = core.NewSignal(cx, 1_000_000)
+		return datatable.DataTable{
+			TestID:    "table",
+			Ref:       &ref,
+			RowHeight: 28,
+			Columns:   func() []datatable.Column { return tableColumns(5) },
+			RowCount:  count.Get,
+			Text:      func(row, col int) string { return fmt.Sprintf("R%dC%d", row, col) },
+			Style:     core.Style{Width: core.Pt(400), Height: core.Pt(308)},
+		}
+	}, nsgotest.Size(400, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	sv := app.Find("id:data-table-scroll")
+	if sv.Scroll.VirtualTotal != 28_000_000 || sv.Scroll.VirtualOrigin != 0 {
+		t.Fatalf("initial virtual range = (%v, %v), want (28M, 0)", sv.Scroll.VirtualTotal, sv.Scroll.VirtualOrigin)
+	}
+	// One 40-point wheel notch moves 40 content points (~1.4 rows), never ~13 rows.
+	app.Scroll("id:data-table-scroll", 40)
+	app.Settle()
+	if start, _ := ref.VisibleRows(); start != 1 {
+		t.Fatalf("after 40 pt scroll: first visible row = %d, want 1", start)
+	}
+	// Scrolling across the 1:1 window's inner margin (800,000 pt) rebases
+	// smoothly without losing the visible row.
+	ref.ScrollToRow(28_550, false)
+	app.Settle()
+	if sv := app.Find("id:data-table-scroll"); sv.Scroll.VirtualOrigin != 0 {
+		t.Fatalf("before crossing window margin: VirtualOrigin = %v, want 0", sv.Scroll.VirtualOrigin)
+	}
+	app.Scroll("id:data-table-scroll", 1000)
+	app.Settle()
+	wantRow := (28_550*28 + 1000) / 28
+	if start, _ := ref.VisibleRows(); start < wantRow-1 || start > wantRow+1 {
+		t.Fatalf("after crossing window margin: first visible row = %d, want ~%d", start, wantRow)
+	}
+	if sv := app.Find("id:data-table-scroll"); sv.Scroll.VirtualOrigin <= 0 {
+		t.Fatalf("after crossing window margin: VirtualOrigin = %v, want > 0", sv.Scroll.VirtualOrigin)
+	}
+	// Jumping far down centers the window and still scrolls 1:1 from there.
+	ref.ScrollToRow(499_999, false)
+	app.Settle()
+	if start, _ := ref.VisibleRows(); start != 499_999 {
+		t.Fatalf("after ScrollToRow(499999): first visible row = %d, want 499999", start)
+	}
+	app.Scroll("id:data-table-scroll", 56)
+	app.Settle()
+	if start, _ := ref.VisibleRows(); start != 500_001 {
+		t.Fatalf("after +56 pt at row 499999: first visible row = %d, want 500001", start)
+	}
+	// Shrinking below maxExtent clears the virtual range cleanly.
+	app.Post(func() { count.Set(100) })
+	app.Settle()
+	if sv := app.Find("id:data-table-scroll"); sv.Scroll.VirtualTotal != 0 || sv.Scroll.VirtualOrigin != 0 {
+		t.Fatalf("after shrinking to 100 rows: virtual range = (%v, %v), want (0, 0)", sv.Scroll.VirtualTotal, sv.Scroll.VirtualOrigin)
+	}
+	if start, end := ref.VisibleRows(); end > 100 || start >= end {
+		t.Fatalf("after shrinking to 100 rows: visible rows = %d..%d", start, end)
+	}
 }
 
 // TestDataTableScrollsByDrag scrolls the table's own scroll view, over

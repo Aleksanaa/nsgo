@@ -243,6 +243,9 @@ func (w *window) releaseBar() {
 		return
 	}
 	d.v.barShown = time.Now()
+	if d.virtual {
+		w.redrawView(d.v)
+	}
 	w.scrollEvent(d.v, driver.EventScrollDragEnd)
 	w.settle(d.v, 0)
 }

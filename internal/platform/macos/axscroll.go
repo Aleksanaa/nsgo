@@ -63,6 +63,9 @@ func (v *view) axScrolled() float64 {
 	if s.config.Horizontal {
 		at, length, size = s.at.X, s.content.Width, v.frame.Size.Width
 	}
+	if s.config.VirtualTotal > float64(size) {
+		return min(max((s.config.VirtualOrigin+float64(at))/(s.config.VirtualTotal-float64(size)), 0), 1)
+	}
 	if length <= size {
 		return 0
 	}

@@ -108,10 +108,16 @@ func merge(styles ...core.Style) core.Style {
 	return out
 }
 
-// contentWidth is the hit layer's box width, whole columns included.
+// contentWidth is the scaled horizontal scroll bar's width, whole columns included.
 func (t *dataTable) contentWidth() float32 {
 	g := t.sizes.Get()
 	return g.lead + g.fixed + float32(g.x.extent()) + g.right
+}
+
+// windowContentWidth is the 1:1 hit layer's box width, whole columns included.
+func (t *dataTable) windowContentWidth() float32 {
+	g := t.sizes.Get()
+	return g.lead + g.fixed + float32(g.x.windowExtent()) + g.right
 }
 
 // below is an absolute view under the header.
@@ -129,7 +135,7 @@ func (t *dataTable) hitLayer() core.Node {
 		ImportantForAccessibility: core.ImportantNo,
 		NoFocus:                   true,
 		StyleFunc: func() core.Style {
-			return core.Style{MinWidth: core.Pct(100), Width: px(t.contentWidth()), Height: px(t.sizes.Get().y.extent())}
+			return core.Style{MinWidth: core.Pct(100), Width: px(t.windowContentWidth()), Height: px(t.sizes.Get().y.windowExtent())}
 		},
 		OnPress: pressed,
 		OnMouseMove: func(e core.MouseEvent) {
@@ -144,20 +150,58 @@ func (t *dataTable) hitLayer() core.Node {
 	return core.Scroll{
 		Ref: t.vscroll, TestID: "data-table-scroll", Behavior: behavior, OffsetValues: core.AnimatedXY{Y: t.follow.offY},
 		HideIndicator: p.NoScrollbar || p.NoVerticalScrollbar, Bar: p.Bar,
-		StyleFunc: t.below,
-		OnScroll:  func(e core.ScrollEvent) { t.scrollY.Set(e.Offset.Y) },
+		VirtualRange: func() core.ScrollRange {
+			g := t.sizes.Get()
+			if !g.y.scaled() {
+				return core.ScrollRange{}
+			}
+			return core.ScrollRange{Total: g.y.total, Origin: t.originY.Get()}
+		},
+		OnVirtualScroll: func(offset float64) { t.scrollToContentY(offset, false) },
+		StyleFunc:       t.below,
+		OnScroll: func(e core.ScrollEvent) {
+			if e.Stale {
+				return
+			}
+			g := t.untrackedGeo()
+			if next, shift, ok := g.y.rebase(t.originY.GetUntracked(), float64(e.Offset.Y)); ok {
+				t.cx.Batch(func() {
+					t.originY.Set(next)
+					t.scrollY.Set(core.Points(float64(e.Offset.Y) - shift))
+				})
+				t.vscroll.ScrollBy(core.Point{Y: core.Points(-shift)})
+				return
+			}
+			t.scrollY.Set(e.Offset.Y)
+		},
 		Children: []core.Node{core.View{
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignStretch},
-			StyleFunc: func() core.Style { return core.Style{Height: px(t.sizes.Get().y.extent())} },
+			StyleFunc: func() core.Style { return core.Style{Height: px(t.sizes.Get().y.windowExtent())} },
 			Children: []core.Node{core.Scroll{
 				Horizontal: true, Ref: t.hscroll, HideIndicator: true, Behavior: behavior,
 				OffsetValues: core.AnimatedXY{X: t.follow.offX},
 				Style:        core.Style{FlexGrow: 1},
 				OnScroll: func(e core.ScrollEvent) {
-					t.scrollX.Set(e.Offset.X)
+					if e.Stale {
+						return
+					}
+					g := t.untrackedGeo()
+					origin := t.originX.GetUntracked()
+					scroll := e.Offset.X
+					if next, shift, ok := g.x.rebase(origin, float64(scroll)); ok {
+						origin = next
+						scroll = core.Points(float64(scroll) - shift)
+						t.cx.Batch(func() {
+							t.originX.Set(next)
+							t.scrollX.Set(scroll)
+						})
+						t.hscroll.ScrollBy(core.Point{X: core.Points(-shift)})
+					} else {
+						t.scrollX.Set(scroll)
+					}
 					// The desktops' bar follows, unless it leads.
 					if t.hlead.take(false) {
-						t.stripRef.ScrollTo(core.Point{X: e.Offset.X}, false)
+						t.stripRef.ScrollTo(core.Point{X: core.Points(g.x.scrollPoints(g.x.contentAt(origin, float64(scroll))))}, false)
 					}
 				},
 				Children: []core.Node{box},
@@ -201,8 +245,10 @@ func (t *dataTable) strip() core.Node {
 				Horizontal: true, Ref: t.stripRef, TestID: "data-table-scrollbar", Bar: p.Bar,
 				Style: core.Style{Position: core.Absolute, Left: z, Right: z, Bottom: z, Height: px(stripHeight)},
 				OnScroll: func(e core.ScrollEvent) {
-					if t.hlead.take(true) && math.Abs(float64(e.Offset.X-t.scrollX.GetUntracked())) > 0.5 {
-						t.hscroll.ScrollTo(core.Point{X: e.Offset.X}, false)
+					g := t.untrackedGeo()
+					cx := g.x.contentOffset(float64(e.Offset.X))
+					if t.hlead.take(true) && math.Abs(cx-g.cx) > 0.5 {
+						t.scrollToContentX(cx, false)
 					}
 				},
 				Children: []core.Node{core.View{StyleFunc: func() core.Style {
@@ -546,19 +592,11 @@ func newTableFollow(cx *core.Scope, t *dataTable) tableFollow {
 		return core.Interpolate(in, core.Interpolation{Input: []float64{lo, hi}, Output: []float64{lo, hi},
 			Extrapolate: core.ExtrapolateClamp})
 	}
-	// The content offset of a scroll offset, as tableAxis.contentOffset
-	// has it: scaled past maxExtent, within the content, then within the
-	// cells made.
+	// The scroll views always move 1:1 in content points over their
+	// sliding window, clamped to the window's span and the cells made.
 	content := func(off *core.AnimatedValue, a tableAxis, made [2]float64) core.AnimatedNode {
-		scroll, max := a.extent()-a.viewport, a.total-a.viewport
-		var at core.AnimatedNode
-		if scroll <= 0 || max <= 0 {
-			at = clamp(off, 0, 0)
-		} else {
-			at = core.Interpolate(off, core.Interpolation{Input: []float64{0, scroll}, Output: []float64{0, max},
-				Extrapolate: core.ExtrapolateClamp})
-		}
-		return clamp(at, made[0], made[1])
+		span := math.Max(a.windowExtent()-a.viewport, 0)
+		return clamp(clamp(off, 0, span), made[0], made[1])
 	}
 	f.shiftY = core.NewMemoFunc(cx, func() core.AnimatedNode {
 		return core.Sub(f.baseY, content(f.offY, t.sizes.Get().y, f.madeY.Get()))
@@ -572,18 +610,20 @@ func newTableFollow(cx *core.Scope, t *dataTable) tableFollow {
 // track sets the bases as the commit places the regions.
 func (f tableFollow) track(cx *core.Scope, t *dataTable, w tableWindows) {
 	cx.Effect(func() {
-		f.baseY.Set(float64(w.rowOrigin.Get())*float64(t.geo().rowHeight) - t.rowsTop(w))
-		f.baseX.Set(t.scrollStart(w.colOrigin.Get()) - float64(t.scrollOrigin(w)))
+		f.baseY.Set(float64(w.rowOrigin.Get())*float64(t.geo().rowHeight) - t.rowsTop(w) - t.originY.Get())
+		f.baseX.Set(t.scrollStart(w.colOrigin.Get()) - float64(t.scrollOrigin(w)) - t.originX.Get())
 	})
 	// The cells that show their texts are those it may reach.
 	cx.Effect(func() {
 		g := t.sizes.Get()
 		rh := float64(g.rowHeight)
+		oy := t.originY.Get()
 		rows := w.rowSlots.window.Get()
-		f.madeY.Set([2]float64{float64(rows[0]) * rh, float64(rows[1])*rh - g.y.viewport})
+		f.madeY.Set([2]float64{float64(rows[0])*rh - oy, float64(rows[1])*rh - g.y.viewport - oy})
 		t.layoutRev.Get()
+		ox := t.originX.Get()
 		cols := w.shownCols.Get()
-		f.madeX.Set([2]float64{t.scrollStart(cols[0]), t.scrollStart(cols[1]) - g.x.viewport})
+		f.madeX.Set([2]float64{t.scrollStart(cols[0]) - ox, t.scrollStart(cols[1]) - g.x.viewport - ox})
 	})
 }
 
@@ -1019,7 +1059,8 @@ func (t *dataTable) header() core.Node {
 		w := t.windows(cx)
 		z := core.Pt(0)
 		return core.View{
-			Class: t.p.Classes.Header,
+			Class:        t.p.Classes.Header,
+			ScrollTarget: func() *core.Ref { return t.hscroll },
 			StyleFunc: func() core.Style {
 				return merge(core.Style{Position: core.Absolute, Top: z, Left: z, Right: z, Height: px(t.sizes.Get().header),
 					Overflow: core.Hidden}, t.styles().Header)

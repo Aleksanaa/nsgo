@@ -153,6 +153,7 @@ func (t *Tree) mountBarHost(n *node) {
 	if n.ref == nil {
 		t.setRef(n, new(Ref))
 	}
+	barRef := &Ref{t: t, n: n, virtualBar: true}
 	host := View{PointerEvents: PointerEventsBoxNone,
 		StyleFunc: func() Style {
 			size := sc.barSize.Get()
@@ -162,7 +163,7 @@ func (t *Tree) mountBarHost(n *node) {
 			m := sc.bar.Get()
 			var bar Node
 			if m != nil {
-				bar = m.Scrollbar(cx, n.ref, sc.config.Horizontal)
+				bar = m.Scrollbar(cx, barRef, sc.config.Horizontal)
 			}
 			if hide := sc.hideIndicator || bar != nil; hide != sc.config.HideIndicator {
 				sc.config.HideIndicator = hide
@@ -269,6 +270,9 @@ func (t *Tree) reportWatches() {
 		switch {
 		case n.scroll != nil:
 			e = n.scrollEvent(n.scroll.offset)
+			if r.virtualBar && n.scroll.config.VirtualTotal > 0 {
+				e = virtualBarScrollEvent(n, e)
+			}
 		case n.input != nil && n.input.config.Multiline:
 			e = t.inputScrollEvent(n, n.input.scroll.offset)
 		default:
@@ -282,4 +286,60 @@ func (t *Tree) reportWatches() {
 		w.said, w.last = true, e
 		t.within(w.owner, func() { w.fn(e) })
 	}
+}
+
+// virtualBarExtent caps the float32 content size reported to ScrollbarMaker
+// bars watching a scroll view with a VirtualRange so their math stays exact.
+const virtualBarExtent = 3_000_000.0
+
+// virtualBarScrollEvent maps n's window ScrollEvent onto its virtual range
+// for a ScrollbarMaker bar.
+func virtualBarScrollEvent(n *node, e ScrollEvent) ScrollEvent {
+	sc := n.scroll
+	vt := sc.config.VirtualTotal
+	vp := float64(e.Size.Height)
+	off := float64(e.Offset.Y)
+	if sc.config.Horizontal {
+		vp, off = float64(e.Size.Width), float64(e.Offset.X)
+	}
+	ext := min(vt, virtualBarExtent)
+	vspan := max(vt-vp, 0)
+	sspan := max(ext-vp, 0)
+	logical := min(max(sc.config.VirtualOrigin+off, 0), vspan)
+	var scaled float64
+	if vspan > 0 && sspan > 0 {
+		scaled = logical * (sspan / vspan)
+	}
+	if sc.config.Horizontal {
+		e.ContentSize.Width = Points(ext)
+		e.Offset.X = Points(scaled)
+	} else {
+		e.ContentSize.Height = Points(ext)
+		e.Offset.Y = Points(scaled)
+	}
+	return e
+}
+
+// virtualBarScrollTo maps a ScrollbarMaker bar's ScrollTo back into n's
+// virtual range and delivers it to OnVirtualScroll.
+func (t *Tree) virtualBarScrollTo(n *node, at Point) {
+	sc := n.scroll
+	fn := sc.on.onVirtualScroll
+	if fn == nil {
+		return
+	}
+	vt := sc.config.VirtualTotal
+	vp := float64(n.frame.Size.Height)
+	scaled := float64(at.Y)
+	if sc.config.Horizontal {
+		vp, scaled = float64(n.frame.Size.Width), float64(at.X)
+	}
+	ext := min(vt, virtualBarExtent)
+	vspan := max(vt-vp, 0)
+	sspan := max(ext-vp, 0)
+	var logical float64
+	if vspan > 0 && sspan > 0 {
+		logical = min(max(scaled*(vspan/sspan), 0), vspan)
+	}
+	t.within(n.owner, func() { fn(logical) })
 }

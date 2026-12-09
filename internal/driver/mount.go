@@ -1540,6 +1540,11 @@ type ScrollConfig struct {
 	// Edges are the effects at its sides, in the order of Edges: top,
 	// right, bottom, left.
 	Edges [4]ScrollEdge
+	// VirtualTotal, when greater than 0, maps the scroll bar onto the
+	// logical range [0, VirtualTotal] with Offset 0 at VirtualOrigin,
+	// while the scroll view itself scrolls 1:1 within its own content size.
+	VirtualTotal  float64
+	VirtualOrigin float64
 }
 
 // TextEngine prepares text for layout. The engine calls it on its own

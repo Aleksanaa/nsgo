@@ -36,6 +36,46 @@ func TestTableAxisScalesHugeContent(t *testing.T) {
 	}
 }
 
+func TestTableAxisSlidingWindow(t *testing.T) {
+	// Unscaled tables use their exact height with origin 0.
+	small := tableAxis{10_000, 500}
+	if small.windowExtent() != 10_000 || small.maxOrigin() != 0 {
+		t.Fatalf("unscaled window = %v maxOrigin = %v", small.windowExtent(), small.maxOrigin())
+	}
+	if _, _, ok := small.rebase(0, 9000); ok {
+		t.Fatal("unscaled axis should not rebase")
+	}
+
+	// Scaled tables (1,000,000 rows of 28 pt = 28,000,000 pt) keep a 1:1 sliding window.
+	huge := tableAxis{28_000_000, 600}
+	if huge.windowExtent() != windowExtent || huge.maxOrigin() != 27_000_000 {
+		t.Fatalf("scaled window = %v maxOrigin = %v", huge.windowExtent(), huge.maxOrigin())
+	}
+	// Normal scrolling within the safe interior never rebases.
+	if _, _, ok := huge.rebase(0, 40); ok {
+		t.Fatal("40 pt scroll from top should not rebase")
+	}
+	// Scrolling past windowExtent - windowMargin shifts the origin while keeping contentAt invariant.
+	next, shift, ok := huge.rebase(0, 850_000)
+	if !ok || shift <= 0 || huge.contentAt(next, 850_000-shift) != 850_000 {
+		t.Fatalf("rebase(0, 850000) = (%v, %v, %v), want invariant content 850000", next, shift, ok)
+	}
+	// Jumping far away centers the window around target; jumping nearby stays in the window.
+	origin, scroll, jumped := huge.jump(0, 14_000_000)
+	if !jumped || huge.contentAt(origin, scroll) != 14_000_000 {
+		t.Fatalf("jump(0, 14M) = (%v, %v, %v)", origin, scroll, jumped)
+	}
+	origin2, scroll2, jumped2 := huge.jump(origin, 14_000_200)
+	if jumped2 || origin2 != origin || scroll2 != scroll+200 {
+		t.Fatalf("nearby jump = (%v, %v, %v), want same origin and +200", origin2, scroll2, jumped2)
+	}
+	// Near the end, origin pins to maxOrigin so the bottom edge stops and bounces natively.
+	endOrigin, endScroll, _ := huge.jump(0, 28_000_000-600)
+	if endOrigin != huge.maxOrigin() || endScroll != windowExtent-600 {
+		t.Fatalf("end jump = (%v, %v), want (%v, %v)", endOrigin, endScroll, huge.maxOrigin(), windowExtent-600)
+	}
+}
+
 func spec(w float32, fixed bool) columnSpec {
 	return columnSpec{width: w, min: 20, max: 400, fixed: fixed}
 }
