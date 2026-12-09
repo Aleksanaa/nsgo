@@ -112,7 +112,7 @@ func TestCanvasExpandedAtlasTransparentSliceDoesNotConsumePixels(t *testing.T) {
 	px := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	sprites := []driver.AtlasSprite{
 		// Transparent tinted sprite forces expanded path first, but emits nothing.
-		{Rect: driver.Bounds{Size: driver.Size{Width: 2, Height: 2}}, Transform: driver.AtlasTransform{A: 1, D: 1}, Color: driver.RGBA(255, 0, 0, 0)},
+		{Rect: driver.Bounds{Size: driver.Size{Width: 2, Height: 2}}, Transform: driver.AtlasTransform{A: 1, D: 1}, Color: driver.RGBA(0xff0000, 0)},
 		// Visible untinted sprite follows on packed path and must still receive pixel bytes.
 		{Rect: driver.Bounds{Origin: driver.Point{X: 2}, Size: driver.Size{Width: 2, Height: 2}}, Transform: driver.AtlasTransform{A: 1, D: 1, TX: 8}},
 	}
