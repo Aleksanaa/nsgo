@@ -1,6 +1,6 @@
 # Images
 
-`Image` shows a picture the platform loads: a URL, a file, an `asset:` path in the app's resources, or bytes the app holds; or the pixels the app draws, which load nothing ([pixel buffers](#pixel-buffers)). Bitmaps, animated GIF and WebP files and SVG documents all load as images, as in NSH's `docs/dev/images.md`. An `asset:` source lists the `@Nx` variants it ships in `Scales`, and the core sends the one for the pixel ratio, as NSH's does; without `Scales` the plain file loads. Read this before changing how a backend loads, decodes or plays images.
+`Image` shows a picture the platform loads: a URL, a file, an `asset:` path in the app's resources, or bytes the app holds; or the pixels the app draws, which load nothing ([pixel buffers](#pixel-buffers)). Bitmaps, animated GIF, WebP and PNG files and SVG documents all load as images, as in NSH's `docs/dev/images.md`. An `asset:` source lists the `@Nx` variants it ships in `Scales`, and the core sends the one for the pixel ratio, as NSH's does; without `Scales` the plain file loads. Read this before changing how a backend loads, decodes or plays images.
 
 ## Fit, position, blur and fade
 
@@ -120,7 +120,7 @@ Every native backend loads `http(s)` images through `imageload`, which keeps the
 - At most as many images as processors decode at once, each in a slot of `imagedecode.Wait`, as NSH's decode on a dispatch queue the system sizes; Android's Java decodes bitmaps one at a time, from bytes the Go process sends it over the pipe: a message there is at most 64 MiB (`maxMessage`, `Protocol.MAX_MESSAGE_SIZE`), so the Go side refuses a larger one rather than end the app as a corrupt pipe would: a view's source fails with `OnError`, a canvas's image is logged and not drawn, and a font the app registers returns an error. A load cancelled while it waits never decodes, so a fast scroll down a grid of pictures decodes about the visible ones and stays near its resting footprint.
 - `OnLoad` reports the source's size in pixels, whatever size a view decodes it at, and an SVG's intrinsic size in whole points.
 - An animated image plays on its own in each view, with each frame's delay (10 ms or less shows for 100 ms, as in browsers) and its loop count. A tinted one shows its first frame, as NSH's does, and so does a blurred one on Apple platforms.
-- `internal/platform/imagedecode` decodes in pure Go for the backends without a decoder of their own: PNG, JPEG, every frame of GIF and WebP animations (at most 600 frames and 48 MiB of them), and SVG through its own rasterizer within NSH's bounds ([icons](icons.md#svg-documents)).
+- `internal/platform/imagedecode` decodes in pure Go for the backends without a decoder of their own: PNG, JPEG, every frame of GIF, WebP and APNG animations (at most 600 frames and 48 MiB of them), and SVG through its own rasterizer within NSH's bounds ([icons](icons.md#svg-documents)).
 
 | Target | Bitmaps and animations | SVG |
 | --- | --- | --- |
