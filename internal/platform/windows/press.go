@@ -106,6 +106,7 @@ func (w *window) pressUp() bool {
 // pressCancel ends the press in progress with no press: a pan took it,
 // or another window the mouse.
 func (w *window) pressCancel() {
+	w.pressFrom = nil
 	if w.pressing != nil {
 		w.pressUp()
 	}

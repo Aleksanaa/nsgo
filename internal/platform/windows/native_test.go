@@ -1459,6 +1459,58 @@ func TestTheResponderFollowsADrag(t *testing.T) {
 	waitForText(t, hwnd, title+"|release 30,10", done)
 }
 
+// TestAReleaseClicksOnlyWhereThePressWentDown releases presses over a view
+// that takes presses after going down on another such view, on a responder
+// such as a scroll bar's thumb, and on nothing: none clicks, and only a
+// release over the view it went down on does (#66 in Crychic).
+func TestAReleaseClicksOnlyWhereThePressWentDown(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	title := "nsgo-native-release"
+	app := func(cx *core.Scope) core.Node {
+		log := core.NewSignal(cx, "")
+		cx.Effect(func() { cx.SetTitle(title + "|" + log.Get()) })
+		press := func(name string) func(core.PressEvent) {
+			return func(core.PressEvent) { log.Update(func(s string) string { return s + " " + name }) }
+		}
+		at := func(left driver.Points) core.Style {
+			return core.Style{Position: core.Absolute, Left: driver.Pt(left), Top: driver.Pt(10), Width: driver.Pt(100), Height: driver.Pt(60)}
+		}
+		return core.View{Style: core.Style{Width: driver.Pt(340), Height: driver.Pt(200), Background: driver.RGB(0xffffff)},
+			Children: []core.Node{
+				core.View{Style: at(10), OnPress: press("a")},
+				core.View{Style: at(120), OnPress: press("b")},
+				core.View{Style: at(230), Responder: &core.Responder{Keep: true, Claims: []core.TouchClaim{{}}}},
+			}}
+	}
+	done := make(chan struct{})
+	go func() {
+		runtime.LockOSThread()
+		defer close(done)
+		Run(app, Options{Title: title + "|start", Width: 380, Height: 240})
+	}()
+	hwnd := waitForWindow(t, title+"|", done)
+	if hwnd == 0 {
+		return
+	}
+	t.Cleanup(func() {
+		postMessageW.Call(hwnd, wmClose, 0, 0)
+		<-done
+	})
+	lParam := func(x, y float64) uintptr { return uintptr(uint32(px(y))<<16 | uint32(px(x))&0xffff) }
+	a := lParam(60, 40)
+	for _, from := range []uintptr{lParam(170, 40), lParam(280, 40), lParam(60, 150)} {
+		postMessageW.Call(hwnd, wmMouseMove, 0, from)
+		postMessageW.Call(hwnd, wmLButtonDown, mkLButton, from)
+		postMessageW.Call(hwnd, wmMouseMove, mkLButton, a)
+		postMessageW.Call(hwnd, wmLButtonUp, 0, a)
+	}
+	postMessageW.Call(hwnd, wmLButtonDown, mkLButton, a)
+	postMessageW.Call(hwnd, wmLButtonUp, 0, a)
+	waitForText(t, hwnd, title+"| a", done)
+}
+
 // responderApp is a view that takes the touches as they start and logs
 // its responder's events in the title.
 func responderApp(title string) func(*core.Scope) core.Node {

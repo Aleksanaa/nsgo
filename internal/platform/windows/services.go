@@ -541,15 +541,20 @@ func (v *view) reach(p driver.Point) (self, children bool) {
 	return self, children
 }
 
-// press reports a click at p, with the modifiers and count of the
-// button's press: on text with links, with the offset of the character
-// under it; elsewhere the engine finds the view.
-func (w *window) press(at driver.Point) {
+// pressTarget is the view a click at at goes to.
+func (w *window) pressTarget(at driver.Point) *view {
 	root := w.view(w.root)
 	if root == nil {
-		return
+		return nil
 	}
-	v := hit(root, at, func(v *view) bool { return v.events.Has(driver.EventPress) || v.kind == driver.KindInput })
+	return hit(root, at, func(v *view) bool { return v.events.Has(driver.EventPress) || v.kind == driver.KindInput })
+}
+
+// pressOn reports a click at at on v, its press target, with the
+// modifiers and count of the button's press: on text with links, with
+// the offset of the character under it; elsewhere the engine finds the
+// view.
+func (w *window) pressOn(v *view, at driver.Point) {
 	if v == nil {
 		return
 	}
