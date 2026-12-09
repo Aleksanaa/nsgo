@@ -71,6 +71,11 @@ type gpuRender struct {
 	samplePoolMu         sync.Mutex
 	samplePool           []metalSampleBuf
 	samplePoolClosed     bool
+	stagingPoolMu        sync.Mutex
+	stagingPool          []metalStagingChunk
+	stagingPoolBytes     uint
+	stagingPoolClosed    bool
+	stagingAllocs        atomic.Int64
 
 	sourceCtx    context.Context
 	sourceCancel context.CancelFunc
@@ -433,6 +438,7 @@ func (r *gpuRender) loop() {
 	}
 	r.inflight.Wait()
 	r.closeSamplePool()
+	r.closeStagingPool()
 	for _, b := range r.buffers {
 		b.Send(selRelease)
 	}
@@ -802,11 +808,13 @@ type gpuReadback struct {
 
 // frameRun is one frame's command buffer and the blit encoder its uploads and copies share.
 type frameRun struct {
-	r           *gpuRender
-	cb, blit    objc.ID
-	readbacks   []gpuReadback
-	sampleBuf   metalSampleBuf
-	timedPasses []gpuTimedPass
+	r             *gpuRender
+	cb, blit      objc.ID
+	readbacks     []gpuReadback
+	sampleBuf     metalSampleBuf
+	timedPasses   []gpuTimedPass
+	stagingChunks []metalStagingChunk
+	stagingCur    int
 }
 
 func (f *frameRun) commandBuffer() objc.ID {
@@ -830,13 +838,38 @@ func (f *frameRun) endBlit() {
 	}
 }
 
-// staging returns a shared buffer holding data, which the command buffer keeps while it runs.
-func (f *frameRun) staging(data []byte) objc.ID {
-	b := mtlDevice.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&data[0]), uint(len(data)), uint(0))
-	if b != 0 {
-		b.Send(sel("autorelease"))
+// staging copies data into a pooled shared MTLBuffer suballocation aligned to
+// align bytes (at least 4), keeping the chunk alive until the frame's command
+// buffer completes.
+func (f *frameRun) staging(data []byte, align uint) (objc.ID, uint) {
+	if len(data) == 0 {
+		return 0, 0
 	}
-	return b
+	if align < 4 {
+		align = 4
+	}
+	need := uint(len(data))
+	if f.stagingCur >= 0 {
+		ch := &f.stagingChunks[f.stagingCur]
+		off := alignUpUint(ch.used, align)
+		if off+need <= ch.cap {
+			copy(ch.bytes[off:off+need], data)
+			ch.used = off + need
+			return ch.buf, off
+		}
+	}
+	ch, ok := f.r.acquireStagingChunk(need)
+	if !ok {
+		return 0, 0
+	}
+	copy(ch.bytes[:need], data)
+	ch.used = need
+	idx := len(f.stagingChunks)
+	f.stagingChunks = append(f.stagingChunks, ch)
+	if ch.cap <= mtlMaxPooledStagingChunk {
+		f.stagingCur = idx
+	}
+	return ch.buf, 0
 }
 
 // run executes one frame: its resource operations, then its copies and passes in recorded encoder order, then presents the surface.
@@ -845,7 +878,7 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 	width, height := r.width, r.height
 	r.mu.Unlock()
 	r.sizeSurface(width, height)
-	f := &frameRun{r: r}
+	f := &frameRun{r: r, stagingCur: -1}
 	if r.timestampCounterSet != 0 {
 		timedCount := 0
 		for i := range frame.Passes {
@@ -877,13 +910,14 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 	}
 	ok := true
 	if f.cb != 0 {
-		r.commit(f.cb, frame.OnComplete, f.sampleBuf, f.timedPasses)
+		r.commit(f.cb, frame.OnComplete, f.sampleBuf, f.timedPasses, f.stagingChunks)
 		if len(f.readbacks) > 0 {
 			f.cb.Send(sel("waitUntilCompleted"))
 			ok = f.cb.Send(sel("status")) == mtlCommandBufferStatusCompleted
 		}
 	} else {
 		r.releaseSampleBuffer(f.sampleBuf)
+		r.releaseStagingChunks(f.stagingChunks)
 		// Nothing reached the GPU, so the frame is done already.
 		completeFrame(frame)
 	}
@@ -967,8 +1001,8 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 			return
 		}
 		// A blit keeps the write after the frames already committed, which may still read the buffer.
-		if s := f.staging(op.Data); s != 0 {
-			f.blitter().Send(sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), s, uint(0), b, uint(op.Offset), uint(len(op.Data)))
+		if s, off := f.staging(op.Data, mtlBufferStagingAlign); s != 0 {
+			f.blitter().Send(sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), s, off, b, uint(op.Offset), uint(len(op.Data)))
 		}
 	case driver.GPUOpDestroyBuffer:
 		r.buffers[op.ID].Send(selRelease)
@@ -1119,12 +1153,12 @@ func (r *gpuRender) writeTexture(f *frameRun, op *driver.GPUResourceOp) {
 		if depth == 0 {
 			return
 		}
-		s := f.staging(data)
+		s, off := f.staging(data, mtlTextureStagingAlign)
 		if s == 0 {
 			return
 		}
 		f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-			s, uint(0), uint(stride), uint(sliceBytes), gpuOrigin{X: uint(width), Y: uint(rows), Z: uint(depth)},
+			s, off, uint(stride), uint(sliceBytes), gpuOrigin{X: uint(width), Y: uint(rows), Z: uint(depth)},
 			t.object, uint(0), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy), Z: uint(oz)})
 		return
 	}
@@ -1133,12 +1167,12 @@ func (r *gpuRender) writeTexture(f *frameRun, op *driver.GPUResourceOp) {
 	if op.DataLayout.RowsPerImage > 0 {
 		rows = min(rows, op.DataLayout.RowsPerImage)
 	}
-	s := f.staging(data)
+	s, off := f.staging(data, mtlTextureStagingAlign)
 	if s == 0 {
 		return
 	}
 	f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-		s, uint(0), uint(stride), uint(stride*rows), gpuOrigin{X: uint(width), Y: uint(rows), Z: 1},
+		s, off, uint(stride), uint(stride*rows), gpuOrigin{X: uint(width), Y: uint(rows), Z: 1},
 		t.object, uint(op.TextureDst.ArrayLayer), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy)})
 }
 
@@ -1180,12 +1214,12 @@ func (r *gpuRender) writeCompressedTexture(f *frameRun, t *gpuTexture, op *drive
 		return
 	}
 	copyH := min(availBlocksY*bh, regionH)
-	s := f.staging(data)
+	s, off := f.staging(data, mtlTextureStagingAlign)
 	if s == 0 {
 		return
 	}
 	f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-		s, uint(0), uint(stride), uint(stride*availBlocksY), gpuOrigin{X: uint(regionW), Y: uint(copyH), Z: 1},
+		s, off, uint(stride), uint(stride*availBlocksY), gpuOrigin{X: uint(regionW), Y: uint(copyH), Z: 1},
 		t.object, uint(op.TextureDst.ArrayLayer), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy)})
 }
 
@@ -1684,7 +1718,7 @@ func (r *gpuRender) present(f *frameRun) {
 }
 
 // commit commits cb, reporting any GPU failure or pass timings once the GPU finishes it, and runs done, when set, afterwards.
-func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, timedPasses []gpuTimedPass) {
+func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, timedPasses []gpuTimedPass, stagingChunks []metalStagingChunk) {
 	if len(timedPasses) == 0 && sampleBuf.buf != 0 {
 		r.releaseSampleBuffer(sampleBuf)
 		sampleBuf = metalSampleBuf{}
@@ -1697,6 +1731,9 @@ func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, ti
 		defer r.inflight.Done()
 		if done != nil {
 			defer done()
+		}
+		if len(stagingChunks) > 0 {
+			defer r.releaseStagingChunks(stagingChunks)
 		}
 		if sampleBuf.buf != 0 {
 			defer r.releaseSampleBuffer(sampleBuf)
