@@ -634,6 +634,7 @@ type plannedProfile struct {
 	reason          string
 	existingID      string
 	existingContent []byte
+	existingNames   []string
 	deleteIDs       []string
 	certRole        string // "distribution"
 }
@@ -701,23 +702,58 @@ func planAppleSigning(
 	now := nowFn()
 
 	// 1. Consolidate desired bundle IDs and capabilities across all targets.
+	//    Group by (identifier, platform) unless all platforms for that identifier
+	//    can share a single UNIVERSAL bundle ID (existing UNIVERSAL or none yet).
+	type bundleKey struct {
+		identifier string
+		platform   string
+	}
 	type bundleAgg struct {
+		key          bundleKey
 		identifier   string
 		name         string
-		platforms    []string
+		platform     string
 		capabilities []ascCapabilitySpec
 	}
-	var bundleOrder []string
-	bundleMap := map[string]*bundleAgg{}
+	platformsByID := map[string][]string{}
 	for _, spec := range specs {
-		agg, ok := bundleMap[spec.bundleID]
-		if !ok {
-			agg = &bundleAgg{identifier: spec.bundleID, name: spec.bundleName}
-			bundleMap[spec.bundleID] = agg
-			bundleOrder = append(bundleOrder, spec.bundleID)
+		if !slices.Contains(platformsByID[spec.bundleID], spec.platform) {
+			platformsByID[spec.bundleID] = append(platformsByID[spec.bundleID], spec.platform)
 		}
-		if !slices.Contains(agg.platforms, spec.platform) {
-			agg.platforms = append(agg.platforms, spec.platform)
+	}
+	existingByID := map[string][]ascBundleIDResource{}
+	for id := range platformsByID {
+		found, err := client.listBundleIDsByIdentifier(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		existingByID[id] = found
+	}
+	// Decide whether each identifier uses one UNIVERSAL entry or per-platform entries.
+	useUniversal := map[string]bool{}
+	for id, plats := range platformsByID {
+		hasUniversal := slices.ContainsFunc(existingByID[id], func(b ascBundleIDResource) bool {
+			return b.Platform == "UNIVERSAL"
+		})
+		if hasUniversal || (len(plats) > 1 && len(existingByID[id]) == 0) {
+			useUniversal[id] = true
+		}
+	}
+	keyForSpec := func(spec appleProfileSpec) bundleKey {
+		if useUniversal[spec.bundleID] {
+			return bundleKey{identifier: spec.bundleID, platform: "UNIVERSAL"}
+		}
+		return bundleKey{identifier: spec.bundleID, platform: spec.platform}
+	}
+	var bundleOrder []bundleKey
+	bundleMap := map[bundleKey]*bundleAgg{}
+	for _, spec := range specs {
+		k := keyForSpec(spec)
+		agg, ok := bundleMap[k]
+		if !ok {
+			agg = &bundleAgg{key: k, identifier: spec.bundleID, name: spec.bundleName, platform: k.platform}
+			bundleMap[k] = agg
+			bundleOrder = append(bundleOrder, k)
 		}
 		for _, capSpec := range spec.capabilities {
 			if !slices.ContainsFunc(agg.capabilities, func(c ascCapabilitySpec) bool {
@@ -762,22 +798,24 @@ func planAppleSigning(
 		cacheDir:     cacheDir,
 		certificates: certs,
 	}
-	bundlePlanByID := map[string]*plannedBundleID{}
-	capsChangedByID := map[string]bool{}
-	for _, id := range bundleOrder {
-		agg := bundleMap[id]
-		wantPlatform := agg.platforms[0]
-		if len(agg.platforms) > 1 {
-			wantPlatform = "UNIVERSAL"
-		}
-		existing, err := client.findBundleID(ctx, id, agg.platforms)
-		if err != nil {
-			return nil, err
+	bundlePlanByKey := map[bundleKey]*plannedBundleID{}
+	capsChangedByKey := map[bundleKey]bool{}
+	for _, k := range bundleOrder {
+		agg := bundleMap[k]
+		var existing *ascBundleIDResource
+		for i := range existingByID[agg.identifier] {
+			cand := &existingByID[agg.identifier][i]
+			if cand.Platform == "UNIVERSAL" || cand.Platform == agg.platform {
+				existing = cand
+				if cand.Platform == "UNIVERSAL" {
+					break
+				}
+			}
 		}
 		pb := &plannedBundleID{
-			identifier: id,
+			identifier: agg.identifier,
 			name:       agg.name,
-			platform:   wantPlatform,
+			platform:   agg.platform,
 		}
 		if existing == nil {
 			pb.action = "create"
@@ -787,7 +825,7 @@ func planAppleSigning(
 					action:         "enable",
 					settings:       capSpec.settings,
 				})
-				capsChangedByID[id] = true
+				capsChangedByKey[k] = true
 			}
 		} else {
 			pb.action = "keep"
@@ -804,7 +842,7 @@ func planAppleSigning(
 						action:         "enable",
 						settings:       capSpec.settings,
 					})
-					capsChangedByID[id] = true
+					capsChangedByKey[k] = true
 				} else {
 					merged, changed := mergeASCCapabilitySettings(cur.Settings, capSpec.settings)
 					if changed {
@@ -814,7 +852,7 @@ func planAppleSigning(
 							resourceID:     cur.ID,
 							settings:       merged,
 						})
-						capsChangedByID[id] = true
+						capsChangedByKey[k] = true
 					} else {
 						pb.capabilities = append(pb.capabilities, plannedCapability{
 							capabilityType: capSpec.capabilityType,
@@ -826,7 +864,7 @@ func planAppleSigning(
 			}
 		}
 		plan.bundles = append(plan.bundles, pb)
-		bundlePlanByID[id] = pb
+		bundlePlanByKey[k] = pb
 	}
 
 	// 4. Plan provisioning profiles.
@@ -835,7 +873,8 @@ func planAppleSigning(
 			spec:     spec,
 			certRole: "distribution",
 		}
-		pb := bundlePlanByID[spec.bundleID]
+		k := keyForSpec(spec)
+		pb := bundlePlanByKey[k]
 		if pb.action == "create" {
 			pp.action = "create"
 			pp.reason = "new bundle ID"
@@ -848,6 +887,9 @@ func planAppleSigning(
 		}
 		var matchingType []ascProfileResource
 		for _, prof := range existingProfiles {
+			if prof.Name != "" {
+				pp.existingNames = append(pp.existingNames, prof.Name)
+			}
 			if strings.EqualFold(prof.ProfileType, spec.profileType) {
 				matchingType = append(matchingType, prof)
 			}
@@ -861,11 +903,13 @@ func planAppleSigning(
 
 		// If capabilities changed on this bundle ID or we are creating a new
 		// certificate, existing profiles for this bundle ID must be regenerated.
-		if capsChangedByID[spec.bundleID] {
+		if capsChangedByKey[k] {
 			pp.action = "regenerate"
 			pp.reason = "capabilities changed"
 			for _, prof := range matchingType {
-				pp.deleteIDs = append(pp.deleteIDs, prof.ID)
+				if shouldDeleteStaleProfile(prof, now) {
+					pp.deleteIDs = append(pp.deleteIDs, prof.ID)
+				}
 			}
 			plan.profiles = append(plan.profiles, pp)
 			continue
@@ -874,7 +918,9 @@ func planAppleSigning(
 			pp.action = "regenerate"
 			pp.reason = "new signing certificate"
 			for _, prof := range matchingType {
-				pp.deleteIDs = append(pp.deleteIDs, prof.ID)
+				if shouldDeleteStaleProfile(prof, now) {
+					pp.deleteIDs = append(pp.deleteIDs, prof.ID)
+				}
 			}
 			plan.profiles = append(plan.profiles, pp)
 			continue
@@ -933,13 +979,25 @@ func planAppleSigning(
 			}
 			pp.reason = lastReason
 			for _, prof := range matchingType {
-				pp.deleteIDs = append(pp.deleteIDs, prof.ID)
+				if shouldDeleteStaleProfile(prof, now) {
+					pp.deleteIDs = append(pp.deleteIDs, prof.ID)
+				}
 			}
 		}
 		plan.profiles = append(plan.profiles, pp)
 	}
 
 	return plan, nil
+}
+
+func shouldDeleteStaleProfile(prof ascProfileResource, now time.Time) bool {
+	if !strings.EqualFold(prof.ProfileState, "ACTIVE") {
+		return true
+	}
+	if exp, ok := parseASCTime(prof.ExpirationDate); ok && !exp.After(now) {
+		return true
+	}
+	return strings.HasPrefix(prof.Name, "NSGo ")
 }
 
 func planCertificate(
@@ -1125,7 +1183,11 @@ func printAppleSigningPlan(w io.Writer, plan *appleSigningPlan, dryRun bool) {
 
 func applyAppleSigningPlan(ctx context.Context, p *project, plan *appleSigningPlan, client *appStoreClient, out io.Writer) error {
 	// 1. Register missing bundle IDs and reconcile capabilities.
-	bundleIDByIdentifier := map[string]string{}
+	type bundleKey struct {
+		identifier string
+		platform   string
+	}
+	bundleIDByKey := map[bundleKey]string{}
 	for _, b := range plan.bundles {
 		if b.action == "create" {
 			created, err := client.createBundleID(ctx, b.name, b.identifier, b.platform)
@@ -1134,7 +1196,7 @@ func applyAppleSigningPlan(ctx context.Context, p *project, plan *appleSigningPl
 			}
 			b.resourceID = created.ID
 		}
-		bundleIDByIdentifier[b.identifier] = b.resourceID
+		bundleIDByKey[bundleKey{identifier: b.identifier, platform: b.platform}] = b.resourceID
 		for i := range b.capabilities {
 			capPlan := &b.capabilities[i]
 			switch capPlan.action {
@@ -1173,18 +1235,19 @@ func applyAppleSigningPlan(ctx context.Context, p *project, plan *appleSigningPl
 	}
 
 	// 3. Create, regenerate or download provisioning profiles into the cache.
+	bundleResourceFor := func(spec appleProfileSpec) string {
+		if id := bundleIDByKey[bundleKey{identifier: spec.bundleID, platform: spec.platform}]; id != "" {
+			return id
+		}
+		return bundleIDByKey[bundleKey{identifier: spec.bundleID, platform: "UNIVERSAL"}]
+	}
 	for _, prof := range plan.profiles {
 		var content []byte
 		switch prof.action {
 		case "keep":
 			content = prof.existingContent
 		case "regenerate":
-			for _, id := range prof.deleteIDs {
-				if err := client.deleteProfile(ctx, id); err != nil {
-					return fmt.Errorf("delete stale profile %s for %s: %w", id, prof.spec.bundleID, err)
-				}
-			}
-			created, err := createProfileWithRetry(ctx, client, prof.spec, bundleIDByIdentifier[prof.spec.bundleID], []string{certIDByRole[prof.certRole]})
+			created, err := createProfileWithRetry(ctx, client, prof.spec, bundleResourceFor(prof.spec), []string{certIDByRole[prof.certRole]}, prof.existingNames)
 			if err != nil {
 				return fmt.Errorf("create profile for %s: %w", prof.spec.bundleID, err)
 			}
@@ -1193,8 +1256,16 @@ func applyAppleSigningPlan(ctx context.Context, p *project, plan *appleSigningPl
 				return fmt.Errorf("profile %s for %s returned empty content", created.ID, prof.spec.bundleID)
 			}
 			content = raw
+			for _, id := range prof.deleteIDs {
+				if id == created.ID {
+					continue
+				}
+				if err := client.deleteProfile(ctx, id); err != nil {
+					return fmt.Errorf("delete stale profile %s for %s: %w", id, prof.spec.bundleID, err)
+				}
+			}
 		case "create":
-			created, err := createProfileWithRetry(ctx, client, prof.spec, bundleIDByIdentifier[prof.spec.bundleID], []string{certIDByRole[prof.certRole]})
+			created, err := createProfileWithRetry(ctx, client, prof.spec, bundleResourceFor(prof.spec), []string{certIDByRole[prof.certRole]}, prof.existingNames)
 			if err != nil {
 				return fmt.Errorf("create profile for %s: %w", prof.spec.bundleID, err)
 			}
@@ -1388,12 +1459,12 @@ func createCertificateFromCSR(ctx context.Context, client *appStoreClient, commo
 	}
 	csrPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csrDER})
 
-	created, err := client.createCertificate(ctx, certType, string(csrPEM))
-	if err != nil {
-		return ascCertificateResource{}, "", "", err
-	}
 	certDir := filepath.Join(cacheDir, "certificates")
 	if err := os.MkdirAll(certDir, 0o700); err != nil {
+		return ascCertificateResource{}, "", "", err
+	}
+	created, err := client.createCertificate(ctx, certType, string(csrPEM))
+	if err != nil {
 		return ascCertificateResource{}, "", "", err
 	}
 	base := strings.ToLower(certType)
@@ -1439,9 +1510,12 @@ func localKeychainCodesignSHA1s(ctx context.Context) ([]string, error) {
 	return shas, nil
 }
 
-func createProfileWithRetry(ctx context.Context, client *appStoreClient, spec appleProfileSpec, bundleResourceID string, certIDs []string) (ascProfileResource, error) {
+func createProfileWithRetry(ctx context.Context, client *appStoreClient, spec appleProfileSpec, bundleResourceID string, certIDs []string, existingNames []string) (ascProfileResource, error) {
 	for attempt := range ascMaxProfileNameRotations {
 		name := generatedASCProfileName(spec.bundleID, spec.profileType, attempt)
+		if slices.Contains(existingNames, name) {
+			continue
+		}
 		created, err := client.createProfile(ctx, name, spec.profileType, bundleResourceID, certIDs)
 		if err == nil {
 			return created, nil
@@ -1581,7 +1655,7 @@ func (c *appStoreClient) listAllPages(ctx context.Context, path string) ([]json.
 		all = append(all, resp.Data...)
 		next := strings.TrimSpace(resp.Links.Next)
 		if next == "" {
-			break
+			return all, nil
 		}
 		if seen[next] {
 			return nil, fmt.Errorf("App Store Connect pagination repeated URL %s", next)
@@ -1600,16 +1674,16 @@ func (c *appStoreClient) listAllPages(ctx context.Context, path string) ([]json.
 			nextPath = next
 		}
 	}
-	return all, nil
+	return nil, fmt.Errorf("App Store Connect pagination exceeded %d pages", ascMaxPaginationPages)
 }
 
-func (c *appStoreClient) findBundleID(ctx context.Context, identifier string, wantPlatforms []string) (*ascBundleIDResource, error) {
+func (c *appStoreClient) listBundleIDsByIdentifier(ctx context.Context, identifier string) ([]ascBundleIDResource, error) {
 	q := "/v1/bundleIds?filter[identifier]=" + url.QueryEscape(identifier) + "&limit=200"
 	items, err := c.listAllPages(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	var fallback *ascBundleIDResource
+	var out []ascBundleIDResource
 	for _, raw := range items {
 		var item struct {
 			ID         string `json:"id"`
@@ -1627,24 +1701,15 @@ func (c *appStoreClient) findBundleID(ctx context.Context, identifier string, wa
 		if item.Attributes.Identifier != identifier {
 			continue
 		}
-		res := &ascBundleIDResource{
+		out = append(out, ascBundleIDResource{
 			ID:         item.ID,
 			Name:       item.Attributes.Name,
 			Identifier: item.Attributes.Identifier,
 			Platform:   strings.ToUpper(item.Attributes.Platform),
 			SeedID:     item.Attributes.SeedID,
-		}
-		if res.Platform == "UNIVERSAL" {
-			return res, nil
-		}
-		if len(wantPlatforms) == 1 && res.Platform == wantPlatforms[0] {
-			return res, nil
-		}
-		if fallback == nil && slices.Contains(wantPlatforms, res.Platform) {
-			fallback = res
-		}
+		})
 	}
-	return fallback, nil
+	return out, nil
 }
 
 func (c *appStoreClient) createBundleID(ctx context.Context, name, identifier, platform string) (ascBundleIDResource, error) {

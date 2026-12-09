@@ -258,7 +258,7 @@ func (f *fakeASCServer) handleListBundleIDs(w http.ResponseWriter, r *http.Reque
 	if nextURL != "" {
 		resp["links"] = map[string]any{"next": nextURL}
 	}
-	writeJSON(w, http.StatusOK, resp)
+	writeASCJSON(w, http.StatusOK, resp)
 }
 
 func (f *fakeASCServer) handleCreateBundleID(w http.ResponseWriter, r *http.Request) {
@@ -283,7 +283,7 @@ func (f *fakeASCServer) handleCreateBundleID(w http.ResponseWriter, r *http.Requ
 		SeedID:     f.teamID,
 	}
 	f.bundles[b.ID] = b
-	writeJSON(w, http.StatusCreated, map[string]any{
+	writeASCJSON(w, http.StatusCreated, map[string]any{
 		"data": map[string]any{
 			"type": "bundleIds",
 			"id":   b.ID,
@@ -313,7 +313,7 @@ func (f *fakeASCServer) handleListBundleCaps(w http.ResponseWriter, bundleID str
 			"attributes": attrs,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": data})
+	writeASCJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
 func (f *fakeASCServer) handleCreateCap(w http.ResponseWriter, r *http.Request) {
@@ -343,7 +343,7 @@ func (f *fakeASCServer) handleCreateCap(w http.ResponseWriter, r *http.Request) 
 		Settings:       body.Data.Attributes.Settings,
 	}
 	f.caps[c.ID] = c
-	writeJSON(w, http.StatusCreated, map[string]any{
+	writeASCJSON(w, http.StatusCreated, map[string]any{
 		"data": map[string]any{
 			"type": "bundleIdCapabilities",
 			"id":   c.ID,
@@ -373,7 +373,7 @@ func (f *fakeASCServer) handleUpdateCap(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	c.Settings = body.Data.Attributes.Settings
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeASCJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
 			"type": "bundleIdCapabilities",
 			"id":   c.ID,
@@ -409,7 +409,7 @@ func (f *fakeASCServer) handleListCertificates(w http.ResponseWriter, r *http.Re
 			},
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": data})
+	writeASCJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
 func (f *fakeASCServer) handleCreateCertificate(w http.ResponseWriter, r *http.Request) {
@@ -464,7 +464,7 @@ func (f *fakeASCServer) handleCreateCertificate(w http.ResponseWriter, r *http.R
 		Activated:          true,
 	}
 	f.certs[id] = c
-	writeJSON(w, http.StatusCreated, map[string]any{
+	writeASCJSON(w, http.StatusCreated, map[string]any{
 		"data": map[string]any{
 			"type": "certificates",
 			"id":   c.ID,
@@ -499,7 +499,7 @@ func (f *fakeASCServer) handleListBundleProfiles(w http.ResponseWriter, bundleID
 			},
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": data})
+	writeASCJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
 func (f *fakeASCServer) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
@@ -606,7 +606,7 @@ func (f *fakeASCServer) handleCreateProfile(w http.ResponseWriter, r *http.Reque
 		CertIDs:        certIDs,
 	}
 	f.profs[id] = prof
-	writeJSON(w, http.StatusCreated, map[string]any{
+	writeASCJSON(w, http.StatusCreated, map[string]any{
 		"data": map[string]any{
 			"type": "profiles",
 			"id":   prof.ID,
@@ -631,7 +631,7 @@ func (f *fakeASCServer) handleDeleteProfile(w http.ResponseWriter, id string) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
+func writeASCJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
@@ -1102,12 +1102,12 @@ func TestAppleSigningPaginationAndPrefixFilter(t *testing.T) {
 	asc.bundles["bid-ext"] = &fakeASCBundle{ID: "bid-ext", Name: "Hello Widgets", Identifier: "dev.example.hello.widgets", Platform: "IOS", SeedID: "TEAM123456"}
 	asc.bundles["bid-main"] = &fakeASCBundle{ID: "bid-main", Name: "Hello", Identifier: "dev.example.hello", Platform: "UNIVERSAL", SeedID: "TEAM123456"}
 
-	found, err := asc.client().findBundleID(t.Context(), "dev.example.hello", []string{"IOS"})
+	found, err := asc.client().listBundleIDsByIdentifier(t.Context(), "dev.example.hello")
 	if err != nil {
-		t.Fatalf("findBundleID: %v", err)
+		t.Fatalf("listBundleIDsByIdentifier: %v", err)
 	}
-	if found == nil || found.ID != "bid-main" {
-		t.Fatalf("findBundleID returned %+v, want bid-main", found)
+	if len(found) != 1 || found[0].ID != "bid-main" {
+		t.Fatalf("listBundleIDsByIdentifier returned %+v, want [bid-main]", found)
 	}
 }
 
