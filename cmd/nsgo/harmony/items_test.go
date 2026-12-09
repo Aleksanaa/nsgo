@@ -60,7 +60,7 @@ var unsupportedItems = map[string]string{
 // unsupportedEvents are the events no HarmonyOS code reads or dispatches.
 var unsupportedEvents = map[string]string{
 	"pointers, gestures and drops": `EventMouseDown EventMouseEnter EventMouseLeave EventMouseMove EventMouseUp
-		EventPan EventPinch EventRotation EventWheel EventPressOutside
+		EventPan EventPinch EventRotation EventWheel EventVirtualScroll EventPressOutside
 		EventContextMenu EventFileDragEnter EventFileDragLeave EventFileDrop EventDragFilesEnd
 		EventPointerDelta EventPointerUnlocked`,
 	"keyboard, text and selection": `EventKeyPress EventCompositionChange

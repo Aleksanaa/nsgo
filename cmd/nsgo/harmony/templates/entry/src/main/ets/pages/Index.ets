@@ -309,7 +309,6 @@ interface TabBarItemSpec {
   t: string;
   i?: string;
   d?: string;
-  id?: string;
 }
 
 interface TabBarBadgeSpec {
@@ -4710,7 +4709,6 @@ struct TabBarView {
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
     .accessibilityText(this.tabAccessibility(item, idx))
-    .id(item.id ?? '')
   }
 
   build() {
@@ -4721,7 +4719,7 @@ struct TabBarView {
             TabContent() {
             }
             .tabBar(this.tabBarItem(item, idx))
-          }, (item: TabBarItemSpec, idx: number) => idx + ':' + item.t + ':' + (item.d ?? '').length + ':' + (item.id ?? ''))
+          }, (item: TabBarItemSpec, idx: number) => idx + ':' + item.t + ':' + (item.d ?? '').length)
         }
         .vertical(this.isVertical())
         .barMode(BarMode.Fixed)
