@@ -146,7 +146,7 @@ var layers = []struct {
 	{"gamepad", []string{"core", "internal/driver", "internal/platform/objcblock"}},
 	// Apps calling Apple frameworks NSGo does not wrap get the backends' own block bridge, main-thread queue and autorelease pools, forwarded rather than copied.
 	{"apple", []string{"internal/platform/apple", "internal/platform/objcblock"}},
-	{"gpu", []string{"core", "internal/driver", "internal/shader", "internal/shader/wgsl", "internal/shaderir/"}},
+	{"gpu", []string{"core", "internal/driver", "internal/logging", "internal/shader", "internal/shader/wgsl", "internal/shaderir/"}},
 	{"desktop/locales", []string{"core", "i18n"}},
 	{"desktop", []string{"core"}},
 	{"updater/locales", []string{"core", "i18n"}},

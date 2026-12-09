@@ -100,9 +100,9 @@ type pipelineRefusal struct {
 	passIndex int
 }
 
-// reportRefusals delivers each refusal not reported before as an ErrInvalidDescriptor error, numbering passes from passOffset as the submitted frame does.
+// reportRefusals delivers each refusal not reported before as an ErrInvalidDescriptor error, numbering passes from passOffset as the submitted frame does. In non-release builds without an OnError callback, each refusal is logged once as a warning.
 func (d *Device) reportRefusals(refusals []pipelineRefusal, passOffset int) {
-	if d.onError == nil {
+	if d.onError == nil && !logUnhandledRefusals {
 		return
 	}
 	for _, r := range refusals {
@@ -117,7 +117,12 @@ func (d *Device) reportRefusals(refusals []pipelineRefusal, passOffset int) {
 		if r.label != "" {
 			name = fmt.Sprintf("pipeline %q", r.label)
 		}
-		d.onError(Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("render pass %d: %s does not fit the pass's attachments, so its draws are skipped: %s", passOffset+r.passIndex, name, r.detail)})
+		msg := fmt.Sprintf("render pass %d: %s does not fit the pass's attachments, so its draws are skipped: %s", passOffset+r.passIndex, name, r.detail)
+		if d.onError != nil {
+			d.onError(Error{Code: ErrInvalidDescriptor, Message: msg})
+		} else {
+			logRefusal(msg)
+		}
 	}
 }
 
