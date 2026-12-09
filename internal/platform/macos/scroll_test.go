@@ -156,7 +156,7 @@ func TestTheIndicatorShowsOnlyForTheUsersScrolls(t *testing.T) {
 		check("trackpad motion after compensation", 665, true)
 		gesture(phaseCancelled, 0)
 
-		v.wheelBy(0, -20, 0)
+		v.wheelBy(0, -20, 0, false)
 		check("a mouse wheel", 645, true)
 
 		// A trackpad gesture pulled past the top springs back as the fingers lift.

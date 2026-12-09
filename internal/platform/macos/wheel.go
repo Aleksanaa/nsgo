@@ -216,8 +216,9 @@ func (s *surface) wheelEvent(event objc.ID) bool {
 	case momentum != 0:
 		return s.momentumEvent(momentum, dx, dy, at)
 	case phase == 0:
-		dx, dy = wheelPoints(dx, dy, objc.Send[bool](event, sel("hasPreciseScrollingDeltas")))
-		return s.wheelStep(dx, dy, at)
+		precise := objc.Send[bool](event, sel("hasPreciseScrollingDeltas"))
+		dx, dy = wheelPoints(dx, dy, precise)
+		return s.wheelStep(dx, dy, at, precise)
 	}
 	return s.gestureEvent(event, phase, dx, dy, at)
 }
@@ -270,7 +271,7 @@ func (s *surface) gestureTarget(dx, dy driver.Points) *view {
 // scroll stays on its view while the pointer is over it, as in browsers:
 // an inner view passing under the pointer does not take it over, and its
 // view reaching an edge does not hand the rest to an outer one.
-func (s *surface) wheelStep(dx, dy driver.Points, at time.Duration) bool {
+func (s *surface) wheelStep(dx, dy driver.Points, at time.Duration, precise bool) bool {
 	if dx == 0 && dy == 0 {
 		return true
 	}
@@ -285,7 +286,7 @@ func (s *surface) wheelStep(dx, dy driver.Points, at time.Duration) bool {
 		return false
 	}
 	w.latch, w.horizontal, w.last = v, horizontal, at
-	v.wheelBy(dx, dy, at)
+	v.wheelBy(dx, dy, at, precise)
 	return true
 }
 
@@ -328,7 +329,7 @@ func (s *surface) gestureEvent(event objc.ID, phase uint, dx, dy driver.Points, 
 	if phase&(phaseBegan|phaseChanged) != 0 {
 		g := w.gesture
 		if g == nil {
-			return s.wheelStep(dx, dy, at) // changes without a beginning: synthesized
+			return s.wheelStep(dx, dy, at, true) // changes without a beginning: synthesized
 		}
 		if g.passed {
 			return false
@@ -395,7 +396,7 @@ func (s *surface) gestureEvent(event objc.ID, phase uint, dx, dy driver.Points, 
 		g.owned = true
 		g.total.X, g.total.Y = g.total.X+dx, g.total.Y+dy
 		g.velocity.Add(at, g.total)
-		g.view.wheelBy(dx, dy, at)
+		g.view.wheelBy(dx, dy, at, true)
 		return true
 	}
 	if phase&(phaseEnded|phaseCancelled) != 0 {

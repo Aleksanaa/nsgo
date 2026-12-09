@@ -1086,10 +1086,11 @@ func (v *view) wheelBegin() {
 }
 
 // wheelBy scrolls by wheel deltas (dx, dy) of an event at at. Outside a
-// gesture it is a mouse wheel's, which eases there over
+// gesture, discrete mouse-wheel line turns (precise false) ease there over
 // scrollbar.Animation, as on Windows and Linux, unless the user turned
-// animation effects off, and settles by itself once it stops.
-func (v *view) wheelBy(dx, dy driver.Points, at time.Duration) {
+// animation effects off; precise pixel-delta streams (such as smooth wheels
+// or smooth-scrolling utilities) move directly. Both settle once they stop.
+func (v *view) wheelBy(dx, dy driver.Points, at time.Duration, precise bool) {
 	s := v.sc
 	if s.config.Behavior.NoScroll {
 		return
@@ -1106,11 +1107,22 @@ func (v *view) wheelBy(dx, dy driver.Points, at time.Duration) {
 	lo, hi := v.limits()
 	d, pos := v.wheelDelta(dx, dy), v.pos()
 	var to driver.Points
-	if p.gesture {
+	switch {
+	case p.gesture:
 		// Trackpads stretch past the edges, as macOS's do.
 		p.raw += d
 		to = scrollbar.Dragged(p.raw, lo, hi, v.viewport(), !s.config.Behavior.NoBounces)
-	} else {
+	case precise || v.surface.motionReduced() || apple.Msg(v.native, selWindow) == 0:
+		// Precise pixel deltas (already eased or continuous), reduced motion,
+		// and views outside a window move directly without easing again.
+		if p.duration > 0 && (p.to-pos)*d < 0 {
+			p.total = 0
+		}
+		p.duration = 0
+		// Past an edge (the spinner's room), wheels only move back.
+		to = min(max(pos+d, min(lo, pos)), max(hi, pos))
+		p.raw = to
+	default:
 		// Turns while the wheel eases go on from where it is going, so
 		// fast turns keep their distance; a reversed one from what shows.
 		base := pos
@@ -1133,12 +1145,9 @@ func (v *view) wheelBy(dx, dy driver.Points, at time.Duration) {
 	}
 	p.total += d
 	p.last = mediaTime()
-	switch {
-	case p.gesture:
+	if p.gesture {
 		v.feed(to, at)
-	case v.surface.motionReduced() || apple.Msg(v.native, selWindow) == 0:
-		// No frames come out of a window.
-		p.duration = 0
+	} else if p.duration == 0 {
 		v.moveTo(to)
 	}
 	v.tickOn()

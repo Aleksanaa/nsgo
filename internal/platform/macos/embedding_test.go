@@ -349,6 +349,9 @@ func TestEmbeddedScrollMouseWheelPassthrough(t *testing.T) {
 			f.surface.wheels.latch = nil
 			// Point (150, 175) is inside vscroll (y=100..250 in embedded view).
 			f.sendScroll(150, 175, 0, -4, false, 0, 0)
+			if p := f.vScroll.sc.phase; p.duration > 0 {
+				f.vScroll.tickScroll(p.start + p.duration)
+			}
 			if got := f.vScroll.pos(); got <= 0 {
 				t.Fatalf("inner vertical scroll view did not scroll: pos=%v, want > 0", got)
 			}
@@ -412,6 +415,9 @@ func TestEmbeddedScrollMouseWheelPassthrough(t *testing.T) {
 			f.hScroll.scrollTo(driver.Point{X: 100}, false)
 			f.surface.wheels.latch = nil
 			f.sendScroll(150, 310, -4, 0, false, 0, 0)
+			if p := f.hScroll.sc.phase; p.duration > 0 {
+				f.hScroll.tickScroll(p.start + p.duration)
+			}
 			if got := f.hScroll.pos(); got <= 100 {
 				t.Fatalf("horizontal inner scroll did not scroll: pos=%v, want > 100", got)
 			}
