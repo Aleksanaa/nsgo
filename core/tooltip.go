@@ -67,6 +67,65 @@ func (t *Tree) mountTooltip(cx *Scope, n *node, tip Node) {
 	})
 }
 
+// spanTooltip shows the Tooltip of the span of a text the mouse rests
+// on, above the line of the span under it, as mountTooltip shows a
+// view's; one serves every span of the text.
+type spanTooltip struct {
+	cx  *Scope
+	tip Node // the span's, which made builds again as it changes
+	// made counts the tooltips shown, and anchor is the line's box in the
+	// surface.
+	made   *Signal[int]
+	anchor *Signal[Bounds]
+	shown  *Signal[bool]
+	stop   func() bool
+}
+
+// mountSpanTooltip makes the tooltip host of text n's spans, inside n,
+// beside its attachments.
+func (t *Tree) mountSpanTooltip(cx *Scope, n *node) *spanTooltip {
+	s := &Scope{}
+	cx.adopt(s)
+	st := &spanTooltip{cx: s, made: NewSignal(s, 0), anchor: NewSignal(s, Bounds{}), shown: NewSignal(s, false)}
+	content := t.newNode(0, n, s)
+	content.ownExtra().tooltipOwner = n
+	content.ownProps().ElementsHidden = true
+	t.within(s, func() {
+		t.mount(s, content, Overlay{AnchorBounds: st.anchor.Get, Placement: PlaceTop, Offset: 4, Margin: 4, PointerEvents: PointerEventsNone,
+			StyleFunc: func() Style {
+				if !st.shown.Get() {
+					return Style{Display: DisplayNone}
+				}
+				return Style{}
+			},
+			Children: []Node{Dynamic(func(*Scope) Node {
+				st.made.Get()
+				return st.tip
+			})}})
+	})
+	return st
+}
+
+// show shows tip above line, a box in the surface, once the mouse has
+// rested there for tooltipDelay on desktops.
+func (st *spanTooltip) show(tip Node, line Bounds) {
+	st.hide()
+	st.tip = tip
+	st.made.Set(st.made.GetUntracked() + 1)
+	st.anchor.Set(line)
+	if st.cx.Env().Desktop() {
+		st.stop = st.cx.AfterFunc(tooltipDelay, func() { st.stop = nil; st.shown.Set(true) })
+	}
+}
+
+func (st *spanTooltip) hide() {
+	if st.stop != nil {
+		st.stop()
+		st.stop = nil
+	}
+	st.shown.Set(false)
+}
+
 // tooltipHooks are what a view's tooltip hears: show as the pointer
 // comes onto the view, hide as it leaves or, where the view takes presses
 // already, presses, and focus as the keyboard moves the focus onto the

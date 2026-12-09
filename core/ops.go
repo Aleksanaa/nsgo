@@ -306,13 +306,18 @@ func (t *Tree) setText(cx *Scope, n *node, v Text) {
 	if v.SpansFunc != nil {
 		spans = v.SpansFunc()
 	}
-	// Attachments are views of the text's, made again.
+	// Attachments are views of the text's, made again, as is the host of
+	// its spans' tooltips.
 	for _, c := range n.children {
 		t.discard(c)
 	}
 	clear(n.children)
 	n.children = n.children[:0]
 	t.childrenChanged(n)
+	if tip := tn.spanTip(); tip != nil {
+		tip.cx.Dispose()
+		tn.mouse.tip = nil
+	}
 	clear(tn.spans)
 	tn.spans, tn.attachments = tn.spans[:0], 0
 	for _, sp := range spans {
@@ -342,8 +347,8 @@ func (t *Tree) setText(cx *Scope, n *node, v Text) {
 			s = sp.ContentFunc()
 		}
 		style, cls := t.spanStyle(n, sp.Class, style)
-		tn.spans = append(tn.spans, spanNode{content: s, style: style, press: sp.OnPress, long: sp.OnLongPress, cls: cls})
-		t.listenForSpan(n, sp)
+		tn.spans = append(tn.spans, textSpan(sp, s, style, cls))
+		t.listenForSpan(cx, n, &tn.spans[len(tn.spans)-1])
 	}
 	tn.content, tn.maxLines, tn.ellipsize = content, v.MaxLines, v.EllipsizeMode
 	tn.noScale, tn.maxScale = v.NoFontScaling, v.MaxFontSizeMultiplier

@@ -38,6 +38,7 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 
 - `SpansFunc` rebuilds spans as signals change, updating only what differs.
 - A span's `Background` and `CornerRadius` draw a box behind its words.
+- A span's `Style.Hover`, `OnMouseEnter`, `OnMouseLeave` and `Tooltip` follow the mouse on its words, as one run across the lines it wraps onto.
 - `Attachment` puts a view, such as an icon or chip, inside the line. Set `Style.VerticalAlign` (or `align-baseline`, `align-text-top`, `align-text-bottom`, `align-middle`, `align-center`) to position it against the surrounding font; `core.VerticalAlignCenter` centers fixed-height chips on the font's ascent/descent box rather than CSS `middle`'s x-height midpoint (the web approximates `VerticalAlignCenter` as CSS `middle`):
 
 ```go

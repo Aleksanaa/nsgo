@@ -650,6 +650,9 @@ type textNode struct {
 	baseline *textBaseline
 	// attachments counts the spans that are attachments.
 	attachments int
+	// mouse follows the mouse on its spans, made for the first that
+	// follows it.
+	mouse *spanMouse
 	// selectable is the text's own Selectable, over the UserSelect it
 	// inherits.
 	selectable Selectable
@@ -798,6 +801,9 @@ type spanNode struct {
 	style    Style
 	press    func(PressEvent)
 	long     func(PressEvent)
+	enter    func(MouseEvent)
+	leave    func(MouseEvent)
+	tip      Node
 	attach   *node        // the view of an attachment
 	cls      *spanClasses // its classes, when it has any
 	// made is, for an attachment a SpansFunc mounted, the span its view was made of, which the spans that follow keep the view for when they hold the same; scope owns that view.
@@ -2529,8 +2535,8 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 			t.hasAttachments = true
 		} else {
 			style, cls := t.spanStyle(n, sp.Class, sp.Style)
-			n.text.spans = append(n.text.spans, spanNode{content: sp.Content, style: style, press: sp.OnPress, long: sp.OnLongPress, cls: cls})
-			t.listenForSpan(n, sp)
+			n.text.spans = append(n.text.spans, textSpan(sp, sp.Content, style, cls))
+			t.listenForSpan(cx, n, &n.text.spans[len(n.text.spans)-1])
 		}
 		if sp.ContentFunc != nil {
 			cx.renderEffect(func() {
@@ -2555,6 +2561,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 					n.text.spans[i].style = s
 					n.text.stale = true
 					t.markResolve(n)
+					t.listenForSpan(cx, n, &n.text.spans[i])
 				}
 			})
 		}
@@ -2582,14 +2589,18 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 				same = spans[i].Content == old.content && (old.cls == nil) == (spans[i].Class == "") &&
 					(old.cls == nil || old.cls.list.class == spans[i].Class) && reflect.DeepEqual(spans[i].Style, own) &&
 					(spans[i].OnPress == nil) == (old.press == nil) &&
-					(spans[i].OnLongPress == nil) == (old.long == nil)
+					(spans[i].OnLongPress == nil) == (old.long == nil) &&
+					(spans[i].OnMouseEnter == nil) == (old.enter == nil) &&
+					(spans[i].OnMouseLeave == nil) == (old.leave == nil) &&
+					(spans[i].Tooltip == nil) == (old.tip == nil)
 			}
 			if same {
-				// The presses cannot be compared: the latest take them.
+				// The handlers and tooltips cannot be compared: the latest take them.
 				for i, sp := range spans {
 					if sp.Attachment == nil {
-						n.text.spans[i].press, n.text.spans[i].long = sp.OnPress, sp.OnLongPress
-						t.listenForSpan(n, sp)
+						old := &n.text.spans[i]
+						old.press, old.long, old.enter, old.leave, old.tip = sp.OnPress, sp.OnLongPress, sp.OnMouseEnter, sp.OnMouseLeave, sp.Tooltip
+						t.listenForSpan(cx, n, old)
 					}
 				}
 				return
@@ -2609,8 +2620,8 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 			for _, sp := range spans {
 				if sp.Attachment == nil {
 					style, cls := t.spanStyle(n, sp.Class, sp.Style)
-					n.text.spans = append(n.text.spans, spanNode{content: sp.Content, style: style, press: sp.OnPress, long: sp.OnLongPress, cls: cls})
-					t.listenForSpan(n, sp)
+					n.text.spans = append(n.text.spans, textSpan(sp, sp.Content, style, cls))
+					t.listenForSpan(cx, n, &n.text.spans[len(n.text.spans)-1])
 					continue
 				}
 				j := keptAttachment(olds, kept, sp)
@@ -3220,6 +3231,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		if n.tip != nil {
 			call(n.tip.hide)
 		}
+		if tip := n.text.spanTip(); tip != nil {
+			call(tip.hide)
+		}
 	case driver.EventPressUp:
 		t.setState(n, statePressed, false)
 		press(h.pressUp)
@@ -3235,8 +3249,14 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		if n.tip != nil {
 			call(n.tip.hide)
 		}
+		if n.text != nil {
+			t.hoverSpan(n, ev, true)
+		}
 	case driver.EventMouseMove:
 		mouse(h.mouseMove)
+		if n.text != nil {
+			t.hoverSpan(n, ev, false)
+		}
 	case driver.EventFocus:
 		t.setState(n, stateFocused, true)
 		t.focusReported(n, true)
@@ -3530,18 +3550,146 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	}
 }
 
-// spanAt returns the span holding byte offset i of the text.
-// listenForSpan has text n listen to the presses span sp takes, which
-// come with the offset of the span.
-func (t *Tree) listenForSpan(n *node, sp Span) {
-	if sp.OnPress != nil && n.h.press == nil {
+// textSpan returns the node of span sp, no attachment, showing content
+// styled style.
+func textSpan(sp Span, content string, style Style, cls *spanClasses) spanNode {
+	return spanNode{content: content, style: style, press: sp.OnPress, long: sp.OnLongPress,
+		enter: sp.OnMouseEnter, leave: sp.OnMouseLeave, tip: sp.Tooltip, cls: cls}
+}
+
+// spanMouse is where the mouse is on the spans of a text.
+type spanMouse struct {
+	// hovered is the index of the span the mouse is on plus one, 0 while
+	// it is on none, and leave what that span took as its OnMouseLeave
+	// then, which hears the mouse leave it whatever spans replaced it
+	// since.
+	hovered int
+	leave   func(MouseEvent)
+	// tip shows the spans' tooltips, made for the first.
+	tip *spanTooltip
+}
+
+// followsMouse reports whether the span hears the mouse on its
+// characters: for its hover style, its handlers or its tooltip.
+func (sp *spanNode) followsMouse() bool {
+	return sp.attach == nil && (sp.style.Hover != nil || sp.enter != nil || sp.leave != nil || sp.tip != nil)
+}
+
+// listenForSpan has text n listen to what span sp takes: its presses,
+// which come with the offset of the span, and the mouse on it, which n
+// follows itself (hoverSpan), with the tooltip host its tooltip needs.
+func (t *Tree) listenForSpan(cx *Scope, n *node, sp *spanNode) {
+	if sp.press != nil && n.h.press == nil {
 		n.ownHandlers().press = func(PressEvent) {}
 	}
-	if sp.OnLongPress != nil && n.h.longPress == nil {
+	if sp.long != nil && n.h.longPress == nil {
 		n.ownHandlers().longPress = func(PressEvent) {}
+	}
+	if !sp.followsMouse() {
+		return
+	}
+	if n.h.mouseMove == nil {
+		h := n.ownHandlers()
+		h.mouseMove, h.mouseLeave = func(MouseEvent) {}, func(MouseEvent) {}
+	}
+	m := n.text.mouse
+	if m == nil {
+		m = &spanMouse{}
+		n.text.mouse = m
+	}
+	if sp.tip != nil && m.tip == nil {
+		m.tip = t.mountSpanTooltip(cx, n)
 	}
 }
 
+// hoverSpan moves the mouse of text n onto the span under ev's point, or
+// off its spans when off is set: the span it leaves and the one it
+// enters restyle and hear it, and the tooltip follows.
+func (t *Tree) hoverSpan(n *node, ev driver.Event, off bool) {
+	tn, m := n.text, n.text.mouse
+	if m == nil {
+		return
+	}
+	k, line := -1, Bounds{}
+	if !off {
+		k, line = tn.spanUnder(ev.Point)
+	}
+	if k+1 == m.hovered {
+		return
+	}
+	restyle := func(i int) {
+		if i >= 0 && i < len(tn.spans) && tn.spans[i].style.Hover != nil {
+			tn.stale = true
+			t.markResolve(n)
+		}
+	}
+	e := mouseOf(ev)
+	restyle(m.hovered - 1)
+	leave := m.leave
+	m.hovered, m.leave = k+1, nil
+	if m.tip != nil {
+		m.tip.hide()
+	}
+	if leave != nil {
+		t.within(n.owner, func() { leave(e) })
+	}
+	if k < 0 {
+		return
+	}
+	sp := &tn.spans[k]
+	restyle(k)
+	m.leave = sp.leave
+	if enter := sp.enter; enter != nil {
+		t.within(n.owner, func() { enter(e) })
+	}
+	if sp.tip != nil && m.tip != nil {
+		b := t.surfaceBounds(n)
+		line.Origin.X += b.Origin.X
+		line.Origin.Y += b.Origin.Y
+		m.tip.show(sp.tip, line)
+	}
+}
+
+// spanTip returns the tooltip host of the text's spans, nil without
+// one or without a text.
+func (tn *textNode) spanTip() *spanTooltip {
+	if tn == nil || tn.mouse == nil {
+		return nil
+	}
+	return tn.mouse.tip
+}
+
+// spanUnder returns the index of the span following the mouse whose
+// characters lie under p, a point in the text's view, with the box of
+// the line of it there, in the view; -1 off them.
+func (tn *textNode) spanUnder(p Point) (int, Bounds) {
+	if tn.layout == nil {
+		return -1, Bounds{}
+	}
+	p.X -= tn.shownBox.Origin.X
+	p.Y -= tn.shownBox.Origin.Y
+	text := tn.text.Text
+	// The caret nearest p stands at either edge of the character under it.
+	at := driver.UTF16Offset(text, driver.HitTest(tn.layout, p).Offset)
+	for k, sp := range tn.text.Spans {
+		if k >= len(tn.spans) {
+			break
+		}
+		if sp.Hidden || at < sp.Start || at > sp.End || !tn.spans[k].followsMouse() {
+			continue
+		}
+		for _, b := range driver.RangeRects(tn.layout, driver.UTF16Units(text, sp.Start), driver.UTF16Units(text, sp.End), nil) {
+			if b.Contains(p) {
+				b.Origin.X += tn.shownBox.Origin.X
+				b.Origin.Y += tn.shownBox.Origin.Y
+				return k, b
+			}
+		}
+	}
+	return -1, Bounds{}
+}
+
+// spanAt returns the span holding byte offset i of the text.
 func (tn *textNode) spanAt(i int) *spanNode {
 	for k, sp := range tn.text.Spans {
 		if i >= sp.Start && i < sp.End && k < len(tn.spans) {
@@ -3858,7 +4006,7 @@ func (n *node) events() driver.EventMask {
 	bit(driver.EventPress, h.press != nil || n.labelTarget() != nil)
 	bit(driver.EventLongPress, h.longPress != nil)
 	// A press hides the tooltip of a view that takes presses.
-	bit(driver.EventPressDown, h.pressDown != nil || pressStyled || n.tip != nil && h.press != nil)
+	bit(driver.EventPressDown, h.pressDown != nil || pressStyled || (n.tip != nil || n.text.spanTip() != nil) && h.press != nil)
 	bit(driver.EventPressUp, h.pressUp != nil || pressStyled)
 	bit(driver.EventMouseEnter, h.mouseEnter != nil || s.Hover != nil || group || peer || n.tip != nil || watched&classHovered != 0)
 	bit(driver.EventMouseLeave, h.mouseLeave != nil || s.Hover != nil || group || peer || n.tip != nil || watched&classHovered != 0)

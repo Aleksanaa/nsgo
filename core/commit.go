@@ -785,7 +785,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 			}
 			if len(tn.spans) > 0 {
 				var b strings.Builder
-				for _, sp := range tn.spans {
+				for k, sp := range tn.spans {
 					start := b.Len()
 					if w := sp.attach; w != nil {
 						b.WriteRune(driver.AttachmentRune)
@@ -803,6 +803,9 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 						}
 						at.Spans = append(at.Spans, driver.TextSpan{Start: start, End: b.Len(), Style: ts, Cursor: sp.style.Cursor, Copy: sp.content, CopyItem: copyItem})
 						continue
+					}
+					if sp.style.Hover != nil && tn.mouse != nil && k == tn.mouse.hovered-1 {
+						sp.style = sp.style.Merge(*sp.style.Hover)
 					}
 					own := sp.style.inherit(inherited)
 					b.WriteString(own.TextTransform.Apply(sp.content))
@@ -878,7 +881,14 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		t.prepareInput(n)
 	}
 	if n.text != nil {
-		return // its children are attachments, which it resolved
+		// Its attachments it resolved; the host of its spans' tooltip
+		// resolves as a view's children do.
+		for _, c := range n.children {
+			if c.attach == nil && (kids || c.unresolved || c.resolveKids) {
+				t.resolve(c, inherited, kids)
+			}
+		}
+		return
 	}
 	for _, c := range n.children {
 		if kids || c.unresolved || c.resolveKids {

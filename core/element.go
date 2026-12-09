@@ -411,13 +411,21 @@ type Span struct {
 	Class       string
 	Content     string
 	ContentFunc func() string
-	// Style's text fields merge over the Text's. Background and CornerRadius draw a box behind the span's characters on each line, and BackgroundInsetTop and BackgroundInsetBottom inset that box vertically. Cursor overrides the containing Text's cursor over these characters when it is not Auto. Opacity fades the span's characters, their decorations and background, as a reply's new words fade in, without laying the text out again.
+	// Style's text fields merge over the Text's. Background and CornerRadius draw a box behind the span's characters on each line, and BackgroundInsetTop and BackgroundInsetBottom inset that box vertically. Cursor overrides the containing Text's cursor over these characters when it is not Auto. Opacity fades the span's characters, their decorations and background, as a reply's new words fade in, without laying the text out again. Hover merges over the rest while the mouse is on the span's characters, on whichever of its lines.
 	Style     Style
 	StyleFunc func() Style
 	// OnPress and OnLongPress take the presses on the span's characters,
 	// over the Text's.
 	OnPress     func(PressEvent)
 	OnLongPress func(PressEvent)
+	// OnMouseEnter and OnMouseLeave follow the mouse onto the span's
+	// characters and off them, as one run across its lines.
+	OnMouseEnter, OnMouseLeave func(MouseEvent)
+	// Tooltip shows above the line of the span under the mouse, as a
+	// View's Tooltip does for the pointer: once it has rested on the
+	// span's characters for half a second on desktops, until it leaves
+	// them or presses.
+	Tooltip Node
 	// Attachment, when set, is a view in the text's lines in place of Content: laid out at its content size, it wraps with the words around it and takes its own presses. Style is then its view's style, and Style.VerticalAlign places it in its line, else the VerticalAlign of the one view Attachment makes; aligned to the baseline, the first text line inside the view supplies its baseline, and an Em canvas puts its own baseline on the line's (Canvas.Em). Content is then what copying text takes in its place, as a formula copies as its TeX, and without it a copy leaves the attachment out; screen readers read the attachment's labels instead. When a Text's SpansFunc runs again, each attachment the new spans hold again, with the same Class and Style, keeps its view, whatever text lies around it and wherever it moves among the others; only the new ones are made, and those the spans no longer hold go. An attachment is the same as the same pointer, or as an equal value of a type that compares; a Func, or a struct holding a func or a slice, as View does, is never the same, so a SpansFunc that should keep such an attachment's view gives a pointer to it, made once.
 	Attachment Node
 	// CopyItem supplies extra clipboard representations (such as application/mathml+xml and text/x-tex) when a selection copies this single attachment; Content still supplies its plain text.
