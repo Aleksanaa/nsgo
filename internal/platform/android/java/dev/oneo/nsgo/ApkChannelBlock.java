@@ -6,7 +6,6 @@ import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 
 /**
  * Reads NSGo's install channel entry from an APK Signature Scheme v2 Signing
@@ -43,7 +42,7 @@ final class ApkChannelBlock {
             byte[] footer = new byte[24];
             raf.seek(cdOffset - 24);
             raf.readFully(footer);
-            if (!Arrays.equals(footer, 8, 24, BLOCK_MAGIC, 0, 16)) return null;
+            if (!hasBlockMagic(footer)) return null;
 
             long footerSize = ByteBuffer.wrap(footer, 0, 8).order(ByteOrder.LITTLE_ENDIAN).getLong();
             if (footerSize < 24 || footerSize > MAX_BLOCK_SIZE) return null;
@@ -77,6 +76,14 @@ final class ApkChannelBlock {
             }
             return null;
         }
+    }
+
+    private static boolean hasBlockMagic(byte[] footer) {
+        if (footer.length < 8 + BLOCK_MAGIC.length) return false;
+        for (int i = 0; i < BLOCK_MAGIC.length; i++) {
+            if (footer[8 + i] != BLOCK_MAGIC[i]) return false;
+        }
+        return true;
     }
 
     private static int findEocd(byte[] tail) {

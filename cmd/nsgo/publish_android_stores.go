@@ -177,7 +177,8 @@ func publishAndroidChannelStores(ctx context.Context, o androidStorePublishOptio
 		return nil
 	}
 
-	for _, req := range plans {
+	publishers := make([]androidStorePublisher, len(plans))
+	for i, req := range plans {
 		pub := o.clients[req.Store]
 		if pub == nil {
 			pub, err = newAndroidStorePublisherFromEnv(req.Store)
@@ -185,7 +186,11 @@ func publishAndroidChannelStores(ctx context.Context, o androidStorePublishOptio
 				return err
 			}
 		}
-		res, err := pub.publish(ctx, req)
+		publishers[i] = pub
+	}
+
+	for i, req := range plans {
+		res, err := publishers[i].publish(ctx, req)
 		if err != nil {
 			return err
 		}
@@ -1201,7 +1206,7 @@ func mapToURLValues(m map[string]string) url.Values {
 func doStoreJSON(client *http.Client, req *http.Request, op string, dst any) error {
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s: %w", op, err)
+		return fmt.Errorf("%s: %w", op, scrubStoreURLError(err))
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -1221,4 +1226,19 @@ func doStoreJSON(client *http.Client, req *http.Request, op string, dst any) err
 		}
 	}
 	return nil
+}
+
+func scrubStoreURLError(err error) error {
+	var urlErr *url.Error
+	if !errors.As(err, &urlErr) || urlErr.URL == "" {
+		return err
+	}
+	parsed, parseErr := url.Parse(urlErr.URL)
+	if parseErr != nil {
+		return &url.Error{Op: urlErr.Op, URL: "<redacted>", Err: urlErr.Err}
+	}
+	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return &url.Error{Op: urlErr.Op, URL: parsed.String(), Err: urlErr.Err}
 }

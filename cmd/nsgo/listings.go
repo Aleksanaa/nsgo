@@ -326,11 +326,17 @@ func publishWithContext(ctx context.Context, o publishOptions, path string) erro
 		return errors.New("publish: -android-channel and -release-notes require an Android channel store (appgallery, xiaomi, oppo, vivo or taptap)")
 	}
 	if len(listingTargets) == 0 {
-		if o.platform != "" || o.version != "" || o.track != "" || o.playRelease.versionCode != "" {
-			return errors.New("publish: -platform, -version, -track and -version-code apply only to appstore and play store listings")
-		}
-		if len(channelTargets) == 0 && o.playRelease != (playListingReleaseOptions{}) {
-			return errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play")
+		if wantMicrosoft && len(channelTargets) == 0 {
+			if o.playRelease != (playListingReleaseOptions{}) {
+				return errors.New("publish: -version-code and -changes-not-sent-for-review require Google Play")
+			}
+			if o.platform != "" || o.version != "" || o.track != "" {
+				return errors.New("publish: -platform, -version and -track do not apply to -store microsoft")
+			}
+		} else {
+			if o.platform != "" || o.version != "" || o.track != "" || o.playRelease.versionCode != "" {
+				return errors.New("publish: -platform, -version, -track and -version-code apply only to appstore and play store listings")
+			}
 		}
 	}
 	if len(listingTargets) > 0 && len(channelTargets) > 0 && strings.EqualFold(filepath.Ext(path), ".apk") {
