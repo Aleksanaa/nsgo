@@ -172,6 +172,9 @@ func (s *surface) openOverlayPanel(root, v *view) {
 	panel.Send(sel("setAcceptsMouseMovedEvents:"), true)
 	const transient, ignoresCycle, fullScreenAuxiliary = 1 << 3, 1 << 6, 1 << 8
 	panel.Send(sel("setCollectionBehavior:"), uint(transient|ignoresCycle|fullScreenAuxiliary))
+	if s.embedded {
+		panel.Send(selSetAppearance, s.native.Send(sel("appearance")))
+	}
 	host := objc.ID(classOverlayHost).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 1, 1))
 	panel.Send(sel("setContentView:"), host)
 	host.Send(selRelease)
@@ -184,6 +187,7 @@ func (s *surface) openOverlayPanel(root, v *view) {
 	}
 	overlayPanels = append(overlayPanels, p)
 	p.place()
+	v.reblendSubtree()
 	// A child window stays above its parent and moves with it.
 	const above = 1
 	s.window.Send(sel("addChildWindow:ordered:"), panel, above)
@@ -226,6 +230,7 @@ func (p *overlayPanel) close() {
 		if !s.closed {
 			if root := s.rootView(); root != nil && p.v.up == root {
 				apple.Msg(root.childHost(), selAddSubview, uintptr(p.v.native))
+				p.v.reblendSubtree()
 			}
 		}
 	}

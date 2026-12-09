@@ -177,9 +177,23 @@ func (f Fins) Chip() Finish { return f.shown().chip }
 // Glass is a bar floating over content: translucent, blurred, rimmed.
 func (f Fins) Glass() Finish { return f.floating(f.shown().glass) }
 
-// Menu is a floating panel (menus, the composer): glass, denser for
-// reading.
-func (f Fins) Menu() Finish { return f.floating(f.shown().menu) }
+// Menu is a floating popup panel (menus, popovers, dropdowns): opaque on
+// the theme's surface elsewhere, and macOS's system menu material with a
+// translucent tint on macOS, where anchored overlays render in their own
+// panels outside the window.
+func (f Fins) Menu() Finish {
+	p := f.cx.Palette()
+	fin := f.shown().menu
+	fin.Border = p.Border
+	if f.cx.Env().OS() == core.OSMacOS && !f.cx.Env().Simulated() {
+		fin.Background = Alpha(p.Surface, 0.45)
+		fin.Backdrop = []core.Filter{core.Blur(24)}
+		fin.BackdropMaterial = core.BackdropRegular
+		return fin
+	}
+	fin.Background = p.Surface
+	return fin
+}
 
 // Dialog is a modal panel over the dim: a deeper shadow than a menu's and
 // a solid rim, the page's color mixed with the text's, as a
@@ -223,18 +237,27 @@ func Mix(a, b core.Color, t float32) core.Color {
 }
 
 // Finish is a surface's light and depth: a gradient over its color, its
-// shadows, a rim and, for glass, a blur of what is behind.
+// shadows, a rim and, for glass, a blur and optional system material of
+// what is behind.
 type Finish struct {
-	Background core.Color
-	Gradients  []core.Gradient
-	Shadows    []core.BoxShadow
-	Border     core.Color
-	Backdrop   []core.Filter
+	Background       core.Color
+	Gradients        []core.Gradient
+	Shadows          []core.BoxShadow
+	Border           core.Color
+	Backdrop         []core.Filter
+	BackdropMaterial core.BackdropMaterial
 }
 
 // Style is the finish as a style to merge into a surface's.
 func (f Finish) Style() core.Style {
-	return core.Style{Background: f.Background, Gradients: f.Gradients, Shadows: f.Shadows, BorderColor: f.Border, BackdropFilters: f.Backdrop}
+	return core.Style{
+		Background:       f.Background,
+		Gradients:        f.Gradients,
+		Shadows:          f.Shadows,
+		BorderColor:      f.Border,
+		BackdropFilters:  f.Backdrop,
+		BackdropMaterial: f.BackdropMaterial,
+	}
 }
 
 // Over merges the finish into s, keeping what s sets.
@@ -269,7 +292,7 @@ var darkFinishes = finishes{
 	knob:   Finish{Shadows: shadows(Shadow(0, 1, 2, 0, Black(0.35)))},
 	pill:   Finish{Shadows: shadows(Shadow(0, 1, 2, 0, Black(0.4)))},
 	glass:  Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.3))), Backdrop: []core.Filter{core.Blur(20)}},
-	menu:   Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.3))), Backdrop: []core.Filter{core.Blur(24)}},
+	menu:   Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.3)))},
 	dialog: Finish{Shadows: shadows(Shadow(0, 8, 24, 0, Black(0.45))), Backdrop: []core.Filter{core.Blur(24)}},
 	scrim:  Finish{Background: Black(0.5)},
 }
@@ -279,7 +302,7 @@ var lightFinishes = finishes{
 	knob:   Finish{Shadows: shadows(Shadow(0, 1, 2, 0, Black(0.2)))},
 	pill:   Finish{Shadows: shadows(Shadow(0, 1, 2, 0, Black(0.14)))},
 	glass:  Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.14))), Backdrop: []core.Filter{core.Blur(20)}},
-	menu:   Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.14))), Backdrop: []core.Filter{core.Blur(24)}},
+	menu:   Finish{Shadows: shadows(Shadow(0, 4, 16, 0, Black(0.14)))},
 	dialog: Finish{Shadows: shadows(Shadow(0, 8, 24, 0, Black(0.2))), Backdrop: []core.Filter{core.Blur(24)}},
 	scrim:  Finish{Background: Black(0.18)},
 }

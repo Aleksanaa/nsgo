@@ -23,7 +23,10 @@ func (n *node) interactionLook(current driver.ViewStyle) *driver.InteractionLook
 	}
 	restVS := restStyle.viewStyle(n.frame.Size, n.color, n.rtl)
 	restVS.Clip = restVS.Clip || n.confines
-	restVS.Material, restVS.Elevation = n.material, n.elevation
+	if restVS.Material == 0 {
+		restVS.Material = n.material
+	}
+	restVS.Elevation = n.elevation
 	restVS.Hidden = current.Hidden
 	if restVS.Effects != nil || restVS.Transition != (driver.Transition{}) {
 		return nil

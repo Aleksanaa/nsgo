@@ -99,22 +99,46 @@ func (s *surface) setMaterial(m driver.WindowMaterial) {
 
 // A view's backdrop blur is a CABackdropLayer under its children whose Gaussian filter follows the style's radius, as CSS's backdrop-filter does; an NSVisualEffectView of the closest material when the view names an iOS material, whose strength AppKit sets by material, not radius; or Liquid Glass on macOS 26 and later. The view's background is a tint above the blur, where CSS has it. The Gaussian blur samples everything drawn under it, the view's own layer included, so that layer leaves the background to the tint (styleLayer); the material is opaque enough to hide it.
 
-// In a transparent window or panel, what is behind a view's material is the desktop and the other apps' windows, which only blending behind the window shows: a material there blends so, as the window's own material does. A layer's corner radius does not clip what a view blurs from behind the window, so a stretchable rounded mask keeps it within the view's corners, nothing showing outside them.
+// In a transparent window, panel or anchored overlay panel, what is behind a view's material is the desktop and the other apps' windows, which only blending behind the window shows: a material there blends so, as the window's own material does. A layer's corner radius does not clip what a view blurs from behind the window, so a stretchable rounded mask keeps it within the view's corners, nothing showing outside them.
 
 const blendingWithinWindow = 1
 
-// blending is the NSVisualEffectBlendingMode of a view's material in s: behind the window in a transparent one, else within it.
-func (s *surface) blending() int {
-	if s.transparent {
+// overlayPanel returns the overlayPanel showing v or an ancestor, nil when v shows in its surface's window.
+func (v *view) overlayPanel() *overlayPanel {
+	if len(overlayPanels) == 0 {
+		return nil
+	}
+	for cur := v; cur != nil; cur = cur.up {
+		if p := overlayPanelOf(cur); p != nil {
+			return p
+		}
+	}
+	return nil
+}
+
+// blending is the NSVisualEffectBlendingMode of v's material: behind the window in a transparent window or an overlay's panel, else within it.
+func (v *view) blending() int {
+	if v.surface != nil && v.surface.transparent || v.overlayPanel() != nil {
 		return blendingBehindWindow
 	}
 	return blendingWithinWindow
 }
 
+// hidesOwnBackground reports whether v's own layer leaves its background to v.tint: under a Gaussian blur, which would sample and double it, or under a behind-window material with a translucent tint, where the layer would paint behind the masked material.
+func (v *view) hidesOwnBackground(vs *driver.ViewStyle) bool {
+	if vs.Background == 0 {
+		return false
+	}
+	if blursByRadius(vs, drawsGlass(vs)) {
+		return true
+	}
+	return v.backdrop != 0 && !v.glass && !v.gaussian && v.blending() == blendingBehindWindow && vs.Background&0xff != 0xff
+}
+
 // maskBackdrop clips v's material, fitted to a w by h frame, to the corners of style vs: behind the window, which only a mask clips, a mask of the backdrop's radius, no more than half the frame's shorter side as Core Animation clamps the layer's corners, so a pill's mask is the pill the layer draws; within the window none, the layer's corners clipping it.
 func (v *view) maskBackdrop(vs *driver.ViewStyle, w, h float64) {
 	r := 0.0
-	if v.surface.blending() == blendingBehindWindow {
+	if v.blending() == blendingBehindWindow {
 		r = max(min(apple.BackdropRadius(vs), w/2, h/2), 0)
 	}
 	if r == v.backdropMask {
@@ -135,8 +159,40 @@ func (s *surface) reblend() {
 	for _, v := range s.views {
 		if v != nil && v.backdrop != 0 && !v.glass && !v.gaussian {
 			v.setBackdrop(v.viewStyle())
+			v.restyle()
 		}
 	}
+}
+
+// reblendSubtree updates the backdrop blending of v and its descendants after v moves into or out of an overlay panel.
+func (v *view) reblendSubtree() {
+	if v == nil || v.surface == nil {
+		return
+	}
+	for _, w := range v.surface.views {
+		if w == nil || w.backdrop == 0 || !w.inSubtree(v) {
+			continue
+		}
+		if w.glass {
+			if p := w.overlayPanel(); p != nil {
+				keepWindowGlassActive(p.panel)
+			}
+			continue
+		}
+		if !w.gaussian {
+			w.setBackdrop(w.viewStyle())
+			w.restyle()
+		}
+	}
+}
+
+func (v *view) inSubtree(root *view) bool {
+	for cur := v; cur != nil; cur = cur.up {
+		if cur == root {
+			return true
+		}
+	}
+	return false
 }
 
 // backdropMaterial is the NSVisualEffectMaterial of a backdrop material.
@@ -160,16 +216,25 @@ func backdropMaterial(m driver.BackdropMaterial) int {
 // no state of its own to set. The appearance is the window's, so its title
 // bar stays active too, for as long as it lives. Windows can opt out,
 // and a host's window is the host's to say.
+func keepWindowGlassActive(w objc.ID) bool {
+	if w == 0 {
+		return false
+	}
+	force := sel("_setForceMainAppearance:")
+	if !objc.Send[bool](w, sel("respondsToSelector:"), force) {
+		return false
+	}
+	w.Send(force, true)
+	return true
+}
+
 func (s *surface) keepGlassActive() {
 	if s.glassActive || s.nativeInactiveAppearance || s.embedded || s.window == 0 {
 		return
 	}
-	force := sel("_setForceMainAppearance:")
-	if !objc.Send[bool](s.window, sel("respondsToSelector:"), force) {
-		return
+	if keepWindowGlassActive(s.window) {
+		s.glassActive = true
 	}
-	s.window.Send(force, true)
-	s.glassActive = true
 }
 
 // fitBackdrop lays v's blur out for style vs.
@@ -262,6 +327,9 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 	}
 	if glass {
 		v.surface.keepGlassActive()
+		if p := v.overlayPanel(); p != nil {
+			keepWindowGlassActive(p.panel)
+		}
 		v.backdrop.Send(sel("setStyle:"), int(vs.Glass)-1)
 		v.backdrop.Send(sel("setCornerRadius:"), float64(max(vs.CornerRadius, vs.Corners.TopLeft)))
 		interactive := false
@@ -286,7 +354,7 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 		v.backdropLayer.Send(sel("setFilters:"), apple.BackdropFilters(vs.Effects.BackdropFilters))
 	} else {
 		v.backdrop.Send(selSetMaterial, backdropMaterial(vs.Material))
-		v.backdrop.Send(selSetBlendingMode, v.surface.blending())
+		v.backdrop.Send(selSetBlendingMode, v.blending())
 		v.backdrop.Send(selSetState, effectStateActive)
 		v.backdrop.Send(sel("setWantsLayer:"), true)
 	}

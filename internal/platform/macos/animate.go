@@ -426,8 +426,8 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		drawn.Clip = false
 		vs = &drawn
 	}
-	if blursByRadius(vs, drawsGlass(vs)) && vs.Background != 0 {
-		// The tint draws the background over the blur, which would blur the layer's own and show it twice.
+	if v.hidesOwnBackground(vs) {
+		// The tint draws the background over the blur or behind-window material.
 		drawn := *vs
 		drawn.Background = 0
 		vs = &drawn

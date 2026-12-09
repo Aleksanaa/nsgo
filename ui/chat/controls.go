@@ -290,13 +290,11 @@ func (p Picker) Render(cx *core.Scope) core.Node {
 		PopupStyleFunc: chatPopup(cx), Children: body}
 }
 
-// chatPopup is what a chat control's popover is drawn on: glass under the
-// page's color. It clips nothing, as a clip would take its shadow.
+// chatPopup is what a chat control's popover is drawn on: ui's menu
+// surface. It clips nothing, as a clip would take its shadow.
 func chatPopup(cx *core.Scope) func() core.Style {
 	return func() core.Style {
-		colors := tonesOf(cx)
-		menu := ui.FinOf(cx).Menu()
-		return chatGlass(ui.Alpha(colors.Background(), 0.92)).Merge(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, BorderColor: chatGlassEdge(cx, menu.Border), Shadows: menu.Shadows, Color: colors.Text()})
+		return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: tonesOf(cx).Text()})
 	}
 }
 

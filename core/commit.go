@@ -1568,7 +1568,10 @@ func (n *node) viewStyle() driver.ViewStyle {
 	vs := n.style.viewStyle(n.frame.Size, n.color, n.rtl)
 	// A confined owner's frame clips what it shows (Scope.Confine).
 	vs.Clip = vs.Clip || n.confines
-	vs.Material, vs.Elevation = n.material, n.elevation
+	if vs.Material == 0 {
+		vs.Material = n.material
+	}
+	vs.Elevation = n.elevation
 	if n.canvas != nil && n.canvas.drawing != nil && n.canvas.drawing.HasBackground() {
 		// Its drawing fills its shapes with the background.
 		vs.Background = 0

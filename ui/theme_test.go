@@ -103,13 +103,31 @@ func TestThemes(t *testing.T) {
 				}
 			}
 		}
-		var menu, pill, lightScrim, darkScrim Finish
+		var menu, winMenu, simMenu, pill, lightScrim, darkScrim Finish
 		darkDesktop := desktopEnv
 		darkDesktop.Dark = true
+		winDesktop := desktopEnv
+		winDesktop.OS = core.OSWindows
+		simDesktop := desktopEnv
+		simDesktop.Simulated = true
 		start(t, desktopEnv, func(cx *core.Scope) core.Node {
 			cx.SetTheme(theme)
 			return core.View{TestID: "finish", StyleFunc: func() core.Style {
 				menu, pill, lightScrim = FinOf(cx).Menu(), FinOf(cx).Pill(), FinOf(cx).Scrim()
+				return core.Style{}
+			}}
+		})
+		start(t, winDesktop, func(cx *core.Scope) core.Node {
+			cx.SetTheme(theme)
+			return core.View{TestID: "finish", StyleFunc: func() core.Style {
+				winMenu = FinOf(cx).Menu()
+				return core.Style{}
+			}}
+		})
+		start(t, simDesktop, func(cx *core.Scope) core.Node {
+			cx.SetTheme(theme)
+			return core.View{TestID: "finish", StyleFunc: func() core.Style {
+				simMenu = FinOf(cx).Menu()
 				return core.Style{}
 			}}
 		})
@@ -120,8 +138,16 @@ func TestThemes(t *testing.T) {
 				return core.Style{}
 			}}
 		})
-		if menu.Background != Alpha(theme.Light.Background, 0.92) || menu.Border != theme.Light.Border || pill.Background != theme.Light.Colors["raised"] {
-			t.Fatalf("finishes %v, %v do not follow the theme", menu, pill)
+		if menu.Background != Alpha(theme.Light.Surface, 0.45) || menu.Border != theme.Light.Border ||
+			menu.BackdropMaterial != core.BackdropRegular || len(menu.Backdrop) != 1 ||
+			pill.Background != theme.Light.Colors["raised"] {
+			t.Fatalf("macOS finishes %+v, %+v do not follow the theme", menu, pill)
+		}
+		for name, got := range map[string]Finish{"windows": winMenu, "simulated macOS": simMenu} {
+			if got.Background != theme.Light.Surface || got.Border != theme.Light.Border ||
+				got.BackdropMaterial != 0 || len(got.Backdrop) != 0 {
+				t.Fatalf("%s menu finish = %+v, want opaque Surface with no backdrop", name, got)
+			}
 		}
 		if lightScrim.Background != Black(0.18) || darkScrim.Background != Black(0.5) {
 			t.Fatalf("scrim finishes = light %v, dark %v; want %v, %v", lightScrim.Background, darkScrim.Background, Black(0.18), Black(0.5))

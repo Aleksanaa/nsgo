@@ -480,7 +480,13 @@ func (s *surface) applyAppearance() {
 	if a == driver.AppearanceSystem {
 		a = s.host
 	}
-	s.native.Send(sel("setAppearance:"), nsAppearance(a))
+	app := nsAppearance(a)
+	s.native.Send(selSetAppearance, app)
+	for _, p := range overlayPanels {
+		if p.s == s && p.panel != 0 {
+			p.panel.Send(selSetAppearance, app)
+		}
+	}
 }
 
 // nsAppearance is AppKit's appearance of a, nil for the system's.

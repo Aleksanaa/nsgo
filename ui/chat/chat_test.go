@@ -1000,6 +1000,45 @@ func TestChatGlassEdge(t *testing.T) {
 	}
 }
 
+func TestChatPopupSurfaceOpaqueElsewhereAndMenuGlassOnMacOS(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		env   core.Environment
+		glass bool
+	}{
+		{"macos", desktopEnv, true},
+		{"macos simulated", core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", Simulated: true}, false},
+		{"windows", core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US"}, false},
+		{"linux", core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop, Locale: "en-US"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var surface core.Color
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				surface = cx.Palette().Surface
+				return Picker{
+					TestID:   "picker",
+					Label:    func() string { return "Model" },
+					Selected: func() string { return "a" },
+					Options:  []Option{{ID: "a", Label: "Alpha"}},
+				}
+			}, nsgotest.Environment(tc.env))
+			app.Press("id:picker")
+			popup := app.Find("role:dialog").Style
+			if tc.glass {
+				if popup.Background != ui.Alpha(surface, 0.45) || popup.Material != core.BackdropRegular ||
+					popup.Glass != core.GlassNone || popup.Effects == nil || len(popup.Effects.BackdropFilters) != 1 {
+					t.Fatalf("macOS chat popup = %+v, want macOS menu glass", popup)
+				}
+				return
+			}
+			if popup.Background != surface || popup.Material != 0 || popup.Glass != core.GlassNone ||
+				(popup.Effects != nil && len(popup.Effects.BackdropFilters) != 0) {
+				t.Fatalf("%s chat popup = %+v, want opaque surface %#x with no backdrop", tc.name, popup, surface)
+			}
+		})
+	}
+}
+
 // historyStage is a Conversation of 160-point turns keyed by number, the last of which grows as a reply streams.
 type historyStage struct {
 	app   *nsgotest.App

@@ -256,7 +256,7 @@ func sameStyle(a, b *Style) bool {
 		a.OutlineStyle != b.OutlineStyle || a.Opacity != b.Opacity || a.Visibility != b.Visibility ||
 		a.Overflow != b.Overflow || a.OverflowX != b.OverflowX || a.OverflowY != b.OverflowY ||
 		a.ShadowColor != b.ShadowColor || a.ShadowOffset != b.ShadowOffset || a.ShadowRadius != b.ShadowRadius ||
-		a.GlassEffect != b.GlassEffect || a.GlassInteractive != b.GlassInteractive ||
+		a.BackdropMaterial != b.BackdropMaterial || a.GlassEffect != b.GlassEffect || a.GlassInteractive != b.GlassInteractive ||
 		a.BlendMode != b.BlendMode || a.TintColor != b.TintColor || a.Cursor != b.Cursor ||
 		a.ObjectPosition != b.ObjectPosition || a.VerticalAlign != b.VerticalAlign ||
 		a.Transform != b.Transform || a.TransformOrigin != b.TransformOrigin || a.TransformOriginZ != b.TransformOriginZ ||
@@ -427,6 +427,7 @@ func writeStyleHash(h *maphash.Hash, s *Style) {
 	maphash.WriteComparable(h, s.ShadowColor)
 	maphash.WriteComparable(h, s.ShadowOffset)
 	maphash.WriteComparable(h, s.ShadowRadius)
+	maphash.WriteComparable(h, s.BackdropMaterial)
 	maphash.WriteComparable(h, s.GlassEffect)
 	maphash.WriteComparable(h, s.GlassInteractive)
 	maphash.WriteComparable(h, s.BlendMode)

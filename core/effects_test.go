@@ -395,3 +395,40 @@ func TestGlassInteractiveMergeAndCommit(t *testing.T) {
 		t.Fatalf("after GlassNone: viewStyle = %+v, want GlassNone + !GlassInteractive", vs)
 	}
 }
+
+func TestBackdropMaterialStyleMergeAndCommit(t *testing.T) {
+	base := Style{BackdropMaterial: BackdropRegular, BackdropFilters: []Filter{Blur(24)}}
+	kept := base.Merge(Style{CornerRadius: 10})
+	if kept.BackdropMaterial != BackdropRegular || kept.CornerRadius != 10 {
+		t.Fatalf("kept = %+v, want BackdropRegular preserved", kept)
+	}
+	if vs := kept.viewStyle(Size{Width: 120, Height: 80}, 0, false); vs.Material != driver.BackdropRegular {
+		t.Fatalf("viewStyle Material = %v, want BackdropRegular", vs.Material)
+	}
+
+	var mat *Signal[BackdropMaterial]
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		mat = NewSignal(cx, BackdropRegular)
+		return View{Children: []Node{
+			Overlay{TestID: "popup", StyleFunc: func() Style {
+				return Style{Width: Pt(120), Height: Pt(80), BackdropFilters: []Filter{Blur(24)}, BackdropMaterial: mat.Get()}
+			}},
+			View{TestID: "ios-fallback", IOS: IOSViewProps{BackdropMaterial: BackdropThin},
+				Style: Style{Width: Pt(80), Height: Pt(40), BackdropFilters: []Filter{Blur(12)}}},
+		}}
+	})
+	b := h.commit()
+	popupID := h.find("popup").id
+	iosID := h.find("ios-fallback").id
+	if vs := viewStyles(b)[popupID]; vs == nil || vs.Material != driver.BackdropRegular {
+		t.Fatalf("overlay Material = %+v, want BackdropRegular", vs)
+	}
+	if vs := viewStyles(b)[iosID]; vs == nil || vs.Material != driver.BackdropThin {
+		t.Fatalf("IOS fallback Material = %+v, want BackdropThin", vs)
+	}
+	// Changing Style.BackdropMaterial emits an updated ItemViewStyle.
+	mat.Set(BackdropUltraThin)
+	if vs := viewStyles(h.commit())[popupID]; vs == nil || vs.Material != driver.BackdropUltraThin {
+		t.Fatalf("cleared Material = %+v, want BackdropUltraThin", vs)
+	}
+}
