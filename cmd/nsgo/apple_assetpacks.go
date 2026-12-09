@@ -107,7 +107,10 @@ func signIOSAssetDownloader(ctx context.Context, p *project, app, identity strin
 	if err != nil {
 		return err
 	}
-	entitlements, _ := profile["Entitlements"].(map[string]any)
+	entitlements, ok := profile["Entitlements"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("%s has no entitlements", rel(p.Sign.AssetPacksProfile))
+	}
 	appID, _ := entitlements["application-identifier"].(string)
 	if !profileAllows(appID, id) {
 		return fmt.Errorf("sign.asset_packs_profile is for %s, not %s", appID, id)

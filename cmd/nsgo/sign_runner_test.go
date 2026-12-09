@@ -361,3 +361,23 @@ func TestIOSExtensionsDropWildcardKeychainAccessGroups(t *testing.T) {
 		}
 	}
 }
+
+// TestIOSAssetDownloaderRefusesProfileWithoutEntitlements checks that a
+// profile without entitlements fails with an error rather than a panic.
+func TestIOSAssetDownloaderRefusesProfileWithoutEntitlements(t *testing.T) {
+	dir := t.TempDir()
+	p := &project{Dir: dir, Name: "Kando", ID: "ai.yldm.kando.mobile", Version: "1.0.0"}
+	profile := filepath.Join(dir, "assets.mobileprovision")
+	if err := os.WriteFile(profile, encodePlist(map[string]any{"Name": "assets"}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.Sign.AssetPacksProfile = profile
+	app := filepath.Join(dir, "Kando.app")
+	if err := os.MkdirAll(assetDownloaderAppex(app), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := signIOSAssetDownloader(context.Background(), p, app, "Apple Distribution: Example")
+	if err == nil || !strings.Contains(err.Error(), "has no entitlements") {
+		t.Fatalf("signIOSAssetDownloader = %v, want a missing entitlements error", err)
+	}
+}
