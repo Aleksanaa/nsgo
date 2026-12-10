@@ -171,7 +171,7 @@ func gridAlignAndPositionItem(node Node, order uint32, gridArea Rect[float32], c
 	var keywordMeasured Size[Opt]
 	if okW && okH && kw.measure && kh.measure && !position.isOutOfFlow() {
 		keywordMeasured = sizeSome(measureChildSizeBoth(node, noneSize, cbOpts,
-			Size[AvailableSpace]{kw.available, kh.available}, inherentSize, Line[bool]{}))
+			Size[AvailableSpace]{kw.available, kh.available}, inherentSize))
 	}
 
 	width := styleSize.Width
@@ -231,11 +231,10 @@ func gridAlignAndPositionItem(node Node, order uint32, gridArea Rect[float32], c
 	// Lay the node out.
 	size := s
 	if position.isOutOfFlow() && (!s.Width.Valid || !s.Height.Valid) {
-		size = sizeSome(measureChildSizeBoth(node, s, cbOpts, spacesDefinite(areaMinusMargins), inherentSize,
-			Line[bool]{}))
+		size = sizeSome(measureChildSizeBoth(node, s, cbOpts, spacesDefinite(areaMinusMargins), inherentSize))
 	}
 
-	out := performChildLayout(node, size, cbOpts, spacesDefinite(areaMinusMargins), inherentSize, Line[bool]{})
+	out := performChildLayout(node, size, cbOpts, spacesDefinite(areaMinusMargins), inherentSize)
 
 	// The final size.
 	final := sizeClamp(optsUnwrapOr(size, out.size), minSize, maxSize)

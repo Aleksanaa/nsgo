@@ -324,7 +324,7 @@ func flexComputePreliminary(n Node, in layoutInput) layoutOutput {
 		child := n.Child(order)
 		if child.Style().Display == DisplayNone {
 			child.LayoutState().Unrounded = Layout{Order: uint32(order)}
-			performChildLayout(child, noneSize, noneSize, maxContentSpaces, contentSize, Line[bool]{})
+			performChildLayout(child, noneSize, noneSize, maxContentSpaces, contentSize)
 		}
 	}
 

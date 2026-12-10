@@ -188,7 +188,7 @@ func resolveAbsoluteSizingKeywords(n Node, known *Size[Opt], sizeStyle Size[Leng
 	// If both axes need measuring, measure them in one call.
 	if okW && okH && kw.measure && kh.measure {
 		measured := measureChildSizeBoth(n, noneSize, sizeSome(area),
-			Size[AvailableSpace]{kw.available, kh.available}, mode, Line[bool]{})
+			Size[AvailableSpace]{kw.available, kh.available}, mode)
 		*known = sizeSome(measured)
 		return
 	}

@@ -409,7 +409,7 @@ func computeGridLayout(n Node, in layoutInput) layoutOutput {
 		// Hidden children.
 		if cs.Display == DisplayNone {
 			child.LayoutState().Unrounded = Layout{Order: order}
-			performChildLayout(child, noneSize, noneSize, maxContentSpaces, inherentSize, Line[bool]{})
+			performChildLayout(child, noneSize, noneSize, maxContentSpaces, inherentSize)
 			order++
 			continue
 		}

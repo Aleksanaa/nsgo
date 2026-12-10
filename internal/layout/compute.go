@@ -306,32 +306,28 @@ func measureChildSize(n Node, known, parentSize Size[Opt], available Size[Availa
 }
 
 // measureChildSizeBoth returns a child's size on both axes.
-func measureChildSizeBoth(n Node, known, parentSize Size[Opt], available Size[AvailableSpace], mode sizingMode,
-	collapsible Line[bool]) Size[float32] {
+func measureChildSizeBoth(n Node, known, parentSize Size[Opt], available Size[AvailableSpace], mode sizingMode) Size[float32] {
 	return computeChildLayout(n, layoutInput{
-		knownDimensions:               known,
-		knownDimensionsAreDefinite:    Size[bool]{true, true},
-		parentSize:                    parentSize,
-		availableSpace:                available,
-		sizingMode:                    mode,
-		axis:                          requestBoth,
-		runMode:                       computeSize,
-		verticalMarginsAreCollapsible: collapsible,
+		knownDimensions:            known,
+		knownDimensionsAreDefinite: Size[bool]{true, true},
+		parentSize:                 parentSize,
+		availableSpace:             available,
+		sizingMode:                 mode,
+		axis:                       requestBoth,
+		runMode:                    computeSize,
 	}).size
 }
 
 // performChildLayout lays out a child's subtree.
-func performChildLayout(n Node, known, parentSize Size[Opt], available Size[AvailableSpace], mode sizingMode,
-	collapsible Line[bool]) layoutOutput {
+func performChildLayout(n Node, known, parentSize Size[Opt], available Size[AvailableSpace], mode sizingMode) layoutOutput {
 	return computeChildLayout(n, layoutInput{
-		knownDimensions:               known,
-		knownDimensionsAreDefinite:    Size[bool]{true, true},
-		parentSize:                    parentSize,
-		availableSpace:                available,
-		sizingMode:                    mode,
-		axis:                          requestBoth,
-		runMode:                       performLayout,
-		verticalMarginsAreCollapsible: collapsible,
+		knownDimensions:            known,
+		knownDimensionsAreDefinite: Size[bool]{true, true},
+		parentSize:                 parentSize,
+		availableSpace:             available,
+		sizingMode:                 mode,
+		axis:                       requestBoth,
+		runMode:                    performLayout,
 	})
 }
 

@@ -452,7 +452,7 @@ func computeBlockInner(n Node, in layoutInput, isRoot bool) layoutOutput {
 		child := n.Child(i)
 		if child.Style().Display == DisplayNone {
 			child.LayoutState().Unrounded = Layout{Order: uint32(i)}
-			performChildLayout(child, noneSize, noneSize, maxContentSpaces, inherentSize, Line[bool]{})
+			performChildLayout(child, noneSize, noneSize, maxContentSpaces, inherentSize)
 		}
 	}
 

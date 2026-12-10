@@ -507,7 +507,7 @@ func layoutOofBox(candidate oofCandidate, areaSize Size[float32], areaOffset Poi
 	if optsBoth(known) {
 		finalSize = optsUnwrapOr(known, Size[float32]{})
 	} else {
-		measured := measureChildSizeBoth(node, known, areaOpts, available, contentSize, Line[bool]{})
+		measured := measureChildSizeBoth(node, known, areaOpts, available, contentSize)
 		finalSize = optsUnwrapOr(known, measured)
 	}
 	finalSize = sizeClamp(finalSize, minSize, maxSize)
