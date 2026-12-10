@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-en-dark.jpg">
-    <img src="../../website/src/assets/screens/desktop-en-light.jpg" alt="La demo Stocks de la galería en macOS" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/screens/desktop-en-dark.jpg">
+    <img src="../../docs/assets/screens/desktop-en-light.jpg" alt="La demo Stocks de la galería en macOS" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-en-dark.jpg">
-    <img src="../../website/src/assets/screens/phone-en-light.jpg" alt="La lista de componentes de la galería en un teléfono" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/screens/phone-en-dark.jpg">
+    <img src="../../docs/assets/screens/phone-en-light.jpg" alt="La lista de componentes de la galería en un teléfono" width="21.6%">
   </picture>
 </p>
 

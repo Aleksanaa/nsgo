@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-zh-dark.jpg">
-    <img src="../../website/src/assets/screens/desktop-zh-light.jpg" alt="macOS 上 gallery 的 Stocks 示例" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/screens/desktop-zh-dark.jpg">
+    <img src="../../docs/assets/screens/desktop-zh-light.jpg" alt="macOS 上 gallery 的 Stocks 示例" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-zh-dark.jpg">
-    <img src="../../website/src/assets/screens/phone-zh-light.jpg" alt="手机上 gallery 的组件列表" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/screens/phone-zh-dark.jpg">
+    <img src="../../docs/assets/screens/phone-zh-light.jpg" alt="手机上 gallery 的组件列表" width="21.6%">
   </picture>
 </p>
 

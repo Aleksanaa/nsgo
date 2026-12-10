@@ -36,19 +36,20 @@ order: 56
 
 ## 网站
 
-`website/` 中的网站由 Astro 集成 [nsgo-website](https://github.com/nsgo-dev/nsgo-website) 按 `website/site.config.ts` 中的设置构建，需要 [Bun](https://bun.com) 1.4 或更新版本：
+nsgo.dev 的源码在 [nsgo-website](https://github.com/nsgo-dev/nsgo-website)，它构建时从本仓库读取 `docs/public/`、`benchmark/results/`、`examples/gallery` 和 `examples/previews`。在这里合并改动不会发布网站，要由维护者手动运行 [Website workflow](https://github.com/nsgo-dev/nsgo-website/actions/workflows/website.yml)。要自己运行网站，需要 [Bun](https://bun.com) 1.4 或更新版本：
 
 ```sh
-cd website
+git clone https://github.com/nsgo-dev/nsgo-website
+cd nsgo-website/source
 bun install
 bun run dev    # 访问 http://localhost:4321/
 bun run build  # 类型检查并构建，与部署时相同
 ```
 
-`website/README.md` 说明了网站如何构建和发布。
+把 `NSGO_WEBSITE_REPOS` 设为一个文件夹，其中的 `<folder>/nsgo-dev/nsgo` 是你的检出，就能看到自己的改动，而不是 `main` 的内容。网站如何构建和发布，见它的 [README](https://github.com/nsgo-dev/nsgo-website#readme)。
 
 ## 面向智能体
 
-网站还为语言模型发布英文页面：`/llms.txt` 列出它们，`/llms-full.txt` 包含全部页面，`/docs/<page>.md` 是单个页面，链接都是绝对地址，代码块去掉了标记（`src/lib/llms.ts`）。它们随页面自动更新，无需额外步骤。
+网站还为语言模型发布英文页面：`/llms.txt` 列出它们，`/llms-full.txt` 包含全部页面，`/docs/<page>.md` 是单个页面，链接都是绝对地址，代码块去掉了标记（[`llms.ts`](https://github.com/nsgo-dev/nsgo-website/blob/main/source/src/lib/llms.ts)）。它们随页面自动更新，无需额外步骤。
 
 `skills/nsgo/` 是智能体用 `bunx skills add nsgo-dev/nsgo` 安装的技能：`SKILL.md` 写应用要遵循的规则，`references/` 在任务需要时阅读。当应用的写法、工具的命令、测试或打包发生变化时，在同一个改动中和文档一起更新它；只写智能体必须遵循的内容，其余链接到文档。`go tool nsgo test -run TestSkills .` 检查它的 front matter、链接以及其中提到的每个 NSGo 名称。

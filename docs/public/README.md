@@ -3,7 +3,8 @@
 The guides the website publishes at <https://nsgo.dev/docs/>,
 for people building apps with NSGo, then for authors of components and
 people working on NSGo. They read as they are on
-GitHub; `website/` builds them into the site.
+GitHub; [nsgo-website](https://github.com/nsgo-dev/nsgo-website) builds them into
+the site.
 
 - Each language's folder mirrors `en/` path for path. A page missing in a
   language shows the English one there, with a notice.

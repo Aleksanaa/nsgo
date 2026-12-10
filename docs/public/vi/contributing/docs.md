@@ -36,19 +36,20 @@ Tách trang bao gồm hai thứ mà người đọc tìm riêng, như mini progr
 
 ## Trang web
 
-Trang web trong `website/` được [nsgo-website](https://github.com/nsgo-dev/nsgo-website), một tích hợp Astro, build từ cài đặt trong `website/site.config.ts`. Nó cần [Bun](https://bun.com) 1.4 trở lên:
+Mã nguồn của nsgo.dev nằm trong [nsgo-website](https://github.com/nsgo-dev/nsgo-website), bản build của nó đọc `docs/public/`, `benchmark/results/`, `examples/gallery` và `examples/previews` từ repository này. Merge một thay đổi ở đây không phát hành nó: người bảo trì chạy [Website workflow](https://github.com/nsgo-dev/nsgo-website/actions/workflows/website.yml) bằng tay. Để tự chạy trang web, với [Bun](https://bun.com) 1.4 trở lên:
 
 ```sh
-cd website
+git clone https://github.com/nsgo-dev/nsgo-website
+cd nsgo-website/source
 bun install
 bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md` mô tả cách trang được build và phát hành.
+Đặt `NSGO_WEBSITE_REPOS` thành thư mục chứa bản checkout của bạn ở `<folder>/nsgo-dev/nsgo` để xem thay đổi của chính bạn thay vì `main`. [README](https://github.com/nsgo-dev/nsgo-website#readme) của trang web mô tả cách nó được build và phát hành.
 
 ## Cho agent
 
-Trang web cũng phát hành các trang tiếng Anh cho mô hình ngôn ngữ: `/llms.txt` liệt kê chúng, `/llms-full.txt` chứa tất cả và `/docs/<page>.md` chứa một trang, với liên kết tuyệt đối và không có dấu khối mã (`src/lib/llms.ts`). Chúng theo các trang mà không cần bước riêng.
+Trang web cũng phát hành các trang tiếng Anh cho mô hình ngôn ngữ: `/llms.txt` liệt kê chúng, `/llms-full.txt` chứa tất cả và `/docs/<page>.md` chứa một trang, với liên kết tuyệt đối và không có dấu khối mã ([`llms.ts`](https://github.com/nsgo-dev/nsgo-website/blob/main/source/src/lib/llms.ts)). Chúng theo các trang mà không cần bước riêng.
 
 `skills/nsgo/` là skill mà agent cài bằng `bunx skills add nsgo-dev/nsgo`: `SKILL.md` với các quy tắc mà ứng dụng tuân theo, và `references/` được đọc khi việc cần đến. Sửa nó cùng lúc với tài liệu khi những gì ứng dụng viết, lệnh của công cụ, kiểm thử hay đóng gói thay đổi; chỉ giữ những gì agent phải tuân theo và liên kết tài liệu cho phần còn lại. `go tool nsgo test -run TestSkills .` kiểm tra front matter, liên kết và mọi tên NSGo mà nó nhắc tới.

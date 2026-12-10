@@ -1,6 +1,6 @@
 name: CodeQL
 
-# Static analysis of the Go code, the JavaScript and TypeScript of the website and the tool's pages, and the workflows themselves, on main's pushes and weekly. It does not scan a pull request, as its three jobs would take runners the organization's repositories share on every push; a finding on main opens a code scanning alert.
+# Static analysis of the Go code, the JavaScript and TypeScript of the tool's pages, and the workflows themselves, on main's pushes and weekly. It does not scan a pull request, as its three jobs would take runners the organization's repositories share on every push; a finding on main opens a code scanning alert.
 # A scan reads the whole checkout, so a language whose files the push does not touch only repeats its last result. Each language names the paths it reads and skips a push that matches none; Go, which most changes touch, always scans.
 on:
   push:

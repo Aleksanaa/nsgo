@@ -36,19 +36,20 @@ order: 56
 
 ## 웹사이트
 
-`website/`의 웹사이트는 Astro 통합 [nsgo-website](https://github.com/nsgo-dev/nsgo-website)가 `website/site.config.ts`의 설정으로 빌드합니다. [Bun](https://bun.com) 1.4 이상이 필요합니다.
+nsgo.dev의 소스는 [nsgo-website](https://github.com/nsgo-dev/nsgo-website)에 있으며, 빌드할 때 이 저장소의 `docs/public/`, `benchmark/results/`, `examples/gallery`, `examples/previews`를 읽습니다. 여기에 변경을 병합해도 게시되지 않으며, 메인테이너가 [Website workflow](https://github.com/nsgo-dev/nsgo-website/actions/workflows/website.yml)를 직접 실행합니다. 사이트를 직접 실행하려면 [Bun](https://bun.com) 1.4 이상이 필요합니다.
 
 ```sh
-cd website
+git clone https://github.com/nsgo-dev/nsgo-website
+cd nsgo-website/source
 bun install
 bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md`에 사이트를 빌드하고 게시하는 방법이 있습니다.
+`NSGO_WEBSITE_REPOS`를 체크아웃이 `<folder>/nsgo-dev/nsgo`로 들어 있는 폴더로 설정하면 `main` 대신 자신의 변경을 볼 수 있습니다. 사이트를 빌드하고 게시하는 방법은 사이트의 [README](https://github.com/nsgo-dev/nsgo-website#readme)에 있습니다.
 
 ## 에이전트용
 
-웹사이트는 영어 페이지를 언어 모델용으로도 게시합니다. `/llms.txt`가 나열하고, `/llms-full.txt`가 모두를, `/docs/<page>.md`가 한 페이지를 절대 링크와 코드 블록 표시 없이 담습니다(`src/lib/llms.ts`). 페이지를 따라가므로 별도 단계가 없습니다.
+웹사이트는 영어 페이지를 언어 모델용으로도 게시합니다. `/llms.txt`가 나열하고, `/llms-full.txt`가 모두를, `/docs/<page>.md`가 한 페이지를 절대 링크와 코드 블록 표시 없이 담습니다([`llms.ts`](https://github.com/nsgo-dev/nsgo-website/blob/main/source/src/lib/llms.ts)). 페이지를 따라가므로 별도 단계가 없습니다.
 
 `skills/nsgo/`는 에이전트가 `bunx skills add nsgo-dev/nsgo`로 설치하는 스킬입니다. 앱이 따르는 규칙인 `SKILL.md`와 필요할 때 읽는 `references/`가 있습니다. 앱 작성법, 도구 명령, 테스트, 패키징이 바뀌면 문서와 같은 변경에서 스킬도 바꾸세요. 에이전트가 따라야 할 것만 두고 나머지는 문서로 연결합니다. `go tool nsgo test -run TestSkills .`가 front matter, 링크, 언급한 NSGo 이름을 확인합니다.

@@ -36,19 +36,20 @@ Divida uma página que cobre duas coisas que o leitor procura separadamente, com
 
 ## O site
 
-O site em `website/` é construído pelo [nsgo-website](https://github.com/nsgo-dev/nsgo-website), uma integração do Astro, a partir das configurações em `website/site.config.ts`. Ele precisa do [Bun](https://bun.com) 1.4 ou superior:
+O código-fonte do nsgo.dev está em [nsgo-website](https://github.com/nsgo-dev/nsgo-website), cujo build lê `docs/public/`, `benchmark/results/`, `examples/gallery` e `examples/previews` deste repositório. Mesclar uma mudança aqui não a publica: um mantenedor executa o [Website workflow](https://github.com/nsgo-dev/nsgo-website/actions/workflows/website.yml) manualmente. Para executar o site você mesmo, com [Bun](https://bun.com) 1.4 ou superior:
 
 ```sh
-cd website
+git clone https://github.com/nsgo-dev/nsgo-website
+cd nsgo-website/source
 bun install
 bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md` explica como o site é construído e publicado.
+Defina `NSGO_WEBSITE_REPOS` como uma pasta que contenha seu checkout em `<folder>/nsgo-dev/nsgo` para ver suas próprias mudanças em vez de `main`. O [README](https://github.com/nsgo-dev/nsgo-website#readme) do site explica como ele é construído e publicado.
 
 ## Para agentes
 
-O site também publica as páginas em inglês para modelos de linguagem: `/llms.txt` as lista, `/llms-full.txt` contém todas e `/docs/<page>.md` contém uma, com links absolutos e sem as marcas dos blocos de código (`src/lib/llms.ts`). Elas seguem as páginas sem passo próprio.
+O site também publica as páginas em inglês para modelos de linguagem: `/llms.txt` as lista, `/llms-full.txt` contém todas e `/docs/<page>.md` contém uma, com links absolutos e sem as marcas dos blocos de código ([`llms.ts`](https://github.com/nsgo-dev/nsgo-website/blob/main/source/src/lib/llms.ts)). Elas seguem as páginas sem passo próprio.
 
 `skills/nsgo/` é a skill que os agentes instalam com `bunx skills add nsgo-dev/nsgo`: `SKILL.md` com as regras que um app segue, e `references/` lidas quando uma tarefa precisa. Mude-a na mesma mudança que a documentação quando mudar o que um app escreve, os comandos da ferramenta, os testes ou o empacotamento; limite-a ao que um agente precisa seguir e aponte a documentação para o resto. `go tool nsgo test -run TestSkills .` verifica seu front matter, seus links e cada nome do NSGo que ela menciona.

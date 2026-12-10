@@ -56,7 +56,7 @@ jobs:
           code=false
           while IFS= read -r path; do
             case "$path" in
-              "" | docs/* | changelog.d/* | website/* | *.md) ;;
+              "" | docs/* | changelog.d/* | *.md) ;;
               *)
                 echo "$path is not a docs file, so the jobs for every system run."
                 code=true
@@ -77,7 +77,7 @@ jobs:
                 apple=true ;;
               # Code that only other platforms run, Android's Java and runtime included, and the docs. The untagged Go in these directories still compiles for macOS in check.yml's Build and vet job.
               internal/platform/android/* | internal/platform/windows/* | internal/platform/linux/* | internal/platform/web/* | internal/platform/harmonyos/* | internal/platform/miniprogram/* | \
-                docs/* | changelog.d/* | website/* | *.md)
+                docs/* | changelog.d/* | *.md)
                 ;;
               *)
                 apple=true ;;

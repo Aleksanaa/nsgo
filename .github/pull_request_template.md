@@ -16,7 +16,7 @@
 - [ ] Linux
 - [ ] Web
 - [ ] Mini programs
-- [ ] Docs or website only
+- [ ] Docs only
 
 ## Screenshots
 

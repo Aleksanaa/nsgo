@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-en-dark.jpg">
-    <img src="../../website/src/assets/screens/desktop-en-light.jpg" alt="Bản demo Stocks của gallery trên macOS" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/screens/desktop-en-dark.jpg">
+    <img src="../../docs/assets/screens/desktop-en-light.jpg" alt="Bản demo Stocks của gallery trên macOS" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-en-dark.jpg">
-    <img src="../../website/src/assets/screens/phone-en-light.jpg" alt="Danh sách component của gallery trên điện thoại" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/screens/phone-en-dark.jpg">
+    <img src="../../docs/assets/screens/phone-en-light.jpg" alt="Danh sách component của gallery trên điện thoại" width="21.6%">
   </picture>
 </p>
 

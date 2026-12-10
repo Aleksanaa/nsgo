@@ -43,12 +43,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/desktop-en-dark.jpg">
-    <img src="../../website/src/assets/screens/desktop-en-light.jpg" alt="macOS에서 실행한 갤러리의 Stocks 데모" width="75%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/screens/desktop-en-dark.jpg">
+    <img src="../../docs/assets/screens/desktop-en-light.jpg" alt="macOS에서 실행한 갤러리의 Stocks 데모" width="75%">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/screens/phone-en-dark.jpg">
-    <img src="../../website/src/assets/screens/phone-en-light.jpg" alt="휴대폰에서 본 갤러리의 컴포넌트 목록" width="21.6%">
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/screens/phone-en-dark.jpg">
+    <img src="../../docs/assets/screens/phone-en-light.jpg" alt="휴대폰에서 본 갤러리의 컴포넌트 목록" width="21.6%">
   </picture>
 </p>
 

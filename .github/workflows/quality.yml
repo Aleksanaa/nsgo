@@ -1,6 +1,6 @@
 name: Repository quality
 
-# Checks workflows, the install script, dependencies and backend duplication in the merge queue, which gates every change on them, and by hand. A pull request runs none of its jobs, so it takes no runner the organization's repositories share; it still starts the workflow, as the required check Workflow validation would otherwise never report and the pull request could not reach the queue, while a skipped job counts as passed. pr-triage.yml warns about the Android runtime's binaries.
+# Checks workflows, dependencies and backend duplication in the merge queue, which gates every change on them, and by hand. A pull request runs none of its jobs, so it takes no runner the organization's repositories share; it still starts the workflow, as the required check Workflow validation would otherwise never report and the pull request could not reach the queue, while a skipped job counts as passed. pr-triage.yml warns about the Android runtime's binaries.
 
 on:
   pull_request:
@@ -38,26 +38,6 @@ jobs:
           # Skip style suggestions, but fail on shell correctness warnings and errors.
           SHELLCHECK_OPTS: --severity=warning
         run: actionlint -color
-
-  install-script:
-    name: Install script (${{ matrix.os }})
-    if: ${{ github.event_name != 'pull_request' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # Linux runs it with dash and macOS with its own sh, BSD tar and shasum.
-        os: [ubuntu-24.04, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Lint website/public/install.sh, served at nsgo.dev/install.sh
-        if: runner.os == 'Linux'
-        run: shellcheck website/public/install.sh website/scripts/test-install.sh
-      - name: Install from fake releases served locally
-        run: sh website/scripts/test-install.sh
 
   platform-duplicates:
     name: Shared backend code

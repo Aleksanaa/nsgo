@@ -36,19 +36,20 @@ order: 56
 
 ## サイト
 
-`website/` のサイトは Astro の統合 [nsgo-website](https://github.com/nsgo-dev/nsgo-website) が `website/site.config.ts` の設定からビルドします。[Bun](https://bun.com) 1.4 以降が必要です。
+nsgo.dev のソースは [nsgo-website](https://github.com/nsgo-dev/nsgo-website) にあり、ビルド時にこのリポジトリの `docs/public/`、`benchmark/results/`、`examples/gallery`、`examples/previews` を読み込みます。ここで変更をマージしても公開はされず、メンテナーが [Website workflow](https://github.com/nsgo-dev/nsgo-website/actions/workflows/website.yml) を手動で実行します。自分でサイトを動かすには、[Bun](https://bun.com) 1.4 以降を用意して実行します。
 
 ```sh
-cd website
+git clone https://github.com/nsgo-dev/nsgo-website
+cd nsgo-website/source
 bun install
 bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md` にサイトのビルドと公開の方法があります。
+`NSGO_WEBSITE_REPOS` に、チェックアウトを `<folder>/nsgo-dev/nsgo` として置いたフォルダーを指定すると、`main` の代わりに自分の変更を表示できます。サイトのビルドと公開の方法は、サイトの [README](https://github.com/nsgo-dev/nsgo-website#readme) にあります。
 
 ## エージェント向け
 
-サイトは英語のページを言語モデル向けにも公開します。`/llms.txt` が一覧し、`/llms-full.txt` がすべてを、`/docs/<page>.md` が 1 ページを、絶対リンクとコードブロックの印なしで持ちます（`src/lib/llms.ts`）。ページに追従するので、別の手順はありません。
+サイトは英語のページを言語モデル向けにも公開します。`/llms.txt` が一覧し、`/llms-full.txt` がすべてを、`/docs/<page>.md` が 1 ページを、絶対リンクとコードブロックの印なしで持ちます（[`llms.ts`](https://github.com/nsgo-dev/nsgo-website/blob/main/source/src/lib/llms.ts)）。ページに追従するので、別の手順はありません。
 
 `skills/nsgo/` はエージェントが `bunx skills add nsgo-dev/nsgo` でインストールするスキルです。アプリが従う規則の `SKILL.md` と、必要なときに読む `references/` があります。アプリの書き方、ツールのコマンド、テスト、パッケージ化が変わったら、ドキュメントと同じ変更でスキルも変えてください。エージェントが従うべきことだけに絞り、残りはドキュメントにリンクします。`go tool nsgo test -run TestSkills .` がフロントマター、リンク、言及した NSGo の名前を確かめます。

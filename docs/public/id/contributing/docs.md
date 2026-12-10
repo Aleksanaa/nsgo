@@ -36,19 +36,20 @@ Pecah halaman yang membahas dua hal yang dicari pembaca secara terpisah, seperti
 
 ## Situs web
 
-Situs web di `website/` di-build oleh [nsgo-website](https://github.com/nsgo-dev/nsgo-website), integrasi Astro, dari pengaturan di `website/site.config.ts`. Ia butuh [Bun](https://bun.com) 1.4 atau lebih baru:
+Kode sumber nsgo.dev ada di [nsgo-website](https://github.com/nsgo-dev/nsgo-website), yang build-nya membaca `docs/public/`, `benchmark/results/`, `examples/gallery`, dan `examples/previews` dari repositori ini. Menggabungkan perubahan di sini tidak menerbitkannya: pengelola menjalankan [Website workflow](https://github.com/nsgo-dev/nsgo-website/actions/workflows/website.yml) secara manual. Untuk menjalankan situs sendiri, dengan [Bun](https://bun.com) 1.4 atau lebih baru:
 
 ```sh
-cd website
+git clone https://github.com/nsgo-dev/nsgo-website
+cd nsgo-website/source
 bun install
 bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md` menjelaskan cara situs di-build dan diterbitkan.
+Atur `NSGO_WEBSITE_REPOS` ke folder yang memuat checkout Anda sebagai `<folder>/nsgo-dev/nsgo` untuk melihat perubahan Anda sendiri, bukan `main`. [README](https://github.com/nsgo-dev/nsgo-website#readme) situs menjelaskan cara situs di-build dan diterbitkan.
 
 ## Untuk agen
 
-Situs web juga menerbitkan halaman bahasa Inggris untuk model bahasa: `/llms.txt` mendaftarnya, `/llms-full.txt` memuat semuanya, dan `/docs/<page>.md` memuat satu halaman, dengan tautan absolut dan tanpa tanda blok kode (`src/lib/llms.ts`). Semuanya mengikuti halaman tanpa langkah sendiri.
+Situs web juga menerbitkan halaman bahasa Inggris untuk model bahasa: `/llms.txt` mendaftarnya, `/llms-full.txt` memuat semuanya, dan `/docs/<page>.md` memuat satu halaman, dengan tautan absolut dan tanpa tanda blok kode ([`llms.ts`](https://github.com/nsgo-dev/nsgo-website/blob/main/source/src/lib/llms.ts)). Semuanya mengikuti halaman tanpa langkah sendiri.
 
 `skills/nsgo/` adalah skill yang dipasang agen dengan `bunx skills add nsgo-dev/nsgo`: `SKILL.md` berisi aturan yang diikuti aplikasi, dan `references/` yang dibaca bila tugas membutuhkannya. Ubah dalam perubahan yang sama dengan dokumentasi saat yang ditulis aplikasi, perintah alat, pengujian, atau pengemasan berubah; batasi pada yang harus diikuti agen dan tautkan dokumentasi untuk sisanya. `go tool nsgo test -run TestSkills .` memeriksa front matter-nya, tautannya, dan setiap nama NSGo yang disebutnya.

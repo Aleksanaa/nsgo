@@ -36,19 +36,20 @@ Okuyucunun ayrı ayrı aradığı iki şeyi kapsayan bir sayfayı, mini programl
 
 ## Web sitesi
 
-`website/` içindeki web sitesi, `website/site.config.ts` içindeki ayarlardan, bir Astro tümleştirmesi olan [nsgo-website](https://github.com/nsgo-dev/nsgo-website) tarafından derlenir. [Bun](https://bun.com) 1.4 veya daha yenisi gerekir:
+nsgo.dev'in kaynağı [nsgo-website](https://github.com/nsgo-dev/nsgo-website) deposundadır; derlemesi bu depodan `docs/public/`, `benchmark/results/`, `examples/gallery` ve `examples/previews` yollarını okur. Buradaki bir değişikliği birleştirmek onu yayınlamaz: bir bakımcı [Website workflow](https://github.com/nsgo-dev/nsgo-website/actions/workflows/website.yml) iş akışını elle çalıştırır. Siteyi kendiniz çalıştırmak için [Bun](https://bun.com) 1.4 veya daha yenisi gerekir:
 
 ```sh
-cd website
+git clone https://github.com/nsgo-dev/nsgo-website
+cd nsgo-website/source
 bun install
 bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md` sitenin nasıl derlenip yayınlandığını anlatır.
+`main` yerine kendi değişikliklerinizi görmek için `NSGO_WEBSITE_REPOS` değişkenini, kopyanızı `<folder>/nsgo-dev/nsgo` olarak içeren bir klasöre ayarlayın. Sitenin [README](https://github.com/nsgo-dev/nsgo-website#readme) dosyası nasıl derlenip yayınlandığını anlatır.
 
 ## Ajanlar için
 
-Web sitesi İngilizce sayfaları dil modelleri için de yayınlar: `/llms.txt` onları listeler, `/llms-full.txt` hepsini, `/docs/<page>.md` birini, mutlak bağlantılarla ve kod bloğu işaretleri olmadan içerir (`src/lib/llms.ts`). Kendi adımları olmadan sayfaları izlerler.
+Web sitesi İngilizce sayfaları dil modelleri için de yayınlar: `/llms.txt` onları listeler, `/llms-full.txt` hepsini, `/docs/<page>.md` birini, mutlak bağlantılarla ve kod bloğu işaretleri olmadan içerir ([`llms.ts`](https://github.com/nsgo-dev/nsgo-website/blob/main/source/src/lib/llms.ts)). Kendi adımları olmadan sayfaları izlerler.
 
 `skills/nsgo/`, ajanların `bunx skills add nsgo-dev/nsgo` ile kurduğu skill'dir: bir uygulamanın izlediği kurallarla `SKILL.md` ve bir görev gerektirdiğinde okunan `references/`. Bir uygulamanın yazdıkları, aracın komutları, test veya paketleme değiştiğinde onu belgelerle aynı değişiklikte güncelleyin; bir ajanın izlemesi gerekenlerle sınırlı tutun ve gerisi için belgelere bağlantı verin. `go tool nsgo test -run TestSkills .` ön bilgisini, bağlantılarını ve andığı her NSGo adını denetler.

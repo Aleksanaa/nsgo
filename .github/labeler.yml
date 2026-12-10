@@ -85,11 +85,6 @@ updater:
       - any-glob-to-any-file:
           - updater/**
 
-website:
-  - changed-files:
-      - any-glob-to-any-file:
-          - website/**
-
 ci:
   - changed-files:
       - any-glob-to-any-file:

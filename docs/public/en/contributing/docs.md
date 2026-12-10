@@ -36,19 +36,20 @@ Split a page that covers two things a reader looks for separately, as mini progr
 
 ## The website
 
-The website in `website/` is built by [nsgo-website](https://github.com/nsgo-dev/nsgo-website), an Astro integration, from the settings in `website/site.config.ts`. It needs [Bun](https://bun.com) 1.4 or later:
+The source of nsgo.dev is in [nsgo-website](https://github.com/nsgo-dev/nsgo-website), whose build reads `docs/public/`, `benchmark/results/`, `examples/gallery` and `examples/previews` from this repository. Merging a change here does not publish it: a maintainer runs the [Website workflow](https://github.com/nsgo-dev/nsgo-website/actions/workflows/website.yml) by hand. To run the site yourself, with [Bun](https://bun.com) 1.4 or later:
 
 ```sh
-cd website
+git clone https://github.com/nsgo-dev/nsgo-website
+cd nsgo-website/source
 bun install
 bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md` says how the site is built and published.
+Set `NSGO_WEBSITE_REPOS` to a folder that holds your checkout as `<folder>/nsgo-dev/nsgo` to see your own changes instead of `main`. The site's [README](https://github.com/nsgo-dev/nsgo-website#readme) says how it is built and published.
 
 ## For agents
 
-The website also publishes the English pages for language models: `/llms.txt` lists them, `/llms-full.txt` holds them all and `/docs/<page>.md` holds one, with absolute links and without the code blocks' marks (`src/lib/llms.ts`). They follow the pages with no step of their own.
+The website also publishes the English pages for language models: `/llms.txt` lists them, `/llms-full.txt` holds them all and `/docs/<page>.md` holds one, with absolute links and without the code blocks' marks ([`llms.ts`](https://github.com/nsgo-dev/nsgo-website/blob/main/source/src/lib/llms.ts)). They follow the pages with no step of their own.
 
 `skills/nsgo/` is the skill agents install with `bunx skills add nsgo-dev/nsgo`: `SKILL.md` with the rules an app follows, and `references/` read when a task needs them. Change it in the same change as the docs when what an app writes, the tool's commands, testing or packaging change; keep it to what an agent must follow and link the docs for the rest. `go tool nsgo test -run TestSkills .` checks its front matter, its links and every name of NSGo's it mentions.

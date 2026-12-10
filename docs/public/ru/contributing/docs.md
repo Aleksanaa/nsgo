@@ -36,19 +36,20 @@ order: 56
 
 ## Сайт
 
-Сайт в `website/` собирает [nsgo-website](https://github.com/nsgo-dev/nsgo-website), интеграция Astro, по настройкам из `website/site.config.ts`. Ему нужен [Bun](https://bun.com) 1.4 или новее:
+Исходный код nsgo.dev находится в [nsgo-website](https://github.com/nsgo-dev/nsgo-website): его сборка читает `docs/public/`, `benchmark/results/`, `examples/gallery` и `examples/previews` из этого репозитория. Слияние изменения здесь его не публикует: сопровождающий запускает [Website workflow](https://github.com/nsgo-dev/nsgo-website/actions/workflows/website.yml) вручную. Чтобы запустить сайт у себя, нужен [Bun](https://bun.com) 1.4 или новее:
 
 ```sh
-cd website
+git clone https://github.com/nsgo-dev/nsgo-website
+cd nsgo-website/source
 bun install
 bun run dev    # at http://localhost:4321/
 bun run build  # type-check and build, as the deployment does
 ```
 
-`website/README.md` объясняет, как сайт собирается и публикуется.
+Укажите в `NSGO_WEBSITE_REPOS` папку, где ваша копия лежит как `<folder>/nsgo-dev/nsgo`, чтобы видеть свои изменения вместо `main`. [README](https://github.com/nsgo-dev/nsgo-website#readme) сайта объясняет, как он собирается и публикуется.
 
 ## Для агентов
 
-Сайт также публикует английские страницы для языковых моделей: `/llms.txt` их перечисляет, `/llms-full.txt` содержит все, а `/docs/<page>.md` — одну, с абсолютными ссылками и без пометок блоков кода (`src/lib/llms.ts`). Они следуют за страницами без отдельного шага.
+Сайт также публикует английские страницы для языковых моделей: `/llms.txt` их перечисляет, `/llms-full.txt` содержит все, а `/docs/<page>.md` — одну, с абсолютными ссылками и без пометок блоков кода ([`llms.ts`](https://github.com/nsgo-dev/nsgo-website/blob/main/source/src/lib/llms.ts)). Они следуют за страницами без отдельного шага.
 
 `skills/nsgo/` — навык, который агенты устанавливают через `bunx skills add nsgo-dev/nsgo`: `SKILL.md` с правилами, которым следует приложение, и `references/`, которые читаются, когда они нужны задаче. Меняйте его в том же изменении, что и документацию, когда меняется то, что пишет приложение, команды инструмента, тестирование или упаковка; ограничивайте его тем, чему должен следовать агент, а за остальным отсылайте к документации. `go tool nsgo test -run TestSkills .` проверяет его front matter, ссылки и каждое упомянутое имя NSGo.
