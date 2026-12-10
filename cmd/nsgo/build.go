@@ -2426,6 +2426,7 @@ func (p *project) webPage(base string, dev bool) map[string]any {
 	}
 	return map[string]any{
 		"Name":       p.Name,
+		"Title":      p.Web.Title,
 		"Lang":       html.EscapeString(p.I18n.Source),
 		"Reload":     dev,
 		"Base":       html.EscapeString(base),
@@ -2447,7 +2448,7 @@ var indexHTML = template.Must(template.New("index").Parse(`<!doctype html>
 {{.}}
 {{- end}}
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>{{.Name}}</title>
+{{$title := or .Title .Name}}<title>{{html $title}}</title>
 {{- with .Meta}}
 {{- if .Description}}
 <meta name="description" content="{{.Description}}">
@@ -2456,8 +2457,8 @@ var indexHTML = template.Must(template.New("index").Parse(`<!doctype html>
 <link rel="canonical" href="{{.URL}}">
 {{- end}}
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="{{.Title}}">
-<meta property="og:title" content="{{.Title}}">
+<meta property="og:site_name" content="{{html $.Name}}">
+<meta property="og:title" content="{{html $title}}">
 {{- if .Description}}
 <meta property="og:description" content="{{.Description}}">
 {{- end}}
@@ -2478,7 +2479,7 @@ var indexHTML = template.Must(template.New("index").Parse(`<!doctype html>
 <meta property="og:locale" content="{{.Locale}}">
 {{- end}}
 <meta name="twitter:card" content="{{.TwitterCard}}">
-<meta name="twitter:title" content="{{.Title}}">
+<meta name="twitter:title" content="{{html $title}}">
 {{- if .Description}}
 <meta name="twitter:description" content="{{.Description}}">
 {{- end}}

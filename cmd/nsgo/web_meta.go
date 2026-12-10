@@ -20,7 +20,6 @@ import (
 // section for search engines and link previews. All string fields are
 // HTML-escaped for text/template execution in indexHTML.
 type webMeta struct {
-	Title       string
 	Description string
 	URL         string
 	Image       string
@@ -78,14 +77,14 @@ func (p *project) checkWebMeta() error {
 }
 
 // webPageMeta builds the static page metadata for index.html from p.Web,
-// copying any share image through write. It returns nil when none of web.url,
-// web.description, web.image or web.locale is set so output stays unchanged.
+// copying any share image through write. It returns nil when none of web.title,
+// web.url, web.description, web.image or web.locale is set.
 func (p *project) webPageMeta(base string, write func(name string, data []byte) (string, error)) (*webMeta, error) {
 	rawURL := p.Web.URL
 	rawDesc := strings.TrimSpace(p.Web.Description)
 	rawImage := p.Web.Image
 	rawLocale := p.Web.Locale
-	if rawURL == "" && rawDesc == "" && rawImage == "" && rawLocale == "" {
+	if p.Web.Title == "" && rawURL == "" && rawDesc == "" && rawImage == "" && rawLocale == "" {
 		return nil, nil
 	}
 	if err := projectcfg.ValidateWebURL(rawURL); err != nil {
@@ -117,7 +116,6 @@ func (p *project) webPageMeta(base string, write func(name string, data []byte) 
 		card = "summary_large_image"
 	}
 	return &webMeta{
-		Title:       html.EscapeString(p.Name),
 		Description: html.EscapeString(rawDesc),
 		URL:         html.EscapeString(rawURL),
 		Image:       html.EscapeString(imageURL),

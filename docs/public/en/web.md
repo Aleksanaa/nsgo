@@ -42,13 +42,16 @@ For search results and link previews, set static metadata in `nsgo.yaml`:
 
 ```yaml
 web:
+  title: Notes — Offline and synced
   url: https://example.com/
   description: Your saved notes, offline and synced.
   image: assets/share.jpg
   locale: en_US
 ```
 
-`nsgo build -target web` writes `<meta name="description">`, `<link rel="canonical">`, Open Graph tags (`og:title` and `og:site_name` from `name`, `og:description`, `og:url`, `og:image` with its type and dimensions, `og:locale`) and Twitter card tags (`summary_large_image` when `web.image` is set, otherwise `summary`) into `index.html`, copying `web.image` (PNG, JPEG, WebP or GIF) with a content hash and making `og:image` absolute when `web.url` is set. `web.description` is also written to `manifest.webmanifest`. `nsgo check` reports a relative `web.url`, an invalid `web.locale` or a missing or unreadable `web.image`. Without these fields, `index.html` is unchanged.
+`web.title` sets the static `<title>`, `og:title` and `twitter:title` in the built `index.html`. Set it on its own if you only need a display title. When it is unset, the title falls back to `name`. The site name (`og:site_name`), launch branding and build output names still follow `name`.
+
+`web.description` adds a page description and goes into `manifest.webmanifest` too. `web.url` sets the canonical link and `og:url`. `web.image` (PNG, JPEG, WebP or GIF) is copied with a content hash, and its Open Graph tags include the type and dimensions. Its URL is absolute when `web.url` is set. Twitter cards use `summary_large_image` with an image and `summary` without one. `web.locale` sets `og:locale`. If none of these fields or `web.title` is set, the build omits the social tags. `nsgo check` reports a relative `web.url`, an invalid `web.locale` or a missing or unreadable `web.image`.
 
 `web.Head` updates the page's title and description while a view shows:
 

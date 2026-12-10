@@ -298,6 +298,8 @@ type WebConfig struct {
 	Public string `yaml:"public"`
 	// Storage is localstorage (default) or indexeddb.
 	Storage string `yaml:"storage"`
+	// Title is the static page and link preview title. It defaults to the app name.
+	Title string `yaml:"title"`
 	// URL is the canonical http or https URL of the published site (canonical link, og:url, and base for og:image).
 	URL string `yaml:"url"`
 	// Description is the page's static description for search engines and link previews.

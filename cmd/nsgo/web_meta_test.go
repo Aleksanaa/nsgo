@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"image"
@@ -8,6 +9,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -122,6 +124,7 @@ web:
   url: https://example.com/game/
   description: Play "now" & win <big>.
   image: assets/share.jpg
+  title: '建造大作战 <Game> & "Co"'
   locale: zh_CN
 `,
 	})
@@ -158,23 +161,20 @@ web:
 	}
 
 	var out bytes.Buffer
-	if err := indexHTML.Execute(&out, map[string]any{
-		"Name":   p.Name,
-		"Meta":   meta,
-		"Style":  "page.css",
-		"Exec":   "wasm_exec.js",
-		"Module": "mount.js",
-	}); err != nil {
+	page := p.webPage("", false)
+	page["Meta"] = meta
+	if err := indexHTML.Execute(&out, page); err != nil {
 		t.Fatal(err)
 	}
 	htmlOut := out.String()
 	wantImageURL := "https://example.com/game/" + imgName
 	wantTags := []string{
 		`<meta name="description" content="Play &#34;now&#34; &amp; win &lt;big&gt;.">`,
+		`<title>建造大作战 &lt;Game&gt; &amp; &#34;Co&#34;</title>`,
 		`<link rel="canonical" href="https://example.com/game/">`,
 		`<meta property="og:type" content="website">`,
 		`<meta property="og:site_name" content="Bob&#39;s &lt;Game&gt; &amp; Co">`,
-		`<meta property="og:title" content="Bob&#39;s &lt;Game&gt; &amp; Co">`,
+		`<meta property="og:title" content="建造大作战 &lt;Game&gt; &amp; &#34;Co&#34;">`,
 		`<meta property="og:description" content="Play &#34;now&#34; &amp; win &lt;big&gt;.">`,
 		`<meta property="og:url" content="https://example.com/game/">`,
 		`<meta property="og:image" content="` + wantImageURL + `">`,
@@ -183,7 +183,7 @@ web:
 		`<meta property="og:image:height" content="630">`,
 		`<meta property="og:locale" content="zh_CN">`,
 		`<meta name="twitter:card" content="summary_large_image">`,
-		`<meta name="twitter:title" content="Bob&#39;s &lt;Game&gt; &amp; Co">`,
+		`<meta name="twitter:title" content="建造大作战 &lt;Game&gt; &amp; &#34;Co&#34;">`,
 		`<meta name="twitter:description" content="Play &#34;now&#34; &amp; win &lt;big&gt;.">`,
 		`<meta name="twitter:image" content="` + wantImageURL + `">`,
 	}
@@ -336,6 +336,7 @@ web:
 	}
 	wantAbs := "https://games.example.com/star/" + imgName
 	for _, want := range []string{
+		`<title>Star Runner</title>`,
 		`<meta name="description" content="Arcade space racer in WebAssembly.">`,
 		`<link rel="canonical" href="https://games.example.com/star/">`,
 		`<meta property="og:site_name" content="Star Runner">`,
@@ -347,6 +348,7 @@ web:
 		`<meta property="og:image:width" content="800">`,
 		`<meta property="og:image:height" content="420">`,
 		`<meta property="og:locale" content="en_US">`,
+		`<meta name="twitter:title" content="Star Runner">`,
 		`<meta name="twitter:card" content="summary_large_image">`,
 		`<meta name="twitter:image" content="` + wantAbs + `">`,
 	} {
@@ -392,6 +394,9 @@ web:
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(string(plainHTML), `<title>Star Runner</title>`) {
+		t.Errorf("plain index.html missing app name title:\n%s", plainHTML)
+	}
 	for _, unexpected := range []string{`name="description"`, `rel="canonical"`, `property="og:`, `name="twitter:`} {
 		if strings.Contains(string(plainHTML), unexpected) {
 			t.Errorf("plain index.html unexpectedly contains %q:\n%s", unexpected, plainHTML)
@@ -403,6 +408,74 @@ web:
 	}
 	if strings.Contains(string(plainManifest), `"description"`) {
 		t.Errorf("plain manifest.webmanifest unexpectedly contains description:\n%s", plainManifest)
+	}
+}
+
+func TestBuildWebTitleDoesNotRenamePackage(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles a tiny wasm binary")
+	}
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":  "module example.com/webtitle\n\ngo 1.27\n",
+		"main.go": "package main\nfunc main() {}\n",
+		"nsgo.yaml": `name: ci-status
+version: 1.2.3
+web:
+  title: 'CI 建造大作战 <prod> & "ops"'
+`,
+	})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Release = true
+	if _, err := buildPackages(t.Context(), p, []string{"web"}, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	out := filepath.Join(dir, "dist", "ci-status-1.2.3-web")
+	page, err := os.ReadFile(filepath.Join(out, "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const title = `CI 建造大作战 &lt;prod&gt; &amp; &#34;ops&#34;`
+	for _, want := range []string{
+		`<title>` + title + `</title>`,
+		`<meta property="og:title" content="` + title + `">`,
+		`<meta name="twitter:title" content="` + title + `">`,
+		`<meta name="twitter:card" content="summary">`,
+		`<meta property="og:site_name" content="ci-status">`,
+		`<div class="nsgo-launch-name">ci-status</div>`,
+	} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("index.html missing %s", want)
+		}
+	}
+	manifest, err := os.ReadFile(filepath.Join(out, "manifest.webmanifest"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m webManifest
+	if err := json.Unmarshal(manifest, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != "ci-status" || m.ShortName != "ci-status" {
+		t.Errorf("manifest name = %q, short_name = %q; want ci-status", m.Name, m.ShortName)
+	}
+
+	archive, err := zip.OpenReader(filepath.Join(dir, "dist", "releases", "ci-status-1.2.3-web.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	archivedPage, err := fs.ReadFile(archive, "index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(archivedPage, page) {
+		t.Error("archived index.html differs from the built page")
 	}
 }
 
