@@ -391,22 +391,26 @@ type dxgiAdapterDesc struct {
 	adapterLuidHigh       int32
 }
 
-func d3d11AdapterInfo(d3d *comObject) driver.GPUAdapterInfo {
-	if d3d == nil {
-		return driver.GPUAdapterInfo{}
-	}
+func readD3D11AdapterDesc(d3d *comObject, desc *dxgiAdapterDesc) error {
 	dxgiDev := d3d.query(&iidDXGIDevice)
 	if dxgiDev == nil {
-		return driver.GPUAdapterInfo{}
+		return errors.New("the Direct3D device has no DXGI device")
 	}
 	defer dxgiDev.release()
 	var adapter *comObject
-	if failed(dxgiDev.call(dxgiDeviceGetAdapter, uintptr(unsafe.Pointer(&adapter)))) || adapter == nil {
-		return driver.GPUAdapterInfo{}
+	if hr := dxgiDev.call(dxgiDeviceGetAdapter, uintptr(unsafe.Pointer(&adapter))); failed(hr) {
+		return hresultError("no DXGI adapter", hr)
 	}
 	defer adapter.release()
+	if hr := adapter.call(dxgiAdapterGetDesc, uintptr(unsafe.Pointer(desc))); failed(hr) {
+		return hresultError("could not describe the DXGI adapter", hr)
+	}
+	return nil
+}
+
+func d3d11AdapterInfo(d3d *comObject) driver.GPUAdapterInfo {
 	var desc dxgiAdapterDesc
-	if failed(adapter.call(dxgiAdapterGetDesc, uintptr(unsafe.Pointer(&desc)))) {
+	if d3d == nil || readD3D11AdapterDesc(d3d, &desc) != nil {
 		return driver.GPUAdapterInfo{}
 	}
 	return driver.GPUAdapterInfo{

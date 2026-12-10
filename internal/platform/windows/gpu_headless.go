@@ -43,6 +43,8 @@ func (headlessHost) NewGPUHeadless(cfg driver.GPUViewConfig, width, height int, 
 	return h, nil
 }
 
+var errD3D11SoftwareAdapter = errors.New("the Direct3D 11 adapter is the Microsoft Basic Render Driver (WARP)")
+
 // newGPUHeadless makes a Direct3D 11 device of no view whose surface is width by height pixels of cfg's depth and sample count, from any goroutine. emit reports its events on the goroutine that submits. It fails where the machine has no hardware Direct3D 11 adapter: WARP, Windows' software one, is no hardware GPU.
 func newGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent)) (*headlessGPU, error) {
 	if err := d3dCompile.Find(); err != nil {
@@ -51,6 +53,21 @@ func newGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driv
 	d3d, err := createD3D(d3dDriverHardware)
 	if err != nil {
 		return nil, err
+	}
+	return mountGPUHeadless(d3d, cfg, width, height, emit)
+}
+
+// mountGPUHeadless takes ownership of d3d, including on failure.
+func mountGPUHeadless(d3d *comObject, cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent)) (*headlessGPU, error) {
+	var desc dxgiAdapterDesc
+	if err := readD3D11AdapterDesc(d3d, &desc); err != nil {
+		d3d.release()
+		return nil, err
+	}
+	// Even D3D_DRIVER_TYPE_HARDWARE can return WARP on a GPU-less machine.
+	if desc.vendorID == 0x1414 && desc.deviceID == 0x008c {
+		d3d.release()
+		return nil, errD3D11SoftwareAdapter
 	}
 	// A device's immediate context takes one caller at a time; the lock below keeps that, and the protection keeps a debugger's or driver's thread out too.
 	if mt := d3d.query(&iidD3D11Multithread); mt != nil {

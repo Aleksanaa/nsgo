@@ -979,6 +979,8 @@ jobs:
         run: |
           tests=$(grep -ho '^func Test[A-Za-z0-9_]*' internal/platform/windows/logic_test.go internal/platform/windows/*_logic_test.go | sed 's/^func //' | paste -sd '|')
           go tool nsgo test -run "^($tests)\$" ./internal/platform/windows -- -count=1
+      - name: Test the headless Direct3D hardware requirement
+        run: go tool nsgo test -run '^TestD3D11HeadlessHardwareAdapter$' ./internal/platform/windows -- -count=1
       - name: Test unpackaged startup task failures
         run: go tool nsgo test -run '^TestStartupTaskRejectsUnpackaged$' ./internal/platform/windows -- -count=1
       - name: Test system keys in embedded Windows views
