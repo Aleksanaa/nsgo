@@ -494,6 +494,8 @@ func TestLoadValidationErrors(t *testing.T) {
 		{"missing launch screen image", "name: App\nlaunch_screen: {image: assets/Launch.png}\n", "launch_screen.image"},
 		{"bad web orientation", "name: App\nweb: {orientation: diagonal}\n", "web.orientation"},
 		{"bad appimage update", "name: App\nlinux: {appimage_update: ftp://example.com}\n", "linux.appimage_update"},
+		{"bad linux package", "name: App\nlinux: {packages: [rpm]}\n", "linux.packages: entry 1"},
+		{"linux package twice", "name: App\nlinux: {packages: [deb, deb]}\n", `names "deb" twice`},
 		{"blank store data safety", "name: App\nstore: {data_safety: \"   \"}\n", "store.data_safety"},
 		{"uppercase package slug", "name: App\npackage: MyApp\n", "package \"MyApp\""},
 		{"short package slug", "name: App\npackage: a\n", "package \"a\""},

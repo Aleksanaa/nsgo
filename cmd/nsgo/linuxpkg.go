@@ -82,28 +82,56 @@ func addLinuxDeps(deps *linuxDeps, extra, skip linuxDeps) {
 	}
 }
 
+// Linux package formats, as linux.packages names them.
+const (
+	linuxPackageDeb      = projectcfg.LinuxPackageDeb
+	linuxPackageArch     = projectcfg.LinuxPackageArch
+	linuxPackageAppImage = projectcfg.LinuxPackageAppImage
+)
+
+// linuxPackages are the formats p writes: linux.packages, or all of them.
+func (p *project) linuxPackages() []string {
+	if len(p.Linux.Packages) == 0 {
+		return []string{linuxPackageDeb, linuxPackageArch, linuxPackageAppImage}
+	}
+	return p.Linux.Packages
+}
+
+// writesLinuxPackage reports whether p writes format.
+func (p *project) writesLinuxPackage(format string) bool {
+	return slices.Contains(p.linuxPackages(), format)
+}
+
 // buildLinuxPackages writes the Debian and Arch packages of the Linux
-// package in dir, built for arch, beside it, and returns their paths.
-func buildLinuxPackages(ctx context.Context, p *project, dir, arch string) (string, string, error) {
+// package in dir, built for arch, beside it, as writeDeb and writeArch say,
+// and returns the paths it wrote.
+func buildLinuxPackages(ctx context.Context, p *project, dir, arch string, writeDeb, writeArch bool) (debPath, pkgPath string, err error) {
 	stage(ctx, "writing the Linux packages")
 	files, err := linuxPackageFiles(p, dir)
 	if err != nil {
 		return "", "", err
 	}
-	deb, err := debPackage(p, files, arch)
-	if err != nil {
-		return "", "", err
+	if writeDeb {
+		deb, err := debPackage(p, files, arch)
+		if err != nil {
+			return "", "", err
+		}
+		debPath = filepath.Join(dir, debName(p, arch))
+		if err := os.WriteFile(debPath, deb, 0o644); err != nil {
+			return "", "", err
+		}
 	}
-	debPath := filepath.Join(dir, debName(p, arch))
-	if err := os.WriteFile(debPath, deb, 0o644); err != nil {
-		return "", "", err
+	if writeArch {
+		pkg, err := archPackage(p, files, arch)
+		if err != nil {
+			return "", "", err
+		}
+		pkgPath = filepath.Join(dir, archPackageName(p, arch))
+		if err := os.WriteFile(pkgPath, pkg, 0o644); err != nil {
+			return "", "", err
+		}
 	}
-	pkg, err := archPackage(p, files, arch)
-	if err != nil {
-		return "", "", err
-	}
-	pkgPath := filepath.Join(dir, archPackageName(p, arch))
-	return debPath, pkgPath, os.WriteFile(pkgPath, pkg, 0o644)
+	return debPath, pkgPath, nil
 }
 
 // linuxPackageFiles lists what the packages install from the Linux

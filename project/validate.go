@@ -134,6 +134,28 @@ func ValidTag(tag string) bool {
 	return true
 }
 
+// Linux package formats, as linux.packages names them.
+const (
+	LinuxPackageDeb      = "deb"
+	LinuxPackageArch     = "arch"
+	LinuxPackageAppImage = "appimage"
+)
+
+var linuxPackageFormats = []string{LinuxPackageDeb, LinuxPackageArch, LinuxPackageAppImage}
+
+// ValidateLinuxPackages checks linux.packages: a known format once each.
+func ValidateLinuxPackages(packages []string) error {
+	for i, format := range packages {
+		if !slices.Contains(linuxPackageFormats, format) {
+			return fmt.Errorf("entry %d, %q, is not a Linux package format; use %s", i+1, format, strings.Join(linuxPackageFormats, ", "))
+		}
+		if slices.Index(packages, format) < i {
+			return fmt.Errorf("names %q twice", format)
+		}
+	}
+	return nil
+}
+
 // ValidateAppImageUpdate checks an AppImage update locator string.
 func ValidateAppImageUpdate(info string) error {
 	if info == "" {

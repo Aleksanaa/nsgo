@@ -16,6 +16,7 @@ For desktop targets, `build` writes installers into `dist/releases`:
 | Linux | A `.deb`, an Arch `.pkg.tar.gz` that install in `/opt/<slug>`, and an `.AppImage` that runs anywhere |
 
 - `build.installers: false` (or `-installers=false`) skips installers; `build.skip_installers: [macos]` skips one system, such as on a headless Mac where mounting a disk image fails.
+- `linux.packages: [deb, appimage]` writes only those Linux installers; without it the Debian package, the Arch package and the AppImage are all written. `install.sh` installs the `.deb` and Arch package, so a build that writes neither warns and points Linux users at the AppImage.
 - The Windows setup builds with Go alone, speaks the app's languages, and takes `/S` for silent installs and `/D=<folder>` for the folder.
 - The AppImage needs FUSE and embeds an update locator for AppImageUpdate; upload its `.zsync` beside it. `linux.appimage_update` points it elsewhere.
 

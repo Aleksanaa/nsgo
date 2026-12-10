@@ -532,13 +532,22 @@ func buildTarget(ctx context.Context, p *project, target, dir string) error {
 			}
 			return p.releaseAssets(archive, bundle)
 		}
-		deb, pkg, err := buildLinuxPackages(ctx, p, dir, goArch(arch))
-		if err != nil {
-			return err
+		var deb, pkg string
+		if p.writesLinuxPackage(linuxPackageDeb) || p.writesLinuxPackage(linuxPackageArch) {
+			var err error
+			deb, pkg, err = buildLinuxPackages(ctx, p, dir, goArch(arch),
+				p.writesLinuxPackage(linuxPackageDeb), p.writesLinuxPackage(linuxPackageArch))
+			if err != nil {
+				return err
+			}
 		}
-		appImage, zsync, err := buildAppImage(ctx, p, dir, goArch(arch))
-		if err != nil {
-			return err
+		var appImage, zsync string
+		if p.writesLinuxPackage(linuxPackageAppImage) {
+			var err error
+			appImage, zsync, err = buildAppImage(ctx, p, dir, goArch(arch))
+			if err != nil {
+				return err
+			}
 		}
 		return p.releaseInstaller(target, deb, pkg, appImage, zsync)
 	case "android_universal":

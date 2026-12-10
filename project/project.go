@@ -762,7 +762,10 @@ type WindowsStoreConfig struct {
 
 // LinuxConfig is nsgo.yaml's linux section.
 type LinuxConfig struct {
-	Categories     []string  `yaml:"categories"`
+	Categories []string `yaml:"categories"`
+	// Packages are the installer formats the Linux package writes: deb,
+	// arch and appimage. Omitted, it writes all of them.
+	Packages       []string  `yaml:"packages"`
 	AppImageUpdate *string   `yaml:"appimage_update"`
 	Maintainer     string    `yaml:"maintainer"`
 	Summary        string    `yaml:"summary"`
@@ -1040,6 +1043,9 @@ func (c *Config) Validate() error {
 		if err := ValidateAppImageUpdate(*c.Linux.AppImageUpdate); err != nil {
 			return fmt.Errorf("nsgo.yaml: linux.appimage_update: %w", err)
 		}
+	}
+	if err := ValidateLinuxPackages(c.Linux.Packages); err != nil {
+		return fmt.Errorf("nsgo.yaml: linux.packages: %w", err)
 	}
 	if err := ValidateSkipInstallers(c.Build.SkipInstallers); err != nil {
 		return fmt.Errorf("nsgo.yaml: build.skip_installers: %w", err)

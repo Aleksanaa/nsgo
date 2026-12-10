@@ -30,7 +30,7 @@ func TestLinuxPackagesNative(t *testing.T) {
 	}
 	p := &project{Dir: dir, Name: "PackageCheck", ID: "dev.nsgo.test.package1410", Version: "1.0.0", URLSchemes: []string{"nsgo1410"}}
 	p.Linux.Maintainer = "NSGo <packages@example.invalid>"
-	deb, arch, err := buildLinuxPackages(t.Context(), p, stage, "amd64")
+	deb, arch, err := buildLinuxPackages(t.Context(), p, stage, "amd64", true, true)
 	if err != nil {
 		t.Fatal(err)
 	}

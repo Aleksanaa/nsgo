@@ -219,7 +219,7 @@ func TestPackageNativesLinuxPackageDependencies(t *testing.T) {
 		if err := buildLinux(t.Context(), p, out, c.arch); err != nil {
 			t.Fatal(err)
 		}
-		deb, pkg, err := buildLinuxPackages(t.Context(), p, out, c.arch)
+		deb, pkg, err := buildLinuxPackages(t.Context(), p, out, c.arch, true, true)
 		if err != nil {
 			t.Fatal(err)
 		}

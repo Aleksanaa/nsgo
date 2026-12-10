@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -177,7 +179,6 @@ func TestDebPackageAcceptsUnicodeAndLongPaths(t *testing.T) {
 		}
 	}
 }
-
 func TestLinuxRequirementsRecommendWebKitOnlyWithWebViews(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -204,5 +205,64 @@ func TestLinuxRequirementsRecommendWebKitOnlyWithWebViews(t *testing.T) {
 				t.Errorf("app recommends lost: %+v", rec)
 			}
 		})
+	}
+}
+
+func TestBuildLinuxPackagesWritesSelectedFormats(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		deb, arch         bool
+		wantDeb, wantArch bool
+	}{
+		{"both", true, true, true, true},
+		{"deb only", true, false, true, false},
+		{"arch only", false, true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stage := t.TempDir()
+			writeFiles(t, stage, map[string]string{"App": "fixture"})
+			p := &project{Dir: stage, Name: "App", ID: "dev.nsgo.test.packages", Version: "1.0.0"}
+			deb, pkg, err := buildLinuxPackages(t.Context(), p, stage, "amd64", tc.deb, tc.arch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := deb != ""; got != tc.wantDeb {
+				t.Errorf("deb path = %q, want written=%t", deb, tc.wantDeb)
+			}
+			if got := pkg != ""; got != tc.wantArch {
+				t.Errorf("arch path = %q, want written=%t", pkg, tc.wantArch)
+			}
+			for _, f := range []struct {
+				path string
+				want bool
+			}{{deb, tc.wantDeb}, {pkg, tc.wantArch}} {
+				if f.path == "" {
+					continue
+				}
+				if _, err := os.Stat(filepath.Join(stage, filepath.Base(f.path))); err != nil {
+					t.Errorf("selected package %s missing: %v", f.path, err)
+				}
+			}
+			for _, name := range []string{debName(p, "amd64"), archPackageName(p, "amd64")} {
+				_, err := os.Stat(filepath.Join(stage, name))
+				want := (strings.HasSuffix(name, ".deb") && tc.wantDeb) || (strings.HasSuffix(name, ".pkg.tar.gz") && tc.wantArch)
+				if (err == nil) != want {
+					t.Errorf("%s exists = %t, want %t", name, err == nil, want)
+				}
+			}
+		})
+	}
+}
+
+func TestLinuxPackagesSelection(t *testing.T) {
+	p := &project{}
+	for _, format := range []string{linuxPackageDeb, linuxPackageArch, linuxPackageAppImage} {
+		if !p.writesLinuxPackage(format) {
+			t.Errorf("an omitted linux.packages writes %s, want all formats", format)
+		}
+	}
+	p.Linux.Packages = []string{linuxPackageAppImage}
+	if !p.writesLinuxPackage(linuxPackageAppImage) || p.writesLinuxPackage(linuxPackageDeb) || p.writesLinuxPackage(linuxPackageArch) {
+		t.Errorf("linux.packages [appimage] selection = %v", p.Linux.Packages)
 	}
 }
