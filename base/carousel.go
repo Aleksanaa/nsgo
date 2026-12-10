@@ -2,7 +2,6 @@ package base
 
 import (
 	"math"
-	"reflect"
 	"slices"
 	"sort"
 	"time"
@@ -145,9 +144,6 @@ type carouselCtl struct {
 	dragging       *core.Signal[bool]
 	focused        *core.Signal[int]
 }
-
-// isZeroStyle reports whether s sets nothing.
-func isZeroStyle(s core.Style) bool { return reflect.ValueOf(s).IsZero() }
 
 func (c *carouselCtl) makeTrack() carouselTrack {
 	c.settled.Get()
@@ -877,7 +873,7 @@ func (a CarouselPagination) Render(cx *core.Scope) core.Node {
 	carouselPaginationKey.Provide(cx, p)
 	c := carouselKey.Use(cx)
 	children := a.Children
-	if a.IndicatorClass != "" || !isZeroStyle(a.IndicatorStyle) {
+	if a.IndicatorClass != "" || !a.IndicatorStyle.IsZero() {
 		current := func() *core.Ref {
 			p.changed.Get()
 			if c == nil {
