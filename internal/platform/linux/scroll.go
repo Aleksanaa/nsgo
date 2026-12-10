@@ -196,9 +196,10 @@ func (w *window) stopWheelScrolls(under []*view, target *view) {
 // wheelEase moves the innermost of under that can move by a mouse wheel's
 // (dx, dy) points there over a moment. Turns while it moves add to where
 // it is going, so fast turns keep their distance and pass on to an outer
-// view once that destination reaches an edge; a reversed turn moves on
-// from where the view shows, and a reversed view the turn does not move
-// stops there and settles as the wheel rests.
+// view once that destination reaches an edge, the views it passed still
+// going where they were; a reversed turn moves on from where the view
+// shows, and a reversed view the turn does not move stops there and
+// settles as the wheel rests.
 func (w *window) wheelEase(under []*view, dx, dy float64) {
 	delta := driver.Point{X: driver.Points(dx), Y: driver.Points(dy)}
 	for _, v := range slices.Backward(under) {
@@ -225,13 +226,6 @@ func (w *window) wheelEase(under []*view, dx, dy float64) {
 		}
 		if reversed {
 			w.stopWheelScrolls(under, v)
-		} else {
-			for _, other := range under {
-				if other != v && other.wheeling != nil {
-					w.interruptScroll(other)
-					w.settle(other, 0)
-				}
-			}
 		}
 		w.interruptScrollAnimation(v) // the wheel takes over
 		v.wheeling = &scrollbar.OffsetAnimation{From: v.offset, To: to, Start: time.Now()}
