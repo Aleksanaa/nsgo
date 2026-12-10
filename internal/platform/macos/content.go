@@ -80,10 +80,13 @@ func drawContent(_ objc.ID, _ objc.SEL, layer objc.ID, ctx uintptr) {
 		return
 	}
 	// The layer holds the view and the ink of its text past it, and a
-	// text's may be larger still (sizeContent).
+	// text's may be larger still (sizeContent) or clipped to a visible slice.
 	h, f := float64(v.frame.Size.Height), v.contentFrame()
 	if v.layout != nil {
 		f = v.laidFrame
+	}
+	if f.Size.Width <= 0 || f.Size.Height <= 0 {
+		return
 	}
 	apple.DrawTopDown(ctx, f.Size.Height, !apple.MsgBool(layer, selContentsAreFlipped), func(baseUp bool) {
 		apple.TranslateCTM(ctx, -f.Origin.X, -f.Origin.Y)
@@ -110,7 +113,7 @@ func (v *view) redraw() {
 	if v.contentLayer == 0 && v.layout == nil && v.drawing == nil && v.shader == nil {
 		return
 	}
-	if v.shown() {
+	if v.canDisplay() {
 		v.display()
 		return
 	}
@@ -160,8 +163,13 @@ func (v *view) drawLayer() objc.ID {
 		apple.StretchCanvas(layer, v.drawing)
 	}
 	layer.Send(selSetZPosition, apple.Z(contentZ))
-	v.laidFrame = v.contentFrame()
-	v.needFrame = v.laidFrame
+	frame, full, clipped, ok := v.planContentFrame(false)
+	if !ok {
+		frame = apple.CGRect{}
+	}
+	v.laidFrame = frame
+	v.needFrame = full
+	v.clippedContent = clipped
 	layer.Send(selSetFrame, v.laidFrame)
 	v.attachContentLayer(layer)
 	layer.Send(selRelease) // its host keeps it
@@ -185,6 +193,14 @@ func (v *view) shown() bool {
 // shown finds it: the scroll views' offsets are those they show, which
 // AppKit's geometry takes only once they commit.
 func (v *view) shownPart() (driver.Bounds, bool) {
+	return v.shownPartClip(false)
+}
+
+func (v *view) visibleClipRect() (driver.Bounds, bool) {
+	return v.shownPartClip(true)
+}
+
+func (v *view) shownPartClip(clipContainers bool) (driver.Bounds, bool) {
 	s := v.surface
 	// r is v's placed frame in the space of n's parent's content, o where
 	// v's origin is in it.
@@ -197,6 +213,16 @@ func (v *view) shownPart() (driver.Bounds, bool) {
 			return driver.Bounds{}, false
 		}
 		if n.id == s.root {
+			if clipContainers && n.frame.Size.Width > 0 && n.frame.Size.Height > 0 {
+				x0, y0 := max(r.Origin.X, 0), max(r.Origin.Y, 0)
+				x1 := min(r.Origin.X+r.Size.Width, n.frame.Size.Width)
+				y1 := min(r.Origin.Y+r.Size.Height, n.frame.Size.Height)
+				if x1 <= x0 || y1 <= y0 {
+					return driver.Bounds{}, false
+				}
+				r = driver.Bounds{Origin: driver.Point{X: x0, Y: y0},
+					Size: driver.Size{Width: x1 - x0, Height: y1 - y0}}
+			}
 			r.Origin.X -= o.X
 			r.Origin.Y -= o.Y
 			return r, true
@@ -218,6 +244,16 @@ func (v *view) shownPart() (driver.Bounds, bool) {
 				Size: driver.Size{Width: x1 - x0, Height: y1 - y0}}
 			o.X -= at.X
 			o.Y -= at.Y
+		} else if clipContainers && p.viewStyle().Clip && p.frame.Size.Width > 0 && p.frame.Size.Height > 0 {
+			size := p.frame.Size
+			x0, y0 := max(r.Origin.X, 0), max(r.Origin.Y, 0)
+			x1 := min(r.Origin.X+r.Size.Width, size.Width)
+			y1 := min(r.Origin.Y+r.Size.Height, size.Height)
+			if x1 <= x0 || y1 <= y0 {
+				return driver.Bounds{}, false
+			}
+			r = driver.Bounds{Origin: driver.Point{X: x0, Y: y0},
+				Size: driver.Size{Width: x1 - x0, Height: y1 - y0}}
 		}
 		d := driver.Point{X: p.frame.Origin.X + p.shift.X, Y: p.frame.Origin.Y + p.shift.Y}
 		r.Origin.X += d.X
@@ -227,16 +263,75 @@ func (v *view) shownPart() (driver.Bounds, bool) {
 	}
 }
 
-// revisit frees the backing stores of content that left the viewport and
-// schedules a draw for views that show again after a batch, scroll or layout animation.
+func rectToBounds(r apple.CGRect) driver.Bounds {
+	return driver.Bounds{
+		Origin: driver.Point{X: driver.Points(r.Origin.X), Y: driver.Points(r.Origin.Y)},
+		Size:   driver.Size{Width: driver.Points(r.Size.Width), Height: driver.Points(r.Size.Height)},
+	}
+}
+
+func (v *view) canClipContent() bool {
+	if v.layout == nil {
+		return false
+	}
+	for n := v; n != nil; n = n.up {
+		if n.transformed || n.sc != nil && (n.zooms() || n.sc.zoom != 1) {
+			return false
+		}
+	}
+	return true
+}
+
+func (v *view) canDisplay() bool {
+	if !v.shown() {
+		return false
+	}
+	if v.layout != nil && v.canClipContent() && apple.NeedsClippedContent(rectToBounds(v.contentFrame()), v.contentScale()) {
+		_, ok := v.visibleClipRect()
+		return ok
+	}
+	return true
+}
+
+func (v *view) planContentFrame(hasLaid bool) (frame, full apple.CGRect, clipped, ok bool) {
+	full = v.contentFrame()
+	if v.layout == nil {
+		return full, full, false, true
+	}
+	scale := v.contentScale()
+	fullBounds := rectToBounds(full)
+	canClip := v.canClipContent()
+	var visible driver.Bounds
+	var hasVisible bool
+	if canClip && apple.NeedsClippedContent(fullBounds, scale) {
+		visible, hasVisible = v.visibleClipRect()
+	}
+	keeps := !v.viewStyle().Rounded() && !v.clippedContent
+	target, clipped, ok := apple.PlanTextContentFrame(
+		fullBounds, v.frame.Size, scale, canClip,
+		visible, hasVisible, rectToBounds(v.laidFrame), hasLaid, keeps,
+	)
+	if !ok {
+		return apple.CGRect{}, full, clipped, false
+	}
+	return apple.BoundsRect(target), full, clipped, true
+}
+
+// revisit frees the backing stores of content that left the viewport, shifts
+// viewport-clipped large text layers as they scroll, and schedules a draw for
+// views that show again after a batch, scroll or layout animation.
 func (s *surface) revisit() {
 	for v := range s.displayedContent {
-		if !v.shown() && v.canDiscardContent() {
+		if !v.canDisplay() && v.canDiscardContent() {
 			layer := v.contentLayer
 			apple.Msg(layer, selSetNeedsDisplayOnResize, 0)
 			apple.Msg(layer, selSetContents, 0)
 			delete(s.displayedContent, v)
 			v.deferDisplay()
+			continue
+		}
+		if v.clippedContent || (v.layout != nil && apple.NeedsClippedContent(rectToBounds(v.needFrame), v.contentScale())) {
+			v.syncClippedContent()
 		}
 	}
 	if len(s.stale) == 0 {
@@ -248,7 +343,7 @@ func (s *surface) revisit() {
 			v.stale = false
 			continue
 		}
-		if !v.shown() {
+		if !v.canDisplay() {
 			waiting = append(waiting, v)
 			continue
 		}
@@ -257,6 +352,30 @@ func (s *surface) revisit() {
 	}
 	clear(s.stale[len(waiting):])
 	s.stale = waiting
+}
+
+func (v *view) syncClippedContent() {
+	if v.contentLayer == 0 || v.layout == nil {
+		return
+	}
+	target, full, clipped, ok := v.planContentFrame(true)
+	v.needFrame = full
+	v.clippedContent = clipped
+	if !ok {
+		if v.canDiscardContent() {
+			layer := v.contentLayer
+			apple.Msg(layer, selSetNeedsDisplayOnResize, 0)
+			apple.Msg(layer, selSetContents, 0)
+			delete(v.surface.displayedContent, v)
+			v.deferDisplay()
+		}
+		return
+	}
+	if target != v.laidFrame {
+		v.laidFrame = target
+		v.contentLayer.Send(selSetFrame, target)
+		apple.Msg(v.contentLayer, selSetNeedsDisplayLayer)
+	}
 }
 
 // A transform or zoomable scroll view may place content within sight even when
@@ -292,9 +411,23 @@ func (v *view) display() {
 	if v.layout != nil && (v.bgLayout != v.layout || v.bgBox != v.box) {
 		v.updateTextBackgrounds()
 	}
+	fresh := v.contentLayer == 0
 	layer := v.drawLayer()
 	s := v.surface
-	if _, displayed := s.displayedContent[v]; !displayed {
+	_, displayed := s.displayedContent[v]
+	if !fresh && v.layout != nil {
+		target, full, clipped, ok := v.planContentFrame(displayed)
+		v.needFrame = full
+		v.clippedContent = clipped
+		if !ok {
+			return
+		}
+		if target != v.laidFrame {
+			v.laidFrame = target
+			layer.Send(selSetFrame, target)
+		}
+	}
+	if !displayed {
 		if s.displayedContent == nil {
 			s.displayedContent = make(map[*view]struct{})
 		}
@@ -310,6 +443,7 @@ func (v *view) display() {
 // purego a reflected call each time. A text's layer keeps a larger frame
 // (apple.KeptContent) and draws again within it, unless its view is
 // rounded: Core Animation then blends the corners' edges a level apart.
+// Oversized text layers render only a padded window around their visible slice.
 func (v *view) sizeContent() {
 	if v.shader != nil {
 		if sh := shaders.Load(); sh != nil {
@@ -322,21 +456,40 @@ func (v *view) sizeContent() {
 	if v.contentLayer == 0 {
 		return
 	}
-	f := v.contentFrame()
-	keeps := v.layout != nil && !v.viewStyle().Rounded()
-	if f == v.needFrame && (keeps || f == v.laidFrame) {
-		return
-	}
-	v.needFrame = f
-	if keeps {
-		if f = apple.KeptContent(v.laidFrame, f); f == v.laidFrame {
-			v.redraw()
+	if v.layout == nil {
+		f := v.contentFrame()
+		if f == v.needFrame && f == v.laidFrame {
 			return
 		}
+		v.needFrame = f
+		if f != v.laidFrame {
+			v.laidFrame = f
+			v.contentLayer.Send(selSetFrame, f)
+		}
+		return
 	}
-	if f != v.laidFrame {
-		v.laidFrame = f
-		v.contentLayer.Send(selSetFrame, f)
+	_, displayed := v.surface.displayedContent[v]
+	prevClipped := v.clippedContent
+	prevLaid := v.laidFrame
+	target, full, clipped, ok := v.planContentFrame(displayed)
+	if !clipped && !prevClipped && full == v.needFrame && (!v.viewStyle().Rounded() || full == v.laidFrame) {
+		return
+	}
+	v.needFrame = full
+	v.clippedContent = clipped
+	if !ok {
+		return
+	}
+	if target == prevLaid {
+		if !clipped && !prevClipped && !v.viewStyle().Rounded() {
+			v.redraw()
+		}
+		return
+	}
+	v.laidFrame = target
+	v.contentLayer.Send(selSetFrame, target)
+	if target.Origin != prevLaid.Origin || clipped != prevClipped {
+		v.redraw()
 	}
 }
 
@@ -375,6 +528,7 @@ func (s *surface) rescale() {
 			continue
 		}
 		v.contentLayer.Send(selSetContentsScale, v.contentScale())
+		v.sizeContent()
 		v.redraw()
 	}
 }

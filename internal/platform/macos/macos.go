@@ -146,8 +146,10 @@ type view struct {
 	bgBox          driver.Bounds
 	// laidFrame is the frame contentLayer was last given, and needFrame
 	// the frame its content last needed (contentFrame), which a text's
-	// may be smaller than.
+	// may be smaller than. clippedContent says contentLayer currently holds
+	// a viewport-clipped slice of an oversized text view.
 	laidFrame, needFrame apple.CGRect
+	clippedContent       bool
 	// rasterStep is how many times its pixels the content inside v draws
 	// at, as v's scale has it (rasterscale.go); 0 is 1.
 	rasterStep float64
