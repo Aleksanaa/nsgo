@@ -174,6 +174,31 @@ func (a approxText) lineHeight() Points {
 	return a.t.Style.Font.Size * 1.2
 }
 
+// fontMetrics splits the line height into ascent above the baseline and descent below it,
+// distributing extra explicit LineHeight as half-leading so middle- or descent-aligned inline
+// attachments do not add their entire below-baseline extent on top of lineHeight.
+func (a approxText) fontMetrics() (font driver.FontExtent, baseAscent, baseDescent Points) {
+	fs := a.t.Style.Font.Size
+	lh := a.lineHeight()
+	nat := fs * 1.2
+	fontDescent := fs * 0.25
+	font = driver.FontExtent{
+		Ascent:  nat - fontDescent,
+		Descent: fontDescent,
+		XHeight: fs / 2,
+	}
+	if lh >= nat {
+		lead := (lh - nat) / 2
+		baseAscent = font.Ascent + lead
+		return font, baseAscent, lh - baseAscent
+	}
+	if nat > 0 {
+		baseAscent = lh * (font.Ascent / nat)
+		return font, baseAscent, lh - baseAscent
+	}
+	return font, 0, 0
+}
+
 // approxLine is a line of approxText: its words joined by single spaces,
 // and where its attachments sit.
 type approxLine struct {
@@ -214,18 +239,17 @@ func (a approxText) wordWidth(word string, at int) Points {
 
 func (a approxText) appendLines(out []approxLine, maxWidth Points) []approxLine {
 	cw := a.charWidth()
-	lh := a.lineHeight()
-	font := driver.FontExtent{Ascent: lh, XHeight: a.t.Style.Font.Size / 2}
+	font, baseAscent, baseDescent := a.fontMetrics()
 	var line approxLine
 	started := false
 	contiguous := false
 	start := 0 // the paragraph's byte offset
 	flush := func() {
-		line.ascent, line.height = lh, lh
+		line.ascent = baseAscent
+		below := baseDescent
 		if !started {
 			line.start, line.end = start, start
 		}
-		var below Points
 		for _, at := range line.atts {
 			above, b := a.t.Attachments[at.index].Extent(font)
 			line.ascent = max(line.ascent, above)
@@ -332,8 +356,8 @@ func (a *approxText) singleLine(maxWidth Points) (approxLine, bool) {
 	}
 	s := a.t.Text
 	if s == "" {
-		lh := a.lineHeight()
-		return approxLine{ascent: lh, height: lh}, true
+		_, baseAscent, baseDescent := a.fontMetrics()
+		return approxLine{ascent: baseAscent, height: baseAscent + baseDescent}, true
 	}
 	if s[0] == ' ' || s[len(s)-1] == ' ' {
 		return approxLine{}, false
@@ -368,23 +392,23 @@ func (a *approxText) singleLine(maxWidth Points) (approxLine, bool) {
 	if !maxWidth.IsAuto() && cw > 0 && w > maxWidth+0.01 {
 		return approxLine{}, false
 	}
-	lh := a.lineHeight()
-	return approxLine{text: s, start: 0, end: len(s), width: w, ascent: lh, height: lh}, true
+	_, baseAscent, baseDescent := a.fontMetrics()
+	return approxLine{text: s, start: 0, end: len(s), width: w, ascent: baseAscent, height: baseAscent + baseDescent}, true
 }
 
 func (a *approxText) measureLines(maxWidth Points) Size {
 	var total Size
 	cw := a.charWidth()
-	lh := a.lineHeight()
-	font := driver.FontExtent{Ascent: lh, XHeight: a.t.Style.Font.Size / 2}
+	font, baseAscent, baseDescent := a.fontMetrics()
 	maxLines := a.t.MaxLines
 	lineCount := 0
 	var lineW, lineAscent, lineBelow Points
 	started := false
 	start := 0
 	flush := func() bool {
-		ascent := max(lh, lineAscent)
-		h := ascent + lineBelow
+		ascent := max(baseAscent, lineAscent)
+		below := max(baseDescent, lineBelow)
+		h := ascent + below
 		total.Width = max(total.Width, lineW)
 		total.Height += h
 		lineCount++
@@ -526,6 +550,7 @@ func (a *approxText) Layout(size Size) driver.TextLayout {
 	}
 	var y Points
 	fs := a.t.Style.Font.Size
+	font, _, _ := a.fontMetrics()
 	for _, line := range lines {
 		l.Lines = append(l.Lines, line.text)
 		l.lines = append(l.lines, TextLine{Start: line.start, End: line.end,
@@ -533,7 +558,6 @@ func (a *approxText) Layout(size Size) driver.TextLayout {
 			Ascender: line.ascent, Descender: line.height - line.ascent, CapHeight: fs * 0.7, XHeight: fs / 2})
 		for _, at := range line.atts {
 			att := a.t.Attachments[at.index]
-			font := driver.FontExtent{Ascent: a.lineHeight(), XHeight: a.t.Style.Font.Size / 2}
 			top := y + line.ascent - att.Ascent(font)
 			l.attachments[at.index] = approxBox{box: Bounds{Origin: Point{X: at.x, Y: top}, Size: att.Size}, shown: true}
 		}

@@ -43,12 +43,12 @@ func TestAttachmentsFlowInText(t *testing.T) {
 	if got := text.text.text.Text; got != "ab ￼ cd" {
 		t.Errorf("text = %q, want a placeholder for the attachment", got)
 	}
-	// Characters are 6 wide and lines 12 tall; the box stands on the
-	// baseline, 6 above it.
-	if got, want := wrapper.frame, (Bounds{Origin: Point{X: 18, Y: 6}, Size: Size{Width: 10, Height: 6}}); got != want {
+	// Characters are 6 wide and lines 12 tall (9.5 ascent, 2.5 descent); the
+	// box stands on the baseline, 6 above it.
+	if got, want := wrapper.frame, (Bounds{Origin: Point{X: 18, Y: 3.5}, Size: Size{Width: 10, Height: 6}}); got != want {
 		t.Errorf("attachment frame = %v, want %v", got, want)
 	}
-	if got := h.tree.HitTest(Point{X: 20, Y: 8}); got != box.id {
+	if got := h.tree.HitTest(Point{X: 20, Y: 6}); got != box.id {
 		t.Errorf("hit test = %d, want the attachment %d", got, box.id)
 	}
 
@@ -136,9 +136,35 @@ func TestTextAttachmentUsesItsFirstTextBaseline(t *testing.T) {
 			t.Fatalf("attachment descent = %v, want %v", got, want)
 		}
 	}
-	check(12) // height 30, with 4 + 2 + 12 above the baseline
+	check(14.5) // height 30, with 4 + 2 + 9.5 above the baseline
 	offset.Set(7)
-	check(9) // only the text's position in the fixed-height attachment moved
+	check(11.5) // only the text's position in the fixed-height attachment moved
+}
+
+func TestApproxTextMiddleAttachmentUsesLineDescent(t *testing.T) {
+	// A middle-aligned inline chip shorter than the explicit LineHeight must not add its full
+	// below-baseline extent on top of LineHeight in ApproxTextEngine.
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{Style: Style{FontSize: 14.5, LineHeight: 22}, Children: []Node{
+			Text{TestID: "text", Spans: []Span{
+				{Content: "a "},
+				{Attachment: View{TestID: "chip", Style: Style{Width: Pt(40), Height: Pt(21), VerticalAlign: VerticalAlignMiddle}}},
+			}},
+		}}
+	})
+	h.commit()
+	text := h.find("text")
+	if got := text.frame.Size.Height; got > 24 {
+		t.Fatalf("line height with 21pt middle-aligned chip on 22pt line = %v, want <= 24 (not 22 + below)", got)
+	}
+	prepared := ApproxTextEngine{}.Prepare(&text.text.text)
+	defer prepared.Release()
+	measured := prepared.Measure(200)
+	layout := prepared.Layout(measured)
+	defer layout.Release()
+	if lines := layout.(LineLayout).TextLines(); len(lines) != 1 || measured.Height != lines[0].Bounds.Size.Height {
+		t.Fatalf("Measure height %v != Layout line height %+v", measured.Height, lines)
+	}
 }
 
 func TestAttachmentsCutOffHide(t *testing.T) {
