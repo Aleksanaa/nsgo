@@ -961,9 +961,9 @@ type ascRemoteMediaItem struct {
 }
 
 type ascMediaSlot struct {
-	FilePath string
-	KeptID   string // non-empty when an existing remote asset is kept
-	Upload   bool   // true when this slot needs an upload
+	FilePath    string
+	KeptID      string // non-empty when an existing remote asset is kept
+	NeedsUpload bool
 }
 
 // ascMediaSyncPlan describes the exact minimal mutations to reconcile an App Store Connect set.
@@ -1009,7 +1009,7 @@ func planAppStoreMediaSet(locale, mediaKind, setType string, localFiles, localMD
 				AssetID:  id,
 			})
 		} else {
-			slots[i] = ascMediaSlot{FilePath: path, Upload: true}
+			slots[i] = ascMediaSlot{FilePath: path, NeedsUpload: true}
 			toUpload = append(toUpload, i)
 			actions = append(actions, mediaFileAction{
 				Kind:     mediaActionUpload,
@@ -1047,7 +1047,7 @@ func planAppStoreMediaSet(locale, mediaKind, setType string, localFiles, localMD
 	}
 	desired := make([]string, len(slots))
 	for i, slot := range slots {
-		if slot.Upload {
+		if slot.NeedsUpload {
 			desired[i] = fmt.Sprintf("__new_%d", i)
 		} else {
 			desired[i] = slot.KeptID

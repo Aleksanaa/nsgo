@@ -42,12 +42,12 @@ const (
 )
 
 type copyFileAction struct {
-	relPath   string
-	kind      copyFileActionKind
-	data      []byte // bytes to write for copyActionUpdate and copyActionAdd
-	crlf      bool   // true when CRLF line endings were preserved on update
-	generated bool   // true for generated catalog files
-	reason    string // human-readable explanation for keep/flagged actions
+	relPath          string
+	kind             copyFileActionKind
+	data             []byte // bytes to write for copyActionUpdate and copyActionAdd
+	preservedCRLF    bool
+	generatedCatalog bool
+	reason           string // human-readable explanation for keep/flagged actions
 }
 
 type copyFileConflict struct {
@@ -417,7 +417,7 @@ func (p *copyPlan) planComponentUpdate(
 	authorMap := make(map[string]copiedFile, len(c.files))
 	c.recordFiles = make([]string, 0, len(c.files))
 	for _, f := range c.files {
-		if f.generated {
+		if f.generatedCatalog {
 			continue
 		}
 		authorMap[f.relPath] = f
@@ -562,10 +562,10 @@ func (p *copyPlan) planComponentUpdate(
 						writeData = bytes.ReplaceAll(authorFile.data, []byte("\n"), []byte("\r\n"))
 					}
 					c.fileActions = append(c.fileActions, copyFileAction{
-						relPath: relPath,
-						kind:    copyActionUpdate,
-						data:    writeData,
-						crlf:    crlf,
+						relPath:       relPath,
+						kind:          copyActionUpdate,
+						data:          writeData,
+						preservedCRLF: crlf,
 					})
 				case authorUnchanged:
 					// Author left it alone: keep app's edits untouched.
@@ -647,7 +647,7 @@ func (c *plannedComponent) updateSummaryLines() []string {
 	for _, act := range c.fileActions {
 		switch act.kind {
 		case copyActionUpdate:
-			if act.crlf {
+			if act.preservedCRLF {
 				lines = append(lines, fmt.Sprintf("~ %s (CRLF)", act.relPath))
 			} else {
 				lines = append(lines, fmt.Sprintf("~ %s", act.relPath))

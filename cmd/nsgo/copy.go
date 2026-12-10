@@ -331,13 +331,13 @@ func goSumEntry(goSum []byte, modPath, version string) string {
 
 // copiedFile is a file ready to be written into a copied component directory.
 type copiedFile struct {
-	relPath   string
-	data      []byte
-	isTest    bool
-	isLicense bool
-	isLocale  bool
-	generated bool
-	buildTag  string // build constraint expression for test files, when present
+	relPath          string
+	data             []byte
+	isTest           bool
+	isLicense        bool
+	isLocale         bool
+	generatedCatalog bool
+	buildTag         string // build constraint expression for test files, when present
 }
 
 type importRewriteStat struct {
@@ -1030,9 +1030,9 @@ func (m *addModule) planCopy(ctx context.Context, o addOptions, reqs []addReques
 				for _, oldGen := range c.existing.record.Generated {
 					if _, exists := c.existingFilesRaw[oldGen]; exists {
 						c.genActions = append(c.genActions, copyFileAction{
-							relPath:   oldGen,
-							kind:      copyActionDelete,
-							generated: true,
+							relPath:          oldGen,
+							kind:             copyActionDelete,
+							generatedCatalog: true,
 						})
 					}
 				}
@@ -1051,28 +1051,28 @@ func (m *addModule) planCopy(ctx context.Context, o addOptions, reqs []addReques
 				writeGen = bytes.ReplaceAll(genBytes, []byte("\n"), []byte("\r\n"))
 			}
 			c.resultingFiles = append(c.resultingFiles, copiedFile{
-				relPath:   genRel,
-				data:      writeGen,
-				isLocale:  true,
-				generated: true,
+				relPath:          genRel,
+				data:             writeGen,
+				isLocale:         true,
+				generatedCatalog: true,
 			})
 			slices.SortFunc(c.resultingFiles, func(a, b copiedFile) int {
 				return cmp.Compare(a.relPath, b.relPath)
 			})
 			if !hadGen {
 				c.genActions = append(c.genActions, copyFileAction{
-					relPath:   genRel,
-					kind:      copyActionAdd,
-					data:      writeGen,
-					generated: true,
+					relPath:          genRel,
+					kind:             copyActionAdd,
+					data:             writeGen,
+					generatedCatalog: true,
 				})
 			} else if !bytes.Equal(oldGenRaw, writeGen) {
 				c.genActions = append(c.genActions, copyFileAction{
-					relPath:   genRel,
-					kind:      copyActionUpdate,
-					data:      writeGen,
-					crlf:      crlf,
-					generated: true,
+					relPath:          genRel,
+					kind:             copyActionUpdate,
+					data:             writeGen,
+					preservedCRLF:    crlf,
+					generatedCatalog: true,
 				})
 			}
 			for _, oldGen := range c.existing.record.Generated {
@@ -1081,18 +1081,18 @@ func (m *addModule) planCopy(ctx context.Context, o addOptions, reqs []addReques
 				}
 				if _, exists := c.existingFilesRaw[oldGen]; exists {
 					c.genActions = append(c.genActions, copyFileAction{
-						relPath:   oldGen,
-						kind:      copyActionDelete,
-						generated: true,
+						relPath:          oldGen,
+						kind:             copyActionDelete,
+						generatedCatalog: true,
 					})
 				}
 			}
 		} else {
 			c.files = append(c.files, copiedFile{
-				relPath:   genRel,
-				data:      genBytes,
-				isLocale:  true,
-				generated: true,
+				relPath:          genRel,
+				data:             genBytes,
+				isLocale:         true,
+				generatedCatalog: true,
 			})
 			slices.SortFunc(c.files, func(a, b copiedFile) int {
 				return cmp.Compare(a.relPath, b.relPath)
@@ -1106,13 +1106,13 @@ func (m *addModule) planCopy(ctx context.Context, o addOptions, reqs []addReques
 		if c.isUpdate {
 			recFiles = slices.Clone(c.recordFiles)
 			for _, f := range c.resultingFiles {
-				if f.generated {
+				if f.generatedCatalog {
 					recGen = append(recGen, f.relPath)
 				}
 			}
 		} else {
 			for _, f := range c.files {
-				if f.generated {
+				if f.generatedCatalog {
 					recGen = append(recGen, f.relPath)
 				} else {
 					recFiles = append(recFiles, f.relPath)
@@ -1929,7 +1929,7 @@ func (p *copyPlan) generateComponentCatalog(ctx context.Context, c *plannedCompo
 		return nil, err
 	}
 	for _, f := range c.effectiveFiles() {
-		if !f.isLocale || f.generated {
+		if !f.isLocale || f.generatedCatalog {
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(locDir, path.Base(f.relPath)), f.data, 0o644); err != nil {
@@ -2621,7 +2621,7 @@ func (c *plannedComponent) fileSummaryLines() []string {
 	)
 	for _, f := range c.files {
 		switch {
-		case f.generated:
+		case f.generatedCatalog:
 			generated = append(generated, f.relPath)
 		case f.isLicense:
 			licenses = append(licenses, f.relPath)
