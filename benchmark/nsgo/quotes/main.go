@@ -3,7 +3,6 @@
 package main
 
 import (
-	"fmt"
 	"strconv"
 	"time"
 
@@ -30,12 +29,20 @@ func tone(v float64) core.Color {
 	return up
 }
 
-// cell is a column of a row, whose text follows the row's signal.
-func cell(row *core.Signal[bench.Quote], col int, color func(bench.Quote) core.Color, text func(bench.Quote) string) core.Node {
+// cell is a column of a row whose text follows the row's signal with a fixed style.
+func cell(row *core.Signal[bench.Quote], col int, color core.Color, text func(bench.Quote) string) core.Node {
+	return core.Text{
+		ContentFunc: func() string { return text(row.Get()) },
+		Style:       core.Style{Width: core.Pt(widths[col]), FontSize: 13, Color: color, TextAlign: core.TextAlignEnd},
+	}
+}
+
+// tonedCell is a column of a row whose text and color follow the row's signal.
+func tonedCell(row *core.Signal[bench.Quote], col int, text func(bench.Quote) string) core.Node {
 	return core.Text{
 		ContentFunc: func() string { return text(row.Get()) },
 		StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(widths[col]), FontSize: 13, Color: color(row.Get()), TextAlign: core.TextAlignEnd}
+			return core.Style{Width: core.Pt(widths[col]), FontSize: 13, Color: tone(row.Get().Change()), TextAlign: core.TextAlignEnd}
 		},
 	}
 }
@@ -73,10 +80,10 @@ func root(cx *core.Scope) core.Node {
 			Style: core.Style{Direction: core.Row, Gap: 12, Height: core.Pt(bench.QuoteRowH), AlignItems: core.AlignCenter, Background: bg, CornerRadius: 4},
 			Children: []core.Node{
 				core.Text{Content: market.Rows[i].Symbol, Style: core.Style{Width: core.Pt(widths[0]), FontSize: 13, FontWeight: core.FontWeightSemibold, Color: ink}},
-				cell(row, 1, func(bench.Quote) core.Color { return ink }, func(q bench.Quote) string { return strconv.FormatFloat(q.Price, 'f', 2, 64) }),
-				cell(row, 2, func(q bench.Quote) core.Color { return tone(q.Change()) }, func(q bench.Quote) string { return strconv.FormatFloat(q.Change(), 'f', 2, 64) }),
-				cell(row, 3, func(q bench.Quote) core.Color { return tone(q.Change()) }, func(q bench.Quote) string { return strconv.FormatFloat(q.Percent(), 'f', 2, 64) + "%" }),
-				cell(row, 4, func(bench.Quote) core.Color { return muted }, func(q bench.Quote) string { return strconv.Itoa(q.Volume) }),
+				cell(row, 1, ink, func(q bench.Quote) string { return strconv.FormatFloat(q.Price, 'f', 2, 64) }),
+				tonedCell(row, 2, func(q bench.Quote) string { return strconv.FormatFloat(q.Change(), 'f', 2, 64) }),
+				tonedCell(row, 3, func(q bench.Quote) string { return strconv.FormatFloat(q.Percent(), 'f', 2, 64) + "%" }),
+				cell(row, 4, muted, func(q bench.Quote) string { return strconv.Itoa(q.Volume) }),
 			},
 		}
 	}
@@ -84,7 +91,7 @@ func root(cx *core.Scope) core.Node {
 		Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: bench.QuoteGap},
 		Children: []core.Node{
 			core.Text{
-				ContentFunc: func() string { return fmt.Sprintf("Streaming quotes · tick %d", ticks.Get()) },
+				ContentFunc: func() string { return "Streaming quotes · tick " + strconv.Itoa(ticks.Get()) },
 				Style:       core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold, Color: ink},
 			},
 			core.View{

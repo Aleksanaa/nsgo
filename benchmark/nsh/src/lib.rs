@@ -1,6 +1,7 @@
 //! The cases on NSH, written in Rust: each binary of src/bin mounts one of
 //! these roots on the machine's own backend.
 
+use nsh_core::element::desktop;
 use nsh_core::prelude::*;
 
 #[cfg(target_os = "linux")]
@@ -48,121 +49,131 @@ fn button(label: &'static str, fill: u32, ink: u32, press: impl Fn() + 'static) 
         .child(text(label).text_size(px(14.0)).font_weight(FontWeight::MEDIUM).text_color(rgb(ink)))
 }
 
+/// Runs `f` on every display frame.
+fn every_frame(f: impl Fn() + 'static) {
+    spawn(async move {
+        loop {
+            next_frame().await;
+            f();
+        }
+    });
+}
+
 /// A count and two buttons.
 #[component]
 pub fn Counter() -> impl IntoElement {
-    let count = signal(0_i32);
-    // The first frame after the first commit is ready.
-    request_animation_frame(|_| cases::frame());
-    view()
-        .flex_1()
-        .bg(rgb(WHITE))
-        .items_center()
-        .justify_center()
-        .gap(px(16.0))
-        .child(
-            text(move || count.get().to_string())
-                .text_size(px(56.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(rgb(INK)),
-        )
-        .child(
+    desktop::window()
+        .id("main")
+        .title("Counter")
+        .default_size(size(px(360.0), px(260.0)))
+        .content(|| {
+            let count = signal(0_i32);
+            // The first frame after the first commit is ready.
+            request_animation_frame(|_| cases::frame());
             view()
-                .flex_row()
-                .gap(px(8.0))
-                .child(button("−1", 0xf4f4f5, INK, move || count.update(|n| *n -= 1)))
-                .child(button("+1", 0x007aff, WHITE, move || count.update(|n| *n += 1))),
-        )
+                .flex_1()
+                .bg(rgb(WHITE))
+                .items_center()
+                .justify_center()
+                .gap(px(16.0))
+                .child(
+                    text(move || count.get().to_string())
+                        .text_size(px(56.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(INK)),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .gap(px(8.0))
+                        .child(button("−1", 0xf4f4f5, INK, move || count.update(|n| *n -= 1)))
+                        .child(button("+1", 0x007aff, WHITE, move || count.update(|n| *n += 1))),
+                )
+        })
 }
 
 const WIDTHS: [f32; 5] = [80.0, 90.0, 80.0, 80.0, 100.0];
 
-/// Asks for the next frame, which runs `f` and asks again.
-fn every_frame(f: impl Fn() + 'static) {
-    let f = std::rc::Rc::new(f);
-    fn next(f: std::rc::Rc<dyn Fn()>) {
-        request_animation_frame(move |_| {
-            f();
-            next(f);
-        });
-    }
-    next(f);
-}
-
 /// A table of 40 quotes, ten of which change every display frame.
 #[component]
 pub fn Quotes() -> impl IntoElement {
-    let market = std::rc::Rc::new(std::cell::RefCell::new(cases::Quotes::new()));
-    // A row is one signal: a tick sets the rows it changed, once each.
-    let rows: Vec<_> = market.borrow().rows.iter().map(|q| signal(*q)).collect();
-    let ticks = signal(0_u64);
-    {
-        let rows = rows.clone();
-        let market = market.clone();
-        every_frame(move || {
-            cases::frame();
-            let mut m = market.borrow_mut();
-            for i in m.tick() {
-                rows[i].set(m.rows[i]);
+    desktop::window()
+        .id("main")
+        .title("Quotes")
+        .default_size(size(px(560.0), px(860.0)))
+        .content(|| {
+            let market = std::rc::Rc::new(std::cell::RefCell::new(cases::Quotes::new()));
+            // A row is one signal: a tick sets the rows it changed, once each.
+            let rows: Vec<_> = market.borrow().rows.iter().map(|q| signal(*q)).collect();
+            let ticks = signal(0_u64);
+            {
+                let rows = rows.clone();
+                let market = market.clone();
+                every_frame(move || {
+                    cases::frame();
+                    let mut m = market.borrow_mut();
+                    for i in m.tick() {
+                        rows[i].set(m.rows[i]);
+                    }
+                    ticks.update(|n| *n += 1);
+                });
             }
-            ticks.update(|n| *n += 1);
-        });
-    }
-    let header = |label: &'static str, col: usize| {
-        let t = text(label).w(px(WIDTHS[col])).text_size(px(12.0)).text_color(rgb(MUTED));
-        if col == 0 { t } else { t.text_right() }
-    };
-    let cell = move |row: Signal<cases::Quote>, col: usize, color: fn(&cases::Quote) -> Rgba, value: fn(&cases::Quote) -> String| {
-        text(move || value(&row.get()))
-            .w(px(WIDTHS[col]))
-            .text_right()
-            .text_size(px(13.0))
-            .text_color(move || color(&row.get()))
-    };
-    let mut table = view().gap(px(cases::QUOTE_GAP));
-    for (i, row) in rows.iter().copied().enumerate() {
-        let symbol = market.borrow().rows[i].symbol().to_owned();
-        table = table.child(
+            let header = |label: &'static str, col: usize| {
+                let t = text(label).w(px(WIDTHS[col])).text_size(px(12.0)).text_color(rgb(MUTED));
+                if col == 0 { t } else { t.text_right() }
+            };
+            let cell = move |row: Signal<cases::Quote>, col: usize, color: fn(&cases::Quote) -> Rgba, value: fn(&cases::Quote) -> String| {
+                text(move || value(&row.get()))
+                    .w(px(WIDTHS[col]))
+                    .text_right()
+                    .text_size(px(13.0))
+                    .text_color(move || color(&row.get()))
+            };
+            let mut table = view().gap(px(cases::QUOTE_GAP));
+            for (i, row) in rows.iter().copied().enumerate() {
+                let symbol = market.borrow().rows[i].symbol().to_owned();
+                table = table.child(
+                    view()
+                        .flex_row()
+                        .gap(px(12.0))
+                        .h(px(cases::QUOTE_ROW_H))
+                        .items_center()
+                        .rounded(px(4.0))
+                        .bg(rgb(if i % 2 == 1 { ZEBRA } else { WHITE }))
+                        .child(text(symbol).w(px(WIDTHS[0])).text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)))
+                        .child(cell(row, 1, |_| rgb(INK), |q| format!("{:.2}", q.price)))
+                        .child(cell(row, 2, |q| tone(q.change()), |q| format!("{:.2}", q.change())))
+                        .child(cell(row, 3, |q| tone(q.change()), |q| format!("{:.2}%", q.percent())))
+                        .child(cell(row, 4, |_| rgb(MUTED), |q| q.volume.to_string())),
+                );
+            }
             view()
-                .flex_row()
-                .gap(px(12.0))
-                .h(px(cases::QUOTE_ROW_H))
-                .items_center()
-                .rounded(px(4.0))
-                .bg(rgb(if i % 2 == 1 { ZEBRA } else { WHITE }))
-                .child(text(symbol).w(px(WIDTHS[0])).text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(INK)))
-                .child(cell(row, 1, |_| rgb(INK), |q| format!("{:.2}", q.price)))
-                .child(cell(row, 2, |q| tone(q.change()), |q| format!("{:.2}", q.change())))
-                .child(cell(row, 3, |q| tone(q.change()), |q| format!("{:.2}%", q.percent())))
-                .child(cell(row, 4, |_| rgb(MUTED), |q| q.volume.to_string())),
-        );
-    }
-    view()
-        .flex_1()
-        .bg(rgb(WHITE))
-        .p(px(16.0))
-        .gap(px(cases::QUOTE_GAP))
-        .child(
-            text(move || format!("Streaming quotes · tick {}", ticks.get()))
-                .text_size(px(18.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(INK)),
-        )
-        .child(
-            view()
-                .flex_row()
-                .gap(px(12.0))
-                .h(px(24.0))
-                .items_center()
-                .border_1()
-                .border_color(rgb(RULE))
-                .child(header("Symbol", 0))
-                .child(header("Price", 1))
-                .child(header("Change", 2))
-                .child(header("%", 3))
-                .child(header("Volume", 4)),
-        )
-        .child(table)
+                .flex_1()
+                .bg(rgb(WHITE))
+                .p(px(16.0))
+                .gap(px(cases::QUOTE_GAP))
+                .child(
+                    text(move || format!("Streaming quotes · tick {}", ticks.get()))
+                        .text_size(px(18.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(INK)),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .gap(px(12.0))
+                        .h(px(24.0))
+                        .items_center()
+                        .border_1()
+                        .border_color(rgb(RULE))
+                        .child(header("Symbol", 0))
+                        .child(header("Price", 1))
+                        .child(header("Change", 2))
+                        .child(header("%", 3))
+                        .child(header("Volume", 4)),
+                )
+                .child(table)
+        })
 }
 
 const TONES: [u32; 4] = [0x007aff, 0x34c759, 0xff9500, 0xaf52de];
@@ -170,26 +181,35 @@ const TONES: [u32; 4] = [0x007aff, 0x34c759, 0xff9500, 0xaf52de];
 /// 10,000 rows, scrolled a row further every display frame.
 #[component]
 pub fn List() -> impl IntoElement {
-    let list = element_ref();
-    let top = std::cell::Cell::new(0_u32);
-    every_frame(move || {
-        cases::frame();
-        top.set((top.get() + 1) % (cases::LIST_ROWS as u32 - 20));
-        list.scroll_to_index(top.get(), percentage(0.0), px(0.0), false);
-    });
-    virtual_list(cases::LIST_ROWS, |at| {
-        view()
-            .flex_row()
-            .h(px(cases::LIST_ROW_H))
-            .items_center()
-            .gap(px(12.0))
-            .px(px(16.0))
-            .child(view().w(px(10.0)).h(px(10.0)).rounded(px(5.0)).bg(move || rgb(TONES[at.index() % TONES.len()])))
-            .child(text(move || format!("Row {}", at.index())).flex_1().text_size(px(14.0)))
-            .child(text(move || (at.index() * 7 % 1000).to_string()).text_size(px(13.0)).text_color(rgb(MUTED)))
-    })
-    .estimated_item_size(px(cases::LIST_ROW_H))
-    .flex_1()
-    .bg(rgb(WHITE))
-    .element_ref(&list)
+    desktop::window()
+        .id("main")
+        .title("List")
+        .default_size(size(px(480.0), px(800.0)))
+        .content(|| {
+            let list_ref = element_ref();
+            let top = std::cell::Cell::new(0_u32);
+            {
+                let list_ref = list_ref.clone();
+                every_frame(move || {
+                    cases::frame();
+                    top.set((top.get() + 1) % (cases::LIST_ROWS as u32 - 20));
+                    list_ref.scroll_to_index(top.get(), percentage(0.0), px(0.0), false);
+                });
+            }
+            nsh_core::prelude::list(cases::LIST_ROWS, |at| {
+                view()
+                    .flex_row()
+                    .h(px(cases::LIST_ROW_H))
+                    .items_center()
+                    .gap(px(12.0))
+                    .px(px(16.0))
+                    .child(view().w(px(10.0)).h(px(10.0)).rounded(px(5.0)).bg(move || rgb(TONES[at.index() % TONES.len()])))
+                    .child(text(move || format!("Row {}", at.index())).flex_1().text_size(px(14.0)))
+                    .child(text(move || (at.index() * 7 % 1000).to_string()).text_size(px(13.0)).text_color(rgb(MUTED)))
+            })
+            .estimated_item_size(px(cases::LIST_ROW_H))
+            .flex_1()
+            .bg(rgb(WHITE))
+            .element_ref(&list_ref)
+        })
 }

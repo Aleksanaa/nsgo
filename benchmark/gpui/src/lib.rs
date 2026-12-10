@@ -22,7 +22,7 @@ pub fn run<V: Render>(title: &'static str, size: (f32, f32), build: impl FnOnce(
             let view = build(window, cx);
             cx.new(|_| view)
         })
-        .expect("open the window");
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }

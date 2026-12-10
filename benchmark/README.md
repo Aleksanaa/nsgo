@@ -9,7 +9,7 @@ The same three apps written for NSGo, [MyGo](https://github.com/egoist/mygo), [F
 | `list` | 10,000 rows, scrolled a row further every display frame (480×800) | The same |
 | `grid` | 600 numbers, all changed every display frame (1232×432), NSGo's alone and measured only when named | The same |
 
-Each framework writes them its own way: NSGo's and NSH's rows are signals that a tick sets, MyGo builds its view every frame, GPUI renders its view again when the frame asks. Fyne sets the changed texts from an animation, which it ticks before drawing each frame. Wails' page is HTML in the system webview: on each animation frame the quotes page asks Go to tick the market and sets the rows it returns, and the list page is a virtual list that scrolls itself and reports its frames to Go once a second. The quotes' market is mulberry32 from seed 42 in both `internal/bench` and `cases/`, whose tests pin the same rows.
+Each framework writes them its own way: NSGo's, NSH's and MyGo's rows are signals that a tick sets, and GPUI renders its view again when the frame asks. Fyne sets the changed texts from an animation, which it ticks before drawing each frame. Wails' page is HTML in the system webview: on each animation frame the quotes page asks Go to tick the market and sets the rows it returns, and the list page is a virtual list that scrolls itself and reports its frames to Go once a second. The quotes' market is mulberry32 from seed 42 in both `internal/bench` and `cases/`, whose tests pin the same rows.
 
 Fyne draws from a 60 Hz ticker rather than the display's refresh, and the system webview gives Wails' pages animation frames at 60 Hz on macOS, so on a faster display both change half as many frames as the others: compare their CPU with their frames.
 

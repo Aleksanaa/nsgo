@@ -7,40 +7,45 @@ import (
 	"strconv"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/nsgo-dev/nsgo/benchmark/internal/bench"
 )
 
-var tones = [4]ui.Color{ui.Hex("#007aff"), ui.Hex("#34c759"), ui.Hex("#ff9500"), ui.Hex("#af52de")}
+var (
+	tones    = [4]s.Color{s.Hex("#007aff"), s.Hex("#34c759"), s.Hex("#ff9500"), s.Hex("#af52de")}
+	listFill = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0))
+	rowPad   = s.Padding(0)
+	rowStyle = s.Of(s.Height(bench.ListRowH), s.Align(s.Center), s.Gap(12), s.PaddingX(16))
+	dotStyle = s.Of(s.Width(10), s.Height(10), s.Radius(5))
+	txtStyle = s.Of(s.Grow(1), s.FontSize(14))
+	numStyle = s.Of(s.FontSize(13), s.TextColor(s.Hex("#6b7280")))
+)
 
-type list struct {
-	built bool
-	state ui.ListState
-	top   int
-}
-
-func (s *list) view(c *ui.Context) {
-	// The first build comes before the first frame, which is ready.
-	if s.built {
-		bench.Frame()
+func view() {
+	items := make([]int, bench.ListRows)
+	for i := range items {
+		items[i] = i
 	}
-	s.built = true
-	s.top = (s.top + 1) % (bench.ListRows - 20)
-	s.state.ScrollTo(s.top, ui.Start)
-	c.Invalidate()
-	ui.List(c, &s.state, bench.ListRows, func(i int) {
-		ui.Row(c).Height(bench.ListRowH).AlignItems(ui.Center).Gap(12).PaddingX(16).Children(func() {
-			ui.Column(c).Width(10).Height(10).Radius(5).Background(tones[i%len(tones)])
-			ui.Text(c, "Row "+strconv.Itoa(i)).Grow(1).FontSize(14)
-			ui.Text(c, strconv.Itoa(i*7%1000)).FontSize(13).TextColor(ui.Hex("#6b7280"))
+	l := ui.List(items, func(i int) int { return i }, func(i int, _ ui.ListRow) {
+		ui.Row().Style(rowStyle).Children(func() {
+			ui.Column().Style(dotStyle, s.Background(tones[i%len(tones)]))
+			ui.Text("Row " + strconv.Itoa(i)).Style(txtStyle)
+			ui.Text(strconv.Itoa(i * 7 % 1000)).Style(numStyle)
 		})
-	}).Fill()
+	}).RowHeight(bench.ListRowH).RowStyle(rowPad).Style(listFill)
+	top := 0
+	ui.OnFrame(func(ui.Frame) bool {
+		bench.Frame()
+		top = (top + 1) % (bench.ListRows - 20)
+		l.ScrollTo(top, s.Start)
+		return true
+	})
 }
 
 func main() {
-	s := &list{}
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: "List", Width: 480, Height: 800, Content: ui.View(s.view)})
+		mygo.NewWindow(mygo.WindowOptions{Title: "List", Width: 480, Height: 800, Content: ui.View(view)})
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
