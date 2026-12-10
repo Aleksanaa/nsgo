@@ -707,7 +707,7 @@ func (e *tokenEditor) updateCaretAndReveal(focused bool) {
 		if !e.hasLastCaret || local != e.lastCaret || page != e.lastPageCaret {
 			e.lastCaret, e.lastPageCaret, e.hasLastCaret = local, page, true
 			if e.cfg.onCaretMove != nil {
-				e.cfg.onCaretMove(core.CaretEvent{Bounds: local, PageBounds: page})
+				e.cfg.onCaretMove(core.CaretEvent{Frame: local, Page: page})
 			}
 		}
 		vh := e.viewport.GetUntracked().Height

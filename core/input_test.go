@@ -230,7 +230,7 @@ func TestCaretAndPasteReachTheInputAndAnOverlayAnchorsToTheCaret(t *testing.T) {
 		caret = NewSignal(cx, Bounds{})
 		return View{Style: Style{Padding: All(20)}, Children: []Node{
 			Input{TestID: "field", Style: Style{Height: Pt(30)}, PasteBehavior: PasteReport,
-				OnCaretMove: func(e CaretEvent) { caret.Set(e.PageBounds) },
+				OnCaretMove: func(e CaretEvent) { caret.Set(e.Page) },
 				OnPaste:     func(e PasteEvent) { pasted = append(pasted, e) }},
 			Overlay{AnchorBounds: caret.Get, Offset: 4, TestID: "mentions",
 				Style: Style{Width: Pt(80), Height: Pt(40)}},

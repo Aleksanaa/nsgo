@@ -199,13 +199,13 @@ func (t *Tree) reportContentSize(n *node) {
 // The caret and pastes of text inputs, as NSH's onCaretMove and onPaste
 // report them.
 
-// CaretEvent is where an input's caret is: Bounds in the input's view,
-// as wide as the platform draws the caret and as tall as its line, and
-// PageBounds the same in the surface, which an Overlay's AnchorBounds
-// takes. Empty Bounds mean the platform could not place it yet.
+// CaretEvent is where an input's caret is: Frame in the input's view, as
+// wide as the platform draws the caret and as tall as its line, and Page the
+// same in the surface, which an Overlay's AnchorBounds takes. An empty Frame
+// means the platform could not place it yet.
 type CaretEvent struct {
-	Bounds     Bounds
-	PageBounds Bounds
+	Frame Bounds
+	Page  Bounds
 }
 
 // CaretDrag is a keyboard's caret control moving the caret of an input:

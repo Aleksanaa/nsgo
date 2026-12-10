@@ -1014,7 +1014,7 @@ type Overlay struct {
 	AnchorContent bool
 	// AnchorBounds, when set and Anchor is not, places the overlay beside
 	// the bounds it returns in the surface, again when they change: an
-	// input's caret (CaretEvent.PageBounds), or a point.
+	// input's caret (CaretEvent.Page), or a point.
 	AnchorBounds func() Bounds
 	// Centered centers an overlay with no anchor in its host along each
 	// axis its insets leave open, as a dialog that leaves the page usable.

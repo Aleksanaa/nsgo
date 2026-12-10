@@ -246,7 +246,7 @@ func (s *Suggest) selectionChanged(r TextRange) {
 	s.update()
 }
 
-func (s *Suggest) caretMoved(e CaretEvent) { s.anchor.Set(e.PageBounds) }
+func (s *Suggest) caretMoved(e CaretEvent) { s.anchor.Set(e.Page) }
 
 // focus follows the field's keyboard focus; the list closes as it leaves.
 func (s *Suggest) focus(on bool) {

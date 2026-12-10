@@ -3311,7 +3311,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			page := b
 			o := t.surfaceBounds(n).Origin
 			page.Origin = Point{X: o.X + b.Origin.X, Y: o.Y + b.Origin.Y}
-			e := CaretEvent{Bounds: b, PageBounds: page}
+			e := CaretEvent{Frame: b, Page: page}
 			t.within(n.owner, func() {
 				if s := in.suggest; s != nil {
 					s.caretMoved(e)
