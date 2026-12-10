@@ -3,18 +3,14 @@ package driver
 import (
 	"encoding/binary"
 	"fmt"
-	"math"
+
+	"github.com/nsgo-dev/nsgo/internal/colorspace"
 )
 
 var srgbToLinearLUT = func() [256]float32 {
 	var lut [256]float32
 	for i := range lut {
-		c := float64(i) / 255.0
-		if c <= 0.04045 {
-			lut[i] = float32(c / 12.92)
-		} else {
-			lut[i] = float32(math.Pow((c+0.055)/1.055, 2.4))
-		}
+		lut[i] = float32(colorspace.Linearize(float64(i) / 255))
 	}
 	return lut
 }()
