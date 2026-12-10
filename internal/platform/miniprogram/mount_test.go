@@ -885,3 +885,33 @@ func TestImageAndVideoSubpackageLoading(t *testing.T) {
 		}
 	})
 }
+
+func TestSendInputHidesCaretColorWhenHideCaret(t *testing.T) {
+	h := &fakeHost{}
+	m := newMounter(h)
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindInput},
+		{Kind: driver.ItemInput, ID: 1, Payload: &driver.InputConfig{
+			HideCaret:  true,
+			CaretColor: driver.RGB(0x1f6feb),
+		}},
+	}})
+	fds := h.ops("fd")
+	if len(fds) != 1 {
+		t.Fatalf("fd ops = %v, want 1", fds)
+	}
+	if !strings.Contains(fds[0], "caret-color:transparent;") || strings.Contains(fds[0], "rgba(31,111,235") {
+		t.Fatalf("hidden caret fd op leaked caret color: %s", fds[0])
+	}
+
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemInput, ID: 1, Payload: &driver.InputConfig{
+			HideCaret:  false,
+			CaretColor: driver.RGB(0x1f6feb),
+		}},
+	}})
+	fds = h.ops("fd")
+	if len(fds) != 2 || !strings.Contains(fds[1], "caret-color:rgba(31,111,235,1);") {
+		t.Fatalf("visible caret fd op = %v", fds)
+	}
+}

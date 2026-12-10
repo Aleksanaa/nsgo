@@ -973,8 +973,8 @@ func (v *view) configure(c *driver.InputConfig) {
 		contentType = apple.NSString("")
 	}
 	f.Send(sel("setTextContentType:"), contentType)
-	if c.Caret() != 0 {
-		f.Send(sel("setTintColor:"), uiColor(c.Caret()))
+	if tint := inputTintColor(*c); tint != 0 {
+		f.Send(sel("setTintColor:"), uiColor(tint))
 	} else {
 		f.Send(sel("setTintColor:"), objc.ID(0))
 	}

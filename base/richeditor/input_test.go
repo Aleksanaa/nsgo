@@ -199,3 +199,118 @@ func TestFlushSinkHandlesDeferredAndRejectedEditsAcrossParagraphs(t *testing.T) 
 		t.Fatalf("doc after unblocking filter = %q, want %q", got, "first\n\nsecond!")
 	}
 }
+
+func TestSinkViewKeepsVisibleCaretColor(t *testing.T) {
+	accent := core.RGB(0x4e5397)
+	customCaret := core.RGB(0x1f6feb)
+
+	newTheme := func(a core.Color) *core.Theme {
+		th := core.DefaultTheme().Clone()
+		th.Light.Accent = a
+		th.Dark.Accent = a
+		return th
+	}
+
+	findSink := func(t *testing.T, app *nsgotest.App) *nsgotest.View {
+		t.Helper()
+		parent := app.Find("id:rich-editor-scroll").Parent
+		for _, ch := range parent.Children {
+			if ch.Kind == nsgotest.KindInput {
+				return ch
+			}
+		}
+		t.Fatal("missing hidden sink input")
+		return nil
+	}
+
+	t.Run("leaves CaretColor unset so AccentColor tracks theme", func(t *testing.T) {
+		s, err := NewSession(SessionConfig{Extensions: StarterKit(StarterOptions{}), Markdown: "hello\n"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		nextAccent := core.RGB(0x306bb7)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			cx.SetTheme(newTheme(accent))
+			return core.View{Children: []core.Node{
+				View{Editor: s, Label: "Composer", Style: core.Style{Width: core.Pt(300), Height: core.Pt(100)}},
+				core.View{TestID: "swap", Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}, OnPress: func(core.PressEvent) {
+					cx.SetTheme(newTheme(nextAccent))
+				}},
+			}}
+		}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
+		app.Settle()
+
+		sink := findSink(t, app)
+		if !sink.Input.HideCaret {
+			t.Fatal("expected sink HideCaret=true")
+		}
+		if sink.Input.SelectionColor != core.RGBA(0xffffff, 0) {
+			t.Fatalf("sink SelectionColor = %08x, want transparent %08x", uint32(sink.Input.SelectionColor), uint32(core.RGBA(0xffffff, 0)))
+		}
+		if sink.Input.CaretColor != 0 {
+			t.Fatalf("sink CaretColor = %08x, want 0", uint32(sink.Input.CaretColor))
+		}
+		if got := sink.Input.AccentColor; got != accent {
+			t.Fatalf("sink AccentColor = %08x, want theme accent %08x", uint32(got), uint32(accent))
+		}
+
+		app.Press("id:swap")
+		app.Settle()
+		sink = findSink(t, app)
+		if sink.Input.CaretColor != 0 {
+			t.Fatalf("after theme change, sink CaretColor = %08x, want 0", uint32(sink.Input.CaretColor))
+		}
+		if got := sink.Input.AccentColor; got != nextAccent {
+			t.Fatalf("after theme change, sink AccentColor = %08x, want %08x", uint32(got), uint32(nextAccent))
+		}
+	})
+
+	t.Run("ignores CurrentColor and zero-alpha Caret background", func(t *testing.T) {
+		for _, bg := range []core.Color{core.CurrentColor, core.RGBA(0x1f6feb, 0)} {
+			s, err := NewSession(SessionConfig{Extensions: StarterKit(StarterOptions{}), Markdown: "hello\n"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				cx.SetTheme(newTheme(accent))
+				return View{
+					Editor: s,
+					Label:  "Composer",
+					Styles: Styles{Caret: core.Style{Background: bg}},
+					Style:  core.Style{Width: core.Pt(300), Height: core.Pt(100)},
+				}
+			}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
+			app.Settle()
+
+			sink := findSink(t, app)
+			if sink.Input.CaretColor != 0 {
+				t.Fatalf("bg=%08x: sink CaretColor = %08x, want 0", uint32(bg), uint32(sink.Input.CaretColor))
+			}
+			if sink.Input.AccentColor != accent {
+				t.Fatalf("bg=%08x: sink AccentColor = %08x, want %08x", uint32(bg), uint32(sink.Input.AccentColor), uint32(accent))
+			}
+		}
+	})
+
+	t.Run("uses explicit Caret background when visible", func(t *testing.T) {
+		s, err := NewSession(SessionConfig{Extensions: StarterKit(StarterOptions{}), Markdown: "hello\n"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			cx.SetTheme(newTheme(accent))
+			return View{
+				Editor: s,
+				Label:  "Composer",
+				Styles: Styles{Caret: core.Style{Background: customCaret}},
+				Style:  core.Style{Width: core.Pt(300), Height: core.Pt(100)},
+			}
+		}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
+		app.Settle()
+
+		sink := findSink(t, app)
+		if got := sink.Input.CaretColor; got != customCaret {
+			t.Fatalf("sink CaretColor = %08x, want custom caret %08x", uint32(got), uint32(customCaret))
+		}
+	})
+}

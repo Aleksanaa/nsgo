@@ -52,3 +52,79 @@ func TestInputConfigContentOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestInputTintColor(t *testing.T) {
+	accent := driver.RGB(0x4e5397)
+	custom := driver.RGB(0x1f6feb)
+	clearWhite := driver.RGBA(0xffffff, 0)
+	clearZero := driver.Color(0x00000100)
+
+	cases := []struct {
+		name string
+		cfg  driver.InputConfig
+		want driver.Color
+	}{
+		{
+			name: "opaque caret preserved",
+			cfg:  driver.InputConfig{CaretColor: accent, AccentColor: accent},
+			want: accent,
+		},
+		{
+			name: "translucent selection fallback opacified",
+			cfg:  driver.InputConfig{SelectionColor: driver.RGBA(0x4e5397, 0.09), AccentColor: accent},
+			want: accent,
+		},
+		{
+			name: "translucent explicit caret opacified",
+			cfg:  driver.InputConfig{CaretColor: driver.RGBA(0x1f6feb, 0.25), AccentColor: accent},
+			want: custom,
+		},
+		{
+			name: "zero-alpha selection falls back to accent",
+			cfg:  driver.InputConfig{SelectionColor: clearWhite, AccentColor: accent},
+			want: accent,
+		},
+		{
+			name: "core transparent selection falls back to accent",
+			cfg:  driver.InputConfig{SelectionColor: clearZero, AccentColor: accent},
+			want: accent,
+		},
+		{
+			name: "hidden caret with clear selection uses accent",
+			cfg:  driver.InputConfig{HideCaret: true, SelectionColor: clearWhite, AccentColor: accent},
+			want: accent,
+		},
+		{
+			name: "hidden caret ignores selection color in favor of accent",
+			cfg:  driver.InputConfig{HideCaret: true, SelectionColor: custom, AccentColor: accent},
+			want: accent,
+		},
+		{
+			name: "hidden caret honors explicit visible caret color",
+			cfg:  driver.InputConfig{HideCaret: true, SelectionColor: clearWhite, CaretColor: driver.RGBA(0x1f6feb, 0.4), AccentColor: accent},
+			want: custom,
+		},
+		{
+			name: "hidden caret with zero-alpha caret color falls back to accent",
+			cfg:  driver.InputConfig{HideCaret: true, SelectionColor: clearWhite, CaretColor: clearWhite, AccentColor: accent},
+			want: accent,
+		},
+		{
+			name: "translucent accent fallback opacified",
+			cfg:  driver.InputConfig{HideCaret: true, SelectionColor: clearWhite, AccentColor: driver.RGBA(0x4e5397, 0.5)},
+			want: accent,
+		},
+		{
+			name: "all unset or zero-alpha returns zero for UIKit default",
+			cfg:  driver.InputConfig{HideCaret: true, SelectionColor: clearWhite},
+			want: 0,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := inputTintColor(tc.cfg); got != tc.want {
+				t.Fatalf("inputTintColor(%+v) = %08x, want %08x", tc.cfg, uint32(got), uint32(tc.want))
+			}
+		})
+	}
+}

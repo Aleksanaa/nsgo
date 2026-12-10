@@ -1033,7 +1033,9 @@ func (m *mounter) sendInput(v *view, c *driver.InputConfig) {
 	if c.Multiline && driver.KeepAllWords(c.Style.Font.Language) {
 		css += "word-break:keep-all;"
 	}
-	if c.CaretColor != 0 {
+	if c.HideCaret {
+		css += "caret-color:transparent;"
+	} else if c.CaretColor != 0 {
 		css += "caret-color:" + webstyle.Color(c.CaretColor) + ";"
 	}
 	switch c.Style.Align {
