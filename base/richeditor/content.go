@@ -39,6 +39,20 @@ type exprStream struct {
 
 var exprTokens = regexp.MustCompile(`\w+|\W`)
 
+// wordToken reports whether s is one token of word characters: ASCII
+// letters, digits and underscores.
+func wordToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c != '_' && (c < '0' || c > '9') && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *exprStream) next() string {
 	if s.pos < len(s.tokens) {
 		return s.tokens[s.pos]
@@ -201,7 +215,7 @@ func parseAtom(s *exprStream) *expr {
 		return e
 	}
 	n := s.next()
-	if n == "" || !regexp.MustCompile(`^\w+$`).MatchString(n) {
+	if !wordToken(n) {
 		panic(exprError{"unexpected token '" + n + "'"})
 	}
 	var exprs []*expr
