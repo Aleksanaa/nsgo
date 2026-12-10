@@ -279,12 +279,29 @@ func (e *ed) foldAt(line int) (foldRange, bool) {
 
 // foldAll folds every fold candidate which takes.
 func (e *ed) foldAll(which func(foldRange) bool) {
-	var added []foldRange
-	for _, f := range e.st.foldCandidates() {
-		if which(f) && !slices.Contains(e.st.folded, f) {
-			e.st.folded = append(e.st.folded, f)
-			added = append(added, f)
+	candidates := e.st.foldCandidates()
+	var seen map[foldRange]struct{}
+	if len(e.st.folded) > 0 || len(candidates) > 16 {
+		seen = make(map[foldRange]struct{}, len(e.st.folded)+len(candidates))
+		for _, f := range e.st.folded {
+			seen[f] = struct{}{}
 		}
+	}
+	var added []foldRange
+	for _, f := range candidates {
+		if !which(f) {
+			continue
+		}
+		if seen != nil {
+			if _, ok := seen[f]; ok {
+				continue
+			}
+			seen[f] = struct{}{}
+		} else if slices.Contains(e.st.folded, f) {
+			continue
+		}
+		e.st.folded = append(e.st.folded, f)
+		added = append(added, f)
 	}
 	if len(added) > 0 {
 		e.caretsOutOf(added)

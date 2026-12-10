@@ -184,7 +184,7 @@ func TestCaching(t *testing.T) {
 			node = newNode(Style{}, node)
 		}
 		computeLayout(node, maxContentSpaces)
-		wantCount(t, leaf, 7)
+		wantCount(t, leaf, 6)
 	})
 	t.Run("measure count grid", func(t *testing.T) {
 		leaf := leafWith(grid(Style{}), fixedContent(50, 50))
@@ -193,7 +193,7 @@ func TestCaching(t *testing.T) {
 			node = newNode(Style{}, node)
 		}
 		computeLayout(node, maxContentSpaces)
-		wantCount(t, leaf, 7)
+		wantCount(t, leaf, 6)
 	})
 	t.Run("measure count nested grid", func(t *testing.T) {
 		// The leaf's min-content (20), max-content (80) and final (50) widths
@@ -233,7 +233,7 @@ func TestCaching(t *testing.T) {
 		for _, tc := range []struct {
 			dir  FlexDirection
 			want int
-		}{{Row, 10}, {Column, 11}} {
+		}{{Row, 9}, {Column, 10}} {
 			leaf := leafWith(Style{}, textContent(text))
 			flex := newNode(Style{FlexDirection: tc.dir}, leaf)
 			g := newNode(grid(Style{Size: Size[Length]{Width: Px(50)}}), flex)
@@ -278,5 +278,22 @@ func TestCaching(t *testing.T) {
 			t.Errorf("leaf width %v, want 300", w)
 		}
 		wantCount(t, leaf, 1)
+	})
+	t.Run("growing flex column reuses final cache of non-percentage children", func(t *testing.T) {
+		fixedChild := leafWith(Style{Size: Size[Length]{Height: Px(20)}}, fixedContent(10, 20))
+		pctChild := leafWith(Style{Size: Size[Length]{Height: Percent(0.5)}}, fixedContent(10, 10))
+		col := newNode(Style{FlexDirection: Column, Size: Size[Length]{Width: Px(200), Height: Px(100)}},
+			fixedChild, pctChild)
+		computeLayout(col, definiteSpace(200))
+		beforeFixed := fixedChild.count
+		wantSize(t, "pctChild@100", pctChild, 200, 50)
+
+		col.style.Size.Height = Px(200)
+		col.state.Invalidate()
+		computeLayout(col, definiteSpace(200))
+		if fixedChild.count != beforeFixed {
+			t.Errorf("fixedChild measured %d times after parent height grew, want %d", fixedChild.count, beforeFixed)
+		}
+		wantSize(t, "pctChild@200", pctChild, 200, 100)
 	})
 }

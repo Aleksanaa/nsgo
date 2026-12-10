@@ -107,7 +107,7 @@ func (t *Tree) mountInputBarHost(n *node) {
 	bar.inputBar = true
 	in.barHost = bar
 	t.inputBars = append(t.inputBars, bar)
-	n.flat = nil
+	n.invalidateFlat()
 	n.childrenDirty = true
 	t.mark(n)
 }

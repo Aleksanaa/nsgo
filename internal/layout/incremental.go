@@ -112,7 +112,8 @@ func MeasuresAsBefore(n Node) bool {
 // as Round does for a whole tree, where origin is the unrounded position
 // of the box n's location is relative to in its layout root.
 func RoundFrom(n Node, origin Point[float32], ratio float32) {
-	roundLayout(n, origin.X, origin.Y, pixels(ratio))
+	r := pixels(ratio)
+	roundLayout(n, origin.X, origin.Y, pixel(origin.X, r), pixel(origin.Y, r), r)
 }
 
 // sameOutput reports whether two outputs are the same.

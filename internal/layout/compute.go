@@ -48,7 +48,7 @@ func Compute(root Node, available Size[AvailableSpace]) {
 		box := layoutOofBox(candidate, area, Point[float32]{}, direction,
 			// The initial containing block is not a scroll container.
 			Point[Overflow]{}, nil, func(in *layoutInput) {
-				rootIsCached = root.LayoutState().cache.hasFinal && root.LayoutState().cache.hasFinalFor(in)
+				rootIsCached = root.LayoutState().cache.hasFinalFor(in)
 			})
 		layout, candidates = box.layout, box.surfaced
 	} else {
@@ -205,7 +205,7 @@ func minMaxDefiniteSize(min, max Size[Opt]) Size[Opt] {
 
 // hasFinalFor reports whether the cache holds the final layout for in.
 func (c *cache) hasFinalFor(in *layoutInput) bool {
-	return in.runMode == performLayout && c.hasFinal && c.mode == cacheModeOf(in) && c.finalKey() == newCacheKey(in)
+	return in.runMode == performLayout && c.mode == cacheModeOf(in) && c.matchesFinal(newCacheKey(in))
 }
 
 // computeChildLayout lays out or measures a node: Taffy's
@@ -272,7 +272,10 @@ func computeUncachedLayout(n Node, st *State, in layoutInput, bctx *blockContext
 		computeOofLayout(n, &out)
 	}
 
-	st.cache.store(&in, &out)
+	ignoresParentHeight := !style.Size.Height.usesPercentage() &&
+		!style.MinSize.Height.usesPercentage() &&
+		!style.MaxSize.Height.usesPercentage()
+	st.cache.store(&in, &out, ignoresParentHeight)
 	return out
 }
 
@@ -335,7 +338,7 @@ func performChildLayout(n Node, known, parentSize Size[Opt], available Size[Avai
 // pixels of ratio pixels per point (0 is 1), storing them as
 // [State.Rounded]. It rounds edges' cumulative positions rather than each
 // size, so that adjacent boxes stay adjacent.
-func Round(root Node, ratio float32) { roundLayout(root, 0, 0, pixels(ratio)) }
+func Round(root Node, ratio float32) { roundLayout(root, 0, 0, 0, 0, pixels(ratio)) }
 
 // pixels is ratio, with 0 and less meaning one pixel per point.
 func pixels(ratio float32) float64 {
@@ -389,7 +392,7 @@ func frac(v float32, ratio float64) float64 {
 // engines; a node keeps the pass that last laid its children out.
 var passes atomic.Uint64
 
-func roundLayout(n Node, cumulativeX, cumulativeY float32, ratio float64) {
+func roundLayout(n Node, cumulativeX, cumulativeY float32, parentPX, parentPY, ratio float64) {
 	st := n.LayoutState()
 	if begin := st.beginWork(); begin != nil {
 		if end := begin(); end != nil {
@@ -399,34 +402,78 @@ func roundLayout(n Node, cumulativeX, cumulativeY float32, ratio float64) {
 	u := st.Unrounded
 	l := u
 
-	parentX, parentY := cumulativeX, cumulativeY
 	cumulativeX += u.Location.X
 	cumulativeY += u.Location.Y
 
 	x, y := cumulativeX, cumulativeY
 	right, bottom := x+u.Size.Width, y+u.Size.Height
-	l.Location.X = span(parentX, x, ratio)
-	l.Location.Y = span(parentY, y, ratio)
-	l.Size.Width = span(x, right, ratio)
-	l.Size.Height = span(y, bottom, ratio)
-	l.ScrollbarSize.Width = span(0, u.ScrollbarSize.Width, ratio)
-	l.ScrollbarSize.Height = span(0, u.ScrollbarSize.Height, ratio)
-	l.Border.Left = span(x, x+u.Border.Left, ratio)
-	l.Border.Right = span(right-u.Border.Right, right, ratio)
-	l.Border.Top = span(y, y+u.Border.Top, ratio)
-	l.Border.Bottom = span(bottom-u.Border.Bottom, bottom, ratio)
-	l.Padding.Left = span(x, x+u.Padding.Left, ratio)
-	l.Padding.Right = span(right-u.Padding.Right, right, ratio)
-	l.Padding.Top = span(y, y+u.Padding.Top, ratio)
-	l.Padding.Bottom = span(bottom-u.Padding.Bottom, bottom, ratio)
+	px, py := pixel(x, ratio), pixel(y, ratio)
+	pr, pb := pixel(right, ratio), pixel(bottom, ratio)
+	l.Location.X = float32((px - parentPX) / ratio)
+	l.Location.Y = float32((py - parentPY) / ratio)
+	l.Size.Width = float32((pr - px) / ratio)
+	l.Size.Height = float32((pb - py) / ratio)
+	if u.ScrollbarSize.Width != 0 {
+		l.ScrollbarSize.Width = float32(pixel(u.ScrollbarSize.Width, ratio) / ratio)
+	}
+	if u.ScrollbarSize.Height != 0 {
+		l.ScrollbarSize.Height = float32(pixel(u.ScrollbarSize.Height, ratio) / ratio)
+	}
+	if u.Border != (Rect[float32]{}) {
+		if u.Border.Left != 0 {
+			l.Border.Left = float32((pixel(x+u.Border.Left, ratio) - px) / ratio)
+		}
+		if u.Border.Right != 0 {
+			l.Border.Right = float32((pr - pixel(right-u.Border.Right, ratio)) / ratio)
+		}
+		if u.Border.Top != 0 {
+			l.Border.Top = float32((pixel(y+u.Border.Top, ratio) - py) / ratio)
+		}
+		if u.Border.Bottom != 0 {
+			l.Border.Bottom = float32((pb - pixel(bottom-u.Border.Bottom, ratio)) / ratio)
+		}
+	}
+	if u.Padding != (Rect[float32]{}) {
+		if u.Padding.Left != 0 {
+			l.Padding.Left = float32((pixel(x+u.Padding.Left, ratio) - px) / ratio)
+		}
+		if u.Padding.Right != 0 {
+			l.Padding.Right = float32((pr - pixel(right-u.Padding.Right, ratio)) / ratio)
+		}
+		if u.Padding.Top != 0 {
+			l.Padding.Top = float32((pixel(y+u.Padding.Top, ratio) - py) / ratio)
+		}
+		if u.Padding.Bottom != 0 {
+			l.Padding.Bottom = float32((pb - pixel(bottom-u.Padding.Bottom, ratio)) / ratio)
+		}
+	}
 
 	o := u.ScrollableOverflow
-	l.ScrollableOverflow.Left = span(x, x+o.Left, ratio)
-	l.ScrollableOverflow.Right = span(x, x+o.Right, ratio)
-	l.ScrollableOverflow.Top = span(y, y+o.Top, ratio)
-	l.ScrollableOverflow.Bottom = span(y, y+o.Bottom, ratio)
+	if o != (Rect[float32]{}) {
+		if o.Left != 0 {
+			l.ScrollableOverflow.Left = float32((pixel(x+o.Left, ratio) - px) / ratio)
+		}
+		if o.Right != 0 {
+			l.ScrollableOverflow.Right = float32((pixel(x+o.Right, ratio) - px) / ratio)
+		}
+		if o.Top != 0 {
+			l.ScrollableOverflow.Top = float32((pixel(y+o.Top, ratio) - py) / ratio)
+		}
+		if o.Bottom != 0 {
+			l.ScrollableOverflow.Bottom = float32((pixel(y+o.Bottom, ratio) - py) / ratio)
+		}
+	}
 
 	st.Rounded = l
+
+	count := n.ChildCount()
+	var hoisted []Node
+	if st.extra != nil {
+		hoisted = st.extra.hoisted
+	}
+	if count == 0 && len(hoisted) == 0 {
+		return
+	}
 
 	// The children's layouts and where they are carried from are those
 	// they were snapped with: their rounding stands.
@@ -443,16 +490,14 @@ func roundLayout(n Node, cumulativeX, cumulativeY float32, ratio float64) {
 	// are rounded through their containing block's hoisted list instead, so
 	// that each node is visited once and relative to the box its location is
 	// relative to.
-	for i, count := 0, n.ChildCount(); i < count; i++ {
+	for i := range count {
 		child := n.Child(i)
 		cs := child.Style()
 		if !(cs.Position.isOutOfFlow() && cs.Display != DisplayNone) {
-			roundLayout(child, cumulativeX, cumulativeY, ratio)
+			roundLayout(child, cumulativeX, cumulativeY, px, py, ratio)
 		}
 	}
-	if st.extra != nil {
-		for _, child := range st.extra.hoisted {
-			roundLayout(child, cumulativeX, cumulativeY, ratio)
-		}
+	for _, child := range hoisted {
+		roundLayout(child, cumulativeX, cumulativeY, px, py, ratio)
 	}
 }

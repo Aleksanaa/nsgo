@@ -132,11 +132,16 @@ type cache struct {
 	finalParentSize  uint64
 	finalDefinite    Size[bool]
 	recentlyUsed     uint16
-	hasFinal         bool
+	finalFlags       uint8
 	filled           bool
 	next             uint8
 	mode             uint8
 }
+
+const (
+	finalPresent uint8 = 1 << iota
+	finalIgnoresParentHeight
+)
 
 func (c *cache) finalKey() cacheKey {
 	return cacheKey{
@@ -152,6 +157,15 @@ func (c *cache) setFinalKey(k cacheKey) {
 	c.finalDefinite = k.knownDimensionsAreDefinite
 }
 
+func (c *cache) matchesFinal(key cacheKey) bool {
+	return c.finalFlags&finalPresent != 0 &&
+		c.finalKdAvailable == key.kdAvailableSpace &&
+		c.finalDefinite == key.knownDimensionsAreDefinite &&
+		(c.finalParentSize == key.parentSize ||
+			c.finalFlags&finalIgnoresParentHeight != 0 &&
+				c.finalParentSize&(xAxisValueMask|bothSignBitsMask) == key.parentSize&(xAxisValueMask|bothSignBitsMask))
+}
+
 func (c *cache) get(in *layoutInput) (layoutOutput, bool) {
 	if c.mode != cacheModeOf(in) {
 		return layoutOutput{}, false
@@ -159,7 +173,7 @@ func (c *cache) get(in *layoutInput) (layoutOutput, bool) {
 	key := newCacheKey(in)
 	switch in.runMode {
 	case performLayout:
-		if c.hasFinal && c.finalKey() == key {
+		if c.matchesFinal(key) {
 			return c.final.clone(), true
 		}
 	case computeSize:
@@ -181,7 +195,7 @@ func (c *cache) get(in *layoutInput) (layoutOutput, bool) {
 	return layoutOutput{}, false
 }
 
-func (c *cache) store(in *layoutInput, out *layoutOutput) {
+func (c *cache) store(in *layoutInput, out *layoutOutput, ignoresParentHeight bool) {
 	if in.runMode == performHiddenLayout {
 		return
 	}
@@ -195,7 +209,10 @@ func (c *cache) store(in *layoutInput, out *layoutOutput) {
 		c.filled = true
 		c.setFinalKey(key)
 		c.final = out.clone()
-		c.hasFinal = true
+		c.finalFlags = finalPresent
+		if ignoresParentHeight {
+			c.finalFlags |= finalIgnoresParentHeight
+		}
 	case computeSize:
 		// Measurements keep only the size, and a hit rebuilds the output from
 		// it, losing margin-collapse metadata: outputs carrying some are not
@@ -257,7 +274,7 @@ func (c *cache) clear() bool {
 	if !c.filled {
 		return false
 	}
-	c.hasFinal = false
+	c.finalFlags = 0
 	c.measure = c.measure[:0]
 	c.recentlyUsed = 0
 	c.next = 0
@@ -267,7 +284,7 @@ func (c *cache) clear() bool {
 
 // isEmpty reports whether the cache holds no results.
 func (c *cache) isEmpty() bool {
-	if c.hasFinal {
+	if c.finalFlags&finalPresent != 0 {
 		return false
 	}
 	for i := range c.measure {

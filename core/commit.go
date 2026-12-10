@@ -597,6 +597,10 @@ func (t *Tree) commitFastTexts() bool {
 // changed text: in the nodes marked for it, and in every node inside one
 // whose inherited fields changed, or everywhere when force is set.
 func (t *Tree) resolve(n *node, inherited textFields, force bool) {
+	t.resolveNode(n, inherited, nil, force)
+}
+
+func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, force bool) {
 	if end := n.owner.BeginWork(); end != nil {
 		defer end()
 	}
@@ -609,9 +613,13 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 	n.unresolved, n.resolveKids = false, false
 	if !self && n.kind != 0 && n.passed != nil {
 		pass := *n.passed
+		var passPS *Scope
+		if pass.paletteColor {
+			passPS = t.paletteScope(n.owner)
+		}
 		for _, c := range n.children {
 			if c.unresolved || c.resolveKids {
-				t.resolve(c, pass, false)
+				t.resolveNode(c, pass, passPS, false)
 			}
 		}
 		return
@@ -621,8 +629,15 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 	kids := force || self && n.kind == 0
 	if n.kind != 0 {
 		if inherited.Color == 0 || inherited.paletteColor {
-			inherited.Color = t.paletteText(n)
-			inherited.paletteColor = true
+			ps := t.paletteScope(n.owner)
+			if inherited.Color == 0 || inheritedPS != ps {
+				inherited.Color = t.paletteText(n, ps)
+				inherited.paletteColor = true
+				inheritedPS = ps
+			} else if n.ink != nil {
+				delete(n.ink.nodes, n)
+				n.ink = nil
+			}
 		} else if n.ink != nil {
 			delete(n.ink.nodes, n)
 			n.ink = nil
@@ -630,6 +645,7 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 		inherited = n.style.inherit(inherited)
 		if n.style.Color != 0 {
 			inherited.paletteColor = false
+			inheritedPS = nil
 		}
 		if self && (n.passed == nil || inherited != *n.passed) {
 			n.passed = t.rt.internTextFields(inherited)
@@ -639,7 +655,7 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 	if !self {
 		for _, c := range n.children {
 			if kids || c.unresolved || c.resolveKids {
-				t.resolve(c, inherited, kids)
+				t.resolveNode(c, inherited, inheritedPS, kids)
 			}
 		}
 		return
@@ -850,7 +866,7 @@ func (t *Tree) resolve(n *node, inherited textFields, force bool) {
 	}
 	for _, c := range n.children {
 		if kids || c.unresolved || c.resolveKids {
-			t.resolve(c, inherited, kids)
+			t.resolveNode(c, inherited, inheritedPS, kids)
 		}
 	}
 }
@@ -898,12 +914,16 @@ const attachmentSpace = 1 << 20
 func (t *Tree) sizeAttachments(n *node, inherited textFields, scale float32, force bool) bool {
 	changed := false
 	inherited.attachScale = scale
+	var inheritedPS *Scope
+	if inherited.paletteColor {
+		inheritedPS = t.paletteScope(n.owner)
+	}
 	for _, sp := range n.text.spans {
 		w := sp.attach
 		if w == nil {
 			continue
 		}
-		t.resolve(w, inherited, force)
+		t.resolveNode(w, inherited, inheritedPS, force)
 		if w.layoutDirty {
 			if n.text.fitState != nil {
 				n.text.fitState.fitStale = true
@@ -1143,6 +1163,7 @@ func (t *Tree) emit(n *node) bool {
 			t.syncChildren(n, kids)
 		}
 		n.childrenDirty = false
+		n.flags &^= flagChildrenQueued
 		kidsMoved = true
 	}
 	// The root view's overflow is its overlays shown past the window, where
@@ -1705,14 +1726,9 @@ func (t *Tree) syncChildren(p *node, want []*node) {
 			return
 		}
 		t.items = slices.Grow(t.items, len(want))
-		var moving []bool
-		for i := len(want) - 1; i >= 0; i-- {
-			c := want[i]
+		var nextAnchor NodeID
+		for i, c := range slices.Backward(want) {
 			if from := c.sent.parent; from != nil && from != p || c.sent.removed {
-				if moving == nil {
-					moving = make([]bool, len(want))
-				}
-				moving[i] = true
 				m := move{view: c, parent: p}
 				if i+1 < len(want) {
 					m.before = want[i+1]
@@ -1721,15 +1737,9 @@ func (t *Tree) syncChildren(p *node, want []*node) {
 				c.sent.parent, c.sent.removed = p, false
 				continue
 			}
-			var before NodeID
-			for j := i + 1; j < len(want); j++ {
-				if moving == nil || !moving[j] {
-					before = want[j].id
-					break
-				}
-			}
 			c.sent.parent = p
-			t.items = append(t.items, driver.MountItem{Kind: driver.ItemInsert, ID: c.id, Parent: p.id, Before: before})
+			t.items = append(t.items, driver.MountItem{Kind: driver.ItemInsert, ID: c.id, Parent: p.id, Before: nextAnchor})
+			nextAnchor = c.id
 		}
 		p.sent.children = append(p.sent.children[:0], want...)
 		return
@@ -1745,57 +1755,113 @@ func (t *Tree) syncChildren(p *node, want []*node) {
 		p.sent.children = old[:0]
 		return
 	}
-	if len(old) == len(want) {
-		same := true
-		for i, c := range want {
-			if old[i] != c || c.deleted || c.sent.parent != p {
-				same = false
-				break
+
+	// Trim matching prefix and suffix so appends, prepends and localized edits skip map construction and LIS completely.
+	start := 0
+	for start < len(old) && start < len(want) {
+		c := want[start]
+		if old[start] != c || c.deleted || c.sent.parent != p {
+			break
+		}
+		start++
+	}
+	if start == len(old) && start == len(want) {
+		return
+	}
+	oldEnd, wantEnd := len(old), len(want)
+	for oldEnd > start && wantEnd > start {
+		c := want[wantEnd-1]
+		if old[oldEnd-1] != c || c.deleted || c.sent.parent != p {
+			break
+		}
+		oldEnd--
+		wantEnd--
+	}
+
+	if start == oldEnd {
+		t.items = slices.Grow(t.items, wantEnd-start)
+		var nextAnchor NodeID
+		if wantEnd < len(want) {
+			nextAnchor = want[wantEnd].id
+		}
+		for i := wantEnd - 1; i >= start; i-- {
+			c := want[i]
+			if from := c.sent.parent; from != nil && from != p || c.sent.removed {
+				m := move{view: c, parent: p}
+				if i+1 < len(want) {
+					m.before = want[i+1]
+				}
+				t.moves = append(t.moves, m)
+				c.sent.parent, c.sent.removed = p, false
+				continue
+			}
+			c.sent.parent = p
+			t.items = append(t.items, driver.MountItem{Kind: driver.ItemInsert, ID: c.id, Parent: p.id, Before: nextAnchor})
+			nextAnchor = c.id
+		}
+		p.sent.children = append(p.sent.children[:0], want...)
+		return
+	}
+	if start == wantEnd {
+		for _, c := range old[start:oldEnd] {
+			if !c.deleted && c.sent.parent == p && !t.insertedElsewhere(c, p) {
+				c.sent.parent, c.sent.removed = nil, true
+				t.items = append(t.items, driver.MountItem{Kind: driver.ItemRemove, ID: c.id})
 			}
 		}
-		if same {
-			return
+		p.sent.children = append(p.sent.children[:0], want...)
+		if len(want) < len(old) {
+			clear(old[len(want):]) // still in the array, which would keep the views dropped
 		}
+		return
 	}
-	pos := make(map[*node]int, len(old))
-	for i, c := range old {
+
+	midOld := old[start:oldEnd]
+	midWant := want[start:wantEnd]
+	pos := make(map[*node]int, len(midOld))
+	for i, c := range midOld {
 		if !c.deleted && c.sent.parent == p {
 			pos[c] = i
 		}
 	}
-	keep := make(map[*node]bool, len(want))
-	for _, c := range want {
+	keep := make(map[*node]bool, len(midWant))
+	for _, c := range midWant {
 		keep[c] = true
 	}
-	for _, c := range old {
+	for _, c := range midOld {
 		if !c.deleted && !keep[c] && c.sent.parent == p && !t.insertedElsewhere(c, p) {
 			c.sent.parent, c.sent.removed = nil, true
 			t.items = append(t.items, driver.MountItem{Kind: driver.ItemRemove, ID: c.id})
 		}
 	}
-	seq := make([]int, len(want))
-	for i, c := range want {
+	if cap(t.syncSeq) < len(midWant) {
+		t.syncSeq = make([]int, len(midWant))
+	} else {
+		t.syncSeq = t.syncSeq[:len(midWant)]
+	}
+	seq := t.syncSeq
+	for i, c := range midWant {
 		if j, ok := pos[c]; ok {
 			seq[i] = j
 		} else {
 			seq[i] = -1
 		}
 	}
-	stay := increasingRun(seq)
-	var moving []bool
-	for i := len(want) - 1; i >= 0; i-- {
+	stay := t.increasingRun(seq)
+	var nextAnchor NodeID
+	if wantEnd < len(want) {
+		nextAnchor = want[wantEnd].id
+	}
+	for i := wantEnd - 1; i >= start; i-- {
 		c := want[i]
-		if stay[i] {
+		if stay[i-start] {
+			nextAnchor = c.id
 			continue
 		}
 		if from := c.sent.parent; from != nil && from != p || c.sent.removed {
 			// Moved out of a view that still holds it, or put back: inserted
 			// after the round's other inserts, once its new parent is in
 			// place too.
-			if moving == nil {
-				moving = make([]bool, len(want))
-			}
-			moving[i] = true
 			m := move{view: c, parent: p}
 			if i+1 < len(want) {
 				m.before = want[i+1]
@@ -1804,15 +1870,9 @@ func (t *Tree) syncChildren(p *node, want []*node) {
 			c.sent.parent, c.sent.removed = p, false
 			continue
 		}
-		var before NodeID
-		for j := i + 1; j < len(want); j++ {
-			if moving == nil || !moving[j] {
-				before = want[j].id
-				break
-			}
-		}
 		c.sent.parent = p
-		t.items = append(t.items, driver.MountItem{Kind: driver.ItemInsert, ID: c.id, Parent: p.id, Before: before})
+		t.items = append(t.items, driver.MountItem{Kind: driver.ItemInsert, ID: c.id, Parent: p.id, Before: nextAnchor})
+		nextAnchor = c.id
 	}
 	p.sent.children = append(p.sent.children[:0], want...)
 	if len(want) < len(old) {
@@ -1865,12 +1925,27 @@ func (t *Tree) insertedElsewhere(c, p *node) bool {
 	return false
 }
 
-// increasingRun marks a longest strictly increasing subsequence of seq,
-// ignoring negative entries.
 func increasingRun(seq []int) []bool {
-	stay := make([]bool, len(seq))
-	tails := []int{} // index into seq of the smallest tail of each length
-	prev := make([]int, len(seq))
+	var t Tree
+	return t.increasingRun(seq)
+}
+
+// increasingRun marks a longest strictly increasing subsequence of seq, ignoring negative entries, reusing t's scratch buffers.
+func (t *Tree) increasingRun(seq []int) []bool {
+	if cap(t.syncStay) < len(seq) {
+		t.syncStay = make([]bool, len(seq))
+	} else {
+		t.syncStay = t.syncStay[:len(seq)]
+		clear(t.syncStay)
+	}
+	if cap(t.syncPrev) < len(seq) {
+		t.syncPrev = make([]int, len(seq))
+	} else {
+		t.syncPrev = t.syncPrev[:len(seq)]
+	}
+	stay := t.syncStay
+	tails := t.syncTails[:0] // index into seq of the smallest tail of each length
+	prev := t.syncPrev
 	for i, v := range seq {
 		if v < 0 {
 			continue
@@ -1895,6 +1970,7 @@ func increasingRun(seq []int) []bool {
 			tails[lo] = i
 		}
 	}
+	t.syncTails = tails[:0]
 	if len(tails) > 0 {
 		for i := tails[len(tails)-1]; i >= 0; i = prev[i] {
 			stay[i] = true

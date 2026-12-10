@@ -67,12 +67,18 @@ func (t *Tree) setClasses(n *node, class string) {
 			}
 		}
 	}
+	deferPeer := false
 	if len(l.peers) > 0 || l.peerDependent {
 		t.peerStyled = true
-		t.queuePeerParent(n.nativeParent())
+		if p := n.nativeParent(); p != nil {
+			t.queuePeerParent(p)
+			if l.peerDependent && !n.created && !l.spacing {
+				deferPeer = true
+			}
+		}
 	}
 	t.trackClassRelations(n)
-	if !deferPositional || c.related {
+	if (!deferPositional && !deferPeer) || c.related {
 		t.resolveClasses(n)
 	}
 	// A replacement theme may define a previously unknown color.
@@ -280,6 +286,7 @@ func (t *Tree) updateClassKids() {
 	for len(t.classParents) > 0 {
 		for p, spacing := range t.classParents {
 			delete(t.classParents, p)
+			p.flags &^= flagChildrenQueued
 			if !p.deleted {
 				t.classKids(p, spacing)
 			}
@@ -292,16 +299,25 @@ func (t *Tree) updateClassKids() {
 func (t *Tree) classKids(p *node, spacing bool) {
 	spacing = spacing || p.cls != nil && p.cls.list.spacing
 	kids := p.flatChildren()
+	var walk peerWalk
+	if t.peerStyled {
+		walk.reset(p)
+		prevScan := t.peerScan
+		t.peerScan = &walk
+		defer func() { t.peerScan = prevScan }()
+	}
 	for i, c := range kids {
 		positional := c.cls != nil && c.cls.list.positional
-		if !spacing && !positional {
-			continue
+		if spacing || positional {
+			if positional {
+				t.resolveClassesAt(c, childPosition(i, len(kids)))
+			}
+			if t.restyle(c) {
+				t.markLayout(c)
+			}
 		}
-		if positional {
-			t.resolveClassesAt(c, childPosition(i, len(kids)))
-		}
-		if t.restyle(c) {
-			t.markLayout(c)
+		if t.peerStyled && c.peerMarked() {
+			walk.record(t, c)
 		}
 	}
 }

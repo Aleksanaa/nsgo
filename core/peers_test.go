@@ -269,3 +269,29 @@ func TestPeersFollowKeyedReorders(t *testing.T) {
 	checked.Set(true)
 	check("rechecked", RGB(0xff0000))
 }
+
+func TestPeerWithPositionalAndManySiblings(t *testing.T) {
+	var checked *Signal[bool]
+	h := newHost(t, Size{Width: 390, Height: 844}, func(cx *Scope) Node {
+		checked = NewSignal(cx, false)
+		children := make([]Node, 0, 102)
+		children = append(children, View{TestID: "lead", Class: "peer", Checked: checked.Get})
+		for i := range 100 {
+			switch i {
+			case 50:
+				children = append(children, View{TestID: "middle", Class: "peer peer-checked:bg-[#112233] odd:p-1"})
+			case 99:
+				children = append(children, View{TestID: "tail", Class: "peer peer-checked:bg-[#112233] last:bg-[#445566]"})
+			default:
+				children = append(children, View{Class: "peer peer-checked:bg-[#112233] odd:p-1"})
+			}
+		}
+		return View{Children: children}
+	})
+	h.commit()
+	want(t, "initial tail", h.find("tail").style.Background, RGB(0x445566))
+	checked.Set(true)
+	h.commit()
+	want(t, "checked tail", h.find("tail").style.Background, RGB(0x445566))
+	want(t, "checked middle", h.find("middle").style.Background, RGB(0x112233))
+}

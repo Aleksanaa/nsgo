@@ -325,9 +325,9 @@ type runtime struct {
 	// pointerWatchers hear global pointer events across other apps (Scope.WatchPointer).
 	pointerWatchers []*pointerWatcher
 	pointerWatchOn  bool
-	// theme is DefaultTheme's, made on first use; subtreeAppearance
-	// whether any scope has forced one.
+	// theme is DefaultTheme's, made on first use; subtreeTheme and subtreeAppearance say whether any scope has forced one.
 	theme             *Theme
+	subtreeTheme      bool
 	subtreeAppearance bool
 	// confined is set once a scope is confined (Scope.Confine), as apps without one skip finding its frames and its owners (confinement).
 	confined bool

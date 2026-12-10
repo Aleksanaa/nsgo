@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -231,7 +232,9 @@ func (e *ed) gutter() core.Node {
 						if folded() {
 							return "›"
 						}
-						if slices.ContainsFunc(e.st.foldCandidates(), func(f foldRange) bool { return f.start == l }) {
+						if _, ok := slices.BinarySearchFunc(e.st.foldCandidates(), l, func(f foldRange, line int) int {
+							return cmp.Compare(f.start, line)
+						}); ok {
 							return "⌄"
 						}
 						return ""

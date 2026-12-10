@@ -495,6 +495,9 @@ func (cx *Scope) SetTheme(t *Theme) {
 		o.values = map[any]any{}
 	}
 	o.values[scopeTheme{}] = NewSignal(o, t)
+	if o.parent != nil {
+		o.rt.subtreeTheme = true
+	}
 }
 
 // SetSubtreeAppearance shows cx and everything it builds from now on
@@ -578,14 +581,34 @@ func (cx *Scope) palettePtr() *Palette {
 	return p
 }
 
-// textColorBinding shares one palette subscription among an owner's views. Only views that use default ink need resolving when that ink changes.
+// paletteScope returns the nearest scope owning a theme or subtree appearance override for owner within t, or t.root when none does.
+func (t *Tree) paletteScope(owner *Scope) *Scope {
+	if !t.rt.subtreeTheme && !t.rt.subtreeAppearance {
+		return t.root
+	}
+	for s := owner; s != nil && s != t.root; s = s.parent {
+		if s.values != nil {
+			if _, ok := s.values[scopeTheme{}]; ok {
+				return s
+			}
+			if _, ok := s.values[scopeAppearance{}]; ok {
+				return s
+			}
+		}
+	}
+	return t.root
+}
+
+// textColorBinding shares one palette subscription among a palette scope's views. Only views that start a palette scope need resolving when that ink changes; their descendants inherit it during resolve.
 type textColorBinding struct {
 	color Color
 	nodes map[*node]struct{}
 }
 
-func (t *Tree) paletteText(n *node) Color {
-	owner := n.owner
+func (t *Tree) paletteText(n *node, owner *Scope) Color {
+	if owner == nil {
+		owner = n.owner
+	}
 	b := t.textColors[owner]
 	if b == nil {
 		if t.textColors == nil {

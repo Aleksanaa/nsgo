@@ -11,7 +11,8 @@ import (
 
 // flexItem is a flex item's state through the algorithm.
 type flexItem struct {
-	node Node
+	node  Node
+	style *Style
 
 	// order is the item's index among its container's children.
 	order uint32
@@ -194,13 +195,29 @@ func flexComputePreliminary(n Node, in layoutInput) layoutOutput {
 	// 9.1. Initial Setup
 
 	// 1. Generate anonymous flex items as described in §4 Flex Items.
-	buf := itemBuffers.Get().(*[]flexItem)
-	items := flexGenerateItems(n, &c, (*buf)[:0])
-	defer func() {
-		clear(items)
-		*buf = items[:0]
-		itemBuffers.Put(buf)
-	}()
+	var items []flexItem
+	if n.ChildCount() <= 16 {
+		buf := itemBuffers.Get().(*[]flexItem)
+		items = flexGenerateItems(n, &c, (*buf)[:0])
+		defer func() {
+			clear(items)
+			*buf = items[:0]
+			itemBuffers.Put(buf)
+		}()
+	} else {
+		ex := n.LayoutState().ensureExtra()
+		buf := ex.flexItems[:0]
+		ex.flexItems = nil
+		items = flexGenerateItems(n, &c, buf)
+		defer func() {
+			for i := range items {
+				items[i].node = nil
+				items[i].style = nil
+				items[i].oofCandidates = nil
+			}
+			ex.flexItems = items[:0]
+		}()
+	}
 
 	// 9.2. Line Length Determination
 
@@ -261,8 +278,9 @@ func flexComputePreliminary(n Node, in layoutInput) layoutOutput {
 	// 9.4. Cross Size Determination
 
 	// 7. Determine the hypothetical cross size of each item.
+	singleLineDefiniteCross := !c.isWrap && known.cross(c.dir).Valid
 	for i := range lines {
-		flexDetermineHypotheticalCrossSize(&lines[i], &c, available)
+		flexDetermineHypotheticalCrossSize(&lines[i], &c, available, singleLineDefiniteCross)
 	}
 
 	// Calculate child baselines. This only computes baselines when they are
@@ -479,9 +497,7 @@ func flexResolveRelativeInset(inset Rect[Opt], c *flexConstants) Size[float32] {
 	return out
 }
 
-// itemBuffers holds the flex items of passes that finished. A commit runs
-// several passes over each container on a changed path, every display
-// frame while something animates; nothing keeps an item past its pass.
+// itemBuffers holds flex item buffers for small containers (<= 16 children) across passes; larger containers keep their own slice in stateExtra.flexItems so shallow containers never steal a large buffer and GC never evicts it.
 var itemBuffers = sync.Pool{New: func() any { return new([]flexItem) }}
 
 // flexGenerateItems generates anonymous flex items, appending them to
@@ -529,6 +545,7 @@ func flexGenerateItems(n Node, c *flexConstants, items []flexItem) []flexItem {
 		margin := cs.margin()
 		items = append(items, flexItem{
 			node:  child,
+			style: cs,
 			order: uint32(index),
 			size: optsAddF(optsAspectRatio(sizeMaybeResolve(cs.Size, percentBasis), aspectRatio),
 				boxSizingAdjustment),
@@ -619,7 +636,7 @@ func flexDetermineBaseSize(c *flexConstants, available Size[AvailableSpace], ite
 	dir := c.dir
 	for i := range items {
 		child := &items[i]
-		cs := child.node.Style()
+		cs := child.style
 
 		// Parent size for child sizing.
 		crossParentSize := c.nodeInnerSize.cross(dir)
@@ -1456,10 +1473,16 @@ func flexResolveFlexibleLengths(line *flexLine, c *flexConstants) {
 // (https://www.w3.org/TR/css-flexbox-1/#algo-cross-item): determine the
 // hypothetical cross size of each item by performing layout with the used
 // main size and the available space, treating auto as fit-content.
-func flexDetermineHypotheticalCrossSize(line *flexLine, c *flexConstants, available Size[AvailableSpace]) {
+func flexDetermineHypotheticalCrossSize(line *flexLine, c *flexConstants, available Size[AvailableSpace], singleLineDefiniteCross bool) {
 	dir := c.dir
 	for i := range line.items {
 		child := &line.items[i]
+		// In a single-line flex container with a definite cross size, flexCalculateCrossSize takes the container's inner cross size directly, and flexDetermineUsedCrossSize stretches stretched items to that line without reading hypothetical cross size.
+		if singleLineDefiniteCross && !child.participatesInBaselineAlignment(dir) &&
+			!child.marginIsAuto.crossStart(dir) && !child.marginIsAuto.crossEnd(dir) &&
+			(child.sizeStyle.cross(dir).isStretch() || (child.alignSelf == alignOf(AlignStretch) && child.style.Size.cross(dir).IsAuto())) {
+			continue
+		}
 		paddingBorderSum := rectCrossSum(rectAdd(child.padding, child.border), dir)
 
 		// The available space passed to the child excludes its margins.
@@ -1712,7 +1735,7 @@ func flexDetermineUsedCrossSize(lines []flexLine, c *flexConstants) {
 
 		for i := range line.items {
 			child := &line.items[i]
-			cs := child.node.Style()
+			cs := child.style
 			// A cross size of stretch stretches to the flex line like
 			// align-self: stretch, whatever the alignment.
 			crossIsStretch := child.sizeStyle.cross(dir).isStretch()
@@ -1724,10 +1747,10 @@ func flexDetermineUsedCrossSize(lines []flexLine, c *flexConstants) {
 				// the spec should apply the aspect ratio here. Percentage padding
 				// and border resolve against the container's inline size (its
 				// width) on all four sides.
-				padding := rectResolveOrZero(cs.padding(), c.nodeInnerSize.Width)
-				border := rectResolveOrZero(cs.border(), c.nodeInnerSize.Width)
 				var boxSizingAdjustment Size[float32]
 				if cs.BoxSizing == ContentBox {
+					padding := rectResolveOrZero(cs.padding(), c.nodeInnerSize.Width)
+					border := rectResolveOrZero(cs.border(), c.nodeInnerSize.Width)
 					boxSizingAdjustment = rectSumAxes(rectAdd(padding, border))
 				}
 				maxSizeIgnoringAspectRatio := optsAddF(sizeMaybeResolve(cs.MaxSize, c.nodeInnerSize),

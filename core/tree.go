@@ -59,6 +59,10 @@ type Tree struct {
 	hapticActive bool
 	moves        []move
 	items        []driver.MountItem
+	syncSeq      []int
+	syncStay     []bool
+	syncPrev     []int
+	syncTails    []int
 	checkFrames  []Bounds
 	layoutRuns   int
 	laidOut      []*node
@@ -224,6 +228,7 @@ type Tree struct {
 	peerStyled      bool
 	peerParents     map[*node]struct{}
 	refreshingPeers bool
+	peerScan        *peerWalk
 	// Relational classes coalesce updates within their source's scope.
 	relationSources     map[*node]*node
 	relationRoots       map[*node]struct{}
@@ -317,8 +322,8 @@ type report struct {
 // after runs fn under n's owner once the commit's items are out.
 func (t *Tree) after(n *node, fn func()) { t.reports = append(t.reports, report{n, fn}) }
 
-// nodeFlags holds copy-on-write ownership bits for shared node sub-structs.
-type nodeFlags uint8
+// nodeFlags holds copy-on-write ownership and dirty bits for node state.
+type nodeFlags uint16
 
 const (
 	flagBaseOwned nodeFlags = 1 << iota
@@ -327,6 +332,9 @@ const (
 	flagSentVSOwned
 	flagPartsDirty
 	flagFastText
+	flagFlatDirty
+	flagFlatOwned
+	flagChildrenQueued
 )
 
 // nodeExtra holds rare per-node element payloads and feature state, allocated
@@ -1356,21 +1364,33 @@ func (n *node) nativeParent() *node {
 	return p
 }
 
+func (n *node) invalidateFlat() {
+	if n.flags&flagFlatOwned == 0 {
+		n.flat = nil
+	}
+	n.flags |= flagFlatDirty
+}
+
 func (t *Tree) childrenChanged(n *node) {
 	for n != nil && n.kind == 0 {
 		n = n.parent
 	}
-	if n != nil {
-		n.flat = nil
-		t.queuePeerParent(n)
-		t.queueRelations(n)
-		if len(t.relationSources) > 0 {
-			t.queueRelationRoot(n)
-		}
-		t.reorder(n)
-		t.markLayout(n)
-		t.queueClassKids(n)
+	if n == nil {
+		return
 	}
+	n.invalidateFlat()
+	if n.flags&flagChildrenQueued != 0 && n.childrenDirty && n.layoutDirty && len(t.relationSources) == 0 {
+		return
+	}
+	n.flags |= flagChildrenQueued
+	t.queuePeerParent(n)
+	t.queueRelations(n)
+	if len(t.relationSources) > 0 {
+		t.queueRelationRoot(n)
+	}
+	t.reorder(n)
+	t.markLayout(n)
+	t.queueClassKids(n)
 }
 
 // reorder records that n's native children may have changed or moved.
@@ -1604,8 +1624,11 @@ func (t *Tree) discard(n *node) {
 func (n *node) releaseMemory() {
 	clear(n.children)
 	n.children = nil
-	clear(n.flat)
+	if n.flags&flagFlatOwned != 0 {
+		clear(n.flat)
+	}
 	n.flat = nil
+	n.flags &^= flagFlatOwned | flagFlatDirty | flagChildrenQueued
 	clear(n.sent.children)
 	n.sent.children = nil
 	n.parent = nil
@@ -3616,15 +3639,23 @@ func (t *Tree) command(kind driver.ItemKind, n *node) {
 // outOfFlow drops what n's parent cached of its native children while n was made, before it was marked as an attachment or a header view: styling it, as peer classes and its parent's spacing do, may already have read them.
 func outOfFlow(n *node) {
 	if p := n.nativeParent(); p != nil {
-		p.flat = nil
+		p.invalidateFlat()
 	}
 }
 
 // flatChildren returns the views laid out as n's children: its children
 // and those of its regions, without the overlays and modals it hoists.
 func (n *node) flatChildren() []*node {
-	if n.flat == nil {
+	if n.flags&flagFlatDirty != 0 || n.flat == nil {
 		if len(n.children) == 0 {
+			if n.flags&flagFlatOwned != 0 {
+				clear(n.flat)
+				n.flat = nil
+				n.flags &^= flagFlatOwned
+			} else {
+				n.flat = nil
+			}
+			n.flags &^= flagFlatDirty
 			return nil
 		}
 		plain := true
@@ -3636,12 +3667,45 @@ func (n *node) flatChildren() []*node {
 			}
 		}
 		if plain {
+			if n.flags&flagFlatOwned != 0 {
+				clear(n.flat)
+				n.flags &^= flagFlatOwned
+			}
 			n.flat = n.children
-		} else {
-			n.flat = appendNative(make([]*node, 0, len(n.children)), n.children)
+			n.flags &^= flagFlatDirty
+			return n.flat
 		}
+		var old []*node
+		if n.flags&flagFlatOwned != 0 {
+			old = n.flat
+		}
+		buf := old[:0]
+		if cap(buf) == 0 {
+			if total := nativeCount(n.children); total > 0 {
+				buf = make([]*node, 0, total)
+			}
+		}
+		out := appendNative(buf, n.children)
+		if len(out) < len(old) {
+			clear(old[len(out):])
+		}
+		n.flat = out
+		n.flags = (n.flags | flagFlatOwned) &^ flagFlatDirty
 	}
 	return n.flat
+}
+
+func nativeCount(children []*node) int {
+	total := 0
+	for _, c := range children {
+		switch {
+		case c.kind == 0:
+			total += nativeCount(c.children)
+		case (c.nodeExtra == &zeroExtra || (c.hoist == nil && c.attach == nil && c.accessory == nil && c.pip == nil)) && !c.headerView && !c.inputBar:
+			total++
+		}
+	}
+	return total
 }
 
 func appendNative(out []*node, children []*node) []*node {

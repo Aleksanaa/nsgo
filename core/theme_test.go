@@ -120,34 +120,51 @@ func TestDefaultTextColorFollowsPalette(t *testing.T) {
 
 func TestDefaultTextColorBindingLifetime(t *testing.T) {
 	var open *Signal[bool]
-	var owner *Scope
+	var plainOwner, themedOwner *Scope
 	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
 		open = NewSignal(cx, true)
-		return Show{When: open.Get, Then: func(cx *Scope) Node {
-			owner = cx
-			children := make([]Node, 64)
-			for i := range children {
-				children[i] = Text{Content: "text"}
-			}
-			return View{Children: children}
+		return View{Children: []Node{
+			Show{When: open.Get, Then: func(cx *Scope) Node {
+				plainOwner = cx
+				children := make([]Node, 64)
+				for i := range children {
+					children[i] = Text{Content: "text"}
+				}
+				return View{TestID: "plain", Children: children}
+			}},
+			Show{When: open.Get, Then: func(cx *Scope) Node {
+				themedOwner = cx
+				cx.SetTheme(nil)
+				children := make([]Node, 64)
+				for i := range children {
+					children[i] = Text{Content: "text"}
+				}
+				return View{TestID: "themed", Children: children}
+			}},
 		}}
 	})
 	h.commit()
-	binding := h.tree.textColors[owner]
-	if binding == nil || len(binding.nodes) != 65 {
-		t.Fatal("views did not share their owner's palette binding")
+	if h.tree.textColors[plainOwner] != nil {
+		t.Fatal("a scope without its own theme or appearance allocated a palette binding")
+	}
+	binding := h.tree.textColors[themedOwner]
+	if binding == nil || len(binding.nodes) != 1 {
+		t.Fatalf("themed subtree binding = %v, want 1 root node", binding)
 	}
 	open.Set(false)
 	h.commit()
-	if len(binding.nodes) != 0 || h.tree.textColors[owner] != nil {
+	if len(binding.nodes) != 0 || h.tree.textColors[themedOwner] != nil {
 		t.Fatal("unmounted views or their owner retained the palette binding")
 	}
 	h.tree.SetAppearance(AppearanceDark)
 	h.commit()
 	open.Set(true)
 	h.commit()
-	if b := h.tree.textColors[owner]; b == nil || b.color != DefaultTheme().Dark.Text {
+	if b := h.tree.textColors[themedOwner]; b == nil || b.color != DefaultTheme().Dark.Text {
 		t.Fatal("remounted views did not bind the current appearance")
+	}
+	if got := h.find("plain").children[0].text.text.Style.Color; got != DefaultTheme().Dark.Text {
+		t.Fatalf("plain branch text color = %#x, want %#x", got, DefaultTheme().Dark.Text)
 	}
 }
 
