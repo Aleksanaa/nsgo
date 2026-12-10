@@ -110,7 +110,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 	}
 	body = append(body, d.Children...)
 	if compact {
-		if d.Footer != nil {
+		if len(d.Footer) > 0 {
 			body = append(body, core.View{Style: core.Style{Direction: core.ColumnReverse, Gap: 8, Margin: core.Edges{Top: 8}},
 				Children: d.Footer})
 		}
@@ -124,7 +124,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 			BackdropStyleFunc: func() core.Style { return d.backdropStyle(scrim) }, PopupStyleFunc: func() core.Style { return d.surfaceStyle(sheetPanel(cx, core.PlaceBottom)) },
 			Children: children, Label: label, LabelFunc: labelFunc, AccessibilityDescription: d.Description, AccessibilityDescriptionFunc: d.DescriptionFunc, TestID: d.TestID}
 	}
-	if d.Footer != nil {
+	if len(d.Footer) > 0 {
 		body = append(body, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyEnd,
 			Gap: 8, Margin: core.Edges{Top: 8}}, Children: d.Footer})
 	}
