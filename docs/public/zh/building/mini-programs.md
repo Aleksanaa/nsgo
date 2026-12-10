@@ -37,7 +37,7 @@ miniprogram:
 
 ## 限制
 
-- **2 MB**：压缩后的模块、主包以及每个资源分包各不能超过 2 MB。基于 `base` 的几个页面放得下，比如 [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram)；用 `ui` 的应用暂时放不下。超出时 `build` 会指出是什么太大。用 `miniprogram.subpackages` 按 `resources/` 下的文件、目录或模式把大资源移出主包：分包在应用第一次读取其中文件（`Scope.ReadAsset`、图片、视频或打包字体）时加载，设置 `preload: true` 则在应用启动前加载。
+- **每个包 2 MB**：主包以及每个分包各不能超过 2 MB。当模块压缩后超过 2 MB 时，除非在 `nsgo.yaml` 中设置了 `wasm.split: off`，否则 `nsgo build` 会在链接后自动将其拆分到多个分包（`nsgo-app`、`nsgo-app-1`……以及可选的 `nsgo-data-0` 数据块）。可通过 `wasm.mode` 选择模式（默认为 `shared`；当宿主无法跨实例导入可变 WebAssembly 全局变量时使用 `memregs`；或使用 `data` 保留单个 `.wasm` 并将数据外置到分包），并通过 `core.Deferred` / `wasm.chunks` 将较重的页面延迟到按需加载的分包（可选通过 `subpackage:` 与 `miniprogram.subpackages` 合并放置）。用 `miniprogram.subpackages` 按 `resources/` 下的文件、目录或 `path.Match` 模式把大资源移出主包：分包在应用第一次读取其中文件（`Scope.ReadAsset`、图片、视频或打包字体）时加载，设置 `preload: true` 则在应用启动前加载。
 - **不可用**：网页视图、自定义原生组件、着色器和 `gpu`。
 - **画布**：QQ、支付宝和抖音的画布每次变化都以图片发送，动画会卡顿。微信能实时绘制带动画的画布。
 - **只在微信上测试过**。支付宝暂不支持返回、关键帧动画和键盘高度。

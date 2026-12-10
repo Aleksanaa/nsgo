@@ -27,11 +27,17 @@ Gib die AppID jeder Plattform in `nsgo.yaml` an. Ohne sie zeigt WeChat die Vorsc
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # Ressourcen außerhalb des 2-MB-Hauptpakets
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## Grenzen
 
-- **2 MB.** Die komprimierte App muss in 2 MB passen. Ein paar Bildschirme mit `base` passen, wie [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); Apps mit `ui` noch nicht. `build` warnt dich.
+- **2 MB pro Paket.** Das Hauptpaket und jedes Unterpaket müssen jeweils in 2 MB passen. Übersteigt ein Modul komprimiert 2 MB, teilt `nsgo build` es nach dem Linken automatisch auf Unterpakete auf (`nsgo-app`, `nsgo-app-1`, … sowie optionale `nsgo-data-0`-Blobs), sofern `wasm.split: off` nicht in `nsgo.yaml` gesetzt ist. Nutze `wasm.mode` (standardmäßig `shared`, `memregs` wenn ein Host keine veränderlichen WebAssembly-Globals zwischen Instanzen importieren kann, oder `data` für eine einzelne `.wasm`-Datei mit ausgelagerten Daten-Unterpaketen) und `core.Deferred` / `wasm.chunks`, um schwere Bildschirme in bei Bedarf geladene Unterpakete auszulagern (optional über `subpackage:` gemeinsam mit `miniprogram.subpackages`). Verschiebe große Ressourcen per Datei, Ordner oder `path.Match`-Muster unter `resources/` in `miniprogram.subpackages`: Ein Unterpaket lädt, sobald die App erstmals eine seiner Dateien liest (`Scope.ReadAsset`, Bilder, Videos oder gebündelte Schriftarten), oder mit `preload: true` schon vor dem App-Start.
 - **Nicht verfügbar**: Webansichten, eigene native Komponenten, Shader und `gpu`.
 - **Leinwände**: QQ, Alipay und Douyin senden eine Leinwand bei jeder Änderung als Bild, sodass Animation ruckelt. WeChat zeichnet animierte Leinwände live.
 - **Nur auf WeChat getestet.** Auf Alipay funktionieren Zurückgehen, Keyframes und die Höhe der Tastatur noch nicht.

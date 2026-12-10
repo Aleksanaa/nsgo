@@ -27,11 +27,17 @@ Informe o AppID de cada plataforma no `nsgo.yaml`. Sem ele, o WeChat pré-visual
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # recursos mantidos fora do pacote principal de 2 MB
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## Limites
 
-- **2 MB.** O app comprimido precisa caber em 2 MB. Algumas telas com `base` cabem, como [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); apps que usam `ui` ainda não. O `build` avisa você.
+- **2 MB por pacote.** O pacote principal e cada subpacote precisam caber em 2 MB cada um. Quando um módulo excede 2 MB comprimido, o `nsgo build` o divide automaticamente após a vinculação em subpacotes (`nsgo-app`, `nsgo-app-1`, … e blobs opcionais `nsgo-data-0`), salvo se `wasm.split: off` estiver definido no `nsgo.yaml`. Use `wasm.mode` (`shared` por padrão, `memregs` quando um host não consegue importar globais WebAssembly mutáveis entre instâncias, ou `data` para manter um único `.wasm` com subpacotes de dados externalizados) e `core.Deferred` / `wasm.chunks` para adiar telas pesadas para subpacotes sob demanda (opcionalmente agrupados com `miniprogram.subpackages` via `subpackage:`). Mova recursos grandes para `miniprogram.subpackages` por arquivo, pasta ou padrão `path.Match` em `resources/`: um subpacote é carregado na primeira vez em que o app lê um de seus arquivos (`Scope.ReadAsset`, imagens, vídeos ou fontes empacotadas), ou antes do app iniciar com `preload: true`.
 - **Indisponíveis**: visualizações web, componentes nativos próprios, shaders e `gpu`.
 - **Canvas**: QQ, Alipay e Douyin enviam um canvas como imagem a cada mudança, então a animação engasga. O WeChat desenha canvas animados ao vivo.
 - **Testado só no WeChat.** No Alipay, voltar, keyframes e a altura do teclado ainda não funcionam.

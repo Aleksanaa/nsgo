@@ -27,11 +27,17 @@ nsgo dev -target miniprogram_wechat
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # 2 MB のメインパッケージから外すリソース
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## 制限
 
-- **2 MB**：圧縮したアプリは 2 MB に収める必要があります。`base` で作った数画面のアプリは収まり、[`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram) がその例です。`ui` を使うアプリはまだ収まりません。`build` が知らせます。
+- **パッケージあたり 2 MB**：メインパッケージと各サブパッケージはそれぞれ 2 MB に収める必要があります。モジュールが圧縮後 2 MB を超えると、`nsgo.yaml` で `wasm.split: off` を設定していない限り、`nsgo build` がリンク後にサブパッケージ（`nsgo-app`、`nsgo-app-1`、… および任意の `nsgo-data-0` ブロブ）へ自動分割します。`wasm.mode`（既定は `shared`、ホストがインスタンス間で可変 WebAssembly グローバルをインポートできない場合は `memregs`、単一の `.wasm` を保ちつつデータをサブパッケージへ外出しする場合は `data`）や `core.Deferred` / `wasm.chunks` を使って、重い画面をオンデマンドのサブパッケージに遅延できます（`subpackage:` で `miniprogram.subpackages` と同居させることも可能です）。大きなリソースは `resources/` 配下のファイル、フォルダ、または `path.Match` パターンで `miniprogram.subpackages` に移します。サブパッケージはアプリがその中のファイルを最初に読むとき（`Scope.ReadAsset`、画像、動画、バンドルフォント）、あるいは `preload: true` でアプリ起動前に読み込まれます。
 - **使えないもの**：Web ビュー、独自のネイティブコンポーネント、シェーダー、`gpu`。
 - **キャンバス**：QQ、Alipay、Douyin では変わるたびに画像として送るので、アニメーションはカクつきます。WeChat はアニメーションするキャンバスをそのまま描きます。
 - **WeChat でしか試していません**。Alipay では戻る操作、キーフレーム、キーボードの高さがまだ動きません。

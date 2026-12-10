@@ -27,11 +27,17 @@ nsgo dev -target miniprogram_wechat
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # ресурсы вне основного пакета на 2 МБ
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## Ограничения
 
-- **2 МБ.** Сжатое приложение должно уложиться в 2 МБ. Несколько экранов на `base` укладываются, как [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); приложения на `ui` пока нет. `build` предупредит.
+- **2 МБ на пакет.** Основной пакет и каждый подпакет должны укладываться в 2 МБ. Если сжатый модуль превышает 2 МБ, `nsgo build` автоматически разбивает его после линковки на подпакеты (`nsgo-app`, `nsgo-app-1`, … и необязательные блоки `nsgo-data-0`), если в `nsgo.yaml` не задано `wasm.split: off`. Используйте `wasm.mode` (по умолчанию `shared`, `memregs`, если хост не умеет импортировать изменяемые глобальные переменные WebAssembly между экземплярами, или `data`, чтобы оставить один `.wasm` с вынесенными подпакетами данных) и `core.Deferred` / `wasm.chunks`, чтобы откладывать тяжёлые экраны в загружаемые по запросу подпакеты (при желании объединяя с `miniprogram.subpackages` через `subpackage:`). Переносите крупные ресурсы в `miniprogram.subpackages` по файлу, папке или шаблону `path.Match` в `resources/`: подпакет загружается при первом чтении любого его файла приложением (`Scope.ReadAsset`, изображения, видео или встроенные шрифты) либо до запуска приложения при `preload: true`.
 - **Недоступно**: веб-представления, свои нативные компоненты, шейдеры и `gpu`.
 - **Холсты**: QQ, Alipay и Douyin передают холст картинкой при каждом изменении, поэтому анимация дёргается. WeChat рисует анимированные холсты вживую.
 - **Проверено только в WeChat.** В Alipay пока не работают возврат назад, ключевые кадры и высота клавиатуры.

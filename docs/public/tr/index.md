@@ -40,7 +40,9 @@ Bir uygulama, bir Go main paketidir. Bileşenler görünümler, metin ve `ui` de
 | [Mini programlar](building/mini-programs.md), deneysel | WeChat, QQ, Alipay ve Douyin görünümleri |
 | [Mini oyunlar](building/mini-games.md), deneysel | Go'nun görünümlerini boyadığı bir tuval |
 
-Her hedef, Go yüklü bir Mac'te derlenir; Apple hedefleri ayrıca Xcode gerektirir. `nsgo` aracı uygulamaları oluşturur, çalıştırır, test eder ve paketler.
+Her hedef, Go yüklü bir Mac'te derlenir; Apple hedefleri ayrıca Xcode gerektirir. `nsgo` aracı uygulamaları oluşturur, çalıştırır, test eder ve paketler. Mini programlarda `nsgo build`, 2 MB ana paket sınırında kalmak için büyük WebAssembly modüllerini otomatik olarak alt paketlere böler.
+
+2B ve 3B oyunlar için [NSGo Game](https://nsgo.dev/game/), macOS, iOS, Windows, Linux, Android, web ile WeChat ve Douyin [mini oyunları](building/mini-games.md) için Go ile çok platformlu oyunlar geliştirir.
 
 Uygulamanın sahibi bir Go motorudur: durumu, stilleri, yerleşimi ve metni. Her güncelleme bir grup değişiklik üretir; ince bir arka uç bunları platformun görünümlerine uygular.
 

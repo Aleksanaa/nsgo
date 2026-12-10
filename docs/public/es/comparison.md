@@ -12,15 +12,15 @@ NSGo toma tres decisiones: las apps se escriben en Go, cada plataforma las dibuj
 | --- | --- | --- | --- |
 | NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | Las vistas de cada plataforma | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, web; HarmonyOS, miniprogramas y minijuegos, de forma experimental |
 | [NSH](https://nsh.dev) | Rust, TSX | Las vistas de cada plataforma | iOS, Android, macOS, Windows, Linux, web, aplicaciones GPUI, terminales; HarmonyOS y miniprogramas de WeChat a través de plataformas de la comunidad |
-| [MyGo](https://github.com/egoist/mygo) | Go, páginas web | Su propio renderizador GPU, o la vista web del sistema | macOS, Windows, Linux, web |
+| [MyGo](https://github.com/egoist/mygo) | Go, páginas web | Su propio renderizador GPU, o la vista web del sistema | macOS, Windows, Linux, iOS, Android, web |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | Su propio renderizador | Escritorios, teléfonos, web |
-| [Wails](https://wails.io) | Go, páginas web | La vista web del sistema | Escritorios |
+| [Wails](https://wails.io) | Go, páginas web | La vista web del sistema | Escritorios; soporte experimental para iOS, Android y compilaciones de servidor web en v3 |
 | [Flutter](https://flutter.dev) | Dart | Su propio renderizador | Teléfonos, escritorios, web |
 | [Compose Multiplatform](https://www.jetbrains.com/compose-multiplatform/) | Kotlin | Su propio renderizador; Compose de Android | Teléfonos, escritorios, web |
 | [React Native](https://reactnative.dev) | JavaScript, TSX | Las vistas de cada plataforma | iOS, Android; otros a través de plataformas de la comunidad |
 | [.NET MAUI](https://dotnet.microsoft.com/apps/maui) | C# | Los controles de cada plataforma | iOS, Android, macOS, Windows |
 | [Avalonia](https://avaloniaui.net) | C# | Su propio renderizador | Escritorios, teléfonos, web |
-| [Qt](https://www.qt.io) | C++, QML | Su propio renderizador | Escritorios, teléfonos, dispositivos integrados |
+| [Qt](https://www.qt.io) | C++, QML | Su propio renderizador | Escritorios, teléfonos, web (WebAssembly), dispositivos integrados |
 | [Electron](https://www.electronjs.org), [Tauri](https://tauri.app) | Páginas web; Rust para Tauri | Un Chromium empaquetado; la vista web del sistema para Tauri | Escritorios; teléfonos para Tauri |
 
 ## Puntos fuertes
@@ -34,6 +34,8 @@ NSGo toma tres decisiones: las apps se escriben en Go, cada plataforma las dibuj
 - **Un ciclo rápido.** Guardar recompila y reinicia la app ([ejecución y depuración](debugging.md)).
 - **Un solo conjunto de pruebas** que actúa como los usuarios, sin ventana o en cada plataforma ([pruebas](testing.md)).
 - **Incluido**: [localización](localization.md), [shaders en Go](canvas.md#shaders) y TSX con [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).
+- **Juegos 2D y 3D.** [NSGo Game](https://nsgo.dev/game/) crea juegos 2D y 3D multiplataforma en Go para macOS, iOS, Windows, Linux, Android, la web y los [minijuegos](building/mini-games.md) de WeChat y Douyin.
+- **Miniprogramas.** Compila para WeChat, QQ, Alipay y Douyin, dividiendo automáticamente los módulos WebAssembly grandes en subpaquetes para cumplir el límite de 2 MB del paquete principal ([miniprogramas](building/mini-programs.md)).
 
 ## Puntos débiles
 
@@ -50,19 +52,19 @@ NSGo porta el diseño de NSH ([estado](index.md#estado)).
 
 ## MyGo
 
-Ambos son Go sin cgo. MyGo dibuja su propia interfaz en la GPU en cada fotograma; NSGo actualiza vistas nativas.
+Ambos son Go sin cgo y cubren escritorios, teléfonos y la web. MyGo dibuja su propia interfaz en la GPU en cada fotograma o muestra páginas web en la vista web del sistema; NSGo actualiza las vistas nativas de la plataforma.
 
-- **Elige MyGo** para apps de escritorio que se vean idénticas en todas partes, o ventanas de páginas web que llaman a Go.
-- **Elige NSGo** para llegar también a teléfonos, con texto, entrada y accesibilidad nativos.
+- **Elige MyGo** para apps que se vean idénticas en todas partes en la GPU, o vistas de páginas web que llaman a Go.
+- **Elige NSGo** para vistas nativas de plataforma con texto, entrada y accesibilidad del sistema, [miniprogramas](building/mini-programs.md) y [minijuegos](building/mini-games.md), o juegos 2D y 3D multiplataforma con [NSGo Game](https://nsgo.dev/game/).
 
 ## Otros
 
 - **Fyne y Gio** (Go) lo dibujan todo ellos mismos y no se ven nativos.
-- **Wails** (Go) muestra una página web en la vista web del sistema, solo en escritorio.
+- **Wails** (Go) muestra una página web en la vista web del sistema en escritorio, con soporte experimental para iOS, Android y compilaciones de servidor web en v3.
 - **Flutter y Compose Multiplatform** dibujan cada píxel: maduros e idénticos en todas partes, pero no nativos.
 - **React Native** también maneja vistas nativas, con el mayor ecosistema, centrado en teléfonos y JavaScript.
 - **.NET MAUI** envuelve controles nativos en C#, sin Linux ni web. **Avalonia** dibuja por sí mismo.
-- **Qt** es maduro y llega a dispositivos embebidos, en C++ o QML.
+- **Qt** es maduro y llega a escritorios, teléfonos, la web (WebAssembly) y dispositivos embebidos, en C++ o QML.
 - **Electron y Tauri** muestran páginas web, a costa de memoria y una sensación de web.
 
 ## Cómo elegir

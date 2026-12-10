@@ -27,11 +27,17 @@ Her platformun AppID'sini `nsgo.yaml`'da verin. Olmazsa WeChat bir misafir AppID
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # 2 MB ana paketin dışında tutulan kaynaklar
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## Sınırlar
 
-- **2 MB.** Sıkıştırılmış uygulama 2 MB'a sığmalıdır. `base` ile birkaç ekran sığar, örneğin [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); `ui` kullanan uygulamalar henüz sığmaz. `build` sizi uyarır.
+- **Paket başına 2 MB.** Ana paket ve her alt paket ayrı ayrı 2 MB'a sığmalıdır. Sıkıştırılmış bir modül 2 MB'ı aştığında, `nsgo.yaml` içinde `wasm.split: off` ayarlanmadıkça `nsgo build` bağlama sonrasında onu otomatik olarak alt paketlere (`nsgo-app`, `nsgo-app-1`, … ve isteğe bağlı `nsgo-data-0` blokları) böler. Ağır ekranları isteğe bağlı yüklenen alt paketlere ertelemek için `wasm.mode` (varsayılan `shared`, bir ana makine örnekler arasında değiştirilebilir WebAssembly globallerini içe aktaramadığında `memregs`, veya tek bir `.wasm` koruyup verileri dış alt paketlere ayırmak için `data`) ile `core.Deferred` / `wasm.chunks` kullanın (isteğe bağlı olarak `subpackage:` ile `miniprogram.subpackages` ile birlikte yerleştirilebilir). Büyük kaynakları `resources/` altındaki dosya, klasör veya `path.Match` deseniyle `miniprogram.subpackages` içine taşıyın: bir alt paket, uygulama içindeki dosyalardan birini ilk kez okuduğunda (`Scope.ReadAsset`, görseller, videolar veya paketlenmiş yazı tipleri) ya da `preload: true` ile uygulama başlamadan önce yüklenir.
 - **Kullanılamayanlar**: web görünümleri, özel yerel bileşenler, shader'lar ve `gpu`.
 - **Tuvaller**: QQ, Alipay ve Douyin bir tuvali her değiştiğinde görsel olarak gönderir, bu yüzden animasyon takılır. WeChat animasyonlu tuvalleri canlı çizer.
 - **Yalnızca WeChat'te test edildi.** Alipay'de geri gitme, anahtar kareler ve klavye yüksekliği henüz çalışmaz.

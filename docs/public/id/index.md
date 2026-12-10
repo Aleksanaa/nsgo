@@ -40,7 +40,9 @@ Aplikasi adalah paket main Go. Komponen mengembalikan elemen, seperti view, teks
 | [Mini program](building/mini-programs.md), eksperimental | View WeChat, QQ, Alipay, dan Douyin |
 | [Mini game](building/mini-games.md), eksperimental | Kanvas tempat Go melukis view-nya |
 
-Setiap target di-build di Mac dengan Go; target Apple juga butuh Xcode. Alat `nsgo` membuat, menjalankan, menguji, dan mengemas aplikasi.
+Setiap target di-build di Mac dengan Go; target Apple juga butuh Xcode. Alat `nsgo` membuat, menjalankan, menguji, dan mengemas aplikasi. Pada mini program, `nsgo build` secara otomatis memecah modul WebAssembly besar ke beberapa subpaket agar tetap dalam batas paket utama 2 MB.
+
+Untuk game 2D dan 3D, [NSGo Game](https://nsgo.dev/game/) membangun game multi-platform dalam Go untuk macOS, iOS, Windows, Linux, Android, web, serta [mini game](building/mini-games.md) WeChat dan Douyin.
 
 Mesin Go memiliki aplikasi: state, gaya, tata letak, dan teksnya. Setiap pembaruan menghasilkan satu kumpulan perubahan, yang diterapkan backend tipis ke view platform.
 

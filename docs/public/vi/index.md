@@ -40,7 +40,9 @@ Một ứng dụng là một package main của Go. Thành phần trả về cá
 | [Mini program](building/mini-programs.md), thử nghiệm | View của WeChat, QQ, Alipay và Douyin |
 | [Mini game](building/mini-games.md), thử nghiệm | Một canvas mà Go vẽ các view lên |
 
-Mọi target đều build trên máy Mac có Go; target của Apple cần thêm Xcode. Công cụ `nsgo` tạo, chạy, kiểm thử và đóng gói ứng dụng.
+Mọi target đều build trên máy Mac có Go; target của Apple cần thêm Xcode. Công cụ `nsgo` tạo, chạy, kiểm thử và đóng gói ứng dụng. Trên mini program, `nsgo build` tự động chia nhỏ các mô-đun WebAssembly lớn sang các subpackage để đáp ứng giới hạn gói chính 2 MB.
+
+Với game 2D và 3D, [NSGo Game](https://nsgo.dev/game/) xây dựng game đa nền tảng bằng Go cho macOS, iOS, Windows, Linux, Android, web cùng [mini game](building/mini-games.md) WeChat và Douyin.
 
 Một engine Go sở hữu ứng dụng: trạng thái, kiểu dáng, bố cục và văn bản. Mỗi lần cập nhật tạo ra một lô thay đổi, và một backend mỏng áp dụng nó lên view của nền tảng.
 

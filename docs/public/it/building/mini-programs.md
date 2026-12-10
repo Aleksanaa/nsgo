@@ -27,11 +27,17 @@ Indica l'AppID di ogni piattaforma in `nsgo.yaml`. Senza, WeChat mostra l'antepr
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # risorse tenute fuori dal pacchetto principale da 2 MB
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## Limiti
 
-- **2 MB.** L'app compressa deve stare in 2 MB. Poche schermate con `base` ci stanno, come [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); le app che usano `ui` non ancora. `build` ti avvisa.
+- **2 MB per pacchetto.** Il pacchetto principale e ciascun sottopacchetto devono stare in 2 MB. Quando un modulo supera i 2 MB compresso, `nsgo build` lo divide automaticamente dopo il linking in sottopacchetti (`nsgo-app`, `nsgo-app-1`, … e blob `nsgo-data-0` opzionali), a meno che in `nsgo.yaml` non sia impostato `wasm.split: off`. Usa `wasm.mode` (`shared` predefinito, `memregs` quando un host non può importare globali WebAssembly mutabili tra istanze, oppure `data` per mantenere un unico `.wasm` con sottopacchetti di dati esternalizzati) e `core.Deferred` / `wasm.chunks` per rimandare le schermate pesanti in sottopacchetti caricati su richiesta (opzionalmente collocati insieme a `miniprogram.subpackages` tramite `subpackage:`). Sposta le risorse grandi in `miniprogram.subpackages` per file, cartella o pattern `path.Match` sotto `resources/`: un sottopacchetto viene caricato la prima volta che l'app legge uno dei suoi file (`Scope.ReadAsset`, immagini, video o font inclusi), oppure prima dell'avvio dell'app con `preload: true`.
 - **Non disponibili**: viste web, componenti nativi personalizzati, shader e `gpu`.
 - **Canvas**: QQ, Alipay e Douyin inviano un canvas come immagine a ogni modifica, quindi l'animazione scatta. WeChat disegna i canvas animati dal vivo.
 - **Testato solo su WeChat.** Su Alipay, tornare indietro, i keyframe e l'altezza della tastiera non funzionano ancora.

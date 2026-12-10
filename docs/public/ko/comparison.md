@@ -12,15 +12,15 @@ NSGo는 세 가지를 선택했습니다. 앱은 Go로 작성하고, 각 플랫�
 | --- | --- | --- | --- |
 | NSGo | Go; TSX ([NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)) | 각 플랫폼의 네이티브 뷰 | iOS, App Clips, tvOS, watchOS, Android, macOS, Windows, Linux, 웹; HarmonyOS, 미니 프로그램, 미니 게임(실험적) |
 | [NSH](https://nsh.dev) | Rust, TSX | 각 플랫폼의 네이티브 뷰 | iOS, Android, macOS, Windows, Linux, 웹, GPUI 앱, 터미널; 커뮤니티 플랫폼을 통한 HarmonyOS 및 위챗 미니 프로그램 |
-| [MyGo](https://github.com/egoist/mygo) | Go, 웹 페이지 | 자체 GPU 렌더러 또는 시스템 웹뷰 | macOS, Windows, Linux, 웹 |
+| [MyGo](https://github.com/egoist/mygo) | Go, 웹 페이지 | 자체 GPU 렌더러 또는 시스템 웹뷰 | macOS, Windows, Linux, iOS, Android, 웹 |
 | [Fyne](https://fyne.io), [Gio](https://gioui.org) | Go | 자체 렌더러 | 데스크톱, 휴대폰, 웹 |
-| [Wails](https://wails.io) | Go, 웹 페이지 | 시스템 웹뷰 | 데스크톱 |
+| [Wails](https://wails.io) | Go, 웹 페이지 | 시스템 웹뷰 | 데스크톱; v3에서 실험적 iOS, Android 및 웹 서버 빌드 |
 | [Flutter](https://flutter.dev) | Dart | 자체 렌더러 | 휴대폰, 데스크톱, 웹 |
 | [Compose Multiplatform](https://www.jetbrains.com/compose-multiplatform/) | Kotlin | 자체 렌더러; Android의 Compose | 휴대폰, 데스크톱, 웹 |
 | [React Native](https://reactnative.dev) | JavaScript, TSX | 각 플랫폼의 네이티브 뷰 | iOS, Android; 커뮤니티 플랫폼을 통한 기타 플랫폼 |
 | [.NET MAUI](https://dotnet.microsoft.com/apps/maui) | C# | 각 플랫폼의 컨트롤 | iOS, Android, macOS, Windows |
 | [Avalonia](https://avaloniaui.net) | C# | 자체 렌더러 | 데스크톱, 휴대폰, 웹 |
-| [Qt](https://www.qt.io) | C++, QML | 자체 렌더러 | 데스크톱, 휴대폰, 임베디드 기기 |
+| [Qt](https://www.qt.io) | C++, QML | 자체 렌더러 | 데스크톱, 휴대폰, 웹(WebAssembly), 임베디드 기기 |
 | [Electron](https://www.electronjs.org), [Tauri](https://tauri.app) | 웹 페이지; Tauri는 Rust | 번들된 Chromium; Tauri는 시스템 웹뷰 | 데스크톱; Tauri는 휴대폰 포함 |
 
 ## 강점
@@ -34,6 +34,8 @@ NSGo는 세 가지를 선택했습니다. 앱은 Go로 작성하고, 각 플랫�
 - **빠른 반복**: 저장하면 앱이 다시 빌드되고 재시작됩니다([실행과 디버깅](debugging.md)).
 - **하나의 테스트 세트**가 사용자처럼 조작하며, 창 없이 또는 각 플랫폼에서 실행됩니다([테스트](testing.md)).
 - **기본 제공**: [지역화](localization.md), [Go로 쓰는 셰이더](canvas.md#셰이더), [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx)를 통한 TSX.
+- **2D 및 3D 게임**: [NSGo Game](https://nsgo.dev/game/)으로 macOS, iOS, Windows, Linux, Android, 웹, 그리고 위챗 및 도우인 [미니 게임](building/mini-games.md)용 멀티 플랫폼 2D·3D 게임을 Go로 개발할 수 있습니다.
+- **미니 프로그램**: 위챗, QQ, 알리페이, 도우인용으로 빌드하며, 큰 WebAssembly 모듈을 서브패키지로 자동 분할해 2 MB 메인 패키지 제한 안에 맞춥니다([미니 프로그램](building/mini-programs.md)).
 
 ## 약점
 
@@ -50,19 +52,19 @@ NSGo는 NSH의 설계를 옮긴 것입니다([현황](index.md#현황)).
 
 ## MyGo
 
-둘 다 cgo 없는 Go입니다. MyGo는 매 프레임 GPU에서 자체 UI를 그리고, NSGo는 네이티브 뷰를 업데이트합니다.
+둘 다 cgo 없는 Go이며 데스크톱, 휴대폰, 웹을 다룹니다. MyGo는 매 프레임 GPU에서 자체 UI를 그리거나 시스템 웹뷰에서 웹 페이지를 띄우고, NSGo는 플랫폼의 네이티브 뷰를 업데이트합니다.
 
-- **MyGo를 선택**: 모든 데스크톱에서 똑같아 보이는 앱이나 Go를 호출하는 웹 페이지 창이 필요할 때.
-- **NSGo를 선택**: 휴대폰도 다루고 네이티브 텍스트, 입력, 접근성이 필요할 때.
+- **MyGo를 선택**: GPU로 어디서나 똑같아 보이는 앱이나 Go를 호출하는 웹 페이지 뷰가 필요할 때.
+- **NSGo를 선택**: 시스템 텍스트, 입력, 접근성을 갖춘 네이티브 플랫폼 뷰, [미니 프로그램](building/mini-programs.md)과 [미니 게임](building/mini-games.md), 또는 [NSGo Game](https://nsgo.dev/game/)을 통한 멀티 플랫폼 2D·3D 게임 개발이 필요할 때.
 
 ## 기타
 
 - **Fyne과 Gio**(Go)는 모든 것을 직접 그리며 네이티브처럼 보이지 않습니다.
-- **Wails**(Go)는 시스템 웹 뷰에서 웹 페이지를 보여 주며 데스크톱 전용입니다.
+- **Wails**(Go)는 데스크톱의 시스템 웹 뷰에서 웹 페이지를 보여 주며, v3에서는 실험적 iOS, Android 및 웹 서버 빌드를 지원합니다.
 - **Flutter와 Compose Multiplatform**은 모든 픽셀을 그립니다. 성숙하고 어디서나 같지만 네이티브는 아닙니다.
 - **React Native**도 네이티브 뷰를 구동하며 생태계가 가장 크지만, 휴대폰과 JavaScript 중심입니다.
 - **.NET MAUI**는 네이티브 컨트롤을 C#으로 감싸며 Linux와 웹을 지원하지 않습니다. **Avalonia**는 직접 그립니다.
-- **Qt**는 성숙하고 임베디드 기기까지 가며 C++나 QML로 씁니다.
+- **Qt**는 성숙하고 데스크톱, 휴대폰, 웹(WebAssembly), 임베디드 기기까지 가며 C++나 QML로 씁니다.
 - **Electron과 Tauri**는 웹 페이지를 보여 주며, 메모리와 웹 같은 느낌이라는 대가가 있습니다.
 
 ## 선택하기

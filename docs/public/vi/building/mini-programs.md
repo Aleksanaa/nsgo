@@ -27,11 +27,17 @@ Lệnh này mở ứng dụng trong công cụ dành cho nhà phát triển củ
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # tài nguyên tách khỏi gói chính 2 MB
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## Giới hạn
 
-- **2 MB.** Ứng dụng nén phải vừa 2 MB. Vài màn hình dùng `base` thì vừa, như [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); ứng dụng dùng `ui` thì chưa. `build` sẽ báo bạn.
+- **2 MB mỗi gói.** Gói chính và từng subpackage đều phải vừa trong 2 MB. Khi một mô-đun vượt quá 2 MB sau khi nén, `nsgo build` tự động chia nhỏ nó sau bước liên kết sang các subpackage (`nsgo-app`, `nsgo-app-1`, … cùng các khối `nsgo-data-0` tùy chọn), trừ khi `wasm.split: off` được đặt trong `nsgo.yaml`. Dùng `wasm.mode` (mặc định là `shared`, `memregs` khi host không thể nhập biến toàn cục WebAssembly có thể thay đổi giữa các thực thể, hoặc `data` để giữ một tệp `.wasm` duy nhất với các subpackage dữ liệu tách ngoài) và `core.Deferred` / `wasm.chunks` để trì hoãn các màn hình nặng vào subpackage tải theo nhu cầu (có thể đặt chung với `miniprogram.subpackages` qua `subpackage:`). Chuyển tài nguyên lớn vào `miniprogram.subpackages` theo tệp, thư mục hoặc mẫu `path.Match` dưới `resources/`: subpackage sẽ tải lần đầu ứng dụng đọc một tệp trong đó (`Scope.ReadAsset`, ảnh, video hoặc phông chữ đi kèm), hoặc tải trước khi ứng dụng khởi chạy với `preload: true`.
 - **Không khả dụng**: web view, thành phần native tùy chỉnh, shader và `gpu`.
 - **Canvas**: QQ, Alipay và Douyin gửi canvas dưới dạng ảnh mỗi lần nó đổi, nên hoạt ảnh bị giật. WeChat vẽ canvas động trực tiếp.
 - **Chỉ thử trên WeChat.** Trên Alipay, quay lại, keyframe và chiều cao bàn phím chưa hoạt động.

@@ -40,7 +40,9 @@ func Root(cx *core.Scope) core.Node {
 | [미니 프로그램](building/mini-programs.md)(실험적) | WeChat, QQ, Alipay, Douyin의 뷰 |
 | [미니 게임](building/mini-games.md)(실험적) | Go가 뷰를 그리는 캔버스 |
 
-모든 타깃은 Go가 설치된 Mac에서 빌드되며, Apple 타깃에는 Xcode도 필요합니다. `nsgo` 도구가 앱을 만들고, 실행하고, 테스트하고, 패키징합니다.
+모든 타깃은 Go가 설치된 Mac에서 빌드되며, Apple 타깃에는 Xcode도 필요합니다. `nsgo` 도구가 앱을 만들고, 실행하고, 테스트하고, 패키징합니다. 미니 프로그램에서는 `nsgo build`가 큰 WebAssembly 모듈을 서브패키지로 자동 분할해 2 MB 메인 패키지 제한 안에 맞춥니다.
+
+2D 및 3D 게임을 위해서는 [NSGo Game](https://nsgo.dev/game/)이 macOS, iOS, Windows, Linux, Android, 웹, 그리고 위챗 및 도우인 [미니 게임](building/mini-games.md)용 멀티 플랫폼 게임을 Go로 빌드합니다.
 
 Go 엔진이 앱의 상태, 스타일, 레이아웃, 텍스트를 관리합니다. 업데이트마다 변경 사항이 한 묶음이 되고, 얇은 백엔드가 그것을 플랫폼의 뷰에 반영합니다.
 

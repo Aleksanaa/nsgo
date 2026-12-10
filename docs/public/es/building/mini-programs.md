@@ -27,11 +27,17 @@ Indica el AppID de cada plataforma en `nsgo.yaml`. Sin él, WeChat previsualiza 
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # recursos fuera del paquete principal de 2 MB
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## Límites
 
-- **2 MB.** La app comprimida debe caber en 2 MB. Unas pocas pantallas con `base` caben, como [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); las apps que usan `ui` aún no. `build` te avisa.
+- **2 MB por paquete.** El paquete principal y cada subpaquete deben caber en 2 MB cada uno. Cuando un módulo supera los 2 MB comprimido, `nsgo build` lo divide automáticamente tras el enlazado en varios subpaquetes (`nsgo-app`, `nsgo-app-1`, … y blobs opcionales `nsgo-data-0`), salvo que `wasm.split: off` esté configurado en `nsgo.yaml`. Usa `wasm.mode` (`shared` por defecto, `memregs` cuando el anfitrión no puede importar globales mutables de WebAssembly entre instancias, o `data` para mantener un único `.wasm` con subpaquetes de datos externos) y `core.Deferred` / `wasm.chunks` para diferir pantallas pesadas a subpaquetes bajo demanda (opcionalmente junto con `miniprogram.subpackages` mediante `subpackage:`). Mueve recursos grandes a `miniprogram.subpackages` por archivo, carpeta o patrón `path.Match` bajo `resources/`: un subpaquete se carga la primera vez que la app lee uno de sus archivos (`Scope.ReadAsset`, imágenes, vídeos o fuentes incluidas), o antes de iniciar la app con `preload: true`.
 - **No disponible**: vistas web, componentes nativos propios, shaders y `gpu`.
 - **Lienzos**: QQ, Alipay y Douyin envían un lienzo como imagen cada vez que cambia, así que la animación da tirones. WeChat dibuja los lienzos animados en directo.
 - **Probado solo en WeChat.** En Alipay, volver atrás, los fotogramas clave y la altura del teclado aún no funcionan.

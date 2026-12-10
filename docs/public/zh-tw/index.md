@@ -40,7 +40,9 @@ func Root(cx *core.Scope) core.Node {
 | [小程式](building/mini-programs.md)，試驗性 | 微信、QQ、支付寶和抖音各自的檢視 |
 | [小遊戲](building/mini-games.md)，試驗性 | 由 Go 繪製檢視的畫布 |
 
-每個目標都能在裝有 Go 的 Mac 上建置，Apple 平台另需 Xcode。`nsgo` 工具負責建立、執行、測試和打包應用程式。
+每個目標都能在裝有 Go 的 Mac 上建置，Apple 平台另需 Xcode。`nsgo` 工具負責建立、執行、測試和打包應用程式。針對小程式，`nsgo build` 會自動將大型 WebAssembly 模組拆分到多個分包，以符合 2 MB 的主包限制。
+
+對於 2D 和 3D 遊戲，[NSGo Game](https://nsgo.dev/game/) 支援用 Go 開發多平台遊戲，涵蓋 macOS、iOS、Windows、Linux、Android、Web 以及微信和抖音[小遊戲](building/mini-games.md)。
 
 Go 引擎掌管應用程式的狀態、樣式、版面配置和文字。每次更新產生一批變化，由一層很薄的後端應用到平台的檢視上。
 

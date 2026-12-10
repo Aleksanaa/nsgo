@@ -27,11 +27,17 @@ Indiquez l'AppID de chaque plateforme dans `nsgo.yaml`. Sans lui, WeChat prévis
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # ressources gardées hors du paquet principal de 2 Mo
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## Limites
 
-- **2 Mo.** L'application compressée doit tenir dans 2 Mo. Quelques écrans avec `base` tiennent, comme [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram) ; les applications qui utilisent `ui` pas encore. `build` vous prévient.
+- **2 Mo par paquet.** Le paquet principal et chaque sous-paquet doivent chacun tenir dans 2 Mo. Lorsqu'un module dépasse 2 Mo une fois compressé, `nsgo build` le découpe automatiquement après l'édition de liens en sous-paquets (`nsgo-app`, `nsgo-app-1`, … et d'éventuels blocs `nsgo-data-0`), sauf si `wasm.split: off` est défini dans `nsgo.yaml`. Utilisez `wasm.mode` (`shared` par défaut, `memregs` lorsqu'un hôte ne peut pas importer de globales WebAssembly mutables entre instances, ou `data` pour garder un seul `.wasm` avec des sous-paquets de données externalisés) et `core.Deferred` / `wasm.chunks` pour différer les écrans lourds dans des sous-paquets chargés à la demande (éventuellement regroupés avec `miniprogram.subpackages` via `subpackage:`). Déplacez les grosses ressources dans `miniprogram.subpackages` par fichier, dossier ou motif `path.Match` sous `resources/` : un sous-paquet se charge la première fois que l'application lit l'un de ses fichiers (`Scope.ReadAsset`, images, vidéos ou polices intégrées), ou avant le démarrage de l'application avec `preload: true`.
 - **Indisponibles** : vues web, composants natifs personnalisés, shaders et `gpu`.
 - **Canevas** : QQ, Alipay et Douyin envoient un canevas sous forme d'image à chaque changement, donc l'animation saccade. WeChat dessine les canevas animés en direct.
 - **Testé seulement sur WeChat.** Sur Alipay, le retour arrière, les images clés et la hauteur du clavier ne fonctionnent pas encore.

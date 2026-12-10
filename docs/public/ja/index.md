@@ -40,7 +40,9 @@ func Root(cx *core.Scope) core.Node {
 | [ミニプログラム](building/mini-programs.md)（実験的） | WeChat、QQ、Alipay、Douyin のビュー |
 | [ミニゲーム](building/mini-games.md)（実験的） | Go がビューを描くキャンバス |
 
-すべてのターゲットは Go を入れた Mac でビルドでき、Apple のターゲットには Xcode も必要です。`nsgo` ツールがアプリの作成、実行、テスト、パッケージ化を行います。
+すべてのターゲットは Go を入れた Mac でビルドでき、Apple のターゲットには Xcode も必要です。`nsgo` ツールがアプリの作成、実行、テスト、パッケージ化を行います。ミニプログラムでは、`nsgo build` が大きな WebAssembly モジュールをサブパッケージへ自動分割して 2 MB のメインパッケージ制限内に収めます。
+
+2D・3D ゲームには [NSGo Game](https://nsgo.dev/game/) があり、macOS、iOS、Windows、Linux、Android、Web、および WeChat・Douyin の[ミニゲーム](building/mini-games.md)向けに Go でマルチプラットフォームのゲームを開発できます。
 
 Go のエンジンがアプリの状態、スタイル、レイアウト、テキストを管理します。更新ごとに変更がひとまとまりになり、薄いバックエンドがそれをプラットフォームのビューに反映します。
 

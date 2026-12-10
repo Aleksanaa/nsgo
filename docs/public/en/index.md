@@ -40,7 +40,9 @@ An app is a Go main package. Components return elements, such as views, text and
 | [Mini programs](building/mini-programs.md), experimental | WeChat's, QQ's, Alipay's and Douyin's views |
 | [Mini games](building/mini-games.md), experimental | A canvas Go paints its views onto |
 
-Every target builds on a Mac with Go; Apple's also need Xcode. The `nsgo` tool creates, runs, tests and packages apps.
+Every target builds on a Mac with Go; Apple's also need Xcode. The `nsgo` tool creates, runs, tests and packages apps. On mini programs, `nsgo build` automatically splits large WebAssembly modules across subpackages to stay within the 2 MB main-package limit.
+
+For 2D and 3D games, [NSGo Game](https://nsgo.dev/game/) builds multi-platform games in Go for macOS, iOS, Windows, Linux, Android, the web, and WeChat and Douyin [mini games](building/mini-games.md).
 
 A Go engine owns the app: its state, styles, layout and text. Each update makes one batch of changes, which a thin backend applies to the platform's views.
 

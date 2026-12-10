@@ -27,11 +27,17 @@ Isi AppID setiap platform di `nsgo.yaml`. Tanpanya, WeChat mempratinjau dengan A
 ```yaml
 miniprogram:
   appid: { wechat: wx0123456789abcdef, douyin: tt0123456789abcdef }
+  subpackages:                # sumber daya di luar paket utama 2 MB
+    - name: shared
+      resources: [sprites/ui, fonts]
+      preload: true
+    - name: chapter1
+      resources: [sprites/chapter1]
 ```
 
 ## Batasan
 
-- **2 MB.** Aplikasi terkompresi harus muat dalam 2 MB. Beberapa layar dengan `base` muat, seperti [`examples/gallery-miniprogram`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery-miniprogram); aplikasi yang memakai `ui` belum. `build` akan memperingatkan Anda.
+- **2 MB per paket.** Paket utama dan setiap subpaket masing-masing harus muat dalam 2 MB. Saat sebuah modul melebihi 2 MB setelah dikompresi, `nsgo build` otomatis memecahnya setelah linking ke beberapa subpaket (`nsgo-app`, `nsgo-app-1`, … dan blob `nsgo-data-0` opsional) kecuali `wasm.split: off` diatur di `nsgo.yaml`. Gunakan `wasm.mode` (`shared` secara default, `memregs` saat host tidak dapat mengimpor global WebAssembly yang dapat diubah antar-instance, atau `data` untuk mempertahankan satu `.wasm` dengan subpaket data eksternal) dan `core.Deferred` / `wasm.chunks` untuk menunda layar berat ke subpaket sesuai permintaan (opsional ditempatkan bersama `miniprogram.subpackages` lewat `subpackage:`). Pindahkan sumber daya besar ke `miniprogram.subpackages` berdasarkan file, folder, atau pola `path.Match` di bawah `resources/`: subpaket dimuat pertama kali aplikasi membaca salah satu filenya (`Scope.ReadAsset`, gambar, video, atau font bawaan), atau sebelum aplikasi mulai dengan `preload: true`.
 - **Tidak tersedia**: tampilan web, komponen native buatan sendiri, shader, dan `gpu`.
 - **Kanvas**: QQ, Alipay, dan Douyin mengirim kanvas sebagai gambar setiap kali berubah, sehingga animasi tersendat. WeChat menggambar kanvas animasi secara langsung.
 - **Hanya diuji di WeChat.** Di Alipay, kembali, keyframe, dan tinggi keyboard belum berfungsi.
