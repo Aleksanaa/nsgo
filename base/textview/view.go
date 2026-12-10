@@ -15,7 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// TextView shows a document: Markdown or HTML, parsed once per change, else the app's own Document. Its blocks are rows keyed by position and kind, so a document that grows at its end (a reply streaming in) changes only its last block, whose texts follow their content in place while its frame stays: paragraphs, headings, tables and code, in quotes, lists and custom containers, keep their views, the inline images, formulas and caret in them included.
+// TextView shows a document: Markdown or HTML, parsed once per change, else the app's own Document. Its blocks are rows keyed by position and kind, so a document that grows at its end (a reply streaming in) changes only its last block, whose texts follow their content in place while its frame stays: paragraphs, headings, tables, code and live custom blocks, in quotes, lists and custom containers, keep their views, the inline images, formulas and caret in them included.
 type TextView struct {
 	// Markdown is the document, read by Parse with Extensions.
 	Markdown     string
@@ -80,6 +80,12 @@ type TextView struct {
 	// attachment in its text unless CustomSpan shows it. Without either, a
 	// node shows its content.
 	RenderCustom func(cx *core.Scope, node Custom) core.Node
+	// RenderCustomLive shows a custom block that follows its own changes in
+	// place as the document streams: name is the node's Name, and live gives
+	// the current Custom node without remounting the returned tree. A plugin
+	// that renders name runs first; returning nil falls back to RenderCustom
+	// (which remounts when the node changes) or the default rendering.
+	RenderCustomLive func(cx *core.Scope, name string, live func() Custom) core.Node
 	// CustomSpan shows a custom node in text as a span.
 	CustomSpan func(node Custom) core.Span
 	// RenderCodeBlock shows a code block in place of the default: the code
@@ -419,7 +425,7 @@ func (r *renderer) caretSpans(spans []core.Span, caret bool) []core.Span {
 	return append(spans, core.Span{Attachment: r.caret})
 }
 
-// frame is b without the content its mounted views follow in place. Lists and tables follow their own content.
+// frame is b without the content its mounted views follow in place. Lists, tables and live custom blocks follow their own content.
 func (r *renderer) frame(b Block) Block {
 	switch b := b.(type) {
 	case Paragraph:
@@ -440,6 +446,9 @@ func (r *renderer) frame(b Block) Block {
 	case Table:
 		return Table{}
 	case Custom:
+		if r.tv.RenderCustomLive != nil && !r.renders(b.Name) {
+			return Custom{Name: b.Name}
+		}
 		if r.tv.RenderCustom == nil && !r.renders(b.Name) && len(b.Children) > 0 {
 			b.Children = r.frames(b.Children)
 		}
@@ -597,30 +606,61 @@ func (r *renderer) blockAt(cx *core.Scope, b Block, live func() Block, first boo
 		return r.searched(cx, at, core.Text{Content: b.TeX, Class: r.class(PartMathBlock), StyleFunc: func() core.Style { return r.style(PartMathBlock) },
 			SelectionBlock: &core.SelectionBlock{Kind: core.SelectionBlockMath, TeX: b.TeX, Inlines: mathInlines}})
 	case Custom:
-		if n := r.custom(cx, b); n != nil {
-			return after(n)
-		}
-		switch {
-		case len(b.Children) > 0:
-			var children func() []Block
+		if r.tv.RenderCustomLive != nil && !r.renders(b.Name) {
+			liveCustom := func() Custom { return b }
 			if live != nil {
-				children = func() []Block { return grown(live, b).Children }
+				liveCustom = func() Custom {
+					if g, ok := live().(Custom); ok && g.Name == b.Name {
+						return g
+					}
+					return b
+				}
 			}
-			return core.View{Class: r.class(PartCustom), StyleFunc: func() core.Style { return r.style(PartCustom) }, Children: r.blocksAt(cx, b.Children, children, depth, caret, at)}
-		case len(b.Content) > 0:
-			return r.inlineText(cx, at, b.Content, nil, caret, core.SelectionBlock{Kind: core.SelectionBlockParagraph},
-				core.Text{Class: r.class(PartCustom), StyleFunc: func() core.Style { return r.style(PartCustom) }})
+			if n := core.Untracked(cx, func() core.Node { return r.tv.RenderCustomLive(cx, b.Name, liveCustom) }); n != nil {
+				return after(n)
+			}
+			if live != nil {
+				staticFrame := core.NewMemoFunc(cx, func() Custom {
+					cur := liveCustom()
+					if r.tv.RenderCustom == nil && !r.renders(cur.Name) && len(cur.Children) > 0 {
+						cur.Children = r.frames(cur.Children)
+					}
+					return cur
+				}, equal[Custom])
+				return core.Dynamic(func(cx *core.Scope) core.Node {
+					staticFrame.Get()
+					return r.staticCustom(cx, core.Untracked(cx, liveCustom), live, depth, caret, at, after)
+				})
+			}
 		}
-		customInlines := []core.SelectionInline{{Kind: core.SelectionInlineText, Text: b.Text}}
-		if hasCaret(caret) {
-			customInlines = append(customInlines, core.SelectionInline{Kind: core.SelectionInlineSkip, UTF16Len: 1})
-			return r.searched(cx, at, core.Text{Spans: r.caretSpans([]core.Span{{Content: b.Text}}, true), Class: r.class(PartCustom), StyleFunc: func() core.Style { return r.style(PartCustom) },
-				SelectionBlock: &core.SelectionBlock{Kind: core.SelectionBlockParagraph, Inlines: customInlines}})
-		}
-		return r.searched(cx, at, core.Text{Content: b.Text, Class: r.class(PartCustom), StyleFunc: func() core.Style { return r.style(PartCustom) },
-			SelectionBlock: &core.SelectionBlock{Kind: core.SelectionBlockParagraph, Inlines: customInlines}})
+		return r.staticCustom(cx, b, live, depth, caret, at, after)
 	}
 	return nil
+}
+
+func (r *renderer) staticCustom(cx *core.Scope, b Custom, live func() Block, depth int, caret func() bool, at TextRef, after func(core.Node) core.Node) core.Node {
+	if n := r.custom(cx, b); n != nil {
+		return after(n)
+	}
+	switch {
+	case len(b.Children) > 0:
+		var children func() []Block
+		if live != nil {
+			children = func() []Block { return grown(live, b).Children }
+		}
+		return core.View{Class: r.class(PartCustom), StyleFunc: func() core.Style { return r.style(PartCustom) }, Children: r.blocksAt(cx, b.Children, children, depth, caret, at)}
+	case len(b.Content) > 0:
+		return r.inlineText(cx, at, b.Content, nil, caret, core.SelectionBlock{Kind: core.SelectionBlockParagraph},
+			core.Text{Class: r.class(PartCustom), StyleFunc: func() core.Style { return r.style(PartCustom) }})
+	}
+	customInlines := []core.SelectionInline{{Kind: core.SelectionInlineText, Text: b.Text}}
+	if hasCaret(caret) {
+		customInlines = append(customInlines, core.SelectionInline{Kind: core.SelectionInlineSkip, UTF16Len: 1})
+		return r.searched(cx, at, core.Text{Spans: r.caretSpans([]core.Span{{Content: b.Text}}, true), Class: r.class(PartCustom), StyleFunc: func() core.Style { return r.style(PartCustom) },
+			SelectionBlock: &core.SelectionBlock{Kind: core.SelectionBlockParagraph, Inlines: customInlines}})
+	}
+	return r.searched(cx, at, core.Text{Content: b.Text, Class: r.class(PartCustom), StyleFunc: func() core.Style { return r.style(PartCustom) },
+		SelectionBlock: &core.SelectionBlock{Kind: core.SelectionBlockParagraph, Inlines: customInlines}})
 }
 
 // drawCode is the plugins' first RenderCode for b's language, nil when none draws it.
