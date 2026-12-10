@@ -138,7 +138,7 @@ func (s *State) ZoomOut() {
 
 // ZoomLimits are the least and greatest zoom the view showing the camera
 // allows, or the defaults (.1, 4) while no view shows it.
-func (s *State) ZoomLimits() (min, max float64) {
+func (s *State) ZoomLimits() (lo, hi float64) {
 	if s.v != nil {
 		return s.v.zoomLimits()
 	}
