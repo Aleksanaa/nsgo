@@ -88,7 +88,7 @@ func root(cx *core.Scope) core.Node {
 		}
 	}
 	return core.View{
-		Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: bench.QuoteGap},
+		Style: core.Style{FlexGrow: 1, Background: core.RGB(0xffffff), Padding: core.All(16), Gap: bench.QuoteGap},
 		Children: []core.Node{
 			core.Text{
 				ContentFunc: func() string { return "Streaming quotes · tick " + strconv.Itoa(ticks.Get()) },

@@ -28,7 +28,7 @@ func root(cx *core.Scope) core.Node {
 		Ref:           list,
 		Count:         func() int { return bench.ListRows },
 		EstimatedSize: bench.ListRowH,
-		Style:         core.Style{FlexGrow: 1},
+		Style:         core.Style{FlexGrow: 1, Background: core.RGB(0xffffff)},
 		Row: func(cx *core.Scope, row core.ListRow) core.Node {
 			return core.View{
 				Style: core.Style{Direction: core.Row, Height: core.Pt(bench.ListRowH), AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(0, 16)},
