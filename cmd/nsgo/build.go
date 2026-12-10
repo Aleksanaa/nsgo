@@ -62,6 +62,11 @@ func buildAll(ctx context.Context, p *project) error {
 	if err := p.checkStoreCompliance(buildTargets); err != nil {
 		return err
 	}
+	if slices.Contains(buildTargets, "web") {
+		if err := p.checkWebPublicOutput(); err != nil {
+			return err
+		}
+	}
 	jobs, err := p.buildJobs(len(buildTargets))
 	if err != nil {
 		return err
@@ -2280,10 +2285,18 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
-	if err != nil || !offline {
+	if err != nil {
 		return err
 	}
-	return writeOfflineWorker(dir, append(precached, "index.html"), runtimeCached)
+	if offline {
+		if err := writeOfflineWorker(dir, append(precached, "index.html"), runtimeCached); err != nil {
+			return err
+		}
+	}
+	if p.testBinary {
+		return nil
+	}
+	return copyWebPublic(p, dir)
 }
 
 // webApp is a site's nsgo.json, which names the files of the app for the

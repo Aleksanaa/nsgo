@@ -30,6 +30,7 @@ func TestWebWasmCompressedCopies(t *testing.T) {
 	if _, err := writeWebWasmCopies(path, wasm, ""); err != nil {
 		t.Fatal(err)
 	}
+	writeFiles(t, dir, map[string]string{"nsgo.json": `{"release":true,"wasm":"app.wasm"}`})
 	handler := webFiles(dir)
 	for _, tc := range []struct{ accept, want string }{
 		{"br, gzip", "br"},

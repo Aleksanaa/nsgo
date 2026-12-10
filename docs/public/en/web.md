@@ -11,12 +11,25 @@ order: 87
 nsgo build -target web
 ```
 
-Serve the folder over HTTP. File names carry content hashes, so cache them forever; revalidate `index.html`, `nsgo.json` and `manifest.webmanifest` ([caching and repeat visits](#caching-and-repeat-visits)).
+Serve the output folder over HTTP. Cache generated files with content hashes forever; revalidate the entry files and fixed-path public files ([caching and repeat visits](#caching-and-repeat-visits)).
 
 - A strict Content Security Policy works: `script-src 'self' 'wasm-unsafe-eval'`, with no inline styles needed on modern browsers.
 - `index.html` preloads the WebAssembly module (`<link rel="preload" as="fetch" crossorigin>`) and `modulepreload`s the loader so the download starts with the page.
 - A release writes `.wasm.gzip` beside `.wasm` and decodes it in the browser with `DecompressionStream`, so static hosts that do not negotiate `Content-Encoding` still transfer the compressed module. Hosts that also send `Content-Encoding: gzip` keep working; `.wasm.br` and `.wasm.gz` remain for servers that negotiate encoding on `.wasm`.
 - Choose the client-decoded copy with `web.compress` in `nsgo.yaml`: `gzip` (default), `brotli` (uses `DecompressionStream("br")` where available and falls back to plain `.wasm`), or `off`.
+
+## Fixed-path files
+
+Put `robots.txt`, `.well-known/security.txt` or other files that need stable URLs in `public/` beside `nsgo.yaml`. `nsgo build -target web` copies the bytes and relative paths to the output root without hashing their names; `nsgo dev -target web` serves the same files. If there is no `public/` directory, nothing is copied.
+
+To use another directory, set its path relative to `nsgo.yaml`:
+
+```yaml
+web:
+  public: assets/site
+```
+
+An explicitly configured directory must exist, stay inside the project and be separate from `build.output`. Everything regular there is public, including dotfiles; symlinks and special files are rejected. Files and directories cannot replace generated output such as `index.html`, `nsgo.json`, the release manifest or hashed assets. The `/_nsgo` path is reserved by the tool. Fixed-path files are not included in the offline cache or in native or mini program packages.
 
 ## Headings and links
 
@@ -65,12 +78,13 @@ Allow CORS from the page's origin. [Embedding](embedding.md#web) mounts into an 
 
 ## Caching and repeat visits
 
-A release names every file but the entry files and `nsgo-sw.js` by its content. The browser therefore downloads the module again only when the release changes: no separate version endpoint or client-side cache is needed. Configure each host that serves the files, a CDN included:
+A release names generated assets by their content. The browser therefore downloads the module again only when the release changes: no separate version endpoint or client-side cache is needed. Configure each host that serves the files, a CDN included:
 
 | Files | `Cache-Control` |
 | --- | --- |
 | `index.html`, `nsgo.json`, `manifest.webmanifest`, and `nsgo-sw.js` when `web.offline` is on | `no-cache` |
-| Every other file | `public, max-age=31536000, immutable` |
+| Fixed-path public files | `no-cache` |
+| Generated files with a content hash | `public, max-age=31536000, immutable` |
 
 - `nsgo.json` is the release descriptor: it names the hashed module, loader, worker, scripts and resources. Its content changes when any of them does, and `updater.Check` compares it with HTTP caching disabled.
 - A host that cannot set a header per file may serve everything with `no-cache`: each hashed file then costs one revalidation, answered with `304 Not Modified` when the host sends `ETag` or `Last-Modified`, instead of a download. `no-cache` stores the file and revalidates it; `no-store` would download it every time.
@@ -120,7 +134,7 @@ web:
 
 ## Offline web packages
 
-Cache the whole release on its first visit, so it opens offline:
+Cache the app and its packaged resources on the first visit, so it opens offline:
 
 ```yaml
 web:

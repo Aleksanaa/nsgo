@@ -1,12 +1,24 @@
 package project_test
 
 import (
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/project"
 )
+
+func TestLoadWebPublicRejectsOutsideProject(t *testing.T) {
+	dir := t.TempDir()
+	for _, path := range []string{".", "../outside", filepath.Join(dir, "absolute")} {
+		writeYAML(t, dir, "name: Public\nweb:\n  public: "+strconv.Quote(path)+"\n")
+		if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), "web.public") {
+			t.Errorf("web.public %q: expected project-relative directory error, got %v", path, err)
+		}
+	}
+}
 
 func TestLoadWebHeadValid(t *testing.T) {
 	dir := t.TempDir()

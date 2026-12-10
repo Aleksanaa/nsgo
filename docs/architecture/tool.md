@@ -187,6 +187,8 @@ Android's runtime keeps the test's log listener until stderr drains, even when t
 
 `web.base` fixes a packaged web app's relative assets to its deployed directory (an absolute same-origin path), so opening a deep application address loads the same bootstrap. The dev server strips that deployment prefix and serves the entry for missing HTML navigation routes while keeping missing asset requests as errors; [application addresses](../public/en/addresses.md) covers the URL/history contract.
 
+Web build and dev share the same fixed-path `web.public` inputs, separate from the resources of other targets. The packager checks paths against the completed site, after any offline worker has been written; only generated assets participate in its cache. A dev rebuild switches the server to the new site only after that check and copy succeed.
+
 ## Packages
 
 AppImage, Sparkle, WinSparkle and the host Butler used by `publish itch` share the checksum-verified download cache in `pinned.go`. Cache writes are atomic, targets can cancel while waiting for the cache, and transient transport and HTTP failures retry twice with backoff. `nsgo fetch` lists the built-in packaging pins for expanded build targets, independent of app settings; it excludes Butler and native libraries declared by dependencies.

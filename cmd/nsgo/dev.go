@@ -1480,43 +1480,37 @@ func linuxSession(opts devOptions) session {
 
 // webSession serves the build from the dev server, whose page shows a failed build and loads each new one. Under -automation it opens its own headless browser over the DevTools protocol instead of the user's.
 func webSession(opts devOptions) session {
+	s := webDevBuildSession(opts)
 	if opts.automation {
-		return webAutomationSession(opts)
+		return webAutomationSession(opts, s)
 	}
 	var once sync.Once
-	return session{
-		build: func(ctx context.Context, p *project) error {
-			// The browser runs on this machine, so dev.env's addresses serve as they are.
-			p.devEnv = devEnvQuery(opts.server.appEnvironment(), "")
-			return buildWeb(ctx, p, p.cache("dev", "web"), true)
-		},
-		start: func(ctx context.Context, p *project) (app, error) {
-			once.Do(func() {
-				opts.server.serve(p.cache("dev", "web"))
-				query := webQuery(opts.appFlags())
-				base := opts.server.url()
-				if opts.server.addr.IP.IsUnspecified() {
-					base = opts.server.urlAt("localhost")
+	s.start = func(ctx context.Context, p *project) (app, error) {
+		once.Do(func() {
+			query := webQuery(opts.appFlags())
+			base := opts.server.url()
+			if opts.server.addr.IP.IsUnspecified() {
+				base = opts.server.urlAt("localhost")
+			}
+			url := opts.server.pageURL(base, "/"+query)
+			note("%s", link(url))
+			for _, lan := range opts.server.lanURLs() {
+				if lan == base {
+					continue
 				}
-				url := opts.server.pageURL(base, "/"+query)
-				note("%s", link(url))
-				for _, lan := range opts.server.lanURLs() {
-					if lan == base {
-						continue
-					}
-					detail("%s", link(opts.server.pageURL(lan, "/"+query)))
-				}
-				if opts.open {
-					opts.server.open(url, p.cache("dev"))
-				}
-			})
-			return app{stop: func() {}}, nil
-		},
+				detail("%s", link(opts.server.pageURL(lan, "/"+query)))
+			}
+			if opts.open {
+				opts.server.open(url, p.cache("dev"))
+			}
+		})
+		return app{stop: func() {}}, nil
 	}
+	return s
 }
 
 // webAutomationSession builds the web target and opens it in a headless browser over the DevTools protocol with the nsgoTest binding installed, forwarding console output to appConsole and keeping the browser across rebuilds.
-func webAutomationSession(opts devOptions) session {
+func webAutomationSession(opts devOptions, s session) session {
 	var (
 		mu          sync.Mutex
 		browser     *cdp
@@ -1534,63 +1528,61 @@ func webAutomationSession(opts devOptions) session {
 			b.close()
 		}
 	}
-	return session{
-		build: func(ctx context.Context, p *project) error {
-			p.devEnv = devEnvQuery(opts.server.appEnvironment(), "")
-			return buildWeb(ctx, p, p.cache("dev", "web"), true)
-		},
-		start: func(ctx context.Context, p *project) (app, error) {
-			opts.server.serve(p.cache("dev", "web"))
-			mu.Lock()
-			b := browser
-			mu.Unlock()
-			if b == nil {
-				query := webQuery(opts.appFlags())
-				base := opts.server.url()
-				if opts.server.addr.IP.IsUnspecified() {
-					base = opts.server.urlAt("localhost")
-				}
-				url := opts.server.pageURL(base, "/"+query)
-				note("%s", link(url))
-				var err error
-				b, err = startBrowser(ctx)
-				if err != nil {
-					return app{}, err
-				}
-				_, cleanup, err := openWebAutomation(b, url, &appConsole)
-				if err != nil {
-					b.close()
-					return app{}, err
-				}
-				mu.Lock()
-				browser = b
-				cleanupPage = cleanup
-				mu.Unlock()
+	s.start = func(ctx context.Context, p *project) (app, error) {
+		mu.Lock()
+		b := browser
+		mu.Unlock()
+		if b == nil {
+			query := webQuery(opts.appFlags())
+			base := opts.server.url()
+			if opts.server.addr.IP.IsUnspecified() {
+				base = opts.server.urlAt("localhost")
 			}
-			cancelWait := make(chan struct{})
-			var stopOnce sync.Once
-			return app{
-				stop: func() { stopOnce.Do(func() { close(cancelWait) }) },
-				wait: func(ctx context.Context) error {
-					select {
-					case <-cancelWait:
+			url := opts.server.pageURL(base, "/"+query)
+			note("%s", link(url))
+			var err error
+			b, err = startBrowser(ctx)
+			if err != nil {
+				return app{}, err
+			}
+			_, cleanup, err := openWebAutomation(b, url, &appConsole)
+			if err != nil {
+				b.close()
+				return app{}, err
+			}
+			mu.Lock()
+			browser = b
+			cleanupPage = cleanup
+			mu.Unlock()
+		}
+		cancelWait := make(chan struct{})
+		var stopOnce sync.Once
+		return app{
+			stop: func() { stopOnce.Do(func() { close(cancelWait) }) },
+			wait: func(ctx context.Context) error {
+				select {
+				case <-cancelWait:
+					return nil
+				case <-ctx.Done():
+					return nil
+				case <-b.done:
+					if ctx.Err() != nil {
 						return nil
-					case <-ctx.Done():
-						return nil
-					case <-b.done:
-						if ctx.Err() != nil {
-							return nil
-						}
-						if b.exitErr != nil {
-							return fmt.Errorf("the automation browser exited: %w", b.exitErr)
-						}
-						return errors.New("the automation browser exited")
 					}
-				},
-			}, nil
-		},
-		close: closeBrowser,
+					if b.exitErr != nil {
+						return fmt.Errorf("the automation browser exited: %w", b.exitErr)
+					}
+					return errors.New("the automation browser exited")
+				}
+			},
+		}, nil
 	}
+	closeBuild := s.close
+	s.close = func() {
+		closeBrowser()
+		closeBuild()
+	}
+	return s
 }
 
 // webQuery passes the engine's flags in the page's query, which nsgo.js

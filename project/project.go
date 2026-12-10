@@ -293,6 +293,9 @@ type WebConfig struct {
 	Offline WebOfflineConfig `yaml:"offline"`
 	// Base fixes assets to an absolute deployment path for deep links.
 	Base string `yaml:"base"`
+	// Public is the directory of fixed-path web files relative to nsgo.yaml.
+	// When empty, the web target uses public/ if it exists.
+	Public string `yaml:"public"`
 	// Storage is localstorage (default) or indexeddb.
 	Storage string `yaml:"storage"`
 	// URL is the canonical http or https URL of the published site (canonical link, og:url, and base for og:image).

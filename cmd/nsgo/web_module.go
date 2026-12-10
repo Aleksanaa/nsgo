@@ -82,14 +82,27 @@ func writeWebWasmCopies(path string, data []byte, compress string) (wasmCopies, 
 	return copies, nil
 }
 
-// webFiles serves the module's encoded representation at its original URL
-// and leaves other files to http.FileServer.
+// webFiles negotiates encoded modules and data chunks from the release
+// manifest and leaves other files to http.FileServer.
 func webFiles(dir string) http.Handler {
 	root := http.Dir(dir)
 	files := http.FileServer(root)
 	var config webApp
 	if data, err := os.ReadFile(dir + "/nsgo.json"); err == nil {
 		_ = json.Unmarshal(data, &config)
+	}
+	var chunkFiles map[string]struct{}
+	if chunks := config.WasmChunks; config.Release && chunks != nil {
+		chunkFiles = make(map[string]struct{}, len(chunks.Boot)+len(chunks.Lazy)+len(chunks.Data))
+		for _, chunk := range chunks.Boot {
+			chunkFiles[chunk.Wasm] = struct{}{}
+		}
+		for _, chunk := range chunks.Lazy {
+			chunkFiles[chunk.Wasm] = struct{}{}
+		}
+		for _, chunk := range chunks.Data {
+			chunkFiles[chunk.File] = struct{}{}
+		}
 	}
 	base := config.Base
 	if parsed, err := url.Parse(base); err == nil {
@@ -119,7 +132,9 @@ func webFiles(dir string) http.Handler {
 				}
 			}
 		}
-		if (strings.HasSuffix(r.URL.Path, ".wasm") || strings.HasSuffix(r.URL.Path, ".nsgd")) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		path := strings.TrimPrefix(r.URL.Path, "/")
+		_, chunk := chunkFiles[path]
+		if config.Release && (path == config.Wasm || chunk) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			w.Header().Add("Vary", "Accept-Encoding")
 			if serveEncodedWasm(w, r, root) {
 				return

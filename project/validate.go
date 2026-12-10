@@ -334,6 +334,9 @@ func ValidateWebLocale(raw string) error {
 }
 
 func (c *Config) validateWeb() error {
+	if dir := c.Web.Public; dir != "" && (!filepath.IsLocal(dir) || filepath.Clean(dir) == ".") {
+		return fmt.Errorf("web.public %q must name a directory inside the project", dir)
+	}
 	switch c.Web.Storage {
 	case "", "localstorage", "indexeddb":
 	default:
