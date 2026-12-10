@@ -125,7 +125,8 @@ func (v *view) deferDisplay() {
 // cannot tell. Core Animation clips the replay of the whole drawing to
 // the area, so the pixels are a full redraw's.
 func (v *view) redrawAnimated() {
-	if v.drawing == nil || len(v.played) == 0 || !v.shown() {
+	_, displayed := v.surface.displayedContent[v]
+	if v.drawing == nil || len(v.played) == 0 || !displayed || v.stale || !v.shown() {
 		v.redraw()
 		return
 	}

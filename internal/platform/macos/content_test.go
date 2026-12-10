@@ -147,3 +147,56 @@ func TestZoomableScrollKeepsOffscreenCanvasBackingStore(t *testing.T) {
 		}
 	})
 }
+
+func TestDiscardedAnimatedCanvasFullRedrawsOnReturn(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
+		defer s.native.Send(selRelease)
+		s.env.PixelRatio = 2
+		s.EnableCanvas()
+		scroll := s.create(driver.KindScroll, 1)
+		v := s.create(driver.KindCanvas, 2)
+		s.views, s.root = []*view{nil, scroll, v}, 1
+		defer s.delete(scroll, false)
+		defer s.delete(v, false)
+		v.up = scroll
+		scroll.childHost().Send(selAddSubview, v.native)
+		scroll.frame.Size = driver.Size{Width: 40, Height: 40}
+		v.frame.Size = driver.Size{Width: 20, Height: 20}
+		canvases.Load().apply(s, v, driver.NewDrawing(nil).FillRect(0, 0, 10, 10))
+		layer := v.contentLayer
+		layer.Send(sel("displayIfNeeded"))
+		if layer.Send(sel("contents")) == 0 || len(v.played) == 0 {
+			t.Fatal("the visible canvas did not draw")
+		}
+
+		// Scroll offscreen: backing store is discarded and v becomes stale while v.played stays populated.
+		scroll.sc.at.Y = 40
+		s.revisit()
+		if layer.Send(sel("contents")) != 0 || !v.stale {
+			t.Fatalf("offscreen canvas: contents=%v stale=%v, want 0 and true", layer.Send(sel("contents")), v.stale)
+		}
+
+		// Scroll back into view and invoke redrawAnimated before revisit() runs:
+		// must fall through to a full display, re-enabling needsDisplayOnBoundsChange and re-registering v.
+		scroll.sc.at.Y = 0
+		v.redrawAnimated()
+		if _, tracked := s.displayedContent[v]; !tracked {
+			t.Fatal("redrawAnimated did not re-register canvas in displayedContent")
+		}
+		if !apple.MsgBool(layer, sel("needsDisplayOnBoundsChange")) {
+			t.Fatal("redrawAnimated left needsDisplayOnBoundsChange false")
+		}
+		layer.Send(sel("displayIfNeeded"))
+		if layer.Send(sel("contents")) == 0 {
+			t.Fatal("redrawAnimated did not restore backing store")
+		}
+		s.revisit()
+		if v.stale {
+			t.Fatal("revisit did not clear stale on visible canvas")
+		}
+	})
+}
