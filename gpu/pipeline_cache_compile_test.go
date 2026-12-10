@@ -179,22 +179,29 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	}
 }
 
-func TestCreatePipelineAsyncReportsTranslationFailure(t *testing.T) {
-	sr := NewSoftwareRenderer(8, 8, FormatUndefined)
-	dev := sr.Device()
-	cache, err := NewPipelineCache(t.TempDir())
-	if err != nil {
-		t.Fatalf("NewPipelineCache: %v", err)
-	}
-	dev.SetPipelineCache(cache)
-
-	bad := &ShaderModule{ir: &shaderir.Program{
+// untranslatableModule returns a module that every shader translator rejects.
+func untranslatableModule() *ShaderModule {
+	return &ShaderModule{ir: &shaderir.Program{
 		Bindings: []shaderir.Binding{{
 			Kind: shaderir.BindingUniformBuffer,
 			Type: shaderir.Type{Main: shaderir.Array},
 		}},
 		VertexFunc: shaderir.VertexFunc{Block: &shaderir.Block{}},
 	}}
+}
+
+func TestCreatePipelineAsyncReportsTranslationFailure(t *testing.T) {
+	sr := NewSoftwareRenderer(8, 8, FormatUndefined)
+	dev := sr.Device()
+	// Stand in for a device that runs the native sources the cache holds.
+	dev.adapter.API = APIMetal
+	cache, err := NewPipelineCache(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewPipelineCache: %v", err)
+	}
+	dev.SetPipelineCache(cache)
+
+	bad := untranslatableModule()
 	var callbackErr error
 	p := dev.CreatePipelineAsync(nil, PipelineDesc{
 		Vertex:  ShaderStage{Module: bad},
@@ -214,5 +221,30 @@ func TestCreatePipelineAsyncReportsTranslationFailure(t *testing.T) {
 	}
 	if err := p.Err(); err == nil || !errors.Is(err, ErrShaderCompile) {
 		t.Fatalf("Pipeline.Err() = %v, want ErrShaderCompile", err)
+	}
+}
+
+// The software device runs the IR itself, so a pipeline no linked translator accepts is created without artifacts instead of failing, as storage-buffer shaders were in Linux builds that link only GLSL 3.30 and ES 3.00 (#3686).
+func TestSoftwareDeviceCreatesPipelineNoTranslatorAccepts(t *testing.T) {
+	sr := NewSoftwareRenderer(8, 8, FormatUndefined)
+	dev := sr.Device()
+	cache := NewMemoryPipelineCache()
+	dev.SetPipelineCache(cache)
+	desc := PipelineDesc{
+		Vertex:  ShaderStage{Module: untranslatableModule()},
+		Targets: []ColorTargetState{{Format: dev.SurfaceFormat()}},
+	}
+
+	if _, err := dev.CreatePipeline(nil, desc); err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+	var asyncErr error
+	p := dev.CreatePipelineAsync(nil, desc, func(_ *Pipeline, err error) { asyncErr = err })
+	<-p.Done()
+	if asyncErr != nil || !p.Ready() {
+		t.Fatalf("CreatePipelineAsync: err = %v, ready = %t", asyncErr, p.Ready())
+	}
+	if st := cache.CacheStats(); st.Entries != 0 || st.Compilations != 0 {
+		t.Fatalf("cache stored artifacts no translator produced: %+v", st)
 	}
 }

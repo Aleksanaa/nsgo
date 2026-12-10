@@ -982,3 +982,17 @@ func TestGPUAppShaderTranslatorLinks(t *testing.T) {
 		})
 	}
 }
+
+// TestSoftwareGPUNeedsNoLinkedTranslator runs testdata/softgpucache without nsgotest's tags, so the software GPU creates a storage-buffer pipeline with a PipelineCache attached while only the host's app-build translators are linked: GLSL 3.30 and ES 3.00 on Linux, which reject storage buffers (#3686).
+func TestSoftwareGPUNeedsNoLinkedTranslator(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	cmd := exec.Command("go", "run", "-buildvcs=false", "./testdata/softgpucache")
+	cmd.Dir = moduleRoot
+	// GOFLAGS= drops the caller's flags, nsgotest's tags among them.
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go run ./testdata/softgpucache: %v\n%s", err, out)
+	}
+}

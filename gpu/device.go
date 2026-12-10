@@ -507,6 +507,9 @@ func (d *Device) Features() Features { return d.features }
 // Adapter returns the active GPU adapter's identity where the platform exposes it.
 func (d *Device) Adapter() AdapterInfo { return d.adapter }
 
+// runsShaderIR reports whether d executes shader IR itself, as the software GPU does, rather than the native sources a PipelineCache holds.
+func (d *Device) runsShaderIR() bool { return d.adapter.API == APISoftware }
+
 // Capabilities returns the device's limits, optional features, adapter identity, GPU timestamp query support, and supported compressed texture formats.
 func (d *Device) Capabilities() DeviceCapabilities {
 	return DeviceCapabilities{
@@ -2250,7 +2253,7 @@ func (d *Device) CreatePipeline(cx *core.Scope, desc PipelineDesc) (*Pipeline, e
 		return nil, err
 	}
 	if d.cache != nil {
-		art, err := compileOrLoadPipelineArtifacts(d.cache, key, dd)
+		art, err := compileOrLoadPipelineArtifacts(d.cache, key, dd, d.runsShaderIR())
 		if err != nil {
 			return nil, err
 		}
@@ -2315,8 +2318,9 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 
 	cache := d.cache
 	gen := d.generation
+	runsIR := d.runsShaderIR()
 	go func() {
-		art, compileErr := compileOrLoadPipelineArtifacts(cache, key, dd)
+		art, compileErr := compileOrLoadPipelineArtifacts(cache, key, dd, runsIR)
 		finish := func() {
 			if p.closed || !d.alive() || gen != d.generation {
 				errOut := compileErr
@@ -2646,7 +2650,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			continue
 		}
 		if d.cache != nil {
-			if art, err := compileOrLoadPipelineArtifacts(d.cache, key, dd); err == nil {
+			if art, err := compileOrLoadPipelineArtifacts(d.cache, key, dd, d.runsShaderIR()); err == nil {
 				dd.CachedArtifacts = art
 			}
 		}
