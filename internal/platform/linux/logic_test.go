@@ -1935,6 +1935,34 @@ func TestWheelNotchesPassOnAtThePendingEdge(t *testing.T) {
 	if outer.wheeling == nil || outer.wheeling.To.Y != 48 || inner.wheeling == nil {
 		t.Fatalf("outer motion %+v, inner motion %+v; want the outer easing to 48 while the inner goes on", outer.wheeling, inner.wheeling)
 	}
+
+	// Once inner has settled at its bottom edge while outer still eases down,
+	// a reversed upward turn is taken by inner and must stop outer's downward ease
+	// while leaving an orthogonal horizontal inner scroll untouched.
+	horiz := &view{
+		id: 4, kind: driver.KindScroll, style: visible, parent: inner,
+		scroll: driver.ScrollConfig{Horizontal: true},
+		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 100}},
+		size:   driver.Size{Width: 600, Height: 100},
+	}
+	inner.children = []*view{horiz}
+	w.views = append(w.views, horiz)
+	inner.wheeling = nil
+	inner.offset.Y = 50
+	w.wheel(at, 48, 0, true) // start horizontal ease
+	if horiz.wheeling == nil {
+		t.Fatal("horizontal view did not start easing")
+	}
+	w.wheel(at, 0, -48, true) // reverse vertically
+	if outer.wheeling != nil {
+		t.Fatalf("outer wheeling = %+v after vertical reversal, want stopped", outer.wheeling)
+	}
+	if inner.wheeling == nil || inner.wheeling.To.Y != 2 {
+		t.Fatalf("inner wheeling = %+v, want easing up to 2", inner.wheeling)
+	}
+	if horiz.wheeling == nil {
+		t.Fatal("vertical reversal stopped an unrelated horizontal ease")
+	}
 }
 
 // scrollByWindow is a window showing a 400-point scroll view of 6000

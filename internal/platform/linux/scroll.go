@@ -202,11 +202,20 @@ func (w *window) stopWheelScrolls(under []*view, target *view) {
 // settles as the wheel rests.
 func (w *window) wheelEase(under []*view, dx, dy float64) {
 	delta := driver.Point{X: driver.Points(dx), Y: driver.Points(dy)}
+	var reversed []*view
+	var target *view
+	var targetBase, targetTo driver.Point
 	for _, v := range slices.Backward(under) {
 		if v.scroll.Behavior.NoScroll {
 			continue
 		}
-		base, reversed := scrollbar.WheelBase(&v.scroll, v.frame.Size, v.size, v.zoomScale(), v.offset, v.wheeling, delta, false)
+		base, back := scrollbar.WheelBase(&v.scroll, v.frame.Size, v.size, v.zoomScale(), v.offset, v.wheeling, delta, false)
+		if back {
+			reversed = append(reversed, v)
+		}
+		if target != nil {
+			continue
+		}
 		to := base
 		switch {
 		case v.scroll.Zooms():
@@ -217,22 +226,18 @@ func (w *window) wheelEase(under []*view, dx, dy float64) {
 		default:
 			to.Y += delta.Y
 		}
-		if to = v.clampOffset(to, false); to == base {
-			if reversed {
-				w.interruptScroll(v)
-				w.settle(v, 0)
-			}
-			continue
+		if to = v.clampOffset(to, false); to != base {
+			target, targetBase, targetTo = v, base, to
 		}
-		if reversed {
-			w.stopWheelScrolls(under, v)
-		}
-		w.interruptScrollAnimation(v) // the wheel takes over
-		v.wheeling = &scrollbar.OffsetAnimation{From: v.offset, To: to, Start: time.Now()}
-		w.wheeled = v
-		w.wheelTurned(v, to.X-base.X+to.Y-base.Y)
+	}
+	w.stopWheelScrolls(reversed, target)
+	if target == nil {
 		return
 	}
+	w.interruptScrollAnimation(target) // the wheel takes over
+	target.wheeling = &scrollbar.OffsetAnimation{From: target.offset, To: targetTo, Start: time.Now()}
+	w.wheeled = target
+	w.wheelTurned(target, targetTo.X-targetBase.X+targetTo.Y-targetBase.Y)
 }
 
 // wheelTurned follows a wheel turn that moved snapping view v by d; the
