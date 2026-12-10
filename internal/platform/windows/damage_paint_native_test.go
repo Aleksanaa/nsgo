@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"testing"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
@@ -136,5 +137,204 @@ func TestPartialFrameWithNoAreasDrawsNothing(t *testing.T) {
 				t.Fatalf("%d,%d: %v; want the white it had", x, y, c)
 			}
 		}
+	}
+}
+
+// TestTransparentPartialFramesPixelsAndFilters draws a transparent tree into a
+// persistent premultiplied-alpha Direct2D target (as a transparent window's
+// swap chain buffer), then applies partial frames clearing to {0,0,0,0} and
+// checks that:
+//   - a distant view with FilterDropShadow is skipped by painter.skips,
+//   - repeated partial frames over translucent views do not build up alpha,
+//   - moving or hiding a view clears its old region back to alpha 0,
+//   - multi-rect partial frames (aliased mask layer) touching a filtered view
+//     (exercising flatten + SetTarget) match a fresh whole frame across BGRA.
+func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
+	g, err := devices()
+	if err != nil {
+		t.Skip(err)
+	}
+	const width, height = 240, 80
+	scale := float32(canvastest.Scale)
+	pw, ph := uint32(width*canvastest.Scale), uint32(height*canvastest.Scale)
+	props := bitmapProperties1{
+		format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied,
+		dpiX: 96 * scale, dpiY: 96 * scale, options: d2dBitmapTarget,
+	}
+	makeTarget := func() *comObject {
+		var bmp *comObject
+		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+			t.Fatal("no premultiplied target bitmap")
+		}
+		return bmp
+	}
+	persist := makeTarget()
+	defer persist.release()
+	reference := makeTarget()
+	defer reference.release()
+
+	w := &window{scale: float64(scale), animator: driver.NewAnimator(nil), transparent: true, baseComposed: true}
+	root := &view{
+		id: 1, kind: driver.KindView,
+		frame: driver.Bounds{Size: driver.Size{Width: width, Height: height}},
+		style: driver.ViewStyle{Opacity: 1},
+	}
+	// Translucent pill spanning the bar.
+	pill := &view{
+		id: 2, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 8, Y: 8}, Size: driver.Size{Width: 224, Height: 64}},
+		style: driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0x1e3a5f, 0.5), CornerRadius: 12},
+	}
+	// Distant view with FilterDropShadow on the left.
+	leftShadow := &view{
+		id: 3, kind: driver.KindView, parent: pill,
+		frame: driver.Bounds{Origin: driver.Point{X: 12, Y: 16}, Size: driver.Size{Width: 32, Height: 24}},
+		style: driver.ViewStyle{
+			Opacity: 1, Background: driver.RGB(0x22aa55), CornerRadius: 6,
+			Effects: &driver.Effects{Filters: []driver.Filter{
+				{Kind: driver.FilterDropShadow, Shadow: driver.BoxShadow{
+					Offset: driver.Point{X: 2, Y: 3}, Blur: 4, Color: driver.RGBA(0, 0.6),
+				}},
+			}},
+		},
+	}
+	// Second view with FilterDropShadow in the middle, touched in multi-rect step.
+	midShadow := &view{
+		id: 4, kind: driver.KindView, parent: pill,
+		frame: driver.Bounds{Origin: driver.Point{X: 90, Y: 16}, Size: driver.Size{Width: 28, Height: 24}},
+		style: driver.ViewStyle{
+			Opacity: 1, Background: driver.RGBA(0xcc8822, 0.7), CornerRadius: 6,
+			Effects: &driver.Effects{Filters: []driver.Filter{
+				{Kind: driver.FilterDropShadow, Shadow: driver.BoxShadow{
+					Offset: driver.Point{X: 2, Y: 2}, Blur: 4, Color: driver.RGBA(0, 0.5),
+				}},
+			}},
+		},
+	}
+	// Moving/changing translucent badge on the right (partially outside the pill
+	// so its departure must clear pixels back to alpha 0).
+	mover := &view{
+		id: 5, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 184, Y: 2}, Size: driver.Size{Width: 20, Height: 20}},
+		style: driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0xee3333, 0.5), CornerRadius: 4},
+	}
+	pill.children = []*view{leftShadow, midShadow}
+	root.children = []*view{pill, mover}
+	w.root, w.views = root.id, []*view{nil, root, pill, leftShadow, midShadow, mover}
+
+	measure := func() {
+		m := measuring{w: w}
+		m.visit(root, identity, 0, 0, rectF{0, 0, width, height}, true, false)
+	}
+	render := func(target *comObject, areas []rect, check func(*painter)) []byte {
+		t.Helper()
+		g.dc.call(dcSetTarget, target.ptr())
+		g.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+		g.dc.call(rtBeginDraw)
+		p := newPainter(w, g)
+		p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, true
+		clear := colorF{}
+		if areas == nil {
+			p.setTransform(identity)
+			g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		} else {
+			p.pushAreas(areas, clear)
+		}
+		if check != nil {
+			check(p)
+		}
+		p.draw(root, identity, 0, 0)
+		p.release()
+		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+			t.Fatal(hresultError("EndDraw", hr))
+		}
+		g.dc.call(dcSetTarget, 0)
+		pix := bitmapPixels(g.dc, target, pw, ph, scale)
+		if len(pix) != int(pw*ph*4) {
+			t.Fatalf("bitmapPixels returned %d bytes, want %d", len(pix), pw*ph*4)
+		}
+		return pix
+	}
+	compare := func(label string, got, want []byte) {
+		t.Helper()
+		diff := 0
+		for i := range got {
+			if d := int(got[i]) - int(want[i]); d > 2 || d < -2 {
+				diff++
+			}
+		}
+		if diff > 0 {
+			t.Errorf("%s: %d BGRA bytes differ from a whole frame", label, diff)
+		}
+	}
+
+	// Initial whole frame.
+	measure()
+	render(persist, nil, nil)
+
+	// Step 1: repeated partial frames on the translucent mover at the same spot
+	// must skip leftShadow and never build up alpha.
+	area := pixels(mover.tree, float64(scale)).intersect(rect{0, 0, int32(pw), int32(ph)})
+	for i := range 4 {
+		mover.style.Background = driver.RGBA(0xee3333, 0.5)
+		got := render(persist, []rect{area}, func(p *painter) {
+			if !p.skips(leftShadow) {
+				t.Errorf("repeat %d: distant FilterDropShadow view was not skipped", i)
+			}
+			if !p.skips(midShadow) {
+				t.Errorf("repeat %d: distant mid FilterDropShadow view was not skipped", i)
+			}
+		})
+		want := render(reference, nil, nil)
+		compare("repeated translucent partial frame", got, want)
+	}
+
+	// Step 2: move mover away AND change midShadow's color in a multi-rect
+	// partial frame (len(areas) > 1 -> aliased layer + flatten in drawFiltered).
+	oldMover := mover.tree
+	oldMid := midShadow.tree
+	mover.frame.Origin = driver.Point{X: 210, Y: 54}
+	midShadow.style.Background = driver.RGBA(0x33aaee, 0.65)
+	measure()
+	multi := merged([]rect{
+		pixels(oldMover, float64(scale)).intersect(rect{0, 0, int32(pw), int32(ph)}),
+		pixels(mover.tree, float64(scale)).intersect(rect{0, 0, int32(pw), int32(ph)}),
+		pixels(oldMid, float64(scale)).intersect(rect{0, 0, int32(pw), int32(ph)}),
+		pixels(midShadow.tree, float64(scale)).intersect(rect{0, 0, int32(pw), int32(ph)}),
+	})
+	if len(multi) < 2 {
+		t.Fatalf("expected >= 2 disjoint damage rects, got %v", multi)
+	}
+	got := render(persist, multi, func(p *painter) {
+		if !p.skips(leftShadow) {
+			t.Error("multi-rect partial frame did not skip distant FilterDropShadow view")
+		}
+		if p.skips(midShadow) {
+			t.Error("multi-rect partial frame skipped changed FilterDropShadow view")
+		}
+	})
+	want := render(reference, nil, nil)
+	compare("moved + filtered multi-rect partial frame", got, want)
+	// Old mover top pixels (y=4 in points, outside the pill at y>=8) must be alpha 0.
+	oldPx := (int(4*scale)*int(pw) + int(190*scale)) * 4
+	if got[oldPx+3] != 0 {
+		t.Errorf("old mover pixel alpha = %d, want 0 (left behind)", got[oldPx+3])
+	}
+
+	// Step 3: hide mover completely; its last position must clear back to alpha 0.
+	lastMover := mover.tree
+	mover.style.Hidden = true
+	measure()
+	hideArea := pixels(lastMover, float64(scale)).intersect(rect{0, 0, int32(pw), int32(ph)})
+	got = render(persist, []rect{hideArea}, func(p *painter) {
+		if !p.skips(leftShadow) {
+			t.Error("hide partial frame did not skip distant FilterDropShadow view")
+		}
+	})
+	want = render(reference, nil, nil)
+	compare("hidden view partial frame", got, want)
+	gonePx := (int(73*scale)*int(pw) + int(220*scale)) * 4
+	if got[gonePx+3] != 0 {
+		t.Errorf("hidden mover pixel alpha = %d, want 0 (left behind)", got[gonePx+3])
 	}
 }

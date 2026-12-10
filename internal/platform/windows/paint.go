@@ -105,6 +105,7 @@ var infinite = rectF{-1e7, -1e7, 1e7, 1e7}
 // push it again.
 type pushed struct {
 	clip    bool // an axis-aligned clip, else a layer
+	aliased bool // aliased layer mask, for pixel-aligned damage areas
 	m       matrix
 	rect    rectF      // the clip's, or the layer's contentBounds
 	opacity float32    // the layer's
@@ -192,7 +193,7 @@ func (p *painter) release() {
 	for len(p.pushed) > 0 {
 		p.pop()
 	}
-	p.popAreas()
+	p.areaClip = 0
 	p.brush = nil
 }
 
@@ -235,7 +236,7 @@ func (p *painter) pushLayer(opacity float32, mask *comObject) {
 // pushLayerBounds draws what follows at opacity, bounded to bounds and inside
 // mask (in the current coordinates) unless it is nil.
 func (p *painter) pushLayerBounds(opacity float32, mask, brush *comObject, bounds rectF) {
-	p.pushLayerRaw(opacity, mask, brush, bounds)
+	p.pushLayerRaw(opacity, mask, brush, bounds, false)
 	mask.addRef()
 	brush.addRef()
 	p.pushed = append(p.pushed, pushed{m: p.m, rect: bounds, opacity: opacity, mask: mask, brush: brush})
@@ -247,8 +248,12 @@ func (p *painter) pushLayerBrush(opacity float32, brush *comObject) {
 	p.pushLayerBounds(opacity, nil, brush, infinite)
 }
 
-func (p *painter) pushLayerRaw(opacity float32, mask, brush *comObject, bounds rectF) {
-	params := layerParameters1{contentBounds: bounds, maskAntialias: d2dAntialiasPerPrimitive,
+func (p *painter) pushLayerRaw(opacity float32, mask, brush *comObject, bounds rectF, aliased bool) {
+	antialias := uint32(d2dAntialiasPerPrimitive)
+	if aliased {
+		antialias = d2dAntialiasAliased
+	}
+	params := layerParameters1{contentBounds: bounds, maskAntialias: antialias,
 		maskTransform: identity.d2d(), opacity: opacity}
 	if mask != nil {
 		params.mask = mask.ptr()
@@ -322,7 +327,7 @@ func (p *painter) flatten(between func()) {
 			r := q.rect
 			p.dc.call(rtPushAxisAlignedClip, uintptr(unsafe.Pointer(&r)), d2dAntialiasAliased)
 		} else {
-			p.pushLayerRaw(q.opacity, q.mask, q.brush, q.rect)
+			p.pushLayerRaw(q.opacity, q.mask, q.brush, q.rect, q.aliased)
 		}
 	}
 	p.setTransform(current)
@@ -512,7 +517,7 @@ func (w *window) frame() {
 		w.lost()
 		return
 	}
-	if w.damage.idle() && !fresh && w.composition == nil && !w.swap.composed && len(w.hosts) == 0 {
+	if w.damage.idle() && !fresh && !w.layeredComposition() && len(w.hosts) == 0 {
 		// The system's paint: DWM has what was presented.
 		return
 	}
@@ -530,11 +535,14 @@ func (w *window) frame() {
 	dc.call(rtBeginDraw)
 	p := newPainter(w, g)
 	p.targetWidth, p.targetHeight, p.targetAlpha = w.swap.width, w.swap.height, w.swap.composed
-	// A window with web views or a material has a composition: the base
-	// target is the window's own swap chain, and web views split the pass
-	// into layers above it.
+	// A window with web views, GPU views or a material draws whole frames
+	// through its composition: the base target is the window's own swap
+	// chain, and portals split the pass into layers above it. A transparent
+	// window or panel with no other layers draws partial frames into its
+	// base swap chain alone.
 	c := w.composition
-	if c != nil {
+	layered := w.layeredComposition()
+	if c != nil && layered {
 		p.split = &split{c: c, width: uint32(client.Right), height: uint32(client.Bottom)}
 	}
 	clear := colorF{1, 1, 1, 1}
@@ -542,7 +550,7 @@ func (w *window) frame() {
 		clear = colorF{}
 	}
 	// An effect's pictures reach past what a change damages.
-	whole := fresh || c != nil || w.swap.composed || len(w.hosts) > 0 || len(w.effects) > 0
+	whole := fresh || layered || len(w.hosts) > 0 || len(w.effects) > 0
 	changed, drawn, changedAll, all := w.frameDamage(client, whole)
 	if all {
 		p.setTransform(identity)
@@ -574,7 +582,7 @@ func (w *window) frame() {
 		w.lost()
 		return
 	}
-	if c != nil {
+	if c != nil && len(layers) > 0 {
 		if hr := c.present(len(layers)); failed(hr) {
 			w.lost()
 			return

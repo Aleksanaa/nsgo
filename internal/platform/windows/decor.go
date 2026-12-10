@@ -491,14 +491,14 @@ func (p *painter) drawFiltered(world matrix, local driver.Matrix3D, filters []dr
 		var target *comObject
 		p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
 		p.dc.call(dcSetTarget, list.ptr())
-		pushed, split, m := p.pushed, p.split, p.m
-		p.pushed, p.split = nil, nil
+		pushed, split, m, areas := p.pushed, p.split, p.m, p.areas
+		p.pushed, p.split, p.areas = nil, nil, nil
 		p.setTransform(identity)
 		record()
 		for len(p.pushed) > 0 {
 			p.pop()
 		}
-		p.pushed, p.split = pushed, split
+		p.pushed, p.split, p.areas = pushed, split, areas
 		p.dc.call(dcSetTarget, target.ptr())
 		target.release()
 		p.m = m

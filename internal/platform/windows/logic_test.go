@@ -2534,3 +2534,174 @@ func scrollByWindow(eng *engine.Engine) (*window, *view) {
 	}
 	return w, scroll
 }
+
+func TestFilteredViewsSkipOutsidePartialAreas(t *testing.T) {
+	// DropShadow + Blur expand bounds conservatively, while color-only filters
+	// keep the view's own box; 3D transforms stay unknown (everywhere).
+	root := &view{
+		id: 1, kind: driver.KindView,
+		frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 60}},
+		style: driver.ViewStyle{Opacity: 1},
+	}
+	shadowed := &view{
+		id: 2, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 16, Y: 10}, Size: driver.Size{Width: 40, Height: 20}},
+		style: driver.ViewStyle{
+			Opacity: 1,
+			Effects: &driver.Effects{Filters: []driver.Filter{
+				{Kind: driver.FilterDropShadow, Shadow: driver.BoxShadow{
+					Offset: driver.Point{X: 2, Y: 4}, Blur: 6, Color: driver.RGBA(0, 0.5),
+				}},
+			}},
+		},
+	}
+	shadowChild := &view{
+		id: 3, kind: driver.KindCanvas, parent: shadowed,
+		frame: driver.Bounds{Origin: driver.Point{X: 4, Y: 4}, Size: driver.Size{Width: 16, Height: 12}},
+		style: driver.ViewStyle{Opacity: 1},
+	}
+	shadowed.children = []*view{shadowChild}
+
+	// Off-screen view whose drop shadow reaches inside the window clip.
+	edgeShadow := &view{
+		id: 4, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: -12, Y: 10}, Size: driver.Size{Width: 8, Height: 16}},
+		style: driver.ViewStyle{
+			Opacity: 1,
+			Effects: &driver.Effects{Filters: []driver.Filter{
+				{Kind: driver.FilterDropShadow, Shadow: driver.BoxShadow{
+					Offset: driver.Point{X: 18, Y: 0}, Blur: 4, Color: driver.RGBA(0, 0.5),
+				}},
+			}},
+		},
+	}
+
+	// Distant animated icon on the right side of the bar.
+	icon := &view{
+		id: 5, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 360, Y: 12}, Size: driver.Size{Width: 16, Height: 16}},
+		style: driver.ViewStyle{Opacity: 1},
+	}
+
+	// View with a 3D perspective transform must still report unknown bounds.
+	turned := &view{
+		id: 6, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 200, Y: 10}, Size: driver.Size{Width: 20, Height: 20}},
+		style: driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Perspective: 200, RotateY: 30}},
+	}
+
+	root.children = []*view{shadowed, edgeShadow, icon}
+	w := &window{scale: 1, root: root.id, views: []*view{nil, root, shadowed, shadowChild, edgeShadow, icon, turned},
+		animator: driver.NewAnimator(nil)}
+
+	m := measuring{w: w}
+	m.visit(root, identity, 0, 0, rectF{0, 0, 400, 60}, true, false)
+
+	if unknown(shadowed.tree) || shadowed.tree.empty() {
+		t.Fatalf("shadowed.tree = %+v, want finite non-empty bounds", shadowed.tree)
+	}
+	if !shadowed.filtered || !shadowChild.filtered {
+		t.Fatalf("filtered flags = (%v, %v), want both true", shadowed.filtered, shadowChild.filtered)
+	}
+	// Shadow extends left by 1.5*6+1 - 2 = 8 -> 16-1-8 = 7, right to 56+1+2+9+1 = 69, bottom to 30+1+4+9+1 = 45.
+	if shadowed.tree.right < 67 || shadowed.tree.bottom < 43 || shadowed.tree.right > 80 {
+		t.Fatalf("shadowed.tree = %+v, want shadow reach without covering the bar", shadowed.tree)
+	}
+	// Off-screen view's shadow reaches into x >= 0.
+	if edgeShadow.tree.empty() || edgeShadow.tree.left != 0 || edgeShadow.tree.right <= 8 {
+		t.Fatalf("edgeShadow.tree = %+v, want shadow reaching into [0, >8]", edgeShadow.tree)
+	}
+
+	// A partial frame updating only the distant icon skips the filtered views.
+	p := &painter{w: w, areas: []rectF{{358, 10, 378, 30}}}
+	if !p.skips(shadowed) {
+		t.Errorf("partial frame at icon did not skip distant filtered view (tree=%+v)", shadowed.tree)
+	}
+	if !p.skips(edgeShadow) {
+		t.Errorf("partial frame at icon did not skip distant edge-shadowed view (tree=%+v)", edgeShadow.tree)
+	}
+	if p.skips(icon) {
+		t.Error("partial frame at icon skipped the icon itself")
+	}
+	// A partial frame touching only the drop shadow's tail must NOT skip shadowed.
+	p.areas = []rectF{{60, 35, 68, 44}}
+	if p.skips(shadowed) {
+		t.Errorf("partial frame over drop shadow tail skipped shadowed view (tree=%+v)", shadowed.tree)
+	}
+
+	// redrawArea on a canvas inside a filtered view falls back to redrawView
+	// so the parent filter's shadow is damaged as well.
+	w.damage = damage{}
+	w.redrawArea(shadowChild, rectF{0, 0, 4, 4})
+	if !shadowChild.queued || len(w.damage.queued) != 1 || w.damage.queued[0] != shadowChild {
+		t.Fatalf("redrawArea inside filtered view did not queue whole child view: queued=%d", len(w.damage.queued))
+	}
+
+	// A 3D-transformed view stays unknown (everywhere) and is not skipped.
+	root.children = append(root.children, turned)
+	m.visit(root, identity, 0, 0, rectF{0, 0, 400, 60}, true, false)
+	if !unknown(turned.tree) {
+		t.Fatalf("3D-transformed view tree = %+v, want everywhere", turned.tree)
+	}
+	p.areas = []rectF{{358, 10, 378, 30}}
+	if p.skips(turned) {
+		t.Error("partial frame skipped 3D-transformed view")
+	}
+}
+
+func TestLayeredComposition(t *testing.T) {
+	base := &comObject{}
+	portalVisual := &comObject{}
+
+	// Plain opaque window.
+	w := &window{}
+	if w.layeredComposition() {
+		t.Error("opaque window reported layeredComposition")
+	}
+	// Plain opaque window with an SDR GPU view (no composition) keeps partial frames.
+	w.gpuViews = map[driver.NodeID]*view{1: {}}
+	if w.layeredComposition() {
+		t.Error("opaque window with SDR GPU view reported layeredComposition")
+	}
+
+	// Transparent window before base visual is attached draws a whole frame first.
+	tw := &window{
+		baseComposed: true,
+		transparent:  true,
+		backdrop:     backdropNone,
+		composition:  &composition{base: base},
+	}
+	if !tw.layeredComposition() {
+		t.Error("transparent window without attached base visual did not report layeredComposition")
+	}
+	// Once base visual alone is attached, partial frames apply.
+	tw.composition.order = []*comObject{base}
+	if tw.layeredComposition() {
+		t.Error("pure transparent window with base attached reported layeredComposition")
+	}
+	// Adding a material, web view, GPU view, portal, or extra visual reverts to whole frames.
+	tw.backdrop = backdropAcrylic
+	if !tw.layeredComposition() {
+		t.Error("material window did not report layeredComposition")
+	}
+	tw.backdrop = backdropNone
+	tw.webs = map[*webView]bool{{}: true}
+	if !tw.layeredComposition() {
+		t.Error("transparent window with web view did not report layeredComposition")
+	}
+	tw.webs = nil
+	tw.gpuViews = map[driver.NodeID]*view{2: {}}
+	if !tw.layeredComposition() {
+		t.Error("transparent window with GPU view did not report layeredComposition")
+	}
+	tw.gpuViews = nil
+	tw.composition.users = 1
+	if !tw.layeredComposition() {
+		t.Error("transparent window with active portal did not report layeredComposition")
+	}
+	tw.composition.users = 0
+	tw.composition.order = []*comObject{base, portalVisual}
+	if !tw.layeredComposition() {
+		t.Error("transparent window with extra visual in order did not report layeredComposition")
+	}
+}

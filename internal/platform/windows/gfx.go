@@ -188,8 +188,10 @@ type swapChain struct {
 	width, height uint32
 	generation    uint64
 	composed      bool
-	// drawn is set once a frame was presented.
-	drawn bool
+	// drawn is set once a frame was presented; usedPresent1 reports whether
+	// the last present succeeded with Present1 dirty rects.
+	drawn        bool
+	usedPresent1 bool
 	// edge is the background color last set, where a resize uncovers
 	// the window past the last frame.
 	edge driver.Color
@@ -205,6 +207,10 @@ func newSwapChain(g *gfx, hwnd uintptr, width, height uint32, composed bool) (*s
 		swap, err := compositionSwapChain(g, width, height)
 		if err != nil {
 			return nil, err
+		}
+		if d1 := g.d3d.query(&iidDXGIDevice1); d1 != nil {
+			d1.call(dxgiDeviceSetMaxFrameLatency, 1)
+			d1.release()
 		}
 		return &swapChain{swap: swap, width: width, height: height, generation: gfxGeneration, composed: true}, nil
 	}
@@ -277,6 +283,7 @@ func (s *swapChain) resize(width, height uint32) error {
 		return hresultError("the swap chain could not resize", hr)
 	}
 	s.width, s.height = width, height
+	s.drawn = false
 	return nil
 }
 
@@ -326,14 +333,23 @@ type presentParameters struct {
 // compositor's next frame for a composition swap chain; changed are the
 // areas that differ from the last frame unless all did.
 func (s *swapChain) present(changed []rect, all bool) uintptr {
+	sync := uintptr(1)
 	if s.composed {
-		return s.swap.call(swapPresent, 0, 0)
+		sync = 0
 	}
-	if all || len(changed) == 0 {
-		hr := s.swap.call(swapPresent, 1, 0)
+	if all || len(changed) == 0 || !s.drawn {
+		s.usedPresent1 = false
+		hr := s.swap.call(swapPresent, sync, 0)
 		s.drawn = s.drawn || !failed(hr)
 		return hr
 	}
 	params := presentParameters{dirtyRects: uint32(len(changed)), rects: &changed[0]}
-	return s.swap.call(swapPresent1, 1, 0, uintptr(unsafe.Pointer(&params)))
+	hr := s.swap.call(swapPresent1, sync, 0, uintptr(unsafe.Pointer(&params)))
+	if failed(hr) && hr != dxgiErrDeviceRemoved && hr != dxgiErrDeviceReset {
+		s.usedPresent1 = false
+		hr = s.swap.call(swapPresent, sync, 0)
+		return hr
+	}
+	s.usedPresent1 = !failed(hr)
+	return hr
 }

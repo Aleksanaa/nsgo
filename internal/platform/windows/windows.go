@@ -353,9 +353,10 @@ type view struct {
 
 	// area and tree are where the last frame painted the view and its
 	// subtree, in the window's points; queued says the next frame draws
-	// them again, below that it measures a view under it (damage.go).
-	area, tree    rectF
-	queued, below bool
+	// them again, below that it measures a view under it, and filtered
+	// that a flat filter encloses it (damage.go).
+	area, tree              rectF
+	queued, below, filtered bool
 	// world and seen are how the last frame placed the view in the
 	// window and what of it the clips around left visible, for an area
 	// of it drawn again (redrawArea); world is unset while it draws

@@ -129,14 +129,16 @@ type composition struct {
 	target *comObject // IDCompositionTarget
 	root   *comObject // IDCompositionVisual2
 	// base holds the window's own swap chain, below web views and the
-	// layers above them.
-	base *comObject // IDCompositionVisual2
+	// layers above them. baseSwap is the swap chain last bound to base.
+	base     *comObject // IDCompositionVisual2
+	baseSwap *comObject
 	// layers are those made so far: layer i holds what is drawn after
 	// the i-th web view something is drawn after.
 	layers []*layer
 	// order is the root's visuals as last arranged, bottom to top.
 	order []*comObject
-	users int // the portals alive
+	users int  // the portals alive
+	dirty bool // uncommitted DirectComposition visual changes
 }
 
 // layer is what the window draws above a web view: a composition swap
@@ -184,8 +186,10 @@ func (w *window) compose() (*composition, error) {
 
 // setBase shows swap as the window's content, below the portals.
 func (c *composition) setBase(swap *comObject) {
-	if c.base != nil && swap != nil {
+	if c.base != nil && swap != nil && c.baseSwap != swap {
 		c.base.call(visualSetContent, swap.ptr())
+		c.baseSwap = swap
+		c.dirty = true
 	}
 }
 
@@ -193,7 +197,7 @@ func (c *composition) release() {
 	for _, l := range c.layers {
 		releaseAll(&l.target, &l.swap, &l.visual)
 	}
-	c.layers, c.order = nil, nil
+	c.layers, c.order, c.baseSwap, c.dirty = nil, nil, nil, false
 	releaseAll(&c.base, &c.root, &c.target, &c.device)
 	if c.w != nil && c.w.composition == c {
 		c.w.composition = nil
@@ -223,6 +227,7 @@ func (c *composition) layerTarget(g *gfx, index int, width, height uint32, scale
 		}
 		l.visual.call(visualSetContent, swap.ptr())
 		l.swap, l.width, l.height, l.generation = swap, width, height, gfxGeneration
+		c.dirty = true
 	}
 	if l.width != width || l.height != height {
 		// The context draws into another target now, and the bitmap of
@@ -304,8 +309,12 @@ func (c *composition) arrange(portals []*comObject, layers []int) {
 			below = v
 		}
 		c.order = order
+		c.dirty = true
 	}
-	c.device.call(dcompCommit)
+	if c.dirty || c.users > 0 || len(portals) > 0 || len(layers) > 0 {
+		c.dirty = false
+		c.device.call(dcompCommit)
+	}
 }
 
 // deviceLost drops what lives on the lost device: the layers' swap
@@ -318,6 +327,8 @@ func (c *composition) deviceLost() {
 	if c.base != nil {
 		c.base.call(visualSetContent, 0)
 	}
+	c.baseSwap = nil
+	c.dirty = true
 }
 
 // compositionSwapChain makes a swap chain for composition of width by
@@ -378,6 +389,7 @@ func (p *portal) place(pl placement) {
 		return
 	}
 	p.applied = &pl
+	p.c.dirty = true
 	t := pl.m.d2d()
 	p.inner.call(visualSetTransformMatrix, uintptr(unsafe.Pointer(&t)))
 	c := p.corners
