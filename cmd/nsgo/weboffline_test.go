@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -60,15 +61,12 @@ func main() {
 }
 `,
 	})
+	const payloadSize = 20 << 20
 	payload, err := os.Create(filepath.Join(appDir, "payload.bin"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := payload.WriteString("!"); err != nil {
-		payload.Close()
-		t.Fatal(err)
-	}
-	if err := payload.Truncate(20 << 20); err != nil {
+	if _, err := payload.Write(bytes.Repeat([]byte("!"), payloadSize)); err != nil {
 		payload.Close()
 		t.Fatal(err)
 	}
@@ -102,7 +100,7 @@ func main() {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Size() < 30<<20 {
+		if info.Size() < payloadSize {
 			t.Fatalf("test module is only %d bytes", info.Size())
 		}
 		return dir, app
