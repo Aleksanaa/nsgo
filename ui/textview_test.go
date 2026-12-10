@@ -77,3 +77,18 @@ func TestTextViewSelectionFormats(t *testing.T) {
 		t.Errorf("HTML = %q", sel.HTML)
 	}
 }
+
+// A table's header row draws no line above it, against the table's own border, while the rows under it do.
+func TestTextViewTableHeadBorder(t *testing.T) {
+	app, _ := start(t, core.Environment{}, func(cx *core.Scope) core.Node {
+		return TextView{TestID: "doc", Markdown: "| Step | Work |\n| --- | --- |\n| Parse | last block |\n"}
+	})
+	grid := app.Find("doc >> Step").Parent
+	head, row := grid.Children[0], grid.Children[3]
+	if got := head.Style.Borders.Top; got != 0 {
+		t.Errorf("the header row's top border = %v, want none", got)
+	}
+	if got := row.Style.Borders.Top; got != 1 {
+		t.Errorf("a body row's top border = %v, want 1", got)
+	}
+}

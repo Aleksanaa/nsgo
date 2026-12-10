@@ -98,7 +98,7 @@ func TextViewStyles(cx *core.Scope) textview.Styles {
 
 		textview.PartTable:           {BorderWidth: 1, BorderColor: c.Border, CornerRadius: RadiusControl, Overflow: core.Hidden},
 		textview.PartTableRow:        {Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: c.Line}},
-		textview.PartTableHead:       {Background: c.Inset, Borders: core.Edges{}},
+		textview.PartTableHead:       {Background: c.Inset, Borders: core.Edges{Top: core.Zero}},
 		textview.PartTableCell:       {Padding: core.Symmetric(8, 12)},
 		textview.PartTableHeaderCell: semibold,
 		textview.PartTableActions:    {Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 4},
