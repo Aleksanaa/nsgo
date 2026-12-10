@@ -171,17 +171,6 @@ Perguntas, ideias e o que você constrói com NSGo são bem-vindos na nsgo-dev-c
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="O QR code do grupo no Telegram @nsgo_dev" width="200"></a>
 </p>
 
-## Patrocinadores
-
-A [Hayabuild](https://haya.build/) patrocina a CI do NSGo: seu serviço de build compila e testa o NSGo no Linux, macOS e Windows.
-
-<p align="center">
-  <a href="https://haya.build/"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/hayabuild-dark.svg">
-    <img src="../../website/src/assets/sponsors/hayabuild-light.svg" alt="Hayabuild" height="40">
-  </picture></a>
-</p>
-
 ## Histórico de estrelas
 
 <p align="center">

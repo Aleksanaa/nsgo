@@ -171,17 +171,6 @@ go tool nsgo test                   # すべてのパッケージのテストを
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Telegram グループ @nsgo_dev の QR コード" width="200"></a>
 </p>
 
-## スポンサー
-
-[Hayabuild](https://haya.build/) が NSGo の CI を支援しています。そのビルドサービスが Linux、macOS、Windows で NSGo をビルド・テストしています。
-
-<p align="center">
-  <a href="https://haya.build/"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/hayabuild-dark.svg">
-    <img src="../../website/src/assets/sponsors/hayabuild-light.svg" alt="Hayabuild" height="40">
-  </picture></a>
-</p>
-
 ## Star の推移
 
 <p align="center">

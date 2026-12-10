@@ -171,17 +171,6 @@ Câu hỏi, ý tưởng và những gì bạn xây dựng với NSGo đều đư
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Mã QR của nhóm Telegram @nsgo_dev" width="200"></a>
 </p>
 
-## Nhà tài trợ
-
-[Hayabuild](https://haya.build/) tài trợ CI cho NSGo: dịch vụ build của Hayabuild biên dịch và kiểm thử NSGo trên Linux, macOS và Windows.
-
-<p align="center">
-  <a href="https://haya.build/"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/hayabuild-dark.svg">
-    <img src="../../website/src/assets/sponsors/hayabuild-light.svg" alt="Hayabuild" height="40">
-  </picture></a>
-</p>
-
 ## Lịch sử Star
 
 <p align="center">

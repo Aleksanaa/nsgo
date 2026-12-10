@@ -171,17 +171,6 @@ go tool nsgo test                   # 執行所有套件的測試
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Telegram 群組 @nsgo_dev 的 QR 碼" width="200"></a>
 </p>
 
-## 贊助
-
-[Hayabuild](https://haya.build/) 贊助 NSGo 的 CI：它的建置服務在 Linux、macOS 與 Windows 上建置並測試 NSGo。
-
-<p align="center">
-  <a href="https://haya.build/"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/hayabuild-dark.svg">
-    <img src="../../website/src/assets/sponsors/hayabuild-light.svg" alt="Hayabuild" height="40">
-  </picture></a>
-</p>
-
 ## Star 歷史
 
 <p align="center">

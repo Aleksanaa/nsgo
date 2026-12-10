@@ -171,17 +171,6 @@ go tool nsgo test                   # 모든 패키지의 테스트 실행
   <a href="https://t.me/nsgo_dev"><img src="../../docs/assets/telegram-qr.png" alt="Telegram 그룹 @nsgo_dev의 QR 코드" width="200"></a>
 </p>
 
-## 후원
-
-[Hayabuild](https://haya.build/)가 NSGo의 CI를 후원합니다. Hayabuild의 빌드 서비스가 Linux, macOS, Windows에서 NSGo를 빌드하고 테스트합니다.
-
-<p align="center">
-  <a href="https://haya.build/"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../website/src/assets/sponsors/hayabuild-dark.svg">
-    <img src="../../website/src/assets/sponsors/hayabuild-light.svg" alt="Hayabuild" height="40">
-  </picture></a>
-</p>
-
 ## Star 히스토리
 
 <p align="center">
