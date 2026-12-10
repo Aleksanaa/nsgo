@@ -907,6 +907,28 @@ func bindGSettings() {
 	tryBindSyscall(&gSettingsGetBoolean, gioLib, "g_settings_get_boolean")
 }
 
+// hasGSettingsSchema reports whether schema is installed in GLib's default schema source.
+func hasGSettingsSchema(schema string) bool {
+	bindGSettings()
+	gSettingsMu.Lock()
+	defer gSettingsMu.Unlock()
+	if gSettingsSchemaSourceGetDefault == nil || gSettingsSchemaSourceLookup == nil {
+		return false
+	}
+	src := gSettingsSchemaSourceGetDefault()
+	if src == 0 {
+		return false
+	}
+	found := gSettingsSchemaSourceLookup(src, cstr(schema), 1)
+	if found == 0 {
+		return false
+	}
+	if gSettingsSchemaUnref != nil {
+		gSettingsSchemaUnref(found)
+	}
+	return true
+}
+
 // openGSettingsLocked opens schema when installed in GLib's default schema
 // source, releasing the looked-up GSettingsSchema reference. Caller holds gSettingsMu.
 func openGSettingsLocked(schema string) uintptr {
@@ -926,7 +948,6 @@ func openGSettingsLocked(schema string) uintptr {
 	}
 	return gSettingsNew(cstr(schema))
 }
-
 // gnomeClockFormat is GNOME's clock-format setting, "" where its schema
 // is not installed.
 func gnomeClockFormat() string {

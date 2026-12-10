@@ -3,9 +3,6 @@
 package linux
 
 import (
-	"os"
-	"slices"
-	"strings"
 	"sync"
 
 	"github.com/ebitengine/purego"
@@ -14,7 +11,6 @@ import (
 )
 
 var (
-	gDBusErrorGetRemoteError       func(uintptr) uintptr
 	gDgettext                      func(domain, message *byte) *byte
 	gtkFileChooserDialogNew        func(title *byte, parent uintptr, action int32, firstButton *byte) uintptr
 	gtkFileChooserSetCurrentFolder func(chooser, folder, err uintptr) int32
@@ -26,8 +22,6 @@ var (
 	cbSaveDialogResponse           uintptr
 
 	bindSavePreflight = sync.OnceFunc(func() {
-		bindInputSources()
-		purego.RegisterLibFunc(&gDBusErrorGetRemoteError, gioLib, "g_dbus_error_get_remote_error")
 		purego.RegisterLibFunc(&gDgettext, glibLib, "g_dgettext")
 		purego.RegisterLibFunc(&gtkFileChooserDialogNew, gtkLib, "gtk_file_chooser_dialog_new")
 		purego.RegisterLibFunc(&gtkFileChooserSetCurrentFolder, gtkLib, "gtk_file_chooser_set_current_folder")
@@ -40,52 +34,6 @@ var (
 	})
 )
 
-// fileChooserPortalAbsent checks on a worker. A sandbox or a portal
-// explicitly requested by the user still uses GTK's native dialog.
-func fileChooserPortalAbsent() bool {
-	debug := strings.FieldsFunc(os.Getenv("GDK_DEBUG"), func(ch rune) bool { return strings.ContainsRune(" ,:;\t", ch) })
-	if slices.Contains(debug, "no-portals") {
-		return true
-	}
-	if _, err := os.Stat("/.flatpak-info"); err == nil || os.Getenv("SNAP") != "" || os.Getenv("GTK_USE_PORTAL") == "1" {
-		return false
-	}
-	const busSession = 2
-	var err uintptr
-	bus := gBusGetSync(busSession, 0, &err)
-	if bus == 0 {
-		if err != 0 {
-			gErrorFree(err)
-		}
-		return os.Getenv("DBUS_SESSION_BUS_ADDRESS") == ""
-	}
-	defer gObjectUnref(bus)
-	args := [2]uintptr{
-		gVariantNewString(cstr("org.freedesktop.portal.FileChooser")),
-		gVariantNewString(cstr("version")),
-	}
-	reply := gDBusConnectionCallSync(bus, cstr(globalShortcutName), cstr(globalShortcutPath),
-		cstr(dbusPropertiesIface), cstr("Get"), gVariantNewTuple(&args[0], 2), 0, 0, 2000, 0, &err)
-	if reply != 0 {
-		gVariantUnref(reply)
-		return false
-	}
-	if err == 0 {
-		return false
-	}
-	defer gErrorFree(err)
-	name := gDBusErrorGetRemoteError(err)
-	defer gFree(name)
-	switch goString(name) {
-	case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner",
-		"org.freedesktop.DBus.Error.UnknownInterface", "org.freedesktop.DBus.Error.UnknownProperty",
-		"org.freedesktop.DBus.Error.UnknownMethod":
-		return true
-	default:
-		return false
-	}
-}
-
 func (w *window) saveFile(r driver.SaveRequest, id uint32) {
 	if !r.Preflight {
 		w.showSaveFile(r, id)
@@ -93,13 +41,13 @@ func (w *window) saveFile(r driver.SaveRequest, id uint32) {
 	}
 	bindSavePreflight()
 	go func() {
-		local := fileChooserPortalAbsent()
+		portal := fileChooserUsesPortal()
 		w.post(func() {
 			if !w.closing.Load() {
-				if local {
-					w.showValidatingSaveFile(r, id)
-				} else {
+				if portal {
 					w.showSaveFile(r, id)
+				} else {
+					w.showValidatingSaveFile(r, id)
 				}
 			}
 		})
@@ -123,6 +71,10 @@ const (
 // GtkFileDialog answers after it closes. When no portal is available,
 // GTK's in-process chooser lets us keep the same dialog open on refusal.
 func (w *window) showValidatingSaveFile(r driver.SaveRequest, id uint32) {
+	if !hasGSettingsSchema(gtkFileChooserSchema) {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: fileChooserRefusal})
+		return
+	}
 	domain := cstr("gtk40")
 	dialog := gtkFileChooserDialogNew(gDgettext(domain, cstr("Save")), w.toplevel(), fileChooserSave, nil)
 	gtkWindowSetModal(dialog, 1)

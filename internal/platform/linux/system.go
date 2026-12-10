@@ -389,6 +389,12 @@ func (w *window) pickImages(r driver.PickRequest, id uint32) {
 		})
 		return
 	}
+	w.withFileChooser(func(why string) {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventPick, Count: id, Text: why})
+	}, func() { w.showPickImages(r, id) })
+}
+
+func (w *window) showPickImages(r driver.PickRequest, id uint32) {
 	dialog := gtkFileDialogNew()
 	if dialog == 0 {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventPick, Count: id})
@@ -412,6 +418,12 @@ func (w *window) pickImages(r driver.PickRequest, id uint32) {
 // pickFiles shows GtkFileDialog for the files r offers and answers with
 // their paths.
 func (w *window) pickFiles(r driver.FilesRequest, id uint32) {
+	w.withFileChooser(func(why string) {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: why})
+	}, func() { w.showPickFiles(r, id) })
+}
+
+func (w *window) showPickFiles(r driver.FilesRequest, id uint32) {
 	if t := w.opts.test; t != nil && t.options.PickFiles != nil {
 		t.options.PickFiles(r, func(files []driver.File) {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Data: files})
@@ -458,6 +470,12 @@ func (w *window) pickFiles(r driver.FilesRequest, id uint32) {
 // pickDirectories shows GtkFileDialog for folders and answers with
 // their paths.
 func (w *window) pickDirectories(r driver.DirectoriesRequest, id uint32) {
+	w.withFileChooser(func(why string) {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: why})
+	}, func() { w.showPickDirectories(r, id) })
+}
+
+func (w *window) showPickDirectories(r driver.DirectoriesRequest, id uint32) {
 	if t := w.opts.test; t != nil && t.options.PickDirectories != nil {
 		t.options.PickDirectories(r, func(dirs []driver.Directory) {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Data: dirs})
@@ -533,6 +551,12 @@ func dialogStartFolder(start string) uintptr {
 // showSaveFile shows GtkFileDialog's save dialog suggesting r's name, then
 // writes the file where the user chose off the main thread.
 func (w *window) showSaveFile(r driver.SaveRequest, id uint32) {
+	w.withFileChooser(func(why string) {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: why})
+	}, func() { w.showSaveDialog(r, id) })
+}
+
+func (w *window) showSaveDialog(r driver.SaveRequest, id uint32) {
 	ev := driver.Event{Kind: driver.EventFiles, Count: id}
 	dialog := gtkFileDialogNew()
 	if dialog == 0 {
