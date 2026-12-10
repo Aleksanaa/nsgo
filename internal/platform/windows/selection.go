@@ -46,6 +46,27 @@ func (w *window) areaAt(p driver.Point) *view {
 	return area
 }
 
+// selects reports whether a press on text v selects, as areaAt finds:
+// it is in an area, or selectable on its own, with no pressable or pan
+// ancestor between.
+func (v *view) selects() bool {
+	if v.kind != driver.KindText || v.props.Selectable == driver.SelectableOff ||
+		v.events.Has(driver.EventPan) || v.dragsFiles() {
+		return false
+	}
+	for n := v.parent; n != nil; n = n.parent {
+		if n.kind == driver.KindInput || n.kind == driver.KindWeb || n.kind == driver.KindNative ||
+			n.events.Has(driver.EventPress) || n.events.Has(driver.EventLongPress) ||
+			n.events.Has(driver.EventPressDown) || n.events.Has(driver.EventPan) || n.dragsFiles() {
+			return false
+		}
+		if n.props.SelectionArea {
+			return true
+		}
+	}
+	return v.props.Selectable == driver.SelectableOn
+}
+
 // listSelection finds the area's texts again, in document order, with
 // their content boxes in the surface.
 func (w *window) listSelection() {

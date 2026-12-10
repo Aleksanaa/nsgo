@@ -364,18 +364,20 @@ func (w *window) viewCursor() bool {
 	return true
 }
 
-// cursorAt returns the cursor the views name at p, a point of the client area: the nearest view's from the one under p up, a text's span under p ahead of the text's own; false where none names one.
+// cursorAt returns the cursor the views name at p, a point of the client area: the nearest view's from the one under p up, a text's span under p ahead of the text's own, or the I-beam over a selectable text's glyphs; false where none names one.
 func (w *window) cursorAt(p driver.Point) (driver.Cursor, *driver.CustomCursor, bool) {
 	root := w.view(w.root)
 	if root == nil {
 		return driver.CursorAuto, nil, false
 	}
-	for v := pick(root, p); v != nil; v = v.parent {
+	top := pick(root, p)
+	for v := top; v != nil; v = v.parent {
+		idx := -1
 		if l, ok := textOf(v); ok {
 			if _, shown := w.surfaceBounds(v); shown {
 				local := v.surfacePoint(p)
-				i := l.indexAt(float32(local.X-v.content.Origin.X), float32(local.Y-v.content.Origin.Y))
-				if c, ok := driver.SpanCursor(v.spans, i); ok {
+				idx = l.indexAt(float32(local.X-v.content.Origin.X), float32(local.Y-v.content.Origin.Y))
+				if c, ok := driver.SpanCursor(v.spans, idx); ok {
 					return c, nil, true
 				}
 			}
@@ -385,6 +387,9 @@ func (w *window) cursorAt(p driver.Point) (driver.Cursor, *driver.CustomCursor, 
 		}
 		if c := v.style.Cursor; c != driver.CursorAuto {
 			return c, nil, true
+		}
+		if v == top && idx >= 0 && v.selects() && !(v.events.Has(driver.EventPress) && driver.PressesAt(v.spans, idx)) {
+			return driver.CursorText, nil, true
 		}
 	}
 	return driver.CursorAuto, nil, false

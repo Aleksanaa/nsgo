@@ -354,7 +354,7 @@ type window struct {
 	customCursors    *customCursorCache
 
 	lastPointer  driver.Point
-	cursorText   *view         // the text whose widget shows a span's cursor
+	cursorText   *view         // the text whose widget shows a span's or selection cursor
 	cursorEdge   *view         // the view whose widget shows a resize-edge cursor
 	down         driver.Event  // the last press: modifiers and click count
 	lastClick    *view         // the view the last left press hit, for click counting
@@ -1975,7 +1975,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			v.plain, v.spans = it.Text.Text, it.Text.Spans
 			w.accessChanged(v)
 			w.changed(v)
-			if driver.HasSpanCursor(v.spans) || w.cursorText == v {
+			if driver.HasSpanCursor(v.spans) || v.selects() || w.cursorText == v {
 				cursorDirty = true
 			}
 		case driver.ItemInput:
@@ -1990,6 +1990,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			selections[v] = true
 		case driver.ItemEvents:
+			oldEvents := v.events
 			oldStop := v.focusStopSelf()
 			oldHover := hover.Follows(v.events)
 			w.setEvents(v, it.Events)
@@ -2000,12 +2001,17 @@ func (w *window) apply(b *driver.MountBatch) {
 			if hover.Follows(v.events) != oldHover {
 				pointerTargetsDirty = true
 			}
+			if (oldEvents^v.events)&(1<<driver.EventPress|1<<driver.EventLongPress|1<<driver.EventPressDown|1<<driver.EventPan) != 0 {
+				cursorDirty = true
+			}
 			inputRegionDirty = true
 		case driver.ItemViewProps:
 			if it.ViewProps != nil {
 				oldStop := v.focusStopSelf()
 				oldPE := v.props.PointerEvents
 				oldDrag := v.props.WindowDrag
+				oldSel := v.props.Selectable
+				oldArea := v.props.SelectionArea
 				if v.props.LabelledBy != it.ViewProps.LabelledBy {
 					labels = append(labels, v)
 				}
@@ -2019,6 +2025,9 @@ func (w *window) apply(b *driver.MountBatch) {
 				}
 				if v.props.PointerEvents != oldPE {
 					pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
+				}
+				if v.props.Selectable != oldSel || v.props.SelectionArea != oldArea {
+					cursorDirty = true
 				}
 				if v.props.WindowDrag != oldDrag {
 					inputRegionDirty = true

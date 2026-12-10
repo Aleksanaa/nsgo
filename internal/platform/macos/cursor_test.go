@@ -82,6 +82,81 @@ func spanCursorGoesAheadOfItsText(t *testing.T) {
 	}
 }
 
+// TestSelectableTextCursorFollowsGlyphs shows I-beam over a selectable text's
+// glyphs, span cursors ahead of it, and auto in blank space or inside a button.
+func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
+	onMain(func() { selectableTextCursorFollowsGlyphs(t) })
+}
+
+func selectableTextCursorFollowsGlyphs(t *testing.T) {
+	loadAppKit()
+	style := driver.TextStyle{Font: driver.Font{Size: 20}, Color: driver.RGB(0)}
+	at := &driver.AttributedText{Text: "plain link", Style: style, Spans: []driver.TextSpan{
+		{Start: 0, End: 6, Style: style},
+		{Start: 6, End: 10, Style: style, Link: true, Cursor: driver.CursorPointer},
+	}}
+	p := apple.TextEngine{}.Prepare(at)
+	defer p.Release()
+	size := p.Measure(driver.Auto)
+	l := p.Layout(size).(*apple.Layout)
+	defer l.Release()
+
+	up := objc.ID(classView).Send(selNew)
+	defer up.Send(selRelease)
+	up.Send(selSetFrame, apple.Rect(0, 0, 500, 100))
+
+	areaN := objc.ID(classView).Send(selNew)
+	defer areaN.Send(selRelease)
+	areaN.Send(selSetFrame, apple.Rect(0, 0, 500, 100))
+	up.Send(selAddSubview, areaN)
+	area := &view{kind: driver.KindView, native: areaN, content: areaN, style: &driver.DefaultViewStyle, area: true}
+	views[areaN] = area
+	defer delete(views, areaN)
+
+	// Frame is wider than the laid-out glyphs to leave trailing blank space.
+	n := objc.ID(classView).Send(selNew)
+	defer n.Send(selRelease)
+	n.Send(selSetFrame, apple.Rect(10, 20, float64(size.Width)+120, float64(size.Height)))
+	areaN.Send(selAddSubview, n)
+	v := &view{kind: driver.KindText, native: n, content: n, up: area, style: &driver.DefaultViewStyle,
+		layout: l, box: driver.Bounds{Size: size}, spans: at.Spans, events: 1 << driver.EventPress}
+	views[n] = v
+	defer delete(views, n)
+
+	cursorOver := func(target objc.ID, x float64) (driver.Cursor, bool) {
+		loc := objc.Send[apple.CGPoint](n, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: float64(size.Height) / 2}, objc.ID(0))
+		c, _, own := cursorAt(target, up, loc)
+		return c, own
+	}
+	if c, own := cursorOver(n, 2); c != driver.CursorText || !own {
+		t.Errorf("over plain glyphs: %v, %v; want CursorText", c, own)
+	}
+	if c, own := cursorOver(n, float64(size.Width)-2); c != driver.CursorPointer || !own {
+		t.Errorf("over link glyphs: %v, %v; want CursorPointer", c, own)
+	}
+	if c, own := cursorOver(n, float64(size.Width)+60); c != driver.CursorAuto || !own {
+		t.Errorf("over trailing blank space: %v, %v; want CursorAuto", c, own)
+	}
+
+	// Inline attachment subview does not inherit I-beam from the parent text.
+	attachN := objc.ID(classView).Send(selNew)
+	defer attachN.Send(selRelease)
+	attachN.Send(selSetFrame, apple.Rect(0, 0, 20, float64(size.Height)))
+	n.Send(selAddSubview, attachN)
+	attach := &view{kind: driver.KindView, native: attachN, content: attachN, up: v, style: &driver.DefaultViewStyle}
+	views[attachN] = attach
+	defer delete(views, attachN)
+	if c, own := cursorOver(attachN, 2); c != driver.CursorAuto || !own {
+		t.Errorf("over inline attachment: %v, %v; want CursorAuto", c, own)
+	}
+
+	// Pressable ancestor suppresses I-beam.
+	area.events = 1 << driver.EventPress
+	if c, own := cursorOver(n, 2); c != driver.CursorAuto || !own {
+		t.Errorf("inside pressable view: %v, %v; want CursorAuto", c, own)
+	}
+}
+
 func makeCursorPNG(t *testing.T, w, h int, c color.RGBA) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))

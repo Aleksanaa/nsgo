@@ -4410,17 +4410,19 @@ func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) 
 	}
 }
 
-// cursorAt returns the cursor over hit, a view in up, with the mouse at loc, a point of the window: the nearest view's from hit up that names one, a text's span under loc first, or the I-beam over a text a press selects or an input's text. own is false off the surface and over the views that show their own: web views, players and native components.
+// cursorAt returns the cursor over hit, a view in up, with the mouse at loc, a point of the window: the nearest view's from hit up that names one, a text's span under loc first, or the I-beam over a text's glyphs when a press selects or an input's text. own is false off the surface and over the views that show their own: web views, players and native components.
 func cursorAt(hit, up objc.ID, loc apple.CGPoint) (cursor driver.Cursor, custom *driver.CustomCursor, own bool) {
 	if hit == 0 {
 		return driver.CursorAuto, nil, false
 	}
 	for n := hit; n != 0 && n != up; n = objc.ID(apple.Msg(n, selSuperview)) {
 		v := views[n]
+		idx := -1
 		if v != nil && v.kind == driver.KindText && v.native == n {
 			// A span's cursor goes ahead of its text's own and the I-beam.
 			p := v.windowPoint(loc)
-			if c, ok := driver.SpanCursor(v.spans, v.indexAt(p)); ok {
+			idx = v.indexAt(p)
+			if c, ok := driver.SpanCursor(v.spans, idx); ok {
 				return c, nil, true
 			}
 		}
@@ -4439,7 +4441,7 @@ func cursorAt(hit, up objc.ID, loc apple.CGPoint) (cursor driver.Cursor, custom 
 			return st.Cursor, st.CursorImage, true
 		case v.viewStyle().Cursor != driver.CursorAuto:
 			return v.viewStyle().Cursor, nil, true
-		case v.selects():
+		case n == hit && idx >= 0 && v.selects() && !(v.pressable() && driver.PressesAt(v.spans, idx)):
 			return driver.CursorText, nil, true
 		}
 	}
@@ -4447,17 +4449,18 @@ func cursorAt(hit, up objc.ID, loc apple.CGPoint) (cursor driver.Cursor, custom 
 }
 
 // selects reports whether a press on text v selects, as areaAt finds:
-// it is in an area, or selectable on its own, with no gesture between.
+// it is in an area, or selectable on its own, with no pressable or pan
+// ancestor between.
 func (v *view) selects() bool {
-	if v.kind != driver.KindText || v.selectable == driver.SelectableOff {
+	if v.kind != driver.KindText || v.selectable == driver.SelectableOff || v.events.Has(driver.EventPan) {
 		return false
 	}
 	for n := v.up; n != nil; n = n.up {
+		if n.events.Has(driver.EventPan) || n.pressable() {
+			return false
+		}
 		if n.area {
 			return true
-		}
-		if n.events.Has(driver.EventPan) {
-			return false
 		}
 	}
 	return v.selectable == driver.SelectableOn

@@ -2068,8 +2068,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			v.text, _ = it.Text.Layout.(drawnText)
 			v.content = it.Text.Content
-			if driver.HasSpanCursor(v.spans) || driver.HasSpanCursor(it.Text.Spans) {
-				recursor = true // the cursor over a still pointer may change with the spans
+			if driver.HasSpanCursor(v.spans) || driver.HasSpanCursor(it.Text.Spans) || v.selects() {
+				recursor = true // the cursor over a still pointer may change with the spans or glyphs
 			}
 			v.spans = it.Text.Spans
 			if v.plain != it.Text.Text {
@@ -2091,15 +2091,23 @@ func (w *window) apply(b *driver.MountBatch) {
 				v.field.selectRange(it.Selection)
 			}
 		case driver.ItemEvents:
+			oldEvents := v.events
 			v.events = it.Events
 			if v.field != nil {
 				v.field.fs.Events = it.Events
 			}
+			if (oldEvents^v.events)&(1<<driver.EventPress|1<<driver.EventLongPress|1<<driver.EventPressDown|1<<driver.EventPan) != 0 {
+				recursor = true
+			}
 			w.dropEvents(v)
 		case driver.ItemViewProps:
 			if it.ViewProps != nil {
+				oldSel, oldArea := v.props.Selectable, v.props.SelectionArea
 				held := w.uiaHeld(v)
 				v.props = *it.ViewProps
+				if v.props.Selectable != oldSel || v.props.SelectionArea != oldArea {
+					recursor = true
+				}
 				w.uiaChanged(held)
 			}
 		case driver.ItemScrollConfig:

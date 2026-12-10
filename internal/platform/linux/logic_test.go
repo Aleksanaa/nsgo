@@ -1104,6 +1104,178 @@ func TestResizeEdgeCursorPrecedence(t *testing.T) {
 	}
 }
 
+func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
+	prevSetName := gtkWidgetSetCursorFromName
+	prevSetCur := gtkWidgetSetCursor
+	prevXY := pangoLayoutXyToIndex
+	t.Cleanup(func() {
+		gtkWidgetSetCursorFromName = prevSetName
+		gtkWidgetSetCursor = prevSetCur
+		pangoLayoutXyToIndex = prevXY
+	})
+
+	cstrString := func(p *byte) string {
+		if p == nil {
+			return ""
+		}
+		var b []byte
+		for i := 0; ; i++ {
+			c := *(*byte)(unsafe.Add(unsafe.Pointer(p), i))
+			if c == 0 {
+				return string(b)
+			}
+			b = append(b, c)
+		}
+	}
+
+	// Glyphs occupy x in [0, 100): [0, 50) plain ("plain "), [50, 100) link ("link").
+	// x >= 100 is blank trailing space inside the wider text box.
+	pangoLayoutXyToIndex = func(_ uintptr, x, _ int32, index, trailing *int32) int32 {
+		px := float64(x) / pangoScale
+		switch {
+		case px >= 0 && px < 50:
+			*index, *trailing = 2, 0
+			return 1
+		case px >= 50 && px < 100:
+			*index, *trailing = 7, 0
+			return 1
+		default:
+			return 0
+		}
+	}
+
+	cursors := map[uintptr]string{}
+	gtkWidgetSetCursorFromName = func(widget uintptr, name *byte) {
+		cursors[widget] = cstrString(name)
+	}
+	gtkWidgetSetCursor = func(uintptr, uintptr) {}
+
+	area := &view{
+		id:     1,
+		widget: 101,
+		kind:   driver.KindView,
+		props:  driver.ViewProps{SelectionArea: true},
+		style:  driver.ViewStyle{Opacity: 1},
+		frame:  driver.Bounds{Size: driver.Size{Width: 400, Height: 200}},
+	}
+	text := &view{
+		id:     2,
+		widget: 102,
+		kind:   driver.KindText,
+		parent: area,
+		events: 1 << driver.EventPress,
+		style:  driver.ViewStyle{Opacity: 1},
+		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 300, Height: 30}},
+		text:   &textLayout{text: "plain link", layout: 1},
+		spans: []driver.TextSpan{
+			{Start: 0, End: 6},
+			{Start: 6, End: 10, Link: true, Cursor: driver.CursorPointer},
+		},
+	}
+	attach := &view{
+		id:     3,
+		widget: 103,
+		kind:   driver.KindView,
+		parent: text,
+		style:  driver.ViewStyle{Opacity: 1},
+		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 5}, Size: driver.Size{Width: 20, Height: 20}},
+	}
+	text.children = []*view{attach}
+	button := &view{
+		id:     4,
+		widget: 104,
+		kind:   driver.KindView,
+		parent: area,
+		events: 1 << driver.EventPress,
+		style:  driver.ViewStyle{Opacity: 1},
+		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 60}, Size: driver.Size{Width: 120, Height: 30}},
+	}
+	btnText := &view{
+		id:     5,
+		widget: 105,
+		kind:   driver.KindText,
+		parent: button,
+		props:  driver.ViewProps{Selectable: driver.SelectableOn},
+		style:  driver.ViewStyle{Opacity: 1},
+		frame:  driver.Bounds{Size: driver.Size{Width: 120, Height: 30}},
+		text:   &textLayout{text: "Copy", layout: 1},
+	}
+	button.children = []*view{btnText}
+	nonSel := &view{
+		id:     6,
+		widget: 106,
+		kind:   driver.KindText,
+		parent: area,
+		props:  driver.ViewProps{Selectable: driver.SelectableOff},
+		style:  driver.ViewStyle{Opacity: 1},
+		frame:  driver.Bounds{Origin: driver.Point{X: 10, Y: 100}, Size: driver.Size{Width: 200, Height: 30}},
+		text:   &textLayout{text: "plain", layout: 1},
+	}
+	area.children = []*view{text, button, nonSel}
+
+	w := &window{
+		win:       1,
+		surface:   100,
+		kind:      driver.SurfaceWindow,
+		root:      area.id,
+		views:     []*view{nil, area, text, attach, button, btnText, nonSel},
+		pointerIn: true,
+	}
+
+	// 1. Over plain glyphs of selectable text: shows I-beam.
+	w.lastPointer = driver.Point{X: 45, Y: 25}
+	w.updatePointerCursor()
+	if cursors[text.widget] != "text" || w.cursorText != text {
+		t.Fatalf("over plain glyphs: text=%q cursorText=%v, want text", cursors[text.widget], w.cursorText)
+	}
+
+	// 2. Over trailing blank space inside the same text box: restores default arrow.
+	w.lastPointer = driver.Point{X: 200, Y: 25}
+	w.updatePointerCursor()
+	if cursors[text.widget] != "" || w.cursorText != nil {
+		t.Fatalf("over trailing blank space: text=%q cursorText=%v, want empty", cursors[text.widget], w.cursorText)
+	}
+
+	// 3. Over link span glyphs: span cursor wins over I-beam.
+	w.lastPointer = driver.Point{X: 80, Y: 25}
+	w.updatePointerCursor()
+	if cursors[text.widget] != "pointer" || w.cursorText != text {
+		t.Fatalf("over link glyphs: text=%q cursorText=%v, want pointer", cursors[text.widget], w.cursorText)
+	}
+
+	// 4. Over inline attachment child inside text: does not leak I-beam.
+	w.lastPointer = driver.Point{X: 25, Y: 20}
+	w.updatePointerCursor()
+	if cursors[text.widget] != "" || w.cursorText != nil {
+		t.Fatalf("over inline attachment: text=%q cursorText=%v, want empty", cursors[text.widget], w.cursorText)
+	}
+
+	// 5. Explicit Cursor on the text itself wins over automatic I-beam.
+	text.style.Cursor = driver.CursorHelp
+	w.setCursor(text)
+	w.lastPointer = driver.Point{X: 45, Y: 25}
+	w.updatePointerCursor()
+	if cursors[text.widget] != "help" || w.cursorText != nil {
+		t.Fatalf("explicit text cursor: text=%q cursorText=%v, want help", cursors[text.widget], w.cursorText)
+	}
+	text.style.Cursor = driver.CursorAuto
+	w.setCursor(text)
+
+	// 6. Text inside a pressable button stays default arrow even with SelectableOn.
+	w.lastPointer = driver.Point{X: 30, Y: 75}
+	w.updatePointerCursor()
+	if cursors[btnText.widget] != "" || w.cursorText != nil {
+		t.Fatalf("text in pressable button: btnText=%q cursorText=%v, want empty", cursors[btnText.widget], w.cursorText)
+	}
+
+	// 7. SelectableOff text inside SelectionArea stays default arrow.
+	w.lastPointer = driver.Point{X: 30, Y: 115}
+	w.updatePointerCursor()
+	if cursors[nonSel.widget] != "" || w.cursorText != nil {
+		t.Fatalf("SelectableOff text: nonSel=%q cursorText=%v, want empty", cursors[nonSel.widget], w.cursorText)
+	}
+}
+
 func TestTextDecorationAndContentBounds(t *testing.T) {
 	l := &textLayout{
 		width:  60,

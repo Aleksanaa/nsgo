@@ -42,7 +42,6 @@ func TestCursorAtTakesASpansCursorAheadOfItsText(t *testing.T) {
 		t.Errorf("off the text: %v; want none", c)
 	}
 }
-
 // TestSystemCursorCoversAllCursors verifies systemCursor returns a non-zero
 // handle for every driver.Cursor except CursorNone and never panics on diagonal
 // resize or out-of-range values.
@@ -97,5 +96,52 @@ func TestVideoControlBarKeepsArrowCursor(t *testing.T) {
 	}
 	if c, custom, ok := w.cursorAt(w.point(x, y)); ok || c != driver.CursorAuto || custom != nil {
 		t.Fatalf("cursorAt over video play button = (%v, %v, %v), want (auto, nil, false)", c, custom, ok)
+	}
+}
+
+// TestCursorAtShowsIBeamOnlyOverSelectableGlyphs shows CursorText over glyphs of
+// a selectable text, span cursors ahead of it, and nothing in trailing blank
+// space, over attachments, or inside pressable buttons.
+func TestCursorAtShowsIBeamOnlyOverSelectableGlyphs(t *testing.T) {
+	w := testWindow()
+	style := driver.TextStyle{Font: driver.Font{Family: "Segoe UI", Size: 16, Weight: 400}, Color: driver.RGB(0)}
+	at := &driver.AttributedText{Text: "plain link", Style: style, Spans: []driver.TextSpan{
+		{Start: 0, End: 6, Style: style},
+		{Start: 6, End: 10, Style: style, Link: true, Cursor: driver.CursorPointer},
+	}}
+	p := w.Prepare(at)
+	defer p.Release()
+	size := p.Measure(driver.Auto)
+	l := p.Layout(size).(*textLayout)
+	defer l.Release()
+
+	shown := driver.ViewStyle{Opacity: 1}
+	area := &view{id: 1, kind: driver.KindView, props: driver.ViewProps{SelectionArea: true}, style: shown,
+		frame: driver.Bounds{Size: driver.Size{Width: 500, Height: 200}}}
+	content := driver.Bounds{Origin: driver.Point{X: 2, Y: 3}, Size: size}
+	text := &view{id: 2, kind: driver.KindText, parent: area, events: 1 << driver.EventPress, style: shown, text: l, content: content, spans: at.Spans,
+		frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 20}, Size: driver.Size{Width: size.Width + 120, Height: size.Height + 6}}}
+	attach := &view{id: 3, kind: driver.KindView, parent: text, style: shown,
+		frame: driver.Bounds{Origin: driver.Point{X: 2, Y: 3}, Size: driver.Size{Width: 10, Height: size.Height}}}
+	text.children = []*view{attach}
+	area.children = []*view{text}
+	w.root, w.views = 1, []*view{nil, area, text, attach}
+
+	y := 20 + 3 + size.Height/2
+	if c, _, ok := w.cursorAt(driver.Point{X: 10 + 2 + 14, Y: y}); c != driver.CursorText || !ok {
+		t.Errorf("over plain glyphs: %v, %v; want CursorText", c, ok)
+	}
+	if c, _, ok := w.cursorAt(driver.Point{X: 10 + 2 + size.Width - 2, Y: y}); c != driver.CursorPointer || !ok {
+		t.Errorf("over link glyphs: %v, %v; want CursorPointer", c, ok)
+	}
+	if c, _, ok := w.cursorAt(driver.Point{X: 10 + 2 + size.Width + 60, Y: y}); ok {
+		t.Errorf("over trailing blank space: %v; want none", c)
+	}
+	if c, _, ok := w.cursorAt(driver.Point{X: 10 + 2 + 4, Y: y}); ok {
+		t.Errorf("over inline attachment: %v; want none", c)
+	}
+	area.events = 1 << driver.EventPress
+	if c, _, ok := w.cursorAt(driver.Point{X: 10 + 2 + 14, Y: y}); ok {
+		t.Errorf("inside pressable view: %v; want none", c)
 	}
 }

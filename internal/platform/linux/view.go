@@ -326,9 +326,10 @@ func (w *window) movePointer(at driver.Point, state uint32) {
 	}
 }
 
-// updatePointerCursor shows the resize-edge cursor, view cursor, or text-span
-// cursor under the pointer, restoring a widget's own cursor as the pointer
-// leaves an edge or span: GTK shows the cursor of the deepest picked widget.
+// updatePointerCursor shows the resize-edge cursor, view cursor, text-span
+// cursor, or selectable-text I-beam under the pointer, restoring a widget's own
+// cursor as the pointer leaves an edge, span, or glyph: GTK shows the cursor of
+// the deepest picked widget.
 func (w *window) updatePointerCursor() {
 	if !w.pointerIn && w.cursorText == nil && w.cursorEdge == nil {
 		return
@@ -376,8 +377,11 @@ func (w *window) updatePointerCursor() {
 		cursor := driver.CursorAuto
 		var custom *driver.CustomCursor
 		if root != nil {
-			text = hit(root, w.lastPointer, func(v *view) bool { return v.kind == driver.KindText })
-			for v := hit(root, w.lastPointer, func(*view) bool { return true }); v != nil; v = v.parent {
+			top := hit(root, w.lastPointer, func(*view) bool { return true })
+			if top != nil && top.kind == driver.KindText {
+				text = top
+			}
+			for v := top; v != nil; v = v.parent {
 				st := v.shownStyle()
 				if st.CursorImage != nil {
 					cursor, custom = st.Cursor, st.CursorImage
@@ -418,13 +422,23 @@ func (w *window) updatePointerCursor() {
 		}
 	}
 	c, ok := driver.CursorAuto, false
-	// A text whose spans name no cursor keeps its layout untouched: glyphAt would make one it has not drawn.
-	if text != nil && driver.HasSpanCursor(text.spans) {
-		if l, isText := text.text.(*textLayout); isText {
-			if _, shown := w.surfaceBounds(text); shown {
-				local := text.surfacePoint(w.lastPointer)
-				c, ok = driver.SpanCursor(text.spans, l.glyphAt(local.X-text.content.Origin.X,
-					local.Y-text.content.Origin.Y))
+	// A text whose spans name no cursor and that does not select keeps its layout untouched: glyphAt would make one it has not drawn.
+	if text != nil {
+		hasSpanCursor := driver.HasSpanCursor(text.spans)
+		st := text.shownStyle()
+		canSelect := st.CursorImage == nil && st.Cursor == driver.CursorAuto && text.selects()
+		if hasSpanCursor || canSelect {
+			if l, isText := text.text.(*textLayout); isText {
+				if _, shown := w.surfaceBounds(text); shown {
+					local := text.surfacePoint(w.lastPointer)
+					idx := l.glyphAt(local.X-text.content.Origin.X, local.Y-text.content.Origin.Y)
+					if hasSpanCursor {
+						c, ok = driver.SpanCursor(text.spans, idx)
+					}
+					if !ok && canSelect && idx >= 0 && !(text.events.Has(driver.EventPress) && driver.PressesAt(text.spans, idx)) {
+						c, ok = driver.CursorText, true
+					}
+				}
 			}
 		}
 	}
