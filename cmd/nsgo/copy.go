@@ -383,9 +383,9 @@ type plannedComponent struct {
 	explicit    bool   // named directly on the command line (vs pulled in as a dependency)
 
 	// Relationship to the app's existing requirement of srcMod.
-	appReqVer string // version of srcMod already required by app, or ""
-	raisesMod bool   // true when srcVersion > appReqVer
-	olderCopy bool   // true when typed srcVersion < appReqVer
+	appRequiredVersion  string
+	raisesModuleVersion bool
+	olderThanRequired   bool
 
 	destAbs    string // absolute destination directory
 	destRel    string // slash-separated relative to module root
@@ -694,18 +694,18 @@ func (m *addModule) planCopy(ctx context.Context, o addOptions, reqs []addReques
 			return nil, fmt.Errorf("add: %s is replaced in go.mod; copying components from a replaced module is not supported", r.path)
 		}
 
-		appReqVer := requiredVersion(p.before, r.path)
-		resolvedQuery, finalAppReq, err := resolveComponentVersionQuery(r, appReqVer)
+		appRequiredVersion := requiredVersion(p.before, r.path)
+		resolvedQuery, finalAppReq, err := resolveComponentVersionQuery(r, appRequiredVersion)
 		if err != nil {
 			return nil, fmt.Errorf("add: %w", err)
 		}
 
 		stage(ctx, "downloading %s@%s", r.path, resolvedQuery)
-		dm, err := m.getOrDownloadModule(ctx, downloads, r.path, resolvedQuery, appReqVer, r.typed, p.oldSum)
+		dm, err := m.getOrDownloadModule(ctx, downloads, r.path, resolvedQuery, appRequiredVersion, r.typed, p.oldSum)
 		if err != nil {
 			return nil, fmt.Errorf("add: %w", err)
 		}
-		if r.fromName != "" && !r.typed && appReqVer == "" && module.IsPseudoVersion(dm.version) {
+		if r.fromName != "" && !r.typed && appRequiredVersion == "" && module.IsPseudoVersion(dm.version) {
 			return nil, fmt.Errorf("add: %s has no release; add its module by path with a version: %s add %s@%s#%s", r.fromName, nsgoCommand(), dm.path, dm.version, r.component)
 		}
 
@@ -842,24 +842,24 @@ func (m *addModule) planCopy(ctx context.Context, o addOptions, reqs []addReques
 		}
 
 		pc := &plannedComponent{
-			displayName: r.displayName(),
-			fromName:    r.fromName,
-			srcMod:      dm.path,
-			srcVersion:  dm.version,
-			srcDir:      srcDir,
-			compName:    r.component,
-			pkgName:     pkgName,
-			explicit:    cur.explicit,
-			appReqVer:   appReqVer,
-			raisesMod:   appReqVer != "" && semver.Compare(dm.version, appReqVer) > 0,
-			olderCopy:   appReqVer != "" && r.typed && semver.Compare(dm.version, appReqVer) < 0,
-			destAbs:     destAbs,
-			destRel:     destRel,
-			importPath:  p.appModPath + "/" + destRel,
-			tests:       compTests,
-			flags:       ruleRes.Flags,
-			dm:          dm,
-			isUpdate:    isUpdate,
+			displayName:         r.displayName(),
+			fromName:            r.fromName,
+			srcMod:              dm.path,
+			srcVersion:          dm.version,
+			srcDir:              srcDir,
+			compName:            r.component,
+			pkgName:             pkgName,
+			explicit:            cur.explicit,
+			appRequiredVersion:  appRequiredVersion,
+			raisesModuleVersion: appRequiredVersion != "" && semver.Compare(dm.version, appRequiredVersion) > 0,
+			olderThanRequired:   appRequiredVersion != "" && r.typed && semver.Compare(dm.version, appRequiredVersion) < 0,
+			destAbs:             destAbs,
+			destRel:             destRel,
+			importPath:          p.appModPath + "/" + destRel,
+			tests:               compTests,
+			flags:               ruleRes.Flags,
+			dm:                  dm,
+			isUpdate:            isUpdate,
 		}
 		if isUpdate {
 			pc.existing = existingCopy
@@ -1149,9 +1149,9 @@ func (m *addModule) planCopy(ctx context.Context, o addOptions, reqs []addReques
 	return p, nil
 }
 
-func (m *addModule) getOrDownloadModule(ctx context.Context, cache map[string]*downloadedModule, modPath, query, appReqVer string, typed bool, appGoSum []byte) (*downloadedModule, error) {
+func (m *addModule) getOrDownloadModule(ctx context.Context, cache map[string]*downloadedModule, modPath, query, appRequiredVersion string, typed bool, appGoSum []byte) (*downloadedModule, error) {
 	// Resolve @upgrade: if not typed or typed as "upgrade", download @latest and
-	// never drop below appReqVer.
+	// never drop below appRequiredVersion.
 	dlQuery := query
 	if query == "upgrade" {
 		dlQuery = "latest"
@@ -1164,24 +1164,24 @@ func (m *addModule) getOrDownloadModule(ctx context.Context, cache map[string]*d
 	if err != nil {
 		return nil, err
 	}
-	if query == "upgrade" && appReqVer != "" && semver.Compare(appReqVer, dm.version) > 0 {
+	if query == "upgrade" && appRequiredVersion != "" && semver.Compare(appRequiredVersion, dm.version) > 0 {
 		dm.close()
-		return m.getOrDownloadModule(ctx, cache, modPath, appReqVer, appReqVer, typed, appGoSum)
+		return m.getOrDownloadModule(ctx, cache, modPath, appRequiredVersion, appRequiredVersion, typed, appGoSum)
 	}
 	cache[cacheKey] = dm
 	cache[modPath+"@"+dm.version] = dm
 	return dm, nil
 }
 
-func resolveComponentVersionQuery(r addRequest, appReqVer string) (query string, finalAppReq bool, err error) {
+func resolveComponentVersionQuery(r addRequest, appRequiredVersion string) (query string, finalAppReq bool, err error) {
 	switch {
 	case r.typed:
 		if r.version == "none" {
 			return "", false, fmt.Errorf("%s@none would remove %s; add never removes a module", r.path, r.path)
 		}
 		return r.version, false, nil
-	case appReqVer != "":
-		return appReqVer, true, nil
+	case appRequiredVersion != "":
+		return appRequiredVersion, true, nil
 	case r.itemVersion != "":
 		return r.itemVersion, false, nil
 	default:
@@ -1774,12 +1774,12 @@ func (p *copyPlan) planRequirements(ctx context.Context) error {
 	for _, c := range p.components {
 		// If the user explicitly typed a version raising an already-required source
 		// module, raise that requirement in go.mod too.
-		if c.raisesMod {
+		if c.raisesModuleVersion {
 			addNeed(c.srcMod, c.srcVersion)
 		}
 		for _, imp := range c.extImports {
 			if imp == c.srcMod || strings.HasPrefix(imp, c.srcMod+"/") {
-				if c.olderCopy {
+				if c.olderThanRequired {
 					// Keep the app's existing higher requirement of srcMod.
 					p.directMods[c.srcMod] = true
 				} else {
@@ -2408,8 +2408,8 @@ func (p *copyPlan) write(w io.Writer) error {
 		default:
 			header += "  a component, copied into this module"
 		}
-		if c.raisesMod {
-			header += fmt.Sprintf("; raises %s from %s to %s", c.srcMod, c.appReqVer, c.srcVersion)
+		if c.raisesModuleVersion {
+			header += fmt.Sprintf("; raises %s from %s to %s", c.srcMod, c.appRequiredVersion, c.srcVersion)
 		}
 		b.WriteString(header + "\n")
 
@@ -2420,10 +2420,10 @@ func (p *copyPlan) write(w io.Writer) error {
 			fromLine = fmt.Sprintf("%s %s %s", c.srcMod, c.srcVersion, c.srcDir)
 		}
 		switch {
-		case c.appReqVer != "" && c.appReqVer == c.srcVersion:
+		case c.appRequiredVersion != "" && c.appRequiredVersion == c.srcVersion:
 			fromLine += ", the version this module requires"
-		case c.olderCopy:
-			fromLine += fmt.Sprintf(", older than %s, which this module requires", c.appReqVer)
+		case c.olderThanRequired:
+			fromLine += fmt.Sprintf(", older than %s, which this module requires", c.appRequiredVersion)
 		}
 		if len(c.licenseIDs) > 0 {
 			fromLine += "; " + strings.Join(c.licenseIDs, ", ")
