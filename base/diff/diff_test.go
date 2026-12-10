@@ -984,3 +984,37 @@ func TestPatchContextLineWithoutFinalLineBreak(t *testing.T) {
 		t.Fatalf("texts %q %q", old, new)
 	}
 }
+
+// Annotations on one line stack in order, each below those before it.
+func TestAnnotationTopsStackInOrder(t *testing.T) {
+	notes := []Annotation{{ID: "first", Side: New, Line: 0}, {ID: "second", Side: New, Line: 0}}
+	heights := map[string]core.Points{"first": 10, "second": 30}
+	ref := &Ref{}
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return DiffView{
+			Ref: ref, Unified: true,
+			OldValue:    func() string { return "a\n" },
+			NewValue:    func() string { return "a\nb\n" },
+			Annotations: func() []Annotation { return notes },
+			RenderAnnotation: func(_ *core.Scope, a Annotation) core.Node {
+				return core.View{Style: core.Style{Height: core.Pt(heights[a.ID])}}
+			},
+			Style: core.Style{Width: core.Pt(600), Height: core.Pt(300)},
+		}
+	}, nsgotest.Size(600, 300))
+	app.Settle()
+	v := ref.v
+	row := v.annotationRow(notes[0])
+	if row < 0 {
+		t.Fatal("the annotation's line hides")
+	}
+	base := v.tops[row] + float32(v.lineCount(v.rows[row]))*v.lh
+	first, ok := v.annotationTop(0)
+	if !ok || first != base {
+		t.Fatalf("first top = %v %v, want %v", first, ok, base)
+	}
+	second, ok := v.annotationTop(1)
+	if want := base + 10; !ok || second != want {
+		t.Fatalf("second top = %v %v, want %v", second, ok, want)
+	}
+}

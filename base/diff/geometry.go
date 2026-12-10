@@ -20,7 +20,8 @@ func (v *dv) layoutRows() {
 		v.tops = make([]float32, n+1)
 	}
 	v.tops = v.tops[:n+1]
-	under := v.annotationsByRow()
+	places := v.annotationPlaces()
+	under := v.annotationsByRow(places)
 	y := float32(0)
 	for i, r := range v.rows {
 		v.tops[i] = y
@@ -31,6 +32,7 @@ func (v *dv) layoutRows() {
 		y += h
 	}
 	v.tops[n] = y
+	v.stackAnnotations(places)
 }
 
 // height is the rows' height.

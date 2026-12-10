@@ -339,9 +339,12 @@ type dv struct {
 	hoverStop   func() bool
 	annotations []Annotation
 	annH        map[string]float32
-	lang        string
-	unified     bool
-	unifiedSig  *core.Signal[bool]
+	// annTops is each annotation's top after the last layout, -1 while its
+	// line hides.
+	annTops    []float32
+	lang       string
+	unified    bool
+	unifiedSig *core.Signal[bool]
 }
 
 // Render implements core.Node.
@@ -383,7 +386,7 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 		cx.Effect(func() {
 			list := p.Annotations()
 			cx.Untrack(func() {
-				v.annotations = list
+				v.annotations, v.annTops = list, nil
 				if v.rows != nil {
 					v.relayout()
 				}

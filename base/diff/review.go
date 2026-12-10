@@ -229,27 +229,68 @@ func (v *dv) hover(side Side, line int) {
 	})
 }
 
-// annotationsByRow is the height the annotations add under each row: the
-// taller side's stack in split, all of them unified.
-func (v *dv) annotationsByRow() map[int]float32 {
-	if len(v.annotations) == 0 {
-		return nil
-	}
-	stacks := map[[2]int]float32{}
-	out := map[int]float32{}
-	for _, a := range v.annotations {
+// annotationPlace is an annotation's row, -1 while its line hides, and
+// the stack it joins: its side's, or the unified stack.
+type annotationPlace struct {
+	row int
+	key [2]int
+}
+
+// annotationPlaces reads each annotation's row once, so the row heights
+// and the stacked tops below both use the same rows.
+func (v *dv) annotationPlaces() []annotationPlace {
+	places := make([]annotationPlace, len(v.annotations))
+	for i, a := range v.annotations {
 		row := v.annotationRow(a)
-		if row < 0 {
-			continue
-		}
 		key := [2]int{row, int(a.Side)}
 		if v.unified {
 			key[1] = 0
 		}
-		stacks[key] += v.annH[a.ID]
-		out[row] = max(out[row], stacks[key])
+		places[i] = annotationPlace{row: row, key: key}
+	}
+	return places
+}
+
+// annotationsByRow is the height the annotations add under each row: the
+// taller side's stack in split, all of them unified.
+func (v *dv) annotationsByRow(places []annotationPlace) map[int]float32 {
+	if len(places) == 0 {
+		return nil
+	}
+	stacks := map[[2]int]float32{}
+	out := map[int]float32{}
+	for i, p := range places {
+		if p.row < 0 {
+			continue
+		}
+		stacks[p.key] += v.annH[v.annotations[i].ID]
+		out[p.row] = max(out[p.row], stacks[p.key])
 	}
 	return out
+}
+
+// stackAnnotations records where each annotation starts, after the rows
+// and their annotations' heights are known: under its row's lines, after
+// those before it in its stack, -1 while its line hides.
+func (v *dv) stackAnnotations(places []annotationPlace) {
+	if cap(v.annTops) < len(places) {
+		v.annTops = make([]float32, len(places))
+	} else {
+		v.annTops = v.annTops[:len(places)]
+	}
+	if len(places) == 0 {
+		return
+	}
+	offsets := map[[2]int]float32{}
+	for i, p := range places {
+		if p.row < 0 || p.row >= len(v.rows) {
+			v.annTops[i] = -1
+			continue
+		}
+		y := v.tops[p.row] + float32(v.lineCount(v.rows[p.row]))*v.lh + offsets[p.key]
+		v.annTops[i] = y
+		offsets[p.key] += v.annH[v.annotations[i].ID]
+	}
 }
 
 // rowOfLine is the row showing line on side, -1 when none does.
@@ -264,21 +305,13 @@ func (v *dv) rowOfLine(side Side, line int) int {
 	return m[line]
 }
 
-// annotationTop is where annotation i starts: under its row's lines,
-// after those before it in its stack; ok is false while its line hides.
+// annotationTop is where annotation i starts, as stackAnnotations laid it
+// out after the last layout; ok is false while its line hides.
 func (v *dv) annotationTop(i int) (float32, bool) {
-	a := v.annotations[i]
-	row := v.annotationRow(a)
-	if row < 0 || row >= len(v.rows) {
+	if i < 0 || i >= len(v.annTops) || v.annTops[i] < 0 {
 		return 0, false
 	}
-	y := v.tops[row] + float32(v.lineCount(v.rows[row]))*v.lh
-	for _, b := range v.annotations[:i] {
-		if v.annotationRow(b) == row && (v.unified || b.Side == a.Side) {
-			y += v.annH[b.ID]
-		}
-	}
-	return y, true
+	return v.annTops[i], true
 }
 
 // annotationsView is every annotation, under its line across its side
