@@ -675,7 +675,7 @@ func (v *view) reportScroll() {
 		return
 	}
 	ev := driver.Event{Kind: driver.EventScroll, ID: v.id, Point: v.reported(), Value: v.zoomValue(), Count: s.applied}
-	if sf := v.surface; sf.stepping && sf.frameWanted.Load() {
+	if sf := v.surface; sf.stepping && sf.frameDue() {
 		sf.engine.DispatchBeforeFrame(ev)
 	} else {
 		sf.engine.Dispatch(ev)

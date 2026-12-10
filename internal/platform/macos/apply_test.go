@@ -116,14 +116,25 @@ func TestTickHoldsFrameWhileBatchesWait(t *testing.T) {
 		if frames.Load() != 0 {
 			t.Fatalf("over-budget tick dispatched FrameAt while batches waited: frames=%d", frames.Load())
 		}
-		// Backlog keeps full refresh rate even without frameWanted or with a lower preferred rate.
+		// Backlog keeps full refresh rate even without frameWanted, with a lower
+		// preferred rate, or while a slowed animation is running.
 		s.frameWanted.Store(false)
 		s.preferredRate = apple.CAFrameRateRange{Minimum: 24, Maximum: 30, Preferred: 30}
-		if pace := s.wantedPace(); pace != 0 {
-			t.Fatalf("wantedPace while waiting = %v, want 0", pace)
-		}
 		if got := s.frameRateRange(); got.Preferred <= 30 {
 			t.Fatalf("frameRateRange while waiting = %+v, want full display rate (> 30)", got)
+		}
+		s.animator.Apply([]driver.AnimationOp{
+			{Kind: driver.AnimCreateValue, Node: 1},
+			{Kind: driver.AnimStart, ID: 1, Animation: &driver.Animation{
+				Kind: driver.AnimationTiming, Value: 1, To: 1,
+				Timing: driver.TimingConfig{Duration: 10 * time.Second}, FrameRate: 30,
+			}},
+		})
+		if rate := s.animator.FrameRate(); rate != 30 {
+			t.Fatalf("animator FrameRate = %v, want 30", rate)
+		}
+		if pace := s.wantedPace(); pace != 0 {
+			t.Fatalf("wantedPace while waiting with 30 Hz animation = %v, want 0", pace)
 		}
 		s.frameWanted.Store(true)
 
@@ -140,8 +151,125 @@ func TestTickHoldsFrameWhileBatchesWait(t *testing.T) {
 		if s.frameWanted.Load() {
 			t.Fatal("frameWanted stayed set after backlog drained")
 		}
-		if got := s.frameRateRange(); got.Preferred != 30 {
-			t.Fatalf("frameRateRange after drain = %+v, want Preferred 30", got)
+		if pace := s.wantedPace(); pace != 30 {
+			t.Fatalf("wantedPace after drain = %v, want 30", pace)
+		}
+		s.animator.Apply([]driver.AnimationOp{{Kind: driver.AnimStop, ID: 1}})
+		s.pace = s.wantedPace()
+		if got := s.frameRateRange(); got.Minimum != 24 || got.Preferred != 30 {
+			t.Fatalf("frameRateRange after drain = %+v, want Minimum 24 Preferred 30", got)
+		}
+		if frames.Load() != 1 {
+			t.Fatalf("deferred FrameAt did not run after drain: frames=%d, want 1", frames.Load())
+		}
+	})
+}
+
+type scrollIDEngine struct {
+	actionEngine
+	scrollID atomic.Uint32
+}
+
+func (c *scrollIDEngine) Mount(b *driver.MountBatch) {
+	for i := range b.Items {
+		if b.Items[i].Kind == driver.ItemCreate && b.Items[i].View == driver.KindScroll {
+			c.scrollID.Store(uint32(b.Items[i].ID))
+		}
+	}
+}
+
+// TestTickDispatchesScrollImmediatelyWhileFrameHeld verifies that when an
+// over-budget batch causes tick to hold FrameAt, scroll events produced during
+// that tick still wake the engine via Dispatch rather than waiting in
+// DispatchBeforeFrame for a held frame.
+func TestTickDispatchesScrollImmediatelyWhileFrameHeld(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		var frames atomic.Int32
+		scrolled := make(chan core.Point, 4)
+		rec := &scrollIDEngine{}
+		eng := engine.Start(rec, func(cx *core.Scope) core.Node {
+			cx.RequestAnimationFrame(func(time.Time) { frames.Add(1) })
+			return core.Scroll{
+				Style:    core.Style{Width: core.Pt(100), Height: core.Pt(100)},
+				OnScroll: func(e core.ScrollEvent) { scrolled <- e.Offset },
+				Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(100), Height: core.Pt(400)}}},
+			}
+		}, engine.Options{})
+		defer eng.Close()
+		eng.Sync()
+
+		scrollID := driver.NodeID(rec.scrollID.Load())
+		if scrollID == 0 {
+			t.Fatal("scroll node ID not captured from initial mount")
+		}
+
+		s := newSurface(Options{}, false)
+		s.engine = eng
+		root := objc.ID(apple.Class("NSView")).Send(selNew)
+		defer root.Send(selRelease)
+		scroll := s.create(driver.KindScroll, scrollID)
+		scroll.events = driver.EventMask(1 << driver.EventScroll)
+		scroll.frame.Size = driver.Size{Width: 100, Height: 100}
+		scroll.sc.content = driver.Size{Width: 100, Height: 400}
+		scroll.sc.phase = scrollPhase{
+			kind:     easing,
+			start:    mediaTime() - 16*time.Millisecond,
+			duration: time.Second,
+			from:     0,
+			to:       200,
+		}
+		s.views = make([]*view, int(scrollID)+1)
+		s.views[0] = &view{native: root}
+		s.views[scrollID] = scroll
+		s.live = map[*view]bool{scroll: true}
+		defer func() {
+			s.stopTicking()
+			s.live = nil
+			s.delete(scroll, false)
+			s.views = nil
+			s.destroy()
+		}()
+
+		slow, arrived := &driver.MountBatch{}, &driver.MountBatch{}
+		prev := driver.Applied
+		defer func() { driver.Applied = prev }()
+		driver.Applied = func(b *driver.MountBatch, _ time.Duration) {
+			if b == slow {
+				time.Sleep(frameBatches + 2*time.Millisecond)
+				s.batches.Push(arrived)
+			}
+		}
+
+		// Over-budget tick holds FrameAt while tickScrolls advances the easing scroll.
+		s.frameWanted.Store(true)
+		s.batches.Push(slow)
+		s.tick(time.Second/60, false)
+
+		// Do not call eng.Sync() here: OnScroll must wake the engine on its own.
+		select {
+		case pt := <-scrolled:
+			if pt.Y <= 0 {
+				t.Fatalf("OnScroll offset = %+v, want Y > 0", pt)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("OnScroll did not wake engine while FrameAt was held")
+		}
+		if len(s.waiting) != 1 || s.waiting[0] != arrived {
+			t.Fatalf("waiting after over-budget tick = %d, want [arrived]", len(s.waiting))
+		}
+		if frames.Load() != 0 {
+			t.Fatalf("FrameAt ran while batches waited: frames=%d", frames.Load())
+		}
+
+		// Next tick drains the backlog and delivers the deferred FrameAt.
+		s.tick(time.Second/60, false)
+		eng.Sync()
+		if len(s.waiting) != 0 {
+			t.Fatalf("waiting after drain = %d, want 0", len(s.waiting))
 		}
 		if frames.Load() != 1 {
 			t.Fatalf("deferred FrameAt did not run after drain: frames=%d, want 1", frames.Load())

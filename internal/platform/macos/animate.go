@@ -305,6 +305,9 @@ func (s *surface) animating() bool {
 // held reports whether batches wait for a frame.
 func (s *surface) held() bool { return len(s.waiting) > 0 || s.batches.Len() > 0 }
 
+// frameDue reports whether tick will dispatch a requested frame at its end.
+func (s *surface) frameDue() bool { return len(s.waiting) == 0 && s.frameWanted.Load() }
+
 // applyAnimated draws the animated values that changed.
 func (s *surface) applyAnimated() {
 	apple.ApplyAnimated(s.animator, func(id driver.NodeID) *view {
