@@ -119,6 +119,13 @@ func (s *SelectionSync[V, L]) Apply(ranges []driver.SelectionRange, focus driver
 	s.focus = focus
 }
 
+// ForEach calls fn for every currently highlighted view.
+func (s *SelectionSync[V, L]) ForEach(fn func(v V)) {
+	for _, cur := range s.shown {
+		fn(cur.View)
+	}
+}
+
 // Clear clears every currently highlighted view via set(v, 0, 0) and resets state.
 func (s *SelectionSync[V, L]) Clear(set func(v V, start, end int)) {
 	for _, old := range s.shown {

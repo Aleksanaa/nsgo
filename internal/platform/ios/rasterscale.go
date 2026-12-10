@@ -51,9 +51,17 @@ func (v *view) followScale(vs *driver.ViewStyle) {
 	// Animations page, whose rings pass a step every loop.
 	var walk func(n objc.ID)
 	walk = func(n objc.ID) {
-		if w := views[n]; w != nil && w.native == n && w.contentLayer != 0 {
-			w.contentLayer.Send(sel("setContentsScale:"), w.contentScale())
-			w.redraw()
+		if w := views[n]; w != nil && w.native == n {
+			if w.selectionLayer != 0 {
+				w.selectionLayer.Send(sel("setContentsScale:"), w.contentScale())
+			}
+			for _, l := range w.bgLayers {
+				l.Send(sel("setContentsScale:"), w.contentScale())
+			}
+			if w.contentLayer != 0 {
+				w.contentLayer.Send(sel("setContentsScale:"), w.contentScale())
+				w.redraw()
+			}
 		}
 		for _, c := range apple.Subviews(n) {
 			walk(c)

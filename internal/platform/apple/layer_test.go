@@ -695,3 +695,59 @@ func TestCustomKeyframeAnimationBuildsCALayerAnimations(t *testing.T) {
 		t.Fatalf("eased 360deg spin values count = %d, want > 4 split steps", n)
 	}
 }
+
+func TestInsertSublayerOrdered(t *testing.T) {
+	newSub := func(z float64) objc.ID {
+		l := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+		MsgSetFloat64(l, selSetZPos, z)
+		return l
+	}
+	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer host.Send(selRelease)
+
+	child := newSub(0)
+	content := newSub(Z(-1))
+	selLayer := newSub(Z(-2))
+	bg0 := newSub(TextBackgroundLayerZ(-3, 0))
+	bg1 := newSub(TextBackgroundLayerZ(-3, 1))
+	for _, l := range []objc.ID{child, content, selLayer, bg0, bg1} {
+		defer l.Send(selRelease)
+	}
+
+	host.Send(selAddSublayer, child)
+	InsertSublayerOrdered(host, content)
+	InsertSublayerOrdered(host, selLayer)
+	InsertSublayerOrdered(host, bg0)
+	InsertSublayerOrdered(host, bg1)
+
+	readOrder := func() []objc.ID {
+		subs := objc.ID(Msg(host, selSublayers))
+		n := uint(Msg(subs, selCount))
+		out := make([]objc.ID, n)
+		for i := range n {
+			out[i] = objc.ID(Msg(subs, selObjectAtIndex, uintptr(i)))
+		}
+		return out
+	}
+
+	want := []objc.ID{bg0, bg1, selLayer, content, child}
+	got := readOrder()
+	if len(got) != len(want) {
+		t.Fatalf("sublayers count = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("sublayers[%d] = %#x, want %#x (full=%v)", i, got[i], want[i], got)
+		}
+	}
+
+	// Re-inserting an already-attached layer after moving it out of order restores order.
+	host.Send(selAddSublayer, selLayer)
+	InsertSublayerOrdered(host, selLayer)
+	got = readOrder()
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("after reorder sublayers[%d] = %#x, want %#x (full=%v)", i, got[i], want[i], got)
+		}
+	}
+}

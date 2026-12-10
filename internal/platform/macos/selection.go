@@ -240,7 +240,7 @@ func (v *view) setSelected(start, end int) {
 	}
 	if v.selStart != start || v.selEnd != end {
 		v.selStart, v.selEnd = start, end
-		v.redraw()
+		v.updateSelectionLayer()
 	}
 }
 
@@ -837,14 +837,27 @@ func (v *view) selectionColor() (color uintptr, owned bool) {
 	return objc.Send[uintptr](ns, sel("CGColor")), false
 }
 
-// drawSelection fills the highlight behind a text's glyphs.
-func (v *view) drawSelection(ctx uintptr) {
-	if v.selEnd <= v.selStart {
+// updateSelectionLayer keeps v's selection highlight CAShapeLayer in sync
+// with its selected range without dirtying its text contentLayer.
+func (v *view) updateSelectionLayer() {
+	if v.selEnd <= v.selStart || v.layout == nil {
+		apple.DropSelectionLayer(&v.selectionLayer)
 		return
 	}
+	rects := v.layout.SelectionRects(v.selStart, v.selEnd, boxRect(v.box))
 	color, owned := v.selectionColor()
-	apple.FillRects(ctx, v.layout.SelectionRects(v.selStart, v.selEnd, boxRect(v.box)), color)
+	apple.UpdateSelectionLayer(&v.selectionLayer, v.attachContentLayer, contentActions, selectionZ, v.contentScale(), rects, color)
 	if owned {
 		apple.Release(color)
 	}
+}
+
+// recolor refreshes system-colored selection highlights after an appearance change.
+// nsgo:allow-duplicate The native view type belongs to its backend; selection tracking lives in apple.SelectionSync.
+func (s *selection) recolor() {
+	s.applied.ForEach(func(v *view) {
+		if v.selColor == 0 && v.selectionLayer != 0 {
+			v.updateSelectionLayer()
+		}
+	})
 }

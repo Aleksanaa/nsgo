@@ -48,6 +48,8 @@ var (
 	selMaximumFramesPerSecond     = sel("maximumFramesPerSecond")
 	selWindow                     = sel("window")
 	selSetContentsFormat          = sel("setContentsFormat:")
+	selZPosition                  = sel("zPosition")
+	selSublayers                  = sel("sublayers")
 )
 
 // SetContentsFormatRGBA8 pins layer's backing store to 8-bit sRGB RGBA (4 Bpp)
@@ -56,6 +58,41 @@ func SetContentsFormatRGBA8(layer objc.ID) {
 	if layer != 0 && contentsFormatRGBA8 != 0 {
 		Msg(layer, selSetContentsFormat, contentsFormatRGBA8)
 	}
+}
+
+// InsertSublayerOrdered attaches layer to host in zPosition order so both Core
+// Animation compositing and CALayer.renderInContext: (which ignores zPosition
+// and paints sublayers strictly in array order) agree on stacking order.
+func InsertSublayerOrdered(host, layer objc.ID) {
+	if host == 0 || layer == 0 {
+		return
+	}
+	z := MsgFloat64(layer, selZPosition)
+	subs := objc.ID(Msg(host, selSublayers))
+	var n uint
+	if subs != 0 {
+		n = uint(Msg(subs, selCount))
+	}
+	var buf [16]float64
+	zs := buf[:0]
+	if int(n) > len(buf) {
+		zs = make([]float64, 0, n)
+	}
+	skipIdx := -1
+	for i := range n {
+		sub := objc.ID(Msg(subs, selObjectAtIndex, uintptr(i)))
+		if sub == layer {
+			skipIdx = int(i)
+			zs = append(zs, 0)
+			continue
+		}
+		zs = append(zs, MsgFloat64(sub, selZPosition))
+	}
+	idx := SublayerInsertIndex(zs, skipIdx, z)
+	if skipIdx >= 0 && uint32(skipIdx) == idx {
+		return
+	}
+	host.Send(selInsertSublayer, layer, idx)
 }
 
 // StyleLayer draws vs with a view's CALayer. An NSView whose layer it

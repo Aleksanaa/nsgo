@@ -32,8 +32,14 @@ var (
 	selSetZPosition            = sel("setZPosition:")
 )
 
-// contentZ puts a content layer below the view's other sublayers.
-const contentZ = -1
+// contentZ puts a content layer below the view's other sublayers;
+// selectionZ places text selection highlights below glyphs and above inline
+// span backgrounds (textBgZ) and view backgrounds.
+const (
+	contentZ   = -1
+	selectionZ = -2
+	textBgZ    = -3
+)
 
 func registerContent() {
 	drawer := register("NsgoContentDrawer", apple.Class("NSObject"), nil, []objc.MethodDef{{
@@ -44,7 +50,7 @@ func registerContent() {
 	null := objc.ID(apple.Class("NSNull")).Send(sel("null"))
 	dict := objc.ID(apple.Class("NSMutableDictionary")).Send(selNew)
 	for _, k := range []string{"contents", "bounds", "position", "frame", "hidden", "contentsScale",
-		"onOrderIn", "onOrderOut", "sublayers"} {
+		"onOrderIn", "onOrderOut", "sublayers", "path", "fillColor"} {
 		dict.Send(sel("setObject:forKey:"), null, apple.NSString(k))
 	}
 	contentActions = dict
@@ -72,8 +78,6 @@ func drawContent(_ objc.ID, _ objc.SEL, layer objc.ID, ctx uintptr) {
 			return
 		}
 		box := v.box
-		v.layout.DrawBackgrounds(ctx, apple.Rect(float64(box.Origin.X), float64(box.Origin.Y), 0, 0))
-		v.drawSelection(ctx)
 		v.layout.Draw(ctx, h, apple.Rect(float64(box.Origin.X), float64(box.Origin.Y),
 			float64(box.Size.Width), float64(box.Size.Height)), baseUp)
 		if v.animated.Has(driver.PropTextColor) {
@@ -126,8 +130,17 @@ func (v *view) redrawAnimated() {
 	}
 }
 
+// nsgo:allow-duplicate The native view type belongs to its backend; span background grouping and layer sync live in apple.UpdateTextBackgroundLayers.
+func (v *view) updateTextBackgrounds() {
+	v.bgLayout, v.bgBox = v.layout, v.box
+	apple.UpdateTextBackgroundLayers(&v.bgLayers, v.layout, boxRect(v.box), v.attachContentLayer, contentActions, textBgZ, v.contentScale())
+}
+
 // redraw draws v's content again.
 func (v *view) redraw() {
+	if v.layout != nil && (v.bgLayout != v.layout || v.bgBox != v.box) {
+		v.updateTextBackgrounds()
+	}
 	if v.contentLayer != 0 {
 		apple.Msg(v.contentLayer, selSetNeedsDisplayL)
 	}
@@ -174,8 +187,11 @@ func (v *view) contentFrame() apple.CGRect {
 	return v.layout.ContentFrame(w, h, apple.Rect(float64(b.Origin.X), float64(b.Origin.Y), float64(b.Size.Width), float64(b.Size.Height)))
 }
 
-// forgetContent drops v's content layer, which goes with its view.
+// forgetContent drops v's content, selection, and span background layers, which go with its view.
 func (v *view) forgetContent() {
+	apple.DropSelectionLayer(&v.selectionLayer)
+	apple.DropTextBackgroundLayers(&v.bgLayers)
+	v.bgLayout = nil
 	if v.contentLayer != 0 {
 		delete(drawers, v.contentLayer)
 		v.contentLayer = 0

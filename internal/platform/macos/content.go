@@ -41,7 +41,14 @@ var (
 
 // contentZ puts a content layer below the view's other sublayers (its
 // children and its border rings), where a backing store's contents draw.
-const contentZ = -1
+// selectionZ places text selection highlights below text glyphs yet above
+// inline span backgrounds (textBgZ), background fills (zFill = -1020), and
+// inset shadows (zInset = -1000).
+const (
+	contentZ   = -1
+	selectionZ = -2
+	textBgZ    = -3
+)
 
 func registerContent() {
 	drawer := register("NsgoContentDrawer", apple.Class("NSObject"), nil, []objc.MethodDef{{
@@ -51,7 +58,7 @@ func registerContent() {
 	contentDrawer = objc.ID(drawer).Send(selNew)
 	null := objc.ID(apple.Class("NSNull")).Send(sel("null"))
 	keys := []string{"contents", "bounds", "position", "frame", "hidden", "contentsScale",
-		"onOrderIn", "onOrderOut", "sublayers"}
+		"onOrderIn", "onOrderOut", "sublayers", "path", "fillColor"}
 	dict := objc.ID(apple.Class("NSMutableDictionary")).Send(selNew)
 	for _, k := range keys {
 		dict.Send(sel("setObject:forKey:"), null, apple.NSString(k))
@@ -87,8 +94,6 @@ func drawContent(_ objc.ID, _ objc.SEL, layer objc.ID, ctx uintptr) {
 			return
 		}
 		box := v.box
-		v.layout.DrawBackgrounds(ctx, apple.Rect(float64(box.Origin.X), float64(box.Origin.Y), 0, 0))
-		v.drawSelection(ctx)
 		v.layout.Draw(ctx, h, apple.Rect(float64(box.Origin.X), float64(box.Origin.Y),
 			float64(box.Size.Width), float64(box.Size.Height)), baseUp)
 		if v.animated.Has(driver.PropTextColor) {
@@ -268,6 +273,12 @@ func (v *view) canDiscardContent() bool {
 	return true
 }
 
+// nsgo:allow-duplicate The native view type belongs to its backend; span background grouping and layer sync live in apple.UpdateTextBackgroundLayers.
+func (v *view) updateTextBackgrounds() {
+	v.bgLayout, v.bgBox = v.layout, v.box
+	apple.UpdateTextBackgroundLayers(&v.bgLayers, v.layout, boxRect(v.box), v.attachContentLayer, contentActions, textBgZ, v.contentScale())
+}
+
 // display draws v's content, which can be seen: a content layer when Core
 // Animation next displays, a shader once the batch or the frame is
 // applied.
@@ -277,6 +288,9 @@ func (v *view) display() {
 			sh.shadeLater(v.surface, v)
 		}
 		return
+	}
+	if v.layout != nil && (v.bgLayout != v.layout || v.bgBox != v.box) {
+		v.updateTextBackgrounds()
 	}
 	layer := v.drawLayer()
 	s := v.surface
@@ -348,7 +362,16 @@ func (s *surface) rescale() {
 		if g := gpus.Load(); g != nil && v != nil && v.gpu != nil {
 			g.sizeView(v)
 		}
-		if v == nil || v.contentLayer == 0 {
+		if v == nil {
+			continue
+		}
+		if v.selectionLayer != 0 {
+			v.selectionLayer.Send(selSetContentsScale, v.contentScale())
+		}
+		for _, l := range v.bgLayers {
+			l.Send(selSetContentsScale, v.contentScale())
+		}
+		if v.contentLayer == 0 {
 			continue
 		}
 		v.contentLayer.Send(selSetContentsScale, v.contentScale())
@@ -356,8 +379,11 @@ func (s *surface) rescale() {
 	}
 }
 
-// forgetContent drops v's content layer, which goes with its view.
+// forgetContent drops v's content, selection, and span background layers, which go with its view.
 func (v *view) forgetContent() {
+	apple.DropSelectionLayer(&v.selectionLayer)
+	apple.DropTextBackgroundLayers(&v.bgLayers)
+	v.bgLayout = nil
 	if v.contentLayer != 0 {
 		delete(v.surface.displayedContent, v)
 		delete(drawers, v.contentLayer)

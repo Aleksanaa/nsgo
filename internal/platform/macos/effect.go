@@ -65,6 +65,12 @@ func (s *surface) container(host *view) objc.ID {
 	})
 	host.content = c
 	host.holderFit = false
+	for _, l := range host.bgLayers {
+		host.attachContentLayer(l)
+	}
+	if host.selectionLayer != 0 {
+		host.attachContentLayer(host.selectionLayer)
+	}
 	if host.contentLayer != 0 {
 		host.attachContentLayer(host.contentLayer)
 	}
@@ -87,7 +93,7 @@ func (v *view) attachContentLayer(layer objc.ID) {
 	if v.content != 0 {
 		host = v.content
 	}
-	host.Send(selLayer).Send(sel("addSublayer:"), layer)
+	apple.InsertSublayerOrdered(host.Send(selLayer), layer)
 }
 
 // clipsInHolder reports whether v clips what it holds without its own layer, which would clip its own shadow and outline too (apple.NeedsClipHolder): a plain view, text, canvas, shader or hosted native control in a holder of its children and content, a scroll view in the container that holds them already, or an image in its image layer, with a shape mask where corner radii differ.

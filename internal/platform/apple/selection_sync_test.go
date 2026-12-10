@@ -310,3 +310,29 @@ func TestSelectionSyncRecomputesWhenCrossTextEndpointHasEmptyRange(t *testing.T)
 		t.Fatal("Matches returned true even though start endpoint lies outside nonempty ranges")
 	}
 }
+
+func TestSelectionSyncForEach(t *testing.T) {
+	v1 := &fakeSelView{id: 1, layout: 1}
+	v2 := &fakeSelView{id: 2, layout: 2}
+	texts := []*fakeSelView{v1, v2}
+	lookup := func(i int) (*fakeSelView, int, driver.Bounds) {
+		return texts[i], texts[i].layout, texts[i].frame
+	}
+	var sync SelectionSync[*fakeSelView, int]
+	sync.Apply([]driver.SelectionRange{
+		{Text: 0, Start: 0, End: 3},
+		{Text: 1, Start: 1, End: 4},
+	}, driver.SelectedCaret{}, lookup, func(*fakeSelView, int, int) {})
+
+	var ids []int
+	sync.ForEach(func(v *fakeSelView) { ids = append(ids, v.id) })
+	if !reflect.DeepEqual(ids, []int{1, 2}) {
+		t.Fatalf("ForEach ids = %v, want [1 2]", ids)
+	}
+	sync.Clear(func(*fakeSelView, int, int) {})
+	ids = ids[:0]
+	sync.ForEach(func(v *fakeSelView) { ids = append(ids, v.id) })
+	if len(ids) != 0 {
+		t.Fatalf("ForEach after Clear = %v, want empty", ids)
+	}
+}
