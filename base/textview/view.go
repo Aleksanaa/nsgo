@@ -124,6 +124,14 @@ type row struct {
 	block Block
 }
 
+// sharedRow is a top-level block with its position, sharing the immutable
+// *sharedBlock allocation across streaming updates so settled rows compare
+// in O(1) by pointer.
+type sharedRow struct {
+	index int
+	block *sharedBlock
+}
+
 type rowKey struct {
 	index int
 	kind  string
@@ -200,13 +208,14 @@ func (tv TextView) Render(cx *core.Scope) core.Node {
 	if tv.HTMLFunc != nil {
 		tv.HTMLFunc = core.NewMemo(cx, tv.HTMLFunc).Get
 	}
-	doc := core.NewMemoFunc(cx, tv.document, nil)
+	var inc incrementalParser
+	doc := core.NewMemoFunc(cx, func() parsedDoc { return tv.parsed(&inc) }, nil)
 	var caret func() bool
 	if r.caret != nil {
 		caret = func() bool { return true }
 	}
-	notes := core.NewMemoFunc(cx, func() []Footnote { return doc.Get().Footnotes }, equal[[]Footnote])
-	blocks := r.liveBlocks(cx, func() []Block { return doc.Get().Blocks }, 0, caret, TextRef{Footnote: -1})
+	notes := core.NewMemoFunc(cx, func() []Footnote { return doc.Get().footnotes }, equal[[]Footnote])
+	blocks := r.liveSharedBlocks(cx, func() []*sharedBlock { return doc.Get().blocks }, 0, caret, TextRef{Footnote: -1})
 	return core.View{
 		Class:           r.class(PartRoot),
 		StyleFunc:       func() core.Style { return r.style(PartRoot) },
@@ -218,20 +227,20 @@ func (tv TextView) Render(cx *core.Scope) core.Node {
 	}
 }
 
-func (tv TextView) document() Document {
+func (tv TextView) parsed(inc *incrementalParser) parsedDoc {
 	switch {
 	case tv.MarkdownFunc != nil:
-		return ParseWith(tv.MarkdownFunc(), tv.Options, tv.Extensions...)
+		return inc.parse(tv.MarkdownFunc(), tv.Options, tv.Extensions)
 	case tv.Markdown != "":
-		return ParseWith(tv.Markdown, tv.Options, tv.Extensions...)
+		return inc.parse(tv.Markdown, tv.Options, tv.Extensions)
 	case tv.HTMLFunc != nil:
-		return ParseHTML(tv.HTMLFunc(), tv.Extensions...)
+		return parsedFromDocument(ParseHTML(tv.HTMLFunc(), tv.Extensions...))
 	case tv.HTML != "":
-		return ParseHTML(tv.HTML, tv.Extensions...)
+		return parsedFromDocument(ParseHTML(tv.HTML, tv.Extensions...))
 	case tv.DocumentFunc != nil:
-		return tv.DocumentFunc()
+		return parsedFromDocument(tv.DocumentFunc())
 	}
-	return tv.Document
+	return parsedFromDocument(tv.Document)
 }
 
 // CopyAction is the ID of the code block action that copies the code.
@@ -327,6 +336,36 @@ func (r *renderer) blocksAt(cx *core.Scope, blocks []Block, live func() []Block,
 		return r.blocks(cx, blocks, depth, in)
 	}
 	return r.liveBlocks(cx, live, depth, caret, in)
+}
+
+// liveSharedBlocks is liveBlocks for top-level blocks backed by *sharedBlock,
+// comparing settled blocks by pointer before falling back to reflect.DeepEqual.
+func (r *renderer) liveSharedBlocks(cx *core.Scope, live func() []*sharedBlock, depth int, caret func() bool, in TextRef) []core.Node {
+	rows := func() []sharedRow {
+		blocks := live()
+		out := make([]sharedRow, len(blocks))
+		for i, b := range blocks {
+			out[i] = sharedRow{i, b}
+		}
+		return out
+	}
+	count := core.NewMemo(cx, func() int { return len(live()) })
+	blocks := []core.Node{core.Each(rows, func(r sharedRow) rowKey { return rowKey{r.index, r.block.block.Kind()} },
+		func(cx *core.Scope, item func() sharedRow, index func() int) core.Node {
+			shared := core.NewMemoFunc(cx, func() *sharedBlock { return item().block }, func(a, b *sharedBlock) bool { return a.equal(b) })
+			block := func() Block { return shared.Get().block }
+			frame := core.NewMemoFunc(cx, func() Block { return r.frame(block()) }, equal[Block])
+			last := tailCaret(cx, caret, index, count.Get)
+			return core.Dynamic(func(cx *core.Scope) core.Node {
+				frame.Get()
+				return r.blockAt(cx, shared.GetUntracked().block, block, index() == 0, depth, last, in.child(index()))
+			})
+		})}
+	if caret != nil {
+		blocks = append(blocks, core.Show{When: func() bool { return count.Get() == 0 && caret() },
+			Then: func(*core.Scope) core.Node { return r.caret }})
+	}
+	return blocks
 }
 
 // liveBlocks gives each block its own frame, so a change of shape only makes that block again.
@@ -761,6 +800,7 @@ func (r *renderer) code(cx *core.Scope, c CodeBlock, live func() CodeBlock, care
 	if live != nil {
 		current = live
 	}
+	var parts codeParts
 	// The code recolors in place as the highlighter's colors change (the appearance, a lexer done) and grows in place as it streams in, the caret, made once, kept at its end. A search's parts go over the highlighter's colors.
 	spans := func() []core.Span {
 		c := current()
@@ -768,7 +808,7 @@ func (r *renderer) code(cx *core.Scope, c CodeBlock, live func() CodeBlock, care
 		if r.tv.Highlighter != nil {
 			highlights = r.tv.Highlighter(c)
 		}
-		return r.caretSpans(codeSpans(c.Code, highlights), hasCaret(caret))
+		return r.caretSpans(parts.spans(c.Code, highlights), hasCaret(caret))
 	}
 	code := r.searched(cx, at, core.Text{SpansFunc: spans, Class: r.class(PartCodeBlockCode), StyleFunc: func() core.Style { return r.style(PartCodeBlockCode) },
 		SelectionBlockFunc: func() *core.SelectionBlock {
@@ -785,42 +825,38 @@ func (r *renderer) code(cx *core.Scope, c CodeBlock, live func() CodeBlock, care
 	children := []core.Node{core.Scroll{Horizontal: true, HideIndicator: r.tv.NoCodeBlockScrollbar,
 		Class: r.class(PartCodeBlockScroll), StyleFunc: func() core.Style { return r.style(PartCodeBlockScroll) }, Children: []core.Node{code}}}
 	if len(r.tv.CodeBlockActions) > 0 {
-		// The actions take the code they act on, so they are made again as it grows.
-		header := func(cx *core.Scope) core.Node {
-			c := current()
-			actions := make([]core.Node, len(r.tv.CodeBlockActions))
-			for i, a := range r.tv.CodeBlockActions {
-				actions[i] = r.codeAction(cx, a, c)
-			}
-			return core.View{
-				Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Direction: core.Row},
-				Class: r.class(PartCodeBlockHeader), StyleFunc: func() core.Style { return r.style(PartCodeBlockHeader) },
-				SelectionBlock: selectionIgnore,
-				Children:       actions,
-			}
+		// Build the actions once and read the latest code on press so a
+		// streaming code block keeps its action buttons (and copy feedback)
+		// mounted across updates.
+		latest := func() CodeBlock { return core.Untracked(cx, current) }
+		actions := make([]core.Node, len(r.tv.CodeBlockActions))
+		for i, a := range r.tv.CodeBlockActions {
+			actions[i] = r.codeAction(cx, a, latest)
 		}
-		if live != nil {
-			children = append(children, core.Dynamic(header))
-		} else {
-			children = append(children, header(cx))
-		}
+		children = append(children, core.View{
+			Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Direction: core.Row},
+			Class: r.class(PartCodeBlockHeader), StyleFunc: func() core.Style { return r.style(PartCodeBlockHeader) },
+			SelectionBlock: selectionIgnore,
+			Children:       actions,
+		})
 	}
 	return core.View{Class: r.class(PartCodeBlock), StyleFunc: func() core.Style { return r.style(PartCodeBlock) }, Children: children}
 }
 
 // codeAction is a code block's action button.
-func (r *renderer) codeAction(cx *core.Scope, action CodeAction, c CodeBlock) core.Node {
+func (r *renderer) codeAction(cx *core.Scope, action CodeAction, latest func() CodeBlock) core.Node {
 	done := core.NewSignal(cx, false)
 	var stop func() bool
 	name := action.ID
 	label := cmp.Or(action.Label, name)
-	a := CodeBlockAction{ID: name, Label: action.Label, Code: c, Done: done.Get}
+	a := CodeBlockAction{ID: name, Label: action.Label, Code: latest(), Done: done.Get}
 	var content core.Node = r.selectable(core.Text{Content: label})
 	if r.tv.RenderCodeBlockAction != nil {
 		content = r.tv.RenderCodeBlockAction(cx, a)
 	}
 	return core.View{Class: r.class(PartCodeBlockAction), StyleFunc: func() core.Style { return r.style(PartCodeBlockAction) }, Role: core.RoleButton, Label: label,
 		OnPress: func(core.PressEvent) {
+			c := latest()
 			if name == CopyAction {
 				cx.SetClipboard(c.Code)
 				if stop != nil {
@@ -836,24 +872,188 @@ func (r *renderer) codeAction(cx *core.Scope, action CodeAction, c CodeBlock) co
 		Children: []core.Node{content}}
 }
 
+// codePartLines are the line multiples at which a streaming code block splits
+// its spans into settled chunks: whole 256-line runs, whole 16-line runs, and
+// the active tail.
+var codePartLines = [2]int{256, 16}
+
+type codePart struct {
+	start, end int
+	text       string
+	highlights []Highlight
+	spans      []core.Span
+}
+
+// codeParts caches highlighted spans for settled line chunks of a growing code
+// block so streaming tokens rebuild only the active tail's spans.
+type codeParts struct {
+	lastCode  string
+	lastLines int
+	lastEnds  [2]int
+	parts     [3]codePart
+}
+
+func (cp *codeParts) ends(code string) [2]int {
+	at := 0
+	line := 0
+	var ends [2]int
+	if cp.lastCode != "" && strings.HasPrefix(code, cp.lastCode) {
+		at = len(cp.lastCode)
+		line = cp.lastLines
+		ends = cp.lastEnds
+	}
+	for at < len(code) {
+		nl := strings.IndexByte(code[at:], '\n')
+		if nl < 0 {
+			break
+		}
+		at += nl + 1
+		line++
+		if line%codePartLines[0] == 0 {
+			ends[0] = at
+		}
+		if line%codePartLines[1] == 0 {
+			ends[1] = at
+		}
+	}
+	cp.lastCode = code
+	cp.lastLines = line
+	cp.lastEnds = ends
+	return ends
+}
+
+func (cp *codeParts) spans(code string, highlights []Highlight) []core.Span {
+	if code == "" {
+		cp.lastCode = ""
+		cp.lastLines = 0
+		cp.lastEnds = [2]int{}
+		cp.parts = [3]codePart{}
+		return []core.Span{{Content: ""}}
+	}
+	ends := cp.ends(code)
+	if ends[1] == 0 {
+		// Short block (< 16 lines): single part.
+		cp.parts[0] = codePart{}
+		cp.parts[1] = codePart{}
+		if cp.parts[2].start == 0 && cp.parts[2].end == len(code) && cp.parts[2].text == code && sameHighlights(cp.parts[2].highlights, highlights) {
+			return cp.parts[2].spans
+		}
+		sp := slices.Clip(codeSpans(code, highlights))
+		cp.parts[2] = codePart{start: 0, end: len(code), text: code, highlights: highlights, spans: sp}
+		return sp
+	}
+	ranges := [3][2]int{{0, ends[0]}, {ends[0], ends[1]}, {ends[1], len(code)}}
+	total := 0
+	for i, rg := range ranges {
+		start, end := rg[0], rg[1]
+		if start == end {
+			cp.parts[i] = codePart{}
+			continue
+		}
+		sub := highlightsInRange(highlights, start, end)
+		partText := code[start:end]
+		if cp.parts[i].start == start && cp.parts[i].end == end && cp.parts[i].text == partText && sameHighlights(cp.parts[i].highlights, sub) {
+			total += len(cp.parts[i].spans)
+			continue
+		}
+		sp := codeRangeSpans(code, start, end, sub)
+		cp.parts[i] = codePart{start: start, end: end, text: partText, highlights: sub, spans: sp}
+		total += len(sp)
+	}
+	out := make([]core.Span, 0, total)
+	for i := range cp.parts {
+		out = append(out, cp.parts[i].spans...)
+	}
+	if len(out) == 0 {
+		return []core.Span{{Content: ""}}
+	}
+	return out
+}
+
+func highlightsInRange(highlights []Highlight, start, end int) []Highlight {
+	if len(highlights) == 0 {
+		return nil
+	}
+	from := 0
+	// Binary search for the first highlight with End > start.
+	lo, hi := 0, len(highlights)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if highlights[mid].End <= start {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	from = lo
+	to := from
+	for to < len(highlights) && highlights[to].Start < end {
+		to++
+	}
+	if from >= to {
+		return nil
+	}
+	return highlights[from:to]
+}
+
+func sameHighlights(a, b []Highlight) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 || &a[0] == &b[0] {
+		return true
+	}
+	for i := range a {
+		if a[i].Start != b[i].Start ||
+			a[i].End != b[i].End ||
+			a[i].Class != b[i].Class ||
+			!sameHighlightStyle(&a[i].Style, &b[i].Style) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameHighlightStyle(a, b *core.Style) bool {
+	return a.Color == b.Color &&
+		a.Background == b.Background &&
+		a.FontWeight == b.FontWeight &&
+		a.FontStyle == b.FontStyle &&
+		a.TextDecoration == b.TextDecoration &&
+		a.TextDecorationColor == b.TextDecorationColor &&
+		a.Opacity == b.Opacity &&
+		a.CornerRadius == b.CornerRadius &&
+		a.FontSize == b.FontSize &&
+		a.FontFamily == b.FontFamily
+}
+
+func codeRangeSpans(code string, start, end int, highlights []Highlight) []core.Span {
+	var out []core.Span
+	at := start
+	boundary := func(i int) bool { return i == len(code) || utf8.RuneStart(code[i]) }
+	for _, h := range highlights {
+		hs, he := max(h.Start, start), min(h.End, end)
+		if hs < at || he <= hs || he > end || !boundary(hs) || !boundary(he) {
+			continue
+		}
+		if hs > at {
+			out = append(out, core.Span{Content: code[at:hs]})
+		}
+		out = append(out, core.Span{Content: code[hs:he], Class: h.Class, Style: h.Style})
+		at = he
+	}
+	if at < end {
+		out = append(out, core.Span{Content: code[at:end]})
+	}
+	return out
+}
+
 // codeSpans splits code into spans at the highlights that are in order,
 // apart and on character boundaries.
 func codeSpans(code string, highlights []Highlight) []core.Span {
-	var out []core.Span
-	at := 0
-	boundary := func(i int) bool { return i == len(code) || utf8.RuneStart(code[i]) }
-	for _, h := range highlights {
-		if h.Start < at || h.End <= h.Start || h.End > len(code) || !boundary(h.Start) || !boundary(h.End) {
-			continue
-		}
-		if h.Start > at {
-			out = append(out, core.Span{Content: code[at:h.Start]})
-		}
-		out = append(out, core.Span{Content: code[h.Start:h.End], Class: h.Class, Style: h.Style})
-		at = h.End
-	}
-	if at < len(code) || len(out) == 0 {
-		out = append(out, core.Span{Content: code[at:]})
+	out := codeRangeSpans(code, 0, len(code), highlights)
+	if len(out) == 0 {
+		return []core.Span{{Content: ""}}
 	}
 	return out
 }

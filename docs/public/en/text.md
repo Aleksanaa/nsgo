@@ -99,7 +99,7 @@ textview.TextView{
 ```
 
 - **Formulas and diagrams**: add [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich) (`rich.Plugins()` for both, or `nsgo-rich/formula` / `nsgo-rich/diagram` individually for link isolation) to `Plugins` to draw TeX and Mermaid. Any `textview.Plugin` can draw a code language.
-- **Streaming**: `Options.Streaming` shows a document arriving in pieces, such as a chat reply, without flashing half-written Markdown. `FadeIn` fades new characters in.
+- **Streaming**: `Options.Streaming` shows a document arriving in pieces, such as a chat reply, without flashing half-written Markdown, while `TextView` parses growing `MarkdownFunc` inputs incrementally (checkpointing settled blocks, fenced code and pipe tables). Apps that transform a streaming `Document` before passing it to `TextView` can use `textview.NewMarkdownStream(opts, extensions...)` and call `stream.Update(source)` on each chunk. `FadeIn` fades new characters in.
 - **Search**: a `textview.Search` finds and highlights text across views:
 
 ```go

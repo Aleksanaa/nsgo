@@ -21,148 +21,186 @@ func wordRune(r rune) bool {
 // code, `$x^2` and `\(x^2` as formulas, `[text](htt` as its text and a
 // table's header as a table, instead of markers as text. A last line not
 // yet ended whose meaning the next characters decide is held back: a
-// list marker alone, digits that may become one, a line of - or = (an
-// underline now, a rule, an item or text later), a fence's opening line
-// and the start of its closer. The blocks before the last are complete
-// and kept.
+// list marker or task box alone, digits that may become one, a line of
+// - or = (an underline now, a rule, an item or text later), a fence's
+// opening line and the start of its closer. The blocks before the last
+// are complete and kept.
 func RepairStreaming(markdown string) string {
-	markdown = holdLine(markdown)
-	start, ok := lastBlock(markdown)
-	if !ok {
-		return markdown
+	out, _ := repairStreaming(markdown, false, nil)
+	return out
+}
+
+// repairTail repairs tail, the end of a source starting at a line after a
+// blank line outside fenced blocks (as reported by onBlank). It reports
+// every line start after a blank line outside fenced blocks in tail via
+// onBlank, and returns ok=false when holding back a line would reach
+// before tail.
+func repairTail(tail string, onBlank func(int)) (string, bool) {
+	return repairStreaming(tail, true, onBlank)
+}
+
+// scanBlanks reports every line start after a blank line outside fenced
+// code and $$ math blocks, matching repairStreaming's line scan.
+func scanBlanks(src string, onBlank func(int)) {
+	scanLastBlock(src, onBlank)
+}
+
+func repairStreaming(src string, isTail bool, onBlank func(int)) (string, bool) {
+	kind, at := scanLastBlock(src, onBlank)
+	switch kind {
+	case lastFenced:
+		return src, true
+	case lastHold:
+		kept := strings.TrimRightFunc(src[:at], unicode.IsSpace)
+		if isTail && kept == "" {
+			return "", false
+		}
+		return repairStreaming(kept, isTail, nil)
 	}
-	tail := markdown[start:]
+	tail := src[at:]
 	if strings.TrimSpace(tail) == "" {
-		return markdown
+		return src, true
 	}
-	repaired, ok := repairTable(tail)
-	if !ok {
-		repaired = repairInline(tail)
+	var repaired string
+	if tbl, ok := repairTable(tail); ok {
+		repaired = tbl
+	} else {
+		var text string
+		if h, ok := heldLine(tail); ok {
+			text = repairInline(strings.TrimRightFunc(tail[:h], unicode.IsSpace))
+		} else {
+			text = repairInline(tail)
+		}
+		// Checked again after the repair, which may leave a marker alone
+		// (`- **` without its `**`, `- [x] **` without its `**`).
+		for {
+			h, ok := heldLine(text)
+			if !ok {
+				break
+			}
+			text = repairInline(strings.TrimRightFunc(text[:h], unicode.IsSpace))
+		}
+		repaired = text
+	}
+	if isTail && at == 0 && strings.TrimSpace(repaired) == "" {
+		return "", false
 	}
 	if repaired == tail {
-		return markdown
+		return src, true
 	}
-	// What the repair left may be such a line (`- **` leaves `-`).
-	return holdLine(markdown[:start] + repaired)
+	return src[:at] + repaired, true
 }
 
-// holdLine drops src's last line while it has not ended and the next
-// characters decide what it is.
-func holdLine(src string) string {
-	at := strings.LastIndexByte(src, '\n') + 1
-	line := src[at:]
-	if line == "" {
-		return src
-	}
-	ch, n := openFence(src[:at])
-	if ch != 0 {
-		// Inside a fence: the start of its closer.
-		rest, ok := stripIndent(line)
-		if m := run(rest, 0, is(ch)); ok && m > 0 && m == len(rest) && m < n {
-			return src[:at]
-		}
-		return src
-	}
-	if _, _, ok := fenceOpens(stripQuotes(line)); ok {
-		return src[:at]
-	}
-	if undecided(strings.TrimSpace(stripQuotes(line))) {
-		return src[:at]
-	}
-	return src
-}
+type lastKind uint8
 
-// stripQuotes drops the quote markers before a line's content.
-func stripQuotes(line string) string {
-	for {
-		rest, ok := strings.CutPrefix(strings.TrimLeft(line, " \t"), ">")
-		if !ok {
-			return line
-		}
-		line = rest
-	}
-}
+const (
+	lastBlockAt lastKind = iota
+	lastFenced
+	lastHold
+)
 
-// undecided reports whether a line's content is a list marker alone,
-// digits that may become one, or a line of - or =.
-func undecided(s string) bool {
-	switch {
-	case s == "":
-		return false
-	case s == "-" || s == "*" || s == "+":
-		return true
-	case strings.Trim(s, "-") == "" || strings.Trim(s, "=") == "":
-		return true
-	}
-	digits := run(s, 0, func(b byte) bool { return b >= '0' && b <= '9' })
-	switch {
-	case digits == 0 || digits > 9:
-		return false
-	case digits == len(s):
-		return true
-	}
-	return digits == len(s)-1 && (s[digits] == '.' || s[digits] == ')')
-}
-
-// openFence is the fence src ends inside, its character and length, 0
-// when none.
-func openFence(src string) (byte, int) {
-	var fence byte
-	var fenceLen int
-	for start := 0; start < len(src); {
-		end := strings.IndexByte(src[start:], '\n')
-		if end < 0 {
-			end = len(src)
-		} else {
-			end += start
-		}
-		line := stripContainers(src[start:end])
-		if fence != 0 {
-			if fenceCloses(line, fence, fenceLen) {
-				fence = 0
-			}
-		} else if ch, n, ok := fenceOpens(line); ok {
-			fence, fenceLen = ch, n
-		}
-		start = end + 1
-	}
-	return fence, fenceLen
-}
-
-// lastBlock returns where the last block of src starts (after its last
-// blank line or fenced block), and false when src ends inside a fenced
-// block of code or a $$ formula, which runs to the end and needs no
-// repair.
-func lastBlock(src string) (int, bool) {
+// scanLastBlock returns where the last block of src starts (after its last
+// blank line or fenced block), lastFenced when src ends inside an open
+// code fence or $$ math block, or lastHold with the start of a fence's
+// opening line or partial closer still being typed on the last line.
+// onBlank, when non-nil, receives the byte offset of each line following a
+// blank line outside fenced code and $$ math blocks.
+func scanLastBlock(src string, onBlank func(int)) (lastKind, int) {
 	var fence byte
 	var fenceLen, tail int
 	math := false
 	for start := 0; start < len(src); {
 		end := strings.IndexByte(src[start:], '\n')
-		if end < 0 {
+		openEnd := end < 0
+		if openEnd {
 			end = len(src)
 		} else {
 			end += start
 		}
+		next := end + 1
 		line := stripContainers(src[start:end])
 		if fence != 0 {
 			if fenceCloses(line, fence, fenceLen) {
-				fence, tail = 0, end+1
+				fence, tail = 0, next
+			} else if openEnd && closerTyped(line, fence, fenceLen) {
+				// `` of a closing ```: not code.
+				return lastHold, start
 			}
 		} else if math {
 			if strings.HasPrefix(strings.TrimLeft(line, " \t"), "$$") {
-				math, tail = false, end+1
+				math, tail = false, next
 			}
 		} else if ch, n, ok := fenceOpens(line); ok {
+			if openEnd {
+				// The info string is still arriving (```pyth): no empty
+				// code block before its first line.
+				return lastHold, start
+			}
 			fence, fenceLen = ch, n
 		} else if rest, ok := strings.CutPrefix(strings.TrimLeft(line, " \t"), "$$"); ok && !strings.Contains(rest, "$") {
 			math = true
-		} else if strings.TrimSpace(line) == "" {
-			tail = end + 1
+		} else if isBlankLine(line) && !openEnd {
+			// Markers alone on the last line (`- `) are no blank line yet.
+			tail = next
+			if onBlank != nil {
+				onBlank(next)
+			}
 		}
-		start = end + 1
+		start = next
 	}
-	return min(tail, len(src)), fence == 0 && !math
+	if fence != 0 || math {
+		return lastFenced, 0
+	}
+	return lastBlockAt, min(tail, len(src))
+}
+
+// closerTyped reports whether line is the start of a closing fence of n
+// characters ch, fewer of them so far.
+func closerTyped(line string, ch byte, n int) bool {
+	rest, ok := stripIndent(line)
+	if !ok {
+		return false
+	}
+	rest = strings.TrimRight(rest, " \t")
+	m := run(rest, 0, is(ch))
+	return m > 0 && m < n && m == len(rest)
+}
+
+// heldLine returns the start offset of tail's last line when its end has
+// not arrived and what it holds so far is undecided: a list marker alone
+// (`-`, `2.`), digits that may become one, a list item's task box alone
+// (`- [`, `- [x`, `- [x]`), or a line of `-` or `=` (a heading's underline
+// now; a rule, an item or text later).
+func heldLine(tail string) (int, bool) {
+	if tail == "" || strings.HasSuffix(tail, "\n") {
+		return 0, false
+	}
+	start := strings.LastIndexByte(tail, '\n') + 1
+	line := tail[start:]
+	if strings.TrimSpace(line) == "" {
+		return 0, false
+	}
+	content := stripContainers(line)
+	trimmed := strings.TrimRightFunc(content, unicode.IsSpace)
+	// Digits start an item only where the line's content starts (`2.`),
+	// not as an item's content (`+ 2`).
+	unquoted := strings.TrimRightFunc(strings.TrimLeft(line, "> \t"), unicode.IsSpace)
+	digits := unquoted
+	if strings.HasSuffix(digits, ".") || strings.HasSuffix(digits, ")") {
+		digits = digits[:len(digits)-1]
+	}
+	isDigits := len(digits) > 0 && len(digits) < 10 && run(digits, 0, isDigit) == len(digits)
+	marker := trimmed == "" || trimmed == "-" || trimmed == "*" || trimmed == "+" || isDigits
+	// An item's task box alone (`- [`, `- [x`, `- [x]`): an item showing
+	// `[x` now, a box once its content arrives.
+	taskBox := len(trimmed) < len(unquoted) &&
+		(trimmed == "[" || trimmed == "[x" || trimmed == "[X" ||
+			trimmed == "[ ]" || trimmed == "[x]" || trimmed == "[X]")
+	underline := trimmed != "" && (strings.Trim(trimmed, "- \t") == "" || strings.Trim(trimmed, "=") == "")
+	if marker || taskBox || underline {
+		return start, true
+	}
+	return 0, false
 }
 
 // stripContainers drops the quote and list markers before a line's
@@ -206,11 +244,16 @@ func fenceOpens(line string) (byte, int, bool) {
 }
 
 // fenceCloses reports whether line closes a fence of n characters ch.
+// CommonMark allows at most 3 leading spaces and only ASCII spaces or
+// tabs after the closing run.
 func fenceCloses(line string, ch byte, n int) bool {
 	rest, ok := stripIndent(line)
-	rest = strings.TrimRightFunc(rest, unicode.IsSpace)
+	if !ok {
+		return false
+	}
+	rest = strings.TrimRight(rest, " \t")
 	m := run(rest, 0, is(ch))
-	return ok && m >= n && m == len(rest)
+	return m >= n && m == len(rest)
 }
 
 func stripIndent(line string) (string, bool) {
@@ -288,7 +331,8 @@ func cells(row string) []string {
 	if strings.HasPrefix(row, "|") {
 		out = out[1:]
 	}
-	if strings.HasSuffix(row, "|") && len(row) > 1 && len(out) > 0 {
+	// Drop trailing empty cell only when the row ended with an unescaped pipe.
+	if start == len(row) && len(row) > 1 && len(out) > 0 {
 		out = out[:len(out)-1]
 	}
 	return out
@@ -301,6 +345,36 @@ func repairInline(tail string) string {
 		text = strings.TrimRightFunc(text, unicode.IsSpace)
 	}
 	return text
+}
+
+// codeCursor walks inline code (and optionally TeX) spans monotonically
+// from start to end so each repair pass stays O(n) even on blocks with
+// thousands of code spans.
+type codeCursor struct {
+	spans   [][2]int
+	open    int
+	openLen int
+	next    int
+}
+
+func newCodeCursor(text string, tex bool) codeCursor {
+	spans, open, openLen := inlineCode(text, tex)
+	return codeCursor{spans: spans, open: open, openLen: openLen}
+}
+
+func (c *codeCursor) spanAt(i int) ([2]int, bool) {
+	for c.next < len(c.spans) && c.spans[c.next][1] <= i {
+		c.next++
+	}
+	if c.next < len(c.spans) && c.spans[c.next][0] <= i {
+		return c.spans[c.next], true
+	}
+	return [2]int{}, false
+}
+
+func (c *codeCursor) outside(i int) bool {
+	_, in := c.spanAt(i)
+	return !in && (c.open < 0 || i < c.open)
 }
 
 // inlineCode returns the inline code spans of text, from their first
@@ -349,9 +423,9 @@ func inlineCode(text string, tex bool) (spans [][2]int, open, openLen int) {
 // closeTeX closes a TeX formula left open (`\(x`, `\[` and lines of
 // it), or removes its opener while nothing follows it.
 func closeTeX(text string) string {
-	spans, open, _ := inlineCode(text, false)
+	code := newCodeCursor(text, false)
 	for i := 0; i < len(text); {
-		if !outside(spans, open, i) || text[i] != '\\' {
+		if !code.outside(i) || text[i] != '\\' {
 			i++
 			continue
 		}
@@ -363,11 +437,21 @@ func closeTeX(text string) string {
 			i = end
 			continue
 		}
-		body := text[i+2:]
+		body := strings.TrimRightFunc(text[i+2:], unicode.IsSpace)
+		// An odd trailing backslash is the closer arriving (`\[1\`): without
+		// it the body reads as it will once closed. An even run is TeX's
+		// line break (`\\`).
+		bs := 0
+		for k := len(body) - 1; k >= 0 && body[k] == '\\'; k-- {
+			bs++
+		}
+		if bs%2 == 1 {
+			body = body[:len(body)-1]
+		}
 		if strings.TrimSpace(body) == "" {
 			return strings.TrimRightFunc(text[:i], unicode.IsSpace)
 		}
-		out := strings.TrimRightFunc(text, unicode.IsSpace)
+		out := strings.TrimRightFunc(text[:i+2+len(body)], unicode.IsSpace)
 		switch {
 		case text[i+1] == '(':
 			return out + `\)`
@@ -381,25 +465,16 @@ func closeTeX(text string) string {
 	return text
 }
 
-// outside reports whether byte i is outside code.
-func outside(spans [][2]int, open, i int) bool {
-	for _, s := range spans {
-		if i >= s[0] && i < s[1] {
-			return false
-		}
-	}
-	return open < 0 || i < open
-}
-
-// removeLinks shows links not finished, `[text` and `[text](partial`, as
-// their text, and removes images and footnote references not finished.
+// removeLinks shows links not finished, `[text`, `[text]` at the end and
+// `[text](partial`, as their text, and removes images and footnote
+// references not finished.
 func removeLinks(text string) string {
-	spans, open, _ := inlineCode(text, true)
+	code := newCodeCursor(text, true)
 	var remove [][2]int
 	var brackets []int
 scan:
 	for i := 0; i < len(text); i++ {
-		if !outside(spans, open, i) {
+		if !code.outside(i) {
 			continue
 		}
 		switch text[i] {
@@ -413,15 +488,26 @@ scan:
 			}
 			start := brackets[len(brackets)-1]
 			brackets = brackets[:len(brackets)-1]
+			image := start > 0 && text[start-1] == '!'
 			if i+1 < len(text) && text[i+1] == '(' && destinationEnd(text, i+2) < 0 {
 				// The destination runs to the end: drop it.
-				if start > 0 && text[start-1] == '!' {
+				if image {
 					remove = append(remove, [2]int{start - 1, len(text)})
 				} else {
 					remove = append(remove, [2]int{start, start + 1}, [2]int{i, len(text)})
 				}
 				brackets = nil
 				break scan
+			}
+			if i+1 == len(text) && (start+1 >= len(text) || text[start+1] != '^' && text[start+1] != '!') {
+				// Closed at the end, where its destination's `(` may come next:
+				// shown as while it was open. A footnote reference and an alert
+				// marker (`> [!NOTE]`) are complete.
+				if image {
+					remove = append(remove, [2]int{start - 1, len(text)})
+				} else {
+					remove = append(remove, [2]int{start, start + 1}, [2]int{i, i + 1})
+				}
 			}
 		}
 	}
@@ -478,9 +564,12 @@ func destinationEnd(text string, from int) int {
 // removeTag removes an HTML tag or autolink being typed at the end: `<`,
 // `<di`, `<a href="x`, `</`.
 func removeTag(text string) string {
-	spans, open, _ := inlineCode(text, true)
 	lt := strings.LastIndexByte(text, '<')
-	if lt < 0 || !outside(spans, open, lt) || strings.Contains(text[lt:], ">") || lt > 0 && text[lt-1] == '\\' {
+	if lt < 0 || strings.Contains(text[lt:], ">") || lt > 0 && text[lt-1] == '\\' {
+		return text
+	}
+	code := newCodeCursor(text, true)
+	if !code.outside(lt) {
 		return text
 	}
 	after := text[lt+1:]
@@ -497,15 +586,20 @@ func removeTag(text string) string {
 // marker with nothing after it yet is removed instead. `$5` opens
 // nothing.
 func closeMarkers(text string) string {
-	spans, openCode, openLen := inlineCode(text, true)
-	// A run of markers at the end after a space opens nothing yet
-	// (`a **`): removed.
-	trimmed := strings.TrimRightFunc(text, unicode.IsSpace)
-	runStart := len(strings.TrimRight(trimmed, "*_~"))
-	if runStart < len(trimmed) && (openCode < 0 || openCode > runStart) {
-		if prev, _ := utf8.DecodeLastRuneInString(trimmed[:runStart]); runStart == 0 || unicode.IsSpace(prev) {
-			return closeMarkers(strings.TrimRightFunc(trimmed[:runStart], unicode.IsSpace))
+	code := newCodeCursor(text, true)
+	openCode, openLen := code.open, code.openLen
+	// A run of markers at the end after a space opens nothing yet (`a **`):
+	// removed iteratively so degenerate inputs (`a * * * …`) never recurse.
+	for {
+		trimmed := strings.TrimRightFunc(text, unicode.IsSpace)
+		runStart := len(strings.TrimRight(trimmed, "*_~"))
+		if runStart < len(trimmed) && (openCode < 0 || openCode > runStart) {
+			if prev, _ := utf8.DecodeLastRuneInString(trimmed[:runStart]); runStart == 0 || unicode.IsSpace(prev) {
+				text = strings.TrimRightFunc(trimmed[:runStart], unicode.IsSpace)
+				continue
+			}
 		}
+		break
 	}
 
 	type marker struct {
@@ -517,9 +611,13 @@ func closeMarkers(text string) string {
 	if openCode >= 0 {
 		scanEnd = openCode
 	}
+	// The run of markers ending the text, when it neither opened nor closed
+	// anything: its start, length and marker byte.
+	idleAt, idleLen := -1, 0
+	var idleByte byte
 	for i := 0; i < scanEnd; {
-		if s := slices.IndexFunc(spans, func(s [2]int) bool { return s[0] == i }); s >= 0 {
-			i = spans[s][1]
+		if sp, ok := code.spanAt(i); ok && sp[0] == i {
+			i = sp[1]
 			continue
 		}
 		b := text[i]
@@ -542,6 +640,7 @@ func closeMarkers(text string) string {
 			(b != '*' || n != 1 || !hasPrev || !wordRune(prev) || !wordRune(next))
 		canClose := hasPrev && !unicode.IsSpace(prev) && (b != '_' || !hasNext || !isAlnum(next))
 		var opened []string
+		closed := false
 		for _, token := range markerTokens(b, n) {
 			at := -1
 			for k, m := range slices.Backward(stack) {
@@ -553,9 +652,13 @@ func closeMarkers(text string) string {
 			switch {
 			case at >= 0 && canClose:
 				stack = slices.Delete(stack, at, at+1)
+				closed = true
 			case canOpen:
 				opened = append(opened, token)
 			}
+		}
+		if i+n == len(text) && !closed && len(opened) == 0 {
+			idleAt, idleLen, idleByte = i, n, b
 		}
 		// Opening `***`: the strong outside, the emphasis inside.
 		for _, token := range slices.Backward(opened) {
@@ -565,12 +668,34 @@ func closeMarkers(text string) string {
 	}
 
 	out := text
+	// A closer typed in part (`**bold*`, `~~del~`, `$$x$`): a run at the end
+	// that did nothing, shorter than an open run of its marker, is the start
+	// of that run's closer. Remove it before appending the full closer.
+	if idleAt >= 0 {
+		for _, m := range stack {
+			if m.token[0] == idleByte && len(m.token) > idleLen {
+				out = out[:idleAt]
+				break
+			}
+		}
+	}
 	// A code span with nothing in it yet: its backticks removed.
 	codeCloser := 0
 	if openCode >= 0 {
-		if strings.TrimSpace(text[openCode+openLen:]) == "" {
+		// Fewer backticks at the end than opened the span (`` ``a`b` ``)
+		// are the start of its closer.
+		typed := 0
+		for k := len(text) - 1; k >= openCode+openLen && text[k] == '`'; k-- {
+			typed++
+		}
+		bodyEnd := len(text)
+		if typed < openLen {
+			bodyEnd -= typed
+		}
+		if strings.TrimSpace(text[openCode+openLen:bodyEnd]) == "" {
 			out = text[:openCode]
 		} else {
+			out = text[:bodyEnd]
 			codeCloser = openLen
 		}
 	}

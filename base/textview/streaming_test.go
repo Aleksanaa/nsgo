@@ -1,6 +1,7 @@
 package textview
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -33,6 +34,34 @@ func TestRepairEmphasis(t *testing.T) {
 		{"Text **bold** *", "Text **bold**"},
 		{`escaped \*star`, `escaped \*star`},
 		{"Costs $5 and *more", "Costs $5 and *more*"},
+	})
+}
+
+func TestRepairManyTrailingMarkerRuns(t *testing.T) {
+	src := "a" + strings.Repeat(" *", 30_000)
+	if got := RepairStreaming(src); got != "a" {
+		t.Fatalf("RepairStreaming(30k trailing *) = %q, want %q", got, "a")
+	}
+	checkRepair(t, [][2]string{
+		{"a ** __ ~~ *", "a"},
+		{"a **b ** *", "a **b**"},
+		{"`a ** *", "`a ** *`"},
+	})
+}
+
+func TestRepairHalfTypedClosers(t *testing.T) {
+	checkRepair(t, [][2]string{
+		{"**bold*", "**bold**"},
+		{"Some ~~del~", "Some ~~del~~"},
+		{"__bold_", "__bold__"},
+		{"Formula $$x$", "Formula $$x$$"},
+		{"**a ~~b~", "**a ~~b~~**"},
+		{"``b`c`", "``b`c``"},
+		{"x ```a`` b`", "x ```a`` b```"},
+		// A run that closed something stays.
+		{"**a *b*", "**a *b***"},
+		{"***both**", "***both***"},
+		{"*a* b*", "*a* b*"},
 	})
 }
 
@@ -72,6 +101,12 @@ func TestRepairTeX(t *testing.T) {
 		{`Display \[x^2`, `Display \[x^2\]`},
 		{"\\[\nx = 1\n+ 2", "\\[\nx = 1\n+ 2\n\\]"},
 		{`Opened \(`, "Opened"},
+		// Half-arrived closer: odd trailing backslash is the closer starting.
+		{`Note\[1\`, `Note\[1\]`},
+		{`Euler \(e^{i\`, `Euler \(e^{i\)`},
+		{`Opened \(\`, "Opened"},
+		// Even trailing backslashes are TeX's line break.
+		{`\[a \\`, `\[a \\\]`},
 		{`Done \(x\) and **b`, `Done \(x\) and **b**`},
 		// Inside a formula, markers are TeX's.
 		{`\(a*b`, `\(a*b\)`},
@@ -84,7 +119,15 @@ func TestRepairLinksAndTags(t *testing.T) {
 	checkRepair(t, [][2]string{
 		{"See [the docs](https://exa", "See the docs"},
 		{"See [the docs", "See the docs"},
-		{"See [the docs]", "See [the docs]"},
+		// Closed at the end, where `(` may arrive next: show as its text.
+		{"See [the docs]", "See the docs"},
+		{"See [the docs] now", "See [the docs] now"},
+		{"See [a](b) [c]", "See [a](b) c"},
+		{"An image ![alt]", "An image"},
+		{"`[x]`", "`[x]`"},
+		// Footnote reference and alert marker stay intact.
+		{"Note[^1]", "Note[^1]"},
+		{"> [!NOTE]", "> [!NOTE]"},
 		{"See [a](b) and [c](d", "See [a](b) and c"},
 		{"An image ![alt](http://x", "An image"},
 		{"An image ![al", "An image"},
@@ -107,9 +150,27 @@ func TestRepairTables(t *testing.T) {
 		{"| a | b |\n|", "| a | b |"},
 		{"| a | b |\n| --- | --- |\n| 1 |", "| a | b |\n| --- | --- |\n| 1 |"},
 		// A line of - not yet ended is held: a rule, an item or text later.
-		{"Title\n---", "Title\n"},
+		{"Title\n---", "Title"},
 		{"Title\n---\n", "Title\n---\n"},
 	})
+}
+
+func TestRepairTableHeaderTrailingEscapedPipe(t *testing.T) {
+	for _, header := range []string{
+		`Left | Right\|`,
+		`| Left | Right\|`,
+		`Left | Right|`,
+		`Left | Right\\|`,
+	} {
+		want := Parse(header + "\n| --- | --- |")
+		got := ParseWith(header+"\n| --", Options{Streaming: true})
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("header %q:\n got %#v\nwant %#v", header, got, want)
+		}
+	}
+	if got := cells(`\|`); !reflect.DeepEqual(got, []string{`\|`}) {
+		t.Errorf(`cells("\|") = %#v`, got)
+	}
 }
 
 func TestRepairNeverPanics(t *testing.T) {
@@ -167,14 +228,29 @@ func TestRepairEveryPrefix(t *testing.T) {
 func TestRepairHoldsUndecidedLines(t *testing.T) {
 	checkRepair(t, [][2]string{
 		{"para\n\n-", "para\n\n"},
-		{"- one\n-", "- one\n"},
-		{"- one\n- ", "- one\n"},
-		{"1. one\n2.", "1. one\n"},
-		{"1. one\n2", "1. one\n"},
+		{"- one\n-", "- one"},
+		{"- one\n- ", "- one"},
+		{"1. one\n2.", "1. one"},
+		{"1. one\n2", "1. one"},
 		{"> -", ""},
-		{"Title\n--", "Title\n"},
-		{"Title\n==", "Title\n"},
-		{"Text\n- **", "Text\n"},
+		{"- **one\n-", "- **one**"},
+		{"Title\n--", "Title"},
+		{"Title\n==", "Title"},
+		{"Text\n- **", "Text"},
+		// Unfinished task boxes on a list item line.
+		{"- one\n- [", "- one"},
+		{"- one\n- [x", "- one"},
+		{"- one\n- [X]", "- one"},
+		{"- one\n- [ ]", "- one"},
+		{"- one\n- [x] ", "- one"},
+		{"1. one\n2. [x]", "1. one"},
+		{"> - [x", ""},
+		{"- [x] **", ""},
+		{"- one\n- [x] t", "- one\n- [x] t"},
+		{"- [x]\n", "- [x]\n"},
+		// Not a task box: an item's link or a paragraph's brackets.
+		{"- [link", "- link"},
+		{"[x", "x"},
 		// Ended, it is what it is.
 		{"para\n\n-\n", "para\n\n-\n"},
 		{"Title\n--\n", "Title\n--\n"},
@@ -186,12 +262,30 @@ func TestRepairHoldsUndecidedLines(t *testing.T) {
 
 func TestRepairHoldsFences(t *testing.T) {
 	checkRepair(t, [][2]string{
-		{"Look:\n```pyth", "Look:\n"},
-		{"Look:\n```", "Look:\n"},
-		{"```go\nx := 1\n``", "```go\nx := 1\n"},
-		{"````\nx\n```", "````\nx\n"},
+		{"```pyth", ""},
+		{"Intro **bold\n```py", "Intro **bold**"},
+		{"Look:\n```pyth", "Look:"},
+		{"Look:\n```", "Look:"},
+		{"- ```", ""},
+		{"```go\nx := 1\n``", "```go\nx := 1"},
+		{"````\nx\n```", "````\nx"},
+		{"~~~\nx\n~", "~~~\nx"},
 		{"```go\nx := 1\n", "```go\nx := 1\n"},
+		{"```go\nx := 1\n```", "```go\nx := 1\n```"},
 	})
+}
+
+func TestRepairManyCodeSpansLinear(t *testing.T) {
+	spans := strings.Repeat("`a` x ", 2_000)
+	if got := RepairStreaming(spans); got != spans {
+		t.Fatal("complete spans were modified")
+	}
+	if got := RepairStreaming(spans + "**b"); got != spans+"**b**" {
+		t.Fatal("open bold after 2000 code spans was not closed")
+	}
+	if got := RepairStreaming(spans + "[c](htt"); got != spans+"c" {
+		t.Fatal("open link after 2000 code spans was not repaired")
+	}
 }
 
 func TestRepairLeavesStarsInsideWords(t *testing.T) {

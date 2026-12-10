@@ -24,6 +24,15 @@ func TestTokens(t *testing.T) {
 	if tokens("no-such-language", code) != nil || tokens("", code) != nil {
 		t.Error("an unknown language was colored")
 	}
+	e := tokensEntry("go", code)
+	l1, l2 := e.highlights(false), e.highlights(false)
+	if len(l1) == 0 || &l1[0] != &l2[0] {
+		t.Error("repeated light highlight reads did not share the same backing slice")
+	}
+	d1, d2 := e.highlights(true), e.highlights(true)
+	if len(d1) == 0 || &d1[0] != &d2[0] {
+		t.Error("repeated dark highlight reads did not share the same backing slice")
+	}
 }
 
 func TestNewLexesUnmeasuredLanguagesOffTheEngine(t *testing.T) {

@@ -97,7 +97,17 @@ func isSpaceByte(c byte) bool { return c < 0x80 && unicode.IsSpace(rune(c)) }
 // between $$ fences. Markdown would read \( as an escaped parenthesis.
 // Code, fenced or in text, is left as written.
 func rewriteTeX(src string) string {
+	return rewriteTeXBlanks(src, nil)
+}
+
+// rewriteTeXBlanks is rewriteTeX that also reports every line start after a
+// blank line outside fenced code blocks via onBlank(srcAt, outAt), giving
+// the matching byte offsets in src and in the returned string.
+func rewriteTeXBlanks(src string, onBlank func(srcAt, outAt int)) string {
 	if !strings.Contains(src, `\(`) && !strings.Contains(src, `\[`) {
+		if onBlank != nil {
+			scanFenceBlanks(src, onBlank)
+		}
 		return src
 	}
 	lines := sourceLines(src)
@@ -145,12 +155,44 @@ func rewriteTeX(src string) string {
 			}
 		}
 		out.WriteString(src[l.start:l.next])
+		if blank && l.end < len(src) && onBlank != nil {
+			onBlank(l.next, out.Len())
+		}
 		i++
 	}
 	if text >= 0 {
 		inlineTeX(&out, src[text:])
 	}
 	return out.String()
+}
+
+// scanFenceBlanks reports every line start after a blank line outside
+// fenced code blocks, matching rewriteTeXBlanks when no TeX delimiters
+// are present.
+func scanFenceBlanks(src string, onBlank func(srcAt, outAt int)) {
+	var fence byte
+	var fenceLen int
+	for start := 0; start < len(src); {
+		end := strings.IndexByte(src[start:], '\n')
+		ended := end >= 0
+		if !ended {
+			end = len(src)
+		} else {
+			end += start
+		}
+		next := end + 1
+		content := stripContainers(src[start:end])
+		if fence != 0 {
+			if fenceCloses(content, fence, fenceLen) {
+				fence = 0
+			}
+		} else if ch, n, opens := fenceOpens(content); opens {
+			fence, fenceLen = ch, n
+		} else if ended && strings.TrimSpace(content) == "" {
+			onBlank(next, next)
+		}
+		start = next
+	}
 }
 
 // sourceLine is a line of a source: its start, its end before the line
@@ -241,14 +283,14 @@ func displayFormula(out *strings.Builder, src string, lines []sourceLine, first,
 // inlineTeX writes text, lines of a block, with its formulas \(…\) and
 // \[…\] as $$…$$.
 func inlineTeX(out *strings.Builder, text string) {
-	spans, open, _ := inlineCode(text, false)
+	code := newCodeCursor(text, false)
 	copied := 0
 	for i := 0; i < len(text); {
-		if s := spanAt(spans, i); s >= 0 {
-			i = spans[s][1]
+		if sp, ok := code.spanAt(i); ok && sp[0] == i {
+			i = sp[1]
 			continue
 		}
-		if open >= 0 && i >= open {
+		if code.open >= 0 && i >= code.open {
 			break
 		}
 		if text[i] != '\\' {
@@ -292,14 +334,4 @@ func texEnd(text string, at int) (int, bool) {
 		return 0, false
 	}
 	return at + 2 + i + 2, true
-}
-
-// spanAt returns the index of the span starting at i, or -1.
-func spanAt(spans [][2]int, i int) int {
-	for k, s := range spans {
-		if s[0] == i {
-			return k
-		}
-	}
-	return -1
 }

@@ -182,23 +182,61 @@ func TestTextViewStreamKeepsAttachments(t *testing.T) {
 	}
 }
 
-// A code block growing in place copies all the code that has arrived.
+// A code block growing in place keeps its text and action buttons mounted,
+// copies all the code that has arrived, and streams across chunked code parts.
 func TestTextViewStreamCopiesGrownCode(t *testing.T) {
 	var md *core.Signal[string]
+	var actionEvents []textview.CodeActionEvent
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		md = core.NewSignal(cx, "```go\nx := 1")
-		return textview.TextView{MarkdownFunc: md.Get, Options: textview.Options{Streaming: true}, CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction}},
-			StreamingCaret: core.View{TestID: "caret", Style: core.Style{Width: core.Pt(6), Height: core.Pt(12)}}}
+		md = core.NewSignal(cx, "Intro.\n\n```go\nx := 1")
+		return textview.TextView{
+			MarkdownFunc:      md.Get,
+			Options:           textview.Options{Streaming: true},
+			CodeBlockActions:  []textview.CodeAction{{ID: textview.CopyAction}},
+			OnCodeBlockAction: func(e textview.CodeActionEvent) { actionEvents = append(actionEvents, e) },
+			Highlighter: func(c textview.CodeBlock) []textview.Highlight {
+				// Highlight every occurrence of ":=" so codeParts spans multiple chunks.
+				var out []textview.Highlight
+				for at := 0; at < len(c.Code); {
+					i := strings.Index(c.Code[at:], ":=")
+					if i < 0 {
+						break
+					}
+					out = append(out, textview.Highlight{Start: at + i, End: at + i + 2, Style: core.Style{Color: core.RGB(0x8250df)}})
+					at += i + 2
+				}
+				return out
+			},
+			StreamingCaret: core.View{TestID: "caret", Style: core.Style{Width: core.Pt(6), Height: core.Pt(12)}},
+		}
 	})
-	code := app.Find("text:/x := 1/").ID
-	md.Set("```go\nx := 1\ny := 2")
-	app.Settle()
-	if app.Find("text:/y := 2/").ID != code {
+	introID := app.Find("text:Intro.").ID
+	codeID := app.Find("text:/x := 1/").ID
+	copyBtnID := app.Find("label:copy").ID
+
+	var sb strings.Builder
+	sb.WriteString("Intro.\n\n```go\nx := 1")
+	for i := 2; i <= 25; i++ {
+		fmt.Fprintf(&sb, "\nv%d := %d", i, i)
+		md.Set(sb.String())
+		app.Settle()
+	}
+	if app.Find("text:Intro.").ID != introID {
+		t.Error("the settled intro paragraph was made again")
+	}
+	if app.Find("text:/v25 := 25/").ID != codeID {
 		t.Error("the code's text was made again")
 	}
+	if app.Find("label:copy").ID != copyBtnID {
+		t.Error("the code block's copy action button was remounted during streaming")
+	}
 	app.Press("label:copy")
-	if app.Clipboard != "x := 1\ny := 2" {
-		t.Errorf("clipboard %q", app.Clipboard)
+	wantCode := strings.TrimPrefix(sb.String(), "Intro.\n\n```go\n")
+	if app.Clipboard != wantCode {
+		t.Errorf("clipboard = %q, want %q", app.Clipboard, wantCode)
+	}
+	if len(actionEvents) != 1 || actionEvents[0].Code.Code != wantCode {
+		t.Errorf("action event = %#v, want latest code", actionEvents)
 	}
 }
 

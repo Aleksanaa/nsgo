@@ -6,6 +6,7 @@
 package highlight
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,32 +33,28 @@ func New(cx *core.Scope) textview.Highlighter {
 	ready := core.NewSignal(cx, 0)
 	var pending sync.Map
 	return func(c textview.CodeBlock) []textview.Highlight {
-		palette := &syntax.Light
-		if cx.Dark() {
-			palette = &syntax.Dark
-		}
+		dark := cx.Dark()
 		ready.Get()
-		toks, ok := cached(c.Language, c.Code)
+		entry, ok := cachedEntry(c.Language, c.Code)
 		switch {
 		case ok:
 		case cheap(c.Language, len(c.Code)):
-			toks = tokens(c.Language, c.Code)
+			entry = tokensEntry(c.Language, c.Code)
 		default:
-			toks = grownFrom(c.Language, c.Code)
+			entry = grownFromEntry(c.Language, c.Code)
 			key := [2]string{c.Language, c.Code}
 			if _, running := pending.LoadOrStore(key, true); !running {
 				go func() {
-					tokens(c.Language, c.Code)
+					tokensEntry(c.Language, c.Code)
 					pending.Delete(key)
 					cx.Post(func() { ready.Update(func(n int) int { return n + 1 }) })
 				}()
 			}
 		}
-		out := make([]textview.Highlight, len(toks))
-		for i, t := range toks {
-			out[i] = textview.Highlight{Start: t.start, End: t.end, Style: palette[t.kind]}
+		if entry == nil {
+			return nil
 		}
-		return out
+		return entry.highlights(dark)
 	}
 }
 
@@ -83,37 +80,69 @@ type token struct {
 	kind       syntax.Kind
 }
 
+// cacheEntry holds the immutable tokens of one lexed code block and caches the
+// colored Highlight slices for light and dark appearance so repeated reads
+// share the same read-only backing slice without allocating.
+type cacheEntry struct {
+	toks  []token
+	onceL sync.Once
+	light []textview.Highlight
+	onceD sync.Once
+	dark  []textview.Highlight
+}
+
+func (e *cacheEntry) highlights(dark bool) []textview.Highlight {
+	if len(e.toks) == 0 {
+		return nil
+	}
+	if dark {
+		e.onceD.Do(func() { e.dark = colorTokens(e.toks, &syntax.Dark) })
+		return e.dark
+	}
+	e.onceL.Do(func() { e.light = colorTokens(e.toks, &syntax.Light) })
+	return e.light
+}
+
+func colorTokens(toks []token, palette *[syntax.Kinds]core.Style) []textview.Highlight {
+	out := make([]textview.Highlight, len(toks))
+	for i, t := range toks {
+		out[i] = textview.Highlight{Start: t.start, End: t.end, Style: palette[t.kind]}
+	}
+	return slices.Clip(out)
+}
+
 // cache keeps the tokens of the last blocks lexed, for every view in the
 // process: a block shown again, or colored for the other appearance, is
 // not lexed again.
 var cache = struct {
 	sync.Mutex
-	entries map[[2]string][]token
+	entries map[[2]string]*cacheEntry
 	order   [][2]string
-}{entries: map[[2]string][]token{}}
+}{entries: map[[2]string]*cacheEntry{}}
 
 const cacheSize = 64
 
-// cached returns code's tokens if they are in the cache.
-func cached(language, code string) ([]token, bool) {
+// cachedEntry returns code's cache entry if it is in the cache.
+func cachedEntry(language, code string) (*cacheEntry, bool) {
 	if language == "" || code == "" {
 		return nil, true
 	}
 	cache.Lock()
 	defer cache.Unlock()
-	toks, ok := cache.entries[[2]string{language, code}]
-	return toks, ok
+	e, ok := cache.entries[[2]string{language, code}]
+	return e, ok
 }
 
-// grownFrom returns the tokens of the longest cached block of language
-// that code starts with, which still color that part of it.
-func grownFrom(language, code string) []token {
+// grownFromEntry returns the cache entry of the longest cached block of
+// language that code starts with, scanning newest-first so streaming prefixes
+// match immediately.
+func grownFromEntry(language, code string) *cacheEntry {
 	cache.Lock()
 	defer cache.Unlock()
-	var best []token
+	var best *cacheEntry
 	at := -1
-	for _, k := range cache.order {
-		if k[0] == language && len(k[1]) > at && strings.HasPrefix(code, k[1]) {
+	for _, k := range slices.Backward(cache.order) {
+		if k[0] == language && len(k[1]) > at && len(k[1]) <= len(code) && strings.HasPrefix(code, k[1]) {
 			best, at = cache.entries[k], len(k[1])
 		}
 	}
@@ -121,26 +150,36 @@ func grownFrom(language, code string) []token {
 }
 
 func tokens(language, code string) []token {
-	if toks, ok := cached(language, code); ok {
-		return toks
+	e := tokensEntry(language, code)
+	if e == nil {
+		return nil
+	}
+	return e.toks
+}
+
+func tokensEntry(language, code string) *cacheEntry {
+	if e, ok := cachedEntry(language, code); ok {
+		return e
 	}
 	key := [2]string{language, code}
 	start := time.Now()
 	toks := lex(language, code)
 	speeds.Store(strings.ToLower(language), time.Since(start)/time.Duration(max(len(code), 1)))
+	entry := &cacheEntry{toks: toks}
 	cache.Lock()
 	defer cache.Unlock()
-	if _, ok := cache.entries[key]; !ok {
-		if len(cache.order) == cacheSize {
-			delete(cache.entries, cache.order[0])
-			copy(cache.order, cache.order[1:])
-			cache.order[len(cache.order)-1] = [2]string{}
-			cache.order = cache.order[:len(cache.order)-1]
-		}
-		cache.order = append(cache.order, key)
-		cache.entries[key] = toks
+	if existing, ok := cache.entries[key]; ok {
+		return existing
 	}
-	return toks
+	if len(cache.order) == cacheSize {
+		delete(cache.entries, cache.order[0])
+		copy(cache.order, cache.order[1:])
+		cache.order[len(cache.order)-1] = [2]string{}
+		cache.order = cache.order[:len(cache.order)-1]
+	}
+	cache.order = append(cache.order, key)
+	cache.entries[key] = entry
+	return entry
 }
 
 func lex(language, code string) []token {
