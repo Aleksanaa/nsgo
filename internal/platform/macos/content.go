@@ -31,6 +31,7 @@ var (
 	drawers = map[objc.ID]*view{}
 
 	selContentsAreFlipped       = sel("contentsAreFlipped")
+	selSetContents              = sel("setContents:")
 	selSetContentsScale         = sel("setContentsScale:")
 	selSetNeedsDisplayLayer     = sel("setNeedsDisplay")
 	selSetNeedsDisplayInRect    = sel("setNeedsDisplayInRect:")
@@ -108,6 +109,10 @@ func (v *view) redraw() {
 		v.display()
 		return
 	}
+	v.deferDisplay()
+}
+
+func (v *view) deferDisplay() {
 	if !v.stale {
 		v.stale = true
 		v.surface.stale = append(v.surface.stale, v)
@@ -141,7 +146,6 @@ func (v *view) drawLayer() objc.ID {
 	layer := objc.ID(apple.Class("CALayer")).Send(selNew)
 	layer.Send(selActions, contentActions)
 	layer.Send(selSetDelegate, contentDrawer)
-	layer.Send(selSetNeedsDisplayOnResize, true)
 	layer.Send(selSetContentsScale, v.contentScale())
 	if v.kind == driver.KindText {
 		apple.SetContentsFormatRGBA8(layer)
@@ -217,10 +221,18 @@ func (v *view) shownPart() (driver.Bounds, bool) {
 	}
 }
 
-// revisit draws the views whose content changed out of sight and that
-// show now: after batches, scrolls and layout animations. Deleted views
-// are dropped; views still out of sight wait.
+// revisit frees the backing stores of content that left the viewport and
+// schedules a draw for views that show again after a batch, scroll or layout animation.
 func (s *surface) revisit() {
+	for v := range s.displayedContent {
+		if !v.shown() && v.canDiscardContent() {
+			layer := v.contentLayer
+			apple.Msg(layer, selSetNeedsDisplayOnResize, 0)
+			apple.Msg(layer, selSetContents, 0)
+			delete(s.displayedContent, v)
+			v.deferDisplay()
+		}
+	}
 	if len(s.stale) == 0 {
 		return
 	}
@@ -241,6 +253,20 @@ func (s *surface) revisit() {
 	s.stale = waiting
 }
 
+// A transform or zoom may place content within sight even when shown's
+// layout bounds fall outside the scroll viewport.
+func (v *view) canDiscardContent() bool {
+	for n := v; n != nil; n = n.up {
+		if n.viewStyle().Hidden {
+			return true
+		}
+		if n.transformed || n.sc != nil && n.sc.zoom != 1 {
+			return false
+		}
+	}
+	return true
+}
+
 // display draws v's content, which can be seen: a content layer when Core
 // Animation next displays, a shader once the batch or the frame is
 // applied.
@@ -251,7 +277,16 @@ func (v *view) display() {
 		}
 		return
 	}
-	apple.Msg(v.drawLayer(), selSetNeedsDisplayLayer)
+	layer := v.drawLayer()
+	s := v.surface
+	if _, displayed := s.displayedContent[v]; !displayed {
+		if s.displayedContent == nil {
+			s.displayedContent = make(map[*view]struct{})
+		}
+		s.displayedContent[v] = struct{}{}
+		apple.Msg(layer, selSetNeedsDisplayOnResize, 1)
+	}
+	apple.Msg(layer, selSetNeedsDisplayLayer)
 }
 
 // sizeContent keeps v's content layer over its bounds; a new size draws
@@ -323,6 +358,7 @@ func (s *surface) rescale() {
 // forgetContent drops v's content layer, which goes with its view.
 func (v *view) forgetContent() {
 	if v.contentLayer != 0 {
+		delete(v.surface.displayedContent, v)
 		delete(drawers, v.contentLayer)
 	}
 }

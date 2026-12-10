@@ -350,7 +350,9 @@ type surface struct {
 	modals             []*view // the modals shown, oldest first, for the keyboard focus
 	focusRequest       bool    // an explicit focus command may run during a click
 	fieldEditor        objc.ID // NSGo's field editor of the window, made as a field first edits
-	// stale are the views whose content changed out of sight.
+	// displayedContent tracks layers with a backing store or a draw scheduled.
+	displayedContent map[*view]struct{}
+	// stale are the views whose content needs a draw when it comes into sight.
 	stale []*view
 	// inputs are the text inputs, which AppKit draws only where its
 	// geometry shows them (scroll.go's drawInputsInSight).
