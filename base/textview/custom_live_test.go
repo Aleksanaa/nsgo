@@ -229,3 +229,168 @@ func TestTextViewRenderCustomLiveNameChangePluginAndCaret(t *testing.T) {
 		t.Fatalf("static RenderCustomLive text = %q, want detail-box:D1", got)
 	}
 }
+
+func TestTextViewRenderCustomLiveAfterPluginReturnsNil(t *testing.T) {
+	var docSig *core.Signal[textview.Document]
+	plugin1Calls := 0
+	plugin2Calls := 0
+	fallbackPluginCalls := 0
+	liveMounts := 0
+	staticMounts := 0
+
+	makeDoc := func(mode, text, secondMode, secondText, fallbackText string) textview.Document {
+		return textview.Document{
+			Blocks: []textview.Block{
+				textview.Custom{Name: "diagram", Attributes: map[string]string{"mode": mode}, Text: text},
+				textview.Custom{Name: "diagram", Attributes: map[string]string{"mode": secondMode}, Text: secondText},
+				textview.Custom{Name: "fallback-only", Attributes: map[string]string{"mode": "decline"}, Text: fallbackText},
+			},
+		}
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		docSig = core.NewSignalFunc(cx, makeDoc("live", "abc", "p2", "init", "F1"), nil)
+		return textview.TextView{
+			DocumentFunc: docSig.Get,
+			Plugins: []textview.Plugin{
+				{
+					Extension: textview.Extension{Name: "diagram"},
+					Render: func(_ *core.Scope, node textview.Custom) core.Node {
+						plugin1Calls++
+						if node.Attributes["mode"] == "p1" {
+							return core.Text{TestID: "p1-text", Content: "p1:" + node.Text}
+						}
+						return nil
+					},
+				},
+				{
+					Extension: textview.Extension{Name: "diagram"},
+					Render: func(_ *core.Scope, node textview.Custom) core.Node {
+						plugin2Calls++
+						if node.Attributes["mode"] == "p2" {
+							return core.Text{TestID: "p2-text", Content: "p2:" + node.Text}
+						}
+						return nil
+					},
+				},
+				{
+					Extension: textview.Extension{Name: "fallback-only"},
+					Render: func(_ *core.Scope, _ textview.Custom) core.Node {
+						fallbackPluginCalls++
+						return nil
+					},
+				},
+			},
+			RenderCustomLive: func(_ *core.Scope, name string, live func() textview.Custom) core.Node {
+				if name != "diagram" {
+					return nil
+				}
+				liveMounts++
+				return core.Text{
+					TestID:      "live-" + name,
+					ContentFunc: func() string { return "live:" + live().Text },
+				}
+			},
+			RenderCustom: func(_ *core.Scope, node textview.Custom) core.Node {
+				if node.Name != "fallback-only" {
+					return nil
+				}
+				staticMounts++
+				return core.Text{TestID: "static-fallback", Content: "static:" + node.Text}
+			},
+		}
+	}, nsgotest.Offscreen())
+
+	// Block 0: both matching plugins returned nil, so RenderCustomLive took over.
+	liveView := app.Find("id:live-diagram")
+	if liveView.Text != "live:abc" {
+		t.Fatalf("live text = %q, want live:abc", liveView.Text)
+	}
+	// Block 1: plugin 1 returned nil, plugin 2 handled it so RenderCustomLive was not used.
+	if got := app.Find("id:p2-text").Text; got != "p2:init" {
+		t.Fatalf("plugin 2 text = %q, want p2:init", got)
+	}
+	// Block 2: plugin returned nil and RenderCustomLive returned nil, so RenderCustom handled it.
+	if got := app.Find("id:static-fallback").Text; got != "static:F1" {
+		t.Fatalf("static fallback text = %q, want static:F1", got)
+	}
+	if liveMounts != 1 || staticMounts != 1 || fallbackPluginCalls != 1 {
+		t.Fatalf("initial mounts: live=%d static=%d fallbackPluginCalls=%d, want 1/1/1", liveMounts, staticMounts, fallbackPluginCalls)
+	}
+
+	// Stream block 0 from "abc" to "abcdef", update plugin-rendered block 1, and update RenderCustom fallback block 2:
+	// block 0 keeps its mounted view identity; block 1 updates via plugin 2; block 2 updates via RenderCustom.
+	app.Post(func() { docSig.Set(makeDoc("live", "abcdef", "p2", "updated", "F2")) })
+	app.Settle()
+	if got := app.Find("id:live-diagram"); got != liveView || got.ID != liveView.ID {
+		t.Fatalf("live custom block remounted on streaming continuation: %d -> %d", liveView.ID, got.ID)
+	}
+	if liveView.Text != "live:abcdef" {
+		t.Fatalf("streamed live text = %q, want live:abcdef", liveView.Text)
+	}
+	if got := app.Find("id:p2-text").Text; got != "p2:updated" {
+		t.Fatalf("plugin 2 did not update on payload change: %q", got)
+	}
+	if got := app.Find("id:static-fallback").Text; got != "static:F2" {
+		t.Fatalf("static fallback did not update on payload change: %q", got)
+	}
+	if liveMounts != 1 || staticMounts != 2 {
+		t.Fatalf("mounts = live:%d static:%d, want 1/2", liveMounts, staticMounts)
+	}
+
+	// Block 1 transitions from plugin-rendered to plugin-declined: hands off to RenderCustomLive
+	// and subsequent streaming updates stay mounted in place while block 0 stays live.
+	app.Post(func() { docSig.Set(makeDoc("live", "abcdef!", "live", "handoff1", "F2")) })
+	app.Settle()
+	if got := app.Find("text:live:abcdef!"); got != liveView || got.ID != liveView.ID {
+		t.Fatalf("block 0 remounted during block 1 handoff: %d -> %d", liveView.ID, got.ID)
+	}
+	handoffView := app.Find("text:live:handoff1")
+	if liveMounts != 2 {
+		t.Fatalf("liveMounts after handoff = %d, want 2", liveMounts)
+	}
+	p1AfterHandoff, p2AfterHandoff := plugin1Calls, plugin2Calls
+	app.Post(func() { docSig.Set(makeDoc("live", "abcdef!", "live", "handoff2", "F2")) })
+	app.Settle()
+	if got := app.Find("text:live:handoff2"); got != handoffView || got.ID != handoffView.ID {
+		t.Fatalf("handed-off live custom block remounted on update: %d -> %d", handoffView.ID, got.ID)
+	}
+	if liveMounts != 2 || plugin1Calls != p1AfterHandoff || plugin2Calls != p2AfterHandoff {
+		t.Fatalf("unexpected re-renders after handoff: liveMounts=%d p1=%d->%d p2=%d->%d",
+			liveMounts, p1AfterHandoff, plugin1Calls, p2AfterHandoff, plugin2Calls)
+	}
+
+	// Static block context (Details, live == nil): a matching plugin returning nil falls through to RenderCustomLive.
+	staticPluginCalls := 0
+	staticApp := nsgotest.Start(t, func(_ *core.Scope) core.Node {
+		return textview.TextView{
+			Document: textview.Document{
+				Blocks: []textview.Block{
+					textview.Details{
+						Open:    true,
+						Summary: []textview.Inline{textview.Text{Text: "More"}},
+						Children: []textview.Block{
+							textview.Custom{Name: "diagram", Text: "S1"},
+						},
+					},
+				},
+			},
+			Plugins: []textview.Plugin{{
+				Extension: textview.Extension{Name: "diagram"},
+				Render: func(_ *core.Scope, _ textview.Custom) core.Node {
+					staticPluginCalls++
+					return nil
+				},
+			}},
+			RenderCustomLive: func(_ *core.Scope, name string, live func() textview.Custom) core.Node {
+				return core.Text{TestID: "detail-live", Content: name + ":" + live().Text}
+			},
+		}
+	}, nsgotest.Offscreen())
+	if got := staticApp.Find("id:detail-live").Text; got != "diagram:S1" {
+		t.Fatalf("static RenderCustomLive after nil plugin = %q, want diagram:S1", got)
+	}
+	if staticPluginCalls != 1 {
+		t.Fatalf("staticPluginCalls = %d, want 1", staticPluginCalls)
+	}
+}

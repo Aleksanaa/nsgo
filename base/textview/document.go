@@ -207,7 +207,7 @@ type Footnote struct {
 }
 
 // Custom is a node an Extension or the app made, block or inline, shown
-// by the TextView's RenderCustom or CustomSpan, else as its content.
+// by the TextView's RenderCustomLive, RenderCustom or CustomSpan, else as its content.
 type Custom struct {
 	// Name is the extension's ("mention", "chart").
 	Name string

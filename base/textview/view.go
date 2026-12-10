@@ -82,9 +82,11 @@ type TextView struct {
 	RenderCustom func(cx *core.Scope, node Custom) core.Node
 	// RenderCustomLive shows a custom block that follows its own changes in
 	// place as the document streams: name is the node's Name, and live gives
-	// the current Custom node without remounting the returned tree. A plugin
-	// that renders name runs first; returning nil falls back to RenderCustom
-	// (which remounts when the node changes) or the default rendering.
+	// the current Custom node without remounting the returned tree. Any
+	// matching plugin's Render runs first; when all return nil,
+	// RenderCustomLive is tried, and returning nil falls back to
+	// RenderCustom (which remounts when the node changes) or the default
+	// rendering.
 	RenderCustomLive func(cx *core.Scope, name string, live func() Custom) core.Node
 	// CustomSpan shows a custom node in text as a span.
 	CustomSpan func(node Custom) core.Span
@@ -446,7 +448,7 @@ func (r *renderer) frame(b Block) Block {
 	case Table:
 		return Table{}
 	case Custom:
-		if r.tv.RenderCustomLive != nil && !r.renders(b.Name) {
+		if r.tv.RenderCustomLive != nil {
 			return Custom{Name: b.Name}
 		}
 		if r.tv.RenderCustom == nil && !r.renders(b.Name) && len(b.Children) > 0 {
@@ -606,7 +608,7 @@ func (r *renderer) blockAt(cx *core.Scope, b Block, live func() Block, first boo
 		return r.searched(cx, at, core.Text{Content: b.TeX, Class: r.class(PartMathBlock), StyleFunc: func() core.Style { return r.style(PartMathBlock) },
 			SelectionBlock: &core.SelectionBlock{Kind: core.SelectionBlockMath, TeX: b.TeX, Inlines: mathInlines}})
 	case Custom:
-		if r.tv.RenderCustomLive != nil && !r.renders(b.Name) {
+		if r.tv.RenderCustomLive != nil {
 			liveCustom := func() Custom { return b }
 			if live != nil {
 				liveCustom = func() Custom {
@@ -616,31 +618,68 @@ func (r *renderer) blockAt(cx *core.Scope, b Block, live func() Block, first boo
 					return b
 				}
 			}
+			if r.renders(b.Name) {
+				if live == nil {
+					if n := r.pluginCustom(cx, b); n != nil {
+						return after(n)
+					}
+					if n := core.Untracked(cx, func() core.Node { return r.tv.RenderCustomLive(cx, b.Name, liveCustom) }); n != nil {
+						return after(n)
+					}
+					return r.staticCustom(cx, b, nil, depth, caret, at, after, false)
+				}
+				return core.Dynamic(func(cx *core.Scope) core.Node {
+					cur := core.Untracked(cx, liveCustom)
+					if n := r.pluginCustom(cx, cur); n != nil {
+						_ = liveCustom()
+						return after(n)
+					}
+					if n := core.Untracked(cx, func() core.Node { return r.tv.RenderCustomLive(cx, cur.Name, liveCustom) }); n != nil {
+						return after(n)
+					}
+					return r.liveStaticCustom(cx, liveCustom, live, depth, caret, at, after, true)
+				})
+			}
 			if n := core.Untracked(cx, func() core.Node { return r.tv.RenderCustomLive(cx, b.Name, liveCustom) }); n != nil {
 				return after(n)
 			}
 			if live != nil {
-				staticFrame := core.NewMemoFunc(cx, func() Custom {
-					cur := liveCustom()
-					if r.tv.RenderCustom == nil && !r.renders(cur.Name) && len(cur.Children) > 0 {
-						cur.Children = r.frames(cur.Children)
-					}
-					return cur
-				}, equal[Custom])
-				return core.Dynamic(func(cx *core.Scope) core.Node {
-					staticFrame.Get()
-					return r.staticCustom(cx, core.Untracked(cx, liveCustom), live, depth, caret, at, after)
-				})
+				return r.liveStaticCustom(cx, liveCustom, live, depth, caret, at, after, false)
 			}
+			return r.staticCustom(cx, b, nil, depth, caret, at, after, false)
 		}
-		return r.staticCustom(cx, b, live, depth, caret, at, after)
+		return r.staticCustom(cx, b, live, depth, caret, at, after, true)
 	}
 	return nil
 }
 
-func (r *renderer) staticCustom(cx *core.Scope, b Custom, live func() Block, depth int, caret func() bool, at TextRef, after func(core.Node) core.Node) core.Node {
-	if n := r.custom(cx, b); n != nil {
-		return after(n)
+func (r *renderer) liveStaticCustom(cx *core.Scope, liveCustom func() Custom, live func() Block, depth int, caret func() bool, at TextRef, after func(core.Node) core.Node, pluginsTried bool) core.Node {
+	staticFrame := core.NewMemoFunc(cx, func() Custom {
+		cur := liveCustom()
+		if r.tv.RenderCustom == nil && !r.renders(cur.Name) && len(cur.Children) > 0 {
+			cur.Children = r.frames(cur.Children)
+		}
+		return cur
+	}, equal[Custom])
+	first := pluginsTried
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		staticFrame.Get()
+		tryPlugins := !first
+		first = false
+		return r.staticCustom(cx, core.Untracked(cx, liveCustom), live, depth, caret, at, after, tryPlugins)
+	})
+}
+
+func (r *renderer) staticCustom(cx *core.Scope, b Custom, live func() Block, depth int, caret func() bool, at TextRef, after func(core.Node) core.Node, tryPlugins bool) core.Node {
+	if tryPlugins {
+		if n := r.pluginCustom(cx, b); n != nil {
+			return after(n)
+		}
+	}
+	if r.tv.RenderCustom != nil {
+		if n := r.tv.RenderCustom(cx, b); n != nil {
+			return after(n)
+		}
 	}
 	switch {
 	case len(b.Children) > 0:
@@ -693,15 +732,23 @@ func (r *renderer) renders(name string) bool {
 	return false
 }
 
-// custom shows a custom node through the plugins' renderers, then
-// RenderCustom; nil when neither shows it.
-func (r *renderer) custom(cx *core.Scope, b Custom) core.Node {
+// pluginCustom shows a custom node through the plugins' renderers; nil when none shows it.
+func (r *renderer) pluginCustom(cx *core.Scope, b Custom) core.Node {
 	for _, p := range r.plugins {
 		if p.Render != nil && p.Extension.Name == b.Name {
 			if n := p.Render(cx, b); n != nil {
 				return n
 			}
 		}
+	}
+	return nil
+}
+
+// custom shows a custom node through the plugins' renderers, then
+// RenderCustom; nil when neither shows it.
+func (r *renderer) custom(cx *core.Scope, b Custom) core.Node {
+	if n := r.pluginCustom(cx, b); n != nil {
+		return n
 	}
 	if r.tv.RenderCustom != nil {
 		return r.tv.RenderCustom(cx, b)
