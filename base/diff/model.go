@@ -236,7 +236,14 @@ func pair(old, new []string, oldAt, newAt int) [][2]int {
 		for i := range score {
 			score[i] = make([]float64, m+1)
 		}
-		sim := func(i, j int) float64 { return similarity(old[i], new[j]) }
+		oldLines, newLines := make([]lineProfile, n), make([]lineProfile, m)
+		for i := range oldLines {
+			oldLines[i] = profileLine(old[i])
+		}
+		for j := range newLines {
+			newLines[j] = profileLine(new[j])
+		}
+		sim := func(i, j int) float64 { return similarLines(oldLines[i], newLines[j]) }
 		for i := n - 1; i >= 0; i-- {
 			for j := m - 1; j >= 0; j-- {
 				best := max(score[i+1][j], score[i][j+1])
@@ -277,41 +284,57 @@ func pair(old, new []string, oldAt, newAt int) [][2]int {
 	return out
 }
 
-// similarity is how alike two lines are: the better of their common
-// prefix and suffix over the longer, indentation aside, and the Dice
-// coefficient of their words.
-func similarity(a, b string) float64 {
-	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
-	if a == b {
+// lineProfile is a line's text without its indentation and outer space,
+// its words and their counts, read once for every line a pairing compares.
+type lineProfile struct {
+	text   string
+	words  []string
+	counts map[string]int
+}
+
+func profileLine(s string) lineProfile {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return lineProfile{}
+	}
+	w := words(s)
+	counts := make(map[string]int, len(w))
+	for _, word := range w {
+		counts[word]++
+	}
+	return lineProfile{text: s, words: w, counts: counts}
+}
+
+// similarLines is how alike two lines are: the better of their common
+// prefix and suffix over the longer, and the Dice coefficient of their
+// words.
+func similarLines(a, b lineProfile) float64 {
+	if a.text == b.text {
 		return 1
 	}
-	if a == "" || b == "" {
+	if a.text == "" || b.text == "" {
 		return 0
 	}
-	longer := float64(max(len(a), len(b)))
+	longer := float64(max(len(a.text), len(b.text)))
 	pre, suf := 0, 0
-	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
+	for pre < len(a.text) && pre < len(b.text) && a.text[pre] == b.text[pre] {
 		pre++
 	}
-	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
+	for suf < len(a.text)-pre && suf < len(b.text)-pre && a.text[len(a.text)-1-suf] == b.text[len(b.text)-1-suf] {
 		suf++
 	}
 	edge := float64(pre+suf) / longer
-	wa, wb := words(a), words(b)
-	count := map[string]int{}
-	for _, w := range wa {
-		count[w]++
+	x, y := a.counts, b.counts
+	if len(x) > len(y) {
+		x, y = y, x
 	}
 	common := 0
-	for _, w := range wb {
-		if count[w] > 0 {
-			count[w]--
-			common++
-		}
+	for word, count := range x {
+		common += min(count, y[word])
 	}
 	dice := 0.0
-	if len(wa)+len(wb) > 0 {
-		dice = 2 * float64(common) / float64(len(wa)+len(wb))
+	if len(a.words)+len(b.words) > 0 {
+		dice = 2 * float64(common) / float64(len(a.words)+len(b.words))
 	}
 	return max(edge, dice)
 }
