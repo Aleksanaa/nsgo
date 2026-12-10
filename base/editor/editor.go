@@ -1647,7 +1647,7 @@ func (e *ed) pointer(pt core.Point, page core.Point, mods core.Modifiers) {
 		var bounds core.Bounds
 		if rs := e.rowRects(word.from, word.to, e.st.disp.rowOf(word.from), e.st.disp.rowOf(word.from)+1, nil, "", nil); len(rs) > 0 {
 			b, _ := e.boxOf(rs[0])
-			bounds = b.PageBounds
+			bounds = b.Page
 		}
 		e.p.OnHover(HoverEvent{Position: e.position(p), Offset: e.offset(p), Range: e.rangeOf(word), PagePosition: page, PageBounds: bounds,
 			Modifiers: mods, Diagnostics: diags})

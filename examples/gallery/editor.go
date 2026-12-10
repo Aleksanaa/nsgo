@@ -573,7 +573,7 @@ func editorDemo(cx *core.Scope) core.Node {
 					if !ok {
 						return
 					}
-					anchor := core.Point{X: box.PageBounds.Origin.X, Y: box.PageBounds.Origin.Y + box.PageBounds.Size.Height}
+					anchor := core.Point{X: box.Page.Origin.X, Y: box.Page.Origin.Y + box.Page.Size.Height}
 					actions := codeActions(rng, problems.GetUntracked())
 					later(cx, 20*time.Millisecond, func() {
 						if desktop.IsAvailable(cx) {

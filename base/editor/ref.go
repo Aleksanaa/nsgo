@@ -318,8 +318,8 @@ func (e *ed) boxOf(x rect) (Bounds, bool) {
 	}
 	size := core.Size{Width: core.Points(x.w), Height: core.Points(x.h)}
 	return Bounds{
-		Bounds:     core.Bounds{Origin: core.Point{X: core.Points(e.gutterWidth() + x.x - sx), Y: core.Points(x.y - float32(e.scrollY.GetUntracked()))}, Size: size},
-		PageBounds: core.Bounds{Origin: core.Point{X: page.Origin.X + core.Points(x.x), Y: page.Origin.Y + core.Points(x.y)}, Size: size},
+		Frame: core.Bounds{Origin: core.Point{X: core.Points(e.gutterWidth() + x.x - sx), Y: core.Points(x.y - float32(e.scrollY.GetUntracked()))}, Size: size},
+		Page:  core.Bounds{Origin: core.Point{X: page.Origin.X + core.Points(x.x), Y: page.Origin.Y + core.Points(x.y)}, Size: size},
 	}, true
 }
 

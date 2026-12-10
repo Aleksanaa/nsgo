@@ -124,9 +124,9 @@ type Edit struct {
 	Text  string
 }
 
-// Bounds is a box of the text: Bounds in the editor's box, its scrolling
-// applied, and Page in the root view, which an Overlay anchors to.
-type Bounds struct{ Bounds, PageBounds core.Bounds }
+// Bounds is a box of the text in two spaces: Frame in the editor's box, its
+// scrolling applied, and Page in the root view, which an Overlay anchors to.
+type Bounds struct{ Frame, Page core.Bounds }
 
 // Decoration styles a range of the text with Style, and the rows of its
 // lines with LineStyle; Kind, when set, colors its text as the highlighting's

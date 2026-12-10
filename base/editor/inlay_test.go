@@ -39,7 +39,7 @@ func charBox(t *testing.T, ref *Ref, line, col int) core.Bounds {
 	if len(b) != 1 {
 		t.Fatalf("%d boxes for the character at %d:%d", len(b), line, col)
 	}
-	return b[0].Bounds
+	return b[0].Frame
 }
 
 func caretX(t *testing.T, ref *Ref) core.Points {
@@ -48,7 +48,7 @@ func caretX(t *testing.T, ref *Ref) core.Points {
 	if !ok {
 		t.Fatal("no caret box")
 	}
-	return b.Bounds.Origin.X
+	return b.Frame.Origin.X
 }
 
 func near(a, b core.Points) bool { return math.Abs(float64(a-b)) < 0.5 }
@@ -127,7 +127,7 @@ func TestInlayTakesItsWidthAndKeepsTheText(t *testing.T) {
 	}
 
 	// The selection passes behind the inlays in one box per row.
-	if boxes := ref.RangeBounds(rng(0, 0, 11)); len(boxes) != 1 || !near(boxes[0].Bounds.Size.Width, core.Points(11+typeCols+nameCols)*cw) {
+	if boxes := ref.RangeBounds(rng(0, 0, 11)); len(boxes) != 1 || !near(boxes[0].Frame.Size.Width, core.Points(11+typeCols+nameCols)*cw) {
 		t.Fatalf("selection boxes %+v", boxes)
 	}
 }
@@ -204,8 +204,8 @@ func TestInlaysAtOnePlaceShowInOrder(t *testing.T) {
 	app.Settle()
 	b2 := app.Find("text:B2").Bounds()
 	a1 := app.Find("text:A1").Bounds()
-	if b, _ := ref.CaretBounds(); b.PageBounds.Origin.X < b2.Origin.X+b2.Size.Width || b.PageBounds.Origin.X > a1.Origin.X {
-		t.Fatalf("caret at %v, want between B2 (%v) and A1 (%v)", b.PageBounds.Origin.X, b2, a1)
+	if b, _ := ref.CaretBounds(); b.Page.Origin.X < b2.Origin.X+b2.Size.Width || b.Page.Origin.X > a1.Origin.X {
+		t.Fatalf("caret at %v, want between B2 (%v) and A1 (%v)", b.Page.Origin.X, b2, a1)
 	}
 }
 

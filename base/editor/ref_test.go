@@ -91,10 +91,10 @@ func TestRefConvertsAndMeasures(t *testing.T) {
 		t.Errorf("past the end is %+v", p)
 	}
 	boxes := ref.RangeBounds(Range{Position{1, 0}, Position{2, 3}})
-	if len(boxes) != 2 || boxes[0].Bounds.Origin.Y != core.Points(e.lh) || boxes[1].PageBounds.Origin.Y != boxes[1].Bounds.Origin.Y+10 {
+	if len(boxes) != 2 || boxes[0].Frame.Origin.Y != core.Points(e.lh) || boxes[1].Page.Origin.Y != boxes[1].Frame.Origin.Y+10 {
 		t.Fatalf("boxes %+v", boxes)
 	}
-	if b, ok := ref.CaretBounds(); !ok || b.Bounds.Size.Height != core.Points(e.lh) {
+	if b, ok := ref.CaretBounds(); !ok || b.Frame.Size.Height != core.Points(e.lh) {
 		t.Errorf("caret %+v %v", b, ok)
 	}
 	ref.SetScrollOffset(core.Point{Y: 400})
@@ -105,7 +105,7 @@ func TestRefConvertsAndMeasures(t *testing.T) {
 	if v := ref.VisibleRange(); v.Start != (Position{20, 0}) || v.End.Line != 29 {
 		t.Errorf("visible %+v, want lines 20 to 29", v)
 	}
-	if boxes := ref.RangeBounds(Range{Position{20, 0}, Position{20, 1}}); boxes[0].Bounds.Origin.Y != 0 {
+	if boxes := ref.RangeBounds(Range{Position{20, 0}, Position{20, 1}}); boxes[0].Frame.Origin.Y != 0 {
 		t.Errorf("a box at the top after scrolling: %+v", boxes[0])
 	}
 	ref.SetScrollOffset(core.Point{})

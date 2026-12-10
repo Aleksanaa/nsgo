@@ -268,7 +268,7 @@ func TestHiddenBlockCollapsesWholeLinesToZeroHeight(t *testing.T) {
 	}
 	app.Find("text:# Heading")
 	headingBox := ref.RangeBounds(rng(3, 0, 1))
-	if len(headingBox) != 1 || math.Abs(float64(headingBox[0].Bounds.Origin.Y)) > 0.5 {
+	if len(headingBox) != 1 || math.Abs(float64(headingBox[0].Frame.Origin.Y)) > 0.5 {
 		t.Fatalf("heading should be at y=0, got %+v", headingBox)
 	}
 	// Gutter line 4 sits at y=0.
@@ -359,12 +359,12 @@ func TestPerLineFontSizeAndLineHeight(t *testing.T) {
 	if !ok {
 		t.Fatal("CaretBounds returned !ok")
 	}
-	if math.Abs(float64(cb.Bounds.Size.Height-40)) > 0.5 {
-		t.Fatalf("heading caret height = %v, want 40", cb.Bounds.Size.Height)
+	if math.Abs(float64(cb.Frame.Size.Height-40)) > 0.5 {
+		t.Fatalf("heading caret height = %v, want 40", cb.Frame.Size.Height)
 	}
 	wantX := e.gutterWidth() + pad + 5*headCharW
-	if math.Abs(float64(cb.Bounds.Origin.X-core.Points(wantX))) > 1 {
-		t.Fatalf("heading caret X = %v, want %v", cb.Bounds.Origin.X, wantX)
+	if math.Abs(float64(cb.Frame.Origin.X-core.Points(wantX))) > 1 {
+		t.Fatalf("heading caret X = %v, want %v", cb.Frame.Origin.X, wantX)
 	}
 
 	// Hit-testing on heading line maps X using headCharW.

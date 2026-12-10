@@ -59,13 +59,13 @@ func TestHiddenDecorationCollapsesItsColumns(t *testing.T) {
 	if len(after) != 1 {
 		t.Fatalf("%d boxes for the last c while hidden", len(after))
 	}
-	charW := after[0].Bounds.Size.Width
-	if moved := before[0].Bounds.Origin.X - after[0].Bounds.Origin.X; math.Abs(float64(moved-4*charW)) > 0.5 {
+	charW := after[0].Frame.Size.Width
+	if moved := before[0].Frame.Origin.X - after[0].Frame.Origin.X; math.Abs(float64(moved-4*charW)) > 0.5 {
 		t.Fatalf("the c moved %v, want four columns of %v", moved, charW)
 	}
 
 	// Pressing the character puts the caret before it, as the columns say.
-	b := after[0].Bounds
+	b := after[0].Frame
 	app.PressAt("id:editor", driver.Point{X: driver.Points(b.Origin.X + b.Size.Width/2), Y: driver.Points(b.Origin.Y + b.Size.Height/2)})
 	if len(*sels) != 1 || (*sels)[0].Head != (Position{Line: 0, Column: 11}) {
 		t.Fatalf("the press left %+v, want the caret before the last c", *sels)
@@ -131,12 +131,12 @@ func TestReplacedDecorationShowsItsViewInTheRange(t *testing.T) {
 	if len(after) != 1 {
 		t.Fatalf("%d boxes for the word while replaced", len(after))
 	}
-	if moved := before[0].Bounds.Origin.X - after[0].Bounds.Origin.X; math.Abs(float64(moved)) > 0.5 {
+	if moved := before[0].Frame.Origin.X - after[0].Frame.Origin.X; math.Abs(float64(moved)) > 0.5 {
 		t.Fatalf("the word moved %v, want it where it was", moved)
 	}
 	replBox := ref.RangeBounds(rng(0, 2, 5))
-	if len(replBox) != 1 || math.Abs(float64(check.Bounds().Origin.X-replBox[0].PageBounds.Origin.X)) > 1 {
-		t.Fatalf("check at x=%v, want %v", check.Bounds().Origin.X, replBox[0].PageBounds.Origin.X)
+	if len(replBox) != 1 || math.Abs(float64(check.Bounds().Origin.X-replBox[0].Page.Origin.X)) > 1 {
+		t.Fatalf("check at x=%v, want %v", check.Bounds().Origin.X, replBox[0].Page.Origin.X)
 	}
 	// The replacement wrapper resets Cursor to CursorDefault instead of inheriting CursorText.
 	if got := app.CursorAt("id:check").Cursor; got != driver.CursorDefault {
@@ -179,8 +179,8 @@ func TestHiddenDecorationAcrossLinesKeepsTheBreaks(t *testing.T) {
 	}
 	if rows := ref.RangeBounds(Range{Start: Position{Line: 3, Column: 0}, End: Position{Line: 3, Column: 1}}); len(rows) != 1 {
 		t.Fatalf("%d boxes for the last line", len(rows))
-	} else if y := rows[0].Bounds.Origin.Y; math.Abs(float64(y/rows[0].Bounds.Size.Height-3)) > 0.01 {
-		t.Fatalf("the last line is at row %v, want 3", y/rows[0].Bounds.Size.Height)
+	} else if y := rows[0].Frame.Origin.Y; math.Abs(float64(y/rows[0].Frame.Size.Height-3)) > 0.01 {
+		t.Fatalf("the last line is at row %v, want 3", y/rows[0].Frame.Size.Height)
 	}
 }
 
@@ -314,8 +314,8 @@ func TestHiddenAndReplacedOnSameLine(t *testing.T) {
 		t.Fatalf("chk moved %v, want %v", moved, 4*charW)
 	}
 	wantBox := ref.RangeBounds(rng(0, 6, 9))
-	if len(wantBox) != 1 || math.Abs(float64(after.Origin.X-wantBox[0].PageBounds.Origin.X)) > 1 {
-		t.Fatalf("chk at x=%v, want %v", after.Origin.X, wantBox[0].PageBounds.Origin.X)
+	if len(wantBox) != 1 || math.Abs(float64(after.Origin.X-wantBox[0].Page.Origin.X)) > 1 {
+		t.Fatalf("chk at x=%v, want %v", after.Origin.X, wantBox[0].Page.Origin.X)
 	}
 
 	// Replace keeps its columns even when a Hidden range covers the same bytes.
@@ -362,11 +362,11 @@ func TestReplacedDecorationUnderSoftWrap(t *testing.T) {
 	if len(want) != 1 {
 		t.Fatalf("expected 1 box for continuation replacement, got %d", len(want))
 	}
-	if dx := math.Abs(float64(view.Origin.X - want[0].PageBounds.Origin.X)); dx > 1 {
-		t.Fatalf("wrapped Replace X=%v, want %v", view.Origin.X, want[0].PageBounds.Origin.X)
+	if dx := math.Abs(float64(view.Origin.X - want[0].Page.Origin.X)); dx > 1 {
+		t.Fatalf("wrapped Replace X=%v, want %v", view.Origin.X, want[0].Page.Origin.X)
 	}
-	if dy := math.Abs(float64(view.Origin.Y - want[0].PageBounds.Origin.Y)); dy > 1 {
-		t.Fatalf("wrapped Replace Y=%v, want %v", view.Origin.Y, want[0].PageBounds.Origin.Y)
+	if dy := math.Abs(float64(view.Origin.Y - want[0].Page.Origin.Y)); dy > 1 {
+		t.Fatalf("wrapped Replace Y=%v, want %v", view.Origin.Y, want[0].Page.Origin.Y)
 	}
 
 	// 2. Replace split across the wrap boundary hides its text, keeps its columns, and shows no view.
@@ -381,7 +381,7 @@ func TestReplacedDecorationUnderSoftWrap(t *testing.T) {
 	}
 	afterSplit := ref.RangeBounds(rng(0, len(text)-2, len(text)))
 	if len(afterBefore) != 1 || len(afterSplit) != 1 ||
-		math.Abs(float64(afterBefore[0].Bounds.Origin.X-afterSplit[0].Bounds.Origin.X)) > 0.5 {
+		math.Abs(float64(afterBefore[0].Frame.Origin.X-afterSplit[0].Frame.Origin.X)) > 0.5 {
 		t.Fatalf("split Replace changed trailing column: before=%+v after=%+v", afterBefore, afterSplit)
 	}
 	// The characters spanning the wrap boundary were replaced with spaces.
@@ -428,7 +428,7 @@ func TestMultilineReplacedDecorationHidesTextWithoutView(t *testing.T) {
 	}
 	eeAfter := ref.RangeBounds(rng(2, 3, 5))
 	if len(eeBefore) != 1 || len(eeAfter) != 1 ||
-		math.Abs(float64(eeBefore[0].Bounds.Origin.X-eeAfter[0].Bounds.Origin.X)) > 0.5 {
+		math.Abs(float64(eeBefore[0].Frame.Origin.X-eeAfter[0].Frame.Origin.X)) > 0.5 {
 		t.Fatalf("multiline Replace shifted trailing text: before=%+v after=%+v", eeBefore, eeAfter)
 	}
 }
@@ -502,11 +502,11 @@ func TestShapesWithWideRunesAndTabs(t *testing.T) {
 	if len(box) != 1 {
 		t.Fatalf("expected 1 box for CJK range, got %d", len(box))
 	}
-	if math.Abs(float64(box[0].Bounds.Size.Width-core.Points(6*charW))) > 1 {
-		t.Fatalf("CJK replaced width=%v, want %v", box[0].Bounds.Size.Width, 6*charW)
+	if math.Abs(float64(box[0].Frame.Size.Width-core.Points(6*charW))) > 1 {
+		t.Fatalf("CJK replaced width=%v, want %v", box[0].Frame.Size.Width, 6*charW)
 	}
-	if math.Abs(float64(cjk.Origin.X-box[0].PageBounds.Origin.X)) > 1 {
-		t.Fatalf("cjk-repl X=%v, want %v", cjk.Origin.X, box[0].PageBounds.Origin.X)
+	if math.Abs(float64(cjk.Origin.X-box[0].Page.Origin.X)) > 1 {
+		t.Fatalf("cjk-repl X=%v, want %v", cjk.Origin.X, box[0].Page.Origin.X)
 	}
 	// Line 1: hidden "**" collapses, so '\t' starts at shown col 0 and takes 4 spaces.
 	app.Find("text:    c")
@@ -518,7 +518,7 @@ func TestShapesWithWideRunesAndTabs(t *testing.T) {
 	app.Settle()
 	app.Find("text:a   [中文] b")
 	tabBox := ref.RangeBounds(rng(0, 1, 2))
-	if len(tabBox) != 1 || math.Abs(float64(tabBox[0].Bounds.Size.Width-core.Points(3*charW))) > 0.5 {
+	if len(tabBox) != 1 || math.Abs(float64(tabBox[0].Frame.Size.Width-core.Points(3*charW))) > 0.5 {
 		t.Fatalf("tab replaced box=%+v, want width %v", tabBox, 3*charW)
 	}
 }
