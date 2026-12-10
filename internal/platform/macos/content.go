@@ -253,14 +253,14 @@ func (s *surface) revisit() {
 	s.stale = waiting
 }
 
-// A transform or zoom may place content within sight even when shown's
-// layout bounds fall outside the scroll viewport.
+// A transform or zoomable scroll view may place content within sight even when
+// shown's unscaled layout bounds fall outside the scroll viewport.
 func (v *view) canDiscardContent() bool {
 	for n := v; n != nil; n = n.up {
 		if n.viewStyle().Hidden {
 			return true
 		}
-		if n.transformed || n.sc != nil && n.sc.zoom != 1 {
+		if n.transformed || n.sc != nil && (n.zooms() || n.sc.zoom != 1) {
 			return false
 		}
 	}
