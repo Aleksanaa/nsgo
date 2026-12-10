@@ -1942,8 +1942,8 @@ func TestWheelNotchesPassOnAtThePendingEdge(t *testing.T) {
 	horiz := &view{
 		id: 4, kind: driver.KindScroll, style: visible, parent: inner,
 		scroll: driver.ScrollConfig{Horizontal: true},
-		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 100}},
-		size:   driver.Size{Width: 600, Height: 100},
+		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 200}},
+		size:   driver.Size{Width: 600, Height: 200},
 	}
 	inner.children = []*view{horiz}
 	w.views = append(w.views, horiz)
