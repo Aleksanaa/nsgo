@@ -121,7 +121,7 @@ func (s *selection) list() {
 }
 
 func (s *selection) sameApplied() bool {
-	return s.applied.Matches(s.model.Ranges(s), s.model.Focus(s), func(i int) (*view, *apple.Layout, driver.Bounds) {
+	return s.applied.Matches(&s.model, s, func(i int) (*view, *apple.Layout, driver.Bounds) {
 		return s.texts[i], s.texts[i].layout, s.frames[i]
 	})
 }

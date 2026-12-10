@@ -40,7 +40,7 @@ func TestSelectionSyncDiffsWithoutClearingUnchangedViews(t *testing.T) {
 		{Text: 1, Start: 0, End: 5},
 	}
 
-	if sync.Matches(r1, focus1, lookup) {
+	if sync.matchesRanges(r1, driver.TextPosition{Text: 0, Offset: 2}, driver.TextPosition{Text: 1, Offset: 5}, true, focus1, lookup) {
 		t.Fatal("Matches returned true before first Apply")
 	}
 	sync.Apply(r1, focus1, lookup, set)
@@ -51,7 +51,7 @@ func TestSelectionSyncDiffsWithoutClearingUnchangedViews(t *testing.T) {
 
 	// Identical refresh matches and produces zero set calls even if Apply runs.
 	calls = calls[:0]
-	if !sync.Matches(r1, focus1, lookup) {
+	if !sync.matchesRanges(r1, driver.TextPosition{Text: 0, Offset: 2}, driver.TextPosition{Text: 1, Offset: 5}, true, focus1, lookup) {
 		t.Fatal("Matches returned false for unchanged selection")
 	}
 	sync.Apply(r1, focus1, lookup, set)
@@ -138,7 +138,7 @@ func TestSelectionSyncDetectsLayoutFrameAndFocusChanges(t *testing.T) {
 	calls = calls[:0]
 
 	// Focus flip invalidates Matches, while Apply still avoids redrawing v.
-	if sync.Matches(ranges, rev, lookup) {
+	if sync.matchesRanges(ranges, driver.TextPosition{Text: 0, Offset: 1}, driver.TextPosition{Text: 0, Offset: 6}, true, rev, lookup) {
 		t.Fatal("Matches missed focus reversal")
 	}
 	sync.Apply(ranges, rev, lookup, set)
@@ -148,7 +148,7 @@ func TestSelectionSyncDetectsLayoutFrameAndFocusChanges(t *testing.T) {
 
 	// Frame move invalidates Matches without redrawing v.
 	v.frame.Origin.Y = 50
-	if sync.Matches(ranges, rev, lookup) {
+	if sync.matchesRanges(ranges, driver.TextPosition{Text: 0, Offset: 1}, driver.TextPosition{Text: 0, Offset: 6}, true, rev, lookup) {
 		t.Fatal("Matches missed frame change")
 	}
 	sync.Apply(ranges, rev, lookup, set)
@@ -158,7 +158,7 @@ func TestSelectionSyncDetectsLayoutFrameAndFocusChanges(t *testing.T) {
 
 	// Layout replacement invalidates Matches without changing (Start, End).
 	v.layout = 2
-	if sync.Matches(ranges, rev, lookup) {
+	if sync.matchesRanges(ranges, driver.TextPosition{Text: 0, Offset: 1}, driver.TextPosition{Text: 0, Offset: 6}, true, rev, lookup) {
 		t.Fatal("Matches missed layout replacement")
 	}
 	sync.Apply(ranges, rev, lookup, set)
@@ -172,7 +172,7 @@ func TestSelectionSyncDetectsLayoutFrameAndFocusChanges(t *testing.T) {
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("Clear calls = %+v, want %+v", calls, want)
 	}
-	if !sync.Matches(nil, driver.SelectedCaret{}, lookup) {
+	if !sync.matchesRanges(nil, driver.TextPosition{}, driver.TextPosition{}, false, driver.SelectedCaret{}, lookup) {
 		t.Fatal("Matches false after Clear with empty ranges")
 	}
 }
@@ -218,5 +218,95 @@ func TestSelectionSyncLargeMapPath(t *testing.T) {
 		if c.id >= 5 && c.id <= 24 && c.id != 11 {
 			t.Fatalf("unchanged view %d received set call %+v", c.id, c)
 		}
+	}
+}
+
+type fakeSelectionText struct {
+	view    *fakeSelView
+	content string
+}
+
+type fakeSelectionTexts []fakeSelectionText
+
+func (t fakeSelectionTexts) Len() int                  { return len(t) }
+func (t fakeSelectionTexts) Content(i int) string      { return t[i].content }
+func (t fakeSelectionTexts) Frame(i int) driver.Bounds { return t[i].view.frame }
+func (t fakeSelectionTexts) Key(i int) uint64          { return uint64(t[i].view.id) }
+func (t fakeSelectionTexts) OffsetAt(i int, p driver.Point) int {
+	n := len(t[i].content)
+	if p.X <= t[i].view.frame.Origin.X {
+		return 0
+	}
+	if p.X >= t[i].view.frame.Origin.X+t[i].view.frame.Size.Width {
+		return n
+	}
+	off := int((p.X - t[i].view.frame.Origin.X) / 10)
+	return min(max(off, 0), n)
+}
+
+func TestSelectionSyncRecomputesWhenCrossTextEndpointHasEmptyRange(t *testing.T) {
+	v1 := &fakeSelView{id: 1, layout: 1, frame: driver.Bounds{Origin: driver.Point{Y: 0}, Size: driver.Size{Width: 50, Height: 20}}}
+	v2 := &fakeSelView{id: 2, layout: 2, frame: driver.Bounds{Origin: driver.Point{Y: 50}, Size: driver.Size{Width: 50, Height: 20}}}
+	texts := fakeSelectionTexts{
+		{view: v1, content: "hello"},
+		{view: v2, content: "world"},
+	}
+	lookup := func(i int) (*fakeSelView, int, driver.Bounds) {
+		v := texts[i].view
+		return v, v.layout, v.frame
+	}
+
+	var calls []selCall
+	set := func(v *fakeSelView, start, end int) {
+		calls = append(calls, selCall{id: v.id, start: start, end: end})
+	}
+
+	// Drag from start of paragraph 1 into the gap / start of paragraph 2 (offset 0):
+	// Ranges only contains paragraph 1, while Bounds().end and Focus sit at paragraph 2 offset 0.
+	var model driver.SelectionModel
+	model.Press(texts, driver.Point{X: 0, Y: 10}, 1, false)
+	model.Drag(texts, driver.Point{X: 0, Y: 60})
+	if start, end, ok := model.Bounds(); !ok || start != (driver.TextPosition{Text: 0, Offset: 0}) || end != (driver.TextPosition{Text: 1, Offset: 0}) {
+		t.Fatalf("unexpected bounds: start=%+v end=%+v ok=%v", start, end, ok)
+	}
+	if got := model.Ranges(texts); len(got) != 1 || got[0] != (driver.SelectionRange{Text: 0, Start: 0, End: 5}) {
+		t.Fatalf("unexpected ranges: %+v", got)
+	}
+
+	var sync SelectionSync[*fakeSelView, int]
+	sync.Apply(model.Ranges(texts), model.Focus(texts), lookup, set)
+	calls = calls[:0]
+
+	// An image between paragraphs pushes paragraph 2 down from y=50 to y=90.
+	// TextsChanged stays false, yet Matches must return false so focus geometry
+	// and handles recompute while Apply still skips redrawing unchanged paragraph 1.
+	v2.frame.Origin.Y = 90
+	if model.TextsChanged(texts) {
+		t.Fatal("expected TextsChanged to stay false when only frame moved")
+	}
+	if sync.Matches(&model, texts, lookup) {
+		t.Fatal("Matches returned true even though end endpoint lies outside nonempty ranges")
+	}
+	sync.Apply(model.Ranges(texts), model.Focus(texts), lookup, set)
+	if len(calls) != 0 {
+		t.Fatalf("Apply redrew unchanged highlight on endpoint reflow: %+v", calls)
+	}
+
+	// Symmetric case: selection starts at the end of paragraph 1 (offset 5) and
+	// ends inside paragraph 2 (offset 3), so the start endpoint has no range in Ranges.
+	var revModel driver.SelectionModel
+	revModel.Press(texts, driver.Point{X: 50, Y: 10}, 1, false)
+	revModel.Drag(texts, driver.Point{X: 30, Y: 100})
+	if start, end, ok := revModel.Bounds(); !ok || start != (driver.TextPosition{Text: 0, Offset: 5}) || end != (driver.TextPosition{Text: 1, Offset: 3}) {
+		t.Fatalf("unexpected reverse bounds: start=%+v end=%+v ok=%v", start, end, ok)
+	}
+	if got := revModel.Ranges(texts); len(got) != 1 || got[0] != (driver.SelectionRange{Text: 1, Start: 0, End: 3}) {
+		t.Fatalf("unexpected reverse ranges: %+v", got)
+	}
+	var revSync SelectionSync[*fakeSelView, int]
+	revSync.Apply(revModel.Ranges(texts), revModel.Focus(texts), lookup, set)
+	v1.frame.Origin.Y = 10
+	if revSync.Matches(&revModel, texts, lookup) {
+		t.Fatal("Matches returned true even though start endpoint lies outside nonempty ranges")
 	}
 }

@@ -20,16 +20,32 @@ type SelectionSync[V, L comparable] struct {
 	focus driver.SelectedCaret
 }
 
-// Matches reports whether ranges, focus and each selected text's layout and
-// frame match what was last applied.
-func (s *SelectionSync[V, L]) Matches(ranges []driver.SelectionRange, focus driver.SelectedCaret, lookup func(index int) (V, L, driver.Bounds)) bool {
+// Matches reports whether the selection model's ranges, endpoints, focus and
+// each selected text's layout and frame match what was last applied. When a
+// nonempty selection has an endpoint outside the nonempty ranges (such as
+// ending at offset 0 of the next text or starting at the end of the previous
+// text), Matches returns false so geometry and handles recompute while Apply
+// still diffs without redrawing unchanged highlights.
+func (s *SelectionSync[V, L]) Matches(m *driver.SelectionModel, texts driver.SelectionTexts, lookup func(index int) (V, L, driver.Bounds)) bool {
+	start, end, ok := m.Bounds()
+	return s.matchesRanges(m.Ranges(texts), start, end, ok, m.Focus(texts), lookup)
+}
+
+func (s *SelectionSync[V, L]) matchesRanges(ranges []driver.SelectionRange, start, end driver.TextPosition, hasBounds bool, focus driver.SelectedCaret, lookup func(index int) (V, L, driver.Bounds)) bool {
 	if focus != s.focus {
 		return false
 	}
+	hasStart, hasEnd := false, false
 	n := 0
 	for _, r := range ranges {
 		if r.End <= r.Start {
 			continue
+		}
+		if r.Text == start.Text {
+			hasStart = true
+		}
+		if r.Text == end.Text {
+			hasEnd = true
 		}
 		if n >= len(s.shown) {
 			return false
@@ -40,6 +56,9 @@ func (s *SelectionSync[V, L]) Matches(ranges []driver.SelectionRange, focus driv
 			return false
 		}
 		n++
+	}
+	if hasBounds && start != end && (!hasStart || !hasEnd) {
+		return false
 	}
 	return n == len(s.shown)
 }
