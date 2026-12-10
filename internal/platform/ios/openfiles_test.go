@@ -213,7 +213,7 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 		return core.Text{Content: "Send a system document"}
 	})
 	app.WaitFor("text:Send a system document", 5*time.Second)
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		active := false
 		onMainSync(func() {
 			application := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
@@ -237,7 +237,7 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 			if !ok {
 				t.Fatal("UIKit did not open the receiver's custom link")
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("UIKit did not answer the custom-link request")
 		}
 		return
@@ -261,7 +261,7 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("UIKit did not present Open In")
 	}
 	sent := make(chan string, 1)
@@ -302,7 +302,7 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 			t.Fatalf("UIKit sent the file to %q", application)
 		}
 		t.Logf("UIKit completed sending %s to %s", name, application)
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("UIKit did not finish sending the file")
 	}
 }

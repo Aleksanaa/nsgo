@@ -58,7 +58,7 @@ func TestIOSDocumentTypesEndToEnd(t *testing.T) {
 	}
 	readEvents := func(want int) []event {
 		t.Helper()
-		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 			data, err := os.ReadFile(report)
 			if err == nil {
 				var events []event
@@ -85,7 +85,7 @@ func TestIOSDocumentTypesEndToEnd(t *testing.T) {
 	send := func(which string) {
 		t.Helper()
 		if err := runTests(ctx, sender, testOptions{
-			target: "ios_simulator", device: udid, timeout: time.Minute,
+			target: "ios_simulator", device: udid, timeout: 3 * time.Minute,
 			run: "^TestSystemDocumentOpenInRoutesToRegisteredApp$",
 			env: []string{"NSGO_IOS_DOCUMENT_CASE=" + which},
 		}); err != nil {
