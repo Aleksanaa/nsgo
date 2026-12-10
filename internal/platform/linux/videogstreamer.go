@@ -60,7 +60,8 @@ var (
 func bindVideoGST() bool {
 	bindVideoGSTOnce.Do(func() {
 		bindVideoGSTVal = func() bool {
-			if !gstFeature("scaletempo") {
+			// gst_play_new aborts the process through g_error when playbin3 is missing.
+			if !gstFeature("scaletempo") || !gstFeature("playbin3") {
 				return false
 			}
 			libraries := []struct {
