@@ -16,9 +16,11 @@ import (
 
 // Global pointer observation on macOS uses AppKit's NSEvent global monitor
 // (addGlobalMonitorForEventsMatchingMask:handler:). Mouse events require no
-// Accessibility or Input Monitoring permission, exclude events delivered to
-// this app's own windows by AppKit's contract, and carry NSEvent.timestamp in
-// the system's monotonic uptime clock.
+// Accessibility or Input Monitoring permission and carry NSEvent.timestamp in
+// the system's monotonic uptime clock. While a non-activating panel is the key
+// window and another app remains active (and briefly after the panel hides),
+// AppKit can still deliver events to the global monitor with event.window set
+// to that panel and locationInWindow in the panel's coordinates.
 
 const (
 	nsEventLeftMouseDown     uint = 1
@@ -197,13 +199,34 @@ func dispatchMacPointerEvent(ev driver.PointerEvent) {
 	}
 }
 
+// macEventScreenPoint returns event's pointer location in desktop screen points
+// (primary screen's top left, y growing down, matching displays and cursorPoint).
+// Reading CGEventGetLocation when event carries a CoreGraphics event avoids
+// window-local locationInWindow coordinates and stale frames when a panel moves
+// or closes; otherwise it converts window-associated events to screen points.
 func macEventScreenPoint(event objc.ID) (driver.Point, bool) {
+	if event == 0 {
+		return driver.Point{}, false
+	}
+	if cg := objc.Send[uintptr](event, selCGEvent); cg != 0 {
+		if loc := loadPointerLock().location; loc != nil {
+			p := loc(cg)
+			return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, true
+		}
+	}
+	return macEventWindowScreenPoint(event)
+}
+
+func macEventWindowScreenPoint(event objc.ID) (driver.Point, bool) {
 	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
 	if objc.Send[uint](screens, sel("count")) == 0 {
 		return driver.Point{}, false
 	}
 	primary := objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), uint(0)), sel("frame"))
 	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	if w := event.Send(selWindow); w != 0 {
+		loc = objc.Send[apple.CGPoint](w, sel("convertPointToScreen:"), loc)
+	}
 	return macScreenPoint(primary, loc), true
 }
 
