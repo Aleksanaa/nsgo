@@ -44,8 +44,9 @@ func textBackgroundPath(boxes []TextBgBox) uintptr {
 
 // UpdateTextBackgroundLayers syncs vector CAShapeLayers for l's inline span
 // backgrounds at baseZ (below selection highlights and text glyphs). When l
-// has no span backgrounds, any existing layers are removed.
-func UpdateTextBackgroundLayers(layers *[]objc.ID, l *Layout, box CGRect, attach func(objc.ID), actions objc.ID, baseZ, scale float64) {
+// has no span backgrounds, any existing layers are removed without calling
+// scale.
+func UpdateTextBackgroundLayers(layers *[]objc.ID, l *Layout, box CGRect, attach func(objc.ID), actions objc.ID, baseZ float64, scale func() float64) {
 	if l == nil || len(l.under) == 0 {
 		DropTextBackgroundLayers(layers)
 		return
@@ -66,6 +67,7 @@ func UpdateTextBackgroundLayers(layers *[]objc.ID, l *Layout, box CGRect, attach
 		DropTextBackgroundLayers(layers)
 		return
 	}
+	contentScale := scale()
 	cur := *layers
 	for i := len(groups); i < len(cur); i++ {
 		if cur[i] != 0 {
@@ -80,14 +82,14 @@ func UpdateTextBackgroundLayers(layers *[]objc.ID, l *Layout, box CGRect, attach
 		var layer objc.ID
 		if i < len(cur) && cur[i] != 0 {
 			layer = cur[i]
-			MsgSetFloat64(layer, selSetContentsScale, scale)
+			MsgSetFloat64(layer, selSetContentsScale, contentScale)
 			MsgSetFloat64(layer, selSetZPos, z)
 		} else {
 			layer = objc.ID(Class("CAShapeLayer")).Send(selNew)
 			if actions != 0 {
 				Msg(layer, selSetActions, uintptr(actions))
 			}
-			MsgSetFloat64(layer, selSetContentsScale, scale)
+			MsgSetFloat64(layer, selSetContentsScale, contentScale)
 			MsgSetFloat64(layer, selSetZPos, z)
 			attach(layer)
 			Msg(layer, selRelease)

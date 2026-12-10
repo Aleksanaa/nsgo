@@ -276,7 +276,7 @@ func (v *view) canDiscardContent() bool {
 // nsgo:allow-duplicate The native view type belongs to its backend; span background grouping and layer sync live in apple.UpdateTextBackgroundLayers.
 func (v *view) updateTextBackgrounds() {
 	v.bgLayout, v.bgBox = v.layout, v.box
-	apple.UpdateTextBackgroundLayers(&v.bgLayers, v.layout, boxRect(v.box), v.attachContentLayer, contentActions, textBgZ, v.contentScale())
+	apple.UpdateTextBackgroundLayers(&v.bgLayers, v.layout, boxRect(v.box), v.attachContentLayer, contentActions, textBgZ, v.contentScale)
 }
 
 // display draws v's content, which can be seen: a content layer when Core
@@ -379,14 +379,17 @@ func (s *surface) rescale() {
 	}
 }
 
-// forgetContent drops v's content, selection, and span background layers, which go with its view.
+// forgetContent clears Go references to v's content, selection, and span
+// background layers, which stay attached to their native view and go with it
+// (including through exit fade/shrink ghosts).
 func (v *view) forgetContent() {
-	apple.DropSelectionLayer(&v.selectionLayer)
-	apple.DropTextBackgroundLayers(&v.bgLayers)
+	v.selectionLayer = 0
+	v.bgLayers = nil
 	v.bgLayout = nil
 	if v.contentLayer != 0 {
 		delete(v.surface.displayedContent, v)
 		delete(drawers, v.contentLayer)
+		v.contentLayer = 0
 	}
 }
 

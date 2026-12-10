@@ -133,7 +133,7 @@ func (v *view) redrawAnimated() {
 // nsgo:allow-duplicate The native view type belongs to its backend; span background grouping and layer sync live in apple.UpdateTextBackgroundLayers.
 func (v *view) updateTextBackgrounds() {
 	v.bgLayout, v.bgBox = v.layout, v.box
-	apple.UpdateTextBackgroundLayers(&v.bgLayers, v.layout, boxRect(v.box), v.attachContentLayer, contentActions, textBgZ, v.contentScale())
+	apple.UpdateTextBackgroundLayers(&v.bgLayers, v.layout, boxRect(v.box), v.attachContentLayer, contentActions, textBgZ, v.contentScale)
 }
 
 // redraw draws v's content again.
@@ -187,10 +187,12 @@ func (v *view) contentFrame() apple.CGRect {
 	return v.layout.ContentFrame(w, h, apple.Rect(float64(b.Origin.X), float64(b.Origin.Y), float64(b.Size.Width), float64(b.Size.Height)))
 }
 
-// forgetContent drops v's content, selection, and span background layers, which go with its view.
+// forgetContent clears Go references to v's content, selection, and span
+// background layers, which stay attached to their native view and go with it
+// (including through exit ghosts and navigation pop transitions).
 func (v *view) forgetContent() {
-	apple.DropSelectionLayer(&v.selectionLayer)
-	apple.DropTextBackgroundLayers(&v.bgLayers)
+	v.selectionLayer = 0
+	v.bgLayers = nil
 	v.bgLayout = nil
 	if v.contentLayer != 0 {
 		delete(drawers, v.contentLayer)

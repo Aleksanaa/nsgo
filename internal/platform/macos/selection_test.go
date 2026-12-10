@@ -652,3 +652,168 @@ func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 		}
 	})
 }
+
+func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		_ = objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
+		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		s := newSurface(Options{Width: 400, Height: 200}, false)
+		s.env.PixelRatio = 2
+		s.window = window
+		window.Send(sel("setContentView:"), s.native)
+		defer func() {
+			s.clearSelection()
+			s.close()
+			delete(views, s.native)
+			s.native.Send(selRelease)
+			window.Send(sel("close"))
+			window.Send(selRelease)
+		}()
+
+		const text = "   MMMM   "
+		baseStyle := driver.TextStyle{
+			Font:  driver.Font{Family: driver.FontMonospace, Size: 18},
+			Color: driver.RGB(0x000000),
+		}
+		pillColor := driver.RGB(0xF2F2F5)
+		makeTextView := func(id driver.NodeID, selected bool) (*view, apple.CGRect, driver.Size) {
+			prepared := apple.TextEngine{}.Prepare(&driver.AttributedText{
+				Text:  text,
+				Style: baseStyle,
+				Spans: []driver.TextSpan{{
+					Start:      0,
+					End:        len(text),
+					Style:      baseStyle,
+					Background: driver.TextBackground{Color: pillColor, Radius: 4},
+				}},
+			})
+			size := prepared.Measure(driver.Auto)
+			layout := prepared.Layout(size).(*apple.Layout)
+			prepared.Release()
+
+			v := s.create(driver.KindText, id)
+			s.native.Send(selAddSubview, v.native)
+			v.frame = driver.Bounds{Size: size}
+			v.box = driver.Bounds{Size: size}
+			v.layout = layout
+			v.plain = text
+			v.selectable = driver.SelectableOn
+			v.selColor = driver.RGB(0x3366FF)
+			v.native.Send(selSetFrame, apple.Rect(0, 0, float64(size.Width), float64(size.Height)))
+			s.native.Send(sel("layoutSubtreeIfNeeded"))
+			v.updateTextBackgrounds()
+			v.display()
+			v.contentLayer.Send(sel("displayIfNeeded"))
+			if selected {
+				v.setSelected(0, len(text))
+			}
+			if len(v.bgLayers) != 1 {
+				t.Fatalf("bgLayers count = %d, want 1", len(v.bgLayers))
+			}
+			bgFrame := objc.Send[apple.CGRect](v.bgLayers[0], sel("frame"))
+			return v, bgFrame, size
+		}
+
+		snapshotAndCount := func(layer objc.ID, bgFrame apple.CGRect, size driver.Size) (pillPx, selPx, glyphPx int) {
+			t.Helper()
+			const scale = 2.0
+			cgImg := apple.LayerImage(layer, float64(size.Width), float64(size.Height), scale)
+			if cgImg == 0 {
+				t.Fatal("LayerImage returned nil")
+			}
+			defer apple.Release(cgImg)
+			data, err := apple.PNGImage(cgImg)
+			if err != nil {
+				t.Fatalf("PNGImage: %v", err)
+			}
+			img, err := png.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatalf("png.Decode: %v", err)
+			}
+			b := img.Bounds()
+			x0 := max(b.Min.X, int(math.Ceil((bgFrame.Origin.X+2)*scale)))
+			x1 := min(b.Max.X, int(math.Floor((bgFrame.Origin.X+bgFrame.Size.Width-2)*scale)))
+			y0 := max(b.Min.Y, int(math.Ceil((bgFrame.Origin.Y+3)*scale)))
+			y1 := min(b.Max.Y, int(math.Floor((bgFrame.Origin.Y+bgFrame.Size.Height-3)*scale)))
+			absDiff := func(a, b int) int {
+				if a < b {
+					return b - a
+				}
+				return a - b
+			}
+			for y := y0; y < y1; y++ {
+				for x := x0; x < x1; x++ {
+					r16, g16, b16, a16 := img.At(x, y).RGBA()
+					r, g, bl, a := int(r16>>8), int(g16>>8), int(b16>>8), int(a16>>8)
+					if a < 200 {
+						continue
+					}
+					if absDiff(r, 0xF2) <= 8 && absDiff(g, 0xF2) <= 8 && absDiff(bl, 0xF5) <= 8 {
+						pillPx++
+					}
+					if absDiff(r, 0x33) <= 16 && absDiff(g, 0x66) <= 16 && absDiff(bl, 0xFF) <= 16 {
+						selPx++
+					}
+					if r < 60 && g < 60 && bl < 60 {
+						glyphPx++
+					}
+				}
+			}
+			return
+		}
+
+		// Case 1: Deleting a selected text with kept=true (fade-out ghost) clears Go
+		// references but leaves bgLayers and selectionLayer attached to the native view.
+		s.views = make([]*view, 3)
+		s.root = 1
+		v1, bgFrame1, size1 := makeTextView(1, true)
+		s.views[1] = v1
+		native1 := v1.native.Send(sel("retain"))
+		defer func() {
+			native1.Send(selRemoveFromSuperview)
+			native1.Send(selRelease)
+		}()
+		hostLayer1 := native1.Send(selLayer)
+		bgLayer1 := v1.bgLayers[0]
+		selLayer1 := v1.selectionLayer
+
+		s.delete(v1, true)
+		if v1.selectionLayer != 0 || len(v1.bgLayers) != 0 || v1.contentLayer != 0 {
+			t.Fatalf("forgetContent left Go references: sel=%#x bg=%d content=%#x", v1.selectionLayer, len(v1.bgLayers), v1.contentLayer)
+		}
+		if got := bgLayer1.Send(sel("superlayer")); got != hostLayer1 {
+			t.Fatalf("exiting bgLayer detached: superlayer=%#x, want %#x", got, hostLayer1)
+		}
+		if got := selLayer1.Send(sel("superlayer")); got != hostLayer1 {
+			t.Fatalf("exiting selectionLayer detached: superlayer=%#x, want %#x", got, hostLayer1)
+		}
+		if _, selPx, glyphPx := snapshotAndCount(hostLayer1, bgFrame1, size1); selPx == 0 || glyphPx == 0 {
+			t.Fatalf("exiting selected snapshot lost selection or glyphs: sel=%d glyph=%d", selPx, glyphPx)
+		}
+
+		// Case 2: Deleting an unselected text with opaque span background (kept=true)
+		// keeps the pill background painted on the exiting native view.
+		v2, bgFrame2, size2 := makeTextView(2, false)
+		s.views[2] = v2
+		native2 := v2.native.Send(sel("retain"))
+		defer func() {
+			native2.Send(selRemoveFromSuperview)
+			native2.Send(selRelease)
+		}()
+		hostLayer2 := native2.Send(selLayer)
+		bgLayer2 := v2.bgLayers[0]
+
+		s.delete(v2, true)
+		if got := bgLayer2.Send(sel("superlayer")); got != hostLayer2 {
+			t.Fatalf("exiting unselected bgLayer detached: superlayer=%#x, want %#x", got, hostLayer2)
+		}
+		if pillPx, _, glyphPx := snapshotAndCount(hostLayer2, bgFrame2, size2); pillPx == 0 || glyphPx == 0 {
+			t.Fatalf("exiting unselected snapshot lost span background or glyphs: pill=%d glyph=%d", pillPx, glyphPx)
+		}
+	})
+}
