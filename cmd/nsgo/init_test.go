@@ -24,6 +24,7 @@ func TestInitTemplates(t *testing.T) {
 	kinds := slices.Concat(templates, nsgoTemplates)
 	for _, kind := range kinds {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			dir := filepath.Join(t.TempDir(), "app")
 			data := initData{"My App", "dev.nsgo.myapp", "example.com/myapp", "my-app"}
 			if slices.Contains(templates, kind) {

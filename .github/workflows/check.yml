@@ -1,6 +1,6 @@
 name: Check
 
-# Checks Go formatting and builds and vets every target; test.yml runs the tests. A pull request runs one Linux job, Build and vet, which checks the formatting and vets every target but Apple's, the host's packages with their tests, Android host development and an app built by the Go minor below the floor. Apple's targets need cgo against Xcode's SDKs, so a Mac vets them in the merge queue, by hand and for a release, skipping a change that cannot affect them (changes.yml).
+# Checks Go formatting and builds and vets every target; test.yml runs the tests. A pull request runs Changes first and skips Build and vet when every changed file is a docs file; otherwise Build and vet checks formatting and vets the host plus each non-Apple platform's primary architecture. The merge queue and manual runs also vet the secondary non-Apple architectures, Android host development, an app built by the Go minor below the floor, and Apple's targets on macOS (skipping Apple when changes.yml says a change cannot affect them).
 on:
   pull_request:
     # A draft starts no job: its skipped checks count as passed, and marking it ready for review starts them. Converting it back to a draft cancels a run in progress.
@@ -20,8 +20,7 @@ permissions:
 jobs:
   changes:
     name: Changes
-    # Only the Apple job reads it, and a pull request never runs that.
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     uses: ./.github/workflows/changes.yml
 
   # The required check Go formatting. A pull request skips it, which counts as passed, as Build and vet checks the formatting first; the merge queue runs it.
@@ -52,7 +51,8 @@ jobs:
   # The required check Build and vet. go tool nsgo check -target all names the targets a Mac with Go and Xcode builds (cmd/nsgo/build.go, goAndXcodeTargets), and Apple's need cgo against Xcode's SDKs, which Linux has none of. So this job vets the rest and the apple job below only Apple's; a target added to cmd/nsgo/build.go's targets joins one of the two lists.
   check:
     name: Build and vet
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -77,29 +77,37 @@ jobs:
         working-directory: benchmark
       - name: Vet the host's packages and their tests
         run: go tool nsgo check
-      - name: Build and vet every target but Apple's
-        run: go tool nsgo check -target macos_arm64,windows_x64,linux_x64,web,tui,macos_x64,windows_arm64,linux_arm64,android_arm64,harmonyos -jobs 2
+      - name: Build and vet primary non-Apple targets
+        run: go tool nsgo check -target macos_arm64,windows_x64,linux_x64,web,tui,android_arm64,harmonyos -jobs 2
+      - name: Build and vet secondary non-Apple architectures
+        if: github.event_name != 'pull_request'
+        run: go tool nsgo check -target macos_x64,windows_arm64,linux_arm64 -jobs 2
       # The Android host tags build a different set of packages.
       - name: Build and vet Android host development
+        if: github.event_name != 'pull_request'
         env:
           GOFLAGS: -tags=nsgodev,nsgoandroidhost
         run: go tool nsgo check -target macos_arm64,linux_x64,windows_x64 -jobs 2
       # An app's go.mod declares the floor, as nsgo init writes it, so an install
       # older than the floor builds by selecting it. This repeats that on the
       # minor below the floor, where a change that only the floor's toolchain
-      # compiles fails. It comes last, as it installs another Go.
+      # compiles fails. It runs in the merge queue and manual runs, and comes
+      # last as it installs another Go.
       - name: Name the floor and the minor below it
         id: floor
+        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           floor=$(awk '$1 == "go" { print $2; exit }' go.mod)
           printf 'floor=%s\nprevious=1.%d.x\n' "$floor" "$(( $(cut -d. -f2 <<<"$floor") - 1 ))" >> "$GITHUB_OUTPUT"
       - name: Set up the previous minor
+        if: github.event_name != 'pull_request'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ steps.floor.outputs.previous }}
           cache: false
       - name: Build an app that declares the floor
+        if: github.event_name != 'pull_request'
         env:
           FLOOR: ${{ steps.floor.outputs.floor }}
           GOFLAGS: -mod=mod

@@ -53,18 +53,9 @@ jobs:
         run: |
           echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
           echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-      # Vetting compiles every package and its tests' dependencies, which is most of what the test jobs build.
+      # Vetting the host's packages populates GOMODCACHE and the host GOCACHE (~1 GB) used by test.yml and check.yml without crossing GitHub's 10 GB repository cache limit: warming all 13 cross-target builds here produced an ~8 GB Linux cache alone that evicted the macOS, Windows, apt and downloads caches.
       - name: Vet the host's packages
         run: go tool nsgo check
-      # Build and vet in check.yml vets these on Linux.
-      - name: Build and vet every target but Apple's
-        if: runner.os == 'Linux'
-        run: go tool nsgo check -target macos_arm64,windows_x64,linux_x64,web,tui,macos_x64,windows_arm64,linux_arm64,android_arm64,harmonyos -jobs 2
-      - name: Build and vet Android host development
-        if: runner.os == 'Linux'
-        env:
-          GOFLAGS: -tags=nsgodev,nsgoandroidhost
-        run: go tool nsgo check -target macos_arm64,linux_x64,windows_x64 -jobs 2
       - name: Save the Go caches
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

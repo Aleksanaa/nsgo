@@ -205,6 +205,7 @@ func TestTextViewAppLinks(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
 	}
+	t.Parallel()
 	linked := linkedPackagesOf(t, moduleRoot+"/testdata/textview", "darwin", "arm64", "")
 	if !linked["github.com/nsgo-dev/nsgo/base/textview"] {
 		t.Fatal("the text view app links no text view")
@@ -223,6 +224,7 @@ func TestUIAppLinks(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
 	}
+	t.Parallel()
 	for _, tc := range []struct {
 		name, goos, goarch, tags   string
 		unlinkedPkgs, unlinkedSyms []string
@@ -309,6 +311,7 @@ func TestMinimalAppLinks(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
 	}
+	t.Parallel()
 	for _, target := range linkTargets {
 		t.Run(target[0]+"_"+target[1], func(t *testing.T) {
 			t.Parallel()
@@ -328,6 +331,7 @@ func TestMinimalAppLinks(t *testing.T) {
 }
 
 func TestNetworkWatchersLinkOnUse(t *testing.T) {
+	t.Parallel()
 	for _, target := range []struct{ os, arch, backend, loader string }{
 		{"darwin", "arm64", "apple", "loadNetworkAPI"},
 		{"windows", "amd64", "windows", "networkInterfaceChanged"},
@@ -363,6 +367,7 @@ func TestWebSVGLinksNoXML(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
 	}
+	t.Parallel()
 	linked, syms := linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/svgapp", "js", "wasm", "")
 	if linked["encoding/xml"] {
 		t.Error("web app drawing SVG icons links encoding/xml")
@@ -381,6 +386,7 @@ func TestWebSVGLinksNoXML(t *testing.T) {
 // TestAutomationAppLinks verifies that calling automation.Register in ordinary
 // app source brings no automation code into the release.
 func TestAutomationAppLinks(t *testing.T) {
+	t.Parallel()
 	linked := linkedPackagesOf(t, moduleRoot+"/testdata/automation", "darwin", "arm64", "")
 	for _, pkg := range []string{
 		"github.com/nsgo-dev/nsgo/automation",
@@ -559,6 +565,7 @@ func TestDevBuildsLink(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
 	}
+	t.Parallel()
 	for _, target := range linkTargets {
 		t.Run(target[0]+"_"+target[1], func(t *testing.T) {
 			t.Parallel()

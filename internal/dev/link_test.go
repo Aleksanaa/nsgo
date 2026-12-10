@@ -1,6 +1,7 @@
 package dev
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,8 +25,11 @@ func TestReleaseBuildsLinkNoDevClient(t *testing.T) {
 		t.Skip("builds an app twice")
 	}
 	dir := t.TempDir()
-	symbols := func(tags string) string {
-		t.Helper()
+	type buildResult struct {
+		out string
+		err error
+	}
+	buildSymbols := func(tags string) buildResult {
 		bin := filepath.Join(dir, "hello"+tags)
 		args := []string{"build", "-o", bin}
 		if tags != "" {
@@ -34,15 +38,25 @@ func TestReleaseBuildsLinkNoDevClient(t *testing.T) {
 		build := exec.Command("go", append(args, "../../examples/hello")...)
 		build.Env = append(os.Environ(), "GOFLAGS=")
 		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("go build %s: %v\n%s", tags, err, out)
+			return buildResult{err: fmt.Errorf("go build %s: %v\n%s", tags, err, out)}
 		}
 		out, err := exec.Command("go", "tool", "nm", bin).Output()
 		if err != nil {
-			t.Fatalf("go tool nm: %v", err)
+			return buildResult{err: fmt.Errorf("go tool nm: %v", err)}
 		}
-		return string(out)
+		return buildResult{out: string(out)}
 	}
-	release, dev := symbols(""), symbols("nsgodev")
+	relCh := make(chan buildResult, 1)
+	go func() { relCh <- buildSymbols("") }()
+	devRes := buildSymbols("nsgodev")
+	relRes := <-relCh
+	if relRes.err != nil {
+		t.Fatal(relRes.err)
+	}
+	if devRes.err != nil {
+		t.Fatal(devRes.err)
+	}
+	release, dev := relRes.out, devRes.out
 	allSymbols := append(append(slices.Clone(devClientSymbols), devOverlaySymbols...), devCausalSymbols...)
 	for _, s := range allSymbols {
 		if strings.Contains(release, s) {

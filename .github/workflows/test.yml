@@ -886,9 +886,45 @@ jobs:
               find "$reports" -type f -newer "$RUNNER_TEMP/apple-start" \( -name '*.ips' -o -name '*.crash' \) -print -exec cat {} \;
             fi
           done
-  apple-simulator:
+  apple-simulator-iphone:
+    name: Apple simulator (iPhone)
     needs: changes
-    # Runs only in the merge queue, by hand and for a release, never on a pull request: a public repository gets few macOS runners, and pull request runs queued ahead of merge groups made every group time out. A skipped job counts as passed, so the pull request still reaches the queue, and an Apple failure there removes it from the batch. In the queue it still skips a change that cannot affect Apple's targets (changes.yml); a failed changes job runs it. all-jobs runs it whatever the event and the change.
+    # Runs only in the merge queue, by hand and for a release, never on a pull request: a public repository gets few macOS runners, and pull request runs queued ahead of merge groups made every group time out. Split from the iPad and watchOS share so one slow hosted macos-15 VM neither runs two simulators at once nor crosses the job timeout.
+    if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+      - name: Test iPhone simulator suites
+        env:
+          NSGO_SIMULATOR_E2E: "1"
+        run: |
+          # Booting a simulator on a hosted runner takes from about three to ten minutes, and the three cases run in one package, so go test's default ten-minute limit can end the last case before it starts.
+          go tool nsgo test -run '^(TestSimulatorProcessResults|TestIOSSimulatorDevEndToEnd)$' ./cmd/nsgo -- -timeout=25m
+          go tool nsgo test -run '^TestIOSDocumentTypesEndToEnd$' ./cmd/nsgo -- -timeout=15m
+          go tool nsgo test -target ios_simulator -timeout 2m -run '^(TestFoldGeometry|TestSceneReconnectKeepsTheEngine|TestIOSVideoSeekWithSeparateAudio|TestTabBarRetitlesUIKitItemsInPlace|TestTabBarSizeFollowsAttachmentAndPlacement|TestTabBarNativeInsetsFollowPlacement|TestTabBarBadgesNative|TestRichEditorNativeTouchEditMenu|TestRotationPublishesSizeAndSafeAreaTogether|TestImmersiveIOSSystemBars|TestOpenedDocumentIsAnIndependentCoordinatedCopy|TestOpenedDocumentsRefuseDirectoriesAndMissingFiles|TestSceneOpenedDocumentsStaySeparateFromLinks|TestSceneConnectionDocumentsWaitForTheFirstHandler|TestDirectionMirrorsUIKitControls|TestSingleLineInputKeepsOneLine|TestSingleLineInputKeepsToItsContentBox|TestPinnedAwakeOutlastsTheLastDisplayHold)$' ./internal/platform/ios
+          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/websource
+          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/webhistory
+          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/deviceidentity
+          go tool nsgo test -target ios_simulator -timeout 1m -run '^TestKeyCodesFollowPositionsOnIOS$' ./internal/testhost/testdata/keys
+          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/richeditor
+          go tool nsgo test -target ios_simulator -timeout 3m -run '^Test(IOSCaptureIsSRGB|Apple(Content|Native|Image|Scroll)ClipKeepsOuterDecoration|CanvasAtlas(MatchesDrawImageFrom|Sampling)|CanvasImageTint)$' ./internal/testhost/testdata/capture
+          go tool nsgo test -target ios_simulator -timeout 1m -run '^Test((Scroll|List)PastItsEndComesBackToIt|NestedScrollDragOwnership)$' ./nsgotest
+          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/frameclock
+          go tool nsgo test -target ios_simulator -timeout 2m -run '^(TestPressAtFindsZoomedScrollContent|TestPanEndsAtTheLastOffset|TestPinchReportsScaleAndPhase|TestPressesCountConsecutiveClicks)$' ./internal/testhost/testdata/press
+          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/audio
+          go tool nsgo test -target ios_simulator -timeout 1m ./testdata/devtools-geometry
+          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/audiooutput
+          go tool nsgo test -target ios_simulator -timeout 2m ./internal/testhost/testdata/shaderpixels
+
+  apple-simulator-ipad-watch:
+    name: Apple simulator (iPad & watchOS)
+    needs: changes
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
     runs-on: macos-15
     timeout-minutes: 40
@@ -899,15 +935,8 @@ jobs:
           persist-credentials: false
       - name: Set up Go
         uses: ./.github/actions/setup-go
-      - name: Test simulator process results
-        env:
-          NSGO_SIMULATOR_E2E: "1"
+      - name: Test iPad and watchOS simulator suites
         run: |
-
-          # Booting a simulator on a hosted runner takes from about three to ten minutes, and the three cases run in one package, so go test's default ten-minute limit can end the last case before it starts.
-          go tool nsgo test -run '^(TestSimulatorProcessResults|TestIOSSimulatorDevEndToEnd)$' ./cmd/nsgo -- -timeout=25m
-          go tool nsgo test -run '^TestIOSDocumentTypesEndToEnd$' ./cmd/nsgo -- -timeout=15m
-          go tool nsgo test -target ios_simulator -timeout 1m -run '^(TestFoldGeometry|TestSceneReconnectKeepsTheEngine|TestIOSVideoSeekWithSeparateAudio|TestTabBarRetitlesUIKitItemsInPlace|TestTabBarSizeFollowsAttachmentAndPlacement|TestTabBarNativeInsetsFollowPlacement|TestRichEditorNativeTouchEditMenu|TestRotationPublishesSizeAndSafeAreaTogether|TestImmersiveIOSSystemBars|TestOpenedDocumentIsAnIndependentCoordinatedCopy|TestOpenedDocumentsRefuseDirectoriesAndMissingFiles|TestSceneOpenedDocumentsStaySeparateFromLinks|TestSceneConnectionDocumentsWaitForTheFirstHandler|TestDirectionMirrorsUIKitControls|TestSingleLineInputKeepsOneLine|TestSingleLineInputKeepsToItsContentBox|TestPinnedAwakeOutlastsTheLastDisplayHold)$' ./internal/platform/ios
           # An iPhone shows one scene at a time, so the tests of several run on an iPad: the newest iOS runtime's first.
           ipad=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS"))] | sort_by(.key | split("-") | .[1:] | map(tonumber)) | reverse | map(.value[] | select(.deviceTypeIdentifier | contains("iPad"))) | first | .udid')
           # The release run timed out after launch in the first test to open a second scene on a freshly booted iPad (#2431).
@@ -916,28 +945,30 @@ jobs:
           go tool nsgo test -target ios_simulator -device "$ipad" -timeout 1m -run '^(TestSceneDisconnectsWhileTheOtherRuns|TestDiscardingTheLiveSceneKeepsItShowing|TestSceneStatusBarAndOrientationsArePerScene|TestSceneKeyboardInsetFollowsFocus|TestTitledKeyCommandsUseUIKit|TestInputTextCommandKeyCommands|TestNativeSelectionMenuDispatchesAction)$' ./internal/platform/ios
           # iPadOS 26's double-tap interaction on every window cancelled a double tap's second touch.
           go tool nsgo test -target ios_simulator -device "$ipad" -timeout 1m -run '^TestPressesCountConsecutiveClicks$' ./internal/testhost/testdata/press
-          # Without -device, nsgo test takes a booted simulator, which would be the iPad rather than the iPhone the commands below are for.
+          # Shut down the iPad simulator before booting watchOS so both do not contend for the hosted VM.
           xcrun simctl shutdown "$ipad"
-          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/websource
-          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/webhistory
-          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/deviceidentity
-          go tool nsgo test -target ios_simulator -timeout 1m -run '^TestKeyCodesFollowPositionsOnIOS$' ./internal/testhost/testdata/keys
-          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/richeditor
-          go tool nsgo test -target ios_simulator -timeout 2m -run '^Test(IOSCaptureIsSRGB|Apple(Content|Native|Image|Scroll)ClipKeepsOuterDecoration)$' ./internal/testhost/testdata/capture
-          go tool nsgo test -target ios_simulator -timeout 1m -run '^Test((Scroll|List)PastItsEndComesBackToIt|NestedScrollDragOwnership)$' ./nsgotest
-          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/frameclock
-          go tool nsgo test -target ios_simulator -timeout 1m -run '^TestCanvasAtlas(MatchesDrawImageFrom|Sampling)$' ./internal/testhost/testdata/capture
-          go tool nsgo test -target ios_simulator -timeout 1m -run '^TestPressAtFindsZoomedScrollContent$' ./internal/testhost/testdata/press
-          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/audio
-          go tool nsgo test -target ios_simulator -timeout 1m -run '^TestCanvasImageTint$' ./internal/testhost/testdata/capture
-          go tool nsgo test -target ios_simulator -timeout 1m ./testdata/devtools-geometry
-          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/audiooutput
-          go tool nsgo test -target ios_simulator -timeout 2m ./internal/testhost/testdata/shaderpixels
-          go tool nsgo test -target ios_simulator -timeout 1m -run '^(TestPanEndsAtTheLastOffset|TestPinchReportsScaleAndPhase|TestPressesCountConsecutiveClicks)$' ./internal/testhost/testdata/press
-          go tool nsgo test -target ios_simulator -timeout 1m -run '^TestTabBarBadgesNative$' ./internal/platform/ios
           go tool nsgo test -target watchos_simulator -timeout 1m ./internal/platform/watchos
           go tool nsgo test -target watchos_simulator -timeout 1m ./internal/testhost/testdata/deviceidentity
           go tool nsgo test -target watchos_simulator -timeout 1m ./testdata/devtools-geometry
+
+  # The required check apple-simulator: it passes only when both simulator shares passed.
+  apple-simulator:
+    needs: [changes, apple-simulator-iphone, apple-simulator-ipad-watch]
+    if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every part to pass
+        env:
+          IPHONE: ${{ needs.apple-simulator-iphone.result }}
+          IPAD_WATCH: ${{ needs.apple-simulator-ipad-watch.result }}
+        run: |
+          for result in "$IPHONE" "$IPAD_WATCH"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A part of apple-simulator did not pass: $result."
+              exit 1
+            fi
+          done
 
   # The terminal backend on an Intel Mac; the apple job runs it on Apple silicon for a pull request.
   terminal-intel:
