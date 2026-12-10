@@ -4583,6 +4583,10 @@ func (s *surface) applyBatches(budget time.Duration, alone bool) {
 			s.waiting = append(s.waiting, s.batches.Drain()...)
 		}
 		if budget > 0 && time.Since(start) >= budget {
+			s.reapply = false
+			if s.batches.Len() > 0 {
+				s.waiting = append(s.waiting, s.batches.Drain()...)
+			}
 			break
 		}
 	}

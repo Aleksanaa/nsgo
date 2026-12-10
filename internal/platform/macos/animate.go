@@ -58,7 +58,7 @@ func (s *surface) frameRateRange() apple.CAFrameRateRange {
 			maximum = float32(n)
 		}
 	}
-	if s.preferredRate.Preferred > 0 && !s.animating() && s.selecting == nil && s.perf == nil {
+	if s.preferredRate.Preferred > 0 && !s.animating() && !s.held() && s.selecting == nil && s.perf == nil {
 		return s.preferredRate.Clamped(maximum)
 	}
 	return apple.FrameRateRange(maximum)
@@ -115,7 +115,7 @@ func (s *surface) startTicking() {
 // wantedPace is the rate the frame clock need run at: the animations' own
 // when they are all it steps, else the screen's highest.
 func (s *surface) wantedPace() float64 {
-	if s.panelRepickAfter != 0 || s.panelMotion.Active() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || len(s.live) > 0 || s.frameWanted.Load() || s.selecting != nil || s.perf != nil {
+	if s.panelRepickAfter != 0 || s.panelMotion.Active() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || len(s.live) > 0 || s.held() || s.frameWanted.Load() || s.selecting != nil || s.perf != nil {
 		return 0
 	}
 	return s.animator.FrameRate()
@@ -267,7 +267,10 @@ func (s *surface) tick(period time.Duration, linked bool) {
 	if len(s.motions) > 0 {
 		s.revisit()
 	}
-	if s.frameWanted.Swap(false) && s.engine != nil {
+	// Hold the next frame while earlier batches still wait: otherwise
+	// frame-driven producers queue faster than the main thread applies
+	// and input stalls behind the backlog.
+	if len(s.waiting) == 0 && s.frameWanted.Swap(false) && s.engine != nil {
 		var at time.Time
 		if linked && s.link != 0 {
 			at = apple.LinkFrameTime(s.link)
