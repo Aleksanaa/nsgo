@@ -266,14 +266,17 @@ func openHeadlessCanvasEGL() (dpy, ctx, pbuffer uintptr, es bool) {
 			return 0, false
 		}
 		var (
-			c     uintptr
-			useES bool
+			c      uintptr
+			useES  bool
+			config uintptr
+			ok     bool
 		)
-		config, ok := choose(eglOpenGLAPI, eglOpenGLBit)
-		if ok {
-			c = eglCreateContext(cand, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+		if headlessDesktopGL {
+			if config, ok = choose(eglOpenGLAPI, eglOpenGLBit); ok {
+				c = eglCreateContext(cand, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+			}
 		}
-		if c == 0 {
+		if c == 0 && headlessGLES {
 			useES = true
 			if config, ok = choose(eglOpenGLESAPI, eglOpenGLES3Bit); ok {
 				c = eglCreateContext(cand, config, 0, &[]int32{eglContextMajorVersion, 3, eglNone}[0])

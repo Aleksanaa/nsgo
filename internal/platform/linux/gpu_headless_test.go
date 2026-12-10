@@ -8,21 +8,20 @@ import (
 	"testing"
 )
 
-// TestEGLLibrariesLoad holds the check that keeps libepoxy from aborting the process on a host with libepoxy but no libEGL or desktop OpenGL library (#3659).
+// TestEGLLibrariesLoad holds the checks that keep libepoxy from aborting the process on a host with libepoxy but no libEGL, or no library for the API a headless context would use (#3659).
 func TestEGLLibrariesLoad(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		present   []string
-		desktopGL bool
-		want      bool
+		name                 string
+		present              []string
+		egl, desktopGL, gles bool
 	}{
-		{"nothing", nil, true, false},
-		{"no libEGL", []string{"libGL.so.1", "libOpenGL.so.0"}, true, false},
-		{"no desktop GL", []string{"libEGL.so.1"}, true, false},
-		{"libGL", []string{"libEGL.so.1", "libGL.so.1"}, true, true},
-		{"libOpenGL", []string{"libEGL.so.1", "libOpenGL.so.0"}, true, true},
-		{"EGL alone", []string{"libEGL.so.1"}, false, true},
-		{"EGL alone, missing", nil, false, false},
+		{"nothing", nil, false, false, false},
+		{"no libEGL", []string{"libGL.so.1", "libOpenGL.so.0", "libGLESv2.so.2"}, false, true, true},
+		{"EGL alone", []string{"libEGL.so.1"}, true, false, false},
+		{"libGL", []string{"libEGL.so.1", "libGL.so.1"}, true, true, false},
+		{"libOpenGL", []string{"libEGL.so.1", "libOpenGL.so.0"}, true, true, false},
+		{"GLES only", []string{"libEGL.so.1", "libGLESv2.so.2"}, true, false, true},
+		{"all", []string{"libEGL.so.1", "libGL.so.1", "libGLESv2.so.2"}, true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			open := func(name string, _ int) (uintptr, error) {
@@ -31,8 +30,11 @@ func TestEGLLibrariesLoad(t *testing.T) {
 				}
 				return 0, errors.New(name + ": cannot open shared object file")
 			}
-			if got := eglLibrariesLoad(open, tc.desktopGL); got != tc.want {
-				t.Errorf("eglLibrariesLoad(%v, desktopGL %v) = %v, want %v", tc.present, tc.desktopGL, got, tc.want)
+			if got := eglLibraryLoads(open); got != tc.egl {
+				t.Errorf("eglLibraryLoads(%v) = %v, want %v", tc.present, got, tc.egl)
+			}
+			if desktopGL, gles := glLibrariesLoad(open); desktopGL != tc.desktopGL || gles != tc.gles {
+				t.Errorf("glLibrariesLoad(%v) = %v, %v, want %v, %v", tc.present, desktopGL, gles, tc.desktopGL, tc.gles)
 			}
 		})
 	}

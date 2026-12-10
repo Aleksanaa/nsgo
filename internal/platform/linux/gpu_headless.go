@@ -78,6 +78,9 @@ var (
 	eglDestroySurface        func(dpy, surface uintptr) uint32
 	eglHeadlessError         func() int32
 	glFinish                 func()
+
+	// headlessDesktopGL and headlessGLES are whether a headless context of OpenGL or OpenGL ES can be made: libepoxy aborts on a GL call in one whose library is missing.
+	headlessDesktopGL, headlessGLES bool
 )
 
 // loadEGLHeadless binds the EGL functions a headless device makes its context with, through libepoxy, once.
@@ -89,7 +92,11 @@ var (
 func loadEGLHeadless() bool {
 	loadEGLHeadlessOnce.Do(func() {
 		loadEGLHeadlessVal = func() bool {
-			if !eglLibrariesLoad(purego.Dlopen, true) || !loadGPUFuncs() {
+			if !eglLibraryLoads(purego.Dlopen) {
+				return false
+			}
+			headlessDesktopGL, headlessGLES = glLibrariesLoad(purego.Dlopen)
+			if !headlessDesktopGL && !headlessGLES || !loadGPUFuncs() {
 				return false
 			}
 			epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
@@ -124,20 +131,21 @@ func loadEGLHeadless() bool {
 	return loadEGLHeadlessVal
 }
 
-// eglLibrariesLoad reports whether open loads libEGL and, with desktopGL, libGL or libOpenGL. libepoxy opens them itself only on the first EGL or GL call and aborts the process when one is missing, so code that calls through it without a context GTK made checks first and falls back instead (#3659).
-func eglLibrariesLoad(open func(name string, mode int) (uintptr, error), desktopGL bool) bool {
-	if _, err := open("libEGL.so.1", purego.RTLD_NOW); err != nil {
-		return false
-	}
-	if !desktopGL {
-		return true
-	}
+// eglLibraryLoads and glLibrariesLoad report whether open loads libEGL, and libGL or libOpenGL for OpenGL and libGLESv2 for OpenGL ES. libepoxy opens them itself only on the first EGL or GL call and aborts the process when the one it needs is missing, so code that calls through it without a context GTK made checks first and falls back instead (#3659).
+func eglLibraryLoads(open func(name string, mode int) (uintptr, error)) bool {
+	_, err := open("libEGL.so.1", purego.RTLD_NOW)
+	return err == nil
+}
+
+func glLibrariesLoad(open func(name string, mode int) (uintptr, error)) (desktopGL, gles bool) {
 	for _, name := range []string{"libGL.so.1", "libOpenGL.so.0"} {
 		if _, err := open(name, purego.RTLD_NOW); err == nil {
-			return true
+			desktopGL = true
+			break
 		}
 	}
-	return false
+	_, err := open("libGLESv2.so.2", purego.RTLD_NOW)
+	return desktopGL, err == nil
 }
 
 // softwareRenderers are what GL_RENDERER names a rasterizer on the CPU by, which is no hardware GPU.
@@ -146,7 +154,7 @@ var softwareRenderers = []string{"llvmpipe", "softpipe", "swrast", "software ras
 // newGPUHeadless makes an OpenGL device of no view whose surface is width by height pixels of cfg's depth, from any goroutine: OpenGL 3.3 Core where the driver has it, else OpenGL ES 3.0. emit reports its events from its render goroutine. It fails where EGL makes no context or only a software rasterizer, such as Mesa's llvmpipe, draws.
 func newGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent)) (*headlessGPU, error) {
 	if !loadEGLHeadless() {
-		return nil, errors.New("libepoxy, EGL or OpenGL 3.3 is unavailable")
+		return nil, errors.New("libepoxy, EGL or OpenGL is unavailable")
 	}
 	sctx, scancel := context.WithCancel(context.Background())
 	h := &headlessGPU{work: make(chan func(), 64), done: make(chan struct{}), emit: emit, width: int32(width), height: int32(height), sourceCtx: sctx, sourceCancel: scancel}
@@ -188,12 +196,17 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig) error {
 			return fmt.Errorf("EGL has no display (error %#x)", eglHeadlessError())
 		}
 	}
-	es := false
-	config, ok := h.chooseConfig(eglOpenGLAPI, eglOpenGLBit)
-	if ok {
-		h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+	var (
+		es     bool
+		config uintptr
+		ok     bool
+	)
+	if headlessDesktopGL {
+		if config, ok = h.chooseConfig(eglOpenGLAPI, eglOpenGLBit); ok {
+			h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+		}
 	}
-	if h.ctx == 0 {
+	if h.ctx == 0 && headlessGLES {
 		es = true
 		if config, ok = h.chooseConfig(eglOpenGLESAPI, eglOpenGLES3Bit); ok {
 			h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglNone}[0])

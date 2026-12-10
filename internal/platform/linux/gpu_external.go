@@ -31,7 +31,7 @@ func loadEGLImport() bool {
 	loadEGLImportOnce.Do(func() {
 		loadEGLImportVal = func() bool {
 			// GTK may run its context on GLX with no libEGL installed, where eglGetCurrentDisplay through libepoxy would abort.
-			if !eglLibrariesLoad(purego.Dlopen, false) {
+			if !eglLibraryLoads(purego.Dlopen) {
 				return false
 			}
 			epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
