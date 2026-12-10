@@ -182,7 +182,7 @@ func TestKeysCaretAndPasteInAField(t *testing.T) {
 		})
 		return core.View{Style: core.Style{Padding: driver.All(20)}, Children: []core.Node{
 			core.Input{Style: core.Style{Height: driver.Pt(30)}, PasteBehavior: driver.PasteReport,
-				OnCaretMove: func(e core.CaretEvent) { caret.Set(e.Bounds.Size.Height > 0) },
+				OnCaretMove: func(e core.CaretEvent) { caret.Set(e.Frame.Size.Height > 0) },
 				OnPaste:     func(e driver.PasteEvent) { pasted.Set(e.Text) }},
 		}}
 	}

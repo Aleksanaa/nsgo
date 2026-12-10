@@ -509,7 +509,7 @@ type Input struct {
 	// OnCaretMove receives where the caret is while the input has the
 	// focus, whenever it moves: with the selection, and when the text
 	// scrolls or wraps again. Something that opens at the caret, such as
-	// an @-mention's suggestions, anchors to its PageBounds.
+	// an @-mention's suggestions, anchors to its Page.
 	OnCaretMove func(CaretEvent)
 	// OnPaste receives what the user pastes, before the text it inserts
 	// is reported; PasteBehavior PasteReport keeps the text out. Images
