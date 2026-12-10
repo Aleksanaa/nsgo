@@ -10,6 +10,15 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
+// disclosure is the user's open or closed choice for a foldable block.
+type disclosure uint8
+
+const (
+	disclosureNone disclosure = iota
+	disclosureOpen
+	disclosureClosed
+)
+
 // Status is a turn or activity's lifecycle, as the app reports it. A
 // tool finishing does not finish its turn; only Completed folds it.
 type Status uint8
@@ -141,8 +150,7 @@ func (t Turn) Render(cx *core.Scope) core.Node {
 	hold := func() bool {
 		return is(t.HoldOpen) || t.Conversation != nil && !t.Conversation.AtLatest()
 	}
-	// choice is the user's: 0 for none, 1 for open and 2 for closed.
-	choice := core.NewSignal(cx, uint8(0))
+	choice := core.NewSignal(cx, disclosureNone)
 	folded := false
 	open := core.NewMemo(cx, func() bool {
 		// A search unfolds the turn without a choice of the user's, which its rules take up again once it closes.
@@ -150,8 +158,8 @@ func (t Turn) Render(cx *core.Scope) core.Node {
 			return true
 		}
 		held := hold()
-		if c := choice.Get(); c != 0 {
-			return c == 1
+		if c := choice.Get(); c != disclosureNone {
+			return c == disclosureOpen
 		}
 		if t.Status() != Completed || !final() {
 			folded = false
@@ -177,9 +185,9 @@ func (t Turn) Render(cx *core.Scope) core.Node {
 	toggle := func() {
 		o := open.GetUntracked()
 		if o {
-			choice.Set(2)
+			choice.Set(disclosureClosed)
 		} else {
-			choice.Set(1)
+			choice.Set(disclosureOpen)
 		}
 		t.Conversation.StopFollowing()
 	}
@@ -313,11 +321,10 @@ func chatStep(cx *core.Scope, s func() Step, live func() bool, conversation *Con
 // rows. It is open while live until the user chooses otherwise.
 func chatActivityGroup(cx *core.Scope, s func() Step, live func() bool, conversation *ConversationState) core.Node {
 	colors := tonesOf(cx)
-	// choice is the user's: 0 for none, 1 for open and 2 for closed.
-	choice := core.NewSignal(cx, uint8(0))
+	choice := core.NewSignal(cx, disclosureNone)
 	open := func() bool {
-		if c := choice.Get(); c != 0 {
-			return c == 1
+		if c := choice.Get(); c != disclosureNone {
+			return c == disclosureOpen
 		}
 		return live()
 	}
@@ -326,9 +333,9 @@ func chatActivityGroup(cx *core.Scope, s func() Step, live func() bool, conversa
 		base.Button{Expanded: open, LabelFunc: title,
 			OnPress: func(core.PressEvent) {
 				if core.Untracked(cx, open) {
-					choice.Set(2)
+					choice.Set(disclosureClosed)
 				} else {
-					choice.Set(1)
+					choice.Set(disclosureOpen)
 				}
 				conversation.StopFollowing()
 			},

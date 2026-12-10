@@ -95,8 +95,7 @@ func (r Reasoning) Render(cx *core.Scope) core.Node {
 		}
 		return locales.ThoughtFor(cx, seconds())
 	}
-	// choice is the user's: 0 for none, 1 for open and 2 for closed.
-	choice := core.NewSignal(cx, uint8(0))
+	choice := core.NewSignal(cx, disclosureNone)
 	folded := false
 	open := core.NewMemo(cx, func() bool {
 		// A search unfolds the reasoning without a choice of the user's, which its rules take up again once it closes.
@@ -104,8 +103,8 @@ func (r Reasoning) Render(cx *core.Scope) core.Node {
 			return true
 		}
 		held := is(r.HoldOpen) || r.Conversation != nil && !r.Conversation.AtLatest()
-		if c := choice.Get(); c != 0 {
-			return c == 1
+		if c := choice.Get(); c != disclosureNone {
+			return c == disclosureOpen
 		}
 		if running() {
 			folded = false
@@ -118,9 +117,9 @@ func (r Reasoning) Render(cx *core.Scope) core.Node {
 	})
 	toggle := func() {
 		if open.GetUntracked() {
-			choice.Set(2)
+			choice.Set(disclosureClosed)
 		} else {
-			choice.Set(1)
+			choice.Set(disclosureOpen)
 		}
 		r.Conversation.StopFollowing()
 	}
