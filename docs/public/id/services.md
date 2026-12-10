@@ -113,7 +113,7 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest` bisa membatalkan atau menunda keluar, misalnya untuk menanyakan perubahan yang belum disimpan. `Forced()` bernilai true saat logout, ketika tidak bisa menunggu.
+- `desktop.OnQuitRequest` bisa membatalkan atau menunda keluar, misalnya untuk menanyakan perubahan yang belum disimpan. `Forced()` bernilai true saat logout dan saat installer atau uninstaller Windows menutup aplikasi, ketika tidak bisa menunggu.
 - `cx.OnKey` mengikat pintasan keyboard; `core.KeyOptions` mengatur di mana ia berlaku.
 - `cx.OnOpenFiles` menerima dokumen yang dibuka dengan aplikasi.
 - `desktop.FrontmostApp` memberi tahu aplikasi mana yang ada di depan, untuk peliharaan desktop dan pelacak waktu.

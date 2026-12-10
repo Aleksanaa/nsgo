@@ -13,6 +13,7 @@ type Manifest struct {
 	ID, Name, Version, Exe, Publisher string
 	ARM64, Command, Uninstall         bool
 	Files, Dirs                       []string
+	BeforeUninstall                   []string // arguments the uninstaller runs Exe with before removing anything
 	FileTypes                         []FileType
 	URLSchemes                        []string
 	Names                             []Name

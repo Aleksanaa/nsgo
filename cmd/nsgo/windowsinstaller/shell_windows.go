@@ -186,35 +186,6 @@ func imageInDirectory(handle uintptr, dir string) bool {
 	// The temporary uninstaller must leave its waiting original alive.
 	return err == nil && filepath.IsLocal(relative) && !strings.EqualFold(relative, "Uninstall.exe")
 }
-func closeInstalledProcesses(pids []uint32, dir string) error {
-	for _, pid := range pids {
-		handle, _, err := kernel32.NewProc("OpenProcess").Call(0x101001, 0, uintptr(pid)) // terminate and wait
-		if handle == 0 {
-			if err == syscall.Errno(87) {
-				continue
-			}
-			return err
-		}
-		// Recheck through the handle we will terminate: the app may have exited and Windows reused its PID while the user answered a prompt.
-		if !imageInDirectory(handle, dir) {
-			syscall.CloseHandle(syscall.Handle(handle))
-			continue
-		}
-		ok, _, err := kernel32.NewProc("TerminateProcess").Call(handle, 0)
-		if ok != 0 {
-			result, _, _ := kernel32.NewProc("WaitForSingleObject").Call(handle, 5000)
-			if result != 0 {
-				ok = 0
-				err = fmt.Errorf("the running app did not exit")
-			}
-		}
-		syscall.CloseHandle(syscall.Handle(handle))
-		if ok == 0 {
-			return err
-		}
-	}
-	return nil
-}
 
 // temporaryUninstaller keeps Windows' image lock off the installed files. The original waits for the child's result; a bounded batch then removes the two locked images.
 func temporaryUninstaller(self, dir string, silent bool, language uint16) error {

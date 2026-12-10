@@ -33,6 +33,19 @@ windows:
 - Một bản `@2x` giữ nền ảnh đĩa sắc nét. Chừa chỗ cho icon ứng dụng ở một phần tư từ trái và Applications ở một phần tư từ phải.
 - Gói Linux ghi siêu dữ liệu AppStream từ `linux.summary` và `linux.license`, để trung tâm phần mềm liệt kê ứng dụng. Tệp trong `linux.share` được cài vào `/usr/share`, như completion của shell.
 
+## Thoát và gỡ cài đặt trên Windows
+
+Trình cài đặt và trình gỡ cài đặt yêu cầu ứng dụng đang chạy thoát, như khi đăng xuất, nên các hàm `OnQuit` và `Cleanup` của nó được chạy; ứng dụng vẫn chạy sau vài giây sẽ bị kết thúc. Ứng dụng thay đổi hệ thống, chẳng hạn ẩn thanh tác vụ, cũng có thể nêu các tham số mà trình gỡ cài đặt dùng để chạy nó nhằm khôi phục lại:
+
+```yaml
+windows:
+  before_uninstall: [--restore]  # the uninstaller runs <name>.exe --restore before it removes the app
+```
+
+- Lệnh chạy sau khi ứng dụng đã thoát, kể cả khi ứng dụng không chạy và với `/S`. Hãy xử lý tham số trong `main` trước `nsgo.Run` rồi thoát.
+- Việc gỡ cài đặt vẫn tiếp tục khi lệnh thất bại; sau 10 giây lệnh sẽ bị kết thúc.
+- Gỡ cài đặt sẽ xóa mục khởi động cùng đăng nhập do `desktop.SetLaunchAtLogin` tạo; cài phiên bản mới thì giữ lại.
+
 ## Lệnh
 
 Cung cấp chương trình dòng lệnh cạnh ứng dụng, mỗi chương trình từ một package main của Go:

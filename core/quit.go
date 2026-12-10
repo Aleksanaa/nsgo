@@ -29,7 +29,7 @@ type QuitRequest struct {
 	answer   func(bool)
 }
 
-// Forced reports whether the system is ending the session, as at logout, restart or shutdown.
+// Forced reports whether the app must quit: the system is ending the session, as at logout, restart or shutdown, or NSGo's Windows setup or uninstaller is closing the app.
 func (q *QuitRequest) Forced() bool { return q != nil && q.forced }
 
 // Cancel keeps the app running. It has an effect in a user quit's request handler.

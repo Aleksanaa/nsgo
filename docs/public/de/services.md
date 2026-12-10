@@ -113,7 +113,7 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest` kann ein Beenden abbrechen oder verzögern, etwa um nach ungesicherten Änderungen zu fragen. `Forced()` ist beim Abmelden true, wenn es nicht warten kann.
+- `desktop.OnQuitRequest` kann ein Beenden abbrechen oder verzögern, etwa um nach ungesicherten Änderungen zu fragen. `Forced()` ist true beim Abmelden und wenn ein Windows-Setup oder -Deinstallationsprogramm die App schließt, wenn es nicht warten kann.
 - `cx.OnKey` bindet ein Tastaturkürzel; `core.KeyOptions` legt fest, wo es wirkt.
 - `cx.OnOpenFiles` empfängt Dokumente, die mit der App geöffnet wurden.
 - `desktop.FrontmostApp` sagt, welche App vorne ist, für Desktop-Haustiere und Zeiterfassungen.

@@ -517,6 +517,15 @@ func (c *Config) validateURLSchemes() error {
 	return nil
 }
 
+func (c *Config) validateBeforeUninstall() error {
+	for i, arg := range c.Windows.BeforeUninstall {
+		if strings.TrimSpace(arg) == "" || strings.ContainsRune(arg, 0) {
+			return fmt.Errorf("windows.before_uninstall entry %d is blank; list the arguments the uninstaller runs the app with, such as [--restore]", i+1)
+		}
+	}
+	return nil
+}
+
 func (c *Config) validateAppLinks() error {
 	seen := map[string]bool{}
 	for i, raw := range c.AppLinks {

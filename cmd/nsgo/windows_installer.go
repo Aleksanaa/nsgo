@@ -21,7 +21,7 @@ var windowsInstallerSources embed.FS
 
 // buildGoWindowsInstaller builds both programs with the same Go toolchain as the app. The signed uninstaller is an ordinary payload member, so no host-side Windows compiler or post-link uninstaller hook is needed.
 func buildGoWindowsInstaller(ctx context.Context, p *project, dir, arch string, d *windowsInstallerData) (string, error) {
-	m := windowsinstaller.Manifest{ID: p.ID, Name: d.Name, Version: p.Version, Exe: d.Exe, Publisher: d.Publisher, ARM64: d.ARM64, Command: d.Command, URLSchemes: d.URLSchemes}
+	m := windowsinstaller.Manifest{ID: p.ID, Name: d.Name, Version: p.Version, Exe: d.Exe, Publisher: d.Publisher, ARM64: d.ARM64, Command: d.Command, URLSchemes: d.URLSchemes, BeforeUninstall: p.Windows.BeforeUninstall}
 	for _, name := range d.Files {
 		m.Files = append(m.Files, strings.ReplaceAll(name, `\`, "/"))
 	}

@@ -33,6 +33,19 @@ windows:
 - Kembaran `@2x` menjaga latar disk image tetap tajam. Sisakan ruang untuk ikon aplikasi seperempat dari kiri dan Applications seperempat dari kanan.
 - Paket Linux menulis metadata AppStream dari `linux.summary` dan `linux.license`, agar pusat perangkat lunak mencantumkan aplikasi. File di `linux.share` terpasang di bawah `/usr/share`, seperti completion shell.
 
+## Keluar dan menghapus instalasi di Windows
+
+Installer dan uninstaller meminta aplikasi yang berjalan untuk keluar, seperti saat logout, sehingga fungsi `OnQuit` dan `Cleanup`-nya berjalan; yang masih berjalan setelah beberapa detik dihentikan. Aplikasi yang mengubah sistem, misalnya menyembunyikan taskbar, juga dapat menyebutkan argumen yang dipakai uninstaller untuk menjalankannya guna mengembalikan keadaan:
+
+```yaml
+windows:
+  before_uninstall: [--restore]  # the uninstaller runs <name>.exe --restore before it removes the app
+```
+
+- Perintah berjalan setelah aplikasi keluar, juga ketika aplikasi tidak sedang berjalan dan dengan `/S`. Tangani argumennya di `main` sebelum `nsgo.Run`, lalu keluar.
+- Penghapusan tetap berlanjut bila perintah gagal; setelah 10 detik perintah dihentikan.
+- Penghapusan menghilangkan entri login yang dibuat `desktop.SetLaunchAtLogin`; memasang versi baru mempertahankannya.
+
 ## Perintah
 
 Kirim program baris perintah bersama aplikasi, masing-masing dari paket main Go:

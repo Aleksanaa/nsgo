@@ -35,6 +35,7 @@ build:
 # apple: { info: { NSCameraUsageDescription: Scans receipts. } }
 # linux: { share: packaging/share }  # files the Linux packages install under /usr/share, such as metainfo/<id>.metainfo.xml
 # commands: [{ name: hello-cli, package: ./cmd/hello-cli }]  # command-line programs the desktop packages ship beside the app; windows: { path: true } puts them on Path
+# windows: { before_uninstall: [--restore] }  # the uninstaller runs <name>.exe --restore before it removes the app
 # release: { github: me/hello, tag_prefix: v }
 # updates: { key: <public key from nsgo keygen> }
 # store: { dir: store }       # YAML and Markdown store listings per language
@@ -73,6 +74,8 @@ Set `build.release_tags: [release]` to select Go files guarded by `//go:build re
 For offline packaging CI, use `nsgo fetch -target linux_x64` (or the targets you build) to list cache filenames, URLs and SHA-256 pins without downloading. Place the files under those names in `NSGO_DOWNLOADS_DIR` before building. [Pinned packaging downloads](https://nsgo.dev/docs/building.md#pinned-packaging-downloads)
 
 Keep secrets out of `resources/` and `mobile.asset_packs`: packaging skips dotfiles and fails on symlinks, credential-like filenames and PEM private-key headers. For safe files that need an exception, set `build.allow_resources` to exact paths relative to `nsgo.yaml`, such as `resources/.well-known/`; symlinks cannot be allowed. [Bundled assets](https://nsgo.dev/docs/files.md#bundled-assets)
+
+The Windows setup and uninstaller quit a running app through a forced quit (`q.Forced()`), so undo system changes in `OnQuit` or `Cleanup`; for an app that crashed or is not running, set `windows.before_uninstall` to the arguments the uninstaller runs it with, and handle them in `main` before `nsgo.Run` within 10 seconds. [Quit and uninstall on Windows](https://nsgo.dev/docs/building/installers.md#quit-and-uninstall-on-windows)
 
 On a headless Mac, set `build.skip_installers: [macos]` or pass `-skip-installers=macos` to keep the signed `.app` and build the other desktop installers without mounting a DMG. Set top-level `package` in `nsgo.yaml` to override `PackageSlug` (installer filenames, `.deb`/Arch package names, `/opt/<slug>` and `/usr/bin/<slug>`) when `name` has no ASCII words or collides with a `commands` entry. [Installers](https://nsgo.dev/docs/building/installers.md)
 

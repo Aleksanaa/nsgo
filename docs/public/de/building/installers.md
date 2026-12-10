@@ -33,6 +33,19 @@ windows:
 - Ein `@2x`-Zwilling hält den Hintergrund des Disk-Images scharf. Lass Platz für das App-Icon ein Viertel von links und für Programme ein Viertel von rechts.
 - Linux-Pakete schreiben AppStream-Metadaten aus `linux.summary` und `linux.license`, damit Software-Center die App listen. Dateien in `linux.share` werden unter `/usr/share` installiert, etwa Shell-Vervollständigungen.
 
+## Beenden und Deinstallieren unter Windows
+
+Setup und Deinstallationsprogramm bitten eine laufende App wie beim Abmelden, sich zu beenden, sodass ihre `OnQuit`- und `Cleanup`-Funktionen laufen; läuft sie nach einigen Sekunden noch, wird sie beendet. Eine App, die das System verändert, etwa die Taskleiste ausblendet, kann außerdem die Argumente nennen, mit denen das Deinstallationsprogramm sie startet, um alles zurückzusetzen:
+
+```yaml
+windows:
+  before_uninstall: [--restore]  # the uninstaller runs <name>.exe --restore before it removes the app
+```
+
+- Der Befehl läuft, nachdem sich die App beendet hat, auch wenn sie nicht lief und mit `/S`. Behandle das Argument in `main` vor `nsgo.Run` und beende dann.
+- Die Deinstallation geht weiter, wenn der Befehl scheitert; nach 10 Sekunden wird er beendet.
+- Die Deinstallation entfernt den Anmeldeeintrag, den `desktop.SetLaunchAtLogin` angelegt hat; die Installation einer neuen Version behält ihn.
+
 ## Befehle
 
 Liefere Kommandozeilenprogramme neben der App aus, jedes aus einem Go-main-Paket:

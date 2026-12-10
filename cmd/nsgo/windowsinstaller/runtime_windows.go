@@ -103,6 +103,12 @@ func Run(m Manifest) int {
 				if err := stopApp(shown, dir, w, o.silent); err != nil {
 					return err
 				}
+				if registered {
+					runBeforeUninstall(m, dir) // else the app lives on elsewhere, and what the command undoes is its
+				}
+				if err := removeLoginEntry(m, dir); err != nil {
+					return err
+				}
 				if !registered {
 					return RemoveFiles(dir, m, true)
 				}

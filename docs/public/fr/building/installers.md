@@ -33,6 +33,19 @@ windows:
 - Un jumeau `@2x` garde net le fond de l'image disque. Laissez de la place pour l'icône de l'application à un quart depuis la gauche et pour Applications à un quart depuis la droite.
 - Les paquets Linux écrivent des métadonnées AppStream depuis `linux.summary` et `linux.license`, pour que les logithèques listent l'application. Les fichiers de `linux.share` s'installent sous `/usr/share`, comme les complétions de shell.
 
+## Quitter et désinstaller sous Windows
+
+L'installeur et le désinstalleur demandent à une application en cours de quitter, comme à la déconnexion, si bien que ses fonctions `OnQuit` et `Cleanup` s'exécutent ; si elle tourne encore après quelques secondes, elle est arrêtée. Une application qui modifie le système, par exemple en masquant la barre des tâches, peut aussi indiquer les arguments avec lesquels le désinstalleur la lance pour tout remettre en place :
+
+```yaml
+windows:
+  before_uninstall: [--restore]  # the uninstaller runs <name>.exe --restore before it removes the app
+```
+
+- La commande s'exécute une fois l'application quittée, même si elle ne tournait pas et avec `/S`. Traitez l'argument dans `main` avant `nsgo.Run`, puis quittez.
+- La désinstallation continue si la commande échoue ; au bout de 10 secondes, elle l'arrête.
+- La désinstallation supprime l'entrée d'ouverture de session créée par `desktop.SetLaunchAtLogin` ; l'installation d'une nouvelle version la garde.
+
 ## Commandes
 
 Livrez des programmes en ligne de commande à côté de l'application, chacun depuis un package main Go :

@@ -113,7 +113,7 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest`는 저장하지 않은 변경을 묻는 등 종료를 취소하거나 미룰 수 있습니다. 로그아웃 때는 `Forced()`가 true여서 기다릴 수 없습니다.
+- `desktop.OnQuitRequest`는 저장하지 않은 변경을 묻는 등 종료를 취소하거나 미룰 수 있습니다. 로그아웃 때와 Windows 설치 프로그램이나 제거 프로그램이 앱을 닫을 때는 `Forced()`가 true여서 기다릴 수 없습니다.
 - `cx.OnKey`는 키보드 단축키를 연결하고, `core.KeyOptions`로 적용 범위를 정합니다.
 - `cx.OnOpenFiles`는 앱으로 연 문서를 받습니다.
 - `desktop.FrontmostApp`은 맨 앞의 앱을 알려 주어 데스크톱 펫이나 시간 기록에 쓰입니다.

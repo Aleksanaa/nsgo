@@ -479,6 +479,7 @@ func TestLoadValidationErrors(t *testing.T) {
 		{"bad build tag", "name: App\nbuild: {tags: ['bad tag']}\n", "build.tags"},
 		{"bad target", "name: App\nbuild: {targets: [amiga]}\n", "unknown target"},
 		{"bad i18n coverage", "name: App\ni18n: {coverage: strict}\n", "i18n.coverage"},
+		{"blank uninstall argument", "name: App\nwindows: { before_uninstall: [--restore, \"\"] }\n", "windows.before_uninstall entry 2 is blank"},
 		{"bad url scheme", "name: App\nurl_schemes: [https]\n", "belongs to the system"},
 		{"bad app link", "name: App\napp_links: ['https://example.com']\n", "app_links[0]"},
 		{"bad cloud container", "name: App\ncloud: {containers: [example.container]}\n", `must start with "iCloud."`},

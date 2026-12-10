@@ -113,7 +113,7 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest` peut annuler ou retarder la fermeture, par exemple pour demander à propos des modifications non enregistrées. `Forced()` vaut true à la déconnexion, quand il ne peut pas attendre.
+- `desktop.OnQuitRequest` peut annuler ou retarder la fermeture, par exemple pour demander à propos des modifications non enregistrées. `Forced()` vaut true à la déconnexion et quand un installeur ou désinstalleur Windows ferme l'application, quand il ne peut pas attendre.
 - `cx.OnKey` lie un raccourci clavier ; `core.KeyOptions` fixe où il fonctionne.
 - `cx.OnOpenFiles` reçoit les documents ouverts avec l'application.
 - `desktop.FrontmostApp` dit quelle application est au premier plan, pour les compagnons de bureau et les suivis de temps.

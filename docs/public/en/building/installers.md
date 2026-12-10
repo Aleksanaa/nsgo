@@ -33,6 +33,19 @@ windows:
 - A `@2x` twin keeps the disk image's background sharp. Leave room for the app's icon a quarter in from the left and Applications a quarter in from the right.
 - Linux packages write AppStream metadata from `linux.summary` and `linux.license`, so software centers list the app. Files in `linux.share` install under `/usr/share`, such as shell completions.
 
+## Quit and uninstall on Windows
+
+The setup and the uninstaller ask a running app to quit, as a logout does, so its `OnQuit` and `Cleanup` functions run; one still running after a few seconds is ended. An app that changes the system, such as by hiding the taskbar, can also name the arguments the uninstaller runs it with to put things back:
+
+```yaml
+windows:
+  before_uninstall: [--restore]  # the uninstaller runs <name>.exe --restore before it removes the app
+```
+
+- The command runs after the app has quit, also when it was not running and with `/S`. Handle the argument in `main` before `nsgo.Run`, then exit.
+- The uninstall goes on when the command fails, or ends it after 10 seconds.
+- Uninstalling removes the login entry `desktop.SetLaunchAtLogin` made; installing a new version keeps it.
+
 ## Commands
 
 Ship command-line programs beside the app, each from a Go main package:

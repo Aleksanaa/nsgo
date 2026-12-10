@@ -33,6 +33,19 @@ windows:
 - 背景图配一张 `@2x` 版本，在 Retina 屏上保持清晰。左边四分之一处放应用图标，右边四分之一处放"应用程序"，请留出位置。
 - Linux 软件包会根据 `linux.summary` 和 `linux.license` 写出 AppStream 元数据，让软件中心列出应用。`linux.share` 中的文件会安装到 `/usr/share` 下，比如 shell 补全。
 
+## 在 Windows 上退出与卸载
+
+安装程序和卸载程序会像注销时那样请正在运行的应用退出，让它的 `OnQuit` 和 `Cleanup` 函数运行；几秒后仍未退出的应用会被强制结束。会改动系统的应用，比如隐藏任务栏的，还可以写明卸载程序用哪些参数运行它来恢复原状：
+
+```yaml
+windows:
+  before_uninstall: [--restore]  # 卸载程序在删除应用之前运行 <name>.exe --restore
+```
+
+- 命令在应用退出之后运行，应用没在运行和使用 `/S` 时也会运行。请在 `main` 里 `nsgo.Run` 之前处理这个参数，然后退出。
+- 命令失败时卸载照常继续；超过 10 秒会结束命令，再继续卸载。
+- 卸载会删除 `desktop.SetLaunchAtLogin` 写的登录启动项；安装新版本时会保留。
+
 ## 命令
 
 随应用发布命令行程序，每个来自一个 Go main 包：

@@ -1,0 +1,7 @@
+name: NSGoInstalledApp
+id: dev.nsgo.test.installedapp
+version: 1.0.0
+windows:
+  before_uninstall: [--restore, "two words"]
+build:
+  targets: [windows_x64]

@@ -33,6 +33,19 @@ windows:
 - Una versión `@2x` mantiene nítido el fondo de la imagen de disco. Deja espacio para el icono de la app a un cuarto desde la izquierda y para Aplicaciones a un cuarto desde la derecha.
 - Los paquetes de Linux escriben metadatos AppStream a partir de `linux.summary` y `linux.license`, para que los centros de software listen la app. Los archivos de `linux.share` se instalan bajo `/usr/share`, como completados de la shell.
 
+## Salir y desinstalar en Windows
+
+El instalador y el desinstalador piden a una app en ejecución que salga, como al cerrar sesión, así que se ejecutan sus funciones `OnQuit` y `Cleanup`; si sigue en ejecución tras unos segundos, se termina. Una app que cambia el sistema, por ejemplo ocultando la barra de tareas, también puede indicar los argumentos con los que el desinstalador la ejecuta para dejarlo como estaba:
+
+```yaml
+windows:
+  before_uninstall: [--restore]  # the uninstaller runs <name>.exe --restore before it removes the app
+```
+
+- El comando se ejecuta después de que la app haya salido, también si no estaba en ejecución y con `/S`. Trata el argumento en `main` antes de `nsgo.Run` y termina.
+- La desinstalación continúa si el comando falla; a los 10 segundos lo termina.
+- Desinstalar elimina la entrada de inicio de sesión que creó `desktop.SetLaunchAtLogin`; instalar una versión nueva la conserva.
+
 ## Comandos
 
 Distribuye programas de línea de comandos junto a la app, cada uno desde un paquete main de Go:

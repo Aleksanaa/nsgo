@@ -113,7 +113,7 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest` 可以取消或推迟退出，比如询问未保存的修改。注销时 `Forced()` 为 true，不能等待。
+- `desktop.OnQuitRequest` 可以取消或推迟退出，比如询问未保存的修改。注销时，以及 Windows 安装程序或卸载程序关闭应用时，`Forced()` 为 true，不能等待。
 - `cx.OnKey` 绑定快捷键；`core.KeyOptions` 设置它在哪里生效。
 - `cx.OnOpenFiles` 接收用应用打开的文档。
 - `desktop.FrontmostApp` 说明哪个应用在最前面，用于桌面宠物和时间记录工具。

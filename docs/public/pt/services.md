@@ -113,7 +113,7 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest` pode cancelar ou adiar o fechamento, por exemplo para perguntar sobre mudanças não salvas. `Forced()` é true no logout, quando não dá para esperar.
+- `desktop.OnQuitRequest` pode cancelar ou adiar o fechamento, por exemplo para perguntar sobre mudanças não salvas. `Forced()` é true no logout e quando um instalador ou desinstalador do Windows fecha o app, quando não dá para esperar.
 - `cx.OnKey` associa um atalho de teclado; `core.KeyOptions` define onde ele funciona.
 - `cx.OnOpenFiles` recebe documentos abertos com o app.
 - `desktop.FrontmostApp` diz qual app está na frente, para mascotes de desktop e rastreadores de tempo.

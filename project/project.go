@@ -695,11 +695,13 @@ type MacOSConfig struct {
 
 // WindowsConfig is nsgo.yaml's windows section.
 type WindowsConfig struct {
-	CommandLine        bool               `yaml:"command_line"`
-	Path               bool               `yaml:"path"`
-	Publisher          string             `yaml:"publisher"`
-	InstallerIcon      string             `yaml:"installer_icon"`
-	UninstallerIcon    string             `yaml:"uninstaller_icon"`
+	CommandLine     bool   `yaml:"command_line"`
+	Path            bool   `yaml:"path"`
+	Publisher       string `yaml:"publisher"`
+	InstallerIcon   string `yaml:"installer_icon"`
+	UninstallerIcon string `yaml:"uninstaller_icon"`
+	// BeforeUninstall are the arguments the uninstaller runs the installed app with before it removes anything, such as [--restore].
+	BeforeUninstall    []string           `yaml:"before_uninstall"`
 	DeviceCapabilities []string           `yaml:"device_capabilities"`
 	Store              WindowsStoreConfig `yaml:"store"`
 }
@@ -1073,6 +1075,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateURLSchemes(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateBeforeUninstall(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateAppLinks(); err != nil {

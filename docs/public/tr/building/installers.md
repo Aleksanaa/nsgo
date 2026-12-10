@@ -33,6 +33,19 @@ windows:
 - Bir `@2x` ikizi disk görüntüsünün arka planını keskin tutar. Uygulamanın simgesi için soldan dörtte bir, Uygulamalar için sağdan dörtte bir yer bırakın.
 - Linux paketleri, yazılım merkezlerinin uygulamayı listelemesi için `linux.summary` ve `linux.license`'tan AppStream meta verisi yazar. `linux.share` içindeki dosyalar, kabuk tamamlamaları gibi `/usr/share` altına kurulur.
 
+## Windows'ta kapatma ve kaldırma
+
+Kurulum ve kaldırıcı, çalışan uygulamadan oturum kapatılırken olduğu gibi kapanmasını ister; böylece `OnQuit` ve `Cleanup` işlevleri çalışır. Birkaç saniye sonra hâlâ çalışan uygulama sonlandırılır. Görev çubuğunu gizlemek gibi sistemi değiştiren bir uygulama, eski hâline döndürmek için kaldırıcının onu hangi argümanlarla çalıştıracağını da belirtebilir:
+
+```yaml
+windows:
+  before_uninstall: [--restore]  # the uninstaller runs <name>.exe --restore before it removes the app
+```
+
+- Komut uygulama kapandıktan sonra çalışır; uygulama çalışmıyorken ve `/S` ile de çalışır. Argümanı `main` içinde `nsgo.Run` öncesinde işleyin ve çıkın.
+- Komut başarısız olursa kaldırma sürer; 10 saniye sonra komutu sonlandırır.
+- Kaldırma, `desktop.SetLaunchAtLogin` ile oluşan oturum açma girdisini siler; yeni sürüm kurmak onu korur.
+
 ## Komutlar
 
 Her biri bir Go main paketinden gelen komut satırı programlarını uygulamanın yanında dağıtın:

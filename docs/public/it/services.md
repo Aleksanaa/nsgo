@@ -113,7 +113,7 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest` può annullare o ritardare la chiusura, per esempio per chiedere delle modifiche non salvate. `Forced()` è true al logout, quando non può aspettare.
+- `desktop.OnQuitRequest` può annullare o ritardare la chiusura, per esempio per chiedere delle modifiche non salvate. `Forced()` è true al logout e quando un installer o disinstallatore Windows chiude l'app, quando non può aspettare.
 - `cx.OnKey` collega una scorciatoia da tastiera; `core.KeyOptions` imposta dove funziona.
 - `cx.OnOpenFiles` riceve i documenti aperti con l'app.
 - `desktop.FrontmostApp` dice quale app è in primo piano, per animaletti da scrivania e contatori di tempo.

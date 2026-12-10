@@ -126,6 +126,7 @@ build:
 # android: { loopback_cleartext: true }  # 允許 APK 和 App Bundle 透過明文 HTTP 訪問迴環地址
 # windows: { command_line: true }  # 新增 <name>.com 控制檯伴侶，把引數和標準流轉給 <name>.exe；store 構建不含
 # windows: { publisher: Example Ltd }  # Windows 可執行檔案的詳細資訊、安裝程式和解除安裝項顯示的釋出者；省略時為 windows.store.publisher_name
+# windows: { before_uninstall: [--restore] }  # 解除安裝程式在刪除應用程式之前執行 <name>.exe --restore
 # linux: { maintainer: "Jane Doe <jane@example.com>" }  # Linux 軟體包的維護者，省略時為應用名
 # linux: { categories: [Office, Dictionary] }  # 應用桌面入口的 freedesktop 選單分類，至少有一個 Office、Utility、Game 這樣的主分類，否則選單把它歸到“其他”；自定義分類以 X- 開頭
 # linux: { depends: { deb: [gstreamer1.0-plugins-good], arch: [gst-plugins-good] }, recommends: { deb: [gstreamer1.0-libav], arch: ["gst-libav: H.264 and AAC video"] } }  # .deb 和 Arch 軟體包在 GTK 4 和 WebKitGTK 6 之外還依賴和推薦的包，按 dpkg 或 pacman 的寫法填寫

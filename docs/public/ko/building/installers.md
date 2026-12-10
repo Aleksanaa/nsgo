@@ -33,6 +33,19 @@ windows:
 - 배경 그림에 `@2x` 버전을 두면 Retina에서 선명합니다. 왼쪽 4분의 1에 앱 아이콘, 오른쪽 4분의 1에 응용 프로그램이 오니 자리를 비워 두세요.
 - Linux 패키지는 `linux.summary`와 `linux.license`로 AppStream 메타데이터를 써서 소프트웨어 센터에 실립니다. `linux.share`의 파일은 셸 완성 등으로 `/usr/share` 아래에 설치됩니다.
 
+## Windows에서 종료와 제거
+
+설치 프로그램과 제거 프로그램은 로그아웃 때처럼 실행 중인 앱에 종료를 요청하므로 앱의 `OnQuit`과 `Cleanup` 함수가 실행됩니다. 몇 초 뒤에도 실행 중인 앱은 강제로 끝냅니다. 작업 표시줄을 숨기는 것처럼 시스템을 바꾸는 앱은 원래대로 되돌리도록 제거 프로그램이 앱을 실행할 인수도 정할 수 있습니다.
+
+```yaml
+windows:
+  before_uninstall: [--restore]  # the uninstaller runs <name>.exe --restore before it removes the app
+```
+
+- 명령은 앱이 종료된 뒤에 실행되며, 앱이 실행 중이 아니거나 `/S`일 때도 실행됩니다. `main`에서 `nsgo.Run` 전에 인수를 처리하고 종료하세요.
+- 명령이 실패해도 제거는 계속됩니다. 10초가 넘으면 명령을 끝내고 계속합니다.
+- 제거하면 `desktop.SetLaunchAtLogin`이 만든 로그인 항목이 삭제되고, 새 버전을 설치할 때는 유지됩니다.
+
 ## 명령
 
 앱과 함께 명령줄 프로그램을 배포합니다. 각각 Go main 패키지로 빌드합니다.

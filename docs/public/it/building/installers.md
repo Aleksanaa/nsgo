@@ -33,6 +33,19 @@ windows:
 - Un gemello `@2x` mantiene nitido lo sfondo dell'immagine disco. Lascia spazio per l'icona dell'app a un quarto da sinistra e per Applicazioni a un quarto da destra.
 - I pacchetti Linux scrivono metadati AppStream da `linux.summary` e `linux.license`, così i centri software elencano l'app. I file in `linux.share` si installano in `/usr/share`, come i completamenti della shell.
 
+## Chiudere e disinstallare su Windows
+
+L'installer e il disinstallatore chiedono a un'app in esecuzione di chiudersi, come al logout, così le sue funzioni `OnQuit` e `Cleanup` vengono eseguite; se è ancora in esecuzione dopo qualche secondo, viene terminata. Un'app che modifica il sistema, per esempio nascondendo la barra delle applicazioni, può anche indicare gli argomenti con cui il disinstallatore la esegue per ripristinare tutto:
+
+```yaml
+windows:
+  before_uninstall: [--restore]  # the uninstaller runs <name>.exe --restore before it removes the app
+```
+
+- Il comando viene eseguito dopo la chiusura dell'app, anche se non era in esecuzione e con `/S`. Gestisci l'argomento in `main` prima di `nsgo.Run`, poi esci.
+- La disinstallazione prosegue se il comando fallisce; dopo 10 secondi lo termina.
+- La disinstallazione rimuove la voce di accesso creata da `desktop.SetLaunchAtLogin`; l'installazione di una nuova versione la mantiene.
+
 ## Comandi
 
 Distribuisci programmi da riga di comando accanto all'app, ognuno da un package main Go:

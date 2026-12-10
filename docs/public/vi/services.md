@@ -113,7 +113,7 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest` có thể hủy hoặc hoãn việc thoát, như để hỏi về thay đổi chưa lưu. `Forced()` là true khi đăng xuất, lúc không thể chờ.
+- `desktop.OnQuitRequest` có thể hủy hoặc hoãn việc thoát, như để hỏi về thay đổi chưa lưu. `Forced()` là true khi đăng xuất và khi trình cài đặt hoặc gỡ cài đặt Windows đóng ứng dụng, lúc không thể chờ.
 - `cx.OnKey` gắn phím tắt; `core.KeyOptions` đặt nơi nó hoạt động.
 - `cx.OnOpenFiles` nhận tài liệu được mở bằng ứng dụng.
 - `desktop.FrontmostApp` cho biết ứng dụng nào đang ở trước, cho thú cưng trên desktop và công cụ theo dõi thời gian.

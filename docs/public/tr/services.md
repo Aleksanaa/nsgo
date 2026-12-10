@@ -113,7 +113,7 @@ desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 cx.OnQuit(func(ctx context.Context) { saveDraft(ctx) })
 ```
 
-- `desktop.OnQuitRequest`, kaydedilmemiş değişiklikleri sormak gibi nedenlerle kapanmayı iptal edebilir veya erteleyebilir. `Forced()`, bekleyemediği oturum kapatmada true olur.
+- `desktop.OnQuitRequest`, kaydedilmemiş değişiklikleri sormak gibi nedenlerle kapanmayı iptal edebilir veya erteleyebilir. `Forced()`, oturum kapatılırken ve bir Windows kurulumu ya da kaldırıcısı uygulamayı kapatırken true olur; bu durumlarda bekleyemez.
 - `cx.OnKey` bir klavye kısayolu bağlar; `core.KeyOptions` nerede çalışacağını ayarlar.
 - `cx.OnOpenFiles`, uygulamayla açılan belgeleri alır.
 - `desktop.FrontmostApp`, masaüstü evcil hayvanları ve zaman izleyicileri için öndeki uygulamayı söyler.
