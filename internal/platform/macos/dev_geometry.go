@@ -17,12 +17,18 @@ func (s *surface) ObserveGeometry(report func(driver.GeometrySnapshot)) {
 }
 
 func (s *surface) reportGeometry() {
-	if apple.ReportLayerGeometry(&s.devGeometry, s.native.Send(selLayer), s.nativeViews) {
+	if !s.devGeometry.Active() {
+		return
+	}
+	if apple.ReportLayerGeometry(&s.devGeometry, objc.ID(apple.Msg(s.native, selLayer)), s.nativeViews) {
 		s.startTicking()
 	}
 }
 
 func (s *surface) geometryAnimating() bool {
+	if !s.devGeometry.Active() {
+		return false
+	}
 	return apple.LayersAnimating(&s.devGeometry, s.nativeViews)
 }
 

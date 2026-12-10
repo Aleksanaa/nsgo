@@ -80,6 +80,104 @@ func TestTextContentWithStyleSendsBoth(t *testing.T) {
 	}
 }
 
+// A leaf text whose StyleFunc changes only its non-zero Color (or returns an
+// unchanged style) stays on the fast text path without laying the tree out.
+func TestTextColorOnlyStyleStaysOnFastPath(t *testing.T) {
+	var tick *Signal[int]
+	h := newHost(t, Size{Width: 300, Height: 100}, func(cx *Scope) Node {
+		tick = NewSignal(cx, 0)
+		return View{Children: []Node{
+			Text{
+				ContentFunc: func() string { return fmt.Sprintf("%d", tick.Get()) },
+				StyleFunc: func() Style {
+					c := RGB(0x1a7f37)
+					if tick.Get()%2 == 1 {
+						c = RGB(0xcf222e)
+					}
+					return Style{Width: Pt(80), Color: c}
+				},
+			},
+		}}
+	})
+	h.commit()
+	// Color flips: stays on fast path and emits only ItemText with the new color.
+	tick.Set(1)
+	if len(h.tree.fastTexts) != 1 || h.tree.fastTextsOverflow {
+		t.Fatalf("color flip: fastTexts=%d overflow=%v, want 1 false", len(h.tree.fastTexts), h.tree.fastTextsOverflow)
+	}
+	b := h.commit()
+	if k := kinds(b); k[driver.ItemText] != 1 || len(b.Items) != 1 {
+		t.Fatalf("color flip kinds = %v, want only ItemText", k)
+	}
+	if got := b.Items[0].Text.Style.Color; got != RGB(0xcf222e) {
+		t.Fatalf("color = %v, want red", got)
+	}
+	// Same color on next tick (tick 3 % 2 == 1): StyleFunc unchanged, still fast path.
+	tick.Set(3)
+	if len(h.tree.fastTexts) != 1 || h.tree.fastTextsOverflow {
+		t.Fatalf("same color: fastTexts=%d overflow=%v, want 1 false", len(h.tree.fastTexts), h.tree.fastTextsOverflow)
+	}
+	b = h.commit()
+	if k := kinds(b); k[driver.ItemText] != 1 || len(b.Items) != 1 {
+		t.Fatalf("same color kinds = %v, want only ItemText", k)
+	}
+	if h.tree.layoutRuns != 0 {
+		t.Fatalf("layoutRuns = %d, want 0 on fast text path", h.tree.layoutRuns)
+	}
+}
+
+// Fixed-width cells whose text width changes without overflowing the cell box
+// (and a stretched header in a column) stay on commitFastTexts with zero layout runs.
+func TestFixedWidthTextVaryingLengthSkipsLayout(t *testing.T) {
+	var tick *Signal[int]
+	h := newHost(t, Size{Width: 560, Height: 400}, func(cx *Scope) Node {
+		tick = NewSignal(cx, 0)
+		return View{Style: Style{FlexGrow: 1, Padding: All(16), Gap: 4}, Children: []Node{
+			Text{
+				ContentFunc: func() string { return fmt.Sprintf("Streaming quotes · tick %d", tick.Get()) },
+				Style:       Style{FontSize: 18, Color: RGB(0x111111)},
+			},
+			View{Style: Style{Direction: Row, Gap: 12, Height: Pt(24), AlignItems: AlignCenter}, Children: []Node{
+				Text{
+					ContentFunc: func() string {
+						if tick.Get()%2 == 0 {
+							return "12.34"
+						}
+						return "1234.56"
+					},
+					Style: Style{Width: Pt(90), FontSize: 13, Color: RGB(0x111111), TextAlign: TextAlignEnd},
+				},
+				Text{
+					ContentFunc: func() string {
+						if tick.Get()%2 == 0 {
+							return "+0.12"
+						}
+						return "-12.34"
+					},
+					StyleFunc: func() Style {
+						c := RGB(0x1a7f37)
+						if tick.Get()%2 == 1 {
+							c = RGB(0xcf222e)
+						}
+						return Style{Width: Pt(80), FontSize: 13, Color: c, TextAlign: TextAlignEnd}
+					},
+				},
+			}},
+		}}
+	})
+	h.commit()
+	for i := 1; i <= 3; i++ {
+		tick.Set(i)
+		b := h.commit()
+		if h.tree.layoutRuns != 0 {
+			t.Fatalf("tick %d: layoutRuns = %d, want 0", i, h.tree.layoutRuns)
+		}
+		if k := kinds(b); k[driver.ItemText] != 3 || len(b.Items) != 3 {
+			t.Fatalf("tick %d: kinds = %v, want 3 ItemText only", i, k)
+		}
+	}
+}
+
 // More texts than the fast path tracks change at once: the commit falls
 // back to the full round and still sends every one.
 func TestManyTextContentsChangeAtOnce(t *testing.T) {

@@ -1747,10 +1747,45 @@ func (t *Tree) bindStyle(cx *Scope, n *node, base Style, fn func() Style) {
 		return
 	}
 	cx.renderEffect(func() {
+		t.sscratch = fn()
+		if n.dyn != nil && n.created && !n.deleted {
+			if sameStyle(&t.sscratch, n.dyn) {
+				if n.env == nil {
+					return
+				}
+			} else if n.text != nil && n.passed != nil && len(n.children) == 0 &&
+				n.text.attachments == 0 && len(n.text.spans) == 0 &&
+				n.cls == nil && n.env == nil && !n.hasFlag(flagPartsDirty) &&
+				n.h.transitionEnd == nil && n.style.Transition.Duration == 0 &&
+				n.style.Animated == nil && n.style.GroupStyle == nil &&
+				n.base.GroupStyle == nil && n.dyn.GroupStyle == nil &&
+				!n.base.hasStateStyles() && !n.dyn.hasStateStyles() &&
+				n.style.Color != 0 && t.sscratch.Color != 0 {
+				savedColor := t.sscratch.Color
+				t.sscratch.Color = n.dyn.Color
+				onlyColor := sameStyle(&t.sscratch, n.dyn)
+				t.sscratch.Color = savedColor
+				if onlyColor {
+					n.dyn.Color = savedColor
+					if !n.hasFlag(flagStyleOwned) {
+						s := new(Style)
+						*s = *n.style
+						n.style = s
+						n.flags |= flagStyleOwned
+					}
+					n.style.Color = savedColor
+					n.passed.Color = savedColor
+					n.passed.paletteColor = false
+					n.text.stale = true
+					t.markTextResolve(n)
+					return
+				}
+			}
+		}
 		if n.dyn == nil {
 			n.dyn = new(Style)
 		}
-		*n.dyn = fn()
+		*n.dyn = t.sscratch
 		t.readEnv(cx, n, n.base, n.dyn)
 		changed := t.restyle(n)
 		t.syncPosition(n)

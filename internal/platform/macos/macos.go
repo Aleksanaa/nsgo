@@ -304,6 +304,9 @@ type surface struct {
 	closed        bool
 	inTransaction bool
 	applyFn       func()
+	scaledCount   int
+	beyondCount   int
+	overlayDirty  bool
 	// refreshes coalesces the refreshes notifications request; headroom rate-limits the environments that change only displays' HDR headroom (refresh.go).
 	refreshes coalescer
 	headroom  headroomGate
@@ -714,9 +717,7 @@ func loadAppKit() {
 	classInput = register("NsgoInput", nsView, nil, append(common,
 		objc.MethodDef{Cmd: sel("layout"), Fn: inputLayout},
 	))
-	registerInput()
-	registerOverlayPanels()
-	registerSelection()
+	registerWindowDelegate()
 	registerContent()
 	classMenuTarget = register("NsgoMenuTarget", apple.Class("NSObject"), nil, []objc.MethodDef{
 		{Cmd: selMenuChosen, Fn: menuChosen},
@@ -3164,8 +3165,17 @@ func (s *surface) apply(b *driver.MountBatch) {
 				v.setSticky(it.Sticky())
 			}
 		case driver.ItemViewProps:
+			wasBeyond := v.viewProps().BeyondWindow
 			v.setProps(it.ViewProps)
 			p := it.ViewProps
+			if p.BeyondWindow != wasBeyond {
+				if p.BeyondWindow {
+					s.beyondCount++
+				} else {
+					s.beyondCount--
+				}
+				s.overlayDirty = true
+			}
 			v.windowDrag, v.activation, v.area, v.selectable = p.WindowDrag, p.PanActivation, p.SelectionArea, p.Selectable
 			v.scrollTarget = p.ScrollTarget
 			v.selActions = p.SelectionActionList()
@@ -3220,13 +3230,17 @@ func (s *surface) apply(b *driver.MountBatch) {
 			focus = append(focus, *it)
 		}
 	}
+	prevRoot := s.root
 	s.root = b.Root
 	if root := s.views[b.Root]; objc.ID(apple.Msg(root.native, selSuperview)) != s.native {
 		apple.Msg(s.native, selAddSubview, uintptr(root.native))
 		s.directTree(root.native)
+		s.overlayDirty = true
 	}
 	s.finish()
-	s.syncOverlayPanels()
+	if s.overlayDirty || !s.overlayAreaSent || prevRoot != b.Root || s.beyondCount > 0 || len(overlayPanels) > 0 {
+		s.syncOverlayPanels()
+	}
 	for _, it := range focus {
 		if v := s.views[it.ID]; v != nil {
 			if it.Kind == driver.ItemFocus {
@@ -3244,18 +3258,20 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.contentMoved(false)
 		}
 	}
-	if s.inTransaction {
-		if lb != nil {
-			s.stepMotions(s.clock())
-		}
-		s.applyAnimated()
-	} else {
-		apple.WithoutAnimation(func() {
+	if lb != nil || s.animator.HasPending() || len(s.stickyBound) > 0 {
+		if s.inTransaction {
 			if lb != nil {
 				s.stepMotions(s.clock())
 			}
 			s.applyAnimated()
-		})
+		} else {
+			apple.WithoutAnimation(func() {
+				if lb != nil {
+					s.stepMotions(s.clock())
+				}
+				s.applyAnimated()
+			})
+		}
 	}
 	if sh := shaders.Load(); sh != nil {
 		sh.drawShaders(s)
@@ -3411,6 +3427,14 @@ func (s *surface) delete(v *view, kept bool) {
 	layer := objc.ID(apple.Msg(v.native, selLayer))
 	apple.ForgetTransform(layer)
 	apple.ForgetDecor(layer)
+	if v.viewProps().BeyondWindow {
+		s.beyondCount--
+		s.overlayDirty = true
+	}
+	if v.rasterStep > 1 {
+		s.scaledCount--
+		v.rasterStep = 0
+	}
 	v.forgetContent()
 	if ch := canvases.Load(); ch != nil {
 		ch.releaseView(v)

@@ -34,6 +34,9 @@ func pasteEditorMethods() []objc.MethodDef {
 }
 
 func registerPaste() {
+	if classFieldEditor != 0 {
+		return
+	}
 	classFieldEditor = register("NsgoFieldEditor", apple.Class("NSTextView"), nil, append(append(editorCursor(), []objc.MethodDef{
 		{Cmd: sel("resignFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
 			pasteInput(self).commitMarked(self)
@@ -60,6 +63,12 @@ func registerPaste() {
 			return s.fieldEditor
 		},
 	}))
+}
+
+func registerWindowDelegate() {
+	if classWindowDelegate != 0 {
+		return
+	}
 	classWindowDelegate = register("NsgoWindowDelegate", apple.Class("NSObject"),
 		[]*objc.Protocol{objc.GetProtocol("NSWindowDelegate")}, []objc.MethodDef{{
 			// An opened window's close is the app's to decide

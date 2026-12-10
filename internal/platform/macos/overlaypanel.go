@@ -63,6 +63,9 @@ type overlayPanel struct {
 
 // registerOverlayPanels registers the panel's and its host's classes.
 func registerOverlayPanels() {
+	if classOverlayPanel != 0 {
+		return
+	}
 	yes := func(objc.ID, objc.SEL) bool { return true }
 	classOverlayPanel = register("NsgoOverlayPanel", apple.Class("NSPanel"), nil, []objc.MethodDef{
 		{Cmd: sel("canBecomeKeyWindow"), Fn: yes},
@@ -83,14 +86,18 @@ func (s *surface) syncOverlayPanels() {
 	if s.closed {
 		return
 	}
+	s.overlayDirty = false
 	root := s.rootView()
 	s.tellOverlayArea(root)
+	if s.beyondCount == 0 && len(overlayPanels) == 0 {
+		return
+	}
 	for _, p := range slices.Clone(overlayPanels) {
 		if p.s == s && !p.keeps(root) {
 			p.close()
 		}
 	}
-	if root != nil && s.window != 0 {
+	if root != nil && s.window != 0 && s.beyondCount > 0 {
 		subs := root.childHost().Send(selSubviews)
 		for i := range apple.Msg(subs, selCount) {
 			v := views[subs.Send(selObjectAtIndex, i)]
@@ -158,6 +165,7 @@ func cgBounds(r apple.CGRect) driver.Bounds {
 
 // openOverlayPanel moves overlay v of root into a panel of its own.
 func (s *surface) openOverlayPanel(root, v *view) {
+	registerOverlayPanels()
 	const borderless, nonactivating, buffered = 0, 1 << 7, 2
 	panel := objc.ID(classOverlayPanel).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
 		apple.Rect(0, 0, 1, 1), uint(borderless|nonactivating), uint(buffered), false)

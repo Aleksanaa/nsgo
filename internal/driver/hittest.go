@@ -304,6 +304,7 @@ func (l *LazyCarets) Set(read func() CaretLayout) {
 func (l *LazyCarets) Drop() {
 	l.mu.Lock()
 	l.read = nil
+	l.done = true
 	l.mu.Unlock()
 }
 
@@ -313,6 +314,24 @@ func (l *LazyCarets) Lines() CaretLayout {
 	defer l.mu.Unlock()
 	if !l.done && l.read != nil {
 		l.lines, l.done = l.read(), true
+		l.read = nil
+	}
+	return l.lines
+}
+
+// LinesWith returns the lines, calling read on first use without requiring an
+// eager Set allocation on every text layout that is never hit-tested.
+func (l *LazyCarets) LinesWith(read func() CaretLayout) CaretLayout {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.done {
+		if l.read != nil {
+			read = l.read
+		}
+		if read != nil {
+			l.lines = read()
+		}
+		l.done = true
 		l.read = nil
 	}
 	return l.lines

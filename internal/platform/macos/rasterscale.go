@@ -20,17 +20,22 @@ import (
 // canvas's ResolutionScale.
 func (v *view) contentScale() float64 {
 	scale := float64(v.surface.env.PixelRatio)
-	for n := v; n != nil; n = n.parentView() {
-		if n.rasterStep > 1 {
-			scale *= n.rasterStep
+	if v.surface.scaledCount > 0 {
+		for n := v; n != nil; n = n.parentView() {
+			if n.rasterStep > 1 {
+				scale *= n.rasterStep
+			}
 		}
 	}
-	return scale * v.drawing.ResolutionScale()
+	if v.drawing != nil {
+		return scale * v.drawing.ResolutionScale()
+	}
+	return scale
 }
 
 // parentView is the view whose native view holds v's, or nil.
 func (v *view) parentView() *view {
-	for n := v.native.Send(selSuperview); n != 0 && n != v.surface.native; n = n.Send(selSuperview) {
+	for n := objc.ID(apple.Msg(v.native, selSuperview)); n != 0 && n != v.surface.native; n = objc.ID(apple.Msg(n, selSuperview)) {
 		if p := views[n]; p != nil && p.native == n {
 			return p
 		}
@@ -45,7 +50,14 @@ func (v *view) followScale(vs *driver.ViewStyle) {
 	if step == v.rasterStep || (step <= 1 && v.rasterStep <= 1) {
 		return
 	}
+	wasScaled := v.rasterStep > 1
+	nowScaled := step > 1
 	v.rasterStep = step
+	if !wasScaled && nowScaled {
+		v.surface.scaledCount++
+	} else if wasScaled && !nowScaled {
+		v.surface.scaledCount--
+	}
 	// The views inside v, from its native view down: going up from each
 	// of the window's views took a few percent of a core on the gallery's
 	// Animations page, whose rings pass a step every loop.

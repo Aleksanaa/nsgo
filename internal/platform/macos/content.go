@@ -30,6 +30,7 @@ var (
 	selSetContentsScale         = sel("setContentsScale:")
 	selSetNeedsDisplayInRect    = sel("setNeedsDisplayInRect:")
 	selSetZPosition, selActions = sel("setZPosition:"), sel("setActions:")
+	classCALayer                objc.ID
 )
 
 // contentZ puts a content layer below the view's other sublayers (its
@@ -287,6 +288,9 @@ func (v *view) canDiscardContent() bool {
 // nsgo:allow-duplicate The native view type belongs to its backend; span background grouping and layer sync live in apple.UpdateTextBackgroundLayers.
 func (v *view) updateTextBackgrounds() {
 	v.bgLayout, v.bgBox = v.layout, v.box
+	if len(v.bgLayers) == 0 && !v.layout.HasBackgrounds() {
+		return
+	}
 	apple.UpdateTextBackgroundLayers(&v.bgLayers, v.layout, boxRect(v.box), v.attachContentLayer, contentActions, textBgZ, v.contentScale)
 }
 
@@ -315,7 +319,7 @@ func (v *view) display() {
 		v.surface.content.SetClipped(v, clipped)
 		if target != v.laidFrame {
 			v.laidFrame = target
-			layer.Send(selSetFrame, target)
+			apple.MsgRect(layer, selSetFrame, target)
 		}
 	}
 	if v.surface.content.MarkDisplayed(v) {

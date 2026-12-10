@@ -252,11 +252,13 @@ func (s *surface) tick(period time.Duration, linked bool) {
 	if s.animator.Running() {
 		s.animator.Step(now)
 	}
-	apple.WithoutAnimation(func() {
-		s.stepMotions(now)
-		s.stepTransitions(now)
-		s.applyAnimated()
-	})
+	if len(s.motions) > 0 || len(s.transitions) > 0 || s.animator.HasPending() || len(s.stickyBound) > 0 {
+		apple.WithoutAnimation(func() {
+			s.stepMotions(now)
+			s.stepTransitions(now)
+			s.applyAnimated()
+		})
+	}
 	if sh := shaders.Load(); sh != nil {
 		if dirty || selecting {
 			sh.staleEffects(s)

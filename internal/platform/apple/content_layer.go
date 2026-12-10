@@ -47,7 +47,7 @@ func NewContentLayer(
 	frame CGRect,
 	attach func(objc.ID),
 ) objc.ID {
-	layer := objc.ID(Class("CALayer")).Send(selLayerNew)
+	layer := objc.ID(Msg(objc.ID(Class("CALayer")), selLayerNew))
 	Msg(layer, selLayerActions, uintptr(actions))
 	Msg(layer, selLayerDelegate, uintptr(delegate))
 	MsgSetFloat64(layer, selLayerContentsScale, scale)
@@ -58,7 +58,7 @@ func NewContentLayer(
 		StretchCanvas(layer, drawing)
 	}
 	MsgSetFloat64(layer, selLayerZPosition, z)
-	layer.Send(selLayerFrame, frame)
+	MsgRect(layer, selLayerFrame, frame)
 	attach(layer)
 	Msg(layer, selLayerRelease) // its host superlayer retains it
 	return layer
@@ -165,7 +165,7 @@ func SizeContentLayer(
 		*needFrame = f
 		if f != *laidFrame {
 			*laidFrame = f
-			layer.Send(selLayerFrame, f)
+			MsgRect(layer, selLayerFrame, f)
 		}
 		return false
 	}
@@ -183,7 +183,7 @@ func SizeContentLayer(
 		return !clipped && !prevClipped && !rounded
 	}
 	*laidFrame = target
-	layer.Send(selLayerFrame, target)
+	MsgRect(layer, selLayerFrame, target)
 	return target.Origin != prevLaid.Origin || clipped != prevClipped
 }
 
@@ -213,7 +213,7 @@ func SyncClippedContentLayer(
 	setClipped(clipped)
 	if target != *laidFrame {
 		*laidFrame = target
-		layer.Send(selLayerFrame, target)
+		MsgRect(layer, selLayerFrame, target)
 		DisplayContentLayer(layer)
 	}
 }
@@ -234,8 +234,16 @@ func DrawContent(
 	if ctx == 0 || frame.Size.Width <= 0 || frame.Size.Height <= 0 {
 		return
 	}
-	DrawTopDown(ctx, frame.Size.Height, !MsgBool(layer, selLayerContentsFlipped), func(baseUp bool) {
-		TranslateCTM(ctx, -frame.Origin.X, -frame.Origin.Y)
+	flipped := MsgBool(layer, selLayerContentsFlipped)
+	if paintCanvas == nil && !flipped && !animated.Has(driver.PropTextColor) {
+		if layout.DrawDirect(ctx, frame.Size.Height, frame.Origin.X, frame.Origin.Y, BoundsRect(box)) {
+			return
+		}
+	}
+	DrawTopDown(ctx, frame.Size.Height, !flipped, func(baseUp bool) {
+		if frame.Origin.X != 0 || frame.Origin.Y != 0 {
+			TranslateCTM(ctx, -frame.Origin.X, -frame.Origin.Y)
+		}
 		if paintCanvas != nil {
 			paintCanvas(baseUp)
 			return

@@ -112,6 +112,9 @@ func boundsDidChangeNote() objc.ID {
 
 // registerInput registers the field and text view classes.
 func registerInput() {
+	if classField != 0 {
+		return
+	}
 	fieldMethods := []objc.MethodDef{
 		{Cmd: sel("controlTextDidChange:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { inputOf(self).changed() }},
 		// The field editor tells its field of marked text too, which the
@@ -295,6 +298,7 @@ func (v *view) newInput() {
 
 // setEditor replaces an input's editor, keeping its text.
 func (v *view) setEditor(multiline, masked bool) {
+	registerInput()
 	in := v.input
 	text := ""
 	if in.field != 0 {

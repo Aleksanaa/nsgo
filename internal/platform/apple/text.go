@@ -980,6 +980,16 @@ func (p *prepared) framesetter() uintptr {
 	return p.fs
 }
 
+// hasTrailingSpace reports whether s may have trailing whitespace that CoreText
+// excludes from typographic line width and flush alignment.
+func hasTrailingSpace(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	c := s[len(s)-1]
+	return c <= ' ' || c >= 0x80
+}
+
 // fitsOneLine reports whether p is a text on one line no wider than
 // width, making its line on first use.
 func (p *prepared) fitsOneLine(width float64) bool {
@@ -990,9 +1000,13 @@ func (p *prepared) fitsOneLine(width float64) bool {
 		var leading float64
 		p.line = ctLineCreateWithAttrString(p.str)
 		// As a frame measures it, without its trailing spaces.
-		p.lineWidth = ctLineGetTypographicBounds(p.line, &p.ascent, &p.descent, &leading) - ctLineTrailingWhitespace(p.line)
-		// A frame leaves a font's typographic leading out of its last line, or some of it, where the line's bounds add all of it: Hiragino Sans GB at 12 points is 19 points tall as a line and 13 in a frame. A text in such a font stays on the framesetter, for measuring and drawing alike. Non-ASCII runs that fall back to a taller face stay on the framesetter too.
-		if leading != 0 || p.strut.leading != 0 || (!p.plainASCII && (p.ascent > p.strut.ascent+1e-3 || p.descent > p.strut.descent+1e-3)) {
+		w := ctLineGetTypographicBounds(p.line, &p.ascent, &p.descent, &leading)
+		if hasTrailingSpace(p.text) {
+			w -= ctLineTrailingWhitespace(p.line)
+		}
+		p.lineWidth = w
+		// A frame leaves a font's typographic leading out of its last line, or some of it, where the line's bounds add all of it: Hiragino Sans GB at 12 points is 19 points tall as a line and 13 in a frame. A text in such a font stays on the framesetter, for measuring and drawing alike.
+		if leading != 0 || p.strut.leading != 0 {
 			p.oneLine = false
 			Release(p.line)
 			p.line = 0
@@ -1148,7 +1162,6 @@ func rectPath(size CGSize) uintptr {
 // Layout implements core.PreparedText: the CTFrame the main thread draws.
 func (p *prepared) Layout(size driver.Size) driver.TextLayout {
 	l := p.layout(size)
-	l.carets.Set(l.caretLines)
 	if len(p.decos) > 0 || len(p.atts) > 0 {
 		p.ensureOffsets()
 		l.toUTF8 = p.toUTF8
@@ -1167,8 +1180,18 @@ func (p *prepared) layout(size driver.Size) *Layout {
 		// Drawn as the last line of a limited text is, where a frame of
 		// that width puts it.
 		l.truncated, l.shown = cfRetain(p.line), 1
-		l.origins = []CGPoint{{X: ctLinePenOffsetForFlush(p.line, p.flush, width), Y: math.Round(p.ascent)}}
-		l.metrics = []lineMetrics{{ascent: p.ascent, descent: p.descent}}
+		var penX float64
+		if !hasTrailingSpace(p.text) {
+			if p.flush != 0 {
+				penX = p.flush * (width - p.lineWidth)
+			}
+		} else {
+			penX = ctLinePenOffsetForFlush(p.line, p.flush, width)
+		}
+		l.origin0[0] = CGPoint{X: penX, Y: math.Round(p.ascent)}
+		l.metric0[0] = lineMetrics{ascent: p.ascent, descent: p.descent}
+		l.origins = l.origin0[:]
+		l.metrics = l.metric0[:]
 		return l
 	}
 	box := CGSize{Width: float64(size.Width) + wrapSlack, Height: float64(size.Height) + 1}
@@ -1283,6 +1306,8 @@ type Layout struct {
 	ellipsized bool // true when truncated was made by CTLineCreateTruncatedLine
 	origins    []CGPoint
 	metrics    []lineMetrics
+	origin0    [1]CGPoint
+	metric0    [1]lineMetrics
 	shown      int
 	restStart  int // the truncated line's first UTF-16 offset
 	// clip is the width a clipped last line is cut at, 0 for none.
@@ -1336,14 +1361,18 @@ func (l *Layout) prepareFrame() {
 func (l *Layout) empty() bool { return l.str == 0 && l.frame == 0 && l.truncated == 0 }
 
 // HitTest implements driver.TextHitTester.
-func (l *Layout) HitTest(p driver.Point) driver.Caret { return l.carets.HitTest(p) }
+func (l *Layout) HitTest(p driver.Point) driver.Caret {
+	return l.carets.LinesWith(l.caretLines).HitTest(p)
+}
 
 // CaretRect implements driver.TextHitTester.
-func (l *Layout) CaretRect(c driver.Caret) (driver.Bounds, bool) { return l.carets.CaretRect(c) }
+func (l *Layout) CaretRect(c driver.Caret) (driver.Bounds, bool) {
+	return l.carets.LinesWith(l.caretLines).CaretRect(c)
+}
 
 // RangeRects implements driver.TextHitTester.
 func (l *Layout) RangeRects(start, end int, out []driver.Bounds) []driver.Bounds {
-	return l.carets.RangeRects(start, end, out)
+	return l.carets.LinesWith(l.caretLines).RangeRects(start, end, out)
 }
 
 // caretLines reads where the lines' characters are from their glyph runs:
@@ -1437,6 +1466,9 @@ func runClusters(run uintptr, line cfRange, base int, x float64, out []driver.Ca
 	return out
 }
 
+// HasBackgrounds reports whether l has any inline span background boxes.
+func (l *Layout) HasBackgrounds() bool { return l != nil && len(l.under) > 0 }
+
 // Release implements core.TextLayout.
 func (l *Layout) Release() {
 	if l == nil {
@@ -1445,58 +1477,15 @@ func (l *Layout) Release() {
 	l.carets.Drop()
 	// A frame not made yet stays unmade.
 	l.made.Do(func() {})
-	releaseLater(l.str, l.frame, l.truncated)
-	releaseLater(l.lines...)
+	Release(l.str)
+	Release(l.frame)
+	Release(l.truncated)
+	for _, line := range l.lines {
+		Release(line)
+	}
 	l.str, l.frame, l.lines, l.truncated, l.ellipsized, l.origins, l.metrics = 0, 0, nil, 0, false, nil, nil
 	l.frameOrigins, l.frameMetrics, l.strutted = nil, nil, false
 	l.under, l.over, l.attachments = nil, nil, nil
-}
-
-// released holds the CoreText objects of layouts let go, which a
-// goroutine of its own releases: a frame that changes every cell of a
-// table frees as many lines, which cost the main thread a microsecond
-// each. CoreFoundation's objects may be released on any thread.
-var released struct {
-	sync.Mutex
-	refs []uintptr
-	wake chan struct{}
-}
-
-// releaseLater releases refs, those not 0, on released's goroutine.
-func releaseLater(refs ...uintptr) {
-	released.Lock()
-	if released.wake == nil {
-		released.wake = make(chan struct{}, 1)
-		go releaseQueued()
-	}
-	n := len(released.refs)
-	for _, r := range refs {
-		if r != 0 {
-			released.refs = append(released.refs, r)
-		}
-	}
-	queued := len(released.refs) > n
-	released.Unlock()
-	if queued {
-		select {
-		case released.wake <- struct{}{}:
-		default:
-		}
-	}
-}
-
-// releaseQueued releases what releaseLater queues, as it comes.
-func releaseQueued() {
-	var refs []uintptr
-	for range released.wake {
-		released.Lock()
-		refs, released.refs = released.refs, refs[:0]
-		released.Unlock()
-		for _, r := range refs {
-			cfRelease(r)
-		}
-		clear(refs)
-	}
 }
 
 // placedMetrics returns l's lines, their strut-adjusted baselines from the box's top, the UTF-16 offset each line's string range starts from (0, or the rest's start for the truncated last line), and each line's effective vertical metrics.
@@ -1663,6 +1652,25 @@ func FillRects(ctx uintptr, rects []CGRect, color uintptr) {
 	}
 	cgContextFillPath(ctx)
 	cgContextRestoreGState(ctx)
+}
+
+// DrawDirect draws a plain single-line layout directly into an unflipped
+// (bottom-up) CoreGraphics context without flipping to top-down and back.
+// layerHeight and (originX, originY) are the content layer's frame height and
+// origin in view points. Returns false when l needs the full DrawTopDown + Draw
+// path (multi-line, shadow, strikethrough, hidden spans, or clipping).
+func (l *Layout) DrawDirect(ctx uintptr, layerHeight, originX, originY float64, box CGRect) bool {
+	if l == nil || ctx == 0 || l.empty() {
+		return true
+	}
+	if l.shadow.Color != 0 || len(l.over) > 0 || l.hasHidden ||
+		l.frame != 0 || l.str != 0 || l.shown != 1 || l.clip > 0 || l.truncated == 0 {
+		return false
+	}
+	o := l.origins[0]
+	cgContextSetTextPosition(ctx, box.Origin.X+o.X-originX, layerHeight+originY-box.Origin.Y-o.Y)
+	ctLineDraw(l.truncated, ctx)
+	return true
 }
 
 // Draw draws l in box of a flipped context of a view viewHeight tall,

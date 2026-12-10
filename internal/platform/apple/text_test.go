@@ -809,3 +809,68 @@ func TestTruncatedLineDecorations(t *testing.T) {
 		}
 	})
 }
+
+func TestDrawDirectMatchesDrawTopDown(t *testing.T) {
+	cases := []struct {
+		name   string
+		text   string
+		align  driver.TextAlign
+		viewW  float64
+		viewH  float64
+		layerH float64
+		ox, oy float64
+	}{
+		{"left-exact", "Row 42", driver.TextAlignStart, 120, 20, 20, 0, 0},
+		{"right-halfpoint", "+12.34%", driver.TextAlignEnd, 80, 15.5, 16, 0, 0},
+		{"center-offset", "Streaming · tick 7", driver.TextAlignCenter, 220, 22.5, 26, -2, -1},
+		{"cjk-singleline", "你好 · 世界", driver.TextAlignStart, 160, 20, 20, 0, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			at := &driver.AttributedText{
+				Text: tc.text,
+				Style: driver.TextStyle{
+					Font:  driver.Font{Size: 13},
+					Color: driver.RGB(0x111111),
+					Align: tc.align,
+				},
+			}
+			prep := TextEngine{}.Prepare(at)
+			defer prep.Release()
+			l := prep.Layout(driver.Size{Width: driver.Points(tc.viewW), Height: driver.Points(tc.viewH)}).(*Layout)
+			defer l.Release()
+
+			initCGBitmap()
+			pw, ph := int(tc.viewW-tc.ox)+4, int(tc.layerH)
+			box := Rect(0, 0, tc.viewW, tc.viewH)
+			render := func(direct bool) []byte {
+				img := image.NewRGBA(image.Rect(0, 0, pw, ph))
+				ctx := cgBitmapCtxNew(unsafe.Pointer(&img.Pix[0]), uintptr(pw), uintptr(ph), 8, uintptr(img.Stride), cgDeviceRGBSpace, 1)
+				if ctx == 0 {
+					t.Fatal("CGBitmapContextCreate failed")
+				}
+				defer Release(ctx)
+				if direct {
+					if !l.DrawDirect(ctx, tc.layerH, tc.ox, tc.oy, box) {
+						t.Fatalf("DrawDirect returned false: oneLine=%v frame=%x str=%x shown=%d trunc=%x", prep.(*prepared).oneLine, l.frame, l.str, l.shown, l.truncated)
+					}
+				} else {
+					DrawTopDown(ctx, tc.layerH, true, func(baseUp bool) {
+						if tc.ox != 0 || tc.oy != 0 {
+							TranslateCTM(ctx, -tc.ox, -tc.oy)
+						}
+						l.Draw(ctx, tc.viewH, box, baseUp)
+					})
+				}
+				return img.Pix
+			}
+			got := render(true)
+			want := render(false)
+			for i := range got {
+				if got[i] != want[i] {
+					t.Fatalf("pixel byte %d = %d, want %d", i, got[i], want[i])
+				}
+			}
+		})
+	}
+}

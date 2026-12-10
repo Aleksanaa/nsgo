@@ -349,6 +349,12 @@ func (a *Animator) end(r *arun, finished bool) {
 // settles, so the backend keeps its frame callback.
 func (a *Animator) Running() bool { return len(a.runs) > 0 || len(a.settling) > 0 }
 
+// HasPending reports whether any bound view, canvas, or native prop has
+// changes waiting to be applied.
+func (a *Animator) HasPending() bool {
+	return len(a.changed) > 0 || a.viewsStale || a.canvasesStale || a.nativesStale
+}
+
 // Ending reports whether something runs that ends on its own: an
 // animation without an endless loop that is not marked Endless, or a
 // settling clamp. Tests wait for

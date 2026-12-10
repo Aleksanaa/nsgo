@@ -69,6 +69,9 @@ var classSelectionHelper objc.Class
 // builds AppKit's Look Up, Translate, Share and Speech items for a selection's
 // secondary-click menu without taking focus, hit tests or VoiceOver.
 func registerSelection() {
+	if classSelectionHelper != 0 {
+		return
+	}
 	no := func(objc.ID, objc.SEL) bool { return false }
 	classSelectionHelper = register("NsgoSelectionHelper", apple.Class("NSTextView"), nil, []objc.MethodDef{
 		{Cmd: sel("hitTest:"), Fn: func(objc.ID, objc.SEL, apple.CGPoint) objc.ID { return 0 }},
@@ -668,6 +671,7 @@ func (s *surface) lookUpSelection(event objc.ID) bool {
 
 func (s *surface) ensureSelectionHelper() objc.ID {
 	if s.selHelper == 0 {
+		registerSelection()
 		h := objc.ID(classSelectionHelper).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 1, 1))
 		h.Send(selSetEditable, false)
 		h.Send(sel("setSelectable:"), true)

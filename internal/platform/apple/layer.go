@@ -24,6 +24,7 @@ var (
 	selSetBorderWidth     = sel("setBorderWidth:")
 	selSetBorderColor     = sel("setBorderColor:")
 	selSetOpacity         = sel("setOpacity:")
+	selSetOpaque          = sel("setOpaque:")
 	selSetMasksToBounds   = sel("setMasksToBounds:")
 	selSetShadowColor     = sel("setShadowColor:")
 	selSetShadowOffset    = sel("setShadowOffset:")
@@ -133,16 +134,36 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 			}
 		}()
 	}
-	setLayerColor(layer, selSetBackgroundColor, vs.Background)
-	MsgSetFloat64(layer, selSetCornerRadius, float64(vs.CornerRadius))
-	MsgSetFloat64(layer, selSetBorderWidth, float64(vs.BorderWidth))
-	setLayerColor(layer, selSetBorderColor, vs.BorderColor)
-	MsgSetFloat32(layer, selSetOpacity, vs.Opacity)
-	var clip uintptr
-	if vs.Clip {
-		clip = 1
+	if was == nil || vs.Background != was.Background {
+		setLayerColor(layer, selSetBackgroundColor, vs.Background)
 	}
-	Msg(layer, selSetMasksToBounds, clip)
+	if was == nil || vs.CornerRadius != was.CornerRadius {
+		MsgSetFloat64(layer, selSetCornerRadius, float64(vs.CornerRadius))
+	}
+	if was == nil || vs.BorderWidth != was.BorderWidth {
+		MsgSetFloat64(layer, selSetBorderWidth, float64(vs.BorderWidth))
+	}
+	if was == nil || vs.BorderColor != was.BorderColor {
+		setLayerColor(layer, selSetBorderColor, vs.BorderColor)
+	}
+	if was == nil || vs.Opacity != was.Opacity {
+		MsgSetFloat32(layer, selSetOpacity, vs.Opacity)
+	}
+	if was == nil || vs.Clip != was.Clip {
+		var clip uintptr
+		if vs.Clip {
+			clip = 1
+		}
+		Msg(layer, selSetMasksToBounds, clip)
+	}
+	opaque := isLayerOpaque(vs)
+	if (was == nil && opaque) || (was != nil && opaque != isLayerOpaque(was)) {
+		var op uintptr
+		if opaque {
+			op = 1
+		}
+		Msg(layer, selSetOpaque, op)
+	}
 	sh := layerShadow(vs)
 	switch {
 	case view != 0:
@@ -196,6 +217,15 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 		}
 		layer.Send(selAddAnimation, anim, NSString("nsgo."+k))
 	}
+}
+
+// isLayerOpaque reports whether layer's own solid background covers its entire
+// rectangular bounds without transparency, rounding, blending or effects.
+func isLayerOpaque(vs *driver.ViewStyle) bool {
+	return vs.Background&0xff == 0xff && vs.Opacity >= 1 &&
+		vs.CornerRadius == 0 && vs.Corners == (driver.Corners{}) &&
+		vs.Material == 0 && vs.Glass == 0 &&
+		vs.BlendMode == 0 && vs.Effects == nil
 }
 
 // ClearBoundAnimations removes active style transitions on layer (and its border or cover sublayers) for properties named in bound, leaving transitions on unbound properties running.
