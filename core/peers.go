@@ -110,6 +110,7 @@ func (t *Tree) queuePeerParent(p *node) {
 		t.peerParents = make(map[*node]struct{})
 	}
 	t.peerParents[p] = struct{}{}
+	p.flags |= flagPeerQueued
 	t.changed = true
 }
 
@@ -126,7 +127,7 @@ func (t *Tree) updatePeerStyles() {
 	}()
 	for p := range t.peerParents {
 		delete(t.peerParents, p)
-		p.flags &^= flagChildrenQueued
+		p.flags &^= flagPeerQueued
 		if p.deleted {
 			continue
 		}

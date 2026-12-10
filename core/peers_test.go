@@ -295,3 +295,13 @@ func TestPeerWithPositionalAndManySiblings(t *testing.T) {
 	want(t, "checked tail", h.find("tail").style.Background, RGB(0x445566))
 	want(t, "checked middle", h.find("middle").style.Background, RGB(0x112233))
 }
+
+func TestOutOfFlowNodeResolvesBaseClassesWithPeerOrPositional(t *testing.T) {
+	h := newHost(t, Size{Width: 390, Height: 844}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			Overlay{TestID: "ov", Class: "bg-[#ff0000] peer-checked:bg-[#00ff00] first:p-2"},
+		}}
+	})
+	h.commit()
+	want(t, "overlay base background", h.find("ov").style.Background, RGB(0xff0000))
+}

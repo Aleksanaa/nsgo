@@ -636,6 +636,9 @@ func (t *Tree) paletteText(n *node, owner *Scope) Color {
 			})
 		})
 	}
+	if n.ink != nil && n.ink != b {
+		delete(n.ink.nodes, n)
+	}
 	b.nodes[n] = struct{}{}
 	n.ink = b
 	return b.color

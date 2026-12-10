@@ -57,12 +57,13 @@ func (t *Tree) setClasses(n *node, class string) {
 		c.position = old.position
 	}
 	n.cls = c
+	inFlow := n.inFlow()
 	deferPositional := false
 	if l.positional && (old == nil || !old.list.positional) {
 		// The node's place is not known yet: its parent's walk resolves it again before the tree resolves, so mounting N positional children never searches N siblings each.
 		if p := n.nativeParent(); p != nil {
 			t.queueClassKids(p)
-			if !n.created && !l.spacing {
+			if inFlow && !n.created && !l.spacing {
 				deferPositional = true
 			}
 		}
@@ -72,7 +73,7 @@ func (t *Tree) setClasses(n *node, class string) {
 		t.peerStyled = true
 		if p := n.nativeParent(); p != nil {
 			t.queuePeerParent(p)
-			if l.peerDependent && !n.created && !l.spacing {
+			if inFlow && !t.refreshingPeers && l.peerDependent && !n.created && !l.spacing {
 				deferPeer = true
 			}
 		}
@@ -279,6 +280,7 @@ func (t *Tree) queueClassKids(p *node) {
 		t.classParents = make(map[*node]bool)
 	}
 	t.classParents[p] = t.classParents[p] || p.cls != nil && p.cls.list.spacing
+	p.flags |= flagClassKidsQueued
 	t.changed = true
 }
 
@@ -286,7 +288,7 @@ func (t *Tree) updateClassKids() {
 	for len(t.classParents) > 0 {
 		for p, spacing := range t.classParents {
 			delete(t.classParents, p)
-			p.flags &^= flagChildrenQueued
+			p.flags &^= flagClassKidsQueued
 			if !p.deleted {
 				t.classKids(p, spacing)
 			}

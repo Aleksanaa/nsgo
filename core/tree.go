@@ -335,6 +335,8 @@ const (
 	flagFlatDirty
 	flagFlatOwned
 	flagChildrenQueued
+	flagPeerQueued
+	flagClassKidsQueued
 )
 
 // nodeExtra holds rare per-node element payloads and feature state, allocated
@@ -1371,6 +1373,11 @@ func (n *node) invalidateFlat() {
 	n.flags |= flagFlatDirty
 }
 
+func (n *node) inFlow() bool {
+	return !n.headerView && !n.inputBar &&
+		(n.nodeExtra == &zeroExtra || (n.hoist == nil && n.attach == nil && n.accessory == nil && n.pip == nil))
+}
+
 func (t *Tree) childrenChanged(n *node) {
 	for n != nil && n.kind == 0 {
 		n = n.parent
@@ -1379,7 +1386,8 @@ func (t *Tree) childrenChanged(n *node) {
 		return
 	}
 	n.invalidateFlat()
-	if n.flags&flagChildrenQueued != 0 && n.childrenDirty && n.layoutDirty && len(t.relationSources) == 0 {
+	if n.flags&flagChildrenQueued != 0 && n.childrenDirty && n.layoutDirty && len(t.relationSources) == 0 &&
+		(!t.peerStyled || n.flags&flagPeerQueued != 0) && n.flags&flagClassKidsQueued != 0 {
 		return
 	}
 	n.flags |= flagChildrenQueued
@@ -1628,7 +1636,7 @@ func (n *node) releaseMemory() {
 		clear(n.flat)
 	}
 	n.flat = nil
-	n.flags &^= flagFlatOwned | flagFlatDirty | flagChildrenQueued
+	n.flags &^= flagFlatOwned | flagFlatDirty | flagChildrenQueued | flagPeerQueued | flagClassKidsQueued
 	clear(n.sent.children)
 	n.sent.children = nil
 	n.parent = nil
