@@ -28,12 +28,13 @@ import (
 
 // selection is the surface's selection: an area's model over its texts.
 type selection struct {
-	area   *view
-	texts  []*view
-	frames []driver.Bounds // the texts' content boxes in the area
-	model  driver.SelectionModel
-	menu   objc.ID // the area's UIEditMenuInteraction, iOS 16 on
-	shown  bool    // the menu shows, as its delegate hears
+	area    *view
+	texts   []*view
+	frames  []driver.Bounds // the texts' content boxes in the area
+	model   driver.SelectionModel
+	applied apple.SelectionSync[*view, *apple.Layout]
+	menu    objc.ID // the area's UIEditMenuInteraction, iOS 16 on
+	shown   bool    // the menu shows, as its delegate hears
 	// shownAtTap is whether it showed as the tap's finger went down,
 	// which dismisses it.
 	shownAtTap bool
@@ -119,14 +120,18 @@ func (s *selection) list() {
 	walk(s.area.native)
 }
 
-// show has each text draw its part of the selection.
-func (s *selection) show(old []*view) {
-	for _, v := range old {
-		v.setSelected(0, 0)
-	}
-	for _, r := range s.model.Ranges(s) {
-		s.texts[r.Text].setSelected(r.Start, r.End)
-	}
+func (s *selection) sameApplied() bool {
+	return s.applied.Matches(s.model.Ranges(s), s.model.Focus(s), func(i int) (*view, *apple.Layout, driver.Bounds) {
+		return s.texts[i], s.texts[i].layout, s.frames[i]
+	})
+}
+
+// show updates only texts whose selected range changed and reports the
+// selection to the area when it changed.
+func (s *selection) show() {
+	s.applied.Apply(s.model.Ranges(s), s.model.Focus(s), func(i int) (*view, *apple.Layout, driver.Bounds) {
+		return s.texts[i], s.texts[i].layout, s.frames[i]
+	}, (*view).setSelected)
 	s.tell(s.model.Extent(s))
 	s.placeHandles()
 }
@@ -281,10 +286,11 @@ func selectHandle(_ objc.ID, _ objc.SEL, r objc.ID) {
 		sl.grab = driver.Point{X: p.X - driver.Points(x), Y: p.Y - driver.Points(top+height/2)}
 		sl.hideMenu()
 	case stateChanged:
-		old := sl.texts
 		sl.list()
 		s0, e0, _ := sl.model.Bounds()
-		sl.model.MoveHandle(sl, sl.dragging, driver.Point{X: p.X - sl.grab.X, Y: p.Y - sl.grab.Y})
+		if !sl.model.MoveHandle(sl, sl.dragging, driver.Point{X: p.X - sl.grab.X, Y: p.Y - sl.grab.Y}) && sl.sameApplied() {
+			return
+		}
 		if s1, e1, ok := sl.model.Bounds(); ok {
 			swapped := sl.dragging == driver.HandleStart && s1 == e0 && e1 != e0 ||
 				sl.dragging == driver.HandleEnd && e1 == s0 && s1 != s0
@@ -298,7 +304,7 @@ func selectHandle(_ objc.ID, _ objc.SEL, r objc.ID) {
 				}
 			}
 		}
-		sl.show(old)
+		sl.show()
 	case stateEnded, stateCancelled:
 		if !sl.model.IsEmpty() {
 			sl.showMenu()
@@ -505,16 +511,16 @@ func selectLongPress(_ objc.ID, _ objc.SEL, r objc.ID) {
 			s.selecting = &selection{area: area}
 		}
 		sl := s.selecting
-		old := sl.texts
 		sl.list()
 		sl.model.SelectWordAt(sl, sl.point(r))
-		sl.show(old)
+		sl.show()
 	case stateChanged:
 		if sl := s.selecting; sl != nil {
-			old := sl.texts
 			sl.list()
-			sl.model.Drag(sl, sl.point(r))
-			sl.show(old)
+			if !sl.model.Drag(sl, sl.point(r)) && sl.sameApplied() {
+				return
+			}
+			sl.show()
 		}
 	case stateEnded:
 		if sl := s.selecting; sl != nil && !sl.model.IsEmpty() {
@@ -636,10 +642,11 @@ func (s *surface) refreshSelection() {
 		s.clearSelection()
 		return
 	}
-	old := sl.texts
 	sl.list()
-	sl.model.TextsChanged(sl)
-	sl.show(old)
+	if !sl.model.TextsChanged(sl) && sl.sameApplied() {
+		return
+	}
+	sl.show()
 }
 
 func (s *surface) clearSelection() {
@@ -647,9 +654,7 @@ func (s *surface) clearSelection() {
 	if sl == nil {
 		return
 	}
-	for _, v := range sl.texts {
-		v.setSelected(0, 0)
-	}
+	sl.applied.Clear((*view).setSelected)
 	sl.tell(driver.Bounds{})
 	for _, h := range sl.handles {
 		if h != 0 {
@@ -716,10 +721,10 @@ func controllerSelectAll(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if sl == nil {
 		return
 	}
-	old := sl.texts
 	sl.list()
-	sl.model.SelectAll(sl)
-	sl.show(old)
+	if sl.model.SelectAll(sl) || !sl.sameApplied() {
+		sl.show()
+	}
 	sl.showMenu()
 }
 

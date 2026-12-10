@@ -332,3 +332,36 @@ func TestSelectionServicesRequestorAndPasteboard(t *testing.T) {
 		pb.Send(sel("releaseGlobally"))
 	})
 }
+
+func TestRefreshSelectionSkipsUnchangedRedraw(t *testing.T) {
+	onMain(func() {
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		h := newSelectionHarness(t, "hello world")
+		defer h.cleanup()
+		h.surface.root = 1
+		h.area.frame = driver.Bounds{Size: driver.Size{Width: 400, Height: 200}}
+		h.textView.frame = driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: h.textView.box.Size}
+		h.textView.display()
+		layer := h.textView.contentLayer
+		layer.Send(sel("displayIfNeeded"))
+
+		h.selectAll()
+		h.surface.selecting.show()
+		layer.Send(sel("displayIfNeeded"))
+		if objc.Send[bool](layer, sel("needsDisplay")) {
+			t.Fatal("content layer remained dirty after displayIfNeeded")
+		}
+
+		// Repeated refreshSelection calls with unchanged texts and range must
+		// not clear or mark the selected text dirty again.
+		h.surface.refreshSelection()
+		if h.textView.selStart != 0 || h.textView.selEnd != len("hello world") {
+			t.Fatalf("selection range after refresh = (%d, %d), want (0, %d)", h.textView.selStart, h.textView.selEnd, len("hello world"))
+		}
+		if objc.Send[bool](layer, sel("needsDisplay")) {
+			t.Fatal("refreshSelection dirtied unchanged selected text")
+		}
+	})
+}
