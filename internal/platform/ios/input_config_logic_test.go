@@ -75,9 +75,19 @@ func TestInputTintColor(t *testing.T) {
 			want: accent,
 		},
 		{
-			name: "translucent explicit caret opacified",
+			name: "translucent explicit caret preserved on normal input",
 			cfg:  driver.InputConfig{CaretColor: driver.RGBA(0x1f6feb, 0.25), AccentColor: accent},
-			want: custom,
+			want: driver.RGBA(0x1f6feb, 0.25),
+		},
+		{
+			name: "core transparent explicit caret preserved on normal input",
+			cfg:  driver.InputConfig{CaretColor: clearZero, AccentColor: accent},
+			want: clearZero,
+		},
+		{
+			name: "zero-alpha explicit caret preserved on normal input",
+			cfg:  driver.InputConfig{CaretColor: clearWhite, AccentColor: accent},
+			want: clearWhite,
 		},
 		{
 			name: "zero-alpha selection falls back to accent",
