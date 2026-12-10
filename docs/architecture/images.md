@@ -65,14 +65,14 @@ On a Pixel 3 XL running Android 12, a 960 × 540 image view rewrote 2,073,600 by
 
 | Target | Capture |
 | --- | --- |
-| macOS | ScreenCaptureKit enumerates this process’s windows and captures the owning window without the pointer or its shadow, including Metal `gpu.View` layers, then crops to the surface or view. Older systems use `CGWindowListCreateImage` with the owning window ID. |
+| macOS | ScreenCaptureKit enumerates this process’s windows and captures an on-screen owning window without the pointer or its shadow, including Metal `gpu.View` layers, then crops to the surface or view. Older systems use `CGWindowListCreateImage` with the owning window ID. When the window or panel is hidden, placed off screen (such as a background `NoActivate` panel) or ScreenCaptureKit cannot capture it, capture falls back to rendering the surface's Core Animation layer tree (`apple.LayerImage`) without activating the app; windows marked `ExcludeFromCapture` are still refused before either path runs. |
 | iOS and tvOS | UIKit draws the owning window into a `UIGraphicsImageRenderer` clipped to the surface or view, including Metal `gpu.View` layers (`framebufferOnly: false`). |
 | Windows | Windows Graphics Capture targets the app's window, including its DirectComposition layers and Direct3D 11 `gpu.View` surfaces, and copies a frame to a CPU-readable texture on a worker (falling back to WARP D3D11 when hardware is absent, and to `PrintWindow` when WGC is unavailable). Embedded child windows use `PrintWindow`. |
 | Linux | A GTK widget paintable and the surface's GSK renderer render the region (including `GtkGLArea` shaders and `gpu.View`s) to a `GdkTexture` and download its pixels on the GTK loop before swizzling and PNG encoding on a worker. |
 | Android | `PixelCopy` copies the region from the activity window (or via `PixelCopy.Request.Builder.ofWindow(View)` on API 34+ for overlay windows, with a `Canvas` + `TextureView.getBitmap()` fallback on API < 34), including `ShaderEffect` and `GpuView` surfaces. The Java runtime encodes it off the UI thread and returns the PNG over the pipe. |
 | Web | Before painting, WebGPU `gpu.View`s copy their retained last-presented swapchain texture into the canvas's current drawing buffer (WebGL 2 keeps `preserveDrawingBuffer: true`) and the surface redraws its shaders in the same animation callback. The DOM painter paints into a 2D canvas and encodes via asynchronous `toBlob`. Canvas, shader output, GPU views, readable images and ordinary fields render. Embedded frames, unreadable images and CSS effects outside the painter's coverage are omitted. |
 
-A `WebView` captures as what covers its rectangle in the window: a view outside the window or scrolled out of sight has no visible pixels and fails, one under another view captures that view, and one on a hidden window fails on macOS and captures nothing of the page on the web, which omits embedded frames.
+A `WebView` captures as what covers its rectangle in the window: a view outside the window or scrolled out of sight has no visible pixels and fails, one under another view captures that view, and one on a hidden or off-screen window omits the web process's content on macOS (use `Ref.Snapshot` to render a hidden `WebView`) and captures nothing of the page on the web, which omits embedded frames.
 
 ### Snapshotting a web view
 

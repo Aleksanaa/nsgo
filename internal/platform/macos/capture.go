@@ -38,7 +38,7 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 		s.engine.Dispatch(driver.CaptureResult(count, data, err))
 	}
 	apple.OnMain(func() {
-		if s.native == 0 {
+		if s.closed || s.native == 0 {
 			answer(nil, errors.New("macos: capture has no surface"))
 			return
 		}
@@ -52,9 +52,33 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 			answer(nil, errExcludedFromCapture)
 			return
 		}
+		nativeBounds := objc.Send[apple.CGRect](s.native, selBounds)
+		localRegion := nativeBounds
+		var targetView objc.ID
+		if id != 0 {
+			v := s.views[id]
+			if v == nil || v.native.Send(sel("window")) != w {
+				answer(nil, errors.New("macos: capture view is outside the surface"))
+				return
+			}
+			targetView = v.native
+			r := objc.Send[apple.CGRect](targetView, sel("convertRect:toView:"), objc.Send[apple.CGRect](targetView, selBounds), s.native)
+			localRegion = apple.IntersectRects(nativeBounds, r)
+		}
+		if localRegion.Size.Width <= 0 || localRegion.Size.Height <= 0 {
+			answer(nil, errors.New("macos: capture has no visible pixels"))
+			return
+		}
+		scale := objc.Send[float64](w, sel("backingScaleFactor"))
+		if scale <= 0 {
+			scale = 1
+		}
+		frame := objc.Send[apple.CGRect](w, sel("frame"))
 		number := objc.Send[int](w, sel("windowNumber"))
-		if number <= 0 {
-			answer(nil, errors.New("macos: capture has no window number"))
+		onScreen := number > 0 && objc.Send[bool](w, sel("isVisible")) && objc.Send[bool](w, sel("isOnActiveSpace")) && windowIntersectsScreens(frame)
+		if !onScreen {
+			// Hidden windows and panels placed off screen (such as a NoActivate panel used to render a view to PNG in the background) have no WindowServer display stream, so render the layer tree directly (#3664).
+			s.captureLayer(localRegion, scale, answer)
 			return
 		}
 		screenRect := func(v objc.ID) apple.CGRect {
@@ -62,50 +86,116 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 			return objc.Send[apple.CGRect](w, sel("convertRectToScreen:"), r)
 		}
 		region := screenRect(s.native)
-		if id != 0 {
-			v := s.views[id]
-			if v == nil || v.native.Send(sel("window")) != w {
-				answer(nil, errors.New("macos: capture view is outside the surface"))
-				return
-			}
-			region = apple.IntersectRects(region, screenRect(v.native))
+		if targetView != 0 {
+			region = apple.IntersectRects(region, screenRect(targetView))
 		}
 		if region.Size.Width <= 0 || region.Size.Height <= 0 {
 			answer(nil, errors.New("macos: capture has no visible pixels"))
 			return
 		}
-		scale := objc.Send[float64](w, sel("backingScaleFactor"))
-		frame := objc.Send[apple.CGRect](w, sel("frame"))
+		fallback := func(scErr error) {
+			apple.OnMain(func() {
+				if s.closed || s.native == 0 {
+					answer(nil, scErr)
+					return
+				}
+				if s.excludedFromCapture {
+					answer(nil, errExcludedFromCapture)
+					return
+				}
+				s.captureLayer(localRegion, scale, answer)
+			})
+		}
 		screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
 		main := screens.Send(sel("firstObject"))
 		height := objc.Send[apple.CGRect](main, sel("frame")).Size.Height
 		regionTop := height - region.Origin.Y - region.Size.Height
 		loadCapture()
-		if captureOwnWindow(uint32(number), frame, region, scale, answer) {
-			return
+		onSC := func(data []byte, err error) {
+			if err != nil {
+				fallback(err)
+				return
+			}
+			answer(data, nil)
 		}
-		if !objc.Send[bool](w, sel("isVisible")) || !objc.Send[bool](w, sel("isOnActiveSpace")) {
-			answer(nil, errors.New("macos: capture has no visible window"))
+		if captureOwnWindow(uint32(number), frame, region, scale, onSC) {
 			return
 		}
 		go func() {
 			if captureLegacyWindow == nil {
-				answer(nil, errors.New("macos: window capture is unavailable"))
+				fallback(errors.New("macos: window capture is unavailable"))
 				return
 			}
 			// A window number and IncludingWindow keep every other app out.
 			const includingWindow, ignoreFrame, bestResolution = 1 << 3, 1 << 0, 1 << 3
 			rect := apple.Rect(region.Origin.X, regionTop, region.Size.Width, region.Size.Height)
 			img := captureLegacyWindow(rect, includingWindow, uint32(number), ignoreFrame|bestResolution)
-			defer apple.Release(img)
-			var w, h int
-			if img != 0 {
-				w, h = apple.ImageSize(img)
+			if img == 0 {
+				fallback(errors.New("macos: the window produced no screenshot"))
+				return
 			}
+			defer apple.Release(img)
+			w, h := apple.ImageSize(img)
 			data, err := apple.CroppedPNG(img, apple.Rect(0, 0, float64(w), float64(h)))
 			answer(data, err)
 		}()
 	})
+}
+
+func windowIntersectsScreens(frame apple.CGRect) bool {
+	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
+	for i := range objc.Send[uint](screens, sel("count")) {
+		sc := screens.Send(sel("objectAtIndex:"), i)
+		hit := apple.IntersectRects(frame, objc.Send[apple.CGRect](sc, sel("frame")))
+		if hit.Size.Width > 0 && hit.Size.Height > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// captureLayer renders s.native's Core Animation layer tree off screen and crops to localRegion (in s.native's flipped point coordinates). Must be called on the main thread.
+func (s *surface) captureLayer(localRegion apple.CGRect, scale float64, answer func([]byte, error)) {
+	if s.closed || s.native == 0 {
+		answer(nil, errors.New("macos: capture has no surface"))
+		return
+	}
+	s.native.Send(sel("retain"))
+	defer s.native.Send(selRelease)
+	if w := s.window; w != 0 {
+		w.Send(sel("retain"))
+		defer w.Send(selRelease)
+	}
+	s.commitPending()
+	if s.closed {
+		answer(nil, errors.New("macos: capture has no surface"))
+		return
+	}
+	if w := s.window; w != 0 {
+		w.Send(sel("displayIfNeeded"))
+	}
+	objc.ID(apple.Class("CATransaction")).Send(sel("flush"))
+	if s.closed {
+		answer(nil, errors.New("macos: capture has no surface"))
+		return
+	}
+	bounds := objc.Send[apple.CGRect](s.native, selBounds)
+	img := apple.LayerImage(s.native.Send(selLayer), bounds.Size.Width, bounds.Size.Height, scale)
+	if img == 0 {
+		answer(nil, errors.New("macos: the surface drew no pixels"))
+		return
+	}
+	crop := apple.Rect(
+		math.Floor((localRegion.Origin.X-bounds.Origin.X)*scale),
+		math.Floor((localRegion.Origin.Y-bounds.Origin.Y)*scale),
+		math.Ceil(localRegion.Size.Width*scale),
+		math.Ceil(localRegion.Size.Height*scale),
+	)
+	go func() {
+		defer apple.Release(img)
+		data, err := apple.CroppedPNG(img, crop)
+		answer(data, err)
+	}()
 }
 
 // captureOwnWindow uses the async screenshot API on macOS 14.4 and later.
