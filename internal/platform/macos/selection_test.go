@@ -675,6 +675,9 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 			window.Send(selRelease)
 		}()
 
+		s.views = make([]*view, 3)
+		s.root = 1
+
 		const text = "   MMMM   "
 		baseStyle := driver.TextStyle{
 			Font:  driver.Font{Family: driver.FontMonospace, Size: 18},
@@ -697,6 +700,7 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 			prepared.Release()
 
 			v := s.create(driver.KindText, id)
+			s.views[id] = v
 			s.native.Send(selAddSubview, v.native)
 			v.frame = driver.Bounds{Size: size}
 			v.box = driver.Bounds{Size: size}
@@ -711,6 +715,9 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 			v.contentLayer.Send(sel("displayIfNeeded"))
 			if selected {
 				v.setSelected(0, len(text))
+				if v.selectionLayer == 0 {
+					t.Fatal("selectionLayer was not created")
+				}
 			}
 			if len(v.bgLayers) != 1 {
 				t.Fatalf("bgLayers count = %d, want 1", len(v.bgLayers))
@@ -769,10 +776,7 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 
 		// Case 1: Deleting a selected text with kept=true (fade-out ghost) clears Go
 		// references but leaves bgLayers and selectionLayer attached to the native view.
-		s.views = make([]*view, 3)
-		s.root = 1
 		v1, bgFrame1, size1 := makeTextView(1, true)
-		s.views[1] = v1
 		native1 := v1.native.Send(sel("retain"))
 		defer func() {
 			native1.Send(selRemoveFromSuperview)
@@ -799,7 +803,6 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 		// Case 2: Deleting an unselected text with opaque span background (kept=true)
 		// keeps the pill background painted on the exiting native view.
 		v2, bgFrame2, size2 := makeTextView(2, false)
-		s.views[2] = v2
 		native2 := v2.native.Send(sel("retain"))
 		defer func() {
 			native2.Send(selRemoveFromSuperview)
