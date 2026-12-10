@@ -828,7 +828,7 @@ func (v *rv) blockView(cx *core.Scope, b *block) core.Node {
 	if f := v.p.NodeViews[b.typ.Name]; f != nil {
 		var content core.Node
 		if !b.typ.IsLeaf() {
-			content = v.innerView(cx, b)
+			content = v.innerView(b)
 		}
 		return core.View{Ref: b.ref, Children: []core.Node{f(cx, NodeProps{Node: b.node.Get, Editor: v.s, Content: content,
 			Pos:      func() int { b.posRev.Get(); return b.pos },
@@ -841,10 +841,10 @@ func (v *rv) blockView(cx *core.Scope, b *block) core.Node {
 				v.s.Dispatch(tr)
 			}})}}
 	}
-	return v.innerView(cx, b)
+	return v.innerView(b)
 }
 
-func (v *rv) innerView(cx *core.Scope, b *block) core.Node {
+func (v *rv) innerView(b *block) core.Node {
 	look := func() core.Style {
 		st, _ := v.nodeLook(b, v.looks.Get())
 		return st
@@ -862,7 +862,7 @@ func (v *rv) innerView(cx *core.Scope, b *block) core.Node {
 			PointerEvents: core.PointerEventsBoxNone,
 			OnLayout:      bump, OnTextLayout: func([]core.TextLine) { v.geo.Update(func(i int) int { return i + 1 }) }}
 	case tableRole(b.typ) == "table":
-		return v.tableView(cx, b, look, class)
+		return v.tableView(b, look, class)
 	case b.typ.IsAtom():
 		return core.View{Ref: b.ref, StyleFunc: look, ClassFunc: class, OnLayout: bump}
 	}

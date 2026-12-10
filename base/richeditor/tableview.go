@@ -72,9 +72,9 @@ func (v *rv) gridTracks(b *block) (core.GridTracks, core.GridTracks, bool) {
 	return core.GridTracks(strings.Join(cols, " ")), core.GridTracks(strings.Join(rows, " ")), fixed
 }
 
-func (v *rv) tableView(cx *core.Scope, b *block, look func() core.Style, class func() string) core.Node {
+func (v *rv) tableView(b *block, look func() core.Style, class func() string) core.Node {
 	cells := core.Each(b.kids.Get, func(k *block) int { return k.id }, func(cx *core.Scope, k func() *block, _ func() int) core.Node {
-		return v.cellView(cx, k())
+		return v.cellView(k())
 	})
 	return core.View{Ref: b.ref, ClassFunc: class,
 		OnLayout: func(core.Bounds) { v.geo.Update(func(i int) int { return i + 1 }) },
@@ -89,7 +89,7 @@ func (v *rv) tableView(cx *core.Scope, b *block, look func() core.Style, class f
 		Children: []core.Node{cells}}
 }
 
-func (v *rv) cellView(cx *core.Scope, b *block) core.Node {
+func (v *rv) cellView(b *block) core.Node {
 	selected := func() bool {
 		v.rev.Get()
 		c, ok := v.s.State().Selection.(*CellSelection)
@@ -205,19 +205,19 @@ func (v *rv) tableHandles(cx *core.Scope, b *block) core.Node {
 				if last && i() == len(geometry.GetUntracked().cols)-1 {
 					return core.Group{}
 				}
-				return v.resizeBand(cx, b, geometry, true, i)
+				return v.resizeBand(b, geometry, true, i)
 			}),
 			core.Each(rows, func(i int) int { return i }, func(cx *core.Scope, i func() int, _ func() int) core.Node {
-				return v.resizeBand(cx, b, geometry, false, i)
+				return v.resizeBand(b, geometry, false, i)
 			}))
 	}
 	kids = append(kids, core.Show{When: active.Get, Then: func(cx *core.Scope) core.Node {
 		return core.Group{
 			core.Each(columns, func(i int) int { return i }, func(cx *core.Scope, i func() int, _ func() int) core.Node {
-				return v.grip(cx, b, geometry, true, i, desktop)
+				return v.grip(b, geometry, true, i, desktop)
 			}),
 			core.Each(rows, func(i int) int { return i }, func(cx *core.Scope, i func() int, _ func() int) core.Node {
-				return v.grip(cx, b, geometry, false, i, desktop)
+				return v.grip(b, geometry, false, i, desktop)
 			}),
 			v.dropLine(b, geometry),
 		}
@@ -233,7 +233,7 @@ func indexes(n int) []int {
 	return out
 }
 
-func (v *rv) resizeBand(cx *core.Scope, b *block, geometry *core.Memo[tableGeometry], col bool, i func() int) core.Node {
+func (v *rv) resizeBand(b *block, geometry *core.Memo[tableGeometry], col bool, i func() int) core.Node {
 	o := tableOptions(b)
 	name := func() string { return fmt.Sprintf("%d:%v:%d", b.id, col, i()) }
 	shown := func() bool {
@@ -319,7 +319,7 @@ func lineAt(g tableGeometry, col bool, p float64) int {
 	return len(ends) - 1
 }
 
-func (v *rv) grip(cx *core.Scope, b *block, geometry *core.Memo[tableGeometry], col bool, i func() int, desktop bool) core.Node {
+func (v *rv) grip(b *block, geometry *core.Memo[tableGeometry], col bool, i func() int, desktop bool) core.Node {
 	pressAt := 0.0
 	var origin core.Point
 	selectLine := func() {

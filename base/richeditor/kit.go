@@ -563,13 +563,13 @@ func StarterKit(o StarterOptions) []Extension {
 		Link(o.Link),
 		Extension{Name: "textAlign", Global: []GlobalAttrs{{Types: []string{"heading", "paragraph"}, Attrs: []AttrSpec{{Name: "textAlign", HasDefault: true}}}},
 			Keys: func(s *Schema) map[string]Command {
-				set := func(a string) Command { return setTextAlign(s, a) }
+				set := func(a string) Command { return setTextAlign(a) }
 				return map[string]Command{"Mod-Shift-l": set("left"), "Mod-Shift-e": set("center"), "Mod-Shift-r": set("right"), "Mod-Shift-j": set("justify")}
 			},
 			Commands: func(s *Schema) map[string]CommandFactory {
 				return map[string]CommandFactory{"setTextAlign": func(a Attrs) Command {
 					v, _ := a["alignment"].(string)
-					return setTextAlign(s, v)
+					return setTextAlign(v)
 				}}
 			}},
 	)
@@ -615,7 +615,7 @@ func insertBlock(s *State, t *NodeType, start, end int) *Transaction {
 	return tr
 }
 
-func setTextAlign(s *Schema, align string) Command {
+func setTextAlign(align string) Command {
 	return func(st *State, dispatch func(*Transaction)) bool {
 		tr := st.Tr()
 		changed := false

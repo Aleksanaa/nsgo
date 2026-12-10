@@ -125,7 +125,7 @@ func Link(o LinkOptions) Extension {
 				},
 			}
 			if !o.NoAutolink {
-				plugin.AppendTransaction = func(trs []*Transaction, old, n *State) *Transaction { return autolink(t, o, trs, old, n) }
+				plugin.AppendTransaction = func(trs []*Transaction, old, n *State) *Transaction { return autolink(t, trs, old, n) }
 			}
 			return []*Plugin{plugin}
 		},
@@ -151,7 +151,7 @@ func Link(o LinkOptions) Extension {
 }
 
 // autolink links the word before the white space a change typed.
-func autolink(t *MarkType, o LinkOptions, trs []*Transaction, old, n *State) *Transaction {
+func autolink(t *MarkType, trs []*Transaction, old, n *State) *Transaction {
 	changed := false
 	for _, tr := range trs {
 		if tr.DocChanged() && tr.Origin != OriginHistory && tr.Meta(preventAutolink) == nil {
