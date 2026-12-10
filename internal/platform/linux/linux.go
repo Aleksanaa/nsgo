@@ -472,7 +472,7 @@ func Run(app engine.App, opts Options) {
 		if instance, alreadyRunning = claimInstance(opts.ID, opts.InstanceKey, args); alreadyRunning {
 			return
 		}
-		defer instance.close()
+		defer instance.Close()
 	}
 	updateConfig = configureUpdates(opts.Updates)
 	opts.Updates = updateConfig
@@ -482,7 +482,7 @@ func Run(app engine.App, opts Options) {
 	}
 	w.watchSession()
 	if instance != nil {
-		instance.setDelivery(func(args engine.Launch) { w.post(func() { w.launched(args) }) })
+		instance.SetDelivery(func(args engine.Launch) { w.post(func() { w.launched(args) }) })
 	}
 	// The core keeps them until the app's first handlers register.
 	if len(args.Files) > 0 {

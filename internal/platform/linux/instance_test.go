@@ -21,7 +21,7 @@ func TestInstanceHandsOffFilesAndLinks(t *testing.T) {
 	if already || first == nil {
 		t.Fatalf("first claim = (%v, %v), want owner", first, already)
 	}
-	defer first.close()
+	defer first.Close()
 
 	got := make(chan engine.Launch, 1)
 	want := engine.Launch{Files: []string{"/tmp/example.txt"}, Links: []string{"umapp://connect?endpoint=https%3A%2F%2Fx&key=1"}}
@@ -29,7 +29,7 @@ func TestInstanceHandsOffFilesAndLinks(t *testing.T) {
 	if !already || second != nil {
 		t.Fatalf("second claim = (%v, %v), want handoff", second, already)
 	}
-	first.setDelivery(func(l engine.Launch) { got <- l })
+	first.SetDelivery(func(l engine.Launch) { got <- l })
 
 	select {
 	case l := <-got:
@@ -50,15 +50,15 @@ func TestInstanceKeySeparatesOwners(t *testing.T) {
 		if already || owner == nil {
 			t.Fatalf("key %q claim = (%v, %v), want an independent owner", key, owner, already)
 		}
-		t.Cleanup(owner.close)
+		t.Cleanup(owner.Close)
 		got := make(chan []string, 1)
 		owners[key] = got
-		owner.setDelivery(func(l engine.Launch) { got <- l.Files })
+		owner.SetDelivery(func(l engine.Launch) { got <- l.Files })
 	}
 	for key, got := range owners {
 		other, already := claimInstance(id, key, engine.Launch{Files: []string{"/tmp/" + key + ".txt"}})
 		if !already || other != nil {
-			other.close()
+			other.Close()
 			t.Fatalf("same key %q claim = (%v, %v), want handoff", key, other, already)
 		}
 		select {
@@ -116,17 +116,17 @@ func TestInstanceHandsOffInAFlatpak(t *testing.T) {
 	if already || first == nil {
 		t.Fatalf("first claim = (%v, %v), want owner", first, already)
 	}
-	defer first.close()
-	if filepath.Dir(first.path) != filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "app", id) {
-		t.Fatalf("the socket is %s, want one in app/%s", first.path, id)
+	defer first.Close()
+	if filepath.Dir(first.Path()) != filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "app", id) {
+		t.Fatalf("the socket is %s, want one in app/%s", first.Path(), id)
 	}
 
 	got := make(chan []string, 1)
-	first.setDelivery(func(l engine.Launch) { got <- l.Files })
+	first.SetDelivery(func(l engine.Launch) { got <- l.Files })
 	t.Setenv("XDG_RUNTIME_DIR", runtime())
 	second, already := claimInstance(id, "", engine.Launch{Files: []string{"/tmp/example.txt"}})
 	if !already || second != nil {
-		second.close()
+		second.Close()
 		t.Fatalf("a second instance's claim = (%v, %v), want handoff", second, already)
 	}
 	select {
@@ -162,15 +162,15 @@ func TestInstanceReplacesAStaleSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, already := claimInstance("dev.nsgo.stale-test", "", engine.Launch{})
-	if already || first == nil || first.listener == nil {
+	if already || first == nil || !first.Listening() {
 		t.Fatalf("claim over a stale socket = (%v, %v), want a listening owner", first, already)
 	}
-	first.close()
+	first.Close()
 	second, already := claimInstance("dev.nsgo.stale-test", "", engine.Launch{})
 	if already || second == nil {
 		t.Fatalf("claim after the owner closed = (%v, %v), want owner", second, already)
 	}
-	second.close()
+	second.Close()
 }
 
 // TestInstancePathIsPrivate keeps the socket and its lock where no other user can take or hold them: in $XDG_RUNTIME_DIR when it is private, else in a private directory of this user's in the temporary one, and nowhere when that directory is another's, open to others or a link.

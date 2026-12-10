@@ -113,21 +113,21 @@ func WindowSize(width, height core.Points) Option {
 	return func(o *options) { o.platform.Width, o.platform.Height = width, height }
 }
 
-// InstanceKey scopes the single-instance lock on Windows and Linux. Runs with the same app ID and key hand their launches to one another; a different key has its own process and handoff channel. An empty key keeps the default one instance for the app ID. macOS and other targets ignore it.
+// InstanceKey scopes the single-instance lock on macOS, Windows and Linux. Runs with the same app ID and key hand their launches to one another; a different key has its own process and handoff channel. An empty key keeps the default one instance for the app ID. Other targets ignore it.
 func InstanceKey(key string) Option {
 	return func(o *options) { o.platform.InstanceKey = key }
 }
 
-// LaunchFiles replaces Run's command-line file scan on Windows and Linux.
+// LaunchFiles replaces Run's command-line file scan on macOS, Windows and Linux.
 // By default the scan takes existing files and directories (including local
 // file URLs) before the first "--" and delivers their absolute paths to
 // desktop.OnOpenFiles. It does not interpret the app's flags or subcommands.
 //
-// When there are arguments to classify, parse gets a copy of the arguments after the engine removes its flags, excluding the executable name, "--" and everything after it. Local file URLs, as a Linux desktop entry passes them, are already paths; links among the arguments are included on Linux.
+// When there are arguments to classify, parse gets a copy of the arguments after the engine removes its flags, excluding the executable name, "--" and everything after it. Local file URLs, as a Linux desktop entry passes them, are already paths; links among the arguments are included on macOS and Linux.
 //
 // Return the filesystem paths to deliver, not URLs. Relative paths are resolved against the launching process's working directory.
 //
-// A nil parser disables command-line file delivery, including Open With and recent-file choices on Windows and Linux, and a parser returning nil opens no files for that launch. The launching process makes this choice even when it hands the result to a running instance.
+// A nil parser disables command-line file delivery, including Open With and recent-file choices on Windows and Linux (on macOS, Launch Services still delivers files via application:openURLs:), and a parser returning nil opens no files for that launch. The launching process makes this choice even when it hands the result to a running instance.
 //
 // Links are still read on both sides of "--". On Windows, a launch with
 // a link opens no files and never calls parse. Other platforms ignore this

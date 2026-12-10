@@ -24,6 +24,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/queue"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
+	"github.com/nsgo-dev/nsgo/internal/platform/unixinstance"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
@@ -76,6 +77,12 @@ type Options struct {
 	HideDock bool
 	// LaunchedAtLogin marks a launch by the macOS 11/12 LaunchAgent.
 	LaunchedAtLogin bool
+	// InstanceKey scopes the single-instance lock; empty keeps one per app ID (nsgo.InstanceKey).
+	InstanceKey string
+	// LaunchFiles replaces the command-line file scan; nil keeps the default (nsgo.LaunchFiles).
+	LaunchFiles func(args []string) []string
+	// SkipSingleInstance disables the single-instance lock, as nsgo dev builds do so they do not hand off to an installed copy.
+	SkipSingleInstance bool
 	// Host is what an embedding host gives the view (NewView).
 	Host engine.HostOptions
 }
@@ -781,10 +788,31 @@ var sparkle objc.ID
 // is gone and its storage written, leaving the process to the caller,
 // as NSH's run_app does.
 func Run(app engine.App, opts Options) {
+	args := engine.Launched(opts.LaunchFiles)
+	// One copy runs per app ID and optional InstanceKey; an app without an ID, or a dev build, runs as many as it is started. Direct executable launches (from a terminal, script or symlink) hand their files and links to the running instance here before AppKit or a second engine starts (#3691).
+	var inst *unixinstance.Instance
+	if opts.ID != "" && !opts.SkipSingleInstance {
+		var alreadyRunning bool
+		if inst, alreadyRunning = unixinstance.Claim(opts.ID, opts.InstanceKey, args); alreadyRunning {
+			return
+		}
+		defer inst.Close()
+	}
 	var s *surface
 	nsApp := startApp(opts, func(login bool) {
 		opts.LaunchedAtLogin = login
 		s = startOwn(app, opts)
+		if len(args.Files) > 0 {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventOpenFiles, Data: args.Files})
+		}
+		if len(args.Links) > 0 {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventOpenLinks, Data: args.Links})
+		}
+		if inst != nil {
+			inst.SetDelivery(func(handed engine.Launch) {
+				apple.OnMain(func() { deliverLaunch(handed) })
+			})
+		}
 	})
 	startSparkle(opts.Updates)
 	if sparkleEnabled && sparkle != 0 {
@@ -805,6 +833,31 @@ func Run(app engine.App, opts Options) {
 	engine.SyncStorage()
 	replyToForcedQuits()
 	nsApp.Send(sel("setDelegate:"), objc.ID(0))
+}
+
+// deliverLaunch hands the running app what a direct second launch asked of it: a link-only launch brings a visible window forward without reopening, any other launch activates the app and dispatches EventReopen, and any files and links reach OnOpenFiles and OnOpenLinks. Must run on the main thread.
+func deliverLaunch(args engine.Launch) {
+	if finished || own == nil || own.engine == nil {
+		return
+	}
+	switch {
+	case len(args.Links) > 0 && len(args.Files) == 0:
+		for s := range surfaces {
+			if s.kind == driver.SurfaceWindow && !s.embedded && s.window != 0 && objc.Send[bool](s.window, sel("isVisible")) {
+				s.orderFront()
+				break
+			}
+		}
+	default:
+		activateApp()
+		own.engine.Dispatch(driver.Event{Kind: driver.EventReopen})
+	}
+	if len(args.Files) > 0 {
+		own.engine.Dispatch(driver.Event{Kind: driver.EventOpenFiles, Data: args.Files})
+	}
+	if len(args.Links) > 0 {
+		own.engine.Dispatch(driver.Event{Kind: driver.EventOpenLinks, Data: args.Links})
+	}
 }
 
 // View is an app in an NSView of an embedding host's window, which the

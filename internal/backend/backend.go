@@ -46,9 +46,9 @@ type Options struct {
 	AuthoredFontSizes bool
 	// Simulate is the OS a web build runs as: --nsgo-os. Other platforms ignore it.
 	Simulate core.OS
-	// InstanceKey scopes the Windows and Linux instance lock; empty keeps one per app ID.
+	// InstanceKey scopes the desktop single-instance lock; empty keeps one per app ID.
 	InstanceKey string
-	// LaunchFiles replaces the Windows and Linux command-line file scan; nil keeps the default.
+	// LaunchFiles replaces the desktop command-line file scan; nil keeps the default.
 	LaunchFiles func(args []string) []string
 	// HideDock starts the app out of the Dock (macOS).
 	HideDock bool
