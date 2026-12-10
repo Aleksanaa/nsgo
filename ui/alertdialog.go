@@ -64,7 +64,7 @@ func (a AlertDialog) Render(cx *core.Scope) core.Node {
 			f()
 		}
 	}
-	var footer []core.Node
+	footer := make([]core.Node, 0, len(a.Actions))
 	var cancel, confirm func()
 	cancelSet, defaultSet := false, false
 	for _, action := range a.Actions {

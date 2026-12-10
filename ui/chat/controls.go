@@ -611,7 +611,7 @@ func (q QuotaSummary) Render(cx *core.Scope) core.Node {
 		}
 		return append(core.Group(nodes), chatPaced(cx, row.Pace, chatBar(cx, func() float64 { return row.Fraction }, colors.Accent, core.Style{Width: core.Pt(48), Height: core.Pt(4), CornerRadius: 2})))
 	})
-	var panel []core.Node
+	panel := make([]core.Node, 0, len(q.Quotas))
 	for _, quota := range q.Quotas {
 		panel = append(panel, quota)
 	}
@@ -692,7 +692,7 @@ func (r ResultSummary) Render(cx *core.Scope) core.Node {
 			if expanded.Get() {
 				limit = 100
 			}
-			var rows core.Group
+			rows := make(core.Group, 0, min(len(r.Items), limit))
 			for _, i := range r.Items[:min(len(r.Items), limit)] {
 				rows = append(rows, row(i))
 			}

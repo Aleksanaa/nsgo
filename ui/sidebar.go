@@ -216,7 +216,7 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 					delete(shown, id)
 					delete(refs, id)
 				}
-				var list []string
+				list := make([]string, 0, len(sec.Items))
 				for _, it := range sec.Items {
 					list = append(list, it.ID)
 					nodes = append(nodes, item(it, open))
@@ -243,9 +243,10 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 		list = s.SectionsFunc
 	}
 	body := core.Each(func() []keyedSection {
-		var all []keyedSection
-		var next []string
-		for i, sec := range list() {
+		sections := list()
+		all := make([]keyedSection, 0, len(sections))
+		next := make([]string, 0, len(sections))
+		for i, sec := range sections {
 			k := sec.key(i)
 			all, next = append(all, keyedSection{k, sec}), append(next, k)
 		}

@@ -64,7 +64,7 @@ func (g AvatarGroup) Render(cx *core.Scope) core.Node {
 		}
 		return s
 	}
-	var children []core.Node
+	children := make([]core.Node, 0, len(g.Members))
 	for i, m := range g.Members {
 		node := Avatar{Name: m.Name, Image: m.Image, Status: m.Status, Size: d, Label: m.Label}.render(cx, 2, fan)
 		if onDesktop {

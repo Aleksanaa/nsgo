@@ -272,7 +272,7 @@ func chatWave(count int, wave func(phase float64) float64) []core.KeyframeStop {
 func chatWaveDots(cx *core.Scope) core.Node {
 	colors := tonesOf(cx)
 	reduced := ui.ReduceMotion(cx)
-	var dots []core.Node
+	dots := make([]core.Node, 0, 3)
 	for i := range 3 {
 		s := core.Style{Width: core.Pt(4), Height: core.Pt(4), CornerRadius: 2, Opacity: core.Alpha(0.35)}
 		if !reduced {

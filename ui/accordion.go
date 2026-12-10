@@ -54,7 +54,7 @@ func (a Accordion) Render(cx *core.Scope) core.Node {
 	reveal := func() bool { return true }
 	face := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12),
 		CornerRadius: RadiusControl, Disabled: Dimmed()}
-	var sections []core.Node
+	sections := make([]core.Node, 0, len(a.Items))
 	for i, item := range a.Items {
 		turn := disclosureArrow(cx, func() bool { return a.Open != nil && a.Open(i) })
 		section := base.AccordionItem{Value: strconv.Itoa(i), Disabled: item.Disabled, TestID: item.TestID,

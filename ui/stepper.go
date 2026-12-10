@@ -128,7 +128,7 @@ func (s Stepper) Render(cx *core.Scope) core.Node {
 	if s.OnSelect != nil {
 		head.Group = "step"
 	}
-	var items []core.Node
+	items := make([]core.Node, 0, len(s.Steps))
 	for i, step := range s.Steps {
 		v := core.View{Style: head, Hint: step.Description, Children: s.head(cx, i, status, delay, ring),
 			StyleFunc: func() core.Style {

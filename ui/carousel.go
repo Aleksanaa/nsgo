@@ -61,7 +61,7 @@ func (c Carousel) Render(cx *core.Scope) core.Node {
 		}
 		return c.Index()
 	}
-	var slides []core.Node
+	slides := make([]core.Node, 0, n)
 	for i := range n {
 		slides = append(slides, base.CarouselItem{Label: label(i, n), Children: []core.Node{c.Slide(cx, i)}, StyleFunc: func() core.Style {
 			w := width.Get()
@@ -94,7 +94,7 @@ func (c Carousel) Render(cx *core.Scope) core.Node {
 			w := width.Get()
 			return core.Style{Padding: core.Symmetric(0, max((w-slideWidth(w))/2, 0))}
 		}}
-	var dots []core.Node
+	dots := make([]core.Node, 0, n)
 	for i := range n {
 		dot := core.Style{Height: core.Pt(6), Width: core.Pt(6), CornerRadius: RadiusFull}
 		if animate {

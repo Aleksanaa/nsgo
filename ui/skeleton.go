@@ -59,7 +59,7 @@ func (s Skeleton) Render(*core.Scope) core.Node {
 		index++
 	}
 	const bar = 12
-	var bars []core.Node
+	bars := make([]core.Node, 0, lines)
 	for i := range lines {
 		width, height := core.Pct(100), core.Pt(bar*3/4)
 		switch {

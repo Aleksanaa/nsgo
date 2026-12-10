@@ -266,7 +266,7 @@ func (s Settings) sidebar(cx *core.Scope) core.Node {
 // chips are the narrow layout's categories, a row that scrolls across.
 func (s Settings) chips(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
-	var chips []core.Node
+	chips := make([]core.Node, 0, len(s.Categories))
 	for i, c := range s.Categories {
 		on := func() bool { return s.selected() == i }
 		chips = append(chips, Press{OnPress: func() { s.choose(c.ID) }, Label: c.Title, Selected: on, TestID: "settings-nav-" + c.ID,
