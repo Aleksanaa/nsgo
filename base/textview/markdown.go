@@ -926,7 +926,6 @@ func (p *mdParser) parseList(lines []string, i int, first listMarker) (mdBlock, 
 		itemHadBlank := false
 		for i < len(lines) {
 			if isBlankLine(lines[i]) {
-				// Look ahead past blank lines.
 				j := i
 				for j < len(lines) && isBlankLine(lines[j]) {
 					j++
@@ -943,7 +942,6 @@ func (p *mdParser) parseList(lines []string, i int, first listMarker) (mdBlock, 
 					}
 					continue
 				}
-				// Next non-blank line is another sibling list item?
 				if nm, nok := parseListMarker(lines[j], false); nok && nm.ordered == first.ordered && nm.bullet == first.bullet {
 					sawBlankBetweenItems = true
 					i = j
@@ -1726,8 +1724,6 @@ func (p *mdParser) resolveDelimiters(toks []inlineToken) {
 				for k := oi + 1; k < i; k++ {
 					toks[k] = inlineToken{kind: tokText, text: ""}
 				}
-				// Place wrapped node at oi+1 if room, else keep in a new token?
-				// Always keep an empty slot or merge: if oi+1 < i, reuse oi+1.
 				if oi+1 < i {
 					toks[oi+1] = inlineToken{kind: tokInline, inline: wrapped, start: toks[oi].start, end: toks[i].end}
 				} else {

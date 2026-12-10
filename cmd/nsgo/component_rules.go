@@ -1194,7 +1194,6 @@ func checkGoEmbedDirective(relPath string, line int, rest string, refusedFiles m
 			continue
 		}
 
-		// Does it match nsgo-copy.yaml at the component root?
 		if pkgDir == "." && embedPatternMatches(cleaned, includeHidden, "nsgo-copy.yaml") {
 			errs = append(errs, componentFinding{
 				File:    relPath,
@@ -1204,7 +1203,6 @@ func checkGoEmbedDirective(relPath string, line int, rest string, refusedFiles m
 			continue
 		}
 
-		// Does it match any refused file currently in the component?
 		matchedRefused := false
 		for _, rf := range refusedList {
 			target := rf
