@@ -2261,3 +2261,41 @@ func TestImageStillOptionReloadsAndDecodesFirstFrame(t *testing.T) {
 		t.Fatal("toggling Still on pixel source unexpectedly triggered reload")
 	}
 }
+
+// TestWheelTurnsSidewaysRow turns a mouse wheel over a row that only
+// scrolls sideways: with no vertical view able to move, the turn scrolls
+// the row; inside a list that can move, the list takes it; a touchpad's
+// vertical swipe never turns sideways.
+func TestWheelTurnsSidewaysRow(t *testing.T) {
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+	t.Cleanup(eng.Close)
+	w, list := scrollByWindow(eng)
+	visible := driver.ViewStyle{Opacity: 1}
+	row := &view{
+		id: 3, kind: driver.KindScroll, style: visible, parent: list,
+		scroll: driver.ScrollConfig{Horizontal: true},
+		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 100}},
+		size:   driver.Size{Width: 900, Height: 100},
+	}
+	list.children = []*view{row}
+	w.views = append(w.views, row)
+	at := driver.Point{X: 150, Y: 50}
+
+	w.wheel(at, 0, 48, true)
+	if list.wheeling == nil || row.wheeling != nil {
+		t.Fatalf("list motion %+v, row motion %+v; want the list to take the wheel", list.wheeling, row.wheeling)
+	}
+
+	list.wheeling = nil
+	list.size.Height = 400 // nothing to scroll vertically
+	w.wheel(at, 0, 48, true)
+	if row.wheeling == nil || row.wheeling.To.X != 48 || list.wheeling != nil {
+		t.Fatalf("row motion %+v, list motion %+v; want the row easing to 48", row.wheeling, list.wheeling)
+	}
+
+	row.wheeling = nil
+	w.wheel(at, 0, 10, false)
+	if row.offset.X != 0 {
+		t.Fatalf("touchpad swipe moved the row to %v, want it to stay", row.offset.X)
+	}
+}

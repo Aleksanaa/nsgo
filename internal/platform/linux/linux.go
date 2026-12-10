@@ -2543,6 +2543,9 @@ func (w *window) wheel(at driver.Point, dx, dy float64, eased bool) {
 		}
 	}
 	under := scrollsAt(root, at, nil)
+	if eased && dx == 0 && wheelSideways(under, dy) {
+		dx, dy = dy, 0
+	}
 	if eased && !w.motionReduced() {
 		w.wheelEase(under, dx, dy)
 		return
@@ -2579,6 +2582,38 @@ func (w *window) wheel(at driver.Point, dx, dy float64, eased bool) {
 		}
 	}
 	w.stopWheelScrolls(under, nil)
+}
+
+// wheelSideways reports whether a mouse wheel's vertical turn of dy moves a
+// horizontal scroll view among under, innermost last, as no view scrolling
+// vertically there can move by it: a row that only scrolls sideways takes the
+// wheel, as on the web and in GTK's own scrolled windows.
+func wheelSideways(under []*view, dy float64) bool {
+	if dy == 0 {
+		return false
+	}
+	sideways := false
+	for _, v := range under {
+		if v.scroll.Behavior.NoScroll {
+			continue
+		}
+		d := driver.Point{Y: driver.Points(dy)}
+		if v.scroll.Horizontal && !v.scroll.Zooms() {
+			d = driver.Point{X: driver.Points(dy)}
+		}
+		base, _ := scrollbar.WheelBase(&v.scroll, v.frame.Size, v.size, v.zoomScale(), v.offset, v.wheeling, d, false)
+		to := base
+		to.X += d.X
+		to.Y += d.Y
+		if v.clampOffset(to, false) == base {
+			continue
+		}
+		if d.X == 0 {
+			return false
+		}
+		sideways = true
+	}
+	return sideways
 }
 
 // background is the color behind v: its own or its nearest ancestor's.
