@@ -766,6 +766,8 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		m.o.op("il", 0).num(float64(max(it.Bytes, 0)))
 	case driver.ItemTrimMemory:
 		// Pending HarmonyOS host rebuild with API 26 SDK; tracked in docs/roadmap.md.
+	case driver.ItemClearTextSelection:
+		// ArkUI draws selectable text itself; no selection to clear here yet.
 	case driver.ItemSelection:
 		m.o.op("sel", it.ID).num(float64(it.Selection.Start)).num(float64(it.Selection.End))
 	case driver.ItemFocus:
