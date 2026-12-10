@@ -195,7 +195,7 @@ func (b *ScrollBehavior) SnapTarget(offset, projected Points, velocity float32, 
 			}
 		}
 		if !found {
-			target, found = limit, true
+			target = limit
 		}
 	case velocity < -slow:
 		for _, p := range slices.Backward(points) {
@@ -205,7 +205,7 @@ func (b *ScrollBehavior) SnapTarget(offset, projected Points, velocity float32, 
 			}
 		}
 		if !found {
-			target, found = 0, true
+			target = 0
 		}
 	default:
 		target = points[0]

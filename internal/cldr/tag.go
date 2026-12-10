@@ -257,7 +257,7 @@ func MatchCatalog(langs []string, locale string) string {
 			continue
 		}
 		cRegion := ct.CanonicalRegion()
-		score := 50
+		var score int
 		switch {
 		case cand == locale:
 			score = 0

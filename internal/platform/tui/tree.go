@@ -382,10 +382,9 @@ func (t *tree) render(width, height int) *grid {
 				if !ok || !(driver.Bounds{Size: v.frame.Size}).Contains(q) {
 					continue
 				}
-				c := g.at(x, y)
 				if v.style.Background&255 != 0 {
 					g.put(x, y, " ", 1, driver.TextStyle{})
-					c = g.at(x, y)
+					c := g.at(x, y)
 					c.bg = v.style.Background.Over(c.bg)
 					c.text = " "
 					c.width = 1
