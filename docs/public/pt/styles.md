@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` aplica um tema a um escopo e tudo abaixo dele, então uma barra lateral pode ter o seu.
 - `core.ParseTheme` lê um arquivo de tema YAML, ou as variáveis CSS de um tema shadcn/ui.
 - `ui.WarmDuskTheme()` é um tema quente pronto.
+- `theme.Mapped(s)` passa cada cor de um tema por um `core.ColorScheme`, para que cores escritas numa paleta apareçam em outra: `core.NewAnchorScheme` leva cores escolhidas às suas correspondentes e interpola o resto, e `core.OKLCHScheme` e `core.HCTScheme` deslocam luminosidade, matiz e croma. `s.Map(c)` transforma uma única cor.
 - `cx.SetAppearance` força claro ou escuro; `core.AppearanceSystem` segue o sistema. `cx.Dark()` diz qual está ativo.
 
 ## Cores em componentes

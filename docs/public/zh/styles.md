@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` 给一个 scope 及其下的所有内容设置主题，所以侧栏可以有自己的主题。
 - `core.ParseTheme` 读取 YAML 主题文件，或 shadcn/ui 主题的 CSS 变量。
 - `ui.WarmDuskTheme()` 是现成的暖色主题。
+- `theme.Mapped(s)` 让主题的每个颜色经过一个 `core.ColorScheme`，用一套调色板写的颜色就能显示成另一套：`core.NewAnchorScheme` 把选定的颜色映射到对应颜色并插值其余颜色，`core.OKLCHScheme` 和 `core.HCTScheme` 平移明度、色相和彩度。`s.Map(c)` 映射单个颜色。
 - `cx.SetAppearance` 强制浅色或深色；`core.AppearanceSystem` 跟随系统。`cx.Dark()` 说明当前显示哪种。
 
 ## 组件中的颜色

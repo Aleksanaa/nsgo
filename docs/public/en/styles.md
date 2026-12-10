@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` themes a scope and everything under it, so a sidebar can have its own.
 - `core.ParseTheme` reads a YAML theme file, or a shadcn/ui theme's CSS variables.
 - `ui.WarmDuskTheme()` is a ready-made warm theme.
+- `theme.Mapped(s)` passes every color of a theme through a `core.ColorScheme`, so colors written in one palette show in another: `core.NewAnchorScheme` maps chosen colors onto their counterparts and blends the rest, while `core.OKLCHScheme` and `core.HCTScheme` shift lightness, hue and chroma. `s.Map(c)` maps one color.
 - `cx.SetAppearance` forces light or dark; `core.AppearanceSystem` follows the system. `cx.Dark()` says which shows.
 
 ## Colors in components

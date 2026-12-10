@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` memberi tema pada scope dan semua di bawahnya, sehingga sidebar bisa punya temanya sendiri.
 - `core.ParseTheme` membaca file tema YAML, atau variabel CSS tema shadcn/ui.
 - `ui.WarmDuskTheme()` adalah tema hangat siap pakai.
+- `theme.Mapped(s)` melewatkan setiap warna tema melalui `core.ColorScheme`, sehingga warna yang ditulis dalam satu palet tampil di palet lain: `core.NewAnchorScheme` memetakan warna pilihan ke pasangannya dan menginterpolasi sisanya, sedangkan `core.OKLCHScheme` dan `core.HCTScheme` menggeser kecerahan, rona, dan kroma. `s.Map(c)` memetakan satu warna.
 - `cx.SetAppearance` memaksa terang atau gelap; `core.AppearanceSystem` mengikuti sistem. `cx.Dark()` memberi tahu mana yang tampil.
 
 ## Warna di komponen

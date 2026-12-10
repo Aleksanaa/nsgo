@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` đặt chủ đề cho một scope và mọi thứ bên dưới, nên thanh bên có thể có chủ đề riêng.
 - `core.ParseTheme` đọc tệp chủ đề YAML, hoặc biến CSS của chủ đề shadcn/ui.
 - `ui.WarmDuskTheme()` là chủ đề tông ấm có sẵn.
+- `theme.Mapped(s)` cho mọi màu của chủ đề đi qua một `core.ColorScheme`, nhờ đó màu viết theo một bảng màu hiển thị theo bảng màu khác: `core.NewAnchorScheme` ánh xạ các màu đã chọn sang màu tương ứng và nội suy phần còn lại, còn `core.OKLCHScheme` và `core.HCTScheme` dịch độ sáng, sắc độ và độ bão hòa. `s.Map(c)` ánh xạ một màu.
 - `cx.SetAppearance` ép sáng hoặc tối; `core.AppearanceSystem` theo hệ thống. `cx.Dark()` cho biết đang hiển thị chế độ nào.
 
 ## Màu trong thành phần

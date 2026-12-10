@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme`은 스코프와 그 아래 전체에 테마를 주므로, 사이드바만 다른 테마를 가질 수 있습니다.
 - `core.ParseTheme`은 YAML 테마 파일이나 shadcn/ui 테마의 CSS 변수를 읽습니다.
 - `ui.WarmDuskTheme()`은 미리 만든 따뜻한 테마입니다.
+- `theme.Mapped(s)`는 테마의 모든 색을 `core.ColorScheme`에 통과시켜, 한 팔레트로 쓴 색을 다른 팔레트로 보여 줍니다. `core.NewAnchorScheme`은 고른 색을 대응하는 색으로 옮기고 나머지는 보간하며, `core.OKLCHScheme`과 `core.HCTScheme`은 명도, 색상, 채도를 옮깁니다. `s.Map(c)`는 색 하나를 변환합니다.
 - `cx.SetAppearance`는 라이트나 다크를 강제하고, `core.AppearanceSystem`은 시스템을 따릅니다. `cx.Dark()`로 표시 중인 외형을 압니다.
 
 ## 컴포넌트의 색

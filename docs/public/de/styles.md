@@ -80,6 +80,7 @@ cx.SetTheme(theme)
 - `cx.SetTheme` gibt einem Scope und allem darunter ein Theme, sodass eine Seitenleiste ihr eigenes haben kann.
 - `core.ParseTheme` liest eine YAML-Theme-Datei oder die CSS-Variablen eines shadcn/ui-Themes.
 - `ui.WarmDuskTheme()` ist ein fertiges warmes Theme.
+- `theme.Mapped(s)` führt jede Farbe eines Themes durch ein `core.ColorScheme`, sodass in einer Palette geschriebene Farben in einer anderen erscheinen: `core.NewAnchorScheme` bildet gewählte Farben auf ihre Gegenstücke ab und interpoliert den Rest, `core.OKLCHScheme` und `core.HCTScheme` verschieben Helligkeit, Farbton und Chroma. `s.Map(c)` bildet eine einzelne Farbe ab.
 - `cx.SetAppearance` erzwingt hell oder dunkel; `core.AppearanceSystem` folgt dem System. `cx.Dark()` sagt, welches angezeigt wird.
 
 ## Farben in Komponenten
