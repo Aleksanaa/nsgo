@@ -97,6 +97,9 @@ func (v *view) newContent() {
 	}
 	apple.Msg(layer, selSetDrawsAsynchronously, async)
 	apple.MsgSetFloat64(layer, selSetContentsScale, v.contentScale())
+	if v.kind == driver.KindText {
+		apple.SetContentsFormatRGBA8(layer)
+	}
 	if v.drawing != nil {
 		apple.StretchCanvas(layer, v.drawing)
 	}

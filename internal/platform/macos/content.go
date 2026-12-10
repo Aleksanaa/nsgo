@@ -143,6 +143,9 @@ func (v *view) drawLayer() objc.ID {
 	layer.Send(selSetDelegate, contentDrawer)
 	layer.Send(selSetNeedsDisplayOnResize, true)
 	layer.Send(selSetContentsScale, v.contentScale())
+	if v.kind == driver.KindText {
+		apple.SetContentsFormatRGBA8(layer)
+	}
 	if v.drawing != nil {
 		apple.StretchCanvas(layer, v.drawing)
 	}

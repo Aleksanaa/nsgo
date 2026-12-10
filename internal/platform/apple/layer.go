@@ -47,7 +47,16 @@ var (
 	selSetPreferredFrameRateRange = sel("setPreferredFrameRateRange:")
 	selMaximumFramesPerSecond     = sel("maximumFramesPerSecond")
 	selWindow                     = sel("window")
+	selSetContentsFormat          = sel("setContentsFormat:")
 )
+
+// SetContentsFormatRGBA8 pins layer's backing store to 8-bit sRGB RGBA (4 Bpp)
+// so text layers do not promote to 16-bit half-float on wide-gamut/XDR displays.
+func SetContentsFormatRGBA8(layer objc.ID) {
+	if layer != 0 && contentsFormatRGBA8 != 0 {
+		Msg(layer, selSetContentsFormat, contentsFormatRGBA8)
+	}
+}
 
 // StyleLayer draws vs with a view's CALayer. An NSView whose layer it
 // is takes the layer's shadow, as AppKit copies a view's shadow onto its
