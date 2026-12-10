@@ -772,7 +772,7 @@ func (cx *Scope) TakePhoto(o PhotoOptions, done func(photo *PickedFile, err erro
 			return
 		}
 		if ev.Text != "" {
-			done(nil, errors.New(ev.Text))
+			done(nil, filesError(ev.Text))
 			return
 		}
 		files, _ := ev.Data.([]driver.PickedFile)
@@ -837,7 +837,7 @@ func (cx *Scope) PickFiles(o PickFilesOptions, done func(files []File, err error
 			return
 		}
 		if ev.Text != "" {
-			done(nil, errors.New(ev.Text))
+			done(nil, filesError(ev.Text))
 			return
 		}
 		files, _ := ev.Data.([]driver.File)
@@ -908,7 +908,7 @@ func (cx *Scope) PickDirectories(o PickDirectoriesOptions, done func(dirs []Dire
 			return
 		}
 		if ev.Text != "" {
-			done(nil, errors.New(ev.Text))
+			done(nil, filesError(ev.Text))
 			return
 		}
 		dirs, _ := ev.Data.([]driver.Directory)
@@ -1108,7 +1108,7 @@ func (cx *Scope) saveFile(o SaveOptions, done func(saved bool, path string, err 
 			return
 		}
 		if ev.Text != "" {
-			answer(false, path, errors.New(ev.Text))
+			answer(false, path, filesError(ev.Text))
 			return
 		}
 		answer(ev.Finished, path, nil)
@@ -1574,4 +1574,15 @@ func StartAgain(args []string) error {
 		return (*start)(args)
 	}
 	return errors.New("core: the app did not ask to restart")
+}
+
+// ErrNoFileChooser is what PickFiles, PickDirectories and SaveFile fail with on a Linux session where GTK's GSettings schemas are not installed, so GTK cannot show its file chooser, and no desktop portal shows one either. Wrapping the app so it finds the schemas, as NixOS's wrapGAppsHook does, or running a portal fixes it.
+var ErrNoFileChooser = &Error{Code: CodeUnavailable, Message: driver.NoFileChooser, Err: errors.ErrUnsupported}
+
+// filesError is the error a file picker or save dialog answered with.
+func filesError(text string) error {
+	if text == driver.NoFileChooser {
+		return ErrNoFileChooser
+	}
+	return errors.New(text)
 }

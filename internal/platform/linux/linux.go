@@ -292,6 +292,7 @@ type window struct {
 	dockMenu             *launcherMenu
 	hotKeys              *globalHotKeys
 	colorPick            *portalColorPick
+	fileChoices          []*portalFileChoice
 	discovery            avahiDiscovery
 	scanner              *codeScanner
 	held                 map[uint32]heldKey                  // the keys down, by keycode (keyPressedCallback)

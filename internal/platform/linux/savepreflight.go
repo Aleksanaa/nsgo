@@ -35,7 +35,8 @@ var (
 )
 
 func (w *window) saveFile(r driver.SaveRequest, id uint32) {
-	if !r.Preflight {
+	// Without GTK's schema, showSaveFile asks the portal, a one-shot chooser.
+	if !r.Preflight || !hasGSettingsSchema(gtkFileChooserSchema) {
 		w.showSaveFile(r, id)
 		return
 	}
@@ -72,7 +73,7 @@ const (
 // GTK's in-process chooser lets us keep the same dialog open on refusal.
 func (w *window) showValidatingSaveFile(r driver.SaveRequest, id uint32) {
 	if !hasGSettingsSchema(gtkFileChooserSchema) {
-		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: fileChooserRefusal})
+		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: driver.NoFileChooser})
 		return
 	}
 	domain := cstr("gtk40")

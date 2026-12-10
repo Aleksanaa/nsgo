@@ -391,7 +391,7 @@ func (w *window) pickImages(r driver.PickRequest, id uint32) {
 	}
 	w.withFileChooser(func(why string) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventPick, Count: id, Text: why})
-	}, func() { w.showPickImages(r, id) })
+	}, func() { w.showPickImages(r, id) }, nil)
 }
 
 func (w *window) showPickImages(r driver.PickRequest, id uint32) {
@@ -420,7 +420,7 @@ func (w *window) showPickImages(r driver.PickRequest, id uint32) {
 func (w *window) pickFiles(r driver.FilesRequest, id uint32) {
 	w.withFileChooser(func(why string) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: why})
-	}, func() { w.showPickFiles(r, id) })
+	}, func() { w.showPickFiles(r, id) }, nil)
 }
 
 func (w *window) showPickFiles(r driver.FilesRequest, id uint32) {
@@ -472,7 +472,7 @@ func (w *window) showPickFiles(r driver.FilesRequest, id uint32) {
 func (w *window) pickDirectories(r driver.DirectoriesRequest, id uint32) {
 	w.withFileChooser(func(why string) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: why})
-	}, func() { w.showPickDirectories(r, id) })
+	}, func() { w.showPickDirectories(r, id) }, func() { w.portalPickDirectories(r, id) })
 }
 
 func (w *window) showPickDirectories(r driver.DirectoriesRequest, id uint32) {
@@ -553,7 +553,7 @@ func dialogStartFolder(start string) uintptr {
 func (w *window) showSaveFile(r driver.SaveRequest, id uint32) {
 	w.withFileChooser(func(why string) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: why})
-	}, func() { w.showSaveDialog(r, id) })
+	}, func() { w.showSaveDialog(r, id) }, func() { w.portalSaveFile(r, id) })
 }
 
 func (w *window) showSaveDialog(r driver.SaveRequest, id uint32) {

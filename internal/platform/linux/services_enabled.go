@@ -224,6 +224,7 @@ func (*window) EnableFilePickers() {
 	})
 	linuxFilePickerClose.Enable(func(w *window) {
 		w.cancelColorPick()
+		w.closeFileChoices()
 		w.closeShares()
 		w.closeSaveDialogs()
 	})

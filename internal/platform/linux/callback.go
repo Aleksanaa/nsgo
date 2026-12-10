@@ -107,6 +107,7 @@ var (
 	cbGlobalHotKeyResponse  uintptr
 	cbGlobalHotKeyActivated uintptr
 	cbColorPickResponse     uintptr
+	cbFileChoiceResponse    uintptr
 	cbX11HotKeyEvent        uintptr
 	cbFrontmostEvent        uintptr
 	cbSecretPrompt          uintptr
