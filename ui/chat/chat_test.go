@@ -801,6 +801,7 @@ func TestComposerTriggerOnAccept(t *testing.T) {
 		t.Fatalf("accepted %q, attached %q", s.accepted, s.attached.GetUntracked())
 	}
 	app.Find("text:issue-13")
+	app.Select("id:composer", 8, 8)
 	app.Type("id:composer", " #")
 	app.Press("role:option 12 Crash")
 	if want := []string{"issue-13@1", "issue-12@0"}; !slices.Equal(s.accepted, want) || s.draft.GetUntracked() != "fix  now " {
