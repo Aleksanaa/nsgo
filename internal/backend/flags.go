@@ -25,6 +25,9 @@ type launchFlags struct {
 	appearance core.Appearance
 	// os is the OS a web build runs as, --nsgo-os.
 	os core.OS
+	// fpsSet is whether --nsgo-fps was given, so an explicit --nsgo-fps=false
+	// overrides PerformanceMonitor() while its absence preserves it.
+	fpsSet bool
 	// appearanceSet is whether --nsgo-appearance was given, as its
 	// "system" is the zero Appearance.
 	appearanceSet bool
@@ -117,6 +120,7 @@ func (f *launchFlags) set(flag string) error {
 			}
 		}
 		f.fps = on
+		f.fpsSet = true
 	case "lang":
 		if value == "" {
 			return errors.New("needs a locale, as --nsgo-lang=zh-Hans")
@@ -158,7 +162,9 @@ func (f *launchFlags) set(flag string) error {
 
 // apply puts the flags over Run's options. It runs once every init has, so simulates is settled.
 func (f *launchFlags) apply(o *Options) {
-	o.Monitor = o.Monitor || f.fps
+	if f.fpsSet {
+		o.Monitor = f.fps
+	}
 	if f.appearanceSet {
 		o.Appearance = f.appearance
 	}

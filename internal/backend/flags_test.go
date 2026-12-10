@@ -16,25 +16,56 @@ func TestLaunchFlags(t *testing.T) {
 	if want := []string{"app", "-v", "file.txt", "--", "--nsgo-fps=false"}; !slices.Equal(got, want) {
 		t.Errorf("args = %q, want %q", got, want)
 	}
-	if !f.fps || f.lang != "zh-Hans" || !f.appearanceSet || f.appearance != core.AppearanceDark {
+	if !f.fps || !f.fpsSet || f.lang != "zh-Hans" || !f.appearanceSet || f.appearance != core.AppearanceDark {
 		t.Errorf("flags = %+v", f)
 	}
 
 	f = launchFlags{}
 	f.parse([]string{"app", "--nsgo-fps=false", "--nsgo-lang", "--nsgo-appearance=blue"})
-	if f.fps || f.lang != "" || f.appearanceSet {
-		t.Errorf("malformed flags = %+v", f)
+	if f.fps || !f.fpsSet || f.lang != "" || f.appearanceSet {
+		t.Errorf("explicit false and malformed flags = %+v", f)
+	}
+
+	f = launchFlags{}
+	f.parse([]string{"app", "--nsgo-fps=maybe"})
+	if f.fps || f.fpsSet {
+		t.Errorf("malformed --nsgo-fps = %+v", f)
 	}
 
 	o := Options{Appearance: core.AppearanceLight}
-	(&launchFlags{fps: true, appearanceSet: true}).apply(&o)
+	(&launchFlags{fps: true, fpsSet: true, appearanceSet: true}).apply(&o)
 	if !o.Monitor || o.Appearance != core.AppearanceSystem {
 		t.Errorf("options = %+v", o)
 	}
+	// Absent --nsgo-fps preserves Run's PerformanceMonitor() option.
 	o = Options{Monitor: true}
 	(&launchFlags{}).apply(&o)
 	if !o.Monitor {
 		t.Errorf("options Monitor cleared without --nsgo-fps: %+v", o)
+	}
+	// Malformed --nsgo-fps does not override Run's option.
+	o = Options{Monitor: true}
+	f = launchFlags{}
+	f.parse([]string{"app", "--nsgo-fps=maybe"})
+	f.apply(&o)
+	if !o.Monitor {
+		t.Errorf("options Monitor cleared by malformed --nsgo-fps: %+v", o)
+	}
+	// Explicit --nsgo-fps=false overrides Run's PerformanceMonitor() option.
+	o = Options{Monitor: true}
+	f = launchFlags{}
+	f.parse([]string{"app", "--nsgo-fps=false"})
+	f.apply(&o)
+	if o.Monitor {
+		t.Errorf("options Monitor not disabled by --nsgo-fps=false: %+v", o)
+	}
+	// Explicit --nsgo-fps=true enables Monitor when Run left it off.
+	o = Options{Monitor: false}
+	f = launchFlags{}
+	f.parse([]string{"app", "--nsgo-fps=true"})
+	f.apply(&o)
+	if !o.Monitor {
+		t.Errorf("options Monitor not enabled by --nsgo-fps=true: %+v", o)
 	}
 	if got := f.parse(nil); got != nil {
 		t.Errorf("no args = %q", got)
