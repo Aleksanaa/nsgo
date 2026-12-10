@@ -71,6 +71,47 @@ func TestWebWasmCompressedCopies(t *testing.T) {
 	}
 }
 
+func TestWebWasmSplitNegotiatesOnlyGeneratedChunks(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"nsgo.json": `{"release":true,"wasm":"app.wasm","wasmChunks":{
+			"boot":[{"wasm":"boot.wasm"}],
+			"lazy":{"edit":{"wasm":"chunk-edit.wasm"}},
+			"data":[{"file":"data.nsgd"}]
+		}}`,
+	})
+	handler := webFiles(dir)
+	data := bytes.Repeat([]byte("content"), 512)
+	for _, tc := range []struct{ name, encoding string }{
+		{"boot.wasm", "gzip"},
+		{"chunk-edit.wasm", "gzip"},
+		{"data.nsgd", "gzip"},
+		{"public.wasm", ""},
+		{"public.nsgd", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, tc.name)
+			if err := os.WriteFile(path, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := writeWebWasmCopies(path, data, ""); err != nil {
+				t.Fatal(err)
+			}
+
+			req := httptest.NewRequest(http.MethodGet, "/"+tc.name, nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			out := httptest.NewRecorder()
+			handler.ServeHTTP(out, req)
+			if got := out.Header().Get("Content-Encoding"); out.Code != http.StatusOK || got != tc.encoding {
+				t.Fatalf("status %d, encoding %q; want 200, %q", out.Code, got, tc.encoding)
+			}
+			if tc.encoding == "" && !bytes.Equal(out.Body.Bytes(), data) {
+				t.Errorf("public file was not served verbatim")
+			}
+		})
+	}
+}
+
 func TestWebWasmLoadProgress(t *testing.T) {
 	if _, err := findBrowser(); err != nil {
 		t.Skip(err)
