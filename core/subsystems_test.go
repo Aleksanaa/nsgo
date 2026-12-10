@@ -75,6 +75,7 @@ var coreSubsystemAllowedImports = map[coreSubsystem][]string{
 	},
 	subLayout: {
 		"core/internal/parse",
+		"internal/colorspace",
 		"internal/devtools",
 		"internal/driver",
 		"internal/layout",
@@ -191,6 +192,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"tailwind_palette_off.go": subLayout,
 	"tailwind_theme.go":       subLayout,
 	"tailwind_utilities.go":   subLayout,
+	"colorscheme.go":          subLayout,
 	"theme.go":                subLayout,
 	"transform.go":            subLayout,
 

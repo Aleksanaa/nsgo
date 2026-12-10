@@ -78,7 +78,7 @@ var layers = []struct {
 	{"core/internal/scheduler", nil},
 	{"core/internal/scroll", []string{"internal/driver"}},
 	{"core/internal/text", []string{"internal/driver"}},
-	{"core", []string{"core/internal/parse", "core/internal/scheduler", "core/internal/scroll", "core/internal/text", "internal/crashreport", "internal/devtools", "internal/driver", "internal/layout", "internal/logging", "internal/processstart", "internal/shader", "internal/shader/wgsl", "internal/shaderir"}},
+	{"core", []string{"core/internal/parse", "core/internal/scheduler", "core/internal/scroll", "core/internal/text", "internal/colorspace", "internal/crashreport", "internal/devtools", "internal/driver", "internal/layout", "internal/logging", "internal/processstart", "internal/shader", "internal/shader/wgsl", "internal/shaderir"}},
 	{"automation", []string{"core"}},
 	{"internal/engine", []string{"core", "internal/driver", "internal/filelock", "internal/logging", "internal/testhost"}},
 	{"internal/testhost", []string{"core", "internal/driver"}},
