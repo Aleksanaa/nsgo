@@ -252,7 +252,18 @@ func cellRow(t *testing.T, fixed bool) (*host, *Signal[string]) {
 func (h *host) resolved() { h.tree.resolve(h.tree.view, textFields{}, false) }
 
 func TestAChangeInAFixedCellLaysOutTheCellAlone(t *testing.T) {
-	h, value := cellRow(t, true)
+	var value *Signal[string]
+	h := newHost(t, Size{Width: 400, Height: 300}, func(cx *Scope) Node {
+		value = NewSignal(cx, "9.07")
+		return View{TestID: "row", Style: Style{Direction: Row, Gap: 8}, Children: []Node{
+			// AlignStart lets the text take its own width so changing it relayouts the cell.
+			View{TestID: "cell", Style: Style{Width: Pt(56), Height: Pt(24), Padding: All(4), AlignItems: AlignStart},
+				Children: []Node{Text{TestID: "value", ContentFunc: value.Get}}},
+			View{TestID: "next", Style: Style{Width: Pt(40), Height: Pt(20)}},
+		}}
+	})
+	h.commit()
+	w0 := h.find("value").frame.Size.Width
 	value.Set("10.14") // wider, and still inside the cell
 	h.resolved()
 	if h.tree.view.layoutDirty || h.find("row").layoutDirty {
@@ -261,7 +272,22 @@ func TestAChangeInAFixedCellLaysOutTheCellAlone(t *testing.T) {
 	if !h.find("cell").queued {
 		t.Fatal("the cell is not laid out on its own")
 	}
-	// The text keeps the width the cell stretches it to.
+	got := kinds(h.commit())
+	if got[driver.ItemText] != 1 || got[driver.ItemFrame] != 1 || len(got) != 2 {
+		t.Errorf("items %v, want the text and its frame alone", got)
+	}
+	if h.find("value").frame.Size.Width <= w0 {
+		t.Error("the text did not grow inside the fixed cell")
+	}
+}
+
+func TestAStretchedTextInAFixedCellLaysNothingOut(t *testing.T) {
+	h, value := cellRow(t, true)
+	value.Set("10.14") // wider, still within the stretched width
+	h.resolved()
+	if h.tree.view.layoutDirty || h.find("row").layoutDirty || h.find("cell").queued || h.find("value").layoutDirty {
+		t.Fatal("a stretched text that stays inside its fixed cell marked layout")
+	}
 	if got := kinds(h.commit()); got[driver.ItemText] != 1 || len(got) != 1 {
 		t.Errorf("items %v, want the text's alone", got)
 	}

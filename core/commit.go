@@ -357,7 +357,8 @@ func (t *Tree) commitRound() {
 		len(t.scrollTargets) == 0 &&
 		len(t.view.hosted) == 0 && len(t.frames) == 0 && !t.keysChanged &&
 		!t.topBgDirty && !t.hasAttachments && !t.hasGroups && t.updateListsFn == nil &&
-		t.nav == nil &&
+		t.nav == nil && len(t.backs) == 0 && !t.historyAgain &&
+		(t.rt.address == nil || t.rt.address.pending == nil) &&
 		t.syncDevDrawnFn == nil && t.bumpAudit == nil && len(t.reports) == 0 &&
 		len(t.ending) == 0 && len(t.matchGone) == 0 && len(t.matchNew) == 0 &&
 		t.commitFastTexts() {
@@ -586,6 +587,13 @@ func (t *Tree) commitFastTexts() bool {
 			tn.sentBox = tn.box
 			t.emitText(n)
 		}
+	}
+	t.emitStatusBar()
+	t.emitPageHead()
+	if len(t.commands) > 0 {
+		t.items = append(t.items, t.commands...)
+		clear(t.commands)
+		t.commands = t.commands[:0]
 	}
 	clear(t.fastTexts)
 	t.fastTexts = t.fastTexts[:0]
