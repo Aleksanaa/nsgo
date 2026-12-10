@@ -392,7 +392,7 @@ func (r *renderer) frame(b Block) Block {
 	case Blockquote:
 		return Blockquote{Alert: b.Alert, Children: r.frames(b.Children)}
 	case List:
-		return List{Ordered: b.Ordered, Start: b.Start, Loose: b.Loose}
+		return List{Ordered: b.Ordered, Start: b.Start}
 	case CodeBlock:
 		if r.tv.RenderCodeBlock == nil && r.drawCode(b) == nil {
 			b.Code = ""
@@ -510,11 +510,11 @@ func (r *renderer) blockAt(cx *core.Scope, b Block, live func() Block, first boo
 				core.View{Class: r.class(PartAlertContent), StyleFunc: func() core.Style { return r.style(PartAlertContent) }, Children: children},
 			}}
 	case List:
-		var items func() []ListItem
+		var liveList func() List
 		if live != nil {
-			items = func() []ListItem { return grown(live, b).Items }
+			liveList = func() List { return grown(live, b) }
 		}
-		return r.list(cx, b, items, depth, caret, at)
+		return r.list(cx, b, liveList, depth, caret, at)
 	case CodeBlock:
 		if draw := r.drawCode(b); draw != nil && !hasCaret(caret) {
 			return after(r.drawing(core.SelectionBlock{Kind: core.SelectionBlockCode, Language: b.Language, Meta: b.Meta,
@@ -648,32 +648,34 @@ func (r *renderer) details(cx *core.Scope, d Details, depth int, at TextRef) cor
 
 var bullets = [...]string{"•", "◦", "▪"}
 
-// list builds l; live, when set, gives its items as they grow.
-func (r *renderer) list(cx *core.Scope, l List, live func() []ListItem, depth int, caret func() bool, at TextRef) core.Node {
+// list builds l; live, when set, gives the list as its items and looseness grow.
+func (r *renderer) list(cx *core.Scope, l List, live func() List, depth int, caret func() bool, at TextRef) core.Node {
 	kind := PartUnorderedList
 	if l.Ordered {
 		kind = PartOrderedList
 	}
 	var items []core.Node
+	loose := func() bool { return l.Loose }
 	if live == nil {
 		items = make([]core.Node, len(l.Items))
 		for i, item := range l.Items {
 			items[i] = r.listItem(cx, l, item, nil, i, depth, nil, at.child(i))
 		}
 	} else {
+		loose = core.NewMemo(cx, func() bool { return live().Loose }).Get
 		type itemRow struct {
 			index int
 			item  ListItem
 		}
 		rows := func() []itemRow {
-			source := live()
+			source := live().Items
 			out := make([]itemRow, len(source))
 			for i, item := range source {
 				out[i] = itemRow{i, item}
 			}
 			return out
 		}
-		count := core.NewMemo(cx, func() int { return len(live()) })
+		count := core.NewMemo(cx, func() int { return len(live().Items) })
 		items = []core.Node{core.Each(rows, func(row itemRow) int { return row.index },
 			func(cx *core.Scope, row func() itemRow, index func() int) core.Node {
 				item := core.NewMemoFunc(cx, func() ListItem { return row().item }, equal[ListItem])
@@ -681,9 +683,16 @@ func (r *renderer) list(cx *core.Scope, l List, live func() []ListItem, depth in
 				return r.listItem(cx, l, item.Get(), item.Get, i, depth, tailCaret(cx, caret, index, count.Get), at.child(i))
 			})}
 	}
-	return core.View{Class: r.class(PartList, kind), StyleFunc: func() core.Style { return r.style(PartList, kind) },
-		SelectionBlock: &core.SelectionBlock{Kind: core.SelectionBlockList, Ordered: l.Ordered, Start: l.Start, Loose: l.Loose},
-		Children:       items}
+	view := core.View{Class: r.class(PartList, kind), StyleFunc: func() core.Style { return r.style(PartList, kind) },
+		Children: items}
+	if live == nil {
+		view.SelectionBlock = &core.SelectionBlock{Kind: core.SelectionBlockList, Ordered: l.Ordered, Start: l.Start, Loose: l.Loose}
+	} else {
+		view.SelectionBlockFunc = func() *core.SelectionBlock {
+			return &core.SelectionBlock{Kind: core.SelectionBlockList, Ordered: l.Ordered, Start: l.Start, Loose: loose()}
+		}
+	}
+	return view
 }
 
 func (r *renderer) listItem(cx *core.Scope, l List, item ListItem, live func() ListItem, index, depth int, caret func() bool, at TextRef) core.Node {

@@ -85,3 +85,66 @@ func TestTextViewStreamsNestedListItemsInPlace(t *testing.T) {
 		t.Fatal("removed list item stayed mounted")
 	}
 }
+
+func TestTextViewStreamsTightToLooseListInPlace(t *testing.T) {
+	const initial = "- First ![icon](https://example.com/a.png)\n- Second"
+	var md *core.Signal[string]
+	var selection core.TextSelection
+	renderImages := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		md = core.NewSignal(cx, initial)
+		return textview.TextView{
+			TestID:          "report",
+			MarkdownFunc:    md.Get,
+			Options:         textview.Options{Streaming: true},
+			Selectable:      true,
+			OnTextSelection: func(s core.TextSelection) { selection = s },
+			RenderImage: func(_ *core.Scope, img textview.Image) core.Node {
+				renderImages++
+				return core.View{TestID: "img", Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}}
+			},
+			StreamingCaret: core.View{TestID: "caret", Style: core.Style{Width: core.Pt(6), Height: core.Pt(12)}},
+		}
+	}, nsgotest.Offscreen())
+
+	firstText := app.Find("text:/^First/")
+	secondText := app.Find("text:/^Second/")
+	imgView := app.Find("id:img")
+	if renderImages != 1 {
+		t.Fatalf("initial RenderImage calls = %d, want 1", renderImages)
+	}
+
+	app.SelectTextRange("id:report", "text:/^First/", 0, "text:/^Second/", len("Second"))
+	if strings.Contains(selection.Markdown, "\n\n") || !strings.Contains(selection.HTML, "<li>Second</li>") {
+		t.Fatalf("tight list selection unexpectedly loose: md=%q html=%q", selection.Markdown, selection.HTML)
+	}
+
+	// Appending an item after a blank line flips List.Loose from false to true.
+	app.Post(func() { md.Set(initial + "\n\n- Third") })
+	app.Settle()
+
+	if got := app.Find("text:/^First/"); got != firstText || got.ID != firstText.ID {
+		t.Fatalf("first item text remounted on tight->loose transition: %d -> %d", firstText.ID, got.ID)
+	}
+	if got := app.Find("text:/^Second/"); got != secondText || got.ID != secondText.ID {
+		t.Fatalf("second item text remounted on tight->loose transition: %d -> %d", secondText.ID, got.ID)
+	}
+	if got := app.Find("id:img"); got != imgView || got.ID != imgView.ID {
+		t.Fatalf("inline image remounted on tight->loose transition: %d -> %d", imgView.ID, got.ID)
+	}
+	if renderImages != 1 {
+		t.Fatalf("RenderImage called again on tight->loose transition: %d, want 1", renderImages)
+	}
+	carets := app.Query("id:caret")
+	if len(carets) != 1 || carets[0].Parent.Parent != app.Find("text:/^Third/") {
+		t.Fatalf("want one caret at Third, got %d\n%s", len(carets), app.Dump())
+	}
+
+	app.SelectTextRange("id:report", "text:/^First/", 0, "text:/^Third/", len("Third"))
+	if !strings.Contains(selection.Markdown, "\n\n- Second\n\n- Third") {
+		t.Fatalf("loose list selection lost loose Markdown spacing: %q", selection.Markdown)
+	}
+	if !strings.Contains(selection.HTML, "<li>\n<p>Second</p>\n</li>") {
+		t.Fatalf("loose list selection lost loose HTML paragraphs: %q", selection.HTML)
+	}
+}
