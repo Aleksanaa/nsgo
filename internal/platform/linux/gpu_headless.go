@@ -89,7 +89,7 @@ var (
 func loadEGLHeadless() bool {
 	loadEGLHeadlessOnce.Do(func() {
 		loadEGLHeadlessVal = func() bool {
-			if !loadGPUFuncs() {
+			if !eglLibrariesLoad(purego.Dlopen, true) || !loadGPUFuncs() {
 				return false
 			}
 			epoxy, err := purego.Dlopen("libepoxy.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
@@ -122,6 +122,22 @@ func loadEGLHeadless() bool {
 		}()
 	})
 	return loadEGLHeadlessVal
+}
+
+// eglLibrariesLoad reports whether open loads libEGL and, with desktopGL, libGL or libOpenGL. libepoxy opens them itself only on the first EGL or GL call and aborts the process when one is missing, so code that calls through it without a context GTK made checks first and falls back instead (#3659).
+func eglLibrariesLoad(open func(name string, mode int) (uintptr, error), desktopGL bool) bool {
+	if _, err := open("libEGL.so.1", purego.RTLD_NOW); err != nil {
+		return false
+	}
+	if !desktopGL {
+		return true
+	}
+	for _, name := range []string{"libGL.so.1", "libOpenGL.so.0"} {
+		if _, err := open(name, purego.RTLD_NOW); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // softwareRenderers are what GL_RENDERER names a rasterizer on the CPU by, which is no hardware GPU.
