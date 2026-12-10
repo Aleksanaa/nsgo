@@ -108,7 +108,7 @@ On 2026-11-22, the controls regression failed before the fixes and passed in Chr
 | --- | --- |
 | Apple | `AVPlayer` in an `AVPlayerLayer`, or `AVPlayerView` and `AVPlayerViewController` with controls; AVFoundation and AVKit load on the first video |
 | Windows | Media Foundation's media engine in frame-server mode, drawing each frame as a Direct2D bitmap |
-| Linux | A `GtkMediaStream` backed by GstPlay in a `GtkPicture` or a `GtkVideo` with controls. Rate changes seek from the current position and `scaletempo` preserves pitch. The stream paints through `gtk4paintablesink` when installed and through RGBA textures from `appsink` otherwise. If the libraries or pitch filter are absent, `GtkMediaFile` plays at 1× and reports `RateChangeable: false`. |
+| Linux | A `GtkMediaStream` backed by GstPlay in a `GtkPicture` or a `GtkVideo` with controls. Rate changes seek from the current position and `scaletempo` preserves pitch. The stream paints through `gtk4paintablesink` when installed and through RGBA textures from `appsink` otherwise. If the libraries or pitch filter are absent, `GtkMediaFile` plays at 1× and reports `RateChangeable: false`. Without `playbin3`, however, neither GstPlay nor GTK's GStreamer backend may be created (both abort through `g_error`), so the video fails with `EventError` carrying `VideoErrorNoPlayer`, which core reports as `*core.MediaError` with `MediaErrorNoPlayer`. |
 | Android | `MediaPlayer` on a `TextureView`, with a `MediaController` for controls |
 | Web | A `<video>` element |
 | Mini programs | A `<video>` component driven through `createVideoContext` (`nsgo/video.js`), tracking playback ownership with `videoplay.State` |

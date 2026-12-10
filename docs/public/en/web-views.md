@@ -52,7 +52,7 @@ core.Video{Source: "https://video.example/clip.mp4", Controls: true}
 - `PreserveState` opts into checkpointing and restoring playback position, rate and play state across Android surface detach and reattach (ignored if `Source` changes while detached).
 - Transparent video works with HEVC alpha on Apple platforms, VP9 alpha WebM on Linux and supporting browsers. Where alpha cannot be kept, `OnError` gets a `*core.MediaError` with `core.MediaErrorAlphaUnsupported`.
 
-On Linux, video needs GStreamer's plug-ins, including `scaletempo` for rate changes and `souphttpsrc` for HTTP.
+On Linux, video needs GStreamer's plug-ins, including `playbin3`, `scaletempo` for rate changes and `souphttpsrc` for HTTP. Without `playbin3`, `OnError` gets a `*core.MediaError` with `core.MediaErrorNoPlayer` rather than the app aborting.
 
 ## Camera preview
 
