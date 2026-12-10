@@ -749,7 +749,7 @@ func TestReactiveOverlaysFollowMarksRev(t *testing.T) {
 	}
 
 	// Touch selection handles also shift reactively when Hidden toggles.
-	e.longPress(core.Point{X: core.Points(pad + 11.5*charW), Y: core.Points(0.5 * e.lh)}, core.Point{})
+	e.longPress(core.Point{X: core.Points(pad + 11.5*charW), Y: core.Points(0.5 * e.lh)})
 	app.Settle()
 	handleBefore := app.Find("id:selection-handle-start").Bounds().Origin.X
 

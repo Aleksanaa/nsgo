@@ -310,10 +310,10 @@ func (e *ed) textArea() core.Node {
 			OnTerminate: func(core.ResponderEvent) { e.dragEnd() }}
 	} else {
 		box.OnPress = func(ev core.PressEvent) {
-			e.tap(ev.Position, ev.PagePosition)
+			e.tap(ev.Position)
 			e.textPress(ev.Position, ev.PagePosition, ev.Modifiers, max(ev.Clicks, 1))
 		}
-		box.OnLongPress = func(ev core.PressEvent) { e.longPress(ev.Position, ev.PagePosition) }
+		box.OnLongPress = func(ev core.PressEvent) { e.longPress(ev.Position) }
 	}
 	box.Children = []core.Node{
 		e.layer(func() []rect { return e.lineRects() }),
@@ -374,7 +374,7 @@ func (e *ed) textArea() core.Node {
 
 // layer is a layer of boxes, each a view styled by its part.
 func (e *ed) layer(rects func() []rect) core.Node {
-	list := core.NewMemoFunc(e.cx, rects, func(a, b []rect) bool { return slices.Equal(a, b) })
+	list := core.NewMemoFunc(e.cx, rects, slices.Equal)
 	return core.Each(func() []int {
 		n := len(list.Get())
 		out := make([]int, n)
@@ -1033,17 +1033,17 @@ func firstRuneLen(s string) (rune, int) {
 
 // tap is a tap on a touch screen: the caret where it lands, the word
 // under it on a second tap.
-func (e *ed) tap(pt, page core.Point) {
+func (e *ed) tap(pt core.Point) {
 	now := e.cx.Now()
 	double := now.Sub(e.lastTap) < doubleTap
 	e.lastTap = now
 	e.sinkRef.Focus()
 	if double {
-		e.longPress(pt, page)
+		e.longPress(pt)
 		return
 	}
 	if e.touchSel != nil && e.touchSel.at(e.posAt(pt)) {
-		e.contextMenuAt(page)
+		e.contextMenuAt()
 		return
 	}
 	e.st.setSels([]selection{caret(e.posAt(pt))})
@@ -1052,7 +1052,7 @@ func (e *ed) tap(pt, page core.Point) {
 
 // longPress selects the word under the finger, the touch selection with
 // handles, and asks for the edit menu over it.
-func (e *ed) longPress(pt, page core.Point) {
+func (e *ed) longPress(pt core.Point) {
 	p := e.posAt(pt)
 	a, b := e.st.lang.wordAt(e.st.line(p.line), p.col)
 	sel := selection{anchor: pos{p.line, a}, head: pos{p.line, b}, goal: -1}
@@ -1061,10 +1061,10 @@ func (e *ed) longPress(pt, page core.Point) {
 	e.touchSel = &sel
 	e.selRev.Update(inc)
 	e.sinkRef.Focus()
-	e.contextMenuAt(page)
+	e.contextMenuAt()
 }
 
-func (e *ed) contextMenuAt(page core.Point) {
+func (e *ed) contextMenuAt() {
 	if e.p.OnContextMenu == nil || e.touchSel == nil {
 		return
 	}
@@ -1136,7 +1136,7 @@ func (e *ed) handles() core.Node {
 					e.st.setSels([]selection{next})
 					e.touchSel = &next
 					e.selRev.Update(inc)
-				}, OnRelease: func(ev core.ResponderEvent) { e.contextMenuAt(ev.PagePosition) }},
+				}, OnRelease: func(core.ResponderEvent) { e.contextMenuAt() }},
 				Children: []core.Node{core.View{Class: e.p.Classes.SelectionHandle, Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)},
 					StyleFunc: func() core.Style { return e.styles().SelectionHandle }}},
 			}

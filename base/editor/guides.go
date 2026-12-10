@@ -199,8 +199,10 @@ func (e *ed) inlineView() core.Node {
 			row := e.st.disp.rowOf(h)
 			top, rh := e.rowTop(row), e.rowHeight(row)
 			fs := e.lineFontSize(h.line)
-			var lines []core.Node
-			for i, l := range strings.Split(text, "\n") {
+			parts := strings.Split(text, "\n")
+			lines := make([]core.Node, 0, len(parts))
+			tab := strings.Repeat(" ", e.st.tab)
+			for i, l := range parts {
 				x := float32(pad)
 				y := top
 				lh := rh
@@ -210,7 +212,7 @@ func (e *ed) inlineView() core.Node {
 					y = top + rh + float32(i-1)*e.lh
 					lh = e.lh
 				}
-				lines = append(lines, core.Text{Content: strings.ReplaceAll(l, "\t", strings.Repeat(" ", e.st.tab)), MaxLines: 1, Class: e.p.Classes.InlineCompletion,
+				lines = append(lines, core.Text{Content: strings.ReplaceAll(l, "\t", tab), MaxLines: 1, Class: e.p.Classes.InlineCompletion,
 					Style: core.Style{Position: core.Absolute, Left: core.Pt(core.Points(x)), Top: core.Pt(core.Points(y)),
 						FontSize: fs, LineHeight: core.Points(lh), WhiteSpace: core.WhiteSpaceNoWrap},
 					StyleFunc: func() core.Style { return e.styles().InlineCompletion }})
