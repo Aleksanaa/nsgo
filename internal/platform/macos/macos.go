@@ -147,9 +147,10 @@ type view struct {
 	// laidFrame is the frame contentLayer was last given, and needFrame
 	// the frame its content last needed (contentFrame), which a text's
 	// may be smaller than. clippedContent says contentLayer currently holds
-	// a viewport-clipped slice of an oversized text view.
-	laidFrame, needFrame apple.CGRect
-	clippedContent       bool
+	// a viewport-clipped slice of an oversized text view; oversizedText
+	// caches whether needFrame exceeds the unclipped pixel budget.
+	laidFrame, needFrame          apple.CGRect
+	clippedContent, oversizedText bool
 	// rasterStep is how many times its pixels the content inside v draws
 	// at, as v's scale has it (rasterscale.go); 0 is 1.
 	rasterStep float64
@@ -367,6 +368,8 @@ type surface struct {
 	fieldEditor        objc.ID // NSGo's field editor of the window, made as a field first edits
 	// displayedContent tracks layers with a backing store or a draw scheduled.
 	displayedContent map[*view]struct{}
+	// clipped tracks oversized text views currently showing a clipped slice.
+	clipped map[*view]struct{}
 	// stale are the views whose content needs a draw when it comes into sight.
 	stale []*view
 	// inputs are the text inputs, which AppKit draws only where its

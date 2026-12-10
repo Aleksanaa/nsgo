@@ -202,6 +202,25 @@ func TestDiscardedAnimatedCanvasFullRedrawsOnReturn(t *testing.T) {
 	})
 }
 
+func attachOversizedText(t *testing.T, v *view, scale float64) driver.Size {
+	t.Helper()
+	longLine := strings.Repeat("abcdefghij", 90)
+	text := strings.Repeat(longLine+"\n", 45)
+	prepared := apple.TextEngine{}.Prepare(&driver.AttributedText{
+		Text:  text,
+		Style: driver.TextStyle{Font: driver.Font{Family: driver.FontMonospace, Size: 12}, Color: driver.RGB(0)},
+	})
+	size := prepared.Measure(driver.Auto)
+	v.layout = prepared.Layout(size).(*apple.Layout)
+	prepared.Release()
+	v.box = driver.Bounds{Size: size}
+	v.frame.Size = size
+	if !apple.NeedsClippedContent(driver.Bounds{Size: size}, scale) {
+		t.Fatalf("test fixture size %+v did not exceed clipping threshold at %vx", size, scale)
+	}
+	return size
+}
+
 func TestLargeTextClipsBackingStoreAndFollowsScroll(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
@@ -220,20 +239,7 @@ func TestLargeTextClipsBackingStoreAndFollowsScroll(t *testing.T) {
 		scroll.childHost().Send(selAddSubview, v.native)
 		scroll.frame.Size = driver.Size{Width: 680, Height: 320}
 
-		longLine := strings.Repeat("abcdefghij", 90)
-		text := strings.Repeat(longLine+"\n", 45)
-		prepared := apple.TextEngine{}.Prepare(&driver.AttributedText{
-			Text:  text,
-			Style: driver.TextStyle{Font: driver.Font{Family: driver.FontMonospace, Size: 12}, Color: driver.RGB(0)},
-		})
-		size := prepared.Measure(driver.Auto)
-		v.layout = prepared.Layout(size).(*apple.Layout)
-		prepared.Release()
-		v.box = driver.Bounds{Size: size}
-		v.frame.Size = size
-		if !apple.NeedsClippedContent(driver.Bounds{Size: size}, 2) {
-			t.Fatalf("test fixture size %+v did not exceed clipping threshold", size)
-		}
+		size := attachOversizedText(t, v, 2)
 
 		v.display()
 		layer := v.contentLayer
@@ -304,6 +310,204 @@ func TestLargeTextClipsBackingStoreAndFollowsScroll(t *testing.T) {
 		f4 := objc.Send[apple.CGRect](layer, sel("frame"))
 		if f4.Size.Width < float64(size.Width) || f4.Size.Height < float64(size.Height) {
 			t.Fatalf("zoomable scroll frame = %+v, want full %+v", f4, size)
+		}
+	})
+}
+
+func TestOverlayPanelOversizedTextPastOwnerWindowStaysUnclipped(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
+		defer s.native.Send(selRelease)
+		s.env.PixelRatio = 2
+
+		root := s.create(driver.KindView, 1)
+		overlay := s.create(driver.KindView, 2)
+		v := s.create(driver.KindText, 3)
+		s.views, s.root = []*view{nil, root, overlay, v}, 1
+		defer s.delete(root, false)
+		defer s.delete(overlay, false)
+		defer s.delete(v, false)
+
+		overlay.up = root
+		v.up = overlay
+		root.childHost().Send(selAddSubview, overlay.native)
+		overlay.childHost().Send(selAddSubview, v.native)
+		root.frame.Size = driver.Size{Width: 300, Height: 200}
+		overlay.props = &driver.ViewProps{BeyondWindow: true}
+
+		size := attachOversizedText(t, v, 2)
+		overlay.frame = driver.Bounds{Origin: driver.Point{X: 250, Y: 0}, Size: size}
+
+		if !v.canDisplay() {
+			t.Fatal("BeyondWindow overlay text extending past owner window reported not displayable")
+		}
+		v.display()
+		layer := v.contentLayer
+		layer.Send(sel("displayIfNeeded"))
+		if v.clippedContent {
+			t.Fatal("BeyondWindow overlay text entered clippedContent mode")
+		}
+		if layer.Send(sel("contents")) == 0 {
+			t.Fatal("BeyondWindow overlay text did not draw")
+		}
+		f0 := objc.Send[apple.CGRect](layer, sel("frame"))
+		if f0.Size.Width < float64(size.Width) || f0.Size.Height < float64(size.Height) {
+			t.Fatalf("BeyondWindow overlay frame = %+v, want full %+v", f0, size)
+		}
+
+		// Move the overlay completely outside the owner window: must stay displayed and unclipped.
+		overlay.frame.Origin = driver.Point{X: 400, Y: 250}
+		s.revisit()
+		if !v.canDisplay() {
+			t.Fatal("BeyondWindow overlay text outside owner window stopped being displayable")
+		}
+		if v.clippedContent {
+			t.Fatal("BeyondWindow overlay text clipped after moving outside owner window")
+		}
+		if layer.Send(sel("contents")) == 0 {
+			t.Fatal("BeyondWindow overlay text backing store was discarded outside owner window")
+		}
+
+		// An adopted overlay panel keeps clipping disabled even if BeyondWindow is cleared before close.
+		overlay.props = &driver.ViewProps{}
+		prevPanels := overlayPanels
+		overlayPanels = append(overlayPanels, &overlayPanel{s: s, v: overlay})
+		defer func() { overlayPanels = prevPanels }()
+		if v.canClipContent() {
+			t.Fatal("adopted overlayPanel text allowed owner-window viewport clipping")
+		}
+	})
+}
+
+func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
+		defer s.native.Send(selRelease)
+		s.env.PixelRatio = 2
+
+		scroll := s.create(driver.KindScroll, 1)
+		holder := s.create(driver.KindView, 2)
+		v := s.create(driver.KindText, 3)
+		clipBox := s.create(driver.KindView, 4)
+		slider := s.create(driver.KindView, 5)
+		v2 := s.create(driver.KindText, 6)
+		s.views, s.root = []*view{nil, scroll, holder, v, clipBox, slider, v2}, 1
+		defer s.delete(scroll, false)
+		defer s.delete(holder, false)
+		defer s.delete(v, false)
+		defer s.delete(clipBox, false)
+		defer s.delete(slider, false)
+		defer s.delete(v2, false)
+
+		holder.up = scroll
+		v.up = holder
+		scroll.childHost().Send(selAddSubview, holder.native)
+		holder.childHost().Send(selAddSubview, v.native)
+		scroll.frame.Size = driver.Size{Width: 680, Height: 320}
+
+		size := attachOversizedText(t, v, 2)
+		holder.frame.Size = size
+
+		v.display()
+		layer := v.contentLayer
+		layer.Send(sel("displayIfNeeded"))
+		if !v.clippedContent {
+			t.Fatal("initial untransformed oversized text did not clip")
+		}
+		if _, tracked := s.clipped[v]; !tracked {
+			t.Fatal("clipped text was not tracked in surface.clipped")
+		}
+
+		// Bind TranslateX starting at 0: applyAnimated alone (without revisit) must unclip the subtree.
+		s.animator.Apply([]driver.AnimationOp{
+			{Kind: driver.AnimCreateValue, Node: 10, Value: 0},
+			{Kind: driver.AnimBind, View: holder.id, Prop: driver.PropTranslateX, Node: 10},
+		})
+		apple.WithoutAnimation(s.applyAnimated)
+		if holder.transformed {
+			t.Fatal("zero-valued TranslateX binding unexpectedly set transformed")
+		}
+		if v.clippedContent {
+			t.Fatal("oversized text stayed clipped after ancestor bound TranslateX at 0")
+		}
+		if _, tracked := s.clipped[v]; tracked {
+			t.Fatal("unclipped text remained in surface.clipped")
+		}
+		f1 := objc.Send[apple.CGRect](layer, sel("frame"))
+		if f1.Size.Width < float64(size.Width) || f1.Size.Height < float64(size.Height) {
+			t.Fatalf("unclipped frame after binding TranslateX(0) = %+v, want full %+v", f1, size)
+		}
+		if !objc.Send[bool](layer, sel("needsDisplay")) {
+			t.Fatal("unclipping on TranslateX binding did not schedule redraw")
+		}
+		layer.Send(sel("displayIfNeeded"))
+		if layer.Send(sel("contents")) == 0 {
+			t.Fatal("unclipped text did not draw after TranslateX binding")
+		}
+
+		// Unbinding while still untransformed allows clipping again; re-binding with a non-zero
+		// transform value unclips immediately via applyAnimated without revisit.
+		s.animator.Apply([]driver.AnimationOp{
+			{Kind: driver.AnimBind, View: holder.id, Prop: driver.PropTranslateX, Node: 0},
+		})
+		apple.WithoutAnimation(s.applyAnimated)
+		s.revisit()
+		if !v.clippedContent {
+			t.Fatal("unbound untransformed oversized text did not re-clip on revisit")
+		}
+		layer.Send(sel("displayIfNeeded"))
+
+		s.animator.Apply([]driver.AnimationOp{
+			{Kind: driver.AnimSet, Node: 10, Value: -600},
+			{Kind: driver.AnimBind, View: holder.id, Prop: driver.PropTranslateX, Node: 10},
+		})
+		apple.WithoutAnimation(s.applyAnimated)
+		if !holder.transformed || v.clippedContent {
+			t.Fatalf("after TranslateX(-600): transformed=%v clipped=%v, want true/false", holder.transformed, v.clippedContent)
+		}
+		f2 := objc.Send[apple.CGRect](layer, sel("frame"))
+		if f2.Size.Width < float64(size.Width) || f2.Size.Height < float64(size.Height) {
+			t.Fatalf("unclipped frame after TranslateX(-600) = %+v, want full %+v", f2, size)
+		}
+		layer.Send(sel("displayIfNeeded"))
+		if layer.Send(sel("contents")) == 0 {
+			t.Fatal("unclipped text did not draw after TranslateX(-600)")
+		}
+
+		// Oversized text deferred to surface.stale because a clipping ancestor hid its unshifted frame
+		// must wake and render unclipped as soon as a bound TranslateX starts on an ancestor.
+		clipBox.up = scroll
+		slider.up = clipBox
+		v2.up = slider
+		scroll.childHost().Send(selAddSubview, clipBox.native)
+		clipBox.childHost().Send(selAddSubview, slider.native)
+		slider.childHost().Send(selAddSubview, v2.native)
+		clipBox.style = &driver.ViewStyle{Clip: true}
+		clipBox.frame = driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}
+		size2 := attachOversizedText(t, v2, 2)
+		slider.frame = driver.Bounds{Origin: driver.Point{X: 300, Y: 0}, Size: size2}
+
+		v2.redraw()
+		if !v2.stale || v2.contentLayer != 0 {
+			t.Fatalf("clip-hidden oversized text: stale=%v contentLayer=%v, want true/0", v2.stale, v2.contentLayer)
+		}
+		s.animator.Apply([]driver.AnimationOp{
+			{Kind: driver.AnimCreateValue, Node: 11, Value: -300},
+			{Kind: driver.AnimBind, View: slider.id, Prop: driver.PropTranslateX, Node: 11},
+		})
+		apple.WithoutAnimation(s.applyAnimated)
+		if v2.stale || v2.contentLayer == 0 || v2.clippedContent {
+			t.Fatalf("stale oversized text after TranslateX(-300): stale=%v layer=%v clipped=%v", v2.stale, v2.contentLayer, v2.clippedContent)
+		}
+		v2.contentLayer.Send(sel("displayIfNeeded"))
+		if v2.contentLayer.Send(sel("contents")) == 0 {
+			t.Fatal("woken oversized text did not draw")
 		}
 	})
 }

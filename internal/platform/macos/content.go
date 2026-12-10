@@ -169,7 +169,7 @@ func (v *view) drawLayer() objc.ID {
 	}
 	v.laidFrame = frame
 	v.needFrame = full
-	v.clippedContent = clipped
+	v.setClippedContent(ok && clipped)
 	layer.Send(selSetFrame, v.laidFrame)
 	v.attachContentLayer(layer)
 	layer.Send(selRelease) // its host keeps it
@@ -270,12 +270,83 @@ func rectToBounds(r apple.CGRect) driver.Bounds {
 	}
 }
 
+func (v *view) transformBlocksClip() bool {
+	return v.transformed || v.bound&driver.AnimatedTransformMask != 0
+}
+
+func (v *view) setClippedContent(clipped bool) {
+	if v.clippedContent == clipped {
+		return
+	}
+	v.clippedContent = clipped
+	s := v.surface
+	if s == nil {
+		return
+	}
+	if clipped {
+		if s.clipped == nil {
+			s.clipped = make(map[*view]struct{})
+		}
+		s.clipped[v] = struct{}{}
+	} else {
+		delete(s.clipped, v)
+	}
+}
+
+func (v *view) hasAncestor(ancestor *view) bool {
+	for n := v; n != nil; n = n.up {
+		if n == ancestor {
+			return true
+		}
+	}
+	return false
+}
+
+// unclipSubtree restores full content layers (and wakes clip-deferred stale
+// layers) under v once v gains a transform or bound transform animation.
+func (v *view) unclipSubtree() {
+	s := v.surface
+	if s == nil {
+		return
+	}
+	for w := range s.clipped {
+		if !w.hasAncestor(v) {
+			continue
+		}
+		if _, displayed := s.displayedContent[w]; displayed {
+			w.syncClippedContent()
+		} else {
+			w.setClippedContent(false)
+		}
+	}
+	if len(s.stale) == 0 {
+		return
+	}
+	waiting := s.stale[:0]
+	for _, w := range s.stale {
+		if s.views[w.id] != w {
+			w.stale = false
+			continue
+		}
+		if w.hasAncestor(v) && w.canDisplay() {
+			w.stale = false
+			w.display()
+			continue
+		}
+		waiting = append(waiting, w)
+	}
+	clear(s.stale[len(waiting):])
+	s.stale = waiting
+}
+
 func (v *view) canClipContent() bool {
 	if v.layout == nil {
 		return false
 	}
 	for n := v; n != nil; n = n.up {
-		if n.transformed || n.sc != nil && (n.zooms() || n.sc.zoom != 1) {
+		if n.transformBlocksClip() ||
+			n.sc != nil && (n.zooms() || n.sc.zoom != 1) ||
+			n.viewProps().BeyondWindow || overlayPanelOf(n) != nil {
 			return false
 		}
 	}
@@ -286,9 +357,15 @@ func (v *view) canDisplay() bool {
 	if !v.shown() {
 		return false
 	}
-	if v.layout != nil && v.canClipContent() && apple.NeedsClippedContent(rectToBounds(v.contentFrame()), v.contentScale()) {
-		_, ok := v.visibleClipRect()
-		return ok
+	if v.layout != nil {
+		oversized := v.oversizedText
+		if v.contentLayer == 0 {
+			oversized = apple.NeedsClippedContent(rectToBounds(v.contentFrame()), v.contentScale())
+		}
+		if oversized && v.canClipContent() {
+			_, ok := v.visibleClipRect()
+			return ok
+		}
 	}
 	return true
 }
@@ -296,14 +373,16 @@ func (v *view) canDisplay() bool {
 func (v *view) planContentFrame(hasLaid bool) (frame, full apple.CGRect, clipped, ok bool) {
 	full = v.contentFrame()
 	if v.layout == nil {
+		v.oversizedText = false
 		return full, full, false, true
 	}
 	scale := v.contentScale()
 	fullBounds := rectToBounds(full)
+	v.oversizedText = apple.NeedsClippedContent(fullBounds, scale)
 	canClip := v.canClipContent()
 	var visible driver.Bounds
 	var hasVisible bool
-	if canClip && apple.NeedsClippedContent(fullBounds, scale) {
+	if canClip && v.oversizedText {
 		visible, hasVisible = v.visibleClipRect()
 	}
 	keeps := !v.viewStyle().Rounded() && !v.clippedContent
@@ -327,10 +406,11 @@ func (s *surface) revisit() {
 			apple.Msg(layer, selSetNeedsDisplayOnResize, 0)
 			apple.Msg(layer, selSetContents, 0)
 			delete(s.displayedContent, v)
+			v.setClippedContent(false)
 			v.deferDisplay()
 			continue
 		}
-		if v.clippedContent || (v.layout != nil && apple.NeedsClippedContent(rectToBounds(v.needFrame), v.contentScale())) {
+		if v.clippedContent || v.oversizedText {
 			v.syncClippedContent()
 		}
 	}
@@ -360,17 +440,18 @@ func (v *view) syncClippedContent() {
 	}
 	target, full, clipped, ok := v.planContentFrame(true)
 	v.needFrame = full
-	v.clippedContent = clipped
 	if !ok {
 		if v.canDiscardContent() {
 			layer := v.contentLayer
 			apple.Msg(layer, selSetNeedsDisplayOnResize, 0)
 			apple.Msg(layer, selSetContents, 0)
 			delete(v.surface.displayedContent, v)
+			v.setClippedContent(false)
 			v.deferDisplay()
 		}
 		return
 	}
+	v.setClippedContent(clipped)
 	if target != v.laidFrame {
 		v.laidFrame = target
 		v.contentLayer.Send(selSetFrame, target)
@@ -385,7 +466,7 @@ func (v *view) canDiscardContent() bool {
 		if n.viewStyle().Hidden {
 			return true
 		}
-		if n.transformed || n.sc != nil && (n.zooms() || n.sc.zoom != 1) {
+		if n.transformBlocksClip() || n.sc != nil && (n.zooms() || n.sc.zoom != 1) {
 			return false
 		}
 	}
@@ -418,10 +499,10 @@ func (v *view) display() {
 	if !fresh && v.layout != nil {
 		target, full, clipped, ok := v.planContentFrame(displayed)
 		v.needFrame = full
-		v.clippedContent = clipped
 		if !ok {
 			return
 		}
+		v.setClippedContent(clipped)
 		if target != v.laidFrame {
 			v.laidFrame = target
 			layer.Send(selSetFrame, target)
@@ -457,6 +538,8 @@ func (v *view) sizeContent() {
 		return
 	}
 	if v.layout == nil {
+		v.oversizedText = false
+		v.setClippedContent(false)
 		f := v.contentFrame()
 		if f == v.needFrame && f == v.laidFrame {
 			return
@@ -476,10 +559,10 @@ func (v *view) sizeContent() {
 		return
 	}
 	v.needFrame = full
-	v.clippedContent = clipped
 	if !ok {
 		return
 	}
+	v.setClippedContent(clipped)
 	if target == prevLaid {
 		if !clipped && !prevClipped && !v.viewStyle().Rounded() {
 			v.redraw()
@@ -540,6 +623,8 @@ func (v *view) forgetContent() {
 	v.selectionLayer = 0
 	v.bgLayers = nil
 	v.bgLayout = nil
+	v.setClippedContent(false)
+	v.oversizedText = false
 	if v.contentLayer != 0 {
 		delete(v.surface.displayedContent, v)
 		delete(drawers, v.contentLayer)

@@ -452,6 +452,7 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 	if v.layer == 0 {
 		v.layer = objc.ID(apple.Msg(v.native, selLayer))
 	}
+	wasBlocked := v.transformBlocksClip()
 	layer := v.layer
 	if added := bound &^ v.bound; added != 0 {
 		apple.ClearBoundAnimations(layer, added)
@@ -470,6 +471,9 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 	v.styled = true
 	if vs.Transform != (driver.Transform{}) || vs.Animation.Active() {
 		v.transformed = true
+	}
+	if !wasBlocked && v.transformBlocksClip() {
+		v.unclipSubtree()
 	}
 }
 
