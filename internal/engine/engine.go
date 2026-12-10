@@ -219,6 +219,8 @@ type Options struct {
 	Clock core.Clock
 	// TransitionEnds is a test host's (testhost.Options.TransitionEnds): it takes, as the app starts, whether a view of any of its surfaces waits for its style transition to end.
 	TransitionEnds func(pending func() bool)
+	// TestCleanup registers teardown of the graph without running quit handlers.
+	TestCleanup func(func())
 	// Storage keeps the app's entries; in memory for the engine's life
 	// when nil. Platforms pass OpenFileStorage in the data directory.
 	Storage *core.Store
@@ -390,13 +392,21 @@ type runner struct {
 	// quitted is closed once the OnQuit handlers returned.
 	quitted chan struct{}
 	once    sync.Once
-	// forcedQuit is set before done closes, when the system ends the app's session.
-	forcedQuit bool
+	// shutdown is set before done closes.
+	shutdown shutdownMode
 	// tree is the first surface's graph, which only the engine's goroutine reads: Language posts a function there.
 	tree *core.Tree
 	// graph numbers the engine's reactive graph within the process while devtools.Enabled (core.Tree.Graph), 0 otherwise.
 	graph atomic.Int64
 }
+
+type shutdownMode uint8
+
+const (
+	shutdownNormal shutdownMode = iota
+	shutdownForced
+	shutdownTest
+)
 
 type message struct {
 	// surface identifies the surface a frame, environment, resize, or
@@ -470,6 +480,9 @@ func Start(p Platform, app App, opts Options) *Engine {
 	go e.run(p, app, opts, tokens)
 	if opts.LogPerf && opts.Perf != nil {
 		go e.logPerf(opts.Perf)
+	}
+	if opts.TestCleanup != nil {
+		opts.TestCleanup(func() { e.close(shutdownTest) })
 	}
 	return e
 }
@@ -726,11 +739,13 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		select {
 		case <-e.wake:
 		case <-e.done:
-			if e.forcedQuit {
-				tree.Dispatch(driver.Event{Kind: driver.EventQuitRequest, Forced: true})
+			if e.shutdown != shutdownTest {
+				if e.shutdown == shutdownForced {
+					tree.Dispatch(driver.Event{Kind: driver.EventQuitRequest, Forced: true})
+				}
+				root.Quitting()
+				close(e.quitted)
 			}
-			root.Quitting()
-			close(e.quitted)
 			root.Dispose()
 			return
 		}
@@ -1323,23 +1338,27 @@ func (e *Engine) FontsChanged() { e.push(message{fonts: true}) }
 // graph, and waits for the engine goroutine to exit; an opened surface's Engine only detaches its
 // platform. It must not be called from the engine goroutine.
 func (e *Engine) Close() {
-	e.close(false)
+	e.close(shutdownNormal)
 }
 
 // CloseForForcedQuit delivers the system's quit request on the engine goroutine before OnQuit, under the same bounded wait as Close.
 func (e *Engine) CloseForForcedQuit() {
-	e.close(true)
+	e.close(shutdownForced)
 }
 
-func (e *Engine) close(forced bool) {
+func (e *Engine) close(mode shutdownMode) {
 	if e.surface != 0 {
 		e.push(message{surface: e.surface, detach: true})
 		return
 	}
 	e.once.Do(func() {
-		e.forcedQuit = forced
+		e.shutdown = mode
 		close(e.done)
 	})
+	if mode == shutdownTest {
+		<-e.exited
+		return
+	}
 	// The OnQuit handlers have core.QuitTimeout, and the platform waits
 	// no longer for one that overstays it.
 	timer := time.NewTimer(core.QuitTimeout + quitGrace)

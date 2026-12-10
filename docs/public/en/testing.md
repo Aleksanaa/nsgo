@@ -107,6 +107,7 @@ nsgo test -target macos
 Targets: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android`, or `all`.
 
 - Tests outside the app's main package need `_ "github.com/nsgo-dev/nsgo"` in a test file to link the platform host; without it, desktop, web and simulator targets warn and run headless.
+- As each test ends, the app and its surfaces run their scope `Cleanup` functions before the next test starts. This does not simulate a window close or an app quit.
 - `app.Screenshot("en/library")` saves a PNG under `.nsgo/test/screenshots/<target>/`. `app.Capture()` returns the image. Both also capture windows and panels opened with `ExcludeFromCapture` on target runs, while `Scope.Capture` still refuses excluded surfaces as in shipped apps.
 - Test windows do not steal focus from the app you work in. `-activate` lets them, when a test needs it.
 - On phones, tests install beside your app and are removed afterwards.

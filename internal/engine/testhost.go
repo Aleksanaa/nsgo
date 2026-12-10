@@ -35,6 +35,7 @@ func (p *TestPin) Apply(env driver.Environment) driver.Environment {
 // and cache directories of its own, so a test never sees the app's.
 func (o *Options) UseTest(t testhost.Options, pin *TestPin) {
 	o.CheckCommits = t.CheckCommits
+	o.TestCleanup = t.Cleanup
 	o.Updater = driver.UpdaterState{Managed: driver.UpdateManaged(t.Updater.Managed), Store: t.Updater.Store, NativePreferences: t.Updater.NativePreferences,
 		AutomaticChecks: t.Updater.AutomaticChecks, AutomaticDownloads: t.Updater.AutomaticDownloads, Channel: t.Updater.Channel, Available: t.Updater.Available, Notes: t.Updater.Notes,
 		LastCheck: t.Updater.LastCheck, CheckInterval: t.Updater.CheckInterval}

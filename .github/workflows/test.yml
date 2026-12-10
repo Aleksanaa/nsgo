@@ -375,6 +375,8 @@ jobs:
         run: go tool nsgo test -target web ./internal/testhost/testdata/press
       - name: Test browser editing keys and bindings
         run: go tool nsgo test -target web ./internal/testhost/testdata/keys
+      - name: Run root-view cleanup in the browser
+        run: go tool nsgo test -target web -run '^TestRootViewScopeCleanup$' ./internal/testhost/testdata/windowstate
       - name: Compare canvas atlas pixels in Chromium
         run: go tool nsgo test -target web -run '^TestCanvasAtlas(MatchesDrawImageFrom|Sampling)$' ./internal/testhost/testdata/capture
       - name: Test browser backend
@@ -739,8 +741,8 @@ jobs:
         run: go tool nsgo test -target macos ./internal/testhost/testdata/pick
       - name: Test permission answers on a target
         run: go tool nsgo test -target macos ./internal/testhost/testdata/permissions
-      - name: Test native window visibility
-        run: go tool nsgo test -target macos -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar)$' ./internal/testhost/testdata/windowstate
+      - name: Test native window visibility and scope cleanup
+        run: go tool nsgo test -target macos -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar|TestAppScopeCleanup(MainWindow|PanelOnly))$' ./internal/testhost/testdata/windowstate
       - name: Test context menus shown by panels
         run: go tool nsgo test -target macos -timeout 1m ./internal/testhost/testdata/popup
       - name: Test native radio and tab focus
@@ -1053,8 +1055,8 @@ jobs:
         run: go tool nsgo test -run '^TestCanvasImageTint$' ./internal/platform/windows
       - name: Test native canvas compositing inside clips
         run: go tool nsgo test -run '^TestCanvasCompositeInClip$' ./internal/platform/windows
-      - name: Test native window visibility
-        run: go tool nsgo test -target windows -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar)$' ./internal/testhost/testdata/windowstate
+      - name: Test native window visibility and scope cleanup
+        run: go tool nsgo test -target windows -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar|TestAppScopeCleanup(MainWindow|PanelOnly))$' ./internal/testhost/testdata/windowstate
       - name: Test context menus shown by panels
         run: go tool nsgo test -target windows -timeout 1m ./internal/testhost/testdata/popup
       - name: Test caption buttons, materials and appearance refresh

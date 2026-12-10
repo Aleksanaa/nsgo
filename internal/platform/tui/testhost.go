@@ -43,7 +43,6 @@ func (h *host) Main(run func() int) {
 	if w := h.surface; w != nil {
 		w.stop()
 		<-h.exited
-		w.engine.Close()
 		w.tree.close()
 		w.screen.Fini()
 	}

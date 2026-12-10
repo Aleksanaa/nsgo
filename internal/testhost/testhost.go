@@ -39,6 +39,8 @@ type WindowHost interface {
 type Options struct {
 	// CheckCommits enables full-layout diagnostics for this app only.
 	CheckCommits bool
+	// Cleanup registers the app engine's synchronous teardown with the test.
+	Cleanup func(func())
 	// Updater is the test's updater snapshot, not the installed app's updater.
 	Updater core.UpdaterState
 	Size    driver.Size

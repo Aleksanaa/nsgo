@@ -350,11 +350,6 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 		Clock: a.Clock, Storage: a.store, Secrets: a.Secrets,
 	})
 	a.t.Cleanup(func() {
-		// A native context menu tracks outside the test's graph and its window stays open, so one left open would take the next test's first input. Cancel it before disposing the graph, even if its close event has not reached the model yet.
-		if t.surface != nil && a.popupID != 0 {
-			_ = t.popupSurface().ChoosePopup(0)
-		}
-		t.releaseHeld()
 		a.root.Dispose()
 		t.releaseUpdates()
 		a.releaseSurfaceDrawings()
@@ -362,16 +357,25 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 	a.seed()
 	a.anim = driver.NewAnimator(func(driver.Event) {})
 	t.syncAnswers()
+	opts := a.targetOptions(t)
+	opts.Cleanup = a.t.Cleanup
 	s, err := h.Open(func(cx *core.Scope) core.Node {
 		t.mu.Lock()
 		t.appScope = cx
 		t.mu.Unlock()
 		return app(cx)
-	}, a.targetOptions(t))
+	}, opts)
 	if err != nil {
 		a.t.Fatalf("nsgotest: the platform cannot open the app: %v", err)
 	}
 	t.source, t.surface = s, s
+	// Release input before the engine's cleanup. In particular, a native context menu can still be tracking outside the graph even if its close event has not reached the model yet.
+	a.t.Cleanup(func() {
+		if a.popupID != 0 {
+			_ = t.popupSurface().ChoosePopup(0)
+		}
+		t.releaseHeld()
+	})
 	// The first batch can take longer than a step's quiet time to come,
 	// as on Windows, where the window opens first; with windows, the main window's first, which comes once the platform opened it, unless the app's own surface opened none.
 	for deadline := time.Now().Add(settleWait); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {

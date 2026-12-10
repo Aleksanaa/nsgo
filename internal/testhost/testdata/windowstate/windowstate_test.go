@@ -1,8 +1,10 @@
 package windowstate_test
 
 import (
+	"context"
 	"math"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +17,80 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestPanelPlacementKeepsNativeFocus(t *testing.T)     { checkPanelPlacement(t, false) }
 func TestPanelPlacementOnMixedScaleDisplays(t *testing.T) { checkPanelPlacement(t, true) }
+
+func TestAppScopeCleanupMainWindow(t *testing.T) { checkAppScopeCleanup(t, false) }
+func TestAppScopeCleanupPanelOnly(t *testing.T)  { checkAppScopeCleanup(t, true) }
+
+func TestRootViewScopeCleanup(t *testing.T) {
+	var cleanups atomic.Int32
+	if !t.Run("view", func(t *testing.T) {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			cx.Cleanup(func() { cleanups.Add(1) })
+			return core.View{TestID: "content", Style: core.Style{FlexGrow: 1}}
+		})
+		app.Find("id:content")
+		if got := cleanups.Load(); got != 0 {
+			t.Fatalf("view ran %d cleanups while still mounted", got)
+		}
+	}) {
+		return
+	}
+	if got := cleanups.Load(); got != 1 {
+		t.Errorf("after the subtest: view ran %d cleanups, want 1", got)
+	}
+}
+
+func checkAppScopeCleanup(t *testing.T, panelOnly bool) {
+	t.Helper()
+	var opts []nsgotest.Option
+	native := nsgotest.Target() != ""
+	switch nsgotest.Target() {
+	case "":
+		opts = append(opts, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	case "macos", "windows", "linux":
+	default:
+		t.Skip("requires desktop windows")
+	}
+	var appCleanups, surfaceCleanups, quitHooks atomic.Int32
+	if !t.Run("app", func(t *testing.T) {
+		app := nsgotest.StartApp(t, func(cx *core.Scope) {
+			cx.Cleanup(func() { appCleanups.Add(1) })
+			cx.OnQuit(func(context.Context) { quitHooks.Add(1) })
+			cx.OnQuitRequest(func(q *core.QuitRequest) {
+				quitHooks.Add(1)
+				q.Cancel()
+			})
+			content := func(cx *core.Scope) core.Node {
+				cx.Cleanup(func() { surfaceCleanups.Add(1) })
+				cx.CurrentWindow().OnClosing(cx, func(c *core.WindowClosing) {
+					quitHooks.Add(1)
+					c.Cancel()
+				})
+				return core.View{TestID: "content", Style: core.Style{FlexGrow: 1}}
+			}
+			if panelOnly {
+				cx.SetShutdownMode(core.ShutdownOnExplicit)
+				cx.OpenPanel(core.PanelOptions{Width: 120, Height: 60, NoActivate: true}, content).Show()
+			} else {
+				cx.SetMainView(content)
+			}
+		}, opts...)
+		surface := app.Surface("id:content")
+		surface.Find("id:content")
+		if native {
+			app.WaitUntil(5*time.Second, func() bool { return surface.WindowState().Visible })
+		}
+		if appCleanups.Load() != 0 || surfaceCleanups.Load() != 0 {
+			t.Fatal("teardown ran while the surface was still in use")
+		}
+	}) {
+		return
+	}
+	// A subtest's native app must finish cleaning up before control returns to the parent.
+	if a, s, q := appCleanups.Load(), surfaceCleanups.Load(), quitHooks.Load(); a != 1 || s != 1 || q != 0 {
+		t.Errorf("after the subtest: app cleanups = %d, surface cleanups = %d, quit/close hooks = %d; want 1, 1, 0", a, s, q)
+	}
+}
 
 func TestWindowStateReadsNativeVisibility(t *testing.T) {
 	var scope *core.Scope
