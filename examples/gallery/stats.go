@@ -16,13 +16,13 @@ import (
 
 // The gallery counts its use in the NSGo site's Umami, as pages of the
 // site under /gallery/: a pageview for each demo shown, tagged
-// "gallery-app" on the native targets and "gallery-web" in the browser, as
-// the site's own pages are "website". The browser's loader counts the
-// arrival as the event load-gallery before the app starts. A native
-// install carries a random ID kept in the storage, so that one install is
-// one visitor; the web is counted as the site's pages are, and only on the
-// site's hosts (statsPage). Builds of nsgo dev (statsBuild) and test
-// binaries report nothing, and the settings turn it off.
+// "nsgo-gallery" on the native targets and "nsgo-gallery-web" in the
+// browser, as the site's own pages are "website". The browser's loader
+// counts the arrival as the event load-gallery before the app starts. A
+// native install carries a random ID kept in the storage, so that one
+// install is one visitor; the web is counted as the site's pages are, and
+// only on the site's hosts (statsPage). Builds of nsgo dev (statsBuild)
+// and test binaries report nothing, and the settings turn it off.
 const (
 	statsURL     = "https://umami.oneo.me/api/send"
 	statsWebsite = "e8174058-eb31-40f8-bf9c-4ddc9ca5f4ac"
@@ -87,9 +87,9 @@ func reportUsage(cx *core.Scope, g *gallery) {
 	}
 	env := cx.Env()
 	sys := statsOS(env)
-	tag, id := "gallery-web", ""
+	tag, id := statsTag(sys), ""
 	if sys != core.OSWeb {
-		tag, id = "gallery-app", installID(cx)
+		id = installID(cx)
 	}
 	agent := statsAgent(sys)
 	queue := make(chan statsPayload, 32)
@@ -166,6 +166,14 @@ func sendStats(queue <-chan statsPayload, agent string) {
 			resp.Body.Close()
 		}
 	}
+}
+
+// statsTag is the Umami tag the gallery reports under for os.
+func statsTag(os core.OS) string {
+	if os == core.OSWeb {
+		return "nsgo-gallery-web"
+	}
+	return "nsgo-gallery"
 }
 
 // statsOS is the system the gallery runs on, which its usage is reported from: the web for a web build that runs as another OS (--nsgo-os), whose visitors are no app's.
