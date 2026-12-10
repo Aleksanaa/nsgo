@@ -836,14 +836,7 @@ func (s *surface) pickScreenColor(id uint32) {
 			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id})
 			return
 		}
-		srgb := objc.ID(apple.Class("NSColorSpace")).Send(sel("sRGBColorSpace"))
-		c := color.Send(sel("colorUsingColorSpace:"), srgb)
-		part := func(name string) uint32 {
-			v := objc.Send[float64](c, sel(name))
-			return uint32(max(min(v, 1), 0)*255 + 0.5)
-		}
-		packed := part("redComponent")<<24 | part("greenComponent")<<16 | part("blueComponent")<<8 | part("alphaComponent")
-		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Finished: true, Data: driver.Color(packed)})
+		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Finished: true, Data: colorFromNSColor(color)})
 	})
 	sampler.Send(sel("showSamplerWithSelectionHandler:"), done)
 	done.Release()

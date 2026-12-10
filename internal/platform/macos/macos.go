@@ -1604,6 +1604,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		HardwareConcurrency:       hardwareConcurrency,
 		DeviceMemoryGB:            deviceMemoryGB,
 		Dark:                      strings.Contains(appearance, "Dark"),
+		Accent:                    systemAccent(),
 		FontScale:                 1,
 		ReduceMotion:              objc.Send[bool](ws, sel("accessibilityDisplayShouldReduceMotion")),
 		IncreaseContrast:          objc.Send[bool](ws, sel("accessibilityDisplayShouldIncreaseContrast")),
@@ -1962,6 +1963,7 @@ func observeApp() {
 	}
 	apple.Observe(center, apple.Global(appKitPath, "NSApplicationDidChangeOcclusionStateNotification"), func(objc.ID) { requestRefresh() })
 	apple.Observe(center, apple.Global(appKitPath, "NSApplicationDidChangeScreenParametersNotification"), func(objc.ID) { requestRefresh() })
+	apple.Observe(center, apple.Global(appKitPath, "NSSystemColorsDidChangeNotification"), func(objc.ID) { requestRefresh() })
 	camera.OnChange(requestRefresh)
 	appObserver = objc.ID(classObserver).Send(selNew)
 	ws.Send(sel("addObserver:forKeyPath:options:context:"), appObserver, apple.NSString("voiceOverEnabled"), uint(0), uintptr(0))
@@ -3700,6 +3702,46 @@ func (v *view) report(e driver.Event) {
 func nsColor(c driver.Color) objc.ID {
 	r, g, b, a := c.Components()
 	return objc.ID(apple.Class("NSColor")).Send(sel("colorWithSRGBRed:green:blue:alpha:"), r, g, b, a)
+}
+
+func colorFromNSColor(color objc.ID) driver.Color {
+	if color == 0 {
+		return 0
+	}
+	srgb := objc.ID(apple.Class("NSColorSpace")).Send(sel("sRGBColorSpace"))
+	c := color.Send(sel("colorUsingColorSpace:"), srgb)
+	if c == 0 {
+		return 0
+	}
+	part := func(name string) uint32 {
+		v := objc.Send[float64](c, sel(name))
+		return uint32(max(min(v, 1), 0)*255 + 0.5)
+	}
+	return driver.Color(part("redComponent")<<24 | part("greenComponent")<<16 | part("blueComponent")<<8 | part("alphaComponent"))
+}
+
+// systemAccent returns the user's chosen macOS accent color resolved in the
+// light Aqua appearance, or 0 when System Settings is set to Multicolor
+// (AppleAccentColor absent from NSUserDefaults). Checking AppleAccentColor
+// avoids reading back the accent input.followAccent sets via _setAccentColor:.
+func systemAccent() driver.Color {
+	defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
+	if defaults.Send(sel("objectForKey:"), apple.NSString("AppleAccentColor")) == 0 {
+		return 0
+	}
+	var out driver.Color
+	read := func() {
+		out = colorFromNSColor(objc.ID(apple.Class("NSColor")).Send(sel("controlAccentColor")))
+	}
+	aqua := objc.ID(apple.Class("NSAppearance")).Send(sel("appearanceNamed:"), apple.NSString("NSAppearanceNameAqua"))
+	if aqua != 0 && objc.Send[bool](aqua, sel("respondsToSelector:"), sel("performAsCurrentDrawingAppearance:")) {
+		block := objcblock.New(func(_ objc.Block) { read() })
+		aqua.Send(sel("performAsCurrentDrawingAppearance:"), block)
+		block.Release()
+	} else {
+		read()
+	}
+	return out
 }
 
 // hitTest lets presses on text and plain containers through to the
