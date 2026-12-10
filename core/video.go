@@ -311,6 +311,8 @@ const (
 	MediaErrorOther MediaErrorReason = iota
 	// MediaErrorAlphaUnsupported is a local file that declares an alpha channel the platform's player cannot keep, so it did not play rather than show an opaque picture; an app can decode such a clip itself and draw its frames with their alpha.
 	MediaErrorAlphaUnsupported
+	// MediaErrorNoPlayer is a platform whose media player is missing a part it needs, so no video plays: on Linux, GStreamer without its playbin3 element (gst-plugins-base), as when the app is not wrapped to find GStreamer's plug-ins.
+	MediaErrorNoPlayer
 )
 
 // String names a media error reason for logs and diagnostics.
@@ -320,6 +322,8 @@ func (r MediaErrorReason) String() string {
 		return "other"
 	case MediaErrorAlphaUnsupported:
 		return "alpha-unsupported"
+	case MediaErrorNoPlayer:
+		return "no-player"
 	default:
 		return "unknown"
 	}

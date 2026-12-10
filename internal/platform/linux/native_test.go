@@ -1420,7 +1420,7 @@ func TestVideoReportsLoadProgressAndEnd(t *testing.T) {
 		})
 	})
 	got := waitTitle(t, w, func(s string) bool { return strings.HasSuffix(s, "|1") || strings.Contains(s, "|error ") })
-	if strings.Contains(got, "No installed GStreamer plug-in") {
+	if strings.Contains(got, "No installed GStreamer plug-in") || strings.Contains(got, "no playbin3") {
 		// GTK plays sound through autoaudiosink, of gst-plugins-good.
 		t.Skip(got)
 	}
@@ -1538,6 +1538,7 @@ func TestVideoChangesPlaybackRateWithoutReloading(t *testing.T) {
 		}
 		duration = info.Duration
 	case err := <-errs:
+		skipWithoutPlayer(t, err)
 		t.Fatal(err)
 	case <-time.After(8 * time.Second):
 		t.Fatal("video never loaded")

@@ -427,6 +427,8 @@ const (
 	VideoErrorOther = iota
 	// VideoErrorAlphaUnsupported is a local file that declares an alpha channel the platform's player cannot keep.
 	VideoErrorAlphaUnsupported
+	// VideoErrorNoPlayer is a platform whose media player is missing a part it needs, as Linux's GStreamer is without playbin3.
+	VideoErrorNoPlayer
 )
 
 // What EventInputModality reports.

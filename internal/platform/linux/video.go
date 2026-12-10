@@ -160,6 +160,13 @@ func (w *window) openVideo(v *view) {
 		vd.failed = true
 		w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: "Video.Headers requires GstPlay and the GStreamer scaletempo filter on Linux."})
 		return
+	} else if gtkMediaUsesGST() && gstLacks("playbin3") {
+		// GTK's GStreamer backend builds a GstPlay as it creates the stream, which aborts the process through g_error without playbin3.
+		const msg = "GStreamer has no playbin3 element to play videos with"
+		vd.failed = true
+		log.Printf("nsgo: video %s: %s", source, msg)
+		w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: source + ": " + msg, Index: driver.VideoErrorNoPlayer})
+		return
 	} else {
 		vd.stream = gtkMediaFileNewForFile(file)
 	}

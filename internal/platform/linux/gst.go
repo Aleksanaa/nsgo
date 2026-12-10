@@ -3,12 +3,13 @@
 package linux
 
 import (
+	"os"
 	"sync"
 
 	"github.com/ebitengine/purego"
 )
 
-// gst is GStreamer's registry, opened on the first video that declares alpha to ask whether a decoder that keeps it is installed. GTK's media backend links the same library and initializes it again harmlessly.
+// gst is GStreamer's registry, opened on the first video to ask whether the elements it needs are installed: playbin3, and a decoder that keeps alpha for one that declares it. GTK's media backend links the same library and initializes it again harmlessly.
 var gst struct {
 	once        sync.Once
 	ok          bool
@@ -41,4 +42,15 @@ func gstFeature(name string) bool {
 	}
 	gst.objectUnref(f)
 	return true
+}
+
+// gstLacks reports GStreamer loading without the element factory name, false when GStreamer cannot be loaded at all.
+func gstLacks(name string) bool {
+	return !gstFeature(name) && gst.ok
+}
+
+// gtkMediaUsesGST reports whether GtkMediaFile plays through GTK's GStreamer backend, which GTK picks unless GTK_MEDIA names another.
+func gtkMediaUsesGST() bool {
+	m := os.Getenv("GTK_MEDIA")
+	return m == "" || m == "gstreamer"
 }
