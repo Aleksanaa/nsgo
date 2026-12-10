@@ -42,8 +42,12 @@ var (
 	titles = map[string]string{"counter": "Counter", "quotes": "Quotes", "list": "List", "grid": "Grid"}
 )
 
+// schema is the version of the results' format, which README.md describes. Adding a field keeps it; renaming one or changing its unit or meaning raises it, once the website reads the new version.
+const schema = 1
+
 // Results is results/<os>.json.
 type Results struct {
+	Schema   int                            `json:"schema"`
 	Date     string                         `json:"date"`
 	Machine  Machine                        `json:"machine"`
 	Runs     int                            `json:"runs"`
@@ -106,6 +110,7 @@ func main() {
 	flag.Parse()
 
 	r := &Results{
+		Schema:   schema,
 		Date:     time.Now().UTC().Format(time.DateOnly),
 		Machine:  machine(),
 		Runs:     *runs,
@@ -181,17 +186,26 @@ func main() {
 		}
 	}
 
-	b, err := json.MarshalIndent(r, "", "  ")
+	b, err := encode(r)
 	if err != nil {
 		fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
 		fatal(err)
 	}
-	if err := os.WriteFile(*out, append(b, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(*out, b, 0o644); err != nil {
 		fatal(err)
 	}
 	fmt.Fprintln(os.Stderr, "wrote", *out)
+}
+
+// encode returns r as its file holds it.
+func encode(r *Results) ([]byte, error) {
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
 }
 
 func fatal(err error) {
