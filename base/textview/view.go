@@ -895,14 +895,16 @@ func tableGridTracks(t Table, em core.Points) tableTracks {
 // grid scrolls. live, when set, updates rows and cells in place as it grows.
 func (r *renderer) table(cx *core.Scope, t Table, live func() Table, caret func() bool, at TextRef) core.Node {
 	// The floors are estimates, made with the font size at hand.
-	em := core.Untracked(cx, func() core.Points { return r.style(PartTableCell).FontSize })
-	if em == 0 {
-		em = core.DefaultFontSize
+	cellEm := func() core.Points {
+		if em := r.style(PartTableCell).FontSize; em != 0 {
+			return em
+		}
+		return core.DefaultFontSize
 	}
 	if live == nil {
-		return r.staticTable(cx, t, em, caret, at)
+		return r.staticTable(cx, t, core.Untracked(cx, cellEm), caret, at)
 	}
-	tracks := core.NewMemo(cx, func() tableTracks { return tableGridTracks(live(), em) })
+	tracks := core.NewMemo(cx, func() tableTracks { return tableGridTracks(live(), cellEm()) })
 	cols := core.NewMemo(cx, func() int { return live().Columns() })
 	align := core.NewMemoFunc(cx, func() []ColumnAlign { return live().Align }, slices.Equal)
 	rowCount := core.NewMemo(cx, func() int { return 1 + len(live().Rows) })

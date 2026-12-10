@@ -179,3 +179,67 @@ func TestTextViewTableStreamingTraceAndFade(t *testing.T) {
 		t.Fatal("fade frame remounted row1")
 	}
 }
+
+func TestTextViewStreamsTableUpdatesColumnTracksOnFontSizeChange(t *testing.T) {
+	const initial = "| ColOneHeader20Chars! | ColTwoHeader20Chars! |\n| --- | --- |\n| AlphaValueTwentyChar | BetaValueTwentyChars |"
+	var md *core.Signal[string]
+	var fontSize *core.Signal[core.Points]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		md = core.NewSignal(cx, initial)
+		fontSize = core.NewSignal(cx, core.Points(10))
+		return core.View{
+			Style: core.Style{Width: core.Pt(120)},
+			Children: []core.Node{
+				textview.TextView{
+					MarkdownFunc: md.Get,
+					Options:      textview.Options{Streaming: true},
+					StyleOf: func(p textview.Part) core.Style {
+						if p == textview.PartTableCell {
+							return core.Style{FontSize: fontSize.Get()}
+						}
+						return core.Style{}
+					},
+				},
+			},
+		}
+	}, nsgotest.Offscreen())
+
+	head1 := app.Find("text:ColOneHeader20Chars!")
+	row1 := app.Find("text:AlphaValueTwentyChar")
+	grid := row1.Parent
+	if got := grid.Frame.Size.Width; got != 200 {
+		t.Fatalf("initial grid width at 10pt = %v, want 200", got)
+	}
+
+	// Grow PartTableCell font size from 10pt to 20pt and stream a short row:
+	// column track floors must recompute (200pt -> 400pt) while mounted views stay in place.
+	app.Post(func() {
+		fontSize.Set(20)
+		md.Set(initial + "\n| x | y |")
+	})
+	app.Settle()
+
+	if got := app.Find("text:ColOneHeader20Chars!"); got != head1 || got.ID != head1.ID {
+		t.Fatalf("header cell remounted on font size change: %d -> %d", head1.ID, got.ID)
+	}
+	if got := app.Find("text:AlphaValueTwentyChar"); got != row1 || got.ID != row1.ID {
+		t.Fatalf("row1 cell remounted on font size change: %d -> %d", row1.ID, got.ID)
+	}
+	if row1.Parent != grid {
+		t.Fatal("table grid remounted on font size change")
+	}
+	if got := grid.Frame.Size.Width; got != 400 {
+		t.Fatalf("updated grid width at 20pt = %v, want 400", got)
+	}
+
+	// Resetting font size to 0 falls back to core.DefaultFontSize without remounting.
+	app.Post(func() { fontSize.Set(0) })
+	app.Settle()
+	if got := app.Find("text:AlphaValueTwentyChar"); got != row1 || got.ID != row1.ID {
+		t.Fatalf("row1 cell remounted on default font size fallback: %d -> %d", row1.ID, got.ID)
+	}
+	wantDefault := 20 * core.DefaultFontSize
+	if got := grid.Frame.Size.Width; got != wantDefault {
+		t.Fatalf("default font size grid width = %v, want %v", got, wantDefault)
+	}
+}
