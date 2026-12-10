@@ -49,6 +49,10 @@ const (
 	// VerticalAlignMiddle puts its middle half the font's x height above
 	// the baseline.
 	VerticalAlignMiddle
+	// VerticalAlignCenter puts its middle at the vertical center of the
+	// surrounding font's ascent and descent box, (ascent - descent) / 2
+	// above the baseline.
+	VerticalAlignCenter
 )
 
 // TextDecoration draws lines on text; the values combine.

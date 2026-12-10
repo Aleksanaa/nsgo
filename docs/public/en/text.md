@@ -38,7 +38,7 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 
 - `SpansFunc` rebuilds spans as signals change, updating only what differs.
 - A span's `Background` and `CornerRadius` draw a box behind its words.
-- `Attachment` puts a view, such as an icon, inside the line:
+- `Attachment` puts a view, such as an icon or chip, inside the line. Set `Style.VerticalAlign` (or `align-baseline`, `align-text-top`, `align-text-bottom`, `align-middle`, `align-center`) to position it against the surrounding font; `core.VerticalAlignCenter` centers fixed-height chips on the font's ascent/descent box rather than CSS `middle`'s x-height midpoint (the web approximates `VerticalAlignCenter` as CSS `middle`):
 
 ```go
 core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{

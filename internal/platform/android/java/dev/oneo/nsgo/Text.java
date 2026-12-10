@@ -1234,6 +1234,10 @@ final class Text {
                     ascent = Math.round((height - x.top) / 2f); // x.top is the x height, negative
                     break;
                 }
+                case Protocol.VALIGN_CENTER:
+                    // font.ascent is negative, so -font.ascent is positive ascent above baseline.
+                    ascent = Math.round((height - font.ascent - font.descent) / 2f);
+                    break;
                 default:
                     ascent = height - descent;
             }

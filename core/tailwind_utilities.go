@@ -343,6 +343,7 @@ func getKeywords() map[string]func(s *Style) {
 			"align-text-top":    func(s *Style) { s.VerticalAlign = VerticalAlignTextTop },
 			"align-text-bottom": func(s *Style) { s.VerticalAlign = VerticalAlignTextBottom },
 			"align-middle":      func(s *Style) { s.VerticalAlign = VerticalAlignMiddle },
+			"align-center":      func(s *Style) { s.VerticalAlign = VerticalAlignCenter },
 			"whitespace-nowrap": func(s *Style) { s.WhiteSpace = WhiteSpaceNoWrap },
 			"text-nowrap":       func(s *Style) { s.WhiteSpace = WhiteSpaceNoWrap },
 			"whitespace-normal": func(s *Style) { s.WhiteSpace = WhiteSpaceNormal },

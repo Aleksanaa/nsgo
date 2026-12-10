@@ -181,6 +181,8 @@ func TestOverlayProtocolMatchesJava(t *testing.T) {
 		"VIDEO_PAUSE_INTERRUPTION": driver.VideoPauseInterruption, "VIDEO_PAUSE_ROUTE_LOST": driver.VideoPauseRouteLost,
 		"VIDEO_PAUSE_CONTROLS": driver.VideoPauseControls,
 		"BORDER_DASHED":        int(driver.BorderDashed), "BORDER_DOTTED": int(driver.BorderDotted),
+		"VALIGN_TEXT_TOP": int(driver.VerticalAlignTextTop), "VALIGN_TEXT_BOTTOM": int(driver.VerticalAlignTextBottom),
+		"VALIGN_MIDDLE": int(driver.VerticalAlignMiddle), "VALIGN_CENTER": int(driver.VerticalAlignCenter),
 	} {
 		if got, ok := values[name]; !ok || got != want {
 			t.Errorf("Protocol.java's %s is %d (found %v), Go's %d", name, got, ok, want)

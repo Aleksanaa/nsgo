@@ -1099,6 +1099,7 @@ final class Protocol {
     static final int VALIGN_TEXT_TOP = 2;
     static final int VALIGN_TEXT_BOTTOM = 3;
     static final int VALIGN_MIDDLE = 4;
+    static final int VALIGN_CENTER = 5;
 
     private Protocol() {}
 

@@ -470,10 +470,14 @@ func TestAttachmentsOffBaselineAlignments(t *testing.T) {
 		{"text-bottom tall", driver.VerticalAlignTextBottom, 20, 0, 21, 0, 18},
 		// Middle: Ascent=(20+5)/2=12.5, Extent=(12.5,7.5) -> line above=12.5, below=7.5, height=20, top=0.
 		{"middle tall", driver.VerticalAlignMiddle, 20, 0, 20, 0, 12.5},
+		// Center: Ascent=(20+8-2)/2=13, Extent=(13,7) -> line above=13, below=7, height=20, top=0.
+		{"center tall", driver.VerticalAlignCenter, 20, 0, 20, 0, 13},
 		// Small text-top inside normal line: Ascent=8, Extent=(8,0) -> line keeps strut (9,3)=12, top=1.
 		{"text-top small", driver.VerticalAlignTextTop, 4, 0, 12, 1, 9},
 		// Small middle inside normal line: Ascent=(4+5)/2=4.5, Extent=(4.5,0) -> line keeps strut (9,3)=12, top=4.5.
 		{"middle small", driver.VerticalAlignMiddle, 4, 0, 12, 4.5, 9},
+		// Small center inside normal line: Ascent=(4+8-2)/2=5, Extent=(5,0) -> line keeps strut (9,3)=12, top=4.
+		{"center small", driver.VerticalAlignCenter, 4, 0, 12, 4, 9},
 		// Small text-bottom inside normal line: Ascent=4-2=2, Extent=(2,2) -> line keeps strut (9,3)=12, top=7 (bottom=11=base+2).
 		{"text-bottom small", driver.VerticalAlignTextBottom, 4, 0, 12, 7, 9},
 	} {

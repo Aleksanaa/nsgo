@@ -274,6 +274,8 @@ func (a TextAttachment) Ascent(font FontExtent) Points {
 		return h - font.Descent
 	case VerticalAlignMiddle:
 		return (h + font.XHeight) / 2
+	case VerticalAlignCenter:
+		return (h + font.Ascent - font.Descent) / 2
 	}
 	return h - a.Descent
 }

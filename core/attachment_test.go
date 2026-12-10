@@ -167,6 +167,36 @@ func TestApproxTextMiddleAttachmentUsesLineDescent(t *testing.T) {
 	}
 }
 
+func TestAttachmentVerticalAlignCenterCentersOnFontBox(t *testing.T) {
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{Style: Style{FontSize: 14.5, LineHeight: 22}, Children: []Node{
+			Text{TestID: "text", Spans: []Span{
+				{Content: "a "},
+				{Attachment: View{TestID: "center", Style: Style{Width: Pt(40), Height: Pt(21), VerticalAlign: VerticalAlignCenter}}},
+				{Content: " "},
+				{Attachment: View{TestID: "center-class", Class: "align-center", Style: Style{Width: Pt(40), Height: Pt(21)}}},
+				{Content: " "},
+				{Attachment: View{TestID: "middle", Style: Style{Width: Pt(40), Height: Pt(21), VerticalAlign: VerticalAlignMiddle}}},
+			}},
+		}}
+	})
+	h.commit()
+	center := h.find("center").parent
+	centerClass := h.find("center-class").parent
+	middle := h.find("middle").parent
+	if center.frame.Origin.Y >= middle.frame.Origin.Y {
+		t.Fatalf("center origin.Y = %v, middle origin.Y = %v; want center higher than x-height middle", center.frame.Origin.Y, middle.frame.Origin.Y)
+	}
+	// On a 14.5pt / 22pt line (ascent 13.775, descent 3.625, leading 4.6 -> baseAscent 16.075),
+	// a 21pt VerticalAlignCenter chip sits at 16.075 - (21 + 13.775 - 3.625)/2 = 0.5pt from line top.
+	if got, want := center.frame.Origin.Y, Points(0.5); got != want {
+		t.Fatalf("center origin.Y = %v, want %v", got, want)
+	}
+	if got, want := centerClass.frame.Origin.Y, Points(0.5); got != want {
+		t.Fatalf("align-center class origin.Y = %v, want %v", got, want)
+	}
+}
+
 func TestAttachmentsCutOffHide(t *testing.T) {
 	h := newHost(t, Size{Width: 30, Height: 200}, func(cx *Scope) Node {
 		return View{Style: Style{FontSize: 10}, Children: []Node{

@@ -593,6 +593,7 @@ func TestAttachmentDescent(t *testing.T) {
 		{VerticalAlignTextTop, 6, 15, 15, 5},
 		{VerticalAlignTextBottom, 6, 15, 15, 5},
 		{VerticalAlignMiddle, 6, 14, 14, 6},
+		{VerticalAlignCenter, 6, 15, 15, 5},
 	} {
 		a := TextAttachment{Size: Size{Width: 10, Height: 20}, Align: c.align, Descent: c.descent}
 		above, below := a.Extent(font)
