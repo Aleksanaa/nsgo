@@ -139,7 +139,7 @@ type webIcon struct {
 	Type  string `json:"type"`
 }
 
-// appearanceColor is the color a site's page and manifest start in.
+// appearanceColor is the default color for a site's pinned appearance.
 func appearanceColor(appearance string) string {
 	switch appearance {
 	case "dark":
@@ -150,26 +150,31 @@ func appearanceColor(appearance string) string {
 	return ""
 }
 
-// webThemeColors returns the light and dark theme-color values for p's page:
-// appearanceColor when appearance is pinned, else launch_screen's background
-// colors (dark is returned only when it differs from light).
+// webThemeColors returns the launch background for a pinned appearance,
+// falling back to its default color. For automatic appearance the second
+// color is nonempty only when the dark background differs.
 func (p *project) webThemeColors() (light, dark string) {
-	if color := appearanceColor(p.Appearance); color != "" {
-		return color, ""
-	}
 	if s := p.LaunchScreen; s != nil && s.Background != "" {
+		switch p.Appearance {
+		case "dark":
+			if s.Dark.Background != "" {
+				return s.Dark.Background, ""
+			}
+			return s.Background, ""
+		case "light":
+			return s.Background, ""
+		}
 		if s.Dark.Background != "" && !strings.EqualFold(s.Dark.Background, s.Background) {
 			return s.Background, s.Dark.Background
 		}
 		return s.Background, ""
 	}
-	return "", ""
+	return appearanceColor(p.Appearance), ""
 }
 
 // writeWebManifest writes dir/manifest.webmanifest for p with its icons.
 func writeWebManifest(p *project, dir string, icons []webIcon) error {
-	color := appearanceColor(p.Appearance)
-	themeColor, _ := p.webThemeColors()
+	color, _ := p.webThemeColors()
 	m := webManifest{
 		ID:              p.ID,
 		Name:            p.Name,
@@ -180,15 +185,8 @@ func writeWebManifest(p *project, dir string, icons []webIcon) error {
 		Display:         "standalone",
 		Orientation:     p.Web.Orientation,
 		BackgroundColor: color,
-		ThemeColor:      themeColor,
+		ThemeColor:      color,
 		Icons:           icons,
-	}
-	// An installed app's splash screen is its launch screen.
-	if s := p.LaunchScreen; s != nil && s.Background != "" {
-		m.BackgroundColor = s.Background
-		if p.Appearance == "dark" && s.Dark.Background != "" {
-			m.BackgroundColor = s.Dark.Background
-		}
 	}
 	n, err := p.appNames()
 	if err != nil {

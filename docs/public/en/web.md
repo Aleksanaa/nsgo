@@ -95,12 +95,14 @@ Do not add a version endpoint, a second Cache API layer or version metadata in `
 
 ## Installed web app
 
-`manifest.webmanifest` carries the app's source language (`lang`, matching `<html lang>`), `launch_screen` background colors (also written as `<meta name="theme-color">` when `appearance` is unset), and an optional preferred orientation (`any`, `portrait` or `landscape`):
+`manifest.webmanifest` carries the app's source language (`lang`, matching `<html lang>`) and optional preferred orientation (`any`, `portrait` or `landscape`):
 
 ```yaml
 web:
   orientation: landscape
 ```
+
+The launch background sets the manifest's `theme_color` and `background_color` and the page's `<meta name="theme-color">`. With `appearance: dark`, `launch_screen.dark.background` overrides `launch_screen.background`; with `appearance: light`, only the base background applies. Without a configured background, a pinned appearance uses black for dark or white for light. With automatic appearance, the manifest uses the base background and the page emits light and dark `media` variants if the backgrounds differ.
 
 ## Web storage
 
