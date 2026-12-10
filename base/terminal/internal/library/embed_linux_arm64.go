@@ -1,4 +1,4 @@
-//go:build linux && !android && arm64
+//go:build linux && !android && arm64 && !nsgo_ghosttyfile
 
 package library
 

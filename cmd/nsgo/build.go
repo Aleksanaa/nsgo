@@ -948,6 +948,11 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 			tags = append(tags, "nsgo_noimagedecode")
 		}
 	}
+	if p.Release && !p.devClient && !p.testBinary && bundlesGhosttyFile(extra.target, listed) {
+		// The tool stages libghostty-vt beside the executable, which the
+		// terminal finds first; embedding it too would carry it twice.
+		tags = append(tags, ghosttyFileTag)
+	}
 	tags = uniqueTags(tags)
 	args = append(args, tagsArgs(tags)...)
 	if needsSmallJSON && !listedPackagesUseJSONv2(listed) {
@@ -999,6 +1004,17 @@ func listedPackagesUseNet(pkgs []licensePackage) bool {
 		}
 	}
 	return false
+}
+
+// listedLinksPackage reports whether the app's listed packages include importPath.
+func listedLinksPackage(pkgs []licensePackage, importPath string) bool {
+	return slices.ContainsFunc(pkgs, func(p licensePackage) bool { return p.ImportPath == importPath })
+}
+
+// bundlesGhosttyFile reports whether the tool stages libghostty-vt beside
+// target's executable, as it does for a desktop app that links the terminal.
+func bundlesGhosttyFile(target string, listed []licensePackage) bool {
+	return slices.Contains(desktopNativeTargets, target) && listedLinksPackage(listed, ghosttyPackage)
 }
 
 func listedPackagesUseJSONv2(pkgs []licensePackage) bool {

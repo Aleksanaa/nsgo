@@ -1,4 +1,4 @@
-//go:build windows && arm64
+//go:build windows && arm64 && !nsgo_ghosttyfile
 
 package library
 

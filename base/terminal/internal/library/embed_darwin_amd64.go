@@ -1,4 +1,4 @@
-//go:build darwin && !ios && amd64
+//go:build darwin && !ios && amd64 && !nsgo_ghosttyfile
 
 package library
 

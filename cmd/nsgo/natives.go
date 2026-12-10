@@ -19,6 +19,10 @@ import (
 // ghosttyPackage is the package holding libghostty-vt's builds.
 const ghosttyPackage = "github.com/nsgo-dev/nsgo/base/terminal/internal/library"
 
+// ghosttyFileTag builds the terminal without the library embedded, for a
+// desktop app whose package carries the file beside the executable.
+const ghosttyFileTag = "nsgo_ghosttyfile"
+
 // ghosttyFramework is libghostty-vt as an iOS app's framework, where the
 // terminal looks for it.
 const ghosttyFramework = "GhosttyVT.framework"
