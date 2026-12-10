@@ -3,7 +3,6 @@ package base
 import (
 	"slices"
 
-	"github.com/nsgo-dev/nsgo/base/internal/parts"
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -224,5 +223,5 @@ func heldToRoom(o core.Overlay, popup part, l *menuLevel) (core.Overlay, part) {
 	o.HoldToRoom = true
 	o.Children = []core.Node{core.Scroll{Ref: l.scroll, Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
 		Children: []core.Node{core.View{StyleFunc: inner, Children: o.Children}}}}
-	return o, parts.Part(outer)
+	return o, outer
 }

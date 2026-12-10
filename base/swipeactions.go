@@ -401,7 +401,7 @@ func (s SwipeActions) Render(cx *core.Scope) core.Node {
 		return 1
 	}
 
-	trayWidth := func(side SwipeSide, actions []SwipeAction, measured float64) float64 {
+	trayWidth := func(actions []SwipeAction, measured float64) float64 {
 		if len(actions) == 0 {
 			return 0
 		}
@@ -412,16 +412,16 @@ func (s SwipeActions) Render(cx *core.Scope) core.Node {
 	}
 
 	leadingW := func() float64 {
-		return trayWidth(SwipeLeading, s.leadingActions(), leadingMeasured.Get())
+		return trayWidth(s.leadingActions(), leadingMeasured.Get())
 	}
 	trailingW := func() float64 {
-		return trayWidth(SwipeTrailing, s.trailingActions(), trailingMeasured.Get())
+		return trayWidth(s.trailingActions(), trailingMeasured.Get())
 	}
 	leadingWUntracked := func() float64 {
-		return trayWidth(SwipeLeading, core.Untracked(cx, s.leadingActions), leadingMeasured.GetUntracked())
+		return trayWidth(core.Untracked(cx, s.leadingActions), leadingMeasured.GetUntracked())
 	}
 	trailingWUntracked := func() float64 {
-		return trayWidth(SwipeTrailing, core.Untracked(cx, s.trailingActions), trailingMeasured.GetUntracked())
+		return trayWidth(core.Untracked(cx, s.trailingActions), trailingMeasured.GetUntracked())
 	}
 
 	targetFor := func(side SwipeSide) float64 {
