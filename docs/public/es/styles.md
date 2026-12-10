@@ -82,6 +82,7 @@ cx.SetTheme(theme)
 - `ui.WarmDuskTheme()` es un tema cálido listo para usar.
 - `theme.Mapped(s)` pasa cada color de un tema por un `core.ColorScheme`, de modo que los colores escritos en una paleta se muestran en otra: `core.NewAnchorScheme` lleva colores elegidos a sus equivalentes e interpola el resto, y `core.OKLCHScheme` y `core.HCTScheme` desplazan la luminosidad, el tono y el croma. `s.Map(c)` transforma un solo color.
 - `cx.SetAppearance` fuerza claro u oscuro; `core.AppearanceSystem` sigue al sistema. `cx.Dark()` dice cuál se muestra.
+- `cx.Env().SystemAccent()` devuelve el color de acento del sistema elegido por el usuario (por ahora en macOS) y `false` si no está definido o no está disponible.
 
 ## Colores en componentes
 

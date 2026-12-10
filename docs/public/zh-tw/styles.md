@@ -82,6 +82,7 @@ cx.SetTheme(theme)
 - `ui.WarmDuskTheme()` 是現成的暖色主題。
 - `theme.Mapped(s)` 讓主題的每個顏色經過一個 `core.ColorScheme`，用一套調色盤寫的顏色就能顯示成另一套：`core.NewAnchorScheme` 把選定的顏色對應到相應的顏色並內插其餘顏色，`core.OKLCHScheme` 和 `core.HCTScheme` 平移明度、色相和彩度。`s.Map(c)` 對應單一顏色。
 - `cx.SetAppearance` 強制淺色或深色；`core.AppearanceSystem` 跟隨系統。`cx.Dark()` 說明當前顯示哪種。
+- `cx.Env().SystemAccent()` 傳回使用者選擇的系統強調色（目前支援 macOS），未設定或平台不支援時傳回 `false`。
 
 ## 元件中的顏色
 

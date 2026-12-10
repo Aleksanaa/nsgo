@@ -82,6 +82,7 @@ cx.SetTheme(theme)
 - `ui.WarmDuskTheme()` adalah tema hangat siap pakai.
 - `theme.Mapped(s)` melewatkan setiap warna tema melalui `core.ColorScheme`, sehingga warna yang ditulis dalam satu palet tampil di palet lain: `core.NewAnchorScheme` memetakan warna pilihan ke pasangannya dan menginterpolasi sisanya, sedangkan `core.OKLCHScheme` dan `core.HCTScheme` menggeser kecerahan, rona, dan kroma. `s.Map(c)` memetakan satu warna.
 - `cx.SetAppearance` memaksa terang atau gelap; `core.AppearanceSystem` mengikuti sistem. `cx.Dark()` memberi tahu mana yang tampil.
+- `cx.Env().SystemAccent()` mengembalikan warna aksen sistem pilihan pengguna (sejauh ini di macOS), dan `false` jika tidak diatur atau tidak tersedia.
 
 ## Warna di komponen
 

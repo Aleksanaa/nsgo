@@ -82,6 +82,7 @@ cx.SetTheme(theme)
 - `ui.WarmDuskTheme()` hazır bir sıcak temadır.
 - `theme.Mapped(s)` bir temanın her rengini bir `core.ColorScheme`'den geçirir, böylece bir palette yazılan renkler başka bir palette görünür: `core.NewAnchorScheme` seçilen renkleri karşılıklarına taşır ve gerisini ara değerlerle bulur, `core.OKLCHScheme` ve `core.HCTScheme` ise açıklığı, tonu ve kromayı kaydırır. `s.Map(c)` tek bir rengi dönüştürür.
 - `cx.SetAppearance` açık veya koyuyu zorlar; `core.AppearanceSystem` sistemi izler. `cx.Dark()` hangisinin gösterildiğini söyler.
+- `cx.Env().SystemAccent()` kullanıcının seçtiği sistem vurgu rengini döndürür (şimdilik macOS'ta); ayarlı değilse veya desteklenmiyorsa `false` döner.
 
 ## Bileşenlerde renkler
 
