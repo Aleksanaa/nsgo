@@ -149,6 +149,11 @@ jobs:
           trap 'kill "$task_wm_pid" 2>/dev/null || true; wait "$task_wm_pid" 2>/dev/null || true' EXIT
           go tool nsgo test -target linux -timeout 2m ./internal/testhost/testdata/windowstate
           SH
+      - name: Test context menus shown by panels
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+        run: xvfb-run -a go tool nsgo test -target linux -timeout 1m ./internal/testhost/testdata/popup
       - name: Test native web sources and restricted history
         env:
           GDK_BACKEND: x11
@@ -736,6 +741,8 @@ jobs:
         run: go tool nsgo test -target macos ./internal/testhost/testdata/permissions
       - name: Test native window visibility
         run: go tool nsgo test -target macos -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar)$' ./internal/testhost/testdata/windowstate
+      - name: Test context menus shown by panels
+        run: go tool nsgo test -target macos -timeout 1m ./internal/testhost/testdata/popup
       - name: Test native radio and tab focus
         run: go tool nsgo test -target macos -run '^(TestRadioGroupIsOneStopItsArrowsMoveThrough|TestTabsTakeHomeEndAndSwapLeftAndRightRightToLeft)$' ./base
       - name: Test composited captures
@@ -1046,6 +1053,8 @@ jobs:
         run: go tool nsgo test -run '^TestCanvasCompositeInClip$' ./internal/platform/windows
       - name: Test native window visibility
         run: go tool nsgo test -target windows -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar)$' ./internal/testhost/testdata/windowstate
+      - name: Test context menus shown by panels
+        run: go tool nsgo test -target windows -timeout 1m ./internal/testhost/testdata/popup
       - name: Test caption buttons, materials and appearance refresh
         run: go tool nsgo test -run '^TestCaptionButtonsAndMaterialFollowTheApp$' ./internal/platform/windows
       - name: Compare Direct2D atlas pixels in direct and cached drawing

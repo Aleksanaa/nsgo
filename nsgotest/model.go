@@ -1314,6 +1314,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			a.popupMenu, a.PopupMenu = it.Menu(), menuItems(it.Menu())
 			a.PopupAt, a.popupID, a.popupTree = it.Point, it.Count, a.responseTree
+			if a.target != nil {
+				a.target.popup = a.target.applying
+			}
 		case driver.ItemTray:
 			if a.trays == nil {
 				a.trays = make(map[uint32]trayRecord)
@@ -1344,6 +1347,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			a.popupMenu, a.PopupMenu = it.Menu(), menuItems(it.Menu())
 			a.PopupAt, a.popupID, a.popupTree = core.Point{}, it.Count, a.responseTree
+			if a.target != nil {
+				a.target.popup = a.target.applying
+			}
 		case driver.ItemDiskSpace:
 			a.post(driver.DiskSpaceEvent(it.Count, a.diskSpace.Space, a.diskSpace.Err))
 		case driver.ItemImageInfo:

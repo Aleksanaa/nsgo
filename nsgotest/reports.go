@@ -245,7 +245,7 @@ func (a *App) ChooseMenu(path ...string) {
 					a.t.Skipf("nsgotest: chooseMenu(%q): the item has a role and no OnSelect, which a target cannot choose yet: it runs headless only", path)
 				}
 				a.step("chooseMenu(%q)", path)
-				a.target.menu(func(s testhost.Surface) error { return s.ChooseMenu(found.ID) })
+				a.target.menu(a.target.surface, func(s testhost.Surface) error { return s.ChooseMenu(found.ID) })
 				a.done()
 				return
 			}
@@ -279,7 +279,7 @@ func (a *App) ChooseDockMenu(path ...string) {
 			}
 			if a.target != nil {
 				a.step("chooseDockMenu(%q)", path)
-				a.target.menu(func(s testhost.Surface) error { return s.ChooseDockMenu(found.ID) })
+				a.target.menu(a.target.surface, func(s testhost.Surface) error { return s.ChooseDockMenu(found.ID) })
 				a.done()
 				return
 			}
@@ -553,7 +553,7 @@ func (a *App) ChoosePopup(path ...string) {
 		if i == len(path)-1 {
 			if a.target != nil {
 				a.step("choosePopup(%q)", path)
-				a.target.menu(func(s testhost.Surface) error { return s.ChoosePopup(found.ID) })
+				a.target.menu(a.target.popupSurface(), func(s testhost.Surface) error { return s.ChoosePopup(found.ID) })
 				a.clearPopupMenu()
 				a.done()
 				return
@@ -574,7 +574,7 @@ func (a *App) ClosePopup() {
 	a.t.Helper()
 	if a.target != nil {
 		a.step("closePopup()")
-		a.target.menu(func(s testhost.Surface) error { return s.ChoosePopup(0) })
+		a.target.menu(a.target.popupSurface(), func(s testhost.Surface) error { return s.ChoosePopup(0) })
 		a.clearPopupMenu()
 		a.done()
 		return

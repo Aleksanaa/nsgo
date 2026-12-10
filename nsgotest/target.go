@@ -112,6 +112,8 @@ type target struct {
 	answered map[core.Permission]bool
 	taken    map[takenRequest]func(driver.Event)
 	applying uint32
+	// popup is the surface whose batch showed the context menu last (applying), in whose window the platform shows it.
+	popup uint32
 	// frameRates keeps the last preferred frame rate range reported for each surface ID; mu guards it.
 	frameRates map[uint32]core.FrameRateRange
 }
@@ -350,7 +352,7 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 	a.t.Cleanup(func() {
 		// A native context menu tracks outside the test's graph and its window stays open, so one left open would take the next test's first input. Cancel it before disposing the graph, even if its close event has not reached the model yet.
 		if t.surface != nil && a.popupID != 0 {
-			_ = t.surface.ChoosePopup(0)
+			_ = t.popupSurface().ChoosePopup(0)
 		}
 		t.releaseHeld()
 		a.root.Dispose()
@@ -890,11 +892,24 @@ func (t *target) reveal(v *View) driver.Point {
 
 func (t *target) storage() core.Storage { return t.a.root.Storage() }
 
-// menu takes a menu step with the platform's own menus: a platform that
-// shows none skips the test.
-func (t *target) menu(step func(testhost.Surface) error) {
+// popupSurface is the surface whose window shows the context menu, a panel's or another window's as well as the main one's, or the one native steps act on when that window is gone.
+func (t *target) popupSurface() testhost.Surface {
+	if t.windowed {
+		if t.popup == 0 {
+			return t.source
+		}
+		if s := t.windowSurface(t.popup); s != nil {
+			return s
+		}
+	}
+	return t.surface
+}
+
+// menu takes a menu step on s with the platform's own menus: a platform
+// that shows none skips the test.
+func (t *target) menu(s testhost.Surface, step func(testhost.Surface) error) {
 	t.a.t.Helper()
-	if err := step(t.surface); errors.Is(err, testhost.ErrNoMenu) {
+	if err := step(s); errors.Is(err, testhost.ErrNoMenu) {
 		t.a.t.Skipf("nsgotest: %s: %v", t.a.stepName, err)
 	} else {
 		t.check(err)
