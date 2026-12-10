@@ -196,7 +196,7 @@ func (p *project) writeInstallScripts(ctx context.Context, targets []string) err
 		warn("no install scripts: set release.github in nsgo.yaml to the repository whose releases they install from")
 		return nil
 	}
-	if slices.ContainsFunc(targets, func(t string) bool { return strings.HasPrefix(t, "linux_") }) &&
+	if slices.ContainsFunc(targets, func(t string) bool { return strings.HasPrefix(t, "linux_") && p.installers(t) }) &&
 		!p.writesLinuxPackage(linuxPackageDeb) && !p.writesLinuxPackage(linuxPackageArch) {
 		warn("install.sh installs the .deb and Arch packages; linux.packages excludes both, so point Linux users at the AppImage")
 	}

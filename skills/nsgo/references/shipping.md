@@ -33,7 +33,7 @@ build:
   # ldflags: [-X main.releaseDate=2026-11-17]  # the app's own linker flags; -ldflags on build and test adds more
 # i18n: { dir: locales, source: en }
 # apple: { info: { NSCameraUsageDescription: Scans receipts. } }
-# linux: { share: packaging/share }  # files the Linux packages install under /usr/share, such as metainfo/<id>.metainfo.xml
+# linux: { share: packaging/share, packages: [deb, arch, appimage] }  # files installed under /usr/share and Linux package formats to build (default: all three)
 # commands: [{ name: hello-cli, package: ./cmd/hello-cli }]  # command-line programs the desktop packages ship beside the app; windows: { path: true } puts them on Path
 # windows: { before_uninstall: [--restore] }  # the uninstaller runs <name>.exe --restore before it removes the app
 # release: { github: me/hello, tag_prefix: v }
