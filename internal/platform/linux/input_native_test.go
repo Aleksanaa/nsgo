@@ -521,3 +521,91 @@ func TestCompositionCommitsBeforeBlur(t *testing.T) {
 		}
 	}
 }
+
+// TestAGrowingTextViewTakesItsPageAsTheCaretScrolls types a line break
+// in a one-line field that grows a line for it, with animations on: GTK
+// scrolls toward the caret while the field is one line tall, and the
+// field's text view takes its new page as it grows instead of going on
+// scrolling its first line out of view. Its scroll bar is hidden so the
+// theme's bar does not hold the editor taller than a line.
+func TestAGrowingTextViewTakesItsPageAsTheCaretScrolls(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	var (
+		emit       func(uintptr, *byte, *byte)
+		setInt     func(uintptr, *byte, int32, uintptr)
+		settingsD  func() uintptr
+		scrollMark func(uintptr, uintptr)
+		insertMark func(uintptr) uintptr
+	)
+	purego.RegisterLibFunc(&emit, gtkLib, "g_signal_emit_by_name")
+	purego.RegisterLibFunc(&setInt, gtkLib, "g_object_set")
+	purego.RegisterLibFunc(&settingsD, gtkLib, "gtk_settings_get_default")
+	purego.RegisterLibFunc(&scrollMark, gtkLib, "gtk_text_view_scroll_mark_onscreen")
+	purego.RegisterLibFunc(&insertMark, gtkLib, "gtk_text_buffer_get_insert")
+	title := "nsgo-growing-text-view"
+	app := func(cx *core.Scope) core.Node {
+		cx.SetTitle(title)
+		text := core.NewSignal(cx, "")
+		lines := core.NewSignal(cx, 1)
+		return core.View{Style: core.Style{Width: driver.Pt(320), Height: driver.Pt(240), Background: driver.RGB(0xffffff)}, Children: []core.Node{
+			core.Input{Multiline: true, Value: text.Get, OnChange: text.Set, HideIndicator: true,
+				OnContentSizeChange: func(s driver.Size) { lines.Set(max(1, int(s.Height/20+0.5))) },
+				StyleFunc: func() core.Style {
+					return core.Style{Width: driver.Pt(300), Height: driver.Pt(driver.Points(lines.Get())*20 + 12),
+						Padding: core.Edges{Top: 6, Bottom: 6}, FontSize: 14, LineHeight: 20}
+				}},
+		}}
+	}
+	w := startTestWindow(t, app, Options{Title: title, Width: 320, Height: 240})
+	waitForTitle(t, w, title)
+	w.onLoop(t, func() {
+		s := settingsD()
+		setInt(s, cstr("gtk-enable-animations"), 1, 0)
+		setInt(s, cstr("gtk-interface-reduced-motion"), 0, 0)
+	})
+	deadline := time.Now().Add(10 * time.Second)
+	var tv *view
+	for tv == nil {
+		w.onLoop(t, func() {
+			for _, v := range w.entries {
+				if v.textView != 0 {
+					tv = v
+				}
+			}
+		})
+		if tv == nil {
+			if time.Now().After(deadline) {
+				t.Fatal("no text view")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	w.onLoop(t, func() { w.focusEntry(tv) })
+	for _, s := range []string{"1", "\n", "2"} {
+		// As typing does: insert, then follow the caret.
+		w.onLoop(t, func() {
+			emit(tv.textView, cstr("insert-at-cursor"), cstr(s))
+			scrollMark(tv.textView, insertMark(tv.buffer))
+		})
+		time.Sleep(100 * time.Millisecond)
+	}
+	for {
+		var got string
+		var ok bool
+		w.onLoop(t, func() {
+			h := gtkWidgetGetHeight(tv.textView)
+			page, val := gtkAdjustmentGetPageSize(tv.vadj), gtkAdjustmentGetValue(tv.vadj)
+			ok = h == 52 && page == 52 && val == 0
+			got = fmt.Sprintf("text view %d px tall, page %v, scrolled to %v", h, page, val)
+		})
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s; want 52, 52, 0", got)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

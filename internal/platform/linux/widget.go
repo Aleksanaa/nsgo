@@ -522,7 +522,9 @@ func (w *window) allocateView(v *view) {
 				allocateNative(c, sh.effectArea(w, v))
 			}
 		case c == v.entry && v.textView != 0:
-			allocateNative(c, editorBounds(&v.input))
+			b := editorBounds(&v.input)
+			allocateNative(c, b)
+			w.settleInputScroll(v, b)
 		case c == v.entry, c == v.hint:
 			allocateNative(c, v.input.Content)
 		case v.hosted() != nil && c == v.hosted().child:

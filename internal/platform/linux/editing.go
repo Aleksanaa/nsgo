@@ -1071,3 +1071,23 @@ func inputScrollCallback(adj uintptr, data uintptr) {
 		w.reportInputScroll(v, false)
 	}
 }
+
+// settleInputScroll lets multiline editor v's text view take its new
+// height b. GTK's text view leaves its vertical adjustment alone as it is
+// allocated while a scroll to the caret animates, and nothing updates
+// the adjustment after the animation: a field that grows a line as the
+// caret moves to it keeps its old page size and goes on scrolling toward
+// the caret in it, its first line out of view. Ending the animation and
+// allocating the text view again sizes the page and clamps the scroll.
+func (w *window) settleInputScroll(v *view, b driver.Bounds) {
+	if v.vadj == 0 || v.textView == 0 {
+		return
+	}
+	height := gtkWidgetGetHeight(v.textView)
+	if height <= 0 || gtkAdjustmentGetPageSize(v.vadj) == float64(height) {
+		return
+	}
+	gtkAdjustmentSetValue(v.vadj, gtkAdjustmentGetValue(v.vadj))
+	gtkWidgetQueueAllocate(v.textView)
+	allocateNative(v.entry, b)
+}
