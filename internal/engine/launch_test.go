@@ -11,32 +11,41 @@ import (
 func TestLaunchSortsFilesFromLinks(t *testing.T) {
 	dir := t.TempDir()
 	doc, spaced := filepath.Join(dir, "notes.txt"), filepath.Join(dir, "日本 語.flow")
+	folder := filepath.Join(dir, "my project")
 	for _, path := range []string{doc, spaced} {
 		if err := os.WriteFile(path, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	urlPath := filepath.ToSlash(spaced)
-	if filepath.VolumeName(spaced) != "" {
-		urlPath = "/" + urlPath
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	fileURL := (&url.URL{Scheme: "file", Path: urlPath}).String()
-	otherArgs := []string{`C:\Users\a.txt`, "file://otherhost/a.txt", "words", dir}
+	toFileURL := func(p string) string {
+		urlPath := filepath.ToSlash(p)
+		if filepath.VolumeName(p) != "" {
+			urlPath = "/" + urlPath
+		}
+		return (&url.URL{Scheme: "file", Path: urlPath}).String()
+	}
+	fileURL := toFileURL(spaced)
+	folderURL := toFileURL(folder) + "/"
+	otherArgs := []string{`C:\Users\a.txt`, "file://otherhost/a.txt", "words"}
 	// A Windows file association passes a path, and a Linux desktop entry
-	// can pass a path or a file URL, without a separator.
+	// can pass a path or a file URL, without a separator. Both regular files
+	// and folders (such as folders: true entries) reach OnOpenFiles.
 	for _, preferLinks := range []bool{false, true} {
-		got := parseLaunch(append([]string{doc, fileURL}, otherArgs...), nil, preferLinks)
-		if want := []string{doc, spaced}; !slices.Equal(got.Files, want) || len(got.Links) != 0 {
+		got := parseLaunch(append([]string{doc, fileURL, dir, folderURL}, otherArgs...), nil, preferLinks)
+		if want := []string{doc, spaced, dir, folder}; !slices.Equal(got.Files, want) || len(got.Links) != 0 {
 			t.Errorf("document launch = %+v, want files %q and no links", got, want)
 		}
 	}
 
 	links := []string{"umapp://connect?endpoint=https%3A%2F%2Fexample.com&key=k", "Umapp:settings", "https://example.com/a"}
-	args := append([]string{links[0], doc, "--", spaced, fileURL, links[1], "--", links[2]}, otherArgs...)
-	if got := parseLaunch(args, nil, false); !slices.Equal(got.Files, []string{doc}) || !slices.Equal(got.Links, links) {
-		t.Errorf("launch with separator = %+v, want only %q and links %q", got, doc, links)
+	args := append([]string{links[0], doc, folder, "--", spaced, fileURL, folderURL, links[1], "--", links[2]}, otherArgs...)
+	if got := parseLaunch(args, nil, false); !slices.Equal(got.Files, []string{doc, folder}) || !slices.Equal(got.Links, links) {
+		t.Errorf("launch with separator = %+v, want only %q and links %q", got, []string{doc, folder}, links)
 	}
-	if got := parseLaunch([]string{"--", doc, fileURL}, nil, true); len(got.Files) != 0 || len(got.Links) != 0 {
+	if got := parseLaunch([]string{"--", doc, fileURL, folder}, nil, true); len(got.Files) != 0 || len(got.Links) != 0 {
 		t.Errorf("launch with only arguments after -- = %+v, want no files or links", got)
 	}
 

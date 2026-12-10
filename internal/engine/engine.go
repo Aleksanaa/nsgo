@@ -1074,15 +1074,16 @@ func parsedFiles(args []string, parse func([]string) []string) []string {
 	return paths
 }
 
-// launchFiles takes existing regular files (including local file URLs, as a
-// Linux desktop entry's %U passes them) and returns their absolute paths.
+// launchFiles takes existing regular files and directories (including local
+// file URLs, as a Linux desktop entry's %U passes them) and returns their
+// absolute paths.
 func launchFiles(args []string) []string {
 	var paths []string
 	for _, arg := range args {
 		if path, ok := fileURLPath(arg); ok {
 			arg = path
 		}
-		if fi, err := os.Stat(arg); err != nil || !fi.Mode().IsRegular() {
+		if fi, err := os.Stat(arg); err != nil || (!fi.Mode().IsRegular() && !fi.IsDir()) {
 			continue
 		}
 		if abs, err := filepath.Abs(arg); err == nil {

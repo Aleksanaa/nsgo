@@ -119,8 +119,8 @@ func InstanceKey(key string) Option {
 }
 
 // LaunchFiles replaces Run's command-line file scan on Windows and Linux.
-// By default the scan takes existing regular files (including local file
-// URLs) before the first "--" and delivers their absolute paths to
+// By default the scan takes existing files and directories (including local
+// file URLs) before the first "--" and delivers their absolute paths to
 // desktop.OnOpenFiles. It does not interpret the app's flags or subcommands.
 //
 // When there are arguments to classify, parse gets a copy of the arguments after the engine removes its flags, excluding the executable name, "--" and everything after it. Local file URLs, as a Linux desktop entry passes them, are already paths; links among the arguments are included on Linux.
