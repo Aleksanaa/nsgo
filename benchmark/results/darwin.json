@@ -1,183 +1,180 @@
 {
   "schema": 1,
-  "date": "2026-11-26",
+  "date": "2026-12-10",
   "machine": {
     "os": "darwin",
     "arch": "arm64",
-    "cpu": "Apple M4 Pro",
-    "memory": 51539607552
+    "cpu": "Apple M1 Max",
+    "memory": 34359738368
   },
   "runs": 3,
   "seconds": 10,
   "versions": {
-    "fyne": "v2.8.2",
-    "gpui": "gpui-kit 0.9.1, gpui-pre 0.3.12",
-    "gpui-fast": "gpui-kit 0.9.1, gpui-fast 0.1.14",
-    "mygo": "v0.8.3",
-    "nsgo": "b0af50f",
-    "nsh": "0.4.0",
+    "fyne": "v2.8.4",
+    "gpui": "gpui-kit 0.13.0, gpui-pre 0.3.16",
+    "gpui-fast": "gpui-kit 0.13.0, gpui-fast 0.1.22",
+    "mygo": "v1.0.0-beta.10",
+    "nsgo": "cce6c3b8f",
+    "nsh": "0.9.0",
     "wails": "v3.1.0"
   },
   "size": {
-    "fyne": 22892482,
-    "gpui": 14950768,
-    "gpui-fast": 16614512,
-    "mygo": 10236386,
-    "nsgo": 12338322,
-    "nsh": 33055152,
-    "wails": 9021298
+    "fyne": 22909122,
+    "gpui": 16738288,
+    "gpui-fast": 18602960,
+    "mygo": 11418002,
+    "nsgo": 11242930,
+    "nsh": 13499696,
+    "wails": 9021346
   },
   "cases": {
     "counter": {
       "fyne": {
-        "startup": 1707.8,
-        "memory": 113067760,
-        "cpu": 0.9,
-        "compositor": 11
+        "startup": 736.9,
+        "memory": 131909336,
+        "cpu": 1.6
       },
       "gpui": {
-        "startup": 1597,
-        "memory": 52823528,
-        "cpu": 0,
-        "compositor": 9.9
+        "startup": 208.8,
+        "memory": 42976648,
+        "cpu": 0.5,
+        "compositor": 0.5
       },
       "gpui-fast": {
-        "startup": 1198.6,
-        "memory": 52512208,
-        "cpu": 0,
-        "compositor": 11.9
+        "startup": 210,
+        "memory": 43468192,
+        "cpu": 0.5,
+        "compositor": 0.3
       },
       "mygo": {
-        "startup": 827,
-        "memory": 34161888,
-        "cpu": 0,
-        "compositor": 4.8
+        "startup": 182.8,
+        "memory": 32326808,
+        "cpu": 0.5
       },
       "nsgo": {
-        "startup": 1060.3,
-        "memory": 31311024,
-        "cpu": 0.4,
-        "compositor": 15
+        "startup": 332.4,
+        "memory": 25969816,
+        "cpu": 0.5,
+        "compositor": 0.2
       },
       "nsh": {
-        "startup": 1460.7,
-        "memory": 22250456,
-        "cpu": 0.1,
-        "compositor": 5.1
+        "startup": 296.8,
+        "memory": 21545920,
+        "cpu": 0.5
       },
       "wails": {
-        "startup": 1719.7,
-        "memory": 72634112,
-        "cpu": 0.3,
-        "compositor": 15.5
+        "startup": 566.6,
+        "memory": 70667888,
+        "cpu": 0.6,
+        "compositor": 0.7
       }
     },
     "list": {
       "fyne": {
-        "startup": 747.4,
-        "memory": 293963552,
-        "cpu": 17.7,
-        "compositor": 3.5,
+        "startup": 819.4,
+        "memory": 255641400,
+        "cpu": 27.6,
+        "compositor": 9.8,
         "fps": 60
       },
       "gpui": {
-        "startup": 432.5,
-        "memory": 184747472,
-        "cpu": 12,
-        "compositor": 9.6,
-        "fps": 120
+        "startup": 209.6,
+        "memory": 72943008,
+        "cpu": 16.1,
+        "compositor": 22.8,
+        "fps": 60
       },
       "gpui-fast": {
-        "startup": 481.7,
-        "memory": 189711800,
-        "cpu": 9.6,
-        "compositor": 8.2,
-        "fps": 120
+        "startup": 219.3,
+        "memory": 78431672,
+        "cpu": 16,
+        "compositor": 23.7,
+        "fps": 60
       },
       "mygo": {
-        "startup": 446,
-        "memory": 178177272,
-        "cpu": 14.4,
-        "compositor": 10.6,
-        "fps": 120
+        "startup": 186.8,
+        "memory": 67110136,
+        "cpu": 12.6,
+        "compositor": 23.7,
+        "fps": 60
       },
       "nsgo": {
-        "startup": 831.9,
-        "memory": 48202976,
-        "cpu": 16.2,
-        "compositor": 10.2,
-        "fps": 120
+        "startup": 290.4,
+        "memory": 37520608,
+        "cpu": 14,
+        "compositor": 23.8,
+        "fps": 60
       },
       "nsh": {
-        "startup": 710.4,
-        "memory": 31785920,
-        "cpu": 9.3,
-        "compositor": 3,
-        "fps": 116.8
+        "startup": 284.1,
+        "memory": 27870144,
+        "cpu": 14.1,
+        "compositor": 7,
+        "fps": 60
       },
       "wails": {
-        "startup": 602.2,
-        "memory": 274452248,
-        "cpu": 12.1,
-        "compositor": 7.8,
+        "startup": 486,
+        "memory": 208588712,
+        "cpu": 31.4,
+        "compositor": 21.3,
         "fps": 60
       }
     },
     "quotes": {
       "fyne": {
-        "startup": 1983.9,
-        "memory": 919767248,
-        "cpu": 26.7,
-        "compositor": 3.4,
+        "startup": 870.1,
+        "memory": 904317232,
+        "cpu": 34.6,
+        "compositor": 22.6,
         "fps": 60
       },
       "gpui": {
-        "startup": 937.9,
-        "memory": 203802448,
-        "cpu": 39.3,
-        "compositor": 4.6,
-        "fps": 120
+        "startup": 214.9,
+        "memory": 77907384,
+        "cpu": 25.6,
+        "compositor": 17.3,
+        "fps": 60
       },
       "gpui-fast": {
-        "startup": 688.8,
-        "memory": 202786256,
-        "cpu": 16.4,
-        "compositor": 5.6,
-        "fps": 120
+        "startup": 230.7,
+        "memory": 81741240,
+        "cpu": 23.1,
+        "compositor": 23.3,
+        "fps": 60
       },
       "mygo": {
-        "startup": 489.2,
-        "memory": 196969744,
-        "cpu": 18.5,
-        "compositor": 6.6,
-        "fps": 120
+        "startup": 256.7,
+        "memory": 74859744,
+        "cpu": 15.1,
+        "compositor": 21.7,
+        "fps": 60
       },
       "nsgo": {
-        "startup": 952.7,
-        "memory": 53871888,
-        "cpu": 30.5,
-        "compositor": 6.3,
-        "fps": 119.4
+        "startup": 300.9,
+        "memory": 48530656,
+        "cpu": 20.1,
+        "compositor": 16,
+        "fps": 60
       },
       "nsh": {
-        "startup": 550.1,
-        "memory": 40076248,
-        "cpu": 22.8,
-        "compositor": 8.9,
-        "fps": 119.5
+        "startup": 308.6,
+        "memory": 57557976,
+        "cpu": 24.5,
+        "compositor": 24.9,
+        "fps": 60
       },
       "wails": {
-        "startup": 2873.5,
-        "memory": 242978656,
-        "cpu": 23.5,
-        "compositor": 5.3,
+        "startup": 556.5,
+        "memory": 176295848,
+        "cpu": 39.8,
+        "compositor": 24.7,
         "fps": 60
       }
     }
   },
   "compositorAtRest": {
-    "counter": 30,
-    "list": 36.6,
-    "quotes": 40.8
+    "counter": 19.1,
+    "list": 19.5,
+    "quotes": 19.1
   }
 }
