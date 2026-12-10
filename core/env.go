@@ -32,6 +32,7 @@ type Env struct {
 	keyboard                                       *Signal[Points]
 	keyboardDuration                               *Signal[time.Duration]
 	dark, reduce, reader                           *Signal[bool]
+	accent                                         *Signal[Color]
 	contrast                                       *Signal[bool]
 	captions, monoAudio, differentiateWithoutColor *Signal[bool]
 	dimFlashingLights, switchControl               *Signal[bool]
@@ -165,6 +166,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		keyboard:                  NewSignal(cx, Points(0)),
 		keyboardDuration:          NewSignal(cx, 250*time.Millisecond),
 		dark:                      f(),
+		accent:                    NewSignal(cx, Color(0)),
 		reduce:                    f(),
 		contrast:                  f(),
 		systemRTL:                 f(),
@@ -340,6 +342,7 @@ func (e *Env) set(v Environment) {
 	e.keyboardDuration.Set(v.KeyboardDuration)
 	e.systemDark = v.Dark
 	e.dark.Set(e.shownDark())
+	e.accent.Set(v.Accent)
 	e.reduce.Set(v.ReduceMotion)
 	e.contrast.Set(v.IncreaseContrast)
 	e.systemRTL.Set(v.RTL)
@@ -691,6 +694,13 @@ func (e *Env) Dark() bool { return e.dark.Get() }
 // Appearance returns the appearance Scope.SetAppearance forces, or
 // AppearanceSystem.
 func (e *Env) Appearance() Appearance { return e.appearance.Get() }
+
+// SystemAccent returns the system accent color the user chose, and false
+// when the user left the system's default or the platform reports none.
+func (e *Env) SystemAccent() (Color, bool) {
+	c := e.accent.Get()
+	return c, c != 0
+}
 
 // FontScale returns the user's text size multiplier.
 func (e *Env) FontScale() float32 { return e.fontScale.Get() }
