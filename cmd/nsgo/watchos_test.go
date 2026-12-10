@@ -340,7 +340,7 @@ func TestWatchStoreIPALayoutAndStubPlist(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readAppleIPA rejected watch-only IPA: %v", err)
 	}
-	wantUpload := appleUpload{bundle: "dev.example.pulse", version: "1.2.0", build: "7", platform: "IOS"}
+	wantUpload := appleUpload{bundle: "dev.example.pulse", version: "1.2.0", build: "7", platform: "IOS", hasExportCompliance: true}
 	if upload != wantUpload {
 		t.Errorf("readAppleIPA = %+v, want %+v", upload, wantUpload)
 	}
