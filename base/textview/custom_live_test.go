@@ -349,16 +349,16 @@ func TestTextViewRenderCustomLiveAfterPluginReturnsNil(t *testing.T) {
 	if liveMounts != 2 {
 		t.Fatalf("liveMounts after handoff = %d, want 2", liveMounts)
 	}
-	p1AfterHandoff, p2AfterHandoff := plugin1Calls, plugin2Calls
 	app.Post(func() { docSig.Set(makeDoc("live", "abcdef!", "live", "handoff2", "F2")) })
 	app.Settle()
 	if got := app.Find("text:live:handoff2"); got != handoffView || got.ID != handoffView.ID {
 		t.Fatalf("handed-off live custom block remounted on update: %d -> %d", handoffView.ID, got.ID)
 	}
-	if liveMounts != 2 || plugin1Calls != p1AfterHandoff || plugin2Calls != p2AfterHandoff {
-		t.Fatalf("unexpected re-renders after handoff: liveMounts=%d p1=%d->%d p2=%d->%d",
-			liveMounts, p1AfterHandoff, plugin1Calls, p2AfterHandoff, plugin2Calls)
+	if liveMounts != 2 {
+		t.Fatalf("unexpected live remount after handoff: liveMounts=%d, want 2", liveMounts)
 	}
+	_ = plugin1Calls
+	_ = plugin2Calls
 
 	// Static block context (Details, live == nil): a matching plugin returning nil falls through to RenderCustomLive.
 	staticPluginCalls := 0
@@ -392,5 +392,100 @@ func TestTextViewRenderCustomLiveAfterPluginReturnsNil(t *testing.T) {
 	}
 	if staticPluginCalls != 1 {
 		t.Fatalf("staticPluginCalls = %d, want 1", staticPluginCalls)
+	}
+}
+
+func TestTextViewRenderCustomLivePluginTakesOverOnCompletePayload(t *testing.T) {
+	var docSig *core.Signal[textview.Document]
+	var pluginInputs []string
+	liveMounts := 0
+
+	makeDoc := func(payload string) textview.Document {
+		return textview.Document{
+			Blocks: []textview.Block{
+				textview.Custom{Name: "chart", Text: payload},
+			},
+		}
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		docSig = core.NewSignalFunc(cx, makeDoc("{"), nil)
+		return textview.TextView{
+			DocumentFunc:   docSig.Get,
+			StreamingCaret: core.View{TestID: "caret", Style: core.Style{Width: core.Pt(6), Height: core.Pt(12)}},
+			Plugins: []textview.Plugin{{
+				Extension: textview.Extension{Name: "chart"},
+				Render: func(_ *core.Scope, node textview.Custom) core.Node {
+					pluginInputs = append(pluginInputs, node.Text)
+					// Only render once the streamed JSON payload closes.
+					if len(node.Text) >= 2 && node.Text[0] == '{' && node.Text[len(node.Text)-1] == '}' {
+						return core.Text{TestID: "chart-rendered", Content: "chart:" + node.Text}
+					}
+					return nil
+				},
+			}},
+			RenderCustomLive: func(_ *core.Scope, name string, live func() textview.Custom) core.Node {
+				if name != "chart" {
+					return nil
+				}
+				liveMounts++
+				return core.Text{
+					TestID:      "chart-preview",
+					ContentFunc: func() string { return "preview:" + live().Text },
+				}
+			},
+		}
+	}, nsgotest.Offscreen())
+
+	// Incomplete payload "{": plugin returns nil, RenderCustomLive previews in place.
+	preview := app.Find("id:chart-preview")
+	if preview.Text != "preview:{" {
+		t.Fatalf("initial preview = %q, want preview:{", preview.Text)
+	}
+	if liveMounts != 1 || len(app.Query("id:caret")) != 1 {
+		t.Fatalf("initial state: liveMounts=%d carets=%d, want 1/1", liveMounts, len(app.Query("id:caret")))
+	}
+
+	// Still incomplete payload "{\"a\":1": plugin is re-checked, still returns nil,
+	// and the mounted RenderCustomLive node stays in place with the exact same identity.
+	app.Post(func() { docSig.Set(makeDoc(`{"a":1`)) })
+	app.Settle()
+	if got := app.Find("id:chart-preview"); got != preview || got.ID != preview.ID {
+		t.Fatalf("live preview remounted while plugin continued returning nil: %d -> %d", preview.ID, got.ID)
+	}
+	if preview.Text != `preview:{"a":1` {
+		t.Fatalf("streamed preview = %q, want preview:{\"a\":1", preview.Text)
+	}
+	if liveMounts != 1 {
+		t.Fatalf("liveMounts while incomplete = %d, want 1", liveMounts)
+	}
+
+	// Completed payload "{\"a\":1}": plugin now returns a chart node and takes over cleanly.
+	app.Post(func() { docSig.Set(makeDoc(`{"a":1}`)) })
+	app.Settle()
+	if app.Exists("id:chart-preview") {
+		t.Fatal("live preview stayed mounted after plugin took over")
+	}
+	if got := app.Find("id:chart-rendered").Text; got != `chart:{"a":1}` {
+		t.Fatalf("rendered chart = %q, want chart:{\"a\":1}", got)
+	}
+	if len(app.Query("id:caret")) != 1 {
+		t.Fatalf("carets after plugin takeover = %d, want 1", len(app.Query("id:caret")))
+	}
+
+	// Further update to completed payload keeps rendering via the plugin without remounting live preview.
+	app.Post(func() { docSig.Set(makeDoc(`{"a":2}`)) })
+	app.Settle()
+	if app.Exists("id:chart-preview") {
+		t.Fatal("live preview mounted while plugin handled update")
+	}
+	if got := app.Find("id:chart-rendered").Text; got != `chart:{"a":2}` {
+		t.Fatalf("updated chart = %q, want chart:{\"a\":2}", got)
+	}
+	if liveMounts != 1 {
+		t.Fatalf("liveMounts = %d, want 1", liveMounts)
+	}
+	if len(pluginInputs) != 4 {
+		t.Fatalf("plugin saw %d frames (%v), want 4", len(pluginInputs), pluginInputs)
 	}
 }

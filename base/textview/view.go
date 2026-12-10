@@ -628,23 +628,33 @@ func (r *renderer) blockAt(cx *core.Scope, b Block, live func() Block, first boo
 					}
 					return r.staticCustom(cx, b, nil, depth, caret, at, after, false)
 				}
-				return core.Dynamic(func(cx *core.Scope) core.Node {
-					cur := core.Untracked(cx, liveCustom)
-					if n := r.pluginCustom(cx, cur); n != nil {
-						_ = liveCustom()
+				pluginActive := core.NewSignal(cx, false)
+				pluginSlot := core.Dynamic(func(cx *core.Scope) core.Node {
+					cur := liveCustom()
+					n := r.pluginCustom(cx, cur)
+					pluginActive.Set(n != nil)
+					if n != nil {
 						return after(n)
 					}
-					if n := core.Untracked(cx, func() core.Node { return r.tv.RenderCustomLive(cx, cur.Name, liveCustom) }); n != nil {
-						return after(n)
-					}
-					return r.liveStaticCustom(cx, liveCustom, live, depth, caret, at, after, true)
+					return nil
 				})
+				fallbackSlot := core.Show{
+					When: func() bool { return !pluginActive.Get() },
+					Then: func(cx *core.Scope) core.Node {
+						cur := core.Untracked(cx, liveCustom)
+						if n := core.Untracked(cx, func() core.Node { return r.tv.RenderCustomLive(cx, cur.Name, liveCustom) }); n != nil {
+							return after(n)
+						}
+						return r.liveStaticCustom(cx, liveCustom, live, depth, caret, at, after)
+					},
+				}
+				return core.Group{pluginSlot, fallbackSlot}
 			}
 			if n := core.Untracked(cx, func() core.Node { return r.tv.RenderCustomLive(cx, b.Name, liveCustom) }); n != nil {
 				return after(n)
 			}
 			if live != nil {
-				return r.liveStaticCustom(cx, liveCustom, live, depth, caret, at, after, false)
+				return r.liveStaticCustom(cx, liveCustom, live, depth, caret, at, after)
 			}
 			return r.staticCustom(cx, b, nil, depth, caret, at, after, false)
 		}
@@ -653,7 +663,7 @@ func (r *renderer) blockAt(cx *core.Scope, b Block, live func() Block, first boo
 	return nil
 }
 
-func (r *renderer) liveStaticCustom(cx *core.Scope, liveCustom func() Custom, live func() Block, depth int, caret func() bool, at TextRef, after func(core.Node) core.Node, pluginsTried bool) core.Node {
+func (r *renderer) liveStaticCustom(cx *core.Scope, liveCustom func() Custom, live func() Block, depth int, caret func() bool, at TextRef, after func(core.Node) core.Node) core.Node {
 	staticFrame := core.NewMemoFunc(cx, func() Custom {
 		cur := liveCustom()
 		if r.tv.RenderCustom == nil && !r.renders(cur.Name) && len(cur.Children) > 0 {
@@ -661,12 +671,9 @@ func (r *renderer) liveStaticCustom(cx *core.Scope, liveCustom func() Custom, li
 		}
 		return cur
 	}, equal[Custom])
-	first := pluginsTried
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		staticFrame.Get()
-		tryPlugins := !first
-		first = false
-		return r.staticCustom(cx, core.Untracked(cx, liveCustom), live, depth, caret, at, after, tryPlugins)
+		return r.staticCustom(cx, core.Untracked(cx, liveCustom), live, depth, caret, at, after, false)
 	})
 }
 
