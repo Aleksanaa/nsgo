@@ -440,7 +440,7 @@ func sector(d *core.Drawing, cx, cy float32, to sectorShape, lift *num, pad, cor
 		return v
 	}
 	span := func(o pieOutline) float32 { return o.hi - o.lo }
-	center := func(v float32) num { return constNum(v) }
+	center := constNum
 	d.BeginPath()
 	if !slices.ContainsFunc(o.all, pieOutline.rounded) {
 		rim := lifted(numOf(o, func(o pieOutline) float32 { return o.outer.distance }))

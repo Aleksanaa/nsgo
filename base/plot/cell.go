@@ -304,7 +304,7 @@ func (c Cell) Render(cx *core.Scope) core.Node {
 		}
 		ramp := plot.isRamp()
 		if c.Value != nil {
-			shades, _ = plot.shades(values(), plot.cellExtent.Get())
+			shades = plot.shades(values(), plot.cellExtent.Get())
 		}
 		nan := float32(math.NaN())
 		out := make(cellPose, min(len(xOf), len(yOf)))

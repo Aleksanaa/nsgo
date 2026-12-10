@@ -353,21 +353,21 @@ func (s *plotState) categoryColors(categories []string) ([]core.Color, bool) {
 }
 
 // shades is the colors a ramp of the color scale gives values, over its
-// domain or extent.
-func (s *plotState) shades(values []float64, extent plotExtent) ([]core.Color, bool) {
+// domain or extent, or nil without a ramp.
+func (s *plotState) shades(values []float64, extent plotExtent) []core.Color {
 	if !s.hasColor {
-		return nil, false
+		return nil
 	}
 	scale := s.colors()
 	domain, ok := scale.spread(extent)
 	if !ok {
-		return nil, false
+		return nil
 	}
 	out := make([]core.Color, len(values))
 	for i, v := range values {
 		out[i] = scale.shade(v, domain)
 	}
-	return out, true
+	return out
 }
 
 // isRamp reports whether the color scale is a ramp of numbers.

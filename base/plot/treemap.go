@@ -322,7 +322,7 @@ func (t Treemap) Render(cx *core.Scope) core.Node {
 		}
 		if t.ColorValue != nil {
 			numbers := t.ColorValue()
-			shades, _ = plot.shades(numbers, extentOf(numbers))
+			shades = plot.shades(numbers, extentOf(numbers))
 		}
 		colorAt := func(c []core.Color, row int) core.Color {
 			if row < len(c) {
@@ -450,7 +450,7 @@ func (t Treemap) Render(cx *core.Scope) core.Node {
 				}
 			})
 		})}
-	children = append(children, t.labels(cx, plot, moves, tree, rootCount, dim, opacity)...)
+	children = append(children, t.labels(plot, moves, tree, rootCount, dim, opacity)...)
 	if hover := (part{Class: t.HoverClass, Style: t.HoverStyle, Fn: t.HoverStyleFunc}); !plot.noHover && hover.Set() {
 		h := plot.hoverPlace(cx, func(row int) (core.Bounds, bool) {
 			l := laid.Get()
@@ -553,7 +553,7 @@ type treeLabelKey struct {
 
 // labels is the labels of the nodes of the pose shown that have one: a leaf
 // with a name, a group with a band and a name.
-func (t Treemap) labels(cx *core.Scope, plot *plotState, moves *moves[treePose], tree *core.Memo[*treemapTree],
+func (t Treemap) labels(plot *plotState, moves *moves[treePose], tree *core.Memo[*treemapTree],
 	rootCount *core.Memo[int], dim float32, opacity func(f, l core.AnimatedNode) num) []core.Node {
 	if t.Label == nil && t.GroupLabel == nil {
 		return nil

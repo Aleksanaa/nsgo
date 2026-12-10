@@ -51,10 +51,9 @@ func (m *plotMark) near(x float32) (core.Point, bool) {
 }
 
 // valueMark adds a mark with no points and no dot.
-func (s *plotState) valueMark(cx *core.Scope, extent *core.Memo[plotExtent], along func() axis) *plotMark {
+func (s *plotState) valueMark(cx *core.Scope, extent *core.Memo[plotExtent], along func() axis) {
 	m := &plotMark{extent: extent, axis: along, dotX: core.NewAnimatedValue(cx, 0), dotY: core.NewAnimatedValue(cx, 0)}
 	s.add(cx, m)
-	return m
 }
 
 // plotSeries is what a mark draws: its points in the plot's space, the
