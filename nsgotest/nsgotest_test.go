@@ -1367,12 +1367,12 @@ func TestApplicationMenuShortcuts(t *testing.T) {
 		t.Errorf("with the field focused: chose %q, want %q", chosen, want)
 	}
 
-	// Elsewhere the focused field handles the editing roles' keys, which the menu leaves alone, and a disabled item leaves its key to a later one.
+	// Elsewhere the focused field handles the editing roles' keys, and an item with OnSelect takes one when no field does; a disabled item leaves its key to a later one.
 	app = start(core.OSWindows)
 	app.Key("ctrl+c")
 	app.Key("ctrl+r")
 	app.Key("ctrl+e")
-	if want := []string{"reload", "again"}; !slices.Equal(chosen, want) {
+	if want := []string{"copy", "reload", "again"}; !slices.Equal(chosen, want) {
 		t.Errorf("on Windows: chose %q, want %q", chosen, want)
 	}
 	for _, os := range []core.OS{core.OSWindows, core.OSLinux} {
