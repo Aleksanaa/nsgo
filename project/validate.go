@@ -1475,6 +1475,53 @@ func subpackagePatternsOverlap(a, b string) bool {
 
 func hasSubpackageGlob(s string) bool { return strings.ContainsAny(s, "*?[") }
 
+func (c *Config) validateWasm() error {
+	switch c.Wasm.Split {
+	case "", "auto", "always", "off":
+	default:
+		return fmt.Errorf("wasm.split is %q; use auto, always or off", c.Wasm.Split)
+	}
+	switch c.Wasm.Mode {
+	case "", "shared", "memregs", "data":
+	default:
+		return fmt.Errorf("wasm.mode is %q; use shared, memregs or data", c.Wasm.Mode)
+	}
+	if c.Wasm.MaxChunkBytes < 0 {
+		return fmt.Errorf("wasm.max_chunk_bytes (%d) must be non-negative", c.Wasm.MaxChunkBytes)
+	}
+	if c.Wasm.MaxChunkBytes > 0 && c.Wasm.MaxChunkBytes < 64<<10 {
+		return fmt.Errorf("wasm.max_chunk_bytes (%d) must be at least 65536 bytes", c.Wasm.MaxChunkBytes)
+	}
+	seen := map[string]string{}
+	for i, ch := range c.Wasm.Chunks {
+		if !subpackageName.MatchString(ch.Name) {
+			return fmt.Errorf("wasm.chunks[%d]: name %q must be letters, digits, _ and -, starting with a letter or digit, at most 64 characters", i, ch.Name)
+		}
+		lower := strings.ToLower(ch.Name)
+		if prev, ok := seen[lower]; ok {
+			return fmt.Errorf("wasm.chunks: %q and %q name the same chunk", prev, ch.Name)
+		}
+		seen[lower] = ch.Name
+		if len(ch.Packages) == 0 && len(ch.Symbols) == 0 {
+			return fmt.Errorf("wasm.chunks %s: list at least one entry in packages or symbols", ch.Name)
+		}
+		for _, p := range ch.Packages {
+			if strings.TrimSpace(p) == "" {
+				return fmt.Errorf("wasm.chunks %s: packages contains an empty entry", ch.Name)
+			}
+		}
+		for _, s := range ch.Symbols {
+			if strings.TrimSpace(s) == "" {
+				return fmt.Errorf("wasm.chunks %s: symbols contains an empty entry", ch.Name)
+			}
+		}
+		if ch.Subpackage != "" && !subpackageName.MatchString(ch.Subpackage) {
+			return fmt.Errorf("wasm.chunks %s: subpackage %q is not a valid subpackage name", ch.Name, ch.Subpackage)
+		}
+	}
+	return nil
+}
+
 var steamDepotTargets = []string{
 	"macos_universal", "macos_arm64", "macos_x64",
 	"windows_x64", "windows_arm64",

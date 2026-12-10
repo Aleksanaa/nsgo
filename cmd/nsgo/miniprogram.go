@@ -14,8 +14,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-
-	"github.com/andybalholm/brotli"
 )
 
 // The miniprogram_<platform> targets write a mini program project for
@@ -138,25 +136,55 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 	if warning := miniProgramGameWarning(p, mp); warning != "" {
 		warnIn(ctx, "%s", warning)
 	}
-	module, err := buildMiniProgramModule(ctx, p, wasm, env, miniprogramTags, nil)
-	if err != nil {
-		return err
-	}
-	if len(module) > packageLimit {
-		stage(ctx, "compiling Go without inlining")
-		if module, err = buildMiniProgramModule(ctx, p, wasm, env, miniprogramTags, []string{"-gcflags=all=-l"}); err != nil {
+	lazySpecs, lazySubs := wasmLazySpecs(ctx, p, env, miniprogramTags)
+	var bundle miniProgramBundle
+	if shouldSplitMiniProgram(p, lazySpecs) {
+		stage(ctx, "compiling and splitting WebAssembly module")
+		raw, err := buildMiniProgramRaw(ctx, p, wasm, env, miniprogramTags, nil, true)
+		if err != nil {
 			return err
 		}
-	}
-	if len(module) > packageLimit {
-		// nsgo dev -automation links its agent, which the developer tool's simulator may still load past the limit; builds without it leave it out.
-		if !p.devAutomation || p.Release {
-			return fmt.Errorf("the module is %s compressed, past the %s a mini program's package holds; "+
-				"leave out what the app does not show on phones, such as the editor or the terminal",
-				formatSize(int64(len(module))), formatSize(packageLimit))
+		if bundle, err = splitMiniProgramWasm(raw, p.Wasm, lazySpecs, lazySubs, p.MiniProgram.Subpackages, miniProgramChunkBudget); err != nil {
+			return err
 		}
-		warnIn(ctx, "the module with -automation's agent is %s compressed, past the %s %s's package holds; builds without -automation leave the agent out",
-			formatSize(int64(len(module))), formatSize(packageLimit), mp.title)
+	} else {
+		module, err := buildMiniProgramModule(ctx, p, wasm, env, miniprogramTags, nil)
+		if err != nil {
+			return err
+		}
+		if len(module) > packageLimit {
+			stage(ctx, "compiling Go without inlining")
+			if module, err = buildMiniProgramModule(ctx, p, wasm, env, miniprogramTags, []string{"-gcflags=all=-l"}); err != nil {
+				return err
+			}
+		}
+		if len(module) > packageLimit && p.Wasm.Split != "off" {
+			stage(ctx, "splitting WebAssembly module across subpackages")
+			raw, err := buildMiniProgramRaw(ctx, p, wasm, env, miniprogramTags, nil, true)
+			if err != nil {
+				return err
+			}
+			if bundle, err = splitMiniProgramWasm(raw, p.Wasm, lazySpecs, lazySubs, p.MiniProgram.Subpackages, miniProgramChunkBudget); err != nil {
+				// nsgo dev -automation links its agent, which the developer tool's simulator may still load past the limit; builds without it leave it out.
+				if !p.devAutomation || p.Release {
+					return err
+				}
+				warnIn(ctx, "the module with -automation's agent could not be split within %s (%v); keeping unsplit module for simulator",
+					formatSize(packageLimit), err)
+				bundle = miniProgramBundle{Primary: module}
+			}
+		} else {
+			if len(module) > packageLimit {
+				if !p.devAutomation || p.Release {
+					return fmt.Errorf("the module is %s compressed, past the %s a mini program's package holds; "+
+						"leave out what the app does not show on phones, such as the editor or the terminal",
+						formatSize(int64(len(module))), formatSize(packageLimit))
+				}
+				warnIn(ctx, "the module with -automation's agent is %s compressed, past the %s %s's package holds; builds without -automation leave the agent out",
+					formatSize(int64(len(module))), formatSize(packageLimit), mp.title)
+			}
+			bundle = miniProgramBundle{Primary: module}
+		}
 	}
 	// What an earlier build or a packing tool wrote would count against the limits; the project file stays, keeping the AppID a developer tool wrote.
 	for _, name := range []string{"nsgo", miniprogramSubpackage, "resources", subpackagesDir} {
@@ -165,7 +193,7 @@ func buildMiniProgram(ctx context.Context, p *project, mp miniProgramPlatform, d
 		}
 	}
 	stage(ctx, "writing the project")
-	if err := writeMiniProgram(p, mp, dir, module); err != nil {
+	if err := writeMiniProgramBundle(p, mp, dir, bundle); err != nil {
 		return err
 	}
 	return mp.checkSizes(measurePackages(dir))
@@ -228,25 +256,28 @@ func miniProgramLdflags(p *project) []string {
 	return []string{"-s -w"}
 }
 
-// buildMiniProgramModule builds the module to wasm with tags, a mini program's or a mini game's, and returns it compressed.
-func buildMiniProgramModule(ctx context.Context, p *project, wasm string, env, tags, flags []string) ([]byte, error) {
-	if err := goBuildWith(ctx, p, wasm, env, buildExtra{tags: tags, flags: flags}, miniProgramLdflags(p)...); err != nil {
+// buildMiniProgramRaw builds the raw uncompressed module to wasm. When
+// keepNames is true, -s=false keeps the WebAssembly "name" section so wasmsplit
+// can identify runtime, init and lazy-chunk symbols before stripping it again.
+func buildMiniProgramRaw(ctx context.Context, p *project, wasm string, env, tags, flags []string, keepNames bool) ([]byte, error) {
+	ldflags := miniProgramLdflags(p)
+	if keepNames {
+		ldflags = append(ldflags, "-s=false")
+	}
+	if err := goBuildWith(ctx, p, wasm, env, buildExtra{tags: tags, flags: flags}, ldflags...); err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(wasm)
+	return os.ReadFile(wasm)
+}
+
+// buildMiniProgramModule builds the module to wasm with tags, a mini program's or a mini game's, and returns it compressed.
+func buildMiniProgramModule(ctx context.Context, p *project, wasm string, env, tags, flags []string) ([]byte, error) {
+	data, err := buildMiniProgramRaw(ctx, p, wasm, env, tags, flags, false)
 	if err != nil {
 		return nil, err
 	}
 	stage(ctx, "compressing the module")
-	var out bytes.Buffer
-	w := brotli.NewWriterLevel(&out, brotli.BestCompression)
-	if _, err := w.Write(data); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return compressBrotliBest(data)
 }
 
 // miniprogramConfig is nsgo/config.js: what the runtime starts the app
@@ -254,6 +285,7 @@ func buildMiniProgramModule(ctx context.Context, p *project, wasm string, env, t
 type miniprogramConfig struct {
 	Platform         string               `json:"platform"`
 	Wasm             string               `json:"wasm"`
+	WasmChunks       *miniWasmChunks      `json:"wasmChunks,omitempty"`
 	Subpackage       string               `json:"subpackage"`
 	Subpackages      []resourceSubpackage `json:"subpackages"`
 	Assets           map[string]string    `json:"assets"`
@@ -278,6 +310,10 @@ func (mp miniProgramPlatform) writeSubpackagePage(sub string) error {
 // dir. A project written before keeps its AppID, which a developer tool
 // writes when it imports one with a test account.
 func writeMiniProgram(p *project, mp miniProgramPlatform, dir string, module []byte) error {
+	return writeMiniProgramBundle(p, mp, dir, miniProgramBundle{Primary: module})
+}
+
+func writeMiniProgramBundle(p *project, mp miniProgramPlatform, dir string, bundle miniProgramBundle) error {
 	layer := "wechat"
 	if mp.name == "alipay" {
 		layer = "alipay"
@@ -314,7 +350,7 @@ func writeMiniProgram(p *project, mp miniProgramPlatform, dir string, module []b
 		return err
 	}
 	sub := filepath.Join(dir, miniprogramSubpackage)
-	if err := writeFile(filepath.Join(sub, "app.wasm.br"), module); err != nil {
+	if err := writeFile(filepath.Join(sub, "app.wasm.br"), bundle.Primary); err != nil {
 		return err
 	}
 	// A subpackage holds at least one page.
@@ -328,7 +364,11 @@ func writeMiniProgram(p *project, mp miniProgramPlatform, dir string, module []b
 	if err != nil {
 		return err
 	}
-	cfg := miniprogramConfig{Platform: mp.name, Wasm: "/" + miniprogramSubpackage + "/app.wasm.br", Subpackage: miniprogramSubpackage,
+	wasmChunks, err := layoutSplitSubpackages(dir, bundle.Split, "/", mp.writeSubpackagePage, &layout)
+	if err != nil {
+		return err
+	}
+	cfg := miniprogramConfig{Platform: mp.name, Wasm: "/" + miniprogramSubpackage + "/app.wasm.br", WasmChunks: wasmChunks, Subpackage: miniprogramSubpackage,
 		Subpackages: layout.subpackages, Assets: layout.assets,
 		CustomNavigation: p.MiniProgram.CustomNavigation, Env: map[string]string{}}
 	if cfg.Subpackages == nil {

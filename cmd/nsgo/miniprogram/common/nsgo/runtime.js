@@ -207,6 +207,102 @@ function loader(name) {
   return typeof WebAssembly !== 'undefined' ? WebAssembly : undefined
 }
 
+function splitImports(baseImports, primary) {
+  const nsgo = { mem: primary.exports.mem, tbl: primary.exports.__nsgo_tbl }
+  for (const k of Object.keys(primary.exports)) {
+    if (k.startsWith('__nsgo_')) nsgo[k.slice(7)] = primary.exports[k]
+  }
+  return Object.assign({}, baseImports, { __nsgo: nsgo })
+}
+
+function applyDataBlob(memory, buf) {
+  const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf)
+  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength)
+  if (view.byteLength < 8 || view.getUint32(0, true) !== 0x4447534e) {
+    throw new Error('nsgo: invalid split data chunk')
+  }
+  const count = view.getUint32(4, true)
+  const dst = new Uint8Array(memory.buffer)
+  let pos = 8
+  for (let i = 0; i < count; i++) {
+    const off = view.getUint32(pos, true)
+    const len = view.getUint32(pos + 4, true)
+    pos += 8
+    dst.set(u8.subarray(pos, pos + len), off)
+    pos += len
+  }
+}
+
+function readPackageBytes(host, filePath) {
+  if (typeof host.readFile === 'function') return host.readFile(filePath)
+  const fsm = host.api && typeof host.api.getFileSystemManager === 'function' ? host.api.getFileSystemManager() : null
+  if (!fsm || typeof fsm.readFile !== 'function') {
+    return Promise.reject(new Error('nsgo: host has no FileSystemManager.readFile for split data chunk ' + filePath))
+  }
+  const alt = filePath.startsWith('/') ? filePath.slice(1) : '/' + filePath
+  const tryRead = (p) =>
+    new Promise((resolve, reject) => {
+      fsm.readFile({
+        filePath: p,
+        success: (res) => resolve(res && res.data ? res.data : res),
+        fail: reject,
+      })
+    })
+  return tryRead(filePath).catch(() => tryRead(alt))
+}
+
+/**
+ * Applies externalized NSGD data chunks, instantiates boot .wasm.br chunks into
+ * primary's shared memory/table, and returns { ready(name), load(name) } for
+ * on-demand lazy chunks. Shared by mini programs and mini games.
+ */
+function initSplitChunks(chunks, host, packages, baseImports, primary) {
+  if (!chunks) return Promise.resolve(null)
+  const applyData = () => {
+    const list = chunks.data || []
+    if (list.length === 0) return Promise.resolve()
+    return Promise.all(list.map((d) => readPackageBytes(host, d.file))).then((blobs) => {
+      for (const blob of blobs) applyDataBlob(primary.exports.mem, blob)
+    })
+  }
+  const lazy = chunks.lazy || {}
+  const lazyNames = Object.keys(lazy)
+  const boot = chunks.boot || []
+  const hasSecondary = boot.length > 0 || lazyNames.length > 0
+  return applyData().then(() => {
+    if (!hasSecondary) return null
+    const secImports = splitImports(baseImports, primary)
+    return Promise.all(boot.map((b) => host.instantiate(b.wasm, secImports))).then(() => {
+      if (lazyNames.length === 0) return null
+      const loaded = new Set()
+      const inflight = {}
+      return {
+        ready: (name) => !lazy[name] || loaded.has(name),
+        load: (name) => {
+          const entry = lazy[name]
+          if (!entry || loaded.has(name)) return Promise.resolve()
+          if (!inflight[name]) {
+            inflight[name] = packages
+              .load(entry.subpackage)
+              .then(() => host.instantiate(entry.wasm, secImports))
+              .then(
+                () => {
+                  loaded.add(name)
+                  delete inflight[name]
+                },
+                (err) => {
+                  delete inflight[name]
+                  throw err
+                },
+              )
+          }
+          return inflight[name]
+        },
+      }
+    })
+  })
+}
+
 /** Instantiates the module at path, in the code package, with the first
  * of loaders, the names of global objects, that takes it. When none does,
  * it rejects with the first loader's error, the platform's own (Douyin's
@@ -387,9 +483,18 @@ function start(page, host = mpHost()) {
     pluginName: config.speechPlugin,
     requirePlugin: host.requirePlugin,
   })
+  let chunkLoader = null
   const bridge = {
     // Set by Go: event(name, id, ...).
     event: null,
+    chunkReady: (name) => (chunkLoader ? chunkLoader.ready(name) : true),
+    loadChunk(name, done) {
+      if (!chunkLoader) return done(null)
+      chunkLoader.load(name).then(
+        () => done(null),
+        (err) => done(errorText(err)),
+      )
+    },
     // The platform's APIs, as WeChat's (api.js).
     api: host.api,
     canSignIn: signin.available(config.platform, host.api),
@@ -465,8 +570,12 @@ function start(page, host = mpHost()) {
     .then(() => Promise.all(preload.map((name) => packages.load(name))))
     .then(() => host.instantiate(config.wasm, go.importObject))
     .then((result) => {
-      go.run(result.instance || result).catch((err) => console.error('nsgo: the app stopped', err))
-      return started
+      const instance = result.instance || result
+      return initSplitChunks(config.wasmChunks, host, packages, go.importObject, instance).then((loader) => {
+        chunkLoader = loader
+        go.run(instance).catch((err) => console.error('nsgo: the app stopped', err))
+        return started
+      })
     })
     .then(() => {
       const send = (...args) => {
@@ -513,4 +622,4 @@ function pageShares() {
   return hostAPIs.pageShares(config.platform)
 }
 
-module.exports = { start, pageShares, device, deviceModelOf, networkOf, followNetwork, osOf, instantiate, errorText, resourcePackages, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }
+module.exports = { start, pageShares, device, deviceModelOf, networkOf, followNetwork, osOf, instantiate, errorText, resourcePackages, splitImports, applyDataBlob, initSplitChunks, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }

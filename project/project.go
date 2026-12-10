@@ -86,6 +86,9 @@ type Config struct {
 	Components ComponentsConfig `yaml:"components"`
 	// Web is the web target's configuration.
 	Web WebConfig `yaml:"web"`
+	// Wasm is the shared WebAssembly splitting configuration for the web,
+	// mini program, mini game and HarmonyOS targets.
+	Wasm WasmConfig `yaml:"wasm"`
 	// MiniProgram is the mini program targets' configuration.
 	MiniProgram MiniProgramConfig `yaml:"miniprogram"`
 	// MiniGame is the mini game targets' configuration.
@@ -307,6 +310,44 @@ type WebConfig struct {
 	Compress string `yaml:"compress"`
 	// Head lists custom tags inserted at the start of <head> in release and dev builds.
 	Head []WebHeadTag `yaml:"head"`
+}
+
+// WasmConfig is nsgo.yaml's wasm section: post-link WebAssembly splitting
+// shared by web, mini program, mini game and HarmonyOS targets.
+type WasmConfig struct {
+	// Split controls splitting: auto (default: splits automatically when a mini
+	// program module passes the 2 MB package limit or when lazy chunks are
+	// declared), always, or off.
+	Split string `yaml:"split"`
+	// Mode selects the cross-instance state sharing level: shared (default,
+	// Level 3: Memory + Table + mutable Globals), memregs (Level 2: Memory +
+	// Table with Go's 8 registers lowered to linear memory), or data (Level 1:
+	// single Wasm module with externalized linear-memory data chunks).
+	Mode string `yaml:"mode"`
+	// MaxChunkBytes is an optional soft uncompressed byte budget per emitted
+	// .wasm module chunk (zero uses each target's default).
+	MaxChunkBytes int `yaml:"max_chunk_bytes"`
+	// ExternalizeData moves linear-memory data segments out of primary.wasm
+	// into separate NSGD data chunks even in shared or memregs mode.
+	ExternalizeData bool `yaml:"externalize_data"`
+	// Chunks declares named lazy WebAssembly chunks loaded on demand via
+	// core.Deferred or core.LoadChunk.
+	Chunks []WasmChunk `yaml:"chunks"`
+}
+
+// WasmChunk is one of nsgo.yaml's wasm.chunks entries.
+type WasmChunk struct {
+	// Name is the chunk identifier passed to core.Deferred or core.LoadChunk:
+	// letters, digits, _ and -, starting with a letter or digit, at most 64 chars.
+	Name string `yaml:"name"`
+	// Packages lists Go import path prefixes assigned to this lazy chunk.
+	Packages []string `yaml:"packages"`
+	// Symbols lists Go symbol names or prefixes assigned to this lazy chunk.
+	Symbols []string `yaml:"symbols"`
+	// Subpackage optionally names a miniprogram.subpackages or
+	// minigame.subpackages entry to co-locate this chunk's .wasm.br beside its
+	// resources so one loadSubpackage loads both code and assets together.
+	Subpackage string `yaml:"subpackage"`
 }
 
 // MiniProgramConfig is nsgo.yaml's miniprogram section.
@@ -1010,6 +1051,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := validateSubpackages("miniprogram.subpackages", c.MiniProgram.Subpackages); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateWasm(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if c.MiniProgram.WeChatSpeechPlugin != "" {

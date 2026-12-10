@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/harmony"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/wasmsplit"
 )
 
 // buildAll writes one directory per target: <output>/<name>-<version>-<target>.
@@ -1962,8 +1963,37 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		p.site, p.pluginWeb = true, nil
 		defer func() { p.site, p.pluginWeb = false, nil }()
 	}
-	if err := goBuild(ctx, p, wasm, env); err != nil {
-		return err
+	lazySpecs, _ := wasmLazySpecs(ctx, p, env, nil)
+	wantSplit := shouldSplitWeb(p, lazySpecs)
+	if wantSplit {
+		if err := goBuildWith(ctx, p, wasm, env, buildExtra{}, "-s=false"); err != nil {
+			return err
+		}
+	} else {
+		if err := goBuild(ctx, p, wasm, env); err != nil {
+			return err
+		}
+	}
+	var splitRes *wasmsplit.Result
+	if wantSplit {
+		stage(ctx, "splitting the web module")
+		raw, err := os.ReadFile(wasm)
+		if err != nil {
+			return err
+		}
+		splitRes, err = wasmsplit.Split(raw, wasmsplit.Options{
+			Mode:            wasmSplitMode(p.Wasm),
+			MaxWasmBytes:    p.Wasm.MaxChunkBytes,
+			ExternalizeData: p.Wasm.ExternalizeData,
+			KeepNames:       dev,
+			LazyChunks:      lazySpecs,
+		})
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(wasm, splitRes.Primary, 0o644); err != nil {
+			return err
+		}
 	}
 	stage(ctx, "writing the site")
 	var goroot string
@@ -2091,6 +2121,85 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 			}
 		}
 	}
+	if splitRes != nil && (len(splitRes.BootChunks) > 0 || len(splitRes.LazyChunks) > 0 || len(splitRes.DataChunks) > 0) {
+		chunks := &webWasmChunks{Mode: string(splitRes.Mode)}
+		writeChunkWasm := func(baseName string, raw []byte, precache bool) (webWasmChunkFile, error) {
+			name := baseName
+			if !dev {
+				name = hashedName(baseName, raw)
+			}
+			full := filepath.Join(dir, name)
+			if err := os.WriteFile(full, raw, 0o644); err != nil {
+				return webWasmChunkFile{}, err
+			}
+			entry := webWasmChunkFile{Wasm: name, WasmSize: int64(len(raw))}
+			if !dev {
+				copies, err := writeWebWasmCopies(full, raw, p.Web.Compress)
+				if err != nil {
+					return webWasmChunkFile{}, err
+				}
+				entry.WasmGzip, entry.WasmBrotli = copies.gzipPath, copies.brotliPath
+				cached := entry.Wasm
+				if entry.WasmGzip != "" {
+					cached = entry.WasmGzip
+				} else if entry.WasmBrotli != "" {
+					cached = entry.WasmBrotli
+				}
+				if offline {
+					if precache {
+						precached = append(precached, cached)
+					} else {
+						runtimeCached = append(runtimeCached, cached)
+					}
+				}
+			}
+			return entry, nil
+		}
+		for _, bc := range splitRes.BootChunks {
+			entry, err := writeChunkWasm(bc.Name+".wasm", bc.Bytes, true)
+			if err != nil {
+				return err
+			}
+			chunks.Boot = append(chunks.Boot, entry)
+		}
+		if len(splitRes.LazyChunks) > 0 {
+			chunks.Lazy = make(map[string]webWasmChunkFile, len(splitRes.LazyChunks))
+			for _, lc := range splitRes.LazyChunks {
+				entry, err := writeChunkWasm("chunk-"+lc.Name+".wasm", lc.Bytes, false)
+				if err != nil {
+					return err
+				}
+				chunks.Lazy[lc.Name] = entry
+			}
+		}
+		for _, dc := range splitRes.DataChunks {
+			name := dc.Name + ".nsgd"
+			if !dev {
+				name = hashedName(name, dc.Bytes)
+			}
+			full := filepath.Join(dir, name)
+			if err := os.WriteFile(full, dc.Bytes, 0o644); err != nil {
+				return err
+			}
+			entry := webDataChunkFile{File: name, Size: int64(len(dc.Bytes))}
+			if !dev {
+				copies, err := writeWebWasmCopies(full, dc.Bytes, p.Web.Compress)
+				if err != nil {
+					return err
+				}
+				entry.Gzip, entry.Brotli = copies.gzipPath, copies.brotliPath
+				cached := entry.File
+				if entry.Gzip != "" {
+					cached = entry.Gzip
+				} else if entry.Brotli != "" {
+					cached = entry.Brotli
+				}
+				publish(cached)
+			}
+			chunks.Data = append(chunks.Data, entry)
+		}
+		app.WasmChunks = chunks
+	}
 	switch {
 	case app.WasmGzip != "":
 		page["WasmPreload"] = app.WasmGzip
@@ -2180,21 +2289,22 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 // webApp is a site's nsgo.json, which names the files of the app for the
 // loader, relative to itself.
 type webApp struct {
-	UpdateChannel  string `json:"updateChannel,omitempty"`
-	Version        string `json:"version,omitempty"`
-	Release        bool   `json:"release,omitempty"`
-	Base           string `json:"base,omitempty"`
-	Wasm           string `json:"wasm"`
-	WasmSize       int64  `json:"wasmSize"`
-	WasmGzip       string `json:"wasmGzip,omitempty"`
-	WasmGzipSize   int64  `json:"wasmGzipSize,omitempty"`
-	WasmBrotli     string `json:"wasmBrotli,omitempty"`
-	WasmBrotliSize int64  `json:"wasmBrotliSize,omitempty"`
-	Exec           string `json:"exec"`
-	Worker         string `json:"worker,omitempty"`
-	Loader         string `json:"loader"`
-	Host           string `json:"host,omitempty"`
-	Storage        string `json:"storage,omitempty"`
+	UpdateChannel  string         `json:"updateChannel,omitempty"`
+	Version        string         `json:"version,omitempty"`
+	Release        bool           `json:"release,omitempty"`
+	Base           string         `json:"base,omitempty"`
+	Wasm           string         `json:"wasm"`
+	WasmSize       int64          `json:"wasmSize"`
+	WasmGzip       string         `json:"wasmGzip,omitempty"`
+	WasmGzipSize   int64          `json:"wasmGzipSize,omitempty"`
+	WasmBrotli     string         `json:"wasmBrotli,omitempty"`
+	WasmBrotliSize int64          `json:"wasmBrotliSize,omitempty"`
+	WasmChunks     *webWasmChunks `json:"wasmChunks,omitempty"`
+	Exec           string         `json:"exec"`
+	Worker         string         `json:"worker,omitempty"`
+	Loader         string         `json:"loader"`
+	Host           string         `json:"host,omitempty"`
+	Storage        string         `json:"storage,omitempty"`
 	// Scripts are the scripts the plugins have the page's realm run, in
 	// order: the loader runs them in the realm before the app starts, so a
 	// Content-Security-Policy needs no 'unsafe-eval'

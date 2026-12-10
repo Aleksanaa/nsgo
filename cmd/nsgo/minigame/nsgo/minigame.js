@@ -9,7 +9,7 @@
 const goExec = require('./wasm_exec.js')
 const config = require('./config.js')
 const { globalOf, apiOf } = require('./api.js')
-const { instantiate, osOf, deviceModelOf, followNetwork, goGlobal, errorText, resourcePackages, TextEncoder, TextDecoder } = require('./runtime.js')
+const { instantiate, osOf, deviceModelOf, followNetwork, goGlobal, errorText, resourcePackages, initSplitChunks, TextEncoder, TextDecoder } = require('./runtime.js')
 const signin = require('./signin.js')
 const hostAPIs = require('./host.js')
 const { updateManager } = require('./updates.js')
@@ -276,9 +276,18 @@ function start(host = gameHost()) {
   const packages = resourcePackages(host, config.subpackages, config.assets)
   const device = host.device()
   sizeScreen(host.screen, device)
+  let chunkLoader = null
   const bridge = {
     // Set by Go: event(name, id, ...).
     event: null,
+    chunkReady: (name) => (chunkLoader ? chunkLoader.ready(name) : true),
+    loadChunk(name, done) {
+      if (!chunkLoader) return done(null)
+      chunkLoader.load(name).then(
+        () => done(null),
+        (err) => done(errorText(err)),
+      )
+    },
     api: host.api,
     canSignIn: signin.available(config.platform, host.api),
     signIn: (options) => signin.signIn(config.platform, host.api, options),
@@ -370,9 +379,13 @@ function start(host = gameHost()) {
     })
     .then(() => host.instantiate(config.wasm, go.importObject))
     .then((result) => {
-      polyfills.install(g, host)
-      go.run(result.instance || result).catch((err) => console.error('nsgo: the game stopped', err))
-      return started
+      const instance = result.instance || result
+      return initSplitChunks(config.wasmChunks, host, packages, go.importObject, instance).then((loader) => {
+        chunkLoader = loader
+        polyfills.install(g, host)
+        go.run(instance).catch((err) => console.error('nsgo: the game stopped', err))
+        return started
+      })
     })
     .then(() => {
       const touch = (phase) => (e) => send('gtouch', 0, phase, fingers(e.changedTouches), fingers(e.touches))

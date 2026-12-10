@@ -54,7 +54,7 @@ type afterRows interface {
 	withAfter(func(cx *Scope, row Node) Node) Node
 }
 
-// WrapRegion returns a copy of node, a region that builds its nodes as it runs (Show, Dynamic, Catch, Presence, PresenceOf, Suspense or Each), that builds wrap's node in place of each node it builds: a branch, a fallback or a row, under the scope that node is built in, so what wrap adds comes, goes and moves with it. For any other node, Group included, it returns node and false. ui.FormSection hangs a hairline below each row the regions among its children render with it, and none for a branch that renders nothing.
+// WrapRegion returns a copy of node, a region that builds its nodes as it runs (Show, Dynamic, Catch, Deferred, Presence, PresenceOf, Suspense or Each), that builds wrap's node in place of each node it builds: a branch, a fallback or a row, under the scope that node is built in, so what wrap adds comes, goes and moves with it. For any other node, Group included, it returns node and false. ui.FormSection hangs a hairline below each row the regions among its children render with it, and none for a branch that renders nothing.
 func WrapRegion(node Node, wrap func(cx *Scope, built Node) Node) (Node, bool) {
 	if r, ok := node.(wrapsBuilt); ok {
 		return r.wrapBuilt(wrap), true

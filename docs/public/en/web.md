@@ -143,3 +143,38 @@ The app's page, module, loader, icons and launch assets are always precached. Se
 
 - Check `desktop.CanFullScreen(cx)` (which reads `document.fullscreenEnabled`) before showing a full-screen toggle, and register `desktop.OnFullScreenError(cx, fn)` to hear `desktop.ErrFullScreenNotAllowed` (missing user activation or an iframe without `allow="fullscreen"`) or `desktop.ErrFullScreenUnsupported`. `cx.OnOrientationError` reports `core.ErrOrientationNotAllowed` and `core.ErrOrientationUnsupported` for `RequestOrientation`.
 - Read `cx.Env().HardwareConcurrency()` (`navigator.hardwareConcurrency`), `cx.Env().DeviceMemoryGB()` (`navigator.deviceMemory`, 0 when absent) and `gpu.Device.Capabilities().Adapter` (`GPUAdapter.info` on WebGPU, `WEBGL_debug_renderer_info` on WebGL 2, and `API`, `webgpu` or `webgl2`) to tune quality presets and worker counts.
+
+## Splitting WebAssembly
+
+Large Go WebAssembly modules can be split after linking into a primary module, startup chunks, externalized linear-memory data chunks and on-demand lazy chunks. On native targets, `core.Deferred` and `core.LoadChunk` run synchronously with no overhead.
+
+Mark a lazy boundary in Go with `core.Deferred` (or call `core.LoadChunk(ctx, name)` directly before invoking deferred code):
+
+```go
+core.Deferred{
+	Chunk:    "editor",
+	Fallback: func(cx *core.Scope) core.Node { return ui.Spinner{} },
+	Content:  editor.Page,
+	Error: func(cx *core.Scope, err error, retry func()) core.Node {
+		return ui.Button{Text: "Retry", OnPress: retry}
+	},
+}
+```
+
+Configure splitting in `nsgo.yaml` under `wasm`:
+
+```yaml
+wasm:
+  split: auto              # auto (default), always, or off
+  mode: shared             # shared (Memory+Table+Globals), memregs (Memory+Table), or data (single Wasm + external data)
+  max_chunk_bytes: 1500000 # optional soft uncompressed byte budget per emitted .wasm chunk
+  externalize_data: false  # move linear-memory data segments into separate .nsgd chunks
+  chunks:
+    - name: editor
+      packages:
+        - github.com/nsgo-dev/nsgo/ui/editor
+        - github.com/nsgo-dev/nsgo/base/editor
+      subpackage: edit_assets # optional mini program / mini game subpackage to co-locate code and resources
+```
+
+`nsgo build` discovers `core.Deferred` entry symbols in the app's Go packages and merges them with `wasm.chunks`, keeping package `init()` functions and shared runtime code in the primary module while moving exclusively owned packages into each lazy chunk.

@@ -119,7 +119,7 @@ func webFiles(dir string) http.Handler {
 				}
 			}
 		}
-		if strings.HasSuffix(r.URL.Path, ".wasm") && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		if (strings.HasSuffix(r.URL.Path, ".wasm") || strings.HasSuffix(r.URL.Path, ".nsgd")) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			w.Header().Add("Vary", "Accept-Encoding")
 			if serveEncodedWasm(w, r, root) {
 				return
