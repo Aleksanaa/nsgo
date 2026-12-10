@@ -30,14 +30,14 @@ func TestFindMatchesCaseAndWholeWords(t *testing.T) {
 		{"日本語", "本", FindOptions{}, []textRange{{1, 2}}},
 		{"anything", "", FindOptions{}, nil},
 	} {
-		if got := newFinder(c.query, c.opts).find(c.text, maxMatches); !reflect.DeepEqual(got, c.want) {
+		if got := newFinder(c.query, c.opts).find(c.text); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%q in %q (%+v): %v, want %v", c.query, c.text, c.opts, got, c.want)
 		}
 	}
 }
 
 func TestFindStopsAtTheCap(t *testing.T) {
-	if n := len(newFinder("a", FindOptions{}).find(strings.Repeat("a ", 5000), maxMatches)); n != maxMatches {
+	if n := len(newFinder("a", FindOptions{}).find(strings.Repeat("a ", 5000))); n != maxMatches {
 		t.Errorf("%d matches, want the cap %d", n, maxMatches)
 	}
 }
@@ -64,8 +64,8 @@ func TestSearchSpansSplitAtMatches(t *testing.T) {
 	press := func(core.PressEvent) {}
 	spans := []core.Span{{Content: "a"}, {Content: "[1]", OnPress: press, OnLongPress: press}, {Attachment: core.View{}}, {Content: "日本"}, {Content: "語 readme", Class: "code"}}
 	text := spansText(spans)
-	ranges := newFinder("[1]", FindOptions{}).find(text, maxMatches)
-	ranges = append(ranges, newFinder("本語 rea", FindOptions{}).find(text, maxMatches)...)
+	ranges := newFinder("[1]", FindOptions{}).find(text)
+	ranges = append(ranges, newFinder("本語 rea", FindOptions{}).find(text)...)
 	got := r.searchSpans(spans, ranges, 1)
 	var pieces []string
 	for _, sp := range got {

@@ -107,9 +107,9 @@ func isWord(c rune) bool {
 	return c == '_' || unicode.IsLetter(c) || unicode.IsNumber(c) || unicode.IsMark(c)
 }
 
-// find returns up to limit matches of the query in text, apart and in order, in UTF-16 offsets.
-func (f *finder) find(text string, limit int) []textRange {
-	if f == nil || limit <= 0 {
+// find returns up to maxMatches matches of the query in text, apart and in order, in UTF-16 offsets.
+func (f *finder) find(text string) []textRange {
+	if f == nil {
 		return nil
 	}
 	var out []textRange
@@ -134,7 +134,7 @@ func (f *finder) find(text string, limit int) []textRange {
 		start, end := i+1-m, i+1
 		if !f.opts.WholeWord || f.wholeWord(runes, start, end) {
 			out = append(out, textRange{units[start], units[end]})
-			if len(out) == limit {
+			if len(out) == maxMatches {
 				return out
 			}
 			k = 0

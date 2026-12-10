@@ -289,7 +289,7 @@ type shownRanges struct {
 // text has the text at place, whose characters text gives, join the view while cx lasts.
 func (v *searchView) text(cx *core.Scope, place TextRef, text func() string) *searchText {
 	t := &searchText{view: v, place: place, key: place.key(), ref: new(core.Ref)}
-	t.found = core.NewMemoFunc(cx, func() []textRange { return v.s.finder.Get().find(text(), maxMatches) }, slices.Equal[[]textRange])
+	t.found = core.NewMemoFunc(cx, func() []textRange { return v.s.finder.Get().find(text()) }, slices.Equal[[]textRange])
 	i, _ := slices.BinarySearchFunc(v.texts, t.key, func(e *searchText, k string) int { return cmp.Compare(e.key, k) })
 	for i < len(v.texts) && v.texts[i].key == t.key {
 		i++
