@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -174,5 +175,34 @@ func TestDebPackageAcceptsUnicodeAndLongPaths(t *testing.T) {
 		if !bytes.Equal(payload, file.data) {
 			t.Errorf("%q changed payload", file.name)
 		}
+	}
+}
+
+func TestLinuxRequirementsRecommendWebKitOnlyWithWebViews(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		features *coreFeatureUsage
+		want     bool
+	}{
+		{"unscanned", nil, true},
+		{"web views", &coreFeatureUsage{webView: true}, true},
+		{"no web views", &coreFeatureUsage{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &project{Name: "App", ID: "dev.nsgo.test.webkit", Version: "1.0.0"}
+			p.coreFeatures = tc.features
+			p.Linux.Recommends.Deb = []string{"app-recommends-deb"}
+			p.Linux.Recommends.Arch = []string{"app-recommends-arch: test"}
+			_, rec := p.linuxRequirements("amd64")
+			if got := slices.Contains(rec.Deb, "libwebkitgtk-6.0-4"); got != tc.want {
+				t.Errorf("Deb recommends WebKitGTK = %t, want %t: %v", got, tc.want, rec.Deb)
+			}
+			if got := slices.Contains(rec.Arch, "webkitgtk-6.0: web views"); got != tc.want {
+				t.Errorf("Arch recommends WebKitGTK = %t, want %t: %v", got, tc.want, rec.Arch)
+			}
+			if !slices.Contains(rec.Deb, "app-recommends-deb") || !slices.Contains(rec.Arch, "app-recommends-arch: test") {
+				t.Errorf("app recommends lost: %+v", rec)
+			}
+		})
 	}
 }

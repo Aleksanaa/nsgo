@@ -55,6 +55,9 @@ type project struct {
 	// keepSymbols preserves ELF symbol tables and DWARF on a Release build
 	// when producing unstripped native debug symbols for Google Play.
 	keepSymbols bool
+	// coreFeatures is what the release build scanned the app's packages to
+	// use, nil when it did not scan them, as when the app has plugins.
+	coreFeatures *coreFeatureUsage
 	// idDefault records that nsgo.yaml gave no id, so it follows the name.
 	idDefault bool
 	// devURL is the dev server's address for targets that pass the app no environment, and devToken the run's token for it, which the build gives the app in a file it adds (devTokenFile).

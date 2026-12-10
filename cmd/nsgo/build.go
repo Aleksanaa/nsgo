@@ -905,6 +905,7 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 	}
 	if p.Release && !p.devClient && !p.testBinary && len(p.Plugins) == 0 && len(listed) > 0 {
 		feats := listedPackagesCoreFeatures(listed, files)
+		p.coreFeatures = &feats
 		if !feats.selectionFormat {
 			tags = append(tags, "nsgo_noselectionformat")
 		}

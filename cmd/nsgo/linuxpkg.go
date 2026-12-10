@@ -46,7 +46,14 @@ func validateLinuxDeps(field string, depends, recommends linuxDeps) error {
 // linuxRequirements are the entries of the Debian and Arch packages' dependency fields for arch: NSGo's own, GTK 4 and, recommended as only web views load it, WebKitGTK; then the app's linux.depends and linux.recommends; then those that the packages its build links declare for the target in nsgo-natives.yaml (addPackageNatives), leaving out any entry the field holds already and any recommended one that a depend names, since a package one linked package needs is no longer optional because another only recommends it.
 func (p *project) linuxRequirements(arch string) (depends, recommends linuxDeps) {
 	depends = linuxDeps{Deb: append([]string{"libgtk-4-1"}, p.Linux.Depends.Deb...), Arch: append([]string{"gtk4"}, p.Linux.Depends.Arch...)}
-	recommends = linuxDeps{Deb: append([]string{"libwebkitgtk-6.0-4"}, p.Linux.Recommends.Deb...), Arch: append([]string{"webkitgtk-6.0: web views"}, p.Linux.Recommends.Arch...)}
+	recommends = linuxDeps{}
+	// WebKitGTK is recommended only when the build uses web views; an
+	// unscanned build recommends it, as it cannot know.
+	if p.coreFeatures == nil || p.coreFeatures.webView {
+		recommends = linuxDeps{Deb: []string{"libwebkitgtk-6.0-4"}, Arch: []string{"webkitgtk-6.0: web views"}}
+	}
+	recommends.Deb = append(recommends.Deb, p.Linux.Recommends.Deb...)
+	recommends.Arch = append(recommends.Arch, p.Linux.Recommends.Arch...)
 	if p.Keyboard != nil {
 		addLinuxDeps(&recommends, linuxDeps{Deb: []string{"ibus"}, Arch: []string{"ibus: input method engine"}}, depends)
 	}
