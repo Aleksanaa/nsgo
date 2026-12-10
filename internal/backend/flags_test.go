@@ -31,6 +31,11 @@ func TestLaunchFlags(t *testing.T) {
 	if !o.Monitor || o.Appearance != core.AppearanceSystem {
 		t.Errorf("options = %+v", o)
 	}
+	o = Options{Monitor: true}
+	(&launchFlags{}).apply(&o)
+	if !o.Monitor {
+		t.Errorf("options Monitor cleared without --nsgo-fps: %+v", o)
+	}
 	if got := f.parse(nil); got != nil {
 		t.Errorf("no args = %q", got)
 	}

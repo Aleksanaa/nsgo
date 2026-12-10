@@ -316,3 +316,5 @@ adb shell am start -n dev.example.hello/dev.oneo.nsgo.NsgoActivity --ez nsgo-fps
 ```
 
 On the web, put them in the query: `?nsgo-fps&nsgo-lang=de`.
+
+Pass `nsgo.PerformanceMonitor()` to `nsgo.Run` to show the performance monitor from Go code on targets that support `--nsgo-fps`, such as sandboxed iOS apps that cannot pass launch flags to themselves.

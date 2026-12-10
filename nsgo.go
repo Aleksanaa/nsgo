@@ -100,6 +100,13 @@ func UseAuthoredFontSizes() Option {
 	return func(o *options) { o.platform.AuthoredFontSizes = true }
 }
 
+// PerformanceMonitor shows the performance monitor over the app from
+// launch, as starting with --nsgo-fps does. Targets without a performance
+// monitor (watchOS, mini programs, and TUI) ignore it.
+func PerformanceMonitor() Option {
+	return func(o *options) { o.platform.Monitor = true }
+}
+
 // WindowSize sizes the main window's content, in points: 480 by 640 by
 // default. desktop.OpenWindow's windows take it where they set no size.
 func WindowSize(width, height core.Points) Option {

@@ -158,7 +158,7 @@ func (f *launchFlags) set(flag string) error {
 
 // apply puts the flags over Run's options. It runs once every init has, so simulates is settled.
 func (f *launchFlags) apply(o *Options) {
-	o.Monitor = f.fps
+	o.Monitor = o.Monitor || f.fps
 	if f.appearanceSet {
 		o.Appearance = f.appearance
 	}

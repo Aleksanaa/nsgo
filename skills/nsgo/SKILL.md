@@ -276,6 +276,8 @@ For Go component previews, put `PreviewXxx(*core.Scope) core.Node` functions in 
 
 Use `nsgo dev -profile cpu` or `-profile heap` for a Go profile, and `-profile trace` for a scheduler trace. The host writes them under `.nsgo/profiles` unless `-profile-output` sets a path. On the web, capture the heap or an execution trace. [Runtime profiles](https://nsgo.dev/docs/debugging.md#runtime-profiles)
 
+Pass `nsgo.PerformanceMonitor()` to `nsgo.Run` to show the performance monitor from Go code when launch flags such as `--nsgo-fps` cannot be passed (for example in sandboxed iOS apps). [Flags](https://nsgo.dev/docs/debugging.md#flags-of-every-build)
+
 ## Shipping
 
 Linux Arch packages include `.MTREE`; check installed files with `pacman -Qkk`. The [contribution guide](https://nsgo.dev/docs/contributing.md#check-and-test) describes optional package-manager acceptance in disposable containers.
