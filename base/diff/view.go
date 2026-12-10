@@ -14,6 +14,7 @@ import (
 	"math"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -309,8 +310,11 @@ type dv struct {
 	font         core.Font
 	charW, lh    float32
 	// sepH is the height of separators and file headers.
-	sepH     float32
-	widest   int
+	sepH   float32
+	widest int
+	// maxNum is the widest line number the numbers show, read once when the
+	// text changes.
+	maxNum   int
 	stats    Stats
 	reported bool
 	nav      *nav
@@ -588,6 +592,15 @@ func (v *dv) load(oldText, newText, patch string) {
 		}
 	}
 	v.m = &model{old: oldLines, new: newLines, hunks: hunks}
+	v.maxNum = max(len(v.m.old), len(v.m.new))
+	for _, s := range v.segs {
+		if len(s.oldNums) > 0 {
+			v.maxNum = max(v.maxNum, slices.Max(s.oldNums))
+		}
+		if len(s.newNums) > 0 {
+			v.maxNum = max(v.maxNum, slices.Max(s.newNums))
+		}
+	}
 	v.inl = map[[2]int][2][][2]int{}
 	v.widest = 0
 	for _, l := range append(slices.Clone(oldLines), newLines...) {
@@ -916,16 +929,7 @@ func (v *dv) numberWidth() float32 {
 	if v.p.NoLineNumbers {
 		return 0
 	}
-	most := max(len(v.m.old), len(v.m.new))
-	for _, s := range v.segs {
-		if len(s.oldNums) > 0 {
-			most = max(most, slices.Max(append(s.oldNums, 0)))
-		}
-		if len(s.newNums) > 0 {
-			most = max(most, slices.Max(append(s.newNums, 0)))
-		}
-	}
-	return float32(max(len(fmt.Sprint(most)), 3))*v.charW + v.charW*1.5 + 4
+	return float32(max(len(strconv.Itoa(v.maxNum)), 3))*v.charW + v.charW*1.5 + 4
 }
 
 // gutterWidth is a side's gutter: its numbers and the indicator.
@@ -1196,7 +1200,7 @@ func (v *dv) gutterPiece(i int, r row, side int) core.Node {
 	if !v.p.NoLineNumbers {
 		text := ""
 		if sd, at := r.pieceSide(side); at >= 0 {
-			text = fmt.Sprint(v.number(sd, at))
+			text = strconv.Itoa(v.number(sd, at))
 		}
 		number = core.Text{Content: text, MaxLines: 1, Class: numClass, Style: numPlace, StyleFunc: numStyle}
 	}

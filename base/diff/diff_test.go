@@ -1018,3 +1018,17 @@ func TestAnnotationTopsStackInOrder(t *testing.T) {
 		t.Fatalf("second top = %v %v, want %v", second, ok, want)
 	}
 }
+
+// The line-number gutter is as wide as the widest number the text shows,
+// read once when the text changes.
+func TestDiffViewTracksTheWidestLineNumber(t *testing.T) {
+	patch := "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -12345,1 +12345,1 @@\n-a\n+b\n"
+	ref := &Ref{}
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return DiffView{Ref: ref, Patch: func() string { return patch }, Style: core.Style{Width: core.Pt(600), Height: core.Pt(300)}}
+	}, nsgotest.Size(600, 300))
+	app.Settle()
+	if got := ref.v.maxNum; got != 12345 {
+		t.Fatalf("widest line number = %d, want 12345", got)
+	}
+}
