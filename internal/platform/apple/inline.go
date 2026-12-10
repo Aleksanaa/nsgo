@@ -362,10 +362,10 @@ type attachmentBox struct {
 
 // blankAt reports whether UTF-16 offset i is a space or a line break.
 func (l *Layout) blankAt(i int) bool {
-	if i < 0 || i >= len(l.toUTF8)-1 {
+	if i < 0 || i >= l.utf16Units() {
 		return false
 	}
-	c := l.text[l.toUTF8[i]]
+	c := l.text[l.byteAt(i)]
 	return c == ' ' || c == '\n' || c == '\r' || c == '\t'
 }
 

@@ -776,7 +776,16 @@ func ForgetTransform(layer objc.ID) {
 // scroll view shows an offset its bounds do not have yet.
 func SetSublayerTranslation(layer objc.ID, dx, dy float64) {
 	bindTransforms()
-	msgSendSetSublayerTransform(layer, selSetSublayerTransform, transform3D{M11: 1, M22: 1, M33: 1, M44: 1, M41: dx, M42: dy})
+	m := transform3D{M11: 1, M22: 1, M33: 1, M44: 1, M41: dx, M42: dy}
+	if runtime.GOARCH == "arm64" {
+		transformArg = m
+		transformCall[0] = uintptr(layer)
+		transformCall[1] = uintptr(selSetSublayerTransform)
+		transformCall[2] = uintptr(unsafe.Pointer(&transformArg))
+		purego.SyscallN(msgSend, transformCall[:]...)
+		return
+	}
+	msgSendSetSublayerTransform(layer, selSetSublayerTransform, m)
 }
 
 // RotateLayer turns layer by radians around its anchor point.

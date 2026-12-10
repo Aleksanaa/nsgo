@@ -300,8 +300,10 @@ type surface struct {
 	opts     Options
 	observed objc.ID
 	// stops end the surface's observations as it closes.
-	stops  []func()
-	closed bool
+	stops         []func()
+	closed        bool
+	inTransaction bool
+	applyFn       func()
 	// refreshes coalesces the refreshes notifications request; headroom rate-limits the environments that change only displays' HDR headroom (refresh.go).
 	refreshes coalescer
 	headroom  headroomGate
@@ -1103,6 +1105,11 @@ func newSurface(opts Options, embedded bool) *surface {
 		inside:     map[*view]struct{}{},
 		components: opts.Components, embedded: embedded, appearance: opts.Appearance, opts: opts}
 	s.appName = opts.Title
+	s.applyFn = func() {
+		if !s.closed {
+			s.applyQueued()
+		}
+	}
 	if automationBuild {
 		// nsgo dev's automation answers alerts as a test does.
 		s.alerts = map[uint32]shownAlert{}
@@ -2609,7 +2616,7 @@ func (s *surface) Mount(b *driver.MountBatch) {
 	}
 	driver.RetainBatchDrawings(b)
 	if s.batches.Push(b) {
-		apple.Msg(s.native, selPerformOnMain, uintptr(selApply), 0, 0)
+		apple.OnMain(s.applyFn)
 	}
 }
 
@@ -2651,10 +2658,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 	}
 	// Row frames and their anchoring scroll must reach the display in the same transaction.
 	if apple.Msg(s.native, selWindow) != 0 {
-		transaction := objc.ID(apple.Class("CATransaction"))
-		apple.Msg(transaction, selBegin)
-		apple.Msg(transaction, selSetDisableActions, 1)
-		defer apple.Msg(transaction, selCommit)
+		s.inTransaction = true
+		apple.BeginWithoutAnimation()
+		defer func() {
+			s.inTransaction = false
+			apple.EndTransaction()
+		}()
 	}
 	for i := range b.Items {
 		it := &b.Items[i]
@@ -3235,12 +3244,19 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.contentMoved(false)
 		}
 	}
-	apple.WithoutAnimation(func() {
+	if s.inTransaction {
 		if lb != nil {
 			s.stepMotions(s.clock())
 		}
 		s.applyAnimated()
-	})
+	} else {
+		apple.WithoutAnimation(func() {
+			if lb != nil {
+				s.stepMotions(s.clock())
+			}
+			s.applyAnimated()
+		})
+	}
 	if sh := shaders.Load(); sh != nil {
 		sh.drawShaders(s)
 	}

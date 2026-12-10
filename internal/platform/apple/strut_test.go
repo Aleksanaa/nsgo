@@ -251,7 +251,7 @@ func TestFontStrutMatchesMixedLineMetrics(t *testing.T) {
 			if math.Abs(float64(cr.Origin.Y)-(fBases[0].Y-float64(fLines[0].Ascender))) > 1e-2 {
 				t.Errorf("CaretRect.Y %v != baseline - ascender (%v)", cr.Origin.Y, fBases[0].Y-float64(fLines[0].Ascender))
 			}
-			rects := fl.RangeRects(0, len(fl.toUTF8)-1, nil)
+			rects := fl.RangeRects(0, fl.utf16Units(), nil)
 			if len(rects) != 1 || math.Abs(float64(rects[0].Size.Height-cr.Size.Height)) > 1e-2 {
 				t.Errorf("RangeRects %v disagrees with CaretRect %v", rects, cr)
 			}

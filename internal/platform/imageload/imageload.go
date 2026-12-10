@@ -707,13 +707,7 @@ func newLRU(limit int64) *lru {
 	if limit < 0 {
 		limit = 0
 	}
-	return &lru{
-		limit:       limit,
-		order:       list.New(),
-		items:       map[string]*list.Element{},
-		kept:        map[string]int{},
-		keptByOwner: map[any]map[string]int{},
-	}
+	return &lru{limit: limit}
 }
 
 func (c *lru) get(key string) (*entry, bool) {
@@ -740,6 +734,10 @@ func (c *lru) put(key string, data []byte, hops []string, hopsVerified bool) {
 		c.evict()
 		return
 	}
+	if c.order == nil {
+		c.order = list.New()
+		c.items = map[string]*list.Element{}
+	}
 	c.items[key] = c.order.PushFront(&entry{key: key, data: data, hops: hops, hopsVerified: hopsVerified})
 	c.totalBytes += n
 	if !isKept {
@@ -757,9 +755,15 @@ func (c *lru) setLimit(maxBytes int64) {
 }
 
 func (c *lru) keep(owner any, key string) {
+	if c.kept == nil {
+		c.kept = map[string]int{}
+	}
 	wasKept := c.kept[key] > 0
 	c.kept[key]++
 	if owner != nil {
+		if c.keptByOwner == nil {
+			c.keptByOwner = map[any]map[string]int{}
+		}
 		m := c.keptByOwner[owner]
 		if m == nil {
 			m = map[string]int{}
@@ -820,6 +824,9 @@ func (c *lru) releaseOwner(owner any) {
 }
 
 func (c *lru) evict() {
+	if c.order == nil {
+		return
+	}
 	for e := c.order.Back(); e != nil && (c.unkeptBytes > c.limit || c.limit == 0); {
 		prev := e.Prev()
 		ent := e.Value.(*entry)
@@ -835,6 +842,9 @@ func (c *lru) evict() {
 }
 
 func (c *lru) trim() {
+	if c.order == nil {
+		return
+	}
 	for e := c.order.Back(); e != nil; {
 		prev := e.Prev()
 		ent := e.Value.(*entry)

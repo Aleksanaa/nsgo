@@ -303,22 +303,31 @@ func (v *view) placeZoom(at driver.Point, z float64, showIndicator bool) {
 		v.showIndicator()
 	}
 	s.report = true
-	apple.WithoutAnimation(func() {
+	sf := v.surface
+	if sf.inTransaction {
 		v.applyOffset()
 		v.drawInputsInSight()
 		v.pinSticky()
 		v.updateOverlay()
-	})
-	sf := v.surface
+	} else {
+		apple.WithoutAnimation(func() {
+			v.applyOffset()
+			v.drawInputsInSight()
+			v.pinSticky()
+			v.updateOverlay()
+		})
+	}
 	scrolled := sf.animator.Scroll(v.id, v.reported())
 	if !s.config.Horizontal && sf.animator.Pull(v.id, max(-v.lead()-pos, 0)) {
 		scrolled = true
 	}
-	// While a batch applies, the animated values are drawn after it.
-	if scrolled && !sf.applying {
-		apple.WithoutAnimation(sf.applyAnimated)
+	// While a batch applies, the animated values are drawn and content is revisited after it.
+	if !sf.applying {
+		if scrolled {
+			apple.WithoutAnimation(sf.applyAnimated)
+		}
+		sf.revisit()
 	}
-	sf.revisit()
 	sf.contentMoved(true)
 	if apple.Msg(v.native, selWindow) != 0 {
 		v.tickOn()
@@ -1398,8 +1407,13 @@ func (v *view) updateOverlay() {
 			look = indicatorLook{frame: frame, alpha: s.alpha, dark: s.dark}
 		}
 	}
-	apple.WithoutAnimation(func() {
-		if look != s.drawn && (s.thumb != 0 || !look.hidden) {
+	thumbChanged := look != s.drawn && (s.thumb != 0 || !look.hidden)
+	spinnerActive := s.spinner != 0 || (!s.config.Horizontal && (s.refreshing || s.config.Refreshable) && s.config.Behavior.RefreshIndicator == 0 && v.pos() < -v.lead())
+	if !thumbChanged && !spinnerActive {
+		return
+	}
+	apply := func() {
+		if thumbChanged {
 			// Each frame of a scroll sends only what changed.
 			old := s.drawn
 			if s.thumb == 0 {
@@ -1432,8 +1446,15 @@ func (v *view) updateOverlay() {
 			}
 			s.drawn = look
 		}
-		v.updateSpinner()
-	})
+		if spinnerActive {
+			v.updateSpinner()
+		}
+	}
+	if v.surface.inTransaction {
+		apply()
+	} else {
+		apple.WithoutAnimation(apply)
+	}
 }
 
 // updateSpinner shows the refresh spinner as an activity indicator's

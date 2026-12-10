@@ -207,6 +207,7 @@ type surface struct {
 	embed        *embedState
 	stops        []func()
 	closed       bool
+	applyFn      func()
 	gestureEdges driver.SystemGestureEdge
 	appClipOffer appClipOffer
 	// A standalone app's scene (sceneWillConnect): window is the UIWindow it shows in, 0 while its scene is disconnected, and controller its root view controller. session is the persistent identifier of the scene session it shows, "" once the system discarded it. scene numbers a scene beyond the first for the tree the engine opens it (EventOpenScene), and tree is that tree's ID once attached; ending says the engine destroyed the tree.
@@ -601,6 +602,11 @@ func newSurface(root engine.App, opts Options) *surface {
 		s.alerts = map[uint32]shownAlert{}
 	}
 	s.animator = driver.NewAnimator(func(e driver.Event) { s.engine.Dispatch(e) })
+	s.applyFn = func() {
+		if !s.closed && s.native != 0 && views[s.native] != nil {
+			s.applyQueued()
+		}
+	}
 	return s
 }
 
@@ -1391,7 +1397,7 @@ func (s *surface) NextWord(text string, offset int, dir int) int {
 func (s *surface) Mount(b *driver.MountBatch) {
 	driver.RetainBatchDrawings(b)
 	if s.batches.Push(b) {
-		s.native.Send(selPerformOnMain, selApply, objc.ID(0), false)
+		apple.OnMain(s.applyFn)
 	}
 }
 
@@ -2988,7 +2994,10 @@ func surfaceApply(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if v == nil {
 		return
 	}
-	s := v.surface
+	v.surface.applyQueued()
+}
+
+func (s *surface) applyQueued() {
 	done := s.measuring(true)
 	for _, b := range s.batches.Drain() {
 		if s.perf != nil && !b.Sent.IsZero() {

@@ -531,7 +531,7 @@ func KernStorage(storage objc.ID, n uint, spacing driver.Points) {
 // font, color, letter spacing and underline, plus extra keys and values.
 // An underline CoreText cannot draw is drawn from the lines instead. The caller releases
 // it.
-func runAttributes(st driver.TextStyle, keys, values []uintptr, noUnderline bool) uintptr {
+func runAttributes(st driver.TextStyle, keys, values []uintptr, noUnderline, noLanguage bool) uintptr {
 	font := Font(st.Font)
 	color := CGColor(st.Color)
 	var line int32
@@ -551,7 +551,7 @@ func runAttributes(st driver.TextStyle, keys, values []uintptr, noUnderline bool
 	owned := []uintptr{font, color, underline}
 	keys = append(keys, attrFont, attrColor, attrUnderline)
 	values = append(values, font, color, underline)
-	if st.Font.Language != "" {
+	if !noLanguage && st.Font.Language != "" {
 		lang := CFString(driver.KeepAllLanguage(st.Font.Language))
 		keys, values, owned = append(keys, attrLanguage), append(values, lang), append(owned, lang)
 	}
@@ -657,6 +657,7 @@ type attrsKey struct {
 	paragraph       bool
 	hidden          bool
 	noUnderline     bool
+	noLanguage      bool
 }
 
 // attrsCacheLimit bounds the cache. A screen has a handful of styles.
@@ -736,11 +737,47 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 	if k.hidden {
 		keys, values = append(keys, attrHidden), append(values, hiddenAttrVal)
 	}
-	attrs := runAttributes(st, keys, values, k.noUnderline || k.hidden)
+	attrs := runAttributes(st, keys, values, k.noUnderline || k.hidden, k.noLanguage)
 	for _, ref := range owned {
 		Release(ref)
 	}
 	return attrs
+}
+
+// needsLanguageAttr reports whether CoreText needs kCTLanguageAttributeName for
+// text in lang. For English and CJK languages (en, zh, ja, ko), ASCII and
+// Latin-1 text needs no language tag; setting kCTLanguageAttributeName forces
+// CoreText to query CFBundleCopyLocalizationsForPreferences and ICU's
+// ualoc_localizationsToUse on every CTLine and CTFramesetter creation.
+func needsLanguageAttr(text, lang string) bool {
+	if lang == "" {
+		return false
+	}
+	base := lang
+	if i := strings.IndexAny(base, "-_"); i >= 0 {
+		base = base[:i]
+	}
+	switch {
+	case strings.EqualFold(base, "en"),
+		strings.EqualFold(base, "zh"),
+		strings.EqualFold(base, "ja"),
+		strings.EqualFold(base, "ko"):
+		for i := 0; i < len(text); {
+			b := text[i]
+			if b < utf8.RuneSelf {
+				i++
+				continue
+			}
+			r, w := utf8.DecodeRuneInString(text[i:])
+			if r >= 0x1100 {
+				return true
+			}
+			i += w
+		}
+		return false
+	default:
+		return true
+	}
 }
 
 // attributed returns a new CFAttributedString of laid, t's text as
@@ -748,7 +785,8 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 // releases it.
 func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []driver.FontExtent) uintptr {
 	hasHidden := t.HasHidden()
-	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: len(t.Attachments) > 0, paragraph: true, noUnderline: hasHidden}, t.Style)
+	noLang := !needsLanguageAttr(laid, t.Style.Font.Language)
+	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: len(t.Attachments) > 0, paragraph: true, noUnderline: hasHidden, noLanguage: noLang}, t.Style)
 	str := CFString(laid)
 	out := cfAttributedStringCreate(0, str, attrs)
 	Release(str)
@@ -763,7 +801,7 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 		if end <= start {
 			continue
 		}
-		a := attributes(attrsKey{st: driver.TextStyleKeyOf(sp.Style), hidden: sp.Hidden, noUnderline: hasHidden}, sp.Style)
+		a := attributes(attrsKey{st: driver.TextStyleKeyOf(sp.Style), hidden: sp.Hidden, noUnderline: hasHidden, noLanguage: !needsLanguageAttr(t.Text[start:end], sp.Style.Font.Language)}, sp.Style)
 		r := cfRange{Location: toUTF16[start], Length: toUTF16[end] - toUTF16[start]}
 		cfAttributedStringSetAttrs(m, r.Location, r.Length, a, false)
 		Release(a)
@@ -777,7 +815,7 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 		d := runDelegate(extent{above: float64(above), below: float64(below), width: float64(at.Size.Width)})
 		st := placeholderStyle(t, at.Offset)
 		st.Color = 0
-		a := runAttributes(st, []uintptr{attrRunDelegate}, []uintptr{d}, true)
+		a := runAttributes(st, []uintptr{attrRunDelegate}, []uintptr{d}, true, true)
 		r := cfRange{Location: toUTF16[at.Offset], Length: toUTF16[at.Offset+len(string(driver.AttachmentRune))] - toUTF16[at.Offset]}
 		cfAttributedStringSetAttrs(m, r.Location, r.Length, a, false)
 		Release(a)
@@ -835,9 +873,9 @@ func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 		}
 	}
 	p := &prepared{str: str, style: t.Style, maxLines: t.MaxLines, ellipsize: t.Ellipsize,
-		shadow: t.Shadow, strut: strut, hasHidden: t.HasHidden(), text: t.Text, toUTF8: toUTF8,
+		shadow: t.Shadow, strut: strut, hasHidden: t.HasHidden(), plainASCII: plainASCII, text: t.Text, toUTF8: toUTF8,
 		toUTF16: toUTF16, pads: pads, decos: decos, atts: t.Attachments, fonts: fonts}
-	p.oneLine = oneLineFast && plainASCII && len(t.Attachments) == 0 && len(p.decos) == 0 && t.Style.LineHeight == 0
+	p.oneLine = oneLineFast && (plainASCII || len(t.Spans) == 0 && isSingleLine(t.Text)) && len(t.Attachments) == 0 && len(p.decos) == 0 && t.Style.LineHeight == 0
 	if p.oneLine || p.maxLines > 0 && p.ellipsize != driver.EllipsizeClip {
 		p.flush = flushOf(t.Style)
 	}
@@ -869,6 +907,16 @@ func isASCIILine(s string) bool {
 	return true
 }
 
+// isSingleLine reports whether s has no line breaks or tabs.
+func isSingleLine(s string) bool {
+	for _, r := range s {
+		if r == '\t' || isLineBreak(r) {
+			return false
+		}
+	}
+	return true
+}
+
 type prepared struct {
 	// fs is made when first needed: a text on one line never needs it
 	// (oneLine).
@@ -879,6 +927,7 @@ type prepared struct {
 	shadow      driver.TextShadow
 	strut       strutSpec
 	hasHidden   bool
+	plainASCII  bool
 	emptyHeight float64
 	text        string
 	toUTF8      []int // byte offsets of UTF-16 offsets
@@ -942,8 +991,8 @@ func (p *prepared) fitsOneLine(width float64) bool {
 		p.line = ctLineCreateWithAttrString(p.str)
 		// As a frame measures it, without its trailing spaces.
 		p.lineWidth = ctLineGetTypographicBounds(p.line, &p.ascent, &p.descent, &leading) - ctLineTrailingWhitespace(p.line)
-		// A frame leaves a font's typographic leading out of its last line, or some of it, where the line's bounds add all of it: Hiragino Sans GB at 12 points is 19 points tall as a line and 13 in a frame. A text in such a font stays on the framesetter, for measuring and drawing alike.
-		if leading != 0 || p.strut.leading != 0 {
+		// A frame leaves a font's typographic leading out of its last line, or some of it, where the line's bounds add all of it: Hiragino Sans GB at 12 points is 19 points tall as a line and 13 in a frame. A text in such a font stays on the framesetter, for measuring and drawing alike. Non-ASCII runs that fall back to a taller face stay on the framesetter too.
+		if leading != 0 || p.strut.leading != 0 || (!p.plainASCII && (p.ascent > p.strut.ascent+1e-3 || p.descent > p.strut.descent+1e-3)) {
 			p.oneLine = false
 			Release(p.line)
 			p.line = 0
@@ -1101,13 +1150,14 @@ func (p *prepared) Layout(size driver.Size) driver.TextLayout {
 	l := p.layout(size)
 	l.carets.Set(l.caretLines)
 	if len(p.decos) > 0 || len(p.atts) > 0 {
+		p.ensureOffsets()
+		l.toUTF8 = p.toUTF8
 		l.place(p.decos, p.atts, p.fonts, p.toUTF16)
 	}
 	return l
 }
 
 func (p *prepared) layout(size driver.Size) *Layout {
-	p.ensureOffsets()
 	l := &Layout{height: float64(size.Height), text: p.text, toUTF8: p.toUTF8, pads: p.pads, shadow: p.shadow, strut: p.strut, hasHidden: p.hasHidden}
 	if p.emptyHeight > 0 {
 		return l
@@ -1305,7 +1355,7 @@ func (l *Layout) caretLines() driver.CaretLayout {
 		return driver.CaretLayout{{Box: driver.Bounds{Size: driver.Size{Height: driver.Points(l.height)}}}}
 	}
 	lines, baselines, bases, metrics := l.placedMetrics()
-	units := len(l.toUTF8) - 1
+	units := l.utf16Units()
 	out := make(driver.CaretLayout, 0, len(lines))
 	for i, line := range lines {
 		width := ctLineGetTypographicBounds(line, nil, nil, nil)
@@ -1498,13 +1548,13 @@ func (l *Layout) TextLines() []driver.TextLine {
 		r := ctLineGetStringRange(line)
 		start, end := r.Location+bases[i], r.Location+r.Length+bases[i]
 		if line == l.truncated {
-			end = len(l.toUTF8) - 1 // the rest, which the line stands for
+			end = l.utf16Units() // the rest, which the line stands for
 		}
 		tl := driver.TextLine{Ascender: driver.Points(m.ascent), Descender: driver.Points(m.descent),
 			Bounds: driver.Bounds{Origin: driver.Point{X: driver.Points(baselines[i].X), Y: driver.Points(baselines[i].Y - m.ascent - m.leading/2)},
 				Size: driver.Size{Width: driver.Points(width), Height: driver.Points(m.ascent + m.descent + m.leading)}}}
-		if n := len(l.toUTF8) - 1; n >= 0 {
-			tl.Start, tl.End = l.toUTF8[min(max(start, 0), n)], l.toUTF8[min(max(end, 0), n)]
+		if n := l.utf16Units(); n >= 0 {
+			tl.Start, tl.End = l.byteAt(min(max(start, 0), n)), l.byteAt(min(max(end, 0), n))
 		}
 		if runs := ctLineGetGlyphRuns(line); cfArrayGetCount(runs) > 0 {
 			if font := cfDictionaryGetValue(ctRunGetAttributes(cfArrayGetValueAtIndex(runs, 0)), attrFont); font != 0 {
@@ -1542,12 +1592,29 @@ func (l *Layout) IndexAt(p CGPoint, box CGRect) int {
 			idx--
 		}
 		idx = min(max(idx, r.Location), r.Location+r.Length-1) + bases[i]
-		if idx < 0 || idx >= len(l.toUTF8)-1 {
+		if idx < 0 || idx >= l.utf16Units() {
 			return -1
 		}
-		return l.toUTF8[idx]
+		return l.byteAt(idx)
 	}
 	return -1
+}
+
+// utf16Units returns the number of UTF-16 code units in l's laid text.
+// Plain ASCII layouts skip toUTF8 allocation and map 1-to-1 with l.text.
+func (l *Layout) utf16Units() int {
+	if l.toUTF8 == nil {
+		return len(l.text)
+	}
+	return len(l.toUTF8) - 1
+}
+
+// byteAt returns the UTF-8 byte offset for UTF-16 offset i.
+func (l *Layout) byteAt(i int) int {
+	if l.toUTF8 == nil {
+		return i
+	}
+	return l.toUTF8[i]
 }
 
 // OffsetAt returns the UTF-16 offset of the caret nearest p, a point of
@@ -1562,10 +1629,10 @@ func (l *Layout) OffsetAt(p CGPoint, box CGRect) int {
 
 // breaksAt reports whether UTF-16 offset i is a line break.
 func (l *Layout) breaksAt(i int) bool {
-	if i < 0 || i >= len(l.toUTF8)-1 {
+	if i < 0 || i >= l.utf16Units() {
 		return false
 	}
-	c := l.text[l.toUTF8[i]]
+	c := l.text[l.byteAt(i)]
 	return c == '\n' || c == '\r'
 }
 

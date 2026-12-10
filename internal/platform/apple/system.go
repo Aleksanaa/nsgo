@@ -17,8 +17,8 @@ import (
 
 var (
 	machTime             func() uint64
-	poolPush             func() uintptr
-	poolPop              func(uintptr)
+	poolPushAddr         uintptr
+	poolPopAddr          uintptr
 	mainQueue            uintptr
 	mainRunLoop          uintptr
 	cfCommonModes        uintptr
@@ -53,8 +53,8 @@ func loadSystem(cf uintptr) {
 	symCFRunLoopWakeUp = symbol(cf, "CFRunLoopWakeUp")
 	mainWork = objcblock.New(func(objc.Block) { runMainStep() })
 	runtimeLib := load("/usr/lib/libobjc.A.dylib")
-	purego.RegisterLibFunc(&poolPush, runtimeLib, "objc_autoreleasePoolPush")
-	purego.RegisterLibFunc(&poolPop, runtimeLib, "objc_autoreleasePoolPop")
+	poolPushAddr = symbol(runtimeLib, "objc_autoreleasePoolPush")
+	poolPopAddr = symbol(runtimeLib, "objc_autoreleasePoolPop")
 	msgSend = symbol(runtimeLib, "objc_msgSend")
 	objectGetClass = symbol(runtimeLib, "object_getClass")
 	purego.RegisterLibFunc(&setQOS, lib, "pthread_set_qos_class_self_np")
@@ -187,7 +187,8 @@ func runMain() {
 	mainFuncs = nil
 	mainScheduled = false
 	mainMu.Unlock()
-	for _, fn := range fns {
+	for i, fn := range fns {
+		fns[i] = nil
 		fn()
 	}
 }
@@ -196,6 +197,15 @@ func runMain() {
 // Objective-C calls off the main thread.
 func withPool(fn func()) {
 	WithPool(fn)
+}
+
+func poolPush() uintptr {
+	pool, _, _ := purego.SyscallN(poolPushAddr)
+	return pool
+}
+
+func poolPop(pool uintptr) {
+	purego.SyscallN(poolPopAddr, pool)
 }
 
 // WithPool runs fn on one OS thread inside an autorelease pool, for
@@ -208,9 +218,9 @@ func WithPool(fn func()) {
 	fn()
 }
 
-// WithoutAnimation runs fn with Core Animation's implicit animations off,
-// so layers a backend adds itself change at once.
-func WithoutAnimation(fn func()) {
+// BeginWithoutAnimation opens a Core Animation transaction with implicit
+// actions disabled; pair every call with EndTransaction.
+func BeginWithoutAnimation() {
 	tx := classCATransaction
 	if tx == 0 {
 		tx = objc.ID(Class("CATransaction"))
@@ -218,8 +228,19 @@ func WithoutAnimation(fn func()) {
 	}
 	Msg(tx, selBegin)
 	Msg(tx, selSetDisableActions, 1)
+}
+
+// EndTransaction commits the transaction BeginWithoutAnimation opened.
+func EndTransaction() {
+	Msg(classCATransaction, selCommit)
+}
+
+// WithoutAnimation runs fn with Core Animation's implicit animations off,
+// so layers a backend adds itself change at once.
+func WithoutAnimation(fn func()) {
+	BeginWithoutAnimation()
 	fn()
-	Msg(tx, selCommit)
+	EndTransaction()
 }
 
 // Observe calls fn on the main thread each time center posts name, until
