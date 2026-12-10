@@ -38,7 +38,7 @@ func Find() (string, error) {
 		if runtime.GOOS == "ios" {
 			return "", fmt.Errorf("terminal: the app has no GhosttyVT.framework: build it with the nsgo tool")
 		}
-		if runtime.GOOS == "android" && name != "" {
+		if name != "" {
 			return "", fmt.Errorf("terminal: the app has no %s beside its executable: build it with the nsgo tool", name)
 		}
 		return "", fmt.Errorf("terminal: libghostty-vt has no build for %s/%s", runtime.GOOS, runtime.GOARCH)

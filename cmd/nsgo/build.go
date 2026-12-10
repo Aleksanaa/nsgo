@@ -948,7 +948,7 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 			tags = append(tags, "nsgo_noimagedecode")
 		}
 	}
-	if p.Release && !p.devClient && !p.testBinary && bundlesGhosttyFile(extra.target, listed) {
+	if p.Release && !p.devClient && !p.testBinary && len(p.Plugins) == 0 && bundlesGhosttyFile(extra.target, listed) {
 		// The tool stages libghostty-vt beside the executable, which the
 		// terminal finds first; embedding it too would carry it twice.
 		tags = append(tags, ghosttyFileTag)
