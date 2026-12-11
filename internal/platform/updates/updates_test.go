@@ -300,3 +300,111 @@ func TestFindInMacAppStoreSelectsMacSoftware(t *testing.T) {
 		t.Fatalf("development lookup = %+v, requests %v", got, *asked)
 	}
 }
+
+func TestWebURLAndAppcastEnforceHTTPS(t *testing.T) {
+	if got := webURL("http://example.com/hello-2.0.deb"); got != "" {
+		t.Errorf("webURL accepted plaintext http: %q", got)
+	}
+	if got := webURL("http://127.0.0.1:8080/hello-2.0.deb"); got != "" {
+		t.Errorf("webURL accepted loopback http without test hook: %q", got)
+	}
+	if got := webURL("https://example.com/hello-2.0.deb"); got != "https://example.com/hello-2.0.deb" {
+		t.Errorf("webURL rejected valid https: %q", got)
+	}
+
+	httpFeed := `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Hello</title>
+    <item>
+      <title>Hello 2.0</title>
+      <link>https://example.com/releases/2.0</link>
+      <sparkle:version>2.0</sparkle:version>
+      <enclosure url="http://example.com/hello-2.0.deb" length="10" sparkle:edSignature="c2ln" sparkle:sha256="abc"/>
+    </item>
+  </channel>
+</rss>`
+	items, err := ParseAppcastItems([]byte(httpFeed), driver.UpdateRequest{}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Download != "" {
+		t.Fatalf("ParseAppcastItems accepted http enclosure: %+v", items)
+	}
+
+	// Plaintext feed URL itself is rejected before making any HTTP call.
+	asked := serve(t, 200, feed)
+	got := Find(context.Background(), Config{App: "Hello", Version: "1.0", Feed: "http://example.com/appcast.xml"}, driver.UpdateRequest{})
+	if got.Err == "" || len(*asked) != 0 {
+		t.Fatalf("Find fetched http feed: got=%+v asked=%v", got, *asked)
+	}
+
+	// Explicit loopback test hook allows loopback http:// but still rejects non-loopback http://.
+	wasHook := allowLoopbackHTTP
+	allowLoopbackHTTP = true
+	t.Cleanup(func() { allowLoopbackHTTP = wasHook })
+	if got := webURL("http://127.0.0.1:1234/app.deb"); got != "http://127.0.0.1:1234/app.deb" {
+		t.Errorf("loopback hook rejected 127.0.0.1: %q", got)
+	}
+	if got := webURL("http://localhost:1234/app.deb"); got != "http://localhost:1234/app.deb" {
+		t.Errorf("loopback hook rejected localhost: %q", got)
+	}
+	if got := webURL("http://example.com/app.deb"); got != "" {
+		t.Errorf("loopback hook accepted non-loopback http: %q", got)
+	}
+}
+
+func TestFindRejectsHTTPSDowngradeRedirectsAndAllowsHTTPSRedirects(t *testing.T) {
+	wasHTTP, wasNoRedir := imageload.HTTP, imageload.HTTPNoRedirect
+	imageload.HTTP = nil
+	t.Cleanup(func() { imageload.HTTP, imageload.HTTPNoRedirect = wasHTTP, wasNoRedir })
+
+	t.Run("HTTPS to HTTP redirect rejected", func(t *testing.T) {
+		var hops []string
+		imageload.HTTPNoRedirect = func(_ context.Context, rawURL string, _ imageload.Header, _ imageload.Progress) (*imageload.Response, error) {
+			hops = append(hops, rawURL)
+			return &imageload.Response{
+				Status: 302,
+				Header: imageload.Header{"Location": {"http://evil.example/appcast.xml"}},
+			}, nil
+		}
+		got := Find(context.Background(), Config{App: "Hello", Version: "1.0", Feed: "https://example.com/appcast.xml"}, driver.UpdateRequest{})
+		if got.Err == "" || got.Version != "" || len(hops) != 1 {
+			t.Fatalf("HTTPS->HTTP redirect = %+v, hops=%v", got, hops)
+		}
+	})
+
+	t.Run("HTTPS to loopback HTTP redirect rejected even with test hook", func(t *testing.T) {
+		wasHook := allowLoopbackHTTP
+		allowLoopbackHTTP = true
+		t.Cleanup(func() { allowLoopbackHTTP = wasHook })
+		imageload.HTTPNoRedirect = func(_ context.Context, _ string, _ imageload.Header, _ imageload.Progress) (*imageload.Response, error) {
+			return &imageload.Response{
+				Status: 302,
+				Header: imageload.Header{"Location": {"http://127.0.0.1:8080/appcast.xml"}},
+			}, nil
+		}
+		got := Find(context.Background(), Config{App: "Hello", Version: "1.0", Feed: "https://example.com/appcast.xml"}, driver.UpdateRequest{})
+		if got.Err == "" || got.Version != "" {
+			t.Fatalf("HTTPS->loopback HTTP redirect = %+v", got)
+		}
+	})
+
+	t.Run("HTTPS to HTTPS redirect succeeds", func(t *testing.T) {
+		var hops []string
+		imageload.HTTPNoRedirect = func(_ context.Context, rawURL string, _ imageload.Header, _ imageload.Progress) (*imageload.Response, error) {
+			hops = append(hops, rawURL)
+			if len(hops) == 1 {
+				return &imageload.Response{
+					Status: 302,
+					Header: imageload.Header{"Location": {"https://cdn.example.com/appcast.xml"}},
+				}, nil
+			}
+			return &imageload.Response{Status: 200, Body: []byte(feed)}, nil
+		}
+		got := Find(context.Background(), Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast.xml"}, driver.UpdateRequest{})
+		if got.Err != "" || got.Version != "1.2" || len(hops) != 2 {
+			t.Fatalf("HTTPS->HTTPS redirect = %+v, hops=%v", got, hops)
+		}
+	})
+}

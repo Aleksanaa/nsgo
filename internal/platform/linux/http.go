@@ -37,6 +37,9 @@ func enableHTTP() {
 		if imageload.HTTPToFile == nil {
 			imageload.HTTPToFile = httpGetToFile
 		}
+		if imageload.HTTPToFileNoRedirect == nil {
+			imageload.HTTPToFileNoRedirect = httpGetToFileNoRedirect
+		}
 		if linuxCacheDir != "" {
 			imageload.UseDiskCache(linuxCacheDir)
 		}
@@ -193,7 +196,18 @@ func httpGetNoRedirect(ctx context.Context, url string, header imageload.Header,
 
 // httpGetToFile is imageload.HTTPToFile: streams a 200 response directly to dst.
 func httpGetToFile(ctx context.Context, url string, header imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
-	return httpDo(ctx, url, header, false, func(resp *imageload.Response, body io.Reader, length int64) error {
+	return httpDoToFile(ctx, url, header, dst, false, progress)
+}
+
+// httpGetToFileNoRedirect is imageload.HTTPToFileNoRedirect: streams a 200
+// response directly to dst and returns 3xx responses without following
+// redirects so callers can validate every redirect target.
+func httpGetToFileNoRedirect(ctx context.Context, url string, header imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
+	return httpDoToFile(ctx, url, header, dst, true, progress)
+}
+
+func httpDoToFile(ctx context.Context, url string, header imageload.Header, dst string, noRedirect bool, progress imageload.Progress) (*imageload.Response, error) {
+	return httpDo(ctx, url, header, noRedirect, func(resp *imageload.Response, body io.Reader, length int64) error {
 		if resp.Status != 200 {
 			return nil
 		}

@@ -8,13 +8,42 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
+
+func saveHTTPGlobals(t *testing.T) {
+	t.Helper()
+	wasHTTP := imageload.HTTP
+	wasNoRedir := imageload.HTTPNoRedirect
+	wasFile := imageload.HTTPToFile
+	wasFileNoRedir := imageload.HTTPToFileNoRedirect
+	wasVerify := VerifyPackage
+	wasLoopback := allowLoopbackHTTP
+	imageload.HTTP = nil
+	imageload.HTTPNoRedirect = nil
+	imageload.HTTPToFile = nil
+	imageload.HTTPToFileNoRedirect = nil
+	VerifyPackage = nil
+	allowLoopbackHTTP = false
+	t.Cleanup(func() {
+		imageload.HTTP = wasHTTP
+		imageload.HTTPNoRedirect = wasNoRedir
+		imageload.HTTPToFile = wasFile
+		imageload.HTTPToFileNoRedirect = wasFileNoRedir
+		VerifyPackage = wasVerify
+		allowLoopbackHTTP = wasLoopback
+	})
+}
 
 func signedUpdateFixture(t *testing.T, url string, body []byte) driver.Update {
 	t.Helper()
@@ -33,31 +62,45 @@ func signedUpdateFixture(t *testing.T, url string, body []byte) driver.Update {
 	}
 }
 
-func TestDownloadVerifiesAndStagesPackage(t *testing.T) {
+func TestDownloadVerifiesAndStagesPackageWithUnpredictableName(t *testing.T) {
+	saveHTTPGlobals(t)
 	body := []byte("signed update")
 	u := signedUpdateFixture(t, "https://example.com/hello-2.0.apk", body)
-	wasHTTP, wasFile := imageload.HTTP, imageload.HTTPToFile
-	imageload.HTTPToFile = nil
 	imageload.HTTP = func(context.Context, string, imageload.Header, imageload.Progress) (*imageload.Response, error) {
 		return &imageload.Response{Status: 200, Body: body}, nil
 	}
-	t.Cleanup(func() { imageload.HTTP, imageload.HTTPToFile = wasHTTP, wasFile })
-	path, err := Download(context.Background(), u, t.TempDir(), nil)
+	dir := t.TempDir()
+	path1, err := Download(context.Background(), u, dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Base(path) != "hello-2.0.apk" {
-		t.Fatalf("path %q", path)
+	base1 := filepath.Base(path1)
+	if !strings.HasPrefix(base1, "nsgo-update-") || !strings.HasSuffix(base1, ".apk") || base1 == "hello-2.0.apk" {
+		t.Fatalf("staged filename %q should be unpredictable with .apk suffix", base1)
 	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != string(body) {
+	if got, err := os.ReadFile(path1); err != nil || string(got) != string(body) {
 		t.Fatalf("staged body %q, %v", got, err)
+	}
+	v, ok := LookupVerified(path1)
+	if !ok || v.SHA256 != u.SHA256 || v.Size != int64(len(body)) {
+		t.Fatalf("LookupVerified = %+v, %v; want sha256=%s size=%d", v, ok, u.SHA256, len(body))
+	}
+	ForgetVerified(path1)
+
+	path2, err := Download(context.Background(), u, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ForgetVerified(path2)
+	if path1 == path2 {
+		t.Fatalf("two downloads reused predictable filename %q", path1)
 	}
 }
 
 func TestDownloadStreamsToFileWithProgress(t *testing.T) {
+	saveHTTPGlobals(t)
 	body := bytes.Repeat([]byte("streamed-update-payload-"), 8192)
 	u := signedUpdateFixture(t, "https://example.com/hello-2.0-linux-x64.AppImage", body)
-	wasHTTP, wasFile := imageload.HTTP, imageload.HTTPToFile
 	imageload.HTTP = func(context.Context, string, imageload.Header, imageload.Progress) (*imageload.Response, error) {
 		t.Fatal("buffered HTTP called while HTTPToFile is available")
 		return nil, nil
@@ -82,7 +125,6 @@ func TestDownloadStreamsToFileWithProgress(t *testing.T) {
 		}
 		return &imageload.Response{Status: 200}, nil
 	}
-	t.Cleanup(func() { imageload.HTTP, imageload.HTTPToFile = wasHTTP, wasFile })
 
 	dir := t.TempDir()
 	var events []driver.UpdateDownloadProgress
@@ -92,8 +134,9 @@ func TestDownloadStreamsToFileWithProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Base(path) != "hello-2.0-linux-x64.AppImage" {
-		t.Fatalf("path %q", path)
+	defer ForgetVerified(path)
+	if !strings.HasSuffix(filepath.Base(path), ".AppImage") || filepath.Base(path) == "hello-2.0-linux-x64.AppImage" {
+		t.Fatalf("path %q should be unpredictable with .AppImage suffix", path)
 	}
 	if len(events) < 2 {
 		t.Fatalf("progress events = %d, want multiple chunks", len(events))
@@ -114,8 +157,237 @@ func TestDownloadStreamsToFileWithProgress(t *testing.T) {
 	}
 	// Only the committed package should remain in dir; no temp files left behind.
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 || entries[0].Name() != "hello-2.0-linux-x64.AppImage" {
+	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(path) {
 		t.Fatalf("dir entries = %v, %v", entries, err)
+	}
+}
+
+func TestDownloadEnforcesHTTPSAndRejectsDowngradeRedirects(t *testing.T) {
+	body := []byte("signed package payload")
+
+	t.Run("rejects plaintext http URLs by default", func(t *testing.T) {
+		saveHTTPGlobals(t)
+		called := false
+		imageload.HTTP = func(context.Context, string, imageload.Header, imageload.Progress) (*imageload.Response, error) {
+			called = true
+			return &imageload.Response{Status: 200, Body: body}, nil
+		}
+		for _, rawURL := range []string{
+			"http://example.com/hello-2.0.deb",
+			"http://127.0.0.1:8080/hello-2.0.deb",
+			"http://localhost:8080/hello-2.0.deb",
+			"file:///tmp/hello-2.0.deb",
+		} {
+			u := signedUpdateFixture(t, rawURL, body)
+			if _, err := Download(context.Background(), u, t.TempDir(), nil); err == nil {
+				t.Errorf("Download accepted non-HTTPS URL %q", rawURL)
+			}
+		}
+		if called {
+			t.Fatal("HTTP transport was invoked for rejected non-HTTPS URL")
+		}
+	})
+
+	t.Run("rejects HTTPS to HTTP redirect via HTTPToFileNoRedirect", func(t *testing.T) {
+		saveHTTPGlobals(t)
+		var hops []string
+		imageload.HTTPToFileNoRedirect = func(_ context.Context, rawURL string, _ imageload.Header, dst string, _ imageload.Progress) (*imageload.Response, error) {
+			hops = append(hops, rawURL)
+			return &imageload.Response{
+				Status: 302,
+				Header: imageload.Header{"Location": {"http://mirror.example.com/hello-2.0.deb"}},
+			}, nil
+		}
+		dir := t.TempDir()
+		u := signedUpdateFixture(t, "https://example.com/hello-2.0.deb", body)
+		if _, err := Download(context.Background(), u, dir, nil); err == nil {
+			t.Fatal("HTTPS->HTTP redirect accepted")
+		}
+		if len(hops) != 1 {
+			t.Fatalf("hops = %v, want stop at first hop", hops)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Fatalf("rejected redirect left files: %v", entries)
+		}
+	})
+
+	t.Run("allows HTTPS to HTTPS redirect via HTTPToFileNoRedirect", func(t *testing.T) {
+		saveHTTPGlobals(t)
+		var hops []string
+		imageload.HTTPToFileNoRedirect = func(_ context.Context, rawURL string, _ imageload.Header, dst string, _ imageload.Progress) (*imageload.Response, error) {
+			hops = append(hops, rawURL)
+			if len(hops) == 1 {
+				return &imageload.Response{
+					Status: 302,
+					Header: imageload.Header{"Location": {"https://objects.githubusercontent.com/hello-2.0.deb"}},
+				}, nil
+			}
+			return &imageload.Response{Status: 200}, os.WriteFile(dst, body, 0o600)
+		}
+		dir := t.TempDir()
+		u := signedUpdateFixture(t, "https://github.com/org/app/releases/download/v2.0/hello-2.0.deb", body)
+		path, err := Download(context.Background(), u, dir, nil)
+		if err != nil {
+			t.Fatalf("HTTPS->HTTPS redirect failed: %v", err)
+		}
+		defer ForgetVerified(path)
+		if len(hops) != 2 || hops[1] != "https://objects.githubusercontent.com/hello-2.0.deb" {
+			t.Fatalf("hops = %v", hops)
+		}
+	})
+
+	t.Run("loopback test hook allows local HTTP server but still rejects non-loopback HTTP and HTTPS->HTTP", func(t *testing.T) {
+		saveHTTPGlobals(t)
+		allowLoopbackHTTP = true
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write(body)
+		}))
+		defer srv.Close()
+
+		imageload.HTTPNoRedirect = func(ctx context.Context, rawURL string, _ imageload.Header, _ imageload.Progress) (*imageload.Response, error) {
+			client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+			if err != nil {
+				return nil, err
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				return nil, err
+			}
+			defer resp.Body.Close()
+			data, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			h := imageload.Header{}
+			for k, vs := range resp.Header {
+				for _, v := range vs {
+					h.Add(k, v)
+				}
+			}
+			return &imageload.Response{Status: resp.StatusCode, Header: h, Body: data}, nil
+		}
+
+		// Local loopback HTTP server works under explicit test hook.
+		u := signedUpdateFixture(t, srv.URL+"/hello-2.0.deb", body)
+		path, err := Download(context.Background(), u, t.TempDir(), nil)
+		if err != nil {
+			t.Fatalf("loopback test server download failed: %v", err)
+		}
+		ForgetVerified(path)
+
+		// Non-loopback HTTP is STILL rejected even with the loopback test hook enabled.
+		uRemote := signedUpdateFixture(t, "http://example.com/hello-2.0.deb", body)
+		if _, err := Download(context.Background(), uRemote, t.TempDir(), nil); err == nil {
+			t.Fatal("non-loopback HTTP accepted with loopback test hook")
+		}
+
+		// HTTPS -> loopback HTTP downgrade redirect is STILL rejected even with loopback test hook.
+		imageload.HTTPNoRedirect = func(context.Context, string, imageload.Header, imageload.Progress) (*imageload.Response, error) {
+			return &imageload.Response{
+				Status: 302,
+				Header: imageload.Header{"Location": {srv.URL + "/hello-2.0.deb"}},
+			}, nil
+		}
+		uHTTPS := signedUpdateFixture(t, "https://example.com/hello-2.0.deb", body)
+		if _, err := Download(context.Background(), uHTTPS, t.TempDir(), nil); err == nil {
+			t.Fatal("HTTPS->loopback HTTP downgrade accepted")
+		}
+	})
+}
+
+func TestDownloadStagingDirSecurity(t *testing.T) {
+	saveHTTPGlobals(t)
+	body := []byte("signed package")
+	u := signedUpdateFixture(t, "https://example.com/hello-2.0.deb", body)
+	imageload.HTTP = func(context.Context, string, imageload.Header, imageload.Progress) (*imageload.Response, error) {
+		return &imageload.Response{Status: 200, Body: body}, nil
+	}
+
+	t.Run("empty dir creates unique 0700 temp directory", func(t *testing.T) {
+		tmpRoot := t.TempDir()
+		t.Setenv("TMPDIR", tmpRoot)
+		path, err := Download(context.Background(), u, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(filepath.Dir(path))
+		defer ForgetVerified(path)
+
+		parent := filepath.Dir(path)
+		if parent == tmpRoot || parent == filepath.Join(tmpRoot, "nsgo.updater") {
+			t.Fatalf("empty dir used predictable staging directory %q", parent)
+		}
+		if !strings.HasPrefix(filepath.Base(parent), "nsgo-updater-") {
+			t.Fatalf("unexpected staging directory name %q", filepath.Base(parent))
+		}
+		if runtime.GOOS != "windows" {
+			info, err := os.Lstat(parent)
+			if err != nil || info.Mode().Perm() != 0o700 {
+				t.Fatalf("staging dir mode = %o, err=%v; want 0700", info.Mode().Perm(), err)
+			}
+		}
+	})
+
+	if runtime.GOOS != "windows" {
+		t.Run("rejects symlink and group/world-writable dir, tightens owned 0755 dir", func(t *testing.T) {
+			realDir := t.TempDir()
+			linkDir := filepath.Join(t.TempDir(), "link-stage")
+			if err := os.Symlink(realDir, linkDir); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Download(context.Background(), u, linkDir, nil); err == nil {
+				t.Fatal("symlink staging directory accepted")
+			}
+
+			for _, badPerm := range []os.FileMode{0o775, 0o777} {
+				wideDir := filepath.Join(t.TempDir(), fmt.Sprintf("wide-%o", badPerm))
+				if err := os.Mkdir(wideDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(wideDir, badPerm); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := Download(context.Background(), u, wideDir, nil); err == nil {
+					t.Fatalf("writable staging directory mode %o accepted", badPerm)
+				}
+			}
+
+			readableDir := filepath.Join(t.TempDir(), "readable-0755")
+			if err := os.Mkdir(readableDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(readableDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			p, err := Download(context.Background(), u, readableDir, nil)
+			if err != nil {
+				t.Fatalf("owned 0755 directory failed: %v", err)
+			}
+			ForgetVerified(p)
+			if info, err := os.Lstat(readableDir); err != nil || info.Mode().Perm() != 0o700 {
+				t.Fatalf("staging dir was not tightened to 0700: mode=%o err=%v", info.Mode().Perm(), err)
+			}
+		})
+	}
+}
+
+func TestDownloadVerifyPackageHookRejectsBeforeCommit(t *testing.T) {
+	saveHTTPGlobals(t)
+	body := []byte("validly signed older package")
+	u := signedUpdateFixture(t, "https://example.com/hello-2.0.deb", body)
+	imageload.HTTP = func(context.Context, string, imageload.Header, imageload.Progress) (*imageload.Response, error) {
+		return &imageload.Response{Status: 200, Body: body}, nil
+	}
+	VerifyPackage = func(f *os.File, update driver.Update) error {
+		return errors.New("updater: package version 1.0 is not newer than 2.0")
+	}
+	dir := t.TempDir()
+	if _, err := Download(context.Background(), u, dir, nil); err == nil {
+		t.Fatal("VerifyPackage rejection was ignored")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("rejected package left files in staging dir: %v", entries)
 	}
 }
 
@@ -174,18 +446,14 @@ func TestDownloadCleansUpPartialFilesOnCancelAndErrors(t *testing.T) {
 			stream: func(_ context.Context, dst string, _ imageload.Progress) (*imageload.Response, error) {
 				tampered := append([]byte(nil), body...)
 				tampered[0] ^= 0xff
-				u := tampered
-				return &imageload.Response{Status: 200}, os.WriteFile(dst, u, 0o600)
+				return &imageload.Response{Status: 200}, os.WriteFile(dst, tampered, 0o600)
 			},
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			wasHTTP, wasFile := imageload.HTTP, imageload.HTTPToFile
-			imageload.HTTP = nil
-			t.Cleanup(func() { imageload.HTTP, imageload.HTTPToFile = wasHTTP, wasFile })
-
+			saveHTTPGlobals(t)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			imageload.HTTPToFile = func(ctx context.Context, _ string, _ imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
@@ -215,12 +483,10 @@ func TestDownloadCleansUpPartialFilesOnCancelAndErrors(t *testing.T) {
 }
 
 func TestDownloadRejectsBadSignature(t *testing.T) {
-	wasHTTP, wasFile := imageload.HTTP, imageload.HTTPToFile
-	imageload.HTTPToFile = nil
+	saveHTTPGlobals(t)
 	imageload.HTTP = func(context.Context, string, imageload.Header, imageload.Progress) (*imageload.Response, error) {
 		return &imageload.Response{Status: 200, Body: []byte("actual")}, nil
 	}
-	t.Cleanup(func() { imageload.HTTP, imageload.HTTPToFile = wasHTTP, wasFile })
 	public, _, _ := ed25519.GenerateKey(nil)
 	dir := t.TempDir()
 	_, err := Download(context.Background(), driver.Update{
@@ -235,14 +501,12 @@ func TestDownloadRejectsBadSignature(t *testing.T) {
 }
 
 func TestDownloadRefusesUnsignedPackage(t *testing.T) {
+	saveHTTPGlobals(t)
 	body := []byte("unsigned update")
 	sum := sha256.Sum256(body)
-	wasHTTP, wasFile := imageload.HTTP, imageload.HTTPToFile
-	imageload.HTTPToFile = nil
 	imageload.HTTP = func(context.Context, string, imageload.Header, imageload.Progress) (*imageload.Response, error) {
 		return &imageload.Response{Status: 200, Body: body}, nil
 	}
-	t.Cleanup(func() { imageload.HTTP, imageload.HTTPToFile = wasHTTP, wasFile })
 	public, _, _ := ed25519.GenerateKey(nil)
 	dir := t.TempDir()
 	for _, u := range []driver.Update{

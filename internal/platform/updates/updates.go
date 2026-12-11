@@ -13,6 +13,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -172,19 +173,112 @@ func parseLookup(body []byte) (version, link string, err error) {
 	return strings.TrimSpace(app.Version), link, nil
 }
 
-// get downloads u with the backend's HTTP client.
-func get(ctx context.Context, u string) ([]byte, error) {
-	if imageload.HTTP == nil {
+// allowLoopbackHTTP is an explicit test hook allowing http:// URLs only for
+// loopback hosts (localhost, 127.0.0.0/8, ::1) when testing against local HTTP
+// servers. Production code never sets it.
+var allowLoopbackHTTP bool
+
+const maxRedirects = 10
+
+// get downloads u with the backend's HTTP client, enforcing HTTPS and
+// rejecting redirects that downgrade from HTTPS to HTTP.
+func get(ctx context.Context, rawURL string) ([]byte, error) {
+	if imageload.HTTPNoRedirect == nil && imageload.HTTP == nil {
 		return nil, errors.New("updates: no HTTP client")
 	}
-	resp, err := imageload.HTTP(ctx, u, imageload.Header{"Cache-Control": {"no-cache"}}, func(int64, int64) {})
+	cur, err := parseUpdateURL(rawURL, false)
 	if err != nil {
 		return nil, err
 	}
-	if resp.Status != 200 {
-		return nil, fmt.Errorf("updates: %s answered %d", u, resp.Status)
+	requireHTTPS := cur.Scheme == "https"
+	headers := imageload.Header{"Cache-Control": {"no-cache"}}
+	for redirects := 0; ; redirects++ {
+		var (
+			resp *imageload.Response
+			err  error
+		)
+		if imageload.HTTPNoRedirect != nil {
+			resp, err = imageload.HTTPNoRedirect(ctx, cur.String(), headers, func(int64, int64) {})
+		} else {
+			resp, err = imageload.HTTP(ctx, cur.String(), headers, func(int64, int64) {})
+		}
+		if err != nil {
+			return nil, err
+		}
+		if isRedirectStatus(resp.Status) {
+			if redirects >= maxRedirects {
+				return nil, fmt.Errorf("updates: %s: too many redirects", rawURL)
+			}
+			next, err := resolveRedirectURL(cur, resp.Header.Get("Location"), requireHTTPS)
+			if err != nil {
+				return nil, err
+			}
+			if next.Scheme == "https" {
+				requireHTTPS = true
+			}
+			cur = next
+			continue
+		}
+		if resp.Status != 200 {
+			return nil, fmt.Errorf("updates: %s answered %d", cur.String(), resp.Status)
+		}
+		return resp.Body, nil
 	}
-	return resp.Body, nil
+}
+
+func isRedirectStatus(status int) bool {
+	switch status {
+	case 301, 302, 303, 307, 308:
+		return true
+	default:
+		return false
+	}
+}
+
+func parseUpdateURL(raw string, requireHTTPS bool) (*url.URL, error) {
+	raw = strings.TrimSpace(raw)
+	if strings.ContainsAny(raw, "\r\n\x00") {
+		return nil, errors.New("updates: URL contains control characters")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Hostname() == "" {
+		return nil, fmt.Errorf("updates: invalid URL %q", raw)
+	}
+	switch u.Scheme {
+	case "https":
+		return u, nil
+	case "http":
+		if !requireHTTPS && allowLoopbackHTTP && isLoopbackHost(u.Hostname()) {
+			return u, nil
+		}
+		return nil, fmt.Errorf("updates: non-HTTPS URL %q is not allowed", raw)
+	default:
+		return nil, fmt.Errorf("updates: unsupported URL scheme in %q", raw)
+	}
+}
+
+func resolveRedirectURL(base *url.URL, location string, requireHTTPS bool) (*url.URL, error) {
+	location = strings.TrimSpace(location)
+	if location == "" {
+		return nil, fmt.Errorf("updates: %s: redirect without Location", base.String())
+	}
+	if strings.ContainsAny(location, "\r\n\x00") {
+		return nil, errors.New("updates: redirect Location contains control characters")
+	}
+	ref, err := url.Parse(location)
+	if err != nil {
+		return nil, fmt.Errorf("updates: invalid redirect Location %q: %w", location, err)
+	}
+	resolved := base.ResolveReference(ref)
+	return parseUpdateURL(resolved.String(), requireHTTPS)
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.IsLoopback()
 }
 
 // Item is a release an appcast lists.
@@ -306,11 +400,11 @@ func pubDate(date string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// webURL returns link as a browser or a store opens it when it is an http
-// or https URL with a host, else "".
+// webURL returns link as a browser or a store opens it when it is an https
+// URL with a host, else "".
 func webURL(link string) string {
-	u, err := url.Parse(strings.TrimSpace(link))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+	u, err := parseUpdateURL(link, false)
+	if err != nil {
 		return ""
 	}
 	return u.String()

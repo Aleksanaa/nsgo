@@ -28,6 +28,12 @@ var HTTPNoRedirect func(ctx context.Context, url string, header Header, progress
 // so large downloads do not buffer whole files in memory.
 var HTTPToFile func(ctx context.Context, url string, header Header, dst string, progress Progress) (*Response, error)
 
+// HTTPToFileNoRedirect streams one http(s) hop directly to dst on disk without
+// following 3xx redirects, returning the 3xx response and its Location header
+// so update downloaders can validate every redirect target (for example,
+// rejecting HTTPS-to-HTTP downgrades) before following it.
+var HTTPToFileNoRedirect func(ctx context.Context, url string, header Header, dst string, progress Progress) (*Response, error)
+
 // Response is what HTTP returns: the status, the headers and the whole
 // body.
 type Response struct {

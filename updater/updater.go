@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -186,13 +187,42 @@ func updateMessage(offer, notes string) string {
 // stagingDir is the directory under the app's cache that holds the package downloadAndInstall stages, which only it writes.
 const stagingDir = "nsgo.updater"
 
-// staging is where downloadAndInstall stages packages: under the app's cache, else the system's temporary directory.
-func staging(cx *core.Scope) string {
-	dir := cx.CacheDir()
-	if dir == "" {
-		dir = os.TempDir()
+var (
+	tempStagingMu   sync.Mutex
+	tempStagingDirs []string
+)
+
+// prepareStaging returns where downloadAndInstall stages packages: under the
+// app's private cache directory when set, or a unique 0700 temporary directory
+// from os.MkdirTemp when CacheDir is empty (never a predictable path under
+// os.TempDir).
+func prepareStaging(cx *core.Scope) (dir string, isTemp bool, err error) {
+	if cacheDir := cx.CacheDir(); cacheDir != "" {
+		return filepath.Join(cacheDir, stagingDir), false, nil
 	}
-	return filepath.Join(dir, stagingDir)
+	dir, err = os.MkdirTemp("", "nsgo-updater-*")
+	if err != nil {
+		return "", false, err
+	}
+	tempStagingMu.Lock()
+	tempStagingDirs = append(tempStagingDirs, dir)
+	tempStagingMu.Unlock()
+	return dir, true, nil
+}
+
+func removeTempStaging(dir string) {
+	tempStagingMu.Lock()
+	kept := tempStagingDirs[:0]
+	for _, d := range tempStagingDirs {
+		if d != dir {
+			kept = append(kept, d)
+		}
+	}
+	tempStagingDirs = kept
+	tempStagingMu.Unlock()
+	if err := os.RemoveAll(dir); err != nil {
+		log.Printf("updater: %v", err)
+	}
 }
 
 // discardStaged removes the packages downloadAndInstall staged on Linux and Android. Android's installer reads one through a content URI after it starts, so a package stays until the next download or a check that finds the app up to date.
@@ -200,8 +230,19 @@ func discardStaged(cx *core.Scope) {
 	if !installs(cx) {
 		return
 	}
-	if err := os.RemoveAll(staging(cx)); err != nil {
-		log.Printf("updater: %v", err)
+	if cacheDir := cx.CacheDir(); cacheDir != "" {
+		if err := os.RemoveAll(filepath.Join(cacheDir, stagingDir)); err != nil {
+			log.Printf("updater: %v", err)
+		}
+	}
+	tempStagingMu.Lock()
+	dirs := tempStagingDirs
+	tempStagingDirs = nil
+	tempStagingMu.Unlock()
+	for _, d := range dirs {
+		if err := os.RemoveAll(d); err != nil {
+			log.Printf("updater: %v", err)
+		}
 	}
 }
 
@@ -217,23 +258,20 @@ func downloadAndInstall(cx *core.Scope, c core.UpdateCheck) {
 		log.Printf("updater: an update is already downloading or installing")
 		return
 	}
-	dir := staging(cx)
 	discardStaged(cx)
+	dir, isTemp, err := prepareStaging(cx)
+	if err != nil {
+		log.Printf("updater: %v", err)
+		showInstallError(cx, c)
+		return
+	}
 	core.InstallUpdateInBackground(cx, c, dir, func(app *core.Scope, path string, err error) {
 		if err != nil {
+			if isTemp {
+				removeTempStaging(dir)
+			}
 			log.Printf("updater: %v", err)
-			msgs := locales.For(app)
-			app.ShowAlert(core.AlertConfig{
-				Title:   msgs.InstallError(),
-				Message: msgs.InstallErrorMessage(c.App, c.Version),
-				Actions: []core.AlertAction{{Label: msgs.OpenPage(), Role: core.AlertDefault},
-					{Label: msgs.Later(), Role: core.AlertCancel}},
-				Cancelable: true,
-			}, func(index int) {
-				if index == 0 {
-					app.OpenURL(c.URL, nil)
-				}
-			})
+			showInstallError(app, c)
 			return
 		}
 		if app.Env().OS() == core.OSLinux {
@@ -241,7 +279,25 @@ func downloadAndInstall(cx *core.Scope, c core.UpdateCheck) {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				log.Printf("updater: %v", err)
 			}
+			if isTemp {
+				removeTempStaging(dir)
+			}
 			app.RequestRestart()
+		}
+	})
+}
+
+func showInstallError(app *core.Scope, c core.UpdateCheck) {
+	msgs := locales.For(app)
+	app.ShowAlert(core.AlertConfig{
+		Title:   msgs.InstallError(),
+		Message: msgs.InstallErrorMessage(c.App, c.Version),
+		Actions: []core.AlertAction{{Label: msgs.OpenPage(), Role: core.AlertDefault},
+			{Label: msgs.Later(), Role: core.AlertCancel}},
+		Cancelable: true,
+	}, func(index int) {
+		if index == 0 {
+			app.OpenURL(c.URL, nil)
 		}
 	})
 }
