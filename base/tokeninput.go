@@ -252,7 +252,9 @@ type TokenInput struct {
 	// Style and StyleFunc style the editor: Padding, MinHeight, Height, FontSize, LineHeight, FontFamily, FontWeight, Color, PlaceholderColor, SelectionColor and CaretColor follow core.Input's conventions, except that the editor reads no theme: without a SelectionColor the selection is the text color at 30%, and without a CaretColor the caret is the text color.
 	Style     core.Style
 	StyleFunc func() core.Style
-	TestID    string
+	// Class styles the editor's box under Style, as a core.View's does; the text inherits its text classes.
+	Class  string
+	TestID string
 }
 
 // Render implements core.Node.
@@ -2225,6 +2227,7 @@ func (e *tokenInput) view() core.Node {
 	}
 
 	return core.View{
+		Class: e.p.Class,
 		StyleFunc: func() core.Style {
 			s := e.resolvedStyle()
 			out := core.Style{

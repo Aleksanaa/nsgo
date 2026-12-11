@@ -162,3 +162,24 @@ func TestTokenInputNativeCaretMoveAndBackspaceGating(t *testing.T) {
 		t.Fatalf("accessible value after edit = %q, want %q", got, "Review main.go, file please")
 	}
 }
+
+func TestTokenInputClassStylesTheEditor(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return TokenInput{
+			Value:  func() TokenDraft { return TokenDraft{Runs: []TokenRun{{Text: "Hello"}}} },
+			Label:  "Message",
+			TestID: "tok",
+			Class:  "h-20 opacity-50 text-red-500",
+		}
+	}, nsgotest.Size(600, 300))
+	box := app.Find("id:tok").Parent
+	if h := box.Frame.Size.Height; h != 80 {
+		t.Errorf("the editor is %v tall, want its class's height", h)
+	}
+	if o := box.Style.Opacity; o != 0.5 {
+		t.Errorf("the editor's opacity is %v, want its class's", o)
+	}
+	if c := app.SpanStyle("text:Hello").Color; c != core.RGB(0xfb2c36) {
+		t.Errorf("the text's color is %#x, want its class's", c)
+	}
+}
