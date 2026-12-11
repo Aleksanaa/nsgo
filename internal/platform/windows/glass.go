@@ -29,6 +29,7 @@ cbuffer Glass : register(b0) {
 	float4 p1;    // tint, straight
 	float4 p2;    // low, high, curve, saturation
 	float4 p3;    // the light's direction
+	float4 clip;  // drawn texel bounds: min x, min y, max x, max y
 };
 Texture2D backdrop : register(t0);
 
@@ -41,8 +42,7 @@ float sdRoundRect(float2 p, float4 rect, float4 radii) {
 }
 
 float3 backdropAt(int2 p) {
-	int2 size = int2(rect.zw);
-	return backdrop.Load(int3(clamp(p, int2(0, 0), size - 1), 0)).rgb;
+	return backdrop.Load(int3(clamp(p, int2(clip.xy), int2(clip.zw)), 0)).rgb;
 }
 
 float3 sampleBackdrop(float2 q) {
@@ -166,7 +166,7 @@ func (gp *glassProgram) program(g *gfx) *glassProgram {
 
 // glassParams is the shader's constant buffer.
 type glassParams struct {
-	rect, radii, p0, p1, p2, p3 [4]float32
+	rect, radii, p0, p1, p2, p3, clip [4]float32
 }
 
 // glassTexture is a texture a view's glass draws through: one Direct2D
@@ -232,15 +232,49 @@ func (gv *glassView) release() {
 	}
 }
 
+// clampBackdrop wraps image in Direct2D's Border effect (clamped on both axes)
+// so sub-pixel draws into a larger texture repeat edge pixels instead of
+// blending with cleared transparency outside image's bounds.
+func (p *painter) clampBackdrop(image *comObject) (*comObject, func()) {
+	var effect, out *comObject
+	if failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsidBorder)), uintptr(unsafe.Pointer(&effect)))) {
+		return nil, nil
+	}
+	effect.call(effectSetInput, 0, image.ptr(), 1)
+	effect.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
+	if out == nil {
+		effect.release()
+		return nil, nil
+	}
+	return out, func() {
+		out.release()
+		effect.release()
+	}
+}
+
 // drawGlass draws v's glass over box b at world, which keeps rectangles
 // upright: false when it cannot, for its blur to draw instead.
 func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) bool {
 	gp := glassShaders.program(p.g)
 	pw, ph := uint32(math.Ceil(float64(b.w*p.scale))), uint32(math.Ceil(float64(b.h*p.scale)))
-	if gp == nil || pw == 0 || ph == 0 || world.b != 0 || world.c != 0 {
+	if gp == nil || pw == 0 || ph == 0 || !world.axisAligned() {
 		return false
 	}
-	copied := p.backdrop()
+	tw, th, _, ok := p.backdropTarget()
+	if !ok {
+		return false
+	}
+	clip := p.clipBounds()
+	gc, visible := computeGlassClip(b.w, b.h, pw, ph, world.a, world.d, world.e, world.f,
+		clip.left, clip.top, clip.right, clip.bottom, tw, th, p.scale)
+	if !visible {
+		return true
+	}
+	var src *rectU
+	if gc.cropped {
+		src = &gc.src
+	}
+	copied := p.backdropRect(src)
 	if copied == nil {
 		return false
 	}
@@ -252,8 +286,9 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 		rect: [4]float32{0, 0, float32(pw), float32(ph)},
 		radii: [4]float32{float32(b.radii.TopLeft) * scale, float32(b.radii.TopRight) * scale,
 			float32(b.radii.BottomRight) * scale, float32(b.radii.BottomLeft) * scale},
-		p0: [4]float32{bezel * scale, 1.6 * bezel * scale, 0.35, 1},
-		p3: [4]float32{0, 1},
+		p0:   [4]float32{bezel * scale, 1.6 * bezel * scale, 0.35, 1},
+		p3:   [4]float32{0, 1},
+		clip: gc.sample,
 	}
 	// The material, as MyGo measured macOS 27's: larger panes blur more.
 	blur := glassBlur(s.Glass, b.w, b.h)
@@ -277,6 +312,13 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 		return false
 	}
 	defer release()
+	drawImg := image
+	if gc.clipped {
+		if clamped, releaseClamp := p.clampBackdrop(image); clamped != nil {
+			defer releaseClamp()
+			drawImg = clamped
+		}
+	}
 	// The blurred backdrop under the box, into the texture the shader
 	// reads.
 	p.flatten(func() {
@@ -284,10 +326,14 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 		p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
 		p.dc.call(dcSetTarget, gv.backdrop.bitmap.ptr())
 		m := p.m
-		p.setTransform(translation(-world.e, -world.f))
+		toLocal := world.invert()
+		if gc.cropped {
+			toLocal = translation(float64(gc.src.left)/float64(scale), float64(gc.src.top)/float64(scale)).then(toLocal)
+		}
+		p.setTransform(toLocal)
 		var clear colorF
 		p.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
-		p.dc.call(dcDrawImage, image.ptr(), 0, 0, d2dInterpolationLinear, 0)
+		p.dc.call(dcDrawImage, drawImg.ptr(), 0, 0, d2dInterpolationLinear, 0)
 		p.dc.call(dcSetTarget, target.ptr())
 		target.release()
 		p.setTransform(m)

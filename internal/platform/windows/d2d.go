@@ -35,6 +35,7 @@ var (
 	iidDWriteTextLayout4  = parseGUID("05a9bf42-223f-4441-b5fb-8263685f55e9")
 	iidDWriteInline       = parseGUID("8339fde3-106f-47ab-8373-1c6295eb10b3")
 	clsidGaussianBlur     = parseGUID("1feb6d69-2fe6-4ac9-8c58-1d7f93e7a6a5")
+	clsidBorder           = parseGUID("2a2d49c0-4acf-43c7-8c6a-7c4a27874d27")
 	clsidShadow           = parseGUID("c67ea361-1863-4e69-89db-695d3e9a5b6b")
 )
 

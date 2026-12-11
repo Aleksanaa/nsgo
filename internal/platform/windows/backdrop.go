@@ -35,6 +35,12 @@ func (p *painter) backdropTarget() (width, height uint32, premultiplied, ok bool
 // backdrop returns a copy of what the target holds, or nil when it holds
 // no pixels to copy.
 func (p *painter) backdrop() *comObject {
+	return p.backdropRect(nil)
+}
+
+// backdropRect returns a copy of src (in target pixels) from what the target
+// holds, or the whole target when src is nil; nil when it holds no pixels.
+func (p *painter) backdropRect(src *rectU) *comObject {
 	var target *comObject
 	p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
 	if target == nil {
@@ -50,6 +56,12 @@ func (p *painter) backdrop() *comObject {
 	if !ok {
 		return nil
 	}
+	if src != nil {
+		if src.right <= src.left || src.bottom <= src.top || src.right > w || src.bottom > h {
+			return nil
+		}
+		w, h = src.right-src.left, src.bottom-src.top
+	}
 	// A copy takes the target's format, its alpha mode included.
 	props := targetProperties(p.scale, premultiplied)
 	props.options = 0
@@ -61,7 +73,12 @@ func (p *painter) backdrop() *comObject {
 	// The layers pushed so far hold what they drew until they pop.
 	p.flatten(func() {
 		p.dc.call(rtFlush, 0, 0)
-		copied.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+		if src != nil {
+			r := *src
+			copied.call(bitmapCopyFromBitmap, 0, target.ptr(), uintptr(unsafe.Pointer(&r)))
+		} else {
+			copied.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+		}
 	})
 	return copied
 }
