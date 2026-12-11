@@ -252,30 +252,43 @@ func TestPublicAPINamesNoInternalType(t *testing.T) {
 // (#145). Text with a general-purpose prop name is checked separately.
 var twinned = []string{"base.List.ListStyle", "base.Slider.StartLabel", "base.Tree.ListStyle", "ui.Slider.HighLabel", "ui.Slider.LowLabel"}
 
-// textFuncExceptions records one-shot options, data snapshots and existing
-// component props still awaiting bindings. Remove a field when adding its
-// twin.
-var textFuncExceptions = strings.Fields(`
+// textPropNonReactive records permanently non-reactive string fields that
+// match isTextProp: one-shot service/alert/toast options, event and render
+// snapshots, registration metadata, and item structs owned by a parent
+// func() []T prop. Unlike textFuncExceptions, these are not burn-down debt
+// (see docs/architecture/reactive-props.md).
+var textPropNonReactive = strings.Fields(`
 core.AutomationResource.Description core.AutomationResourceContent.Text core.AutomationTool.Description core.Composition.Text core.DataSyncNotification.Title core.HeaderSymbol.Label core.MenuItem.Label core.Notification.Title core.NotificationAction.Title core.NotificationAction.ReplyPlaceholder core.NotificationResponse.Text
 core.PickDirectoriesOptions.Title core.PickFilesOptions.Title core.ShareOptions.Text core.SuggestTrigger.Text core.TabBarItem.Title
 core.SelectionBlock.Label core.SelectionBlock.Title core.SelectionInline.Label core.SelectionInline.Text core.SelectionInline.Title
 core.TextSelection.Text core.TrayOptions.Title core.WindowOptions.Title
 
+base.AlertDialog.Title base.AlertDialog.Description base.ColorChoice.Text base.ColorMenuParts.Label
+base.CommandEntry.Label base.CommandEntry.Description base.CommandEntry.ShortcutLabel
+base.CommandItem.Label base.CommandItem.Description
+base.SelectEntry.Title base.SelectGroup.Title base.SelectItem.Title
+base.SuggestItem.Label base.SuggestItem.Detail
+base.TimeFieldSegmentEntry.Label base.TreeEntry.Label base.TreeItem.Label
+
+ui.SidebarItem.Text ui.SidebarSection.Title ui.ToastContent.Title ui.ToastContent.Description
+`)
+
+// textFuncExceptions records existing component, part-config, and static
+// slice-item text props still awaiting Func twins (#1861). Remove a field when
+// adding its twin.
+var textFuncExceptions = strings.Fields(`
 base.Accordion.Label base.AccordionPanel.Label base.AccordionTrigger.Label base.AccordionTrigger.Hint
-base.AlertDialog.Title base.AlertDialog.Description base.Avatar.Label base.AvatarGroup.Label
+base.Avatar.Label base.AvatarGroup.Label
 base.Carousel.Label base.CarouselItem.Label base.CarouselNext.Label base.CarouselPagination.Label
-base.CarouselPaginationItem.Label base.CarouselPrevious.Label base.ColorArea.Label base.ColorChoice.Text
-base.ColorEyeDropper.Label base.ColorField.Label base.ColorField.Placeholder base.ColorMenuParts.Label
+base.CarouselPaginationItem.Label base.CarouselPrevious.Label base.ColorArea.Label
+base.ColorEyeDropper.Label base.ColorField.Label base.ColorField.Placeholder
 base.ColorSlider.Label base.ColorSwatch.Label base.Combobox.Label base.Combobox.Placeholder
-base.Command.Label base.CommandEntry.Label base.CommandEntry.Description
-base.CommandItem.Label base.CommandItem.Description base.DatePicker.Label base.DatePreset.Label
+base.Command.Label base.DatePicker.Label base.DatePreset.Label
 base.Link.Label base.Link.Hint base.List.Label
 base.Pagination.Label base.RadioGroup.Label base.ResizeHandle.Label
-base.Scrollbar.Label base.ScrollbarLook.Label base.SelectEntry.Title base.SelectGroup.Title
-base.SelectItem.Title base.SuggestItem.Label base.Switch.Hint
-base.Table.Label base.TimeField.Label base.TimeFieldSegmentEntry.Label base.Toggle.Label base.Toggle.Hint
-base.ToggleGroup.Label base.Toolbar.Label base.ToolbarGroup.Label base.Tree.Label base.TreeEntry.Label
-base.TreeItem.Label
+base.Scrollbar.Label base.ScrollbarLook.Label base.Switch.Hint
+base.Table.Label base.TimeField.Label base.Toggle.Label base.Toggle.Hint
+base.ToggleGroup.Label base.Toolbar.Label base.ToolbarGroup.Label base.Tree.Label
 
 ui.AccordionItem.Text ui.Avatar.Label ui.AvatarGroup.Label ui.AvatarGroupMember.Label ui.Carousel.Label
 ui.Collapsible.Text ui.ColorWell.Label ui.Combobox.Label ui.Combobox.Placeholder ui.Command.Label
@@ -286,19 +299,19 @@ ui.Pagination.Label ui.PlainShell.Title
 ui.Radio.Label ui.Radio.Hint ui.Radio.Text ui.RadioGroup.Label ui.Rating.Label ui.ResizeHandle.Label
 ui.Scrollbar.Label ui.Settings.Title ui.SettingsCategory.Title
 ui.SettingsCategory.Description ui.SettingsDialog.Label ui.SettingsGroup.Title ui.SettingsItem.Title
-ui.SettingsItem.Description ui.SidebarButton.Text ui.SidebarItem.Text
-ui.SidebarSection.Title ui.Skeleton.Label ui.Stepper.Label ui.StepperStep.Label
+ui.SettingsItem.Description ui.SidebarButton.Text
+ui.Skeleton.Label ui.Stepper.Label ui.StepperStep.Label
 ui.StepperStep.Description ui.TagInput.Label
-ui.TagInput.Placeholder ui.TimeField.Label ui.ToastContent.Title ui.ToastContent.Description
+ui.TagInput.Placeholder ui.TimeField.Label
 ui.ToggleButton.Label ui.ToggleButton.Text ui.ToggleGroup.Label ui.Toolbar.Label ui.ToolbarGroup.Label
 ui.Tree.Label
 
 base.AvatarGroup.OverflowLabel base.CalendarConfig.NextLabel base.CalendarConfig.PreviousLabel
-base.Combobox.ClearButtonLabel base.CommandEntry.ShortcutLabel
+base.Combobox.ClearButtonLabel
 base.DatePicker.ClearButtonLabel base.DatePicker.TimeFieldLabel
 base.NumberInput.IncrementLabel base.NumberInput.DecrementLabel
 base.Pagination.NextLabel base.Pagination.PreviousLabel base.ResizablePanelGroup.HandleLabel
-base.Select.ClearButtonLabel base.SuggestItem.Detail
+base.Select.ClearButtonLabel
 ui.Carousel.PreviousLabel ui.Carousel.NextLabel ui.Combobox.Empty
 ui.DatePicker.TimeLabel ui.DockArea.HandleLabel ui.DockTabLabel.CloseLabel
 ui.HoldToConfirm.ConfirmedText ui.ImageCompare.BeforeLabel ui.ImageCompare.AfterLabel ui.NavHeader.BackLabel
@@ -328,8 +341,15 @@ func TestFuncFieldsBindTheirValue(t *testing.T) {
 	}
 	imp := importer.ForCompiler(token.NewFileSet(), "source", nil)
 	bound := map[string]bool{}
+	nonReactive := map[string]bool{}
+	for _, field := range textPropNonReactive {
+		nonReactive[field] = true
+	}
 	exceptions := map[string]bool{}
 	for _, field := range textFuncExceptions {
+		if nonReactive[field] {
+			t.Errorf("text prop %s is listed in both textPropNonReactive and textFuncExceptions", field)
+		}
 		exceptions[field] = true
 	}
 	for _, rel := range []string{"core", "base", "base/textview", "base/editor", "base/diff", "mobile", "desktop", "ui"} {
@@ -359,10 +379,13 @@ func TestFuncFieldsBindTheirValue(t *testing.T) {
 					}
 					field := pkg.Name() + "." + name + "." + text
 					if fields[text] == types.Typ[types.String] && fields[text+"Func"] == nil {
-						if !exceptions[field] {
+						if nonReactive[field] {
+							delete(nonReactive, field)
+						} else if exceptions[field] {
+							delete(exceptions, field)
+						} else {
 							t.Errorf("text prop %s needs a Func twin or an exception", field)
 						}
-						delete(exceptions, field)
 					}
 				}
 			}
@@ -380,6 +403,11 @@ func TestFuncFieldsBindTheirValue(t *testing.T) {
 				}
 				bound[pkg.Name()+"."+name+"."+base] = true
 			}
+		}
+	}
+	for _, field := range textPropNonReactive {
+		if nonReactive[field] {
+			t.Errorf("non-reactive text prop %s is no longer needed", field)
 		}
 	}
 	for _, field := range textFuncExceptions {

@@ -157,6 +157,7 @@ Record a design question here, and confirm the answer with the user before choos
 | [Platform capabilities](docs/architecture/platform-capabilities.md) | The 12-target capability matrix (`platform-capabilities.yaml`), fallback contracts or shared backend contract tests |
 | [Accessibility](docs/architecture/accessibility.md) | The 12-target accessibility capability matrix (`accessibility-capabilities.yaml`), `CanvasNode` semantic-tree contract or screen-reader verification checklist |
 | [Core](docs/architecture/core.md) | The graph, elements, regions, layers, commit, storage or the mount protocol |
+| [Reactive props](docs/architecture/reactive-props.md) | The `X`/`XFunc` twin-field design decision, benchmarks, and `textFuncExceptions` burn-down plan |
 | [Styles](docs/architecture/styles.md) | `Style` or how a backend draws a view |
 | [Themes](docs/architecture/themes.md) | Themes, theme files or the gallery's look |
 | [Text](docs/architecture/text.md) | Text, a `TextEngine`, `Input` or selection |
