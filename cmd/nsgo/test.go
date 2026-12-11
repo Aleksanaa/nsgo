@@ -352,14 +352,8 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 		a := append(slices.Clone(args), tagFlags...)
 		// Packages precede flags a test binary may take, including -args.
 		a = append(append(a, patterns...), testFlags...)
-		cmd := exec.CommandContext(ctx, "go", a...)
+		cmd := exec.Command("go", a...)
 		cmd.Dir = p.Dir
-		if opts.failfast {
-			prepareTestProcess(cmd)
-			// A cancelled run, from an interrupt or a signal such as SIGTERM, ends the whole group too.
-			cmd.Cancel = func() error { return stopTestProcess(cmd) }
-			cmd.WaitDelay = 5 * time.Second
-		}
 		cmd.Env = append(append(os.Environ(), env...), execEnv...)
 		cmd.Env = append(cmd.Env, "NSGO_TEST_RESOURCES="+filepath.Join(p.Dir, resourcesDir))
 		if opts.trace {
@@ -376,7 +370,7 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	if err != nil {
 		return err
 	}
-	runs := []testCommand{{cmd: cmd}}
+	runs := []testCommand{{ctx: ctx, cmd: cmd}}
 	if fuzz {
 		return reportTests(opts, runs...)
 	}
@@ -397,7 +391,7 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 		if err != nil {
 			return err
 		}
-		runs = append(runs, testCommand{cmd: cmd, label: devClientLabel, title: "testing the dev client with nsgodev"})
+		runs = append(runs, testCommand{ctx: ctx, cmd: cmd, label: devClientLabel, title: "testing the dev client with nsgodev"})
 	}
 	err = reportTests(opts, runs...)
 	if cover != "" {
@@ -814,6 +808,7 @@ func packageArgs(args []string) []string {
 
 // testCommand is a go test -json run. label, when set, follows the names of its packages, which another run tests too, with other tags, and title names the run on the console before it starts.
 type testCommand struct {
+	ctx          context.Context
 	cmd          *exec.Cmd
 	label, title string
 }
@@ -830,11 +825,11 @@ func reportTests(opts testOptions, runs ...testCommand) error {
 		if run.title != "" {
 			event("%s", run.title)
 		}
-		stdout, err := run.cmd.StdoutPipe()
-		if err == nil {
-			run.cmd.Stderr = os.Stderr
-			err = run.cmd.Start()
+		runCtx := run.ctx
+		if runCtx == nil {
+			runCtx = context.Background()
 		}
+		proc, stdout, err := startTestProcess(runCtx, run.cmd, os.Stderr)
 		if err != nil {
 			waitErr = cmp.Or(waitErr, err)
 			break
@@ -842,13 +837,12 @@ func reportTests(opts testOptions, runs ...testCommand) error {
 		r.label, r.builds = run.label, nil
 		r.stop = nil
 		if opts.failfast {
-			cmd := run.cmd
-			r.stop = func() { _ = stopTestProcess(cmd) }
+			r.stop = proc.kill
 		}
 		r.read(stdout)
-		err = run.cmd.Wait()
+		err = proc.wait()
 		waitErr = cmp.Or(waitErr, err)
-		if r.stopped {
+		if r.stopped || runCtx.Err() != nil {
 			break
 		}
 		var exit *exec.ExitError

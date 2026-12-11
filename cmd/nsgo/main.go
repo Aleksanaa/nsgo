@@ -118,7 +118,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"syscall"
 )
 
 func main() {
@@ -132,7 +131,7 @@ func main() {
 	if len(os.Args) < 2 {
 		usage()
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals...)
 	defer stop()
 
 	var err error

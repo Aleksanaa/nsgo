@@ -11,30 +11,112 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // macDevBundle tracks the last full macOS .app bundle built during a dev
 // session so Go-only edits can replace Contents/MacOS/<name> and re-sign in
-// place, and asset-only edits can sync Contents/Resources and re-sign without
-// recompiling Go.
+// place, asset-only edits can sync Contents/Resources and re-sign without
+// recompiling Go, and full rebuilds stage into a sibling directory so a failed
+// build never removes or modifies the running app's bundle.
 type macDevBundle struct {
-	dir, name, id, arch string
-	configInputs        string
-	resourcesInputs     string
-	nativeInputs        string
-	goInputs            string
-	resourceFiles       []string
+	baseDir, activeDir string
+	name, id, arch     string
+	configInputs       string
+	resourcesInputs    string
+	nativeInputs       string
+	goInputs           string
+	resourceFiles      []string
+
+	mu      sync.Mutex
+	refs    map[string]int
+	retired []string
+}
+
+func (b *macDevBundle) currentDir() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.activeDir
+}
+
+func (b *macDevBundle) retain(dir string) {
+	if dir == "" {
+		return
+	}
+	b.mu.Lock()
+	if b.refs == nil {
+		b.refs = map[string]int{}
+	}
+	b.refs[dir]++
+	b.mu.Unlock()
+}
+
+func (b *macDevBundle) release(dir string) {
+	if dir == "" {
+		return
+	}
+	b.mu.Lock()
+	if n := b.refs[dir]; n <= 1 {
+		delete(b.refs, dir)
+	} else {
+		b.refs[dir] = n - 1
+	}
+	b.mu.Unlock()
+	b.cleanupRetired()
+}
+
+func (b *macDevBundle) cleanupRetired() {
+	b.mu.Lock()
+	var remove, keep []string
+	for _, d := range b.retired {
+		if b.refs[d] > 0 || d == b.activeDir {
+			keep = append(keep, d)
+		} else {
+			remove = append(remove, d)
+		}
+	}
+	b.retired = keep
+	b.mu.Unlock()
+	var retry []string
+	for _, d := range remove {
+		if err := os.RemoveAll(d); err != nil && !os.IsNotExist(err) {
+			retry = append(retry, d)
+		}
+	}
+	if len(retry) > 0 {
+		b.mu.Lock()
+		b.retired = append(b.retired, retry...)
+		b.mu.Unlock()
+	}
+}
+
+func (b *macDevBundle) close() {
+	b.cleanupRetired()
+	b.mu.Lock()
+	active := b.activeDir
+	if active != "" && b.refs[active] == 0 {
+		b.activeDir = ""
+	} else {
+		active = ""
+	}
+	b.mu.Unlock()
+	if active != "" {
+		_ = os.RemoveAll(active)
+	}
 }
 
 // build updates the existing .app bundle in place when only Go code or runtime
-// resources changed, falling back to a full buildMacApp rebuild when bundle
-// metadata, icons, catalogs, native libraries, commands or bundle files changed.
+// resources changed, falling back to a staged full buildMacApp rebuild when
+// bundle metadata, icons, catalogs, native libraries, commands or bundle files
+// changed.
 func (b *macDevBundle) build(ctx context.Context, p *project, dir, arch string) (inPlace bool, err error) {
+	b.cleanupRetired()
 	configInputs := macConfigInputs(p)
 	resourcesInputs := desktopResourcesInputs(p)
-	app := filepath.Join(dir, p.Name+".app")
+	activeDir := b.currentDir()
+	app := filepath.Join(activeDir, p.Name+".app")
 	if len(p.Commands) == 0 && len(p.quickLookExtensions()) == 0 &&
-		b.dir == dir && b.name == p.Name && b.id == p.ID && b.arch == arch &&
+		b.baseDir == dir && activeDir != "" && b.name == p.Name && b.id == p.ID && b.arch == arch &&
 		b.configInputs == configInputs &&
 		macAppBundleReady(app, p.Name) {
 		nativeInputs, nativeErr := macNativeInputs(ctx, p, arch)
@@ -64,38 +146,51 @@ func (b *macDevBundle) build(ctx context.Context, p *project, dir, arch string) 
 			}
 		}
 	}
-	os.RemoveAll(dir)
-	builtApp, err := buildMacApp(ctx, p, dir, arch)
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return false, err
+	}
+	stageDir, err := os.MkdirTemp(parent, ".nsgo-macos-stage-*")
 	if err != nil {
-		*b = macDevBundle{}
+		return false, err
+	}
+	builtApp, err := buildMacApp(ctx, p, stageDir, arch)
+	if err != nil {
+		_ = os.RemoveAll(stageDir)
 		return false, err
 	}
 	if len(p.Widgets) > 0 {
 		// The app starts from its binary, which registers no extension
 		// with the system: register its widgets.
 		if err := run(ctx, "pluginkit", "-a", macWidgetsAppex(builtApp)); err != nil {
-			*b = macDevBundle{}
+			_ = os.RemoveAll(stageDir)
 			return false, err
 		}
 	}
 	for _, ext := range p.quickLookExtensions() {
 		if err := run(ctx, "pluginkit", "-a", ext.appex(builtApp)); err != nil {
-			*b = macDevBundle{}
+			_ = os.RemoveAll(stageDir)
 			return false, err
 		}
 	}
 	nativeInputs, _ := macNativeInputs(ctx, p, arch)
-	*b = macDevBundle{
-		dir:             dir,
-		name:            p.Name,
-		id:              p.ID,
-		arch:            arch,
-		configInputs:    configInputs,
-		resourcesInputs: resourcesInputs,
-		nativeInputs:    nativeInputs,
-		goInputs:        p.devGoFingerprint,
-		resourceFiles:   desktopResourcesList(p),
+	b.mu.Lock()
+	prevDir := b.activeDir
+	b.baseDir = dir
+	b.activeDir = stageDir
+	b.name = p.Name
+	b.id = p.ID
+	b.arch = arch
+	b.configInputs = configInputs
+	b.resourcesInputs = resourcesInputs
+	b.nativeInputs = nativeInputs
+	b.goInputs = p.devGoFingerprint
+	b.resourceFiles = desktopResourcesList(p)
+	if prevDir != "" && prevDir != stageDir {
+		b.retired = append(b.retired, prevDir)
 	}
+	b.mu.Unlock()
+	b.cleanupRetired()
 	p.devBuildMode = "full"
 	return false, nil
 }

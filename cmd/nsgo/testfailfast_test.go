@@ -264,19 +264,16 @@ func TestFailFastSkipsSecondCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	helper := func(mode, mark string, failfast bool) *exec.Cmd {
-		cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestFailFastHelperProcess$")
+	helper := func(mode, mark string) *exec.Cmd {
+		cmd := exec.Command(exe, "-test.run=^TestFailFastHelperProcess$")
 		cmd.Env = append(os.Environ(), "NSGO_FAILFAST_HELPER="+mode, "NSGO_FAILFAST_MARK="+mark)
-		if failfast {
-			prepareTestProcess(cmd)
-		}
 		return cmd
 	}
 
 	mark := filepath.Join(t.TempDir(), "second-failfast")
 	err = reportTests(testOptions{failfast: true},
-		testCommand{cmd: helper("fail-hang", "", true)},
-		testCommand{cmd: helper("second", mark, true), label: devClientLabel},
+		testCommand{ctx: t.Context(), cmd: helper("fail-hang", "")},
+		testCommand{ctx: t.Context(), cmd: helper("second", mark), label: devClientLabel},
 	)
 	if err == nil || err.Error() != "1 test failed" {
 		t.Fatalf("fail-fast reportTests = %v, want %q", err, "1 test failed")
@@ -287,8 +284,8 @@ func TestFailFastSkipsSecondCommand(t *testing.T) {
 
 	mark = filepath.Join(t.TempDir(), "second-plain")
 	err = reportTests(testOptions{},
-		testCommand{cmd: helper("fail-exit", "", false)},
-		testCommand{cmd: helper("second", mark, false), label: devClientLabel},
+		testCommand{ctx: t.Context(), cmd: helper("fail-exit", "")},
+		testCommand{ctx: t.Context(), cmd: helper("second", mark), label: devClientLabel},
 	)
 	if err == nil || err.Error() != "1 test failed" {
 		t.Fatalf("plain reportTests = %v, want %q", err, "1 test failed")

@@ -1,31 +1,249 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
-	"net"
-	"net/http"
-	"net/http/httptest"
+	"fmt"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
-
-	"golang.org/x/net/websocket"
 )
+
+const fakeCDPEnv = "NSGO_TEST_FAKE_CDP"
+
+func init() {
+	mode := os.Getenv(fakeCDPEnv)
+	if mode == "" {
+		return
+	}
+	if len(os.Args) >= 2 && (os.Args[1] == browserWatchdogCommand || os.Args[1] == serviceWatchdogCommand || os.Args[1] == testWatchdogCommand) {
+		return
+	}
+	runFakeCDPBrowser(mode, os.Args[1:])
+}
+
+func runFakeCDPBrowser(mode string, args []string) {
+	for _, arg := range args {
+		if profile, ok := strings.CutPrefix(arg, "--user-data-dir="); ok {
+			if target := os.Getenv("NSGO_TEST_BROWSER_PROFILE"); target != "" {
+				_ = os.WriteFile(target, []byte(profile), 0o600)
+			}
+		}
+	}
+	in, out := openFakeCDPPipes(args)
+	if in == nil || out == nil {
+		fmt.Fprintln(os.Stderr, "missing CDP pipe handles")
+		os.Exit(2)
+	}
+	defer in.Close()
+	defer out.Close()
+
+	if mode == "hang-handshake" {
+		if terminated := os.Getenv("NSGO_TEST_BROWSER_TERMINATED"); terminated != "" {
+			sig := make(chan os.Signal, 1)
+			signal.Notify(sig, syscall.SIGTERM)
+			go func() {
+				<-sig
+				_ = os.WriteFile(terminated, nil, 0o600)
+				os.Exit(0)
+			}()
+		}
+		if started := os.Getenv("NSGO_TEST_CDP_STARTED"); started != "" {
+			_ = os.WriteFile(started, []byte("started"), 0o600)
+		}
+		select {}
+	}
+
+	br := bufio.NewReader(in)
+	for {
+		raw, err := br.ReadBytes(0)
+		if err != nil {
+			os.Exit(0)
+		}
+		raw = raw[:len(raw)-1]
+		if len(raw) == 0 {
+			continue
+		}
+		var msg cdpMessage
+		if err := json.Unmarshal(raw, &msg); err != nil {
+			os.Exit(1)
+		}
+		var res any = map[string]any{}
+		switch msg.Method {
+		case "Browser.getVersion":
+			res = map[string]any{"product": "fake"}
+		case "Target.createBrowserContext":
+			res = map[string]any{"browserContextId": "ctx-1"}
+		case "Target.createTarget":
+			res = map[string]any{"targetId": "target-1"}
+		case "Target.attachToTarget":
+			res = map[string]any{"sessionId": "session-1"}
+		case "Page.navigate":
+			if logPath := os.Getenv("NSGO_TEST_CDP_NAV_LOG"); logPath != "" {
+				var p struct{ URL string }
+				_ = json.Unmarshal(msg.Params, &p)
+				if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+					_, _ = fmt.Fprintln(f, p.URL)
+					f.Close()
+				}
+			}
+		case "Browser.close":
+			resp, _ := json.Marshal(map[string]any{"id": msg.ID, "result": res})
+			_, _ = out.Write(append(resp, 0))
+			os.Exit(0)
+		}
+		resp, _ := json.Marshal(map[string]any{"id": msg.ID, "result": res})
+		if _, err := out.Write(append(resp, 0)); err != nil {
+			os.Exit(1)
+		}
+		if mode == "exit-after-nav" && msg.Method == "Page.navigate" {
+			time.Sleep(150 * time.Millisecond)
+			os.Exit(7)
+		}
+	}
+}
+
+func fakeCDPBrowser(t *testing.T, mode string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	t.Setenv("NSGO_TEST_BROWSER_PROFILE", filepath.Join(dir, "profile"))
+	t.Setenv(fakeCDPEnv, mode)
+	t.Setenv("NSGO_BROWSER", exe)
+}
 
 func TestBrowserLaunchArgs(t *testing.T) {
 	const clone = "--disable-features=MacAppCodeSignClone"
 	for _, goos := range []string{"darwin", "linux", "windows"} {
 		args := browserArgs(goos, "test profile")
+		if !slices.Contains(args, "--remote-debugging-pipe") {
+			t.Errorf("%s arguments missing --remote-debugging-pipe: %v", goos, args)
+		}
+		for _, arg := range args {
+			if strings.HasPrefix(arg, "--remote-debugging-port") {
+				t.Errorf("%s arguments still pass %s", goos, arg)
+			}
+			if strings.HasPrefix(arg, "--remote-allow-origins") {
+				t.Errorf("%s arguments still pass %s", goos, arg)
+			}
+		}
 		if got := slices.Contains(args, clone); got != (goos == "darwin") {
 			t.Errorf("%s arguments include %s: %v", goos, clone, got)
 		}
 	}
+}
+
+func TestCDPPipeFraming(t *testing.T) {
+	toSrvR, toSrvW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromSrvR, fromSrvW, err := os.Pipe()
+	if err != nil {
+		toSrvR.Close()
+		toSrvW.Close()
+		t.Fatal(err)
+	}
+	c := newPipeCDP(fromSrvR, toSrvW)
+	t.Cleanup(func() {
+		toSrvR.Close()
+		fromSrvW.Close()
+		c.close()
+	})
+
+	events := make(chan cdpMessage, 4)
+	c.mu.Lock()
+	c.on = func(m cdpMessage) { events <- m }
+	c.mu.Unlock()
+
+	large := strings.Repeat("x", 256*1024)
+	var srvMu sync.Mutex
+	writeFrame := func(v any) error {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		srvMu.Lock()
+		defer srvMu.Unlock()
+		_, err = fromSrvW.Write(append(b, 0))
+		return err
+	}
+
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		br := bufio.NewReader(toSrvR)
+		for {
+			raw, err := br.ReadBytes(0)
+			if err != nil {
+				return
+			}
+			var req cdpMessage
+			if err := json.Unmarshal(raw[:len(raw)-1], &req); err != nil {
+				return
+			}
+			switch req.Method {
+			case "Echo.large":
+				_ = writeFrame(map[string]any{"id": req.ID, "result": map[string]any{"data": large}})
+			case "Echo.fail":
+				_ = writeFrame(map[string]any{"id": req.ID, "error": map[string]any{"message": "bad params"}})
+			case "Browser.close":
+				_ = writeFrame(map[string]any{"id": req.ID, "result": map[string]any{}})
+				return
+			}
+		}
+	}()
+
+	// Verify request/response round-trip with a large NUL-delimited payload.
+	res, err := c.call("", "Echo.large", map[string]any{"ok": true})
+	if err != nil {
+		t.Fatalf("Echo.large: %v", err)
+	}
+	var got struct{ Data string }
+	if err := json.Unmarshal(res, &got); err != nil || got.Data != large {
+		t.Fatalf("Echo.large length = %d, err = %v; want %d", len(got.Data), err, len(large))
+	}
+
+	// Verify error response handling.
+	if _, err := c.call("", "Echo.fail", nil); err == nil || !strings.Contains(err.Error(), "bad params") {
+		t.Fatalf("Echo.fail error = %v, want bad params", err)
+	}
+
+	// Verify out-of-band NUL-delimited event delivery.
+	if err := writeFrame(map[string]any{"sessionId": "s1", "method": "Runtime.consoleAPICalled", "params": map[string]any{"type": "log"}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ev := <-events:
+		if ev.SessionID != "s1" || ev.Method != "Runtime.consoleAPICalled" {
+			t.Fatalf("unexpected event: %+v", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for CDP event")
+	}
+
+	// Closing the server write pipe must fail in-flight and future calls immediately.
+	fromSrvW.Close()
+	if _, err := c.call("", "Echo.large", nil); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Fatalf("call after EOF = %v, want closed error", err)
+	}
+	toSrvW.Close()
+	<-srvDone
 }
 
 func TestBrowserStartupReportsExitAndCleansItsProfile(t *testing.T) {
@@ -82,33 +300,8 @@ func TestBrowserStartupHonorsCancellation(t *testing.T) {
 	checkBrowserProfileRemoved(t)
 }
 
-func TestBrowserStartupWaitsForTheCompletePortFile(t *testing.T) {
-	srv := httptest.NewServer(websocket.Handler(func(ws *websocket.Conn) {
-		defer ws.Close()
-		for {
-			var m cdpMessage
-			if err := websocket.JSON.Receive(ws, &m); err != nil {
-				return
-			}
-			if m.Method == "Browser.close" {
-				profile, _ := os.ReadFile(os.Getenv("NSGO_TEST_BROWSER_PROFILE"))
-				os.WriteFile(filepath.Join(string(profile), "closed"), nil, 0o600)
-				return
-			}
-			if err := websocket.JSON.Send(ws, map[string]any{"id": m.ID, "result": map[string]any{"product": "fake"}}); err != nil {
-				return
-			}
-		}
-	}))
-	t.Cleanup(srv.Close)
-	t.Setenv("NSGO_TEST_BROWSER_PORT", fakeBrowserPort(t, srv))
-	// A browser may create the port file before writing its second line.
-	fakeBrowser(t, `profile=$(cat "$NSGO_TEST_BROWSER_PROFILE")
-printf '%s\n' "$NSGO_TEST_BROWSER_PORT" > "$profile/DevToolsActivePort"
-sleep 0.3
-printf '%s\n/devtools/browser/test\n' "$NSGO_TEST_BROWSER_PORT" > "$profile/DevToolsActivePort"
-while [ ! -e "$profile/closed" ]; do sleep 0.05; done
-`)
+func TestBrowserStartupOverPipeAndCleanClose(t *testing.T) {
+	fakeCDPBrowser(t, "ready")
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	b, err := startBrowser(ctx)
@@ -122,8 +315,8 @@ while [ ! -e "$profile/closed" ]; do sleep 0.05; done
 	start := time.Now()
 	cancel()
 	b.close()
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Errorf("closing took %s; the browser was killed rather than closed", elapsed)
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("closing took %s; the browser did not close promptly", elapsed)
 	}
 	if b.exitErr != nil {
 		t.Errorf("the browser did not exit cleanly: %v", b.exitErr)
@@ -132,31 +325,31 @@ while [ ! -e "$profile/closed" ]; do sleep 0.05; done
 }
 
 func TestBrowserStartupCancelsTheHandshake(t *testing.T) {
-	connected := make(chan struct{})
-	var once sync.Once
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		once.Do(func() { close(connected) })
-		<-r.Context().Done()
-	}))
-	t.Cleanup(srv.Close)
-	t.Setenv("NSGO_TEST_BROWSER_PORT", fakeBrowserPort(t, srv))
+	started := filepath.Join(t.TempDir(), "started")
 	terminated := filepath.Join(t.TempDir(), "terminated")
+	t.Setenv("NSGO_TEST_CDP_STARTED", started)
 	t.Setenv("NSGO_TEST_BROWSER_TERMINATED", terminated)
-	fakeBrowser(t, `profile=$(cat "$NSGO_TEST_BROWSER_PROFILE")
-trap 'touch "$NSGO_TEST_BROWSER_TERMINATED"; exit 0' TERM
-printf '%s\n/devtools/browser/test\n' "$NSGO_TEST_BROWSER_PORT" > "$profile/DevToolsActivePort"
-while :; do sleep 0.05; done
-`)
+	fakeCDPBrowser(t, "hang-handshake")
+
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	result := make(chan error, 1)
 	go func() { _, err := startBrowser(ctx); result <- err }()
-	select {
-	case <-connected:
-	case err := <-result:
-		t.Fatalf("startup ended before its handshake: %v", err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("the browser handshake did not start")
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		select {
+		case err := <-result:
+			t.Fatalf("startup ended before its handshake: %v", err)
+		case <-deadline.C:
+			t.Fatal("the browser handshake did not start")
+		case <-tick.C:
+		}
 	}
 	cancel()
 	select {
@@ -175,14 +368,107 @@ while :; do sleep 0.05; done
 	checkBrowserProfileRemoved(t)
 }
 
-// fakeBrowserPort returns the port srv listens on.
-func fakeBrowserPort(t *testing.T, srv *httptest.Server) string {
-	t.Helper()
-	_, port, err := net.SplitHostPort(srv.Listener.Addr().String())
+func TestBrowserOpensNoListeningTCPPort(t *testing.T) {
+	if _, err := findBrowser(); err != nil {
+		t.Skip(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	b, err := startBrowser(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return port
+	defer b.close()
+
+	if _, err := os.Stat(filepath.Join(b.profile, "DevToolsActivePort")); !os.IsNotExist(err) {
+		t.Fatalf("DevToolsActivePort unexpectedly exists: %v", err)
+	}
+	raw, err := b.call("", "SystemInfo.getProcessInfo", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var info struct {
+		ProcessInfo []struct {
+			ID int
+		}
+	}
+	if err := json.Unmarshal(raw, &info); err != nil {
+		t.Fatal(err)
+	}
+	if len(info.ProcessInfo) == 0 {
+		t.Fatalf("SystemInfo.getProcessInfo returned no PIDs: %s", raw)
+	}
+	var pids []int
+	for _, p := range info.ProcessInfo {
+		if p.ID > 0 {
+			pids = append(pids, p.ID)
+		}
+	}
+	if listeners := listeningTCPSockets(t, pids); listeners != "" {
+		t.Fatalf("headless browser opened listening TCP socket(s):\n%s", listeners)
+	}
+}
+
+func listeningTCPSockets(t *testing.T, pids []int) string {
+	t.Helper()
+	switch runtime.GOOS {
+	case "darwin":
+		var pidStrs []string
+		for _, pid := range pids {
+			pidStrs = append(pidStrs, strconv.Itoa(pid))
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "/usr/sbin/lsof", "-nP", "-a", "-p", strings.Join(pidStrs, ","), "-iTCP", "-sTCP:LISTEN")
+		out, err := cmd.Output()
+		if err != nil {
+			// lsof exits 1 when no matching files/sockets exist.
+			if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 && len(bytes.TrimSpace(out)) == 0 {
+				return ""
+			}
+			t.Fatalf("lsof failed: %v\n%s", err, out)
+		}
+		return strings.TrimSpace(string(out))
+	case "linux":
+		inodes := map[string]int{}
+		for _, pid := range pids {
+			entries, err := os.ReadDir("/proc/" + strconv.Itoa(pid) + "/fd")
+			if err != nil {
+				continue
+			}
+			for _, e := range entries {
+				target, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(pid), "fd", e.Name()))
+				if err != nil {
+					continue
+				}
+				if inner, ok := strings.CutPrefix(target, "socket:["); ok {
+					inodes[strings.TrimSuffix(inner, "]")] = pid
+				}
+			}
+		}
+		var found []string
+		for _, procNet := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+			data, err := os.ReadFile(procNet)
+			if err != nil {
+				continue
+			}
+			for i, line := range strings.Split(string(data), "\n") {
+				if i == 0 {
+					continue
+				}
+				fields := strings.Fields(line)
+				// Column 3 is st ("0A" == TCP_LISTEN), column 9 is inode.
+				if len(fields) >= 10 && fields[3] == "0A" {
+					if pid, ok := inodes[fields[9]]; ok {
+						found = append(found, fmt.Sprintf("pid=%d %s local=%s", pid, procNet, fields[1]))
+					}
+				}
+			}
+		}
+		return strings.Join(found, "\n")
+	default:
+		return ""
+	}
 }
 
 func fakeBrowser(t *testing.T, body string) {

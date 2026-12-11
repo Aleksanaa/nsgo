@@ -32,12 +32,8 @@ func TestMacDevUpdatesBinaryInPlaceOnGoOnlyChange(t *testing.T) {
 	}
 	p.prepareDev(devOptions{})
 	outDir := filepath.Join(t.TempDir(), "macos")
-	app := filepath.Join(outDir, p.Name+".app")
-	bin := filepath.Join(app, "Contents", "MacOS", p.Name)
-	plist := filepath.Join(app, "Contents", "Info.plist")
-	res := filepath.Join(app, "Contents", "Resources", "note.txt")
-
 	var bundle macDevBundle
+	defer bundle.close()
 	inPlace, err := bundle.build(t.Context(), p, outDir, runtime.GOARCH)
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +41,11 @@ func TestMacDevUpdatesBinaryInPlaceOnGoOnlyChange(t *testing.T) {
 	if inPlace {
 		t.Fatal("first build reported inPlace = true")
 	}
+	dir1 := bundle.currentDir()
+	app := filepath.Join(dir1, p.Name+".app")
+	bin := filepath.Join(app, "Contents", "MacOS", p.Name)
+	plist := filepath.Join(app, "Contents", "Info.plist")
+	res := filepath.Join(app, "Contents", "Resources", "note.txt")
 	plistBefore, err := os.Stat(plist)
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +127,7 @@ func TestMacDevUpdatesBinaryInPlaceOnGoOnlyChange(t *testing.T) {
 	if inPlace {
 		t.Fatal("resource edit did not trigger a full .app rebuild")
 	}
+	res = filepath.Join(bundle.currentDir(), p.Name+".app", "Contents", "Resources", "note.txt")
 	gotRes, err := os.ReadFile(res)
 	if err != nil || string(gotRes) != "r2-updated" {
 		t.Fatalf("rebuilt resource = %q, err = %v; want r2-updated", gotRes, err)
@@ -147,9 +149,142 @@ func TestMacDevUpdatesBinaryInPlaceOnGoOnlyChange(t *testing.T) {
 	if inPlace {
 		t.Fatal("nsgo.yaml edit did not trigger a full .app rebuild")
 	}
+	plist = filepath.Join(bundle.currentDir(), p.Name+".app", "Contents", "Info.plist")
 	plistBytes, err := os.ReadFile(plist)
 	if err != nil || !strings.Contains(string(plistBytes), "1.0.1") {
 		t.Fatalf("rebuilt Info.plist missing new version 1.0.1: %v", err)
+	}
+}
+
+func TestMacDevFullRebuildFailureKeepsRunningBundle(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS .app bundle build needs darwin codesign")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":             "module macdevstageprobe\n\ngo 1.26\n",
+		"nsgo.yaml":          "name: Probe\nid: dev.nsgo.macdevstageprobe\nversion: 1.0.0\ncommands:\n  - name: helper\n    package: ./cmd/helper\n",
+		"main.go":            "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"v1\") }\n",
+		"cmd/helper/main.go": "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"helper-v1\") }\n",
+		"resources/note.txt": "r1",
+	})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.prepareDev(devOptions{})
+	stageParent := t.TempDir()
+	outDir := filepath.Join(stageParent, "macos")
+
+	var bundle macDevBundle
+	defer bundle.close()
+
+	inPlace, err := bundle.build(t.Context(), p, outDir, runtime.GOARCH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inPlace || p.devBuildMode != "full" {
+		t.Fatalf("first build: inPlace=%t mode=%q, want false/full", inPlace, p.devBuildMode)
+	}
+	dir1 := bundle.currentDir()
+	bundle.retain(dir1)
+	app1 := filepath.Join(dir1, p.Name+".app")
+	bin1 := filepath.Join(app1, "Contents", "MacOS", p.Name)
+	plist1 := filepath.Join(app1, "Contents", "Info.plist")
+	res1 := filepath.Join(app1, "Contents", "Resources", "note.txt")
+
+	plistInfo1, err := os.Stat(plist1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resInfo1, err := os.Stat(res1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Second build takes the full path (project has commands:) and fails to compile.
+	// The running bundle and its resources/Info.plist must stay untouched, with no
+	// staging directory left behind.
+	writeFiles(t, dir, map[string]string{
+		"main.go": "package main\nfunc main() { broken_compile_error }\n",
+	})
+	if _, err := bundle.build(t.Context(), p, outDir, runtime.GOARCH); err == nil {
+		t.Fatal("invalid Go code unexpectedly built")
+	}
+	if got := bundle.currentDir(); got != dir1 {
+		t.Fatalf("currentDir after failed full build = %q, want %q", got, dir1)
+	}
+	plistInfoAfter, err := os.Stat(plist1)
+	if err != nil || !os.SameFile(plistInfo1, plistInfoAfter) {
+		t.Fatalf("Info.plist changed or disappeared after failed full build: %v", err)
+	}
+	resInfoAfter, err := os.Stat(res1)
+	if err != nil || !os.SameFile(resInfo1, resInfoAfter) {
+		t.Fatalf("Contents/Resources/note.txt changed or disappeared after failed full build: %v", err)
+	}
+	if got, err := os.ReadFile(res1); err != nil || string(got) != "r1" {
+		t.Fatalf("resource after failed full build = %q, %v; want r1", got, err)
+	}
+	if out, err := exec.Command(bin1).Output(); err != nil || strings.TrimSpace(string(out)) != "v1" {
+		t.Fatalf("first bundle binary after failed full build = %q, %v; want v1", out, err)
+	}
+	entries, err := os.ReadDir(stageParent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(dir1) {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("failed full build left unexpected entries %v, want only [%s]", names, filepath.Base(dir1))
+	}
+
+	// A subsequent successful full rebuild stages a new bundle, keeps the previous
+	// retained bundle intact during handoff, and deletes it once released.
+	writeFiles(t, dir, map[string]string{
+		"main.go":            "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"v2\") }\n",
+		"resources/note.txt": "r2",
+	})
+	inPlace, err = bundle.build(t.Context(), p, outDir, runtime.GOARCH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inPlace || p.devBuildMode != "full" {
+		t.Fatalf("third build: inPlace=%t mode=%q, want false/full", inPlace, p.devBuildMode)
+	}
+	dir2 := bundle.currentDir()
+	if dir2 == "" || dir2 == dir1 {
+		t.Fatalf("successful full rebuild did not switch to a new dir: dir1=%q dir2=%q", dir1, dir2)
+	}
+	if _, err := os.Stat(res1); err != nil {
+		t.Fatalf("previous retained bundle was removed before handoff release: %v", err)
+	}
+	app2 := filepath.Join(dir2, p.Name+".app")
+	if out, err := exec.Command(filepath.Join(app2, "Contents", "MacOS", p.Name)).Output(); err != nil || strings.TrimSpace(string(out)) != "v2" {
+		t.Fatalf("new bundle binary = %q, %v; want v2", out, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(app2, "Contents", "Resources", "note.txt")); err != nil || string(got) != "r2" {
+		t.Fatalf("new bundle resource = %q, %v; want r2", got, err)
+	}
+
+	// Releasing the previous running process removes dir1 while keeping dir2.
+	bundle.release(dir1)
+	if _, err := os.Stat(dir1); !os.IsNotExist(err) {
+		t.Fatalf("previous bundle %q still exists after release: %v", dir1, err)
+	}
+	if _, err := os.Stat(app2); err != nil {
+		t.Fatalf("new bundle %q missing after releasing previous: %v", app2, err)
+	}
+
+	// Closing the session removes the active staged bundle too.
+	bundle.close()
+	entries, err = os.ReadDir(stageParent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("leftover directories after close: %d", len(entries))
 	}
 }
 

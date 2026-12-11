@@ -1,12 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"image/png"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,33 +16,51 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"golang.org/x/net/websocket"
 
 	"github.com/nsgo-dev/nsgo/internal/automation"
 )
 
-// mockCDPServer serves a fake Chrome DevTools Protocol WebSocket endpoint for unit testing CDP page setup, binding dispatch, console forwarding and close.
+// mockCDPServer serves a fake Chrome DevTools Protocol pipe endpoint for unit testing CDP page setup, binding dispatch, console forwarding and close.
 type mockCDPServer struct {
-	srv *httptest.Server
-
-	mu         sync.Mutex
-	ws         *websocket.Conn
-	calls      []cdpMessage
-	onCall     func(m cdpMessage) (any, error)
-	closedFile string
+	mu     sync.Mutex
+	w      *os.File
+	calls  []cdpMessage
+	onCall func(m cdpMessage) (any, error)
 }
 
 func newMockCDPServer(t *testing.T, onCall func(m cdpMessage) (any, error)) *mockCDPServer {
 	t.Helper()
-	m := &mockCDPServer{onCall: onCall}
-	m.srv = httptest.NewServer(websocket.Handler(func(ws *websocket.Conn) {
-		defer ws.Close()
-		m.mu.Lock()
-		m.ws = ws
-		m.mu.Unlock()
+	return &mockCDPServer{onCall: onCall}
+}
+
+func (m *mockCDPServer) dial(t *testing.T) *cdp {
+	t.Helper()
+	toSrvR, toSrvW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromSrvR, fromSrvW, err := os.Pipe()
+	if err != nil {
+		toSrvR.Close()
+		toSrvW.Close()
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.w = fromSrvW
+	m.mu.Unlock()
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		defer toSrvR.Close()
+		defer fromSrvW.Close()
+		br := bufio.NewReader(toSrvR)
 		for {
+			raw, err := br.ReadBytes(0)
+			if err != nil {
+				return
+			}
 			var msg cdpMessage
-			if err := websocket.JSON.Receive(ws, &msg); err != nil {
+			if err := json.Unmarshal(raw[:len(raw)-1], &msg); err != nil {
 				return
 			}
 			m.mu.Lock()
@@ -68,35 +86,23 @@ func newMockCDPServer(t *testing.T, onCall func(m cdpMessage) (any, error)) *moc
 			} else {
 				resp["result"] = res
 			}
-			if err := websocket.JSON.Send(ws, resp); err != nil {
+			data, _ := json.Marshal(resp)
+			m.mu.Lock()
+			_, err = fromSrvW.Write(append(data, 0))
+			m.mu.Unlock()
+			if err != nil {
 				return
 			}
 			if msg.Method == "Browser.close" {
-				if m.closedFile != "" {
-					os.WriteFile(m.closedFile, nil, 0o600)
-				}
 				return
 			}
 		}
-	}))
-	t.Cleanup(m.srv.Close)
-	return m
-}
-
-func (m *mockCDPServer) dial(t *testing.T) *cdp {
-	t.Helper()
-	wsURL := "ws" + strings.TrimPrefix(m.srv.URL, "http")
-	cfg, err := websocket.NewConfig(wsURL, cdpOrigin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws, err := cfg.DialContext(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := &cdp{ws: ws, pending: map[int64]chan cdpMessage{}}
-	go c.read()
-	t.Cleanup(c.close)
+	}()
+	c := newPipeCDP(fromSrvR, toSrvW)
+	t.Cleanup(func() {
+		c.close()
+		<-srvDone
+	})
 	return c
 }
 
@@ -106,13 +112,16 @@ func (m *mockCDPServer) sendEvent(t *testing.T, session, method string, params a
 	if err != nil {
 		t.Fatal(err)
 	}
+	data, err := json.Marshal(cdpMessage{SessionID: session, Method: method, Params: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
 	m.mu.Lock()
-	ws := m.ws
-	m.mu.Unlock()
-	if ws == nil {
+	defer m.mu.Unlock()
+	if m.w == nil {
 		t.Fatal("mock CDP client not connected")
 	}
-	if err := websocket.JSON.Send(ws, cdpMessage{SessionID: session, Method: method, Params: raw}); err != nil {
+	if _, err := m.w.Write(append(data, 0)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -296,27 +305,26 @@ func TestWebAutomationCDPSetupAndBridge(t *testing.T) {
 	}
 }
 
-func TestWebAutomationSessionLifecycle(t *testing.T) {
-	var navigated []string
-	var navMu sync.Mutex
-	mock := newMockCDPServer(t, func(msg cdpMessage) (any, error) {
-		if msg.Method == "Page.navigate" {
-			var p struct{ URL string }
-			json.Unmarshal(msg.Params, &p)
-			navMu.Lock()
-			navigated = append(navigated, p.URL)
-			navMu.Unlock()
+func readNavLog(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
 		}
-		return map[string]any{}, nil
-	})
-	t.Setenv("NSGO_TEST_BROWSER_PORT", fakeBrowserPort(t, mock.srv))
-	closedMarker := filepath.Join(t.TempDir(), "closed")
-	mock.closedFile = closedMarker
-	t.Setenv("NSGO_TEST_BROWSER_CLOSED", closedMarker)
-	fakeBrowser(t, `profile=$(cat "$NSGO_TEST_BROWSER_PROFILE")
-printf '%s\n/devtools/browser/test\n' "$NSGO_TEST_BROWSER_PORT" > "$profile/DevToolsActivePort"
-while [ ! -e "$NSGO_TEST_BROWSER_CLOSED" ]; do sleep 0.05; done
-`)
+		t.Fatal(err)
+	}
+	text := strings.TrimSpace(string(data))
+	if text == "" {
+		return nil
+	}
+	return strings.Split(text, "\n")
+}
+
+func TestWebAutomationSessionLifecycle(t *testing.T) {
+	navLog := filepath.Join(t.TempDir(), "nav.log")
+	t.Setenv("NSGO_TEST_CDP_NAV_LOG", navLog)
+	fakeCDPBrowser(t, "ready")
 
 	srv, err := startDevServer("", 0)
 	if err != nil {
@@ -331,9 +339,7 @@ while [ ! -e "$NSGO_TEST_BROWSER_CLOSED" ]; do sleep 0.05; done
 	if err != nil {
 		t.Fatalf("first start: %v", err)
 	}
-	navMu.Lock()
-	firstNavs := append([]string(nil), navigated...)
-	navMu.Unlock()
+	firstNavs := readNavLog(t, navLog)
 	wantURL := srv.pageURL(srv.urlAt("localhost"), "/?nsgo-lang=de")
 	if len(firstNavs) != 1 || firstNavs[0] != wantURL {
 		t.Fatalf("navigated = %v, want [%s]", firstNavs, wantURL)
@@ -357,10 +363,7 @@ while [ ! -e "$NSGO_TEST_BROWSER_CLOSED" ]; do sleep 0.05; done
 		t.Fatalf("second start: %v", err)
 	}
 	defer app2.stop()
-	navMu.Lock()
-	secondNavs := len(navigated)
-	navMu.Unlock()
-	if secondNavs != 1 {
+	if secondNavs := len(readNavLog(t, navLog)); secondNavs != 1 {
 		t.Errorf("second start navigated again: %d total navigations", secondNavs)
 	}
 
@@ -370,26 +373,9 @@ while [ ! -e "$NSGO_TEST_BROWSER_CLOSED" ]; do sleep 0.05; done
 }
 
 func TestWebAutomationSessionExplicitHost(t *testing.T) {
-	var navigated []string
-	var navMu sync.Mutex
-	mock := newMockCDPServer(t, func(msg cdpMessage) (any, error) {
-		if msg.Method == "Page.navigate" {
-			var p struct{ URL string }
-			json.Unmarshal(msg.Params, &p)
-			navMu.Lock()
-			navigated = append(navigated, p.URL)
-			navMu.Unlock()
-		}
-		return map[string]any{}, nil
-	})
-	t.Setenv("NSGO_TEST_BROWSER_PORT", fakeBrowserPort(t, mock.srv))
-	closedMarker := filepath.Join(t.TempDir(), "closed")
-	mock.closedFile = closedMarker
-	t.Setenv("NSGO_TEST_BROWSER_CLOSED", closedMarker)
-	fakeBrowser(t, `profile=$(cat "$NSGO_TEST_BROWSER_PROFILE")
-printf '%s\n/devtools/browser/test\n' "$NSGO_TEST_BROWSER_PORT" > "$profile/DevToolsActivePort"
-while [ ! -e "$NSGO_TEST_BROWSER_CLOSED" ]; do sleep 0.05; done
-`)
+	navLog := filepath.Join(t.TempDir(), "nav.log")
+	t.Setenv("NSGO_TEST_CDP_NAV_LOG", navLog)
+	fakeCDPBrowser(t, "ready")
 
 	srv, err := startDevServer("127.0.0.1", 0)
 	if err != nil {
@@ -406,9 +392,7 @@ while [ ! -e "$NSGO_TEST_BROWSER_CLOSED" ]; do sleep 0.05; done
 	}
 	defer app.stop()
 
-	navMu.Lock()
-	got := append([]string(nil), navigated...)
-	navMu.Unlock()
+	got := readNavLog(t, navLog)
 	wantURL := srv.pageURL(srv.url(), "/")
 	if len(got) != 1 || got[0] != wantURL {
 		t.Fatalf("navigated = %v, want [%s]", got, wantURL)
@@ -416,13 +400,7 @@ while [ ! -e "$NSGO_TEST_BROWSER_CLOSED" ]; do sleep 0.05; done
 }
 
 func TestWebAutomationSessionReportsBrowserExit(t *testing.T) {
-	mock := newMockCDPServer(t, nil)
-	t.Setenv("NSGO_TEST_BROWSER_PORT", fakeBrowserPort(t, mock.srv))
-	fakeBrowser(t, `profile=$(cat "$NSGO_TEST_BROWSER_PROFILE")
-printf '%s\n/devtools/browser/test\n' "$NSGO_TEST_BROWSER_PORT" > "$profile/DevToolsActivePort"
-sleep 0.2
-exit 7
-`)
+	fakeCDPBrowser(t, "exit-after-nav")
 	srv, err := startDevServer("", 0)
 	if err != nil {
 		t.Fatal(err)

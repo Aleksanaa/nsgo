@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,19 +15,24 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"golang.org/x/net/websocket"
 )
 
-// cdp is a connection to a browser over the Chrome DevTools protocol: one
-// WebSocket, the sessions of the pages attached to it flattened into it.
+// cdp is a connection to a browser over the Chrome DevTools protocol: a pair
+// of NUL-delimited JSON pipes, the sessions of the pages attached to it
+// flattened into it.
 type cdp struct {
-	ws      *websocket.Conn
+	r       io.ReadCloser
+	w       io.WriteCloser
+	writeMu sync.Mutex
+
 	mu      sync.Mutex
+	closed  bool
 	next    int64
 	pending map[int64]chan cdpMessage
 	// on receives each event, on the reading goroutine.
 	on func(cdpMessage)
+	// readDone closes once the reading goroutine exits.
+	readDone chan struct{}
 	// done closes once the browser has been waited for and exitErr holds its error.
 	done      chan struct{}
 	exitErr   error
@@ -34,6 +40,7 @@ type cdp struct {
 	kill      func()
 	profile   string
 	closeOnce sync.Once
+	pipeOnce  sync.Once
 }
 
 type cdpMessage struct {
@@ -59,9 +66,6 @@ var browserPaths = map[string][]string{
 	"windows": {`C:\Program Files\Google\Chrome\Application\chrome.exe`, `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`},
 }
 
-// cdpOrigin is the origin the tool connects to the browser from.
-const cdpOrigin = "http://127.0.0.1"
-
 const browserShutdownDelay = 10 * time.Second
 
 // findBrowser finds a Chromium browser: NSGO_BROWSER, else an installed
@@ -79,12 +83,10 @@ func findBrowser() (string, error) {
 }
 
 func browserArgs(goos, profile string) []string {
-	args := []string{"--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile,
+	args := []string{"--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile,
 		// Match the browser's device scale to the emulated test viewport: mismatched scales halve DOM wheel deltas while native scrolling still moves the full requested CSS distance.
 		fmt.Sprintf("--force-device-scale-factor=%d", webTestScale),
 		"--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio",
-		// The DevTools socket takes this tool, which names its origin.
-		"--remote-allow-origins=" + cdpOrigin,
 		// A fine, hovering pointer, as Playwright gives it: headless finds
 		// no input device and would measure as a touch screen.
 		"--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"}
@@ -95,8 +97,19 @@ func browserArgs(goos, profile string) []string {
 	return append(args, "about:blank")
 }
 
+func newPipeCDP(r io.ReadCloser, w io.WriteCloser) *cdp {
+	c := &cdp{
+		r:        r,
+		w:        w,
+		pending:  map[int64]chan cdpMessage{},
+		readDone: make(chan struct{}),
+	}
+	go c.read()
+	return c
+}
+
 // startBrowser starts a headless browser with a profile of its own and
-// connects to it.
+// connects to it over --remote-debugging-pipe.
 func startBrowser(ctx context.Context) (*cdp, error) {
 	path, err := findBrowser()
 	if err != nil {
@@ -115,15 +128,45 @@ func startBrowser(ctx context.Context) (*cdp, error) {
 		os.RemoveAll(profile)
 		return nil, err
 	}
-	proc, err := startBrowserProcess(path, browserArgs(runtime.GOOS, profile), log)
+	toBrowserR, toBrowserW, err := os.Pipe()
+	if err != nil {
+		log.Close()
+		os.RemoveAll(profile)
+		return nil, err
+	}
+	fromBrowserR, fromBrowserW, err := os.Pipe()
+	if err != nil {
+		toBrowserR.Close()
+		toBrowserW.Close()
+		log.Close()
+		os.RemoveAll(profile)
+		return nil, err
+	}
+	pipes := browserPipes{
+		in:     toBrowserR,
+		out:    fromBrowserW,
+		parent: []*os.File{toBrowserW, fromBrowserR},
+	}
+	proc, err := startBrowserProcess(path, browserArgs(runtime.GOOS, profile), log, pipes)
 	log.Close()
 	if err != nil {
+		toBrowserW.Close()
+		fromBrowserR.Close()
 		os.RemoveAll(profile)
 		return nil, err
 	}
 	browserCtx, stop := context.WithCancel(ctx)
 	var connected atomic.Pointer[cdp]
-	c := &cdp{pending: map[int64]chan cdpMessage{}, done: make(chan struct{}), stop: stop, kill: proc.kill, profile: profile}
+	c := &cdp{
+		r:        fromBrowserR,
+		w:        toBrowserW,
+		pending:  map[int64]chan cdpMessage{},
+		readDone: make(chan struct{}),
+		done:     make(chan struct{}),
+		stop:     stop,
+		kill:     proc.kill,
+		profile:  profile,
+	}
 	go func() {
 		c.exitErr = proc.wait()
 		close(c.done)
@@ -143,9 +186,12 @@ func startBrowser(ctx context.Context) (*cdp, error) {
 			proc.kill()
 		}
 	}()
+	go c.read()
 	failed := func(err error) (*cdp, error) {
 		stop()
 		<-c.done
+		c.closePipes()
+		<-c.readDone
 		// Read only after Wait, when the child has stopped writing.
 		if log, readErr := os.Open(logPath); readErr == nil {
 			if info, statErr := log.Stat(); statErr == nil {
@@ -160,60 +206,54 @@ func startBrowser(ctx context.Context) (*cdp, error) {
 		os.RemoveAll(profile)
 		return nil, err
 	}
-	var url string
 	// A cold browser competes with the package tests on hosted runners.
-	// Wait for readiness, cancellation or exit, rather than hiding a crash
-	// behind the same short timeout as a slow launch.
+	// Probe readiness over the pipe so a crash or cancellation reports cleanly.
 	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	poll := time.NewTicker(100 * time.Millisecond)
-	defer poll.Stop()
-	for url == "" {
-		select {
-		case <-startup.Done():
-			return failed(fmt.Errorf("waiting for the browser's DevTools port: %w", startup.Err()))
-		case <-c.done:
-			if ctx.Err() != nil {
-				return failed(fmt.Errorf("waiting for the browser's DevTools port: %w", ctx.Err()))
-			}
-			return failed(fmt.Errorf("the browser exited before opening its DevTools port: %v", c.exitErr))
-		case <-poll.C:
+	if _, err := c.callContext(startup, "", "Browser.getVersion", nil); err != nil {
+		if ctx.Err() != nil {
+			return failed(fmt.Errorf("waiting for the browser's DevTools pipe: %w", ctx.Err()))
 		}
-		data, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort"))
-		if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); err == nil && len(lines) == 2 {
-			url = "ws://127.0.0.1:" + lines[0] + lines[1]
-			break
-		}
-	}
-	config, err := websocket.NewConfig(url, cdpOrigin)
-	if err != nil {
-		return failed(err)
-	}
-	ws, err := config.DialContext(startup)
-	if err != nil {
-		// DialError does not unwrap, so name the cancellation or deadline itself for errors.Is.
 		if startup.Err() != nil {
-			err = fmt.Errorf("connecting to the browser's DevTools port: %w", startup.Err())
+			return failed(fmt.Errorf("waiting for the browser's DevTools pipe: %w", startup.Err()))
 		}
-		return failed(err)
+		select {
+		case <-c.done:
+			return failed(fmt.Errorf("the browser exited before its DevTools pipe was ready: %v", c.exitErr))
+		case <-time.After(2 * time.Second):
+			return failed(fmt.Errorf("waiting for the browser's DevTools pipe: %w", err))
+		}
 	}
-	ws.MaxPayloadBytes = 256 << 20
-	c.ws = ws
 	connected.Store(c)
-	go c.read()
 	return c, nil
 }
 
+func (c *cdp) failPending() {
+	c.mu.Lock()
+	c.closed = true
+	for id, ch := range c.pending {
+		close(ch)
+		delete(c.pending, id)
+	}
+	c.mu.Unlock()
+}
+
 func (c *cdp) read() {
+	defer close(c.readDone)
+	br := bufio.NewReaderSize(c.r, 64*1024)
 	for {
+		raw, err := br.ReadBytes(0)
+		if err != nil {
+			c.failPending()
+			return
+		}
+		raw = raw[:len(raw)-1]
+		if len(raw) == 0 {
+			continue
+		}
 		var m cdpMessage
-		if err := websocket.JSON.Receive(c.ws, &m); err != nil {
-			c.mu.Lock()
-			for id, ch := range c.pending {
-				close(ch)
-				delete(c.pending, id)
-			}
-			c.mu.Unlock()
+		if err := json.Unmarshal(raw, &m); err != nil {
+			c.failPending()
 			return
 		}
 		if m.ID != 0 {
@@ -235,9 +275,28 @@ func (c *cdp) read() {
 	}
 }
 
+func (c *cdp) send(m cdpMessage) error {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	data = append(data, 0)
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if c.w == nil {
+		return errors.New("the browser pipe is closed")
+	}
+	_, err = c.w.Write(data)
+	return err
+}
+
 // call calls method in session ("" for the browser) and returns its
 // result.
 func (c *cdp) call(session, method string, params any) (json.RawMessage, error) {
+	return c.callContext(context.Background(), session, method, params)
+}
+
+func (c *cdp) callContext(ctx context.Context, session, method string, params any) (json.RawMessage, error) {
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return nil, err
@@ -246,17 +305,23 @@ func (c *cdp) call(session, method string, params any) (json.RawMessage, error) 
 		raw = []byte("{}")
 	}
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, errors.New("the browser closed")
+	}
 	c.next++
 	id := c.next
 	ch := make(chan cdpMessage, 1)
 	c.pending[id] = ch
 	c.mu.Unlock()
-	if err := websocket.JSON.Send(c.ws, cdpMessage{ID: id, SessionID: session, Method: method, Params: raw}); err != nil {
+	if err := c.send(cdpMessage{ID: id, SessionID: session, Method: method, Params: raw}); err != nil {
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
 		return nil, err
 	}
+	timer := time.NewTimer(60 * time.Second)
+	defer timer.Stop()
 	select {
 	case m, ok := <-ch:
 		if !ok {
@@ -266,7 +331,12 @@ func (c *cdp) call(session, method string, params any) (json.RawMessage, error) 
 			return nil, fmt.Errorf("%s: %s", method, m.Error.Message)
 		}
 		return m.Result, nil
-	case <-time.After(60 * time.Second):
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return nil, ctx.Err()
+	case <-timer.C:
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
@@ -275,22 +345,39 @@ func (c *cdp) call(session, method string, params any) (json.RawMessage, error) 
 }
 
 // requestClose sends Browser.close without waiting for a response. The
-// browser may close its socket before replying, so exec waits on the process.
+// browser may close its pipe before replying, so exec waits on the process.
 func (c *cdp) requestClose() error {
-	c.ws.SetWriteDeadline(time.Now().Add(time.Second))
 	c.mu.Lock()
 	c.next++
 	id := c.next
 	c.mu.Unlock()
-	return websocket.JSON.Send(c.ws, cdpMessage{ID: id, Method: "Browser.close"})
+	if f, ok := c.w.(*os.File); ok {
+		_ = f.SetWriteDeadline(time.Now().Add(time.Second))
+	}
+	return c.send(cdpMessage{ID: id, Method: "Browser.close"})
+}
+
+func (c *cdp) closePipes() {
+	c.pipeOnce.Do(func() {
+		c.writeMu.Lock()
+		if c.w != nil {
+			_ = c.w.Close()
+		}
+		c.writeMu.Unlock()
+		if c.r != nil {
+			_ = c.r.Close()
+		}
+	})
 }
 
 func (c *cdp) close() {
 	c.closeOnce.Do(func() {
 		if c.stop != nil {
 			c.stop()
-		} else if c.ws != nil {
-			c.call("", "Browser.close", nil)
+		} else if c.w != nil {
+			closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+			_, _ = c.callContext(closeCtx, "", "Browser.close", nil)
+			cancel()
 		}
 		if c.done != nil {
 			select {
@@ -300,8 +387,9 @@ func (c *cdp) close() {
 				<-c.done
 			}
 		}
-		if c.ws != nil {
-			c.ws.Close()
+		c.closePipes()
+		if c.readDone != nil {
+			<-c.readDone
 		}
 		if c.profile != "" {
 			os.RemoveAll(c.profile)

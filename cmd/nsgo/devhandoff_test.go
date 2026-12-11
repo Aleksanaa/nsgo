@@ -532,13 +532,8 @@ func TestMacDevAssetOnlyFastPath(t *testing.T) {
 	p.prepareDev(devOptions{})
 	p.devGoFingerprint = "mac-go-v1"
 	outDir := filepath.Join(t.TempDir(), "macos")
-	app := filepath.Join(outDir, p.Name+".app")
-	bin := filepath.Join(app, "Contents", "MacOS", p.Name)
-	plist := filepath.Join(app, "Contents", "Info.plist")
-	resNote := filepath.Join(app, "Contents", "Resources", "note.txt")
-	resOld := filepath.Join(app, "Contents", "Resources", "old.txt")
-
 	var bundle macDevBundle
+	defer bundle.close()
 	inPlace, err := bundle.build(t.Context(), p, outDir, runtime.GOARCH)
 	if err != nil {
 		t.Fatal(err)
@@ -546,6 +541,11 @@ func TestMacDevAssetOnlyFastPath(t *testing.T) {
 	if inPlace || p.devBuildMode != "full" {
 		t.Fatalf("first build: inPlace=%t mode=%q, want false/full", inPlace, p.devBuildMode)
 	}
+	app := filepath.Join(bundle.currentDir(), p.Name+".app")
+	bin := filepath.Join(app, "Contents", "MacOS", p.Name)
+	plist := filepath.Join(app, "Contents", "Info.plist")
+	resNote := filepath.Join(app, "Contents", "Resources", "note.txt")
+	resOld := filepath.Join(app, "Contents", "Resources", "old.txt")
 	plistBefore, err := os.Stat(plist)
 	if err != nil {
 		t.Fatal(err)

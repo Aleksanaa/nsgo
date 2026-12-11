@@ -11,6 +11,3 @@ func serviceCommand(run string) *exec.Cmd {
 	cmd.SysProcAttr.CmdLine = `cmd /C ` + run
 	return cmd
 }
-
-// stopServiceProcess asks the service to exit with Ctrl+Break, then ends its process tree.
-func stopServiceProcess(cmd *exec.Cmd, done <-chan struct{}) { stopChildProcess(cmd, done) }

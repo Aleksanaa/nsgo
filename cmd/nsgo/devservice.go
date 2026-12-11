@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	neturl "net/url"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -38,9 +37,9 @@ type devService struct {
 	proc *serviceProcess
 }
 
-// serviceProcess is one start of a service: its shell's process group, ended together.
+// serviceProcess is one start of a service: its shell's watched process group, ended together.
 type serviceProcess struct {
-	cmd  *exec.Cmd
+	proc watchedProcess
 	done chan struct{}
 	err  error // the shell's exit, once done is closed
 }
@@ -218,17 +217,15 @@ func (s *devService) restart(ctx context.Context) {
 	step.done("restarted "+s.cfg.Name, "")
 }
 
-// startServiceProcess runs the command line run in dir through the system's shell, in a process group of its own, its output going to out.
+// startServiceProcess runs the command line run in dir through the system's shell, in a watched process group of its own, its output going to out.
 func startServiceProcess(run, dir string, out *prefixWriter) (*serviceProcess, error) {
-	cmd := serviceCommand(run)
-	cmd.Dir = dir
-	cmd.Stdout, cmd.Stderr = out, out
-	if err := cmd.Start(); err != nil {
+	w, err := startWatchedServiceProcess(run, dir, out, out)
+	if err != nil {
 		return nil, err
 	}
-	proc := &serviceProcess{cmd: cmd, done: make(chan struct{})}
+	proc := &serviceProcess{proc: w, done: make(chan struct{})}
 	go func() {
-		proc.err = cmd.Wait()
+		proc.err = w.wait()
 		out.flush()
 		close(proc.done)
 	}()
@@ -236,7 +233,23 @@ func startServiceProcess(run, dir string, out *prefixWriter) (*serviceProcess, e
 }
 
 // stop ends the process group and waits for it.
-func (p *serviceProcess) stop() { stopServiceProcess(p.cmd, p.done) }
+func (p *serviceProcess) stop() { stopWatchedService(p.proc, p.done) }
+
+// stopWatchedService interrupts the service's process group and waits up to 15 seconds for all of it to exit, as docker compose stops its containers, then kills what remains.
+func stopWatchedService(proc watchedProcess, done <-chan struct{}) {
+	select {
+	case <-done:
+		return
+	default:
+	}
+	proc.terminate()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		proc.kill()
+		<-done
+	}
+}
 
 // devServiceReady reports whether ready answers: a TCP connection to a host:port, an http or https URL answering below 400, or a command line run in dir exiting 0.
 func devServiceReady(ctx context.Context, ready, dir string) bool {
@@ -266,26 +279,25 @@ func devServiceReady(ctx context.Context, ready, dir string) bool {
 	return resp.StatusCode < 400
 }
 
-// devServiceReadyRun runs the ready command line run in dir, in a process group of its own as a service is, and reports whether it exits 0 within 10 seconds; its output is dropped, as it fails until the service is up.
+// devServiceReadyRun runs the ready command line run in dir, in a watched process group of its own as a service is, and reports whether it exits 0 within 10 seconds; its output is dropped, as it fails until the service is up.
 func devServiceReadyRun(ctx context.Context, run, dir string) bool {
-	cmd := serviceCommand(run)
-	cmd.Dir = dir
-	if err := cmd.Start(); err != nil {
+	proc, err := startWatchedServiceProcess(run, dir, nil, nil)
+	if err != nil {
 		return false
 	}
 	done := make(chan struct{})
-	var err error
+	var waitErr error
 	go func() {
-		err = cmd.Wait()
+		waitErr = proc.wait()
 		close(done)
 	}()
 	select {
 	case <-done:
-		return err == nil
+		return waitErr == nil
 	case <-ctx.Done():
 	case <-time.After(10 * time.Second):
 	}
-	stopServiceProcess(cmd, done)
+	stopWatchedService(proc, done)
 	return false
 }
 

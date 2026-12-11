@@ -17,15 +17,12 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"golang.org/x/net/websocket"
 )
 
 const browserOwnerReady = "NSGO_TEST_BROWSER_OWNER_READY"
 
 type browserOwnerSnapshot struct {
 	Profile string
-	URL     string
 	PIDs    []int
 }
 
@@ -49,7 +46,7 @@ func TestBrowserStopsWhenOwnerIsKilled(t *testing.T) {
 		if err := json.Unmarshal(raw, &processes); err != nil {
 			t.Fatal(err)
 		}
-		snapshot := browserOwnerSnapshot{Profile: b.profile, URL: b.ws.Config().Location.String()}
+		snapshot := browserOwnerSnapshot{Profile: b.profile}
 		browser := false
 		for _, p := range processes.ProcessInfo {
 			browser = browser || p.Type == "browser"
@@ -105,14 +102,10 @@ func TestBrowserStopsWhenOwnerIsKilled(t *testing.T) {
 	}
 	owner.kill(t)
 	if alive := waitForBrowserExit(t.Context(), snapshot.PIDs); len(alive) != 0 {
-		// Even against the old code, close only this test's browser. Its
-		// endpoint came from the private profile opened by the child.
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		defer cancel()
-		if config, err := websocket.NewConfig(snapshot.URL, cdpOrigin); err == nil {
-			if ws, err := config.DialContext(ctx); err == nil {
-				(&cdp{ws: ws}).requestClose()
-				ws.Close()
+		for _, pid := range alive {
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+				_ = p.Release()
 			}
 		}
 		t.Fatalf("processes %v survived their owner for %s", alive, snapshot.Profile)
