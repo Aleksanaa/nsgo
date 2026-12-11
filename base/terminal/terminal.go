@@ -59,7 +59,8 @@ type Options struct {
 	CursorBlink bool
 	// OnTitle, OnDir, OnExit and OnBell run on a goroutine of the terminal
 	// when the program sets the title, changes the working directory (OSC 7),
-	// ends or rings the bell.
+	// ends or rings the bell. OnBell also fires when input cannot be queued
+	// because the input buffer is full.
 	OnTitle func(title string)
 	OnDir   func(dir string)
 	OnExit  func(code int)
@@ -219,7 +220,11 @@ func New(opts Options) (*Terminal, error) {
 	t := &Terminal{opts: opts, done: make(chan struct{}), size: gridSize{80, 24, 8, 16}}
 	var err error
 	t.term, err = vt.NewTerminal(80, 24, vt.Effects{
-		WritePTY:      func(p []byte) { t.in.push(append([]byte(nil), p...)) },
+		WritePTY: func(p []byte) {
+			if t.in.pushKind(append([]byte(nil), p...), inputNormal) == pushRefused {
+				t.events.bells++
+			}
+		},
 		Bell:          func() { t.events.bells++ },
 		TitleChanged:  func() { t.events.title = true },
 		PwdChanged:    func() { t.events.dir = true },
@@ -682,8 +687,24 @@ func (t *Terminal) ClearScreen() bool {
 	return true
 }
 
-// Send sends data to the program as if typed.
-func (t *Terminal) Send(data []byte) { t.in.push(append([]byte(nil), data...)) }
+// Send queues data for the program as if typed. It reports whether the data
+// was accepted; when the input queue is full, Send refuses data without
+// discarding earlier queued input and rings the bell.
+func (t *Terminal) Send(data []byte) bool {
+	res := t.in.pushKind(append([]byte(nil), data...), inputNormal)
+	if res == pushRefused {
+		t.notifyInputDropped()
+	}
+	return res == pushAccepted
+}
+
+// notifyInputDropped rings the terminal bell when non-coalesceable input is
+// refused under backpressure; must be called outside t.mu and t.rsMu.
+func (t *Terminal) notifyInputDropped() {
+	if t.opts.OnBell != nil {
+		t.opts.OnBell()
+	}
+}
 
 // EncodeKey returns the bytes the program receives for a key named as core
 // names keys (such as "ctrl+shift+left", "enter", "alt+b" or "a"), encoded
@@ -701,7 +722,7 @@ func (t *Terminal) EncodeKey(name string) []byte {
 
 // SendKey encodes a key named as core names keys with the terminal's current
 // modes and sends it to the program, scrolling to the bottom and clearing any
-// selection as a mounted View does. It reports whether any bytes were sent.
+// selection as a mounted View does. It reports whether any bytes were queued.
 func (t *Terminal) SendKey(name string) bool {
 	ev, ok := keyEvent(name)
 	if !ok {
@@ -713,10 +734,19 @@ func (t *Terminal) SendKey(name string) bool {
 		t.mu.Unlock()
 		return false
 	}
-	t.in.push(b)
-	t.term.ScrollToBottom()
-	t.term.SetSelection(nil)
+	res := t.in.pushKind(b, inputNormal)
+	if res == pushAccepted {
+		t.term.ScrollToBottom()
+		t.term.SetSelection(nil)
+	}
 	t.mu.Unlock()
+	if res == pushRefused {
+		t.notifyInputDropped()
+		return false
+	}
+	if res != pushAccepted {
+		return false
+	}
 	t.redraw()
 	return true
 }
@@ -741,21 +771,36 @@ func (t *Terminal) encodeKeyLocked(ev vt.KeyEvent) []byte {
 }
 
 // Paste pastes text, bracketed when the program asks (mode 2004), so that
-// pasted lines do not run as commands.
-func (t *Terminal) Paste(text string) {
+// pasted lines do not run as commands. It reports whether the text was
+// accepted; when the input queue is full, Paste refuses it without discarding
+// earlier queued input and rings the bell.
+func (t *Terminal) Paste(text string) bool {
 	t.mu.Lock()
 	if t.term == nil {
 		t.mu.Unlock()
-		return
+		return false
 	}
 	p := vt.EncodePaste(text, t.term.Mode(vt.ModeBracketedPaste))
-	t.term.ScrollToBottom()
-	t.term.SetSelection(nil)
 	t.mu.Unlock()
+	res := pushAccepted
 	if len(p) > 0 {
-		t.in.push(p)
+		res = t.in.pushKind(p, inputNormal)
 	}
+	if res == pushRefused {
+		t.notifyInputDropped()
+		return false
+	}
+	if res != pushAccepted {
+		return false
+	}
+	t.mu.Lock()
+	if t.term != nil {
+		t.term.ScrollToBottom()
+		t.term.SetSelection(nil)
+	}
+	t.mu.Unlock()
 	t.redraw()
+	return true
 }
 
 // Feed shows data as if the program wrote it: text and escape sequences.
@@ -852,10 +897,11 @@ func (t *Terminal) closeSrc() error {
 }
 
 // useTheme gives the terminal the colors of a view; t.mu held or not yet
-// shared.
-func (t *Terminal) useTheme(th *Theme) {
+// shared. It reports whether a mode 2031 color-scheme report was refused by a
+// full input queue.
+func (t *Terminal) useTheme(th *Theme) bool {
 	if th == t.theme {
-		return
+		return false
 	}
 	old := t.theme
 	t.theme = th
@@ -867,8 +913,9 @@ func (t *Terminal) useTheme(th *Theme) {
 		if th.dark() {
 			report = "\x1b[?997;1n"
 		}
-		t.in.push([]byte(report))
+		return t.in.pushKind([]byte(report), inputNormal) == pushRefused
 	}
+	return false
 }
 
 // resize sets the size of the screen, from a view; t.mu is held. The
@@ -998,22 +1045,46 @@ const (
 	defaultInputQueueBytes  = 256 << 10 // 256 KiB
 )
 
+type inputKind uint8
+
+const (
+	inputNormal inputKind = iota
+	inputMotion
+)
+
+type inputChunk struct {
+	data []byte
+	kind inputKind
+}
+
+type pushResult uint8
+
+const (
+	pushAccepted pushResult = iota
+	pushRefused
+	pushClosed
+)
+
 // inputQueue writes what is typed to the program in order, from a
 // goroutine of its own: a program that does not read its input must not
 // block the reader, which answers its queries. Its ring buffer is bounded by
-// chunk count and total bytes, dropping the oldest queued chunks under
-// backpressure so a stalled writer never leaks memory.
+// chunk count and total bytes: mouse motion reports coalesce in place and are
+// dropped first under backpressure, while other queued input is never evicted
+// from the middle; when the queue is still full, new chunks are refused at the
+// tail so what the program reads stays a prefix of accepted input.
 type inputQueue struct {
-	mu        sync.Mutex
-	cond      *sync.Cond
-	buf       [][]byte
-	head      int
-	count     int
-	bytes     int
-	maxChunks int
-	maxBytes  int
-	dropped   uint64
-	closed    bool
+	mu          sync.Mutex
+	cond        *sync.Cond
+	buf         []inputChunk
+	head        int
+	count       int
+	bytes       int
+	motionCount int
+	motionBytes int
+	maxChunks   int
+	maxBytes    int
+	dropped     uint64
+	closed      bool
 }
 
 func (q *inputQueue) init() {
@@ -1044,7 +1115,7 @@ func (q *inputQueue) grow() {
 	} else if newCap > capLimit {
 		newCap = capLimit
 	}
-	next := make([][]byte, newCap)
+	next := make([]inputChunk, newCap)
 	if q.count > 0 {
 		first := min(q.count, len(q.buf)-q.head)
 		copy(next, q.buf[q.head:q.head+first])
@@ -1057,43 +1128,145 @@ func (q *inputQueue) grow() {
 }
 
 func (q *inputQueue) popLocked() []byte {
-	p := q.buf[q.head]
-	q.buf[q.head] = nil
+	item := q.buf[q.head]
+	q.buf[q.head] = inputChunk{}
 	q.head++
 	if q.head == len(q.buf) {
 		q.head = 0
 	}
 	q.count--
-	q.bytes -= len(p)
+	q.bytes -= len(item.data)
+	if item.kind == inputMotion {
+		q.motionCount--
+		q.motionBytes -= len(item.data)
+	}
 	if q.count == 0 {
 		q.head = 0
 	}
-	return p
+	return item.data
 }
 
-func (q *inputQueue) push(p []byte) {
-	if len(p) == 0 {
+func (q *inputQueue) appendLocked(item inputChunk) {
+	if q.count == len(q.buf) {
+		q.grow()
+	}
+	tail := (q.head + q.count) % len(q.buf)
+	q.buf[tail] = item
+	q.count++
+	q.bytes += len(item.data)
+	if item.kind == inputMotion {
+		q.motionCount++
+		q.motionBytes += len(item.data)
+	}
+	q.cond.Signal()
+}
+
+// dropMotionLocked removes the oldest queued mouse motion reports while
+// preserving the FIFO order of remaining chunks, stopping once enough returns
+// true or no motion reports remain.
+func (q *inputQueue) dropMotionLocked(enough func() bool) {
+	if q.motionCount == 0 || enough() {
 		return
 	}
+	n := len(q.buf)
+	origCount := q.count
+	write := 0
+	for read := range origCount {
+		item := q.buf[(q.head+read)%n]
+		if item.kind == inputMotion && !enough() {
+			q.bytes -= len(item.data)
+			q.motionBytes -= len(item.data)
+			q.motionCount--
+			q.count--
+			q.dropped++
+			continue
+		}
+		if write != read {
+			q.buf[(q.head+write)%n] = item
+		}
+		write++
+	}
+	for i := write; i < origCount; i++ {
+		q.buf[(q.head+i)%n] = inputChunk{}
+	}
+	if q.count == 0 {
+		q.head = 0
+	}
+}
+
+func (q *inputQueue) push(p []byte) bool {
+	return q.pushKind(p, inputNormal) == pushAccepted
+}
+
+func (q *inputQueue) pushMotion(p []byte) bool {
+	return q.pushKind(p, inputMotion) == pushAccepted
+}
+
+func (q *inputQueue) pushKind(p []byte, kind inputKind) pushResult {
 	q.mu.Lock()
 	q.init()
-	if !q.closed {
-		maxChunks := q.maxChunksLimit()
-		maxBytes := q.maxBytesLimit()
-		for q.count > 0 && (q.count >= maxChunks || q.bytes+len(p) > maxBytes) {
-			q.popLocked()
-			q.dropped++
-		}
-		if q.count == len(q.buf) {
-			q.grow()
-		}
-		tail := (q.head + q.count) % len(q.buf)
-		q.buf[tail] = p
-		q.count++
-		q.bytes += len(p)
-		q.cond.Signal()
+	if q.closed {
+		q.mu.Unlock()
+		return pushClosed
 	}
+	if len(p) == 0 {
+		q.mu.Unlock()
+		return pushAccepted
+	}
+	maxChunks := q.maxChunksLimit()
+	maxBytes := q.maxBytesLimit()
+
+	if kind == inputMotion {
+		// Coalesce consecutive mouse motion reports at the tail in place so
+		// rapid pointer movement does not fill the queue.
+		if q.count > 0 {
+			tailIdx := (q.head + q.count - 1) % len(q.buf)
+			if tail := q.buf[tailIdx]; tail.kind == inputMotion {
+				newBytes := q.bytes - len(tail.data) + len(p)
+				if newBytes <= maxBytes {
+					q.buf[tailIdx].data = p
+					q.bytes = newBytes
+					q.motionBytes += len(p) - len(tail.data)
+					q.dropped++
+					q.mu.Unlock()
+					return pushAccepted
+				}
+			}
+		}
+		fits := func() bool {
+			return q.count < maxChunks && q.bytes+len(p) <= maxBytes
+		}
+		if !fits() {
+			if q.motionCount > 0 && q.count-q.motionCount < maxChunks && q.bytes-q.motionBytes+len(p) <= maxBytes {
+				q.dropMotionLocked(fits)
+			} else {
+				q.dropped++
+				q.mu.Unlock()
+				return pushRefused
+			}
+		}
+		q.appendLocked(inputChunk{data: p, kind: inputMotion})
+		q.mu.Unlock()
+		return pushAccepted
+	}
+
+	fits := func() bool {
+		return q.count == 0 || (q.count < maxChunks && q.bytes+len(p) <= maxBytes)
+	}
+	if !fits() {
+		nonMotionCount := q.count - q.motionCount
+		nonMotionBytes := q.bytes - q.motionBytes
+		if q.motionCount > 0 && (nonMotionCount == 0 || (nonMotionCount < maxChunks && nonMotionBytes+len(p) <= maxBytes)) {
+			q.dropMotionLocked(fits)
+		} else {
+			q.dropped++
+			q.mu.Unlock()
+			return pushRefused
+		}
+	}
+	q.appendLocked(inputChunk{data: p, kind: inputNormal})
 	q.mu.Unlock()
+	return pushAccepted
 }
 
 func (q *inputQueue) close() {
@@ -1103,6 +1276,7 @@ func (q *inputQueue) close() {
 	clear(q.buf)
 	q.buf = nil
 	q.head, q.count, q.bytes = 0, 0, 0
+	q.motionCount, q.motionBytes = 0, 0
 	q.cond.Broadcast()
 	q.mu.Unlock()
 }

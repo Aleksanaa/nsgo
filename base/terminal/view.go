@@ -401,7 +401,7 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 		d.SetFillColor(th.Background).FillRect(0, 0, float32(size.Width), float32(size.Height))
 		return
 	}
-	t.useTheme(th)
+	themeDropped := t.useTheme(th)
 	t.lang = i18n.Language(cx)
 	t.viewResize(gridSize{v.cols, v.rows, int(v.cellW * v.ratio), int(v.cellH * v.ratio)})
 	// A synchronized update shows when it ends, or after a second.
@@ -452,6 +452,9 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 	fr.paint(size)
 	t.rs.Clean()
 	t.rsMu.Unlock()
+	if themeDropped {
+		t.notifyInputDropped()
+	}
 
 	if cols, rows := v.cols, v.rows; v.p.OnSizeChange != nil && [2]int{cols, rows} != v.reported {
 		v.reported = [2]int{cols, rows}
@@ -1206,12 +1209,21 @@ func (v *view) send(k vt.KeyEvent, optionAsAlt bool) {
 		}
 	}
 	v.keys.Sync(t.term, optionAsAlt)
+	var res pushResult
+	sent := false
 	if b := v.keys.Encode(k); len(b) > 0 {
-		t.in.push(append([]byte(nil), b...))
-		t.term.ScrollToBottom()
-		t.term.SetSelection(nil)
+		sent = true
+		res = t.in.pushKind(append([]byte(nil), b...), inputNormal)
+		if res == pushAccepted {
+			t.term.ScrollToBottom()
+			t.term.SetSelection(nil)
+		}
 	}
 	t.mu.Unlock()
+	if sent && res == pushRefused {
+		t.notifyInputDropped()
+		return
+	}
 	t.redraw()
 }
 
@@ -1221,11 +1233,15 @@ func (v *view) focusReport(gained bool) {
 	if t == nil {
 		return
 	}
+	var dropped bool
 	t.mu.Lock()
 	if t.term != nil && t.term.Mode(vt.ModeFocusEvent) {
-		t.in.push(vt.EncodeFocus(gained))
+		dropped = t.in.pushKind(vt.EncodeFocus(gained), inputNormal) == pushRefused
 	}
 	t.mu.Unlock()
+	if dropped {
+		t.notifyInputDropped()
+	}
 	t.redraw()
 }
 

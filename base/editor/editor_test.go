@@ -475,3 +475,116 @@ func TestLanguageFuncRespectsExplicitTabSize(t *testing.T) {
 		t.Fatalf("explicit TabSize=6 after switching to typescript gave %q, want 6 spaces", got)
 	}
 }
+
+func TestRegexReplaceExpandsAgainstFullLine(t *testing.T) {
+	cases := []struct {
+		name  string
+		text  string
+		query string
+		regex bool
+		with  string
+		want  string
+		count int
+	}{
+		{
+			name:  "non-word-boundary-capture",
+			text:  "hello",
+			query: `\B(\w+)`,
+			regex: true,
+			with:  `[$1]`,
+			want:  "h[ello]",
+			count: 1,
+		},
+		{
+			name:  "word-boundary-capture",
+			text:  "x-12",
+			query: `\b-(\d+)`,
+			regex: true,
+			with:  `<$1>`,
+			want:  "x<12>",
+			count: 1,
+		},
+		{
+			name:  "multiple-word-boundary-captures-on-one-line",
+			text:  "a-1 b-2 c-3",
+			query: `\b-(\d+)`,
+			regex: true,
+			with:  `<$1>`,
+			want:  "a<1> b<2> c<3>",
+			count: 3,
+		},
+		{
+			name:  "line-start-anchor-capture-multiline",
+			text:  "foo bar\nbaz qux",
+			query: `^(\w+)`,
+			regex: true,
+			with:  `($1)`,
+			want:  "(foo) bar\n(baz) qux",
+			count: 2,
+		},
+		{
+			name:  "named-group-and-plain-regex-without-assertions",
+			text:  "k=10 m=20",
+			query: `(?P<k>[a-z]+)=(?P<v>\d+)`,
+			regex: true,
+			with:  `${v}:${k}`,
+			want:  "10:k 20:m",
+			count: 2,
+		},
+		{
+			name:  "literal-non-regex-keeps-dollar-sign",
+			text:  "x-12",
+			query: "-12",
+			regex: false,
+			with:  "<$1>",
+			want:  "x<$1>",
+			count: 1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name+"/ReplaceAll", func(t *testing.T) {
+			ref := &editor.Ref{}
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				q := core.NewSignal(cx, editor.Search{Query: tc.query, Regex: tc.regex, CaseSensitive: true})
+				return editor.Editor{
+					Ref:          ref,
+					DefaultValue: tc.text,
+					Search:       q.Get,
+					Style:        core.Style{Width: core.Pt(400), Height: core.Pt(200)},
+				}
+			})
+			app.Settle()
+			n := ref.ReplaceAll(tc.with)
+			app.Settle()
+			if n != tc.count {
+				t.Fatalf("ReplaceAll count = %d, want %d", n, tc.count)
+			}
+			if got := ref.Value(); got != tc.want {
+				t.Fatalf("ReplaceAll value = %q, want %q", got, tc.want)
+			}
+		})
+
+		t.Run(tc.name+"/Replace", func(t *testing.T) {
+			ref := &editor.Ref{}
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				q := core.NewSignal(cx, editor.Search{Query: tc.query, Regex: tc.regex, CaseSensitive: true})
+				return editor.Editor{
+					Ref:          ref,
+					DefaultValue: tc.text,
+					Search:       q.Get,
+					Style:        core.Style{Width: core.Pt(400), Height: core.Pt(200)},
+				}
+			})
+			app.Settle()
+			ref.Run(editor.FindNext)
+			for range tc.count {
+				ref.Replace(tc.with)
+			}
+			app.Settle()
+			if got := ref.Value(); got != tc.want {
+				t.Fatalf("Replace value = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

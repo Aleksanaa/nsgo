@@ -985,6 +985,105 @@ func TestPatchContextLineWithoutFinalLineBreak(t *testing.T) {
 	}
 }
 
+func TestPatchOldSideNoNewlineBeforeAddedLines(t *testing.T) {
+	cases := []struct {
+		name      string
+		patch     string
+		wantOld   string
+		wantNew   string
+		wantHunks int
+		wantAdd   int
+		wantDel   int
+	}{
+		{
+			name:      "add-final-newline",
+			patch:     "diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n",
+			wantOld:   "a",
+			wantNew:   "a\n",
+			wantHunks: 1,
+			wantAdd:   1,
+			wantDel:   1,
+		},
+		{
+			name:      "append-line-after-missing-newline",
+			patch:     "diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n@@ -1 +1,2 @@\n-a\n\\ No newline at end of file\n+a\n+b\n",
+			wantOld:   "a",
+			wantNew:   "a\nb\n",
+			wantHunks: 1,
+			wantAdd:   2,
+			wantDel:   1,
+		},
+		{
+			name:      "both-sides-lack-final-newline",
+			patch:     "diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n",
+			wantOld:   "a",
+			wantNew:   "b",
+			wantHunks: 1,
+			wantAdd:   1,
+			wantDel:   1,
+		},
+		{
+			name:      "trailing-deleted-line-without-newline",
+			patch:     "diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1 @@\n a\n-b\n\\ No newline at end of file\n",
+			wantOld:   "a\nb",
+			wantNew:   "a\n",
+			wantHunks: 1,
+			wantAdd:   0,
+			wantDel:   1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files, err := parsePatch(tc.patch)
+			if err != nil || len(files) != 1 {
+				t.Fatalf("parsePatch: files=%d err=%v", len(files), err)
+			}
+			oldT, newT, _, _ := files[0].texts()
+			if oldT != tc.wantOld || newT != tc.wantNew {
+				t.Fatalf("texts = (%q, %q), want (%q, %q)", oldT, newT, tc.wantOld, tc.wantNew)
+			}
+			if m := newModel(oldT, newT); len(m.hunks) != tc.wantHunks {
+				t.Fatalf("newModel hunks = %d, want %d", len(m.hunks), tc.wantHunks)
+			}
+
+			var stats Stats
+			ref := &Ref{}
+			app := nsgotest.Start(t, func(*core.Scope) core.Node {
+				return DiffView{
+					Ref:           ref,
+					Patch:         func() string { return tc.patch },
+					OnStatsChange: func(s Stats) { stats = s },
+					Style:         core.Style{Width: core.Pt(600), Height: core.Pt(300)},
+				}
+			}, nsgotest.Size(600, 300))
+			app.Settle()
+
+			if stats.Hunks != tc.wantHunks || stats.Added != tc.wantAdd || stats.Deleted != tc.wantDel {
+				t.Fatalf("Patch DiffView stats = %+v, want {Hunks:%d Added:%d Deleted:%d}", stats, tc.wantHunks, tc.wantAdd, tc.wantDel)
+			}
+			if gotOld := strings.Join(ref.v.m.old, ""); gotOld != tc.wantOld {
+				t.Fatalf("DiffView old text = %q, want %q", gotOld, tc.wantOld)
+			}
+			if gotNew := strings.Join(ref.v.m.new, ""); gotNew != tc.wantNew {
+				t.Fatalf("DiffView new text = %q, want %q", gotNew, tc.wantNew)
+			}
+			if tc.name == "append-line-after-missing-newline" {
+				// Side-by-side rows must show 'a' as modified and 'b' as added.
+				var kinds []rowKind
+				for _, r := range ref.v.rows {
+					if r.kind != rowSeparator && r.kind != rowFile {
+						kinds = append(kinds, r.kind)
+					}
+				}
+				if len(kinds) != 2 || kinds[0] != rowModified || kinds[1] != rowAdded {
+					t.Fatalf("rows = %v, want [rowModified, rowAdded]", kinds)
+				}
+			}
+		})
+	}
+}
+
 // Annotations on one line stack in order, each below those before it.
 func TestAnnotationTopsStackInOrder(t *testing.T) {
 	notes := []Annotation{{ID: "first", Side: New, Line: 0}, {ID: "second", Side: New, Line: 0}}

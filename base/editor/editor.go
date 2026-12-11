@@ -1464,8 +1464,32 @@ func (e *ed) replaceAll(with string) int {
 		return 0
 	}
 	edits := make([]edit, len(e.matches))
-	for i, m := range e.matches {
-		edits[i] = edit{from: m.from, to: m.to, text: expand(e.re, e.search.Regex, e.st.line(m.from.line), m, with)}
+	if !e.search.Regex {
+		for i, m := range e.matches {
+			edits[i] = edit{from: m.from, to: m.to, text: with}
+		}
+	} else {
+		cachedLine := -1
+		var line string
+		var submatches [][]int
+		mi := 0
+		for i, m := range e.matches {
+			if m.from.line != cachedLine {
+				cachedLine = m.from.line
+				line = e.st.line(cachedLine)
+				submatches = e.re.FindAllStringSubmatchIndex(line, -1)
+				mi = 0
+			}
+			for mi < len(submatches) && (submatches[mi][0] < m.from.col || (submatches[mi][0] == m.from.col && submatches[mi][1] != m.to.col)) {
+				mi++
+			}
+			text := with
+			if mi < len(submatches) && submatches[mi][0] == m.from.col && submatches[mi][1] == m.to.col {
+				text = string(e.re.ExpandString(nil, with, line, submatches[mi]))
+				mi++
+			}
+			edits[i] = edit{from: m.from, to: m.to, text: text}
+		}
 	}
 	n := len(edits)
 	e.edit(func() []change {

@@ -32,9 +32,9 @@ type patchHunk struct {
 	oldStart, newStart int
 	header             string
 	lines              []string
-	// noEOL marks the old (0) and new (1) sides' last lines as lacking a
-	// line break.
-	noEOL [2]bool
+	// noEOL holds the 1-based index in lines of the old (0) and new (1)
+	// sides' line that lacks a trailing line break (0 means none).
+	noEOL [2]int
 }
 
 // parsePatch reads the files of a unified diff: git diff's and git
@@ -91,14 +91,14 @@ func parsePatch(text string) ([]filePatch, error) {
 		switch {
 		case strings.HasPrefix(line, `\ `):
 			if h != nil && len(h.lines) > 0 {
-				last := h.lines[len(h.lines)-1]
-				switch last[0] {
+				idx := len(h.lines)
+				switch h.lines[idx-1][0] {
 				case '-':
-					h.noEOL[0] = true
+					h.noEOL[0] = idx
 				case '+':
-					h.noEOL[1] = true
+					h.noEOL[1] = idx
 				default:
-					h.noEOL = [2]bool{true, true}
+					h.noEOL = [2]int{idx, idx}
 				}
 			}
 		case strings.HasPrefix(line, "diff --git "):
@@ -311,19 +311,19 @@ func (f filePatch) texts() (old, new string, oldNums, newNums []int) {
 		oi, ni := h.oldStart, h.newStart
 		for k, l := range h.lines {
 			text := l[1:]
-			last := k == len(h.lines)-1
+			lineIdx := k + 1
 			switch l[0] {
 			case '-':
-				o.WriteString(text + eol(last && h.noEOL[0]))
+				o.WriteString(text + eol(lineIdx == h.noEOL[0]))
 				oldNums = append(oldNums, oi)
 				oi++
 			case '+':
-				n.WriteString(text + eol(last && h.noEOL[1]))
+				n.WriteString(text + eol(lineIdx == h.noEOL[1]))
 				newNums = append(newNums, ni)
 				ni++
 			default:
-				o.WriteString(text + eol(last && h.noEOL[0]))
-				n.WriteString(text + eol(last && h.noEOL[1]))
+				o.WriteString(text + eol(lineIdx == h.noEOL[0]))
+				n.WriteString(text + eol(lineIdx == h.noEOL[1]))
 				oldNums, newNums = append(oldNums, oi), append(newNums, ni)
 				oi, ni = oi+1, ni+1
 			}

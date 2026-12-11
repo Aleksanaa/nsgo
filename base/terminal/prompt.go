@@ -400,6 +400,12 @@ func (v *view) movePrompt(col, row int) {
 	if t == nil {
 		return
 	}
+	var dropped bool
+	defer func() {
+		if dropped {
+			t.notifyInputDropped()
+		}
+	}()
 	t.mu.Lock()
 	defer t.redraw()
 	defer t.mu.Unlock()
@@ -422,8 +428,12 @@ func (v *view) movePrompt(col, row int) {
 	v.keys.Sync(t.term, false)
 	data := v.keys.Encode(vt.KeyEvent{Action: vt.KeyPress, Key: key})
 	if len(data) > 0 {
-		t.in.push(bytes.Repeat(data, distance))
-		t.term.SetSelection(nil)
+		res := t.in.pushKind(bytes.Repeat(data, distance), inputNormal)
+		if res == pushRefused {
+			dropped = true
+		} else if res == pushAccepted {
+			t.term.SetSelection(nil)
+		}
 	}
 }
 

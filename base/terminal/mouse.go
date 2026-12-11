@@ -127,15 +127,16 @@ func mouseMods(mods core.Modifiers) vt.Mods {
 }
 
 // reportMouse encodes under t.mu. Cell protocols use cell centers on the integer geometry the ABI takes, avoiding drift from fractional advances. Pixel mode keeps the actual rendered pixels instead.
-func (v *view) reportMouse(action vt.MouseAction, button int, mods core.Modifiers, pos core.Point) {
+// It reports whether non-motion mouse input was refused by a full input queue.
+func (v *view) reportMouse(action vt.MouseAction, button int, mods core.Modifiers, pos core.Point) bool {
 	t := v.t
 	if t.term == nil {
-		return
+		return false
 	}
 	if v.mouse == nil {
 		var err error
 		if v.mouse, err = vt.NewMouseEncoder(); err != nil {
-			return
+			return false
 		}
 	}
 	cw, ch := max(int(v.cellW*v.ratio), 1), max(int(v.cellH*v.ratio), 1)
@@ -148,8 +149,14 @@ func (v *view) reportMouse(action vt.MouseAction, button int, mods core.Modifier
 	}
 	v.mouse.Sync(t.term, width, height, cw, ch, 0, 0, v.mouseHeld != 0)
 	if data := v.mouse.Encode(action, button, mouseMods(mods), x, y); len(data) > 0 {
-		t.Send(data)
+		copied := append([]byte(nil), data...)
+		if action == vt.MouseMotion {
+			t.in.pushMotion(copied)
+			return false
+		}
+		return t.in.pushKind(copied, inputNormal) == pushRefused
 	}
+	return false
 }
 
 func (v *view) mouseDown(e core.MouseButtonEvent) {
@@ -158,6 +165,12 @@ func (v *view) mouseDown(e core.MouseButtonEvent) {
 	if t == nil || !enabled || e.Modifiers.Shift {
 		return
 	}
+	var dropped bool
+	defer func() {
+		if dropped {
+			t.notifyInputDropped()
+		}
+	}()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.term == nil || !t.term.MouseTracking() {
@@ -168,7 +181,7 @@ func (v *view) mouseDown(e core.MouseButtonEvent) {
 		return
 	}
 	v.mouseHeld |= 1 << e.Button
-	v.reportMouse(vt.MousePress, mouseButton(e.Button), e.Modifiers, e.Position)
+	dropped = v.reportMouse(vt.MousePress, mouseButton(e.Button), e.Modifiers, e.Position)
 	t.term.SetSelection(nil)
 	t.redraw()
 }
@@ -178,13 +191,19 @@ func (v *view) mouseUp(e core.MouseButtonEvent) {
 	if t == nil {
 		return
 	}
+	var dropped bool
+	defer func() {
+		if dropped {
+			t.notifyInputDropped()
+		}
+	}()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if v.mouseHeld&(1<<e.Button) == 0 {
 		return
 	}
 	v.mouseHeld &^= 1 << e.Button
-	v.reportMouse(vt.MouseRelease, mouseButton(e.Button), e.Modifiers, e.Position)
+	dropped = v.reportMouse(vt.MouseRelease, mouseButton(e.Button), e.Modifiers, e.Position)
 }
 
 func (v *view) reportMotion(e core.MouseEvent) {
@@ -215,6 +234,12 @@ func (v *view) wheel(e core.WheelEvent) {
 	if t == nil {
 		return
 	}
+	var dropped bool
+	defer func() {
+		if dropped {
+			t.notifyInputDropped()
+		}
+	}()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	mode := v.wheelTarget(enabled)
@@ -243,14 +268,18 @@ func (v *view) wheel(e core.WheelEvent) {
 			if y < 0 {
 				button = vt.WheelUp
 			}
-			v.reportMouse(vt.MousePress, button, e.Modifiers, e.Position)
+			if v.reportMouse(vt.MousePress, button, e.Modifiers, e.Position) {
+				dropped = true
+			}
 		}
 		for range abs(x) {
 			button := vt.WheelRight
 			if x < 0 {
 				button = vt.WheelLeft
 			}
-			v.reportMouse(vt.MousePress, button, e.Modifiers, e.Position)
+			if v.reportMouse(vt.MousePress, button, e.Modifiers, e.Position) {
+				dropped = true
+			}
 		}
 	} else {
 		sequence := "\x1b[B"
@@ -264,7 +293,9 @@ func (v *view) wheel(e core.WheelEvent) {
 			}
 		}
 		for range abs(y) {
-			t.Send([]byte(sequence))
+			if t.in.pushKind([]byte(sequence), inputNormal) == pushRefused {
+				dropped = true
+			}
 		}
 	}
 	t.redraw()

@@ -400,7 +400,7 @@ func (w *blockingWriter) snapshot() [][]byte {
 }
 
 func TestInputQueueBoundedRingBuffer(t *testing.T) {
-	t.Run("chunk-and-byte-caps", func(t *testing.T) {
+	t.Run("chunk-and-byte-caps-preserve-prefix", func(t *testing.T) {
 		const (
 			maxChunks = 32
 			maxBytes  = 512
@@ -414,13 +414,24 @@ func TestInputQueueBoundedRingBuffer(t *testing.T) {
 		}()
 
 		// First write enters w.Write and blocks there.
-		q.push([]byte("first"))
+		if !q.push([]byte("first")) {
+			t.Fatal("initial push refused")
+		}
 		<-w.started
 
 		// Flood 5,000 chunks while the writer is completely stalled.
 		const total = 5000
+		accepted := 0
 		for i := range total {
-			q.push([]byte(fmt.Sprintf("msg-%05d", i))) // 9 bytes each
+			ok := q.push([]byte(fmt.Sprintf("msg-%05d", i))) // 9 bytes each
+			if i < maxChunks {
+				if !ok {
+					t.Fatalf("push %d refused before cap", i)
+				}
+				accepted++
+			} else if ok {
+				t.Fatalf("push %d accepted past chunk cap %d", i, maxChunks)
+			}
 		}
 
 		q.mu.Lock()
@@ -430,8 +441,8 @@ func TestInputQueueBoundedRingBuffer(t *testing.T) {
 		gotDropped := q.dropped
 		q.mu.Unlock()
 
-		if gotCount > maxChunks {
-			t.Fatalf("queued chunks = %d, want <= %d", gotCount, maxChunks)
+		if gotCount != maxChunks || gotCount != accepted {
+			t.Fatalf("queued chunks = %d (accepted %d), want %d", gotCount, accepted, maxChunks)
 		}
 		if gotBytes > maxBytes {
 			t.Fatalf("queued bytes = %d, want <= %d", gotBytes, maxBytes)
@@ -439,13 +450,13 @@ func TestInputQueueBoundedRingBuffer(t *testing.T) {
 		if gotCap > maxChunks {
 			t.Fatalf("ring buffer capacity = %d, want <= %d (backing array leaked)", gotCap, maxChunks)
 		}
-		if gotDropped == 0 {
-			t.Fatal("expected oldest chunks to be dropped under backpressure")
+		if gotDropped != total-maxChunks {
+			t.Fatalf("dropped = %d, want %d", gotDropped, total-maxChunks)
 		}
 
-		// Unblock the writer and verify clean FIFO drain of the most recent chunks.
+		// Unblock the writer and verify clean FIFO drain of the exact oldest prefix.
 		close(w.release)
-		wantLast := fmt.Sprintf("msg-%05d", total-1)
+		wantLast := fmt.Sprintf("msg-%05d", maxChunks-1)
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			if got := w.snapshot(); len(got) > 0 && string(got[len(got)-1]) == wantLast {
@@ -461,29 +472,31 @@ func TestInputQueueBoundedRingBuffer(t *testing.T) {
 		if string(written[0]) != "first" {
 			t.Fatalf("written[0] = %q, want %q", written[0], "first")
 		}
-		// Remaining chunks must be the exact newest gotCount entries in FIFO order.
-		firstKept := total - gotCount
+		// Remaining chunks must be the exact oldest gotCount entries in FIFO order.
 		for i := range gotCount {
-			want := fmt.Sprintf("msg-%05d", firstKept+i)
+			want := fmt.Sprintf("msg-%05d", i)
 			if got := string(written[1+i]); got != want {
 				t.Fatalf("written[%d] = %q, want %q", 1+i, got, want)
 			}
 		}
 
-		// All popped slots must be nilled so byte slices are not retained.
+		// All popped slots must be cleared so byte slices are not retained.
 		q.mu.Lock()
-		if q.count != 0 || q.bytes != 0 || q.head != 0 {
-			t.Fatalf("after drain: count=%d bytes=%d head=%d, want all 0", q.count, q.bytes, q.head)
+		if q.count != 0 || q.bytes != 0 || q.head != 0 || q.motionCount != 0 || q.motionBytes != 0 {
+			t.Fatalf("after drain: count=%d bytes=%d head=%d motionCount=%d motionBytes=%d, want all 0",
+				q.count, q.bytes, q.head, q.motionCount, q.motionBytes)
 		}
 		for i, slot := range q.buf {
-			if slot != nil {
+			if slot.data != nil {
 				t.Fatalf("ring slot %d retained non-nil slice after drain", i)
 			}
 		}
 		q.mu.Unlock()
 
 		// Subsequent writes continue normally after recovery.
-		q.push([]byte("after-unblock"))
+		if !q.push([]byte("after-unblock")) {
+			t.Fatal("push after drain refused")
+		}
 		deadline = time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			if got := w.snapshot(); string(got[len(got)-1]) == "after-unblock" {
@@ -499,7 +512,7 @@ func TestInputQueueBoundedRingBuffer(t *testing.T) {
 		<-done
 	})
 
-	t.Run("byte-cap-evicts-before-chunk-cap", func(t *testing.T) {
+	t.Run("byte-cap-refuses-tail-without-evicting-prefix", func(t *testing.T) {
 		w := &blockingWriter{started: make(chan struct{}), release: make(chan struct{})}
 		q := inputQueue{maxChunks: 1024, maxBytes: 100}
 		done := make(chan struct{})
@@ -511,9 +524,15 @@ func TestInputQueueBoundedRingBuffer(t *testing.T) {
 		q.push([]byte("hold"))
 		<-w.started
 
-		// Push 50 chunks of 30 bytes each; byte cap (100) allows at most 3 queued (90 bytes).
+		// Push 50 chunks of 30 bytes each; byte cap (100) allows only the first 3 (90 bytes).
 		for i := range 50 {
-			q.push(bytes.Repeat([]byte{byte('a' + i%26)}, 30))
+			ok := q.push(bytes.Repeat([]byte{byte('a' + i%26)}, 30))
+			if i < 3 && !ok {
+				t.Fatalf("chunk %d refused before byte cap", i)
+			}
+			if i >= 3 && ok {
+				t.Fatalf("chunk %d accepted past byte cap", i)
+			}
 		}
 		q.mu.Lock()
 		gotCount, gotBytes := q.count, q.bytes
@@ -522,26 +541,50 @@ func TestInputQueueBoundedRingBuffer(t *testing.T) {
 			t.Fatalf("under byte cap: count=%d bytes=%d, want 3 and 90", gotCount, gotBytes)
 		}
 
-		// A single oversized paste evicts prior queued entries and keeps just itself.
+		// A single oversized paste must be refused without evicting prior queued entries.
 		big := bytes.Repeat([]byte("X"), 256)
-		q.push(big)
+		if q.push(big) {
+			t.Fatal("oversized paste accepted when prior input was queued")
+		}
 		q.mu.Lock()
 		gotCount, gotBytes = q.count, q.bytes
 		q.mu.Unlock()
-		if gotCount != 1 || gotBytes != 256 {
-			t.Fatalf("after oversized push: count=%d bytes=%d, want 1 and 256", gotCount, gotBytes)
+		if gotCount != 3 || gotBytes != 90 {
+			t.Fatalf("after refused oversized push: count=%d bytes=%d, want 3 and 90", gotCount, gotBytes)
 		}
 
 		close(w.release)
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			if got := w.snapshot(); len(got) == 2 {
+			if got := w.snapshot(); len(got) == 4 {
 				break
 			}
 			time.Sleep(time.Millisecond)
 		}
-		if got := w.snapshot(); len(got) != 2 || !bytes.Equal(got[1], big) {
-			t.Fatalf("oversized write did not drain cleanly: len=%d", len(got))
+		got := w.snapshot()
+		if len(got) != 4 {
+			t.Fatalf("written len = %d, want 4", len(got))
+		}
+		for i := range 3 {
+			want := bytes.Repeat([]byte{byte('a' + i)}, 30)
+			if !bytes.Equal(got[1+i], want) {
+				t.Fatalf("written[%d] = %q, want %q", 1+i, got[1+i], want)
+			}
+		}
+
+		// Once drained, a single oversized paste into an empty queue succeeds.
+		if !q.push(big) {
+			t.Fatal("oversized paste into empty queue refused")
+		}
+		deadline = time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if got := w.snapshot(); len(got) == 5 {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if got := w.snapshot(); len(got) != 5 || !bytes.Equal(got[4], big) {
+			t.Fatalf("oversized write into empty queue did not drain cleanly: len=%d", len(got))
 		}
 		q.close()
 		<-done
@@ -574,13 +617,284 @@ func TestInputQueueBoundedRingBuffer(t *testing.T) {
 		<-done
 
 		// Writer error closes and clears the queue.
-		q.push([]byte("ignored"))
+		if q.push([]byte("ignored")) {
+			t.Fatal("push after close returned true")
+		}
 		q.mu.Lock()
 		if !q.closed || q.count != 0 || q.bytes != 0 || q.buf != nil {
 			t.Fatalf("after write error: closed=%v count=%d bytes=%d buf=%v", q.closed, q.count, q.bytes, q.buf)
 		}
 		q.mu.Unlock()
 	})
+}
+
+type blockingConn struct {
+	*io.PipeReader
+	show *io.PipeWriter
+	w    *blockingWriter
+}
+
+func newBlockingConn() *blockingConn {
+	r, w := io.Pipe()
+	return &blockingConn{
+		PipeReader: r,
+		show:       w,
+		w:          &blockingWriter{started: make(chan struct{}), release: make(chan struct{})},
+	}
+}
+
+func (c *blockingConn) Write(p []byte) (int, error) { return c.w.Write(p) }
+func (c *blockingConn) Close() error                { return c.show.Close() }
+
+func TestInputQueueBackpressurePreservesPrefixAndCoalescesMotion(t *testing.T) {
+	t.Run("keys-oversized-paste-motion-burst-and-query-reply", func(t *testing.T) {
+		const (
+			maxChunks = 8
+			maxBytes  = 128
+		)
+		w := &blockingWriter{started: make(chan struct{}), release: make(chan struct{})}
+		q := inputQueue{maxChunks: maxChunks, maxBytes: maxBytes}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			q.run(w)
+		}()
+
+		if !q.push([]byte("in-flight")) {
+			t.Fatal("in-flight push failed")
+		}
+		<-w.started
+
+		// Queue typed keys.
+		keys := []string{"c", "d", " ", "b", "u", "i", "\r"}
+		for _, k := range keys {
+			if !q.push([]byte(k)) {
+				t.Fatalf("key %q refused unexpectedly", k)
+			}
+		}
+
+		// Oversized paste (> maxBytes) must be refused and must not evict queued keys.
+		bigPaste := bytes.Repeat([]byte("P"), maxBytes+64)
+		if q.push(bigPaste) {
+			t.Fatal("oversized paste accepted over queued keys")
+		}
+
+		// Burst of mouse motion reports hits maxChunks (7 keys + 1 motion = 8),
+		// coalescing in place instead of evicting any key.
+		for i := range 2000 {
+			motion := []byte(fmt.Sprintf("\x1b[<35;%d;1M", i+1))
+			if !q.pushMotion(motion) {
+				t.Fatalf("motion %d refused while coalescing slot was available", i)
+			}
+		}
+
+		// Query reply arrives while queue is at maxChunks (7 keys + 1 motion).
+		// It must evict the motion report rather than any key or itself.
+		reply := []byte("\x1b[1;1R")
+		if !q.push(reply) {
+			t.Fatal("query reply refused despite queued motion report")
+		}
+
+		// Queue is now full of non-motion input (7 keys + 1 reply = 8 chunks).
+		// Any further motion report or key must be refused at the tail.
+		if q.pushMotion([]byte("\x1b[<35;9999;1M")) {
+			t.Fatal("motion report accepted into full non-motion queue")
+		}
+		if q.push([]byte("late")) {
+			t.Fatal("late key accepted into full queue")
+		}
+
+		close(w.release)
+		want := []string{"in-flight", "c", "d", " ", "b", "u", "i", "\r", "\x1b[1;1R"}
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if len(w.snapshot()) == len(want) {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		got := w.snapshot()
+		if len(got) != len(want) {
+			t.Fatalf("written len = %d, want %d (%q)", len(got), len(want), got)
+		}
+		for i, exp := range want {
+			if string(got[i]) != exp {
+				t.Fatalf("written[%d] = %q, want %q", i, got[i], exp)
+			}
+		}
+
+		q.close()
+		<-done
+	})
+
+	t.Run("three-large-pastes-keep-prefix", func(t *testing.T) {
+		w := &blockingWriter{started: make(chan struct{}), release: make(chan struct{})}
+		var q inputQueue // default 256 KiB byte cap
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			q.run(w)
+		}()
+
+		p1 := bytes.Repeat([]byte("1"), 200<<10)
+		p2 := bytes.Repeat([]byte("2"), 200<<10)
+		p3 := bytes.Repeat([]byte("3"), 100<<10)
+
+		if !q.push(p1) {
+			t.Fatal("paste 1 refused")
+		}
+		<-w.started
+		if !q.push(p2) {
+			t.Fatal("paste 2 refused")
+		}
+		if q.push(p3) {
+			t.Fatal("paste 3 accepted past 256 KiB cap")
+		}
+
+		close(w.release)
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if len(w.snapshot()) == 2 {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		got := w.snapshot()
+		if len(got) != 2 || !bytes.Equal(got[0], p1) || !bytes.Equal(got[1], p2) {
+			t.Fatalf("written pastes = %d chunks, want [paste1, paste2]", len(got))
+		}
+		q.close()
+		<-done
+	})
+
+	t.Run("interleaved-motion-evicted-before-keys-under-wraparound", func(t *testing.T) {
+		w := &blockingWriter{started: make(chan struct{}), release: make(chan struct{})}
+		q := inputQueue{maxChunks: 4, maxBytes: 128}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			q.run(w)
+		}()
+
+		// Advance head so the ring buffer wraps around when full.
+		q.push([]byte("w0"))
+		<-w.started
+
+		if !q.push([]byte("k1")) || !q.pushMotion([]byte("m1")) || !q.push([]byte("k2")) || !q.pushMotion([]byte("m2")) {
+			t.Fatal("initial interleaved pushes failed")
+		}
+		// Queue is full ([k1, m1, k2, m2]). Pushing k3 must drop m1 (oldest motion) first.
+		if !q.push([]byte("k3")) {
+			t.Fatal("k3 refused despite queued motion reports")
+		}
+		// Queue is now [k1, k2, m2, k3]. Pushing k4 must drop m2.
+		if !q.push([]byte("k4")) {
+			t.Fatal("k4 refused despite queued motion report")
+		}
+		// Queue is now [k1, k2, k3, k4] with no motion left; k5 must be refused.
+		if q.push([]byte("k5")) {
+			t.Fatal("k5 accepted when queue full of keys")
+		}
+
+		close(w.release)
+		want := []string{"w0", "k1", "k2", "k3", "k4"}
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if len(w.snapshot()) == len(want) {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		got := w.snapshot()
+		if len(got) != len(want) {
+			t.Fatalf("written len = %d, want %d", len(got), len(want))
+		}
+		for i, exp := range want {
+			if string(got[i]) != exp {
+				t.Fatalf("written[%d] = %q, want %q", i, got[i], exp)
+			}
+		}
+		q.close()
+		<-done
+	})
+}
+
+func TestTerminalBackpressureReportsRefusalAndRingsBell(t *testing.T) {
+	conn := newBlockingConn()
+	var bells atomic.Int32
+	term := protocolTerminal(t, Options{
+		Conn:   conn,
+		OnBell: func() { bells.Add(1) },
+	})
+	defer func() {
+		select {
+		case <-conn.w.release:
+		default:
+			close(conn.w.release)
+		}
+	}()
+
+	// Block the writer goroutine on the first chunk.
+	if !term.Send([]byte("in-flight")) {
+		t.Fatal("in-flight Send returned false")
+	}
+	<-conn.w.started
+
+	// Queue typed keys and a DSR query reply through the emulator.
+	if !term.SendKey("a") {
+		t.Fatal("SendKey(a) returned false")
+	}
+	if !term.SendKey("b") {
+		t.Fatal("SendKey(b) returned false")
+	}
+
+	// Oversized paste (> default 256 KiB) must be refused, leave earlier keys intact, and ring OnBell.
+	if term.Paste(strings.Repeat("X", defaultInputQueueBytes+1024)) {
+		t.Fatal("oversized Paste returned true")
+	}
+	if bells.Load() != 1 {
+		t.Fatalf("bells after refused Paste = %d, want 1", bells.Load())
+	}
+
+	// Burst of mouse motion reports must coalesce without ringing OnBell or evicting keys.
+	for i := range 2000 {
+		term.in.pushMotion([]byte(fmt.Sprintf("\x1b[<35;%d;1M", i+1)))
+	}
+	if bells.Load() != 1 {
+		t.Fatalf("motion burst rang bell: bells = %d, want 1", bells.Load())
+	}
+
+	// Feed a DSR cursor position query (\x1b[6n); WritePTY queues the reply without evicting keys.
+	term.Feed([]byte("\x1b[6n"))
+
+	// Unblock writer and verify keys + query reply arrived in order without loss from the middle.
+	close(conn.w.release)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var combined bytes.Buffer
+		for _, chunk := range conn.w.snapshot() {
+			combined.Write(chunk)
+		}
+		if strings.Contains(combined.String(), "\x1b[1;1R") {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	var combined bytes.Buffer
+	for _, chunk := range conn.w.snapshot() {
+		combined.Write(chunk)
+	}
+	out := combined.String()
+	if !strings.HasPrefix(out, "in-flightab") {
+		t.Fatalf("written stream = %q, want prefix %q", out, "in-flightab")
+	}
+	if !strings.HasSuffix(out, "\x1b[1;1R") {
+		t.Fatalf("written stream = %q, missing trailing DSR reply", out)
+	}
+	if strings.Contains(out, "XXXX") {
+		t.Fatalf("written stream unexpectedly contained refused oversized paste")
+	}
 }
 
 func TestConcurrentSyncOutputAndCloseDuringSlowPaint(t *testing.T) {

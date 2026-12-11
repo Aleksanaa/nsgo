@@ -106,14 +106,19 @@ func matchBefore(matches []span, p pos) int {
 }
 
 // expand is a replacement for match m of re in its line: $1 and ${name}
-// expanded for expressions.
+// expanded for expressions against the full line so zero-width assertions
+// such as \b, \B and ^ see the same context as the original search.
 func expand(re *regexp.Regexp, regex bool, line string, m span, with string) string {
 	if !regex {
 		return with
 	}
-	idx := re.FindStringSubmatchIndex(line[m.from.col:])
-	if idx == nil {
-		return with
+	for _, idx := range re.FindAllStringSubmatchIndex(line, -1) {
+		if idx[0] == m.from.col && idx[1] == m.to.col {
+			return string(re.ExpandString(nil, with, line, idx))
+		}
+		if idx[0] > m.from.col {
+			break
+		}
 	}
-	return string(re.ExpandString(nil, with, line[m.from.col:], idx))
+	return with
 }
