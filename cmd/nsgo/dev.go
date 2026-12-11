@@ -185,6 +185,9 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 	proc := devRunningProcess{stop: func() {}}
 	defer func() { proc.stop() }()
 	header(p.Name, p.Version, "dev "+p.Dev.Target)
+	if p.Dev.Target == "android" {
+		warnAndroidRuntimeDrift(ctx, p)
+	}
 	if opts.devtools {
 		url := srv.pageURL(srv.url(), "/_nsgo/devtools/")
 		note("DevTools %s", link(url))

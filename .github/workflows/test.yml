@@ -513,7 +513,7 @@ jobs:
           set -euo pipefail
           runtime=internal/platform/android/runtime
           .github/scripts/build-android-runtime.sh
-          if ! git diff --quiet -- "$runtime/classes.dex" "$runtime/classes.jar"; then
+          if ! git ls-files --error-unmatch "$runtime/source.sha256" >/dev/null 2>&1 || ! git diff --quiet -- "$runtime/classes.dex" "$runtime/classes.jar" "$runtime/source.sha256"; then
             echo "::notice::The committed Android runtime differs from this commit's Java; the tests use the rebuilt one, which the next release's changelog pull request commits."
           fi
       - name: Keep the built Android runtime
@@ -523,6 +523,7 @@ jobs:
           path: |
             internal/platform/android/runtime/classes.dex
             internal/platform/android/runtime/classes.jar
+            internal/platform/android/runtime/source.sha256
           if-no-files-found: error
           retention-days: 14
   android-emulator-a:

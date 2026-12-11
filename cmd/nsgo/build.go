@@ -73,6 +73,9 @@ func buildAll(ctx context.Context, p *project) error {
 	}
 	started := time.Now()
 	header(p.Name, p.Version, strings.Join(buildTargets, ", "))
+	if slices.ContainsFunc(buildTargets, androidTarget) {
+		warnAndroidRuntimeDrift(ctx, p)
+	}
 	if p.buildAll {
 		// Say what all left out that the build does not add.
 		var out []string

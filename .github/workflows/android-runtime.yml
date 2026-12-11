@@ -1,6 +1,6 @@
 name: Android runtime
 
-# Builds the Android runtime's classes.dex and classes.jar from the Java at the ref it runs on and uploads them as the android-runtime artifact. `go run ./tools/changelog release X.Y.Z` dispatches it on main when the committed runtime is older than its Java and downloads the files into the release's pull request, so a maintainer needs neither a JDK nor the Android SDK; release.yml still refuses a release whose committed runtime differs from its Java.
+# Builds the Android runtime's classes.dex, classes.jar and source.sha256 from the Java at the ref it runs on and uploads them as the android-runtime artifact. `go run ./tools/changelog release X.Y.Z` dispatches it on main when the committed runtime is older than its Java and downloads the files into the release's pull request, so a maintainer needs neither a JDK nor the Android SDK; release.yml still refuses a release whose committed runtime differs from its Java.
 
 on:
   workflow_dispatch:
@@ -30,6 +30,7 @@ jobs:
           path: |
             internal/platform/android/runtime/classes.dex
             internal/platform/android/runtime/classes.jar
+            internal/platform/android/runtime/source.sha256
           if-no-files-found: error
           # The release tool downloads it within minutes; a few days covers a release prepared and resumed later.
           retention-days: 3

@@ -2,36 +2,41 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// The Android runtime's prebuilt files, which pull requests leave alone (AGENTS.md), and what they are built from: build.sh compiles ../java with javac and d8.
+// The Android runtime's prebuilt files, which pull requests leave alone (AGENTS.md), and what they are built from: build.sh compiles ../java with javac and d8 and records their canonical SHA-256 in source.sha256.
 const (
 	runtimeDir      = "internal/platform/android/runtime"
+	runtimeJavaDir  = "internal/platform/android/java"
 	runtimeWorkflow = "android-runtime.yml"
 	runtimeArtifact = "android-runtime"
 	runtimeRepo     = "nsgo-dev/nsgo"
 )
 
 var (
-	runtimeFiles  = []string{"classes.dex", "classes.jar"}
+	runtimeFiles  = []string{"classes.dex", "classes.jar", "source.sha256"}
 	runtimeInputs = []string{
-		"internal/platform/android/java",
+		runtimeJavaDir,
 		runtimeDir + "/build.sh",
 	}
-	// runtimeMagic is how each file starts: a dex's header, and a jar's first zip entry.
+	// runtimeMagic is how each binary file starts: a dex's header, and a jar's first zip entry.
 	runtimeMagic = map[string][]byte{"classes.dex": []byte("dex\n"), "classes.jar": []byte("PK\x03\x04")}
 )
 
-const manualRebuild = "rebuild it by hand instead: run " + runtimeDir + "/build.sh with a JDK 21 and the Android SDK on main's tip and merge classes.dex and classes.jar in a bot/android-runtime pull request, then release with -no-runtime"
+const manualRebuild = "rebuild it by hand instead: run " + runtimeDir + "/build.sh with a JDK 21 and the Android SDK on main's tip and merge classes.dex, classes.jar and source.sha256 in a bot/android-runtime pull request, then release with -no-runtime"
 
 // workflowRun is the part of a GitHub Actions run `gh run list` and `gh run view` report that the rebuild reads.
 type workflowRun struct {
@@ -67,9 +72,9 @@ func newRebuild() *rebuild {
 	return &rebuild{gh: ghCLI{}, sleep: time.Sleep, poll: 10 * time.Second, start: 2 * time.Minute, finish: 30 * time.Minute}
 }
 
-// runtimeStale reports the commits since the runtime was last rebuilt that change what it is built from, newest first, or why it is stale when it was never built. Every rebuild rewrites both files from the same inputs, so the newest commit changing either is the last rebuild.
+// runtimeStale reports the commits since the runtime was last rebuilt that change what it is built from, newest first, or why it is stale when it was never built or its source.sha256 disagrees with internal/platform/android/java.
 //
-// It decides from history rather than by comparing the files with a rebuild, which needs a JDK and the Android SDK; release.yml's check compares them exactly, so a rebuild made from an older main than the one it merged into still stops the release.
+// It checks both Git history (catching build.sh edits) and the canonical Java source hash in source.sha256 (catching drift without needing a JDK or Android SDK); release.yml still rebuilds and compares exact binaries.
 func runtimeStale(root string) (stale bool, why string, err error) {
 	paths := make([]string, len(runtimeFiles))
 	for i, f := range runtimeFiles {
@@ -88,10 +93,80 @@ func runtimeStale(root string) (stale bool, why string, err error) {
 		return false, "", err
 	}
 	changes = strings.TrimSpace(changes)
-	if changes == "" {
-		return false, "", nil
+	if changes != "" {
+		return true, fmt.Sprintf("these commits changed its Java or build inputs after its last rebuild in %.12s:\n%s", last, changes), nil
 	}
-	return true, fmt.Sprintf("these commits changed its Java or build inputs after its last rebuild in %.12s:\n%s", last, changes), nil
+	javaDir := filepath.Join(root, filepath.FromSlash(runtimeJavaDir))
+	if info, statErr := os.Stat(javaDir); statErr == nil && info.IsDir() {
+		sourceHash, err := javaSourceHash(javaDir)
+		if err != nil {
+			return false, "", err
+		}
+		hashPath := filepath.Join(root, filepath.FromSlash(runtimeDir), "source.sha256")
+		data, readErr := os.ReadFile(hashPath)
+		if errors.Is(readErr, os.ErrNotExist) {
+			return true, runtimeDir + "/source.sha256 is missing", nil
+		}
+		if readErr != nil {
+			return false, "", readErr
+		}
+		recorded := strings.ToLower(strings.TrimSpace(string(data)))
+		if !isSHA256Hex(recorded) {
+			return true, fmt.Sprintf("%s/source.sha256 is malformed", runtimeDir), nil
+		}
+		if recorded != sourceHash {
+			return true, fmt.Sprintf("%s/source.sha256 (%.12s) differs from %s (%.12s)", runtimeDir, recorded, runtimeJavaDir, sourceHash), nil
+		}
+	}
+	return false, "", nil
+}
+
+// javaSourceHash computes the canonical SHA-256 of all regular *.java files
+// under javaDir, matching internal/platform/android/runtime/hash.go and build.sh.
+func javaSourceHash(javaDir string) (string, error) {
+	var files []string
+	err := filepath.WalkDir(javaDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() || !d.Type().IsRegular() || !strings.HasSuffix(d.Name(), ".java") {
+			return nil
+		}
+		rel, err := filepath.Rel(javaDir, path)
+		if err != nil {
+			return err
+		}
+		files = append(files, filepath.ToSlash(rel))
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(files) == 0 {
+		return "", fmt.Errorf("no Java source files found under %s", javaDir)
+	}
+	slices.Sort(files)
+	h := sha256.New()
+	var nul = [1]byte{0}
+	for _, rel := range files {
+		h.Write([]byte(rel))
+		h.Write(nul[:])
+		data, err := os.ReadFile(filepath.Join(javaDir, filepath.FromSlash(rel)))
+		if err != nil {
+			return "", err
+		}
+		h.Write(data)
+		h.Write(nul[:])
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func isSHA256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
 }
 
 // refresh leaves a runtime built from HEAD's Java in the working tree: it does nothing when no commit has changed the inputs since the last rebuild, and otherwise dispatches the runtime workflow on main, which must be HEAD, waits for it and copies the files it built over the committed ones.
@@ -204,8 +279,14 @@ func (r *rebuild) install(root string, run workflowRun) error {
 		if err != nil {
 			return fmt.Errorf("the %s artifact of %s: %w", runtimeArtifact, run.URL, err)
 		}
-		if !bytes.HasPrefix(data, runtimeMagic[f]) {
-			return fmt.Errorf("the %s artifact of %s holds a %s that is not one", runtimeArtifact, run.URL, f)
+		if magic, ok := runtimeMagic[f]; ok {
+			if !bytes.HasPrefix(data, magic) {
+				return fmt.Errorf("the %s artifact of %s holds a %s that is not one", runtimeArtifact, run.URL, f)
+			}
+		} else if f == "source.sha256" {
+			if !isSHA256Hex(strings.TrimSpace(string(data))) {
+				return fmt.Errorf("the %s artifact of %s holds a %s that is not a SHA-256 hash", runtimeArtifact, run.URL, f)
+			}
 		}
 		built[f] = data
 	}
@@ -224,7 +305,7 @@ func (r *rebuild) install(root string, run workflowRun) error {
 		fmt.Println("the rebuilt Android runtime is the committed one byte for byte; nothing changed")
 		return nil
 	}
-	fmt.Printf("wrote the rebuilt %s to %s; commit them with the changelog\n", strings.Join(changed, " and "), runtimeDir)
+	fmt.Printf("wrote the rebuilt %s to %s; commit them with the changelog\n", strings.Join(changed, ", "), runtimeDir)
 	return nil
 }
 

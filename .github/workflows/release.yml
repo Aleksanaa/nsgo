@@ -157,6 +157,9 @@ jobs:
           committed="$RUNNER_TEMP/committed"
           mkdir -p "$committed"
           cp "$runtime/classes.dex" "$runtime/classes.jar" "$committed/"
+          if [ -f "$runtime/source.sha256" ]; then
+            cp "$runtime/source.sha256" "$committed/"
+          fi
           # The same build as test.yml's android-runtime job and android-runtime.yml, which also installs the SDK packages the runner image lacks.
           .github/scripts/build-android-runtime.sh
           dexdump=$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -name dexdump | sort -V | tail -n 1)
@@ -165,7 +168,7 @@ jobs:
             exit 1
           fi
 
-          # The jar holds javac's class files, which a JDK 21 compiles the same on any machine, so its entries' checksums of their uncompressed bytes must match exactly; the archive's own bytes are not compared, as they depend on the jar tool's compressor.
+          # The jar holds javac's class files and META-INF/nsgo-runtime.sha256, which a JDK 21 compiles the same on any machine, so its entries' checksums of their uncompressed bytes must match exactly; the archive's own bytes are not compared, as they depend on the jar tool's compressor.
           entries() { unzip -v "$1" | awk 'length($7) == 8 && $7 ~ /^[0-9a-f]+$/ { print $7, $8 }'; }
           # d8 writes its version into the dex and its register allocation and instruction choice change between releases, so the runner's d8 and a maintainer's give different bytes for the same classes. Compare what d8 keeps from the classes instead: every class, its superclass, interfaces and flags, and every field and method with its type and flags. The helper classes d8 adds under com.android.tools.r8 are its own, not the runtime's, and are left out.
           declarations() {
@@ -186,6 +189,11 @@ jobs:
               exit 1
             fi
           done
+          built_hash=$(tr -d '[:space:]' < "$runtime/source.sha256")
+          if [ -z "$built_hash" ]; then
+            echo "::error::The rebuilt runtime's source.sha256 is empty."
+            exit 1
+          fi
           stale=""
           if ! diff -u "$RUNNER_TEMP/committed-jar.txt" "$RUNNER_TEMP/built-jar.txt"; then
             stale="$stale classes.jar"
@@ -193,11 +201,27 @@ jobs:
           if ! diff -u "$RUNNER_TEMP/committed-dex.txt" "$RUNNER_TEMP/built-dex.txt"; then
             stale="$stale classes.dex"
           fi
+          committed_hash=""
+          if [ -f "$committed/source.sha256" ]; then
+            committed_hash=$(tr -d '[:space:]' < "$committed/source.sha256")
+          fi
+          if [ "$committed_hash" != "$built_hash" ]; then
+            echo "source.sha256 mismatch: committed=${committed_hash:-missing} built=$built_hash"
+            stale="$stale source.sha256"
+          fi
+          jar_hash=$(unzip -p "$committed/classes.jar" META-INF/nsgo-runtime.sha256 2>/dev/null | tr -d '[:space:]' || true)
+          if [ "$jar_hash" != "$built_hash" ]; then
+            echo "classes.jar META-INF/nsgo-runtime.sha256 mismatch: committed=${jar_hash:-missing} built=$built_hash"
+            case " $stale " in
+              *" classes.jar "*) ;;
+              *) stale="$stale classes.jar" ;;
+            esac
+          fi
           if [ -n "$stale" ]; then
-            echo "::error title=Stale Android runtime::The committed$stale in $runtime at $GITHUB_SHA was not built from this commit's Java. Run go run ./tools/changelog release on main's tip, which rebuilds both with android-runtime.yml, or rebuild them with $runtime/build.sh on main's tip in a bot/android-runtime pull request; then release the merged commit."
+            echo "::error title=Stale Android runtime::The committed$stale in $runtime at $GITHUB_SHA was not built from this commit's Java ($built_hash). Run go run ./tools/changelog release on main's tip, which rebuilds them with android-runtime.yml, or rebuild them with $runtime/build.sh on main's tip in a bot/android-runtime pull request; then release the merged commit."
             exit 1
           fi
-          echo "The committed Android runtime matches the Java of $GITHUB_SHA."
+          echo "The committed Android runtime matches the Java of $GITHUB_SHA ($built_hash)."
 
   test:
     name: Test

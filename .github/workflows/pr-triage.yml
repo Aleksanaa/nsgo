@@ -210,13 +210,13 @@ jobs:
         with:
           script: |
             const runtime = 'internal/platform/android/runtime';
-            const binaries = [`${runtime}/classes.dex`, `${runtime}/classes.jar`];
+            const artifacts = [`${runtime}/classes.dex`, `${runtime}/classes.jar`, `${runtime}/source.sha256`];
             const { owner, repo } = context.repo;
             const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: context.payload.pull_request.number, per_page: 100 });
-            const changed = files.map((f) => f.filename).filter((name) => binaries.includes(name));
+            const changed = files.map((f) => f.filename).filter((name) => artifacts.includes(name));
             if (changed.length) {
               // A warning while pull requests opened before this check still carry the binaries; it becomes an error once they have merged or dropped them.
-              core.warning(`This pull request changes ${changed.join(' and ')}, which a release's changelog pull request or a bot/android-runtime one rebuilds after merge. Drop them with: git checkout origin/main -- ${binaries.join(' ')}`);
+              core.warning(`This pull request changes ${changed.join(' and ')}, which a release's changelog pull request or a bot/android-runtime one rebuilds after merge. Drop them with: git checkout origin/main -- ${changed.join(' ')}`);
             }
 
   title:

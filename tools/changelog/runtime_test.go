@@ -16,6 +16,7 @@ const (
 	committedJar = "PK\x03\x04committed"
 	builtDex     = "dex\n035 built"
 	builtJar     = "PK\x03\x04built"
+	builtHash    = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
 )
 
 var (
@@ -51,6 +52,15 @@ func buildRuntimeTemplate() (string, error) {
 				runtimeTemplateErr = err
 				return
 			}
+		}
+		hash, err := javaSourceHash(filepath.Join(dir, filepath.FromSlash(runtimeJavaDir)))
+		if err != nil {
+			runtimeTemplateErr = err
+			return
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(runtimeDir), "source.sha256"), []byte(hash+"\n"), 0o644); err != nil {
+			runtimeTemplateErr = err
+			return
 		}
 		for _, args := range [][]string{
 			{"init", "-q", "-b", "main"},
@@ -248,7 +258,14 @@ func TestRuntimeStale(t *testing.T) {
 	check(false, "")
 	commit("change the Java", map[string]string{"internal/platform/android/java/dev/oneo/nsgo/Main.java": "class Main { int x; }\n"})
 	check(true, "change the Java")
+	// Rebuilding dex without updating source.sha256 still flags the hash mismatch.
 	commit("rebuild only the dex", map[string]string{runtimeDir + "/classes.dex": "dex\n035 rebuilt"})
+	check(true, "source.sha256")
+	updatedHash, err := javaSourceHash(filepath.Join(root, filepath.FromSlash(runtimeJavaDir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit("record updated source.sha256", map[string]string{runtimeDir + "/source.sha256": updatedHash + "\n"})
 	check(false, "")
 	for _, input := range []string{runtimeDir + "/build.sh"} {
 		commit("change "+input, map[string]string{input: "changed\n"})
@@ -256,6 +273,11 @@ func TestRuntimeStale(t *testing.T) {
 		commit("rebuild after "+input, map[string]string{runtimeDir + "/classes.jar": "PK\x03\x04" + input})
 		check(false, "")
 	}
+	// Removing source.sha256 on disk makes the runtime stale even without newer Java commits.
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(runtimeDir), "source.sha256")); err != nil {
+		t.Fatal(err)
+	}
+	check(true, "source.sha256 is missing")
 }
 
 func TestRuntimeNeverBuiltIsStale(t *testing.T) {
@@ -300,7 +322,7 @@ func TestReleaseRebuildsStaleRuntime(t *testing.T) {
 		polls:      2,
 		running:    3,
 		conclusion: "success",
-		artifact:   map[string]string{"classes.dex": builtDex, "classes.jar": builtJar},
+		artifact:   map[string]string{"classes.dex": builtDex, "classes.jar": builtJar, "source.sha256": builtHash},
 	}
 	var slept time.Duration
 	if err := release(root, "0.3.0", "2026-12-01", testRebuild(gh, &slept)); err != nil {
@@ -313,6 +335,9 @@ func TestReleaseRebuildsStaleRuntime(t *testing.T) {
 		t.Errorf("slept %v, want 6s: two polls for the run to appear, one while it is queued and three while it runs", slept)
 	}
 	assertRuntime(t, root, builtDex, builtJar)
+	if got := read(t, filepath.Join(root, runtimeDir, "source.sha256")); got != builtHash {
+		t.Errorf("source.sha256 is %q, want %q", got, builtHash)
+	}
 	if got := read(t, filepath.Join(root, changelogFile)); !strings.Contains(got, "\n#### Features\n\n- Add new.\n") {
 		t.Errorf("changelog:\n%s", got)
 	}
@@ -332,6 +357,8 @@ func TestReleaseRefusesWhatItCannotRebuild(t *testing.T) {
 		{"run never listed", func(gh *fakeActions) { gh.polls = 100 }, "appeared within 5s"},
 		{"run never finished", func(gh *fakeActions) { gh.running = 100 }, "did not finish within 20s"},
 		{"artifact without the jar", func(gh *fakeActions) { delete(gh.artifact, "classes.jar") }, "classes.jar"},
+		{"artifact without source.sha256", func(gh *fakeActions) { delete(gh.artifact, "source.sha256") }, "source.sha256"},
+		{"artifact with malformed source.sha256", func(gh *fakeActions) { gh.artifact["source.sha256"] = "not-a-hash\n" }, "holds a source.sha256 that is not a SHA-256 hash"},
 		{"artifact with something else", func(gh *fakeActions) { gh.artifact["classes.dex"] = "<html>" }, "holds a classes.dex that is not one"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -344,7 +371,7 @@ func TestReleaseRefusesWhatItCannotRebuild(t *testing.T) {
 				tip:        tip,
 				newRun:     workflowRun{ID: 1, HeadSHA: tip, Status: "queued", URL: "https://github.com/nsgo-dev/nsgo/actions/runs/1"},
 				conclusion: "success",
-				artifact:   map[string]string{"classes.dex": builtDex, "classes.jar": builtJar},
+				artifact:   map[string]string{"classes.dex": builtDex, "classes.jar": builtJar, "source.sha256": builtHash},
 			}
 			tc.setup(gh)
 			var slept time.Duration
