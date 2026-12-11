@@ -68,6 +68,8 @@ type Options struct {
 	Clock core.Clock
 	// TransitionEnds, when set, takes from the engine as the app starts a function reporting whether a view of the app's waits for its style transition to end before its OnTransitionEnd runs (core.Tree.PendingTransitionEnds), which a step takes Clock's frames for. It may be called on any goroutine but the engine's, and reports false once the engine ended.
 	TransitionEnds func(pending func() bool)
+	// StepFrame, when set, takes from the engine as the app starts a function that runs one display frame across the app's surfaces when any waits for one, stamped with the engine's clock, and waits for the resulting pass to commit before returning whether a frame ran. It may be called on any goroutine but the engine's.
+	StepFrame func(step func() bool)
 	// FPS measures the app with the backend's performance monitor and
 	// logs its readings once a second (nsgo test -fps), where the backend
 	// has one: macOS, iOS, Windows, Linux, Android and the web.
@@ -171,6 +173,13 @@ type OpenLinksSurface interface {
 type MouseButtonSurface interface {
 	MouseDown(at driver.Point, button driver.MouseButton, mods driver.Modifiers) error
 	MouseUp(at driver.Point, button driver.MouseButton, mods driver.Modifiers) error
+}
+
+// PressHoldSurface is a surface that holds a press at a point while during runs
+// once press-down has been delivered and synced to the engine, then releases the
+// press after at least hold has elapsed.
+type PressHoldSurface interface {
+	PressWhile(at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error
 }
 
 // BlurWindowSurface is a surface whose window can lose focus in a test, releasing held keys and mouse buttons as the platform does on focus loss.

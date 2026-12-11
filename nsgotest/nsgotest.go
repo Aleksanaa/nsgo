@@ -1649,7 +1649,12 @@ func (a *App) WaitForGone(selector string, timeout time.Duration) {
 	a.WaitUntil(timeout, func() bool { return len(a.Query(selector)) == 0 })
 }
 
-// WaitUntil settles until cond holds, failing the test after timeout of real time. Headless it advances one frame between checks unless ManualFrames was set; on a target it takes a step's frames between checks, moving the clock only while a style transition waits for its OnTransitionEnd.
+// WaitUntil settles until cond holds, failing the test after timeout. Headless
+// it budgets up to timeout of virtual clock time independently of CPU speed
+// (unless ManualFrames was set) while also waiting up to timeout of real time
+// for work on other goroutines; on a target it waits up to timeout of real time
+// and takes a step's frames between checks, moving the clock only while a style
+// transition waits for its OnTransitionEnd.
 func (a *App) WaitUntil(timeout time.Duration, cond func() bool) {
 	a.t.Helper()
 	if !a.waitUntil(timeout, cond) {
@@ -1660,27 +1665,74 @@ func (a *App) WaitUntil(timeout time.Duration, cond func() bool) {
 // waitUntil is WaitUntil reporting whether cond held before timeout instead of failing, so a caller can say why it did not.
 func (a *App) waitUntil(timeout time.Duration, cond func() bool) bool {
 	a.t.Helper()
-	deadline := time.Now().Add(timeout)
 	clockApp := a
 	if a.owner != nil {
 		clockApp = a.owner
 	}
 	a.Settle()
+	if a.target != nil || clockApp.manualFrames {
+		deadline := time.Now().Add(timeout)
+		for !cond() {
+			if time.Now().After(deadline) {
+				return false
+			}
+			time.Sleep(time.Millisecond)
+			if a.target != nil {
+				a.target.takeFrames()
+			} else {
+				a.Settle()
+			}
+		}
+		return true
+	}
+	frame := clockApp.frameInterval()
+	start := time.Now()
+	wallDeadline := start.Add(timeout)
+	var virtualElapsed time.Duration
 	for !cond() {
-		if time.Now().After(deadline) {
+		if virtualElapsed < timeout {
+			if clockApp.hasVirtualWork() {
+				step := min(frame, timeout-virtualElapsed)
+				clockApp.elapse(step)
+				virtualElapsed += step
+				continue
+			}
+			// No virtual timer, animation, or frame callback is active: wait
+			// for external goroutines on real time, pacing the virtual clock
+			// 1:1 with real elapsed time (up to timeout) so virtual budget is
+			// not burned before an async goroutine posts work that starts a
+			// timer or exit animation.
+			if now := time.Now(); now.Before(wallDeadline) {
+				if behind := min(now.Sub(start), timeout) - virtualElapsed; behind >= frame {
+					step := min(frame, timeout-virtualElapsed)
+					clockApp.elapse(step)
+					virtualElapsed += step
+					continue
+				}
+				time.Sleep(time.Millisecond)
+				a.Settle()
+				continue
+			}
+			step := min(frame, timeout-virtualElapsed)
+			clockApp.elapse(step)
+			virtualElapsed += step
+			continue
+		}
+		if time.Now().After(wallDeadline) {
 			return false
 		}
 		time.Sleep(time.Millisecond)
-		switch {
-		case a.target != nil:
-			a.target.takeFrames()
-		case !clockApp.manualFrames:
-			clockApp.elapse(clockApp.frameInterval())
-		default:
-			a.Settle()
-		}
+		a.Settle()
 	}
 	return true
+}
+
+func (a *App) hasVirtualWork() bool {
+	if a.wantsFrame() || a.hasPendingPosts() || a.hasPlayingAudio() || len(a.PendingNotifications) > 0 || a.surfaceWork() || a.surfaceHasAnyAnimOrMotion() {
+		return true
+	}
+	_, hasTimer := a.Clock.NextDue()
+	return hasTimer
 }
 
 // surfaceEnv is the app's environment env as the platform reports it to surface: a window or a panel that is transparent reports it, as on a compositing desktop, and a window SetWindowEnvironment changed reports its own state. A native window handle and portal parent are each window's own, so the app's is not every window's: one only SetWindowEnvironment gives.

@@ -96,6 +96,10 @@ type target struct {
 	lost string
 	// transitionsEnding is the engine's TransitionEnds, which it sets as the app starts; mu guards it.
 	transitionsEnding func() bool
+	// stepFrames is the engine's StepFrame, which it sets as the app starts; mu guards it.
+	stepFrames func() bool
+	// pressDownWaiters receives press-down readiness notifications for surfaces without testhost.PressHoldSurface; mu guards it.
+	pressDownWaiters []chan struct{}
 	// appScope is the scope the platform renders the app under, on the engine's graph, which App.Post posts to; a.root is the test's own graph, for storage and the model's callbacks. The engine's goroutine sets it, which may be after Open returns, as on Windows and Android.
 	appScope *core.Scope
 	// windowed is set where the host has the app open its windows itself (testhost.WindowHost): the app's own surface, 0, then shows no view, and the model follows the main window, numbered main once its opening came, 0 before and once it closed. The own surface's batches apply aside, for what they ask of the platform and the application menu, which ownMenu keeps. mu guards main.
@@ -248,6 +252,9 @@ func destroys(b *driver.MountBatch) bool {
 
 // surfaceEvent queues edits and input reports alongside the surface's batches.
 func (t *target) surfaceEvent(surface uint32, ev driver.Event) {
+	if ev.Kind == driver.EventPressDown || ev.Kind == driver.EventMouseDown || (ev.Kind == driver.EventTouch && ev.Phase == driver.GestureBegan) {
+		t.signalPressDown()
+	}
 	switch ev.Kind {
 	case driver.EventScroll, driver.EventFocus, driver.EventBlur, driver.EventChangeText, driver.EventSelectionChange:
 	case driver.EventAlert:
@@ -355,6 +362,7 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 		a.releaseSurfaceDrawings()
 	})
 	a.seed()
+	a.start = a.Clock.Now()
 	a.anim = driver.NewAnimator(func(driver.Event) {})
 	t.syncAnswers()
 	opts := a.targetOptions(t)
@@ -473,6 +481,11 @@ func (a *App) targetOptions(t *target) testhost.Options {
 		TransitionEnds: func(pending func() bool) {
 			t.mu.Lock()
 			t.transitionsEnding = pending
+			t.mu.Unlock()
+		},
+		StepFrame: func(step func() bool) {
+			t.mu.Lock()
+			t.stepFrames = step
 			t.mu.Unlock()
 		},
 	}
@@ -939,10 +952,14 @@ func (t *target) takeFrames() {
 		return
 	}
 	limit := t.a.Clock.Now().Add(settleLimit)
+	frame := t.a.frameInterval()
 	for t.a.Clock.Now().Before(limit) {
-		t.a.Clock.Advance(driver.FrameInterval)
-		t.surface.Sync()
+		t.a.Clock.Advance(frame)
+		t.stepFrame()
+		t.syncSurface()
 		t.drain()
+		t.a.stepAllAnim()
+		t.a.syncAllAnim()
 		if !ending() {
 			break
 		}
@@ -950,9 +967,55 @@ func (t *target) takeFrames() {
 	t.settle()
 }
 
-// advance moves the test's clock, which the app's timers run on, by d:
-// a frame at a time, settling between, when run, else at once. The
-// platform's own animations run in real time.
+func (t *target) stepFrame() bool {
+	root := t.root()
+	root.mu.Lock()
+	step := root.stepFrames
+	root.mu.Unlock()
+	if step == nil {
+		return false
+	}
+	return step()
+}
+
+func (t *target) syncSurface() {
+	if t.surface != nil {
+		t.surface.Sync()
+		return
+	}
+	if t.source != nil {
+		t.source.Sync()
+	}
+}
+
+func (t *target) expectPressDown() (<-chan struct{}, func()) {
+	ch := make(chan struct{})
+	t.mu.Lock()
+	t.pressDownWaiters = append(t.pressDownWaiters, ch)
+	t.mu.Unlock()
+	cancel := func() {
+		t.mu.Lock()
+		if i := slices.Index(t.pressDownWaiters, ch); i >= 0 {
+			t.pressDownWaiters = slices.Delete(t.pressDownWaiters, i, i+1)
+		}
+		t.mu.Unlock()
+	}
+	return ch, cancel
+}
+
+func (t *target) signalPressDown() {
+	t.mu.Lock()
+	waiters := t.pressDownWaiters
+	t.pressDownWaiters = nil
+	t.mu.Unlock()
+	for _, ch := range waiters {
+		close(ch)
+	}
+}
+
+// advance moves the test's clock, which the app's timers and deterministic
+// display frames run on, by d: a frame at a time, stepping any pending frame
+// and syncing between steps, when run, else at once.
 func (t *target) advance(d time.Duration, run bool) {
 	if t.owner != nil {
 		t.owner.advance(d, run)
@@ -966,17 +1029,27 @@ func (t *target) advance(d time.Duration, run bool) {
 	}
 	if !run {
 		t.a.Clock.Jump(d)
+		t.stepFrame()
+		t.syncSurface()
+		t.drain()
+		t.a.stepAllAnim()
+		t.a.syncAllAnim()
 		t.settle()
 		return
 	}
+	frame := t.a.frameInterval()
 	for d > 0 {
-		step := min(d, driver.FrameInterval)
+		step := min(d, frame)
 		t.a.Clock.Advance(step)
 		d -= step
-		// What the step's timers posted runs before the next step, so
-		// the timers it sets (an interval's next run) fall due in time.
-		t.surface.Sync()
+		// Drive the pending display frame and wait for the engine's commit so
+		// timers, frame callbacks and layout motions advance deterministically
+		// with the manual clock, matching headless elapse.
+		t.stepFrame()
+		t.syncSurface()
 		t.drain()
+		t.a.stepAllAnim()
+		t.a.syncAllAnim()
 	}
 	t.settle()
 }
@@ -1009,14 +1082,26 @@ func (t *target) press(at driver.Point, hold time.Duration, mods driver.Modifier
 	t.check(t.surface.Press(at, hold, mods))
 }
 
-// pressWhile holds a press for hold, running during once the finger is
-// down.
+// pressWhile holds a press for hold, running during once press-down has been
+// delivered and synced to the engine.
 func (t *target) pressWhile(at driver.Point, hold time.Duration, during func()) {
+	if s, ok := t.surface.(testhost.PressHoldSurface); ok {
+		t.check(s.PressWhile(at, hold, driver.Modifiers{}, during))
+		return
+	}
+	down, cancel := t.root().expectPressDown()
+	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- t.surface.Press(at, hold, driver.Modifiers{}) }()
-	time.Sleep(hold / 2)
-	during()
-	t.check(<-done)
+	select {
+	case <-down:
+		t.syncSurface()
+		during()
+		t.check(<-done)
+	case err := <-done:
+		t.check(err)
+		during()
+	}
 }
 
 func (t *target) rightClick(at driver.Point) { t.check(t.surface.RightClick(at)) }

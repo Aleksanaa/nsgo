@@ -139,3 +139,90 @@ func TestUnreportedFrameWindowCanForwardFrame(t *testing.T) {
 		t.Fatal("a frame forwarded to the first surface did not answer the request")
 	}
 }
+
+func TestManualClockSuppressesPlatformFramesAndStepsDeterministically(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clock := core.NewManualClock(t0)
+	asked := make(chan uint32, 32)
+	app := &recordingFrameWindow{recorder: recorder{mounted: make(chan struct{}, 1)}, next: asked}
+
+	var (
+		rootTimes   []time.Time
+		windowTimes []time.Time
+		stepFn      func() bool
+	)
+	e := Start(app, core.AppRoot(func(cx *core.Scope) {
+		var rootTick func(time.Time)
+		rootTick = func(at time.Time) {
+			rootTimes = append(rootTimes, at)
+			cx.RequestAnimationFrame(rootTick)
+		}
+		cx.RequestAnimationFrame(rootTick)
+
+		cx.SetMainView(func(w *core.Scope) core.Node {
+			var winTick func(time.Time)
+			winTick = func(at time.Time) {
+				windowTimes = append(windowTimes, at)
+				w.RequestAnimationFrame(winTick)
+			}
+			w.RequestAnimationFrame(winTick)
+			return core.View{}
+		})
+	}), Options{
+		Windows:   &core.WindowOptions{Width: 200, Height: 100},
+		Clock:     clock,
+		StepFrame: func(step func() bool) { stepFn = step },
+	})
+	defer e.Close()
+
+	app.wait(t, "main window to open", func() bool {
+		return len(app.items(driver.ItemOpenSurface)) == 1
+	})
+	winID := app.items(driver.ItemOpenSurface)[0].Surface().ID
+	win := &recordingFrameWindow{id: winID, next: asked}
+	winEngine := e.Attach(winID, win)
+	winEngine.SetFrameWindow(true, true)
+	e.Sync()
+
+	if stepFn == nil {
+		t.Fatal("Options.StepFrame did not receive the engine's step function")
+	}
+	if len(asked) != 0 {
+		t.Fatalf("manual clock requested %d asynchronous platform frames, want 0", len(asked))
+	}
+
+	// Simulate asynchronous OS display-link floods on both surfaces: must be ignored.
+	for range 5 {
+		e.Frame()
+		e.FrameAt(time.Now())
+		winEngine.Frame()
+		winEngine.FrameAt(time.Now())
+	}
+	e.Sync()
+	if len(rootTimes) != 0 || len(windowTimes) != 0 {
+		t.Fatalf("suppressed display-link ticks ran frames: root=%d window=%d", len(rootTimes), len(windowTimes))
+	}
+
+	// Step 300ms deterministically at 60 Hz (matching nsgotest.App.Advance).
+	var want []time.Time
+	remaining := 300 * time.Millisecond
+	for remaining > 0 {
+		step := min(remaining, driver.FrameInterval)
+		clock.Advance(step)
+		remaining -= step
+		want = append(want, clock.Now())
+		if !stepFn() {
+			t.Fatalf("StepFrame returned false at %v with active animation frames", clock.Now())
+		}
+	}
+
+	if len(asked) != 0 {
+		t.Fatalf("manual clock requested %d platform frames during stepping, want 0", len(asked))
+	}
+	if !slices.Equal(rootTimes, want) {
+		t.Fatalf("root frame timestamps = %v (n=%d), want %v (n=%d)", rootTimes, len(rootTimes), want, len(want))
+	}
+	if !slices.Equal(windowTimes, want) {
+		t.Fatalf("window frame timestamps = %v (n=%d), want %v (n=%d)", windowTimes, len(windowTimes), want, len(want))
+	}
+}

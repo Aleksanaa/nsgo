@@ -630,3 +630,373 @@ func TestTargetAnswersOnlyThePermissionsTheTestAnswers(t *testing.T) {
 		t.Fatalf("taken = %v, want none left once applied", tg.taken)
 	}
 }
+
+func TestAdvanceDeterministicFramesMatchHeadlessAndTarget(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	spring := core.LayoutTransition{Curve: core.LayoutSpring, Response: 250 * time.Millisecond, DampingRatio: 0.7}
+
+	type result struct {
+		rafTimes    []time.Time
+		tweenValues []float64
+		shownX      core.Points
+	}
+
+	buildView := func(out *result, moveOut **core.Signal[bool], scopeOut **core.Scope) func(*core.Scope) core.Node {
+		return func(cx *core.Scope) core.Node {
+			*scopeOut = cx
+			moved := core.NewSignal(cx, false)
+			*moveOut = moved
+
+			var raf func(time.Time)
+			raf = func(at time.Time) {
+				out.rafTimes = append(out.rafTimes, at)
+				cx.RequestAnimationFrame(raf)
+			}
+			cx.RequestAnimationFrame(raf)
+
+			cx.Tween(0, 100, core.TimingConfig{Duration: 400 * time.Millisecond}, func(v float64) {
+				out.tweenValues = append(out.tweenValues, v)
+			}, nil)
+
+			return core.View{
+				Style: core.Style{Width: core.Pt(400), Height: core.Pt(200)},
+				Children: []core.Node{
+					core.View{
+						TestID: "box",
+						StyleFunc: func() core.Style {
+							left := core.Pt(0)
+							if moved.Get() {
+								left = core.Pt(200)
+							}
+							return core.Style{
+								Position: core.Absolute,
+								Left:     left,
+								Top:      core.Pt(0),
+								Width:    core.Pt(40),
+								Height:   core.Pt(40),
+							}
+						},
+					},
+				},
+			}
+		}
+	}
+
+	// 1. Run headless baseline.
+	var headless result
+	var hMove *core.Signal[bool]
+	var hScope *core.Scope
+	hApp := Start(t, buildView(&headless, &hMove, &hScope), Clock(core.NewManualClock(t0)), Size(400, 200), ManualFrames())
+	hScope.AnimateLayout(core.LayoutAnimation{Update: &spring})
+	hMove.Set(true)
+	hApp.Settle()
+	hApp.Advance(300 * time.Millisecond)
+	headless.shownX = hApp.Find("id:box").ShownFrame.Origin.X
+
+	// 2. Run target-advance path driven by a separate engine goroutine with
+	// ManualClock + StepFrame + Observe (matching engine.Start + testhost).
+	var targeted result
+	var tMove *core.Signal[bool]
+	var tScope *core.Scope
+	tClock := core.NewManualClock(t0)
+
+	tApp := &App{
+		t:     t,
+		Clock: tClock,
+		start: tClock.Now(),
+		size:  driver.Size{Width: 400, Height: 200},
+		views: map[driver.NodeID]*View{},
+		edits: map[driver.NodeID]uint32{},
+		anim:  driver.NewAnimator(func(driver.Event) {}),
+	}
+	tg := &target{a: tApp}
+	tApp.target = tg
+
+	type engineCmd struct {
+		fn        func()
+		stepFrame chan bool
+		syncDone  chan struct{}
+	}
+	queue := make(chan engineCmd, 128)
+	stop := make(chan struct{})
+	mounted := make(chan struct{})
+	go func() {
+		var frameWanted bool
+		root := core.NewRoot(core.RootOptions{
+			CheckCommits: true,
+			Clock:        tClock,
+			Post:         func(fn func()) { queue <- engineCmd{fn: fn} },
+			RequestFrame: func() { frameWanted = true },
+		})
+		defer root.Dispose()
+		tree := core.NewTree(root, core.ApproxTextEngine{})
+		tree.SetViewPacing(false)
+		tree.Resize(driver.Size{Width: 400, Height: 200}, driver.Geometry{})
+		tree.Mount(buildView(&targeted, &tMove, &tScope))
+		if b := tree.Commit(); b != nil {
+			tg.observe(0, b)
+		}
+		close(mounted)
+		for {
+			select {
+			case cmd := <-queue:
+				switch {
+				case cmd.fn != nil:
+					cmd.fn()
+					if b := tree.Commit(); b != nil {
+						tg.observe(0, b)
+					}
+				case cmd.stepFrame != nil:
+					ran := false
+					if frameWanted {
+						frameWanted = false
+						root.RunFrame()
+						ran = true
+					}
+					if b := tree.Commit(); b != nil {
+						tg.observe(0, b)
+					}
+					cmd.stepFrame <- ran
+				case cmd.syncDone != nil:
+					if b := tree.Commit(); b != nil {
+						tg.observe(0, b)
+					}
+					close(cmd.syncDone)
+				}
+			case <-stop:
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() { close(stop) })
+	<-mounted
+
+	syncEngine := func() {
+		done := make(chan struct{})
+		queue <- engineCmd{syncDone: done}
+		<-done
+	}
+	tg.surface = settlingSurface{sync: syncEngine}
+	tg.source = tg.surface
+	tg.stepFrames = func() bool {
+		done := make(chan bool, 1)
+		queue <- engineCmd{stepFrame: done}
+		return <-done
+	}
+	tg.drain()
+
+	queue <- engineCmd{fn: func() {
+		tScope.AnimateLayout(core.LayoutAnimation{Update: &spring})
+		tMove.Set(true)
+	}}
+	syncEngine()
+	tg.drain()
+
+	tApp.Advance(300 * time.Millisecond)
+	targeted.shownX = tApp.Find("id:box").ShownFrame.Origin.X
+
+	if len(headless.rafTimes) != 18 {
+		t.Fatalf("headless RAF frame count = %d, want 18 for 300ms at 60Hz", len(headless.rafTimes))
+	}
+	if !slices.Equal(targeted.rafTimes, headless.rafTimes) {
+		t.Fatalf("target RAF timestamps (%d) != headless (%d):\ntarget:   %v\nheadless: %v",
+			len(targeted.rafTimes), len(headless.rafTimes), targeted.rafTimes, headless.rafTimes)
+	}
+	if !slices.Equal(targeted.tweenValues, headless.tweenValues) {
+		t.Fatalf("target tween values != headless:\ntarget:   %v\nheadless: %v",
+			targeted.tweenValues, headless.tweenValues)
+	}
+	if last := targeted.tweenValues[len(targeted.tweenValues)-1]; last != 75 {
+		t.Fatalf("tween after 300ms of 400ms = %v, want 75", last)
+	}
+	if targeted.shownX != headless.shownX {
+		t.Fatalf("target AnimateLayout ShownFrame.X = %v, want headless %v", targeted.shownX, headless.shownX)
+	}
+}
+
+func TestHeadlessWaitUntilDecouplesVirtualTimeFromCPULoad(t *testing.T) {
+	if onTarget() {
+		t.Skip("checks headless WaitUntil virtual-time budgeting")
+	}
+
+	runScenario := func(t *testing.T, name string, frameDelay time.Duration) {
+		t.Helper()
+		t.Run(name, func(t *testing.T) {
+			startApp := func(t *testing.T) (*App, *atomic.Bool, *atomic.Bool, *atomic.Int32) {
+				t.Helper()
+				var timerDone, animDone atomic.Bool
+				var frames atomic.Int32
+				app := Start(t, func(cx *core.Scope) core.Node {
+					cx.AfterFunc(200*time.Millisecond, func() { timerDone.Store(true) })
+					var tick func(time.Time)
+					tick = func(at time.Time) {
+						frames.Add(1)
+						if frameDelay > 0 {
+							time.Sleep(frameDelay)
+						}
+						if !animDone.Load() {
+							cx.RequestAnimationFrame(tick)
+						}
+					}
+					cx.RequestAnimationFrame(tick)
+					cx.Animate(200*time.Millisecond, core.Linear, func(p float64) {
+						if p >= 1 {
+							animDone.Store(true)
+						}
+					})
+					return core.View{}
+				})
+				return app, &timerDone, &animDone, &frames
+			}
+
+			// 100ms timeout waiting on a 200ms virtual timer/animation must fail
+			// after advancing exactly 100ms of virtual time, even under 25ms/frame load.
+			app100, timerDone100, animDone100, _ := startApp(t)
+			t0 := app100.Clock.Now()
+			if app100.waitUntil(100*time.Millisecond, func() bool { return timerDone100.Load() && animDone100.Load() }) {
+				t.Fatalf("waitUntil(100ms) succeeded for a 200ms timer/animation (virtual elapsed %v)", app100.Clock.Now().Sub(t0))
+			}
+			if got := app100.Clock.Now().Sub(t0); got != 100*time.Millisecond {
+				t.Fatalf("waitUntil(100ms) advanced virtual clock by %v, want 100ms", got)
+			}
+
+			// 250ms timeout waiting on the same 200ms virtual timer/animation must
+			// succeed at 200ms virtual time even when 12 * 25ms = 300ms > 250ms wall time.
+			app250, timerDone250, animDone250, frames250 := startApp(t)
+			t1 := app250.Clock.Now()
+			if !app250.waitUntil(250*time.Millisecond, func() bool { return timerDone250.Load() && animDone250.Load() }) {
+				t.Fatalf("waitUntil(250ms) timed out for a 200ms timer/animation (virtual elapsed %v, frames=%d)", app250.Clock.Now().Sub(t1), frames250.Load())
+			}
+			if elapsed := app250.Clock.Now().Sub(t1); elapsed < 200*time.Millisecond || elapsed > 200*time.Millisecond+driver.FrameInterval {
+				t.Fatalf("waitUntil(250ms) virtual elapsed = %v, want ~200ms", elapsed)
+			}
+		})
+	}
+
+	runScenario(t, "fast_cpu", 0)
+	runScenario(t, "injected_25ms_per_frame_delay", 25*time.Millisecond)
+
+	// A background goroutine that completes after real time and then schedules a
+	// virtual timer must still retain virtual budget to finish that timer.
+	t.Run("async_goroutine_then_virtual_timer", func(t *testing.T) {
+		var done atomic.Bool
+		var scope *core.Scope
+		app := Start(t, func(cx *core.Scope) core.Node {
+			scope = cx
+			return core.View{}
+		})
+		go func() {
+			time.Sleep(60 * time.Millisecond)
+			scope.Post(func() {
+				scope.AfterFunc(200*time.Millisecond, func() { done.Store(true) })
+			})
+		}()
+		app.WaitUntil(time.Second, done.Load)
+	})
+}
+
+type pressHoldRecordingSurface struct {
+	noSurface
+	order []string
+}
+
+func (s *pressHoldRecordingSurface) Sync() {
+	s.order = append(s.order, "sync")
+}
+
+func (s *pressHoldRecordingSurface) PressWhile(_ driver.Point, _ time.Duration, _ driver.Modifiers, during func()) error {
+	s.order = append(s.order, "down")
+	s.Sync()
+	if during != nil {
+		during()
+	}
+	s.order = append(s.order, "up")
+	return nil
+}
+
+type delayedPressSurface struct {
+	noSurface
+	press func(at driver.Point, hold time.Duration, mods driver.Modifiers) error
+	sync  func()
+}
+
+func (s *delayedPressSurface) Press(at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+	return s.press(at, hold, mods)
+}
+
+func (s *delayedPressSurface) Sync() {
+	if s.sync != nil {
+		s.sync()
+	}
+}
+
+func TestTargetPressWhileSynchronizesOnPressDownWithoutSleeping(t *testing.T) {
+	t.Run("PressHoldSurface", func(t *testing.T) {
+		a := Start(t, func(*core.Scope) core.Node { return core.View{} })
+		surf := &pressHoldRecordingSurface{}
+		tg := &target{a: a, surface: surf}
+
+		start := time.Now()
+		tg.pressWhile(driver.Point{X: 10, Y: 10}, 2*time.Second, func() {
+			surf.order = append(surf.order, "during")
+		})
+		if elapsed := time.Since(start); elapsed >= 500*time.Millisecond {
+			t.Fatalf("PressHoldSurface pressWhile slept for %v, want immediate sync", elapsed)
+		}
+		want := []string{"down", "sync", "during", "up"}
+		if !slices.Equal(surf.order, want) {
+			t.Fatalf("order = %v, want %v", surf.order, want)
+		}
+	})
+
+	t.Run("fallback_waits_for_press_down_event_past_half_hold", func(t *testing.T) {
+		a := Start(t, func(*core.Scope) core.Node { return core.View{} })
+		tg := &target{a: a}
+		var mu sync.Mutex
+		var order []string
+		record := func(step string) {
+			mu.Lock()
+			order = append(order, step)
+			mu.Unlock()
+		}
+		duringRan := make(chan struct{})
+		tg.surface = &delayedPressSurface{
+			press: func(_ driver.Point, hold time.Duration, _ driver.Modifiers) error {
+				// Delay press-down past hold/2 to prove pressWhile waits on the
+				// readiness signal rather than a wall-clock sleep(hold/2).
+				time.Sleep(hold/2 + 40*time.Millisecond)
+				record("down")
+				tg.surfaceEvent(0, driver.Event{Kind: driver.EventPressDown})
+				<-duringRan
+				record("up")
+				return nil
+			},
+			sync: func() { record("sync") },
+		}
+
+		tg.pressWhile(driver.Point{X: 10, Y: 10}, 60*time.Millisecond, func() {
+			record("during")
+			close(duringRan)
+		})
+		want := []string{"down", "sync", "during", "up"}
+		if !slices.Equal(order, want) {
+			t.Fatalf("order = %v, want %v", order, want)
+		}
+	})
+
+	t.Run("fallback_immediate_press_does_not_sleep", func(t *testing.T) {
+		a := Start(t, func(*core.Scope) core.Node { return core.View{} })
+		surf := &recordingSurface{}
+		tg := &target{a: a, surface: surf}
+
+		ran := false
+		start := time.Now()
+		tg.pressWhile(driver.Point{X: 5, Y: 5}, 2*time.Second, func() { ran = true })
+		if !ran {
+			t.Fatal("during did not run")
+		}
+		if elapsed := time.Since(start); elapsed >= 500*time.Millisecond {
+			t.Fatalf("fallback pressWhile slept for %v on immediate Press", elapsed)
+		}
+	})
+}

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -174,6 +175,14 @@ func (t *testSurface) postMouse(kind uint, p driver.Point, clicks int, mods driv
 }
 
 func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+	return t.press(at, hold, mods, nil)
+}
+
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
+	return t.press(at, hold, mods, during)
+}
+
+func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
 	t.follow()
 	// The view the window's hit testing finds there: a press of another one starts a new click sequence.
 	var target any
@@ -189,9 +198,26 @@ func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Mod
 	interval := time.Duration(objc.Send[float64](objc.ID(apple.Class("NSEvent")), sel("doubleClickInterval")) * float64(time.Second))
 	clicks := t.clicks.Press(at, target, time.Now(), interval)
 	t.mouseWith(evMoved, at, 0, mods)
-	t.mouseWith(evLeftDown, at, clicks, mods)
+	var downMarker int64
+	onMainSync(func() {
+		t.postMouse(evLeftDown, at, clicks, mods)
+		if during != nil && !t.s.closed {
+			t.markPress()
+			downMarker = int64(t.pressID)
+		}
+	})
+	downAt := time.Now()
+	if during != nil {
+		if downMarker != 0 {
+			t.waitPressMarker(downMarker)
+		}
+		t.Sync()
+		during()
+	}
 	if hold > 0 {
-		time.Sleep(hold + 50*time.Millisecond)
+		if rem := hold + 50*time.Millisecond - time.Since(downAt); rem > 0 {
+			time.Sleep(rem)
+		}
 	}
 	onMainSync(func() {
 		t.postMouse(evLeftUp, at, clicks, mods)
@@ -202,10 +228,24 @@ func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Mod
 	return nil
 }
 
+func (t *testSurface) waitPressMarker(id int64) {
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if pressHandled.Load() >= id {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 const pressMarker int16 = 0x4e53
 
-// These serials belong to AppKit's main thread and follow its shared event queue across windows.
-var pressPosted, pressHandled int
+// pressPosted belongs to AppKit's main thread; pressHandled is written on the
+// main thread and read atomically by PressWhile while waiting for press-down.
+var (
+	pressPosted  int
+	pressHandled atomic.Int64
+)
 
 // markPress posts an event behind the press. The engine can reach its barrier before AppKit delivers the mouse events, so the step also checks this marker when deciding whether the app is quiet.
 func (t *testSurface) markPress() {
@@ -216,7 +256,12 @@ func (t *testSurface) markPress() {
 			if objc.Send[int16](event, sel("subtype")) != pressMarker {
 				return event
 			}
-			pressHandled = max(pressHandled, objc.Send[int](event, sel("data1")))
+			id := int64(objc.Send[int](event, sel("data1")))
+			for cur := pressHandled.Load(); id > cur; cur = pressHandled.Load() {
+				if pressHandled.CompareAndSwap(cur, id) {
+					break
+				}
+			}
 			return 0
 		})
 		nsEvent.Send(sel("addLocalMonitorForEventsMatchingMask:handler:"), uint64(1<<applicationDefined), handler)
@@ -1456,7 +1501,7 @@ func (t *testSurface) Animating() bool {
 		if t.s.tracking {
 			t.pressID = 0
 		}
-		busy = busy || t.pressID > pressHandled
+		busy = busy || int64(t.pressID) > pressHandled.Load()
 	})
 	return busy
 }

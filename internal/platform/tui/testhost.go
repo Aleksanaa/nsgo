@@ -95,11 +95,26 @@ func (t *testSurface) onLoop(fn func()) error {
 }
 
 func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+	return t.press(at, hold, mods, nil)
+}
+
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
+	return t.press(at, hold, mods, during)
+}
+
+func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
 	if err := t.onLoop(func() { t.w.engine.InputModality(driver.ModalityPointer); t.w.tree.mouseDown(at, mods) }); err != nil {
 		return err
 	}
+	downAt := time.Now()
+	if during != nil {
+		t.Sync()
+		during()
+	}
 	if hold > 0 {
-		time.Sleep(hold)
+		if rem := hold - time.Since(downAt); rem > 0 {
+			time.Sleep(rem)
+		}
 	}
 	return t.onLoop(func() { t.w.tree.mouseUp(at, mods) })
 }

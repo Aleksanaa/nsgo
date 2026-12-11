@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 
@@ -84,6 +85,8 @@ var (
 	deviceTouchID int
 	// hidPresses tracks simulator HID press releases across NsgoWindow.sendEvent:, main thread only.
 	hidPresses hidPressTracker
+	// hidTouchDown increments whenever NsgoWindow.sendEvent: delivers a UITouchPhaseBegan touch.
+	hidTouchDown atomic.Uint64
 )
 
 func init() {
@@ -99,17 +102,25 @@ func init() {
 		if touches == 0 {
 			return
 		}
+		began := false
 		ended := false
 		apple.ForEach(touches, func(t objc.ID) {
 			const (
+				phaseBegan     = 0 // UITouchPhaseBegan
 				phaseEnded     = 3 // UITouchPhaseEnded
 				phaseCancelled = 4 // UITouchPhaseCancelled
 			)
 			ph := objc.Send[int](t, sel("phase"))
+			if ph == phaseBegan {
+				began = true
+			}
 			if ph == phaseEnded || ph == phaseCancelled {
 				ended = true
 			}
 		})
+		if began {
+			hidTouchDown.Add(1)
+		}
 		if ended {
 			hidPresses.delivered(uintptr(window))
 		}
@@ -380,17 +391,25 @@ func (t *testSurface) dispatchSyntheticTouch(touchID int, phase driver.GesturePh
 }
 
 func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+	return t.press(at, hold, mods, nil)
+}
+
+func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
+	return t.press(at, hold, mods, during)
+}
+
+func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
 	w, err := t.window()
 	if err != nil {
 		return err
 	}
 	if t.useSimulatorHID() {
-		return t.pressSimulatorHID(w, at, hold, mods)
+		return t.pressSimulatorHID(w, at, hold, mods, during)
 	}
-	return t.pressDevice(w, at, hold, mods)
+	return t.pressDevice(w, at, hold, mods, during)
 }
 
-func (t *testSurface) pressSimulatorHID(w objc.ID, at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+func (t *testSurface) pressSimulatorHID(w objc.ID, at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
 	var held []uint32
 	for _, key := range []struct {
 		usage uint32
@@ -406,8 +425,20 @@ func (t *testSurface) pressSimulatorHID(w objc.ID, at driver.Point, hold time.Du
 			hidKey(w, h, false)
 		}
 	}()
+	beforeDown := hidTouchDown.Load()
 	touch(w, at, down)
-	time.Sleep(max(hold+50*time.Millisecond, 60*time.Millisecond))
+	downAt := time.Now()
+	if during != nil {
+		deadline := time.Now().Add(2 * time.Second)
+		for hidTouchDown.Load() == beforeDown && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		t.Sync()
+		during()
+	}
+	if rem := max(hold+50*time.Millisecond, 60*time.Millisecond) - time.Since(downAt); rem > 0 {
+		time.Sleep(rem)
+	}
 	onMainSync(func() {
 		if hold == 0 && t.s != nil && !t.s.closed && !t.s.ending && len(t.s.alerts) == 0 &&
 			objc.Send[bool](w, selIsKindOf, objc.ID(classWindow)) &&
@@ -422,7 +453,7 @@ func (t *testSurface) pressSimulatorHID(w objc.ID, at driver.Point, hold time.Du
 
 // pressDevice delivers a press on a physical iPhone or Apple TV through UIKit's
 // hit testing, accessibility actions, UIControl actions and NSGo's event dispatch.
-func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration, mods driver.Modifiers) error {
+func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
 	var (
 		pressedView    *view
 		listensTouches bool
@@ -561,7 +592,14 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 		}
 	})
 	if pressedView != nil || listensTouches {
-		time.Sleep(max(hold+50*time.Millisecond, 60*time.Millisecond))
+		downAt := time.Now()
+		if during != nil {
+			t.Sync()
+			during()
+		}
+		if rem := max(hold+50*time.Millisecond, 60*time.Millisecond) - time.Since(downAt); rem > 0 {
+			time.Sleep(rem)
+		}
 		scriptedMainSync(func() {
 			if w == 0 || t.s == nil || t.s.engine == nil {
 				return

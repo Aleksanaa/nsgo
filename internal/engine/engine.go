@@ -219,6 +219,8 @@ type Options struct {
 	Clock core.Clock
 	// TransitionEnds is a test host's (testhost.Options.TransitionEnds): it takes, as the app starts, whether a view of any of its surfaces waits for its style transition to end.
 	TransitionEnds func(pending func() bool)
+	// StepFrame is a test host's (testhost.Options.StepFrame): it takes, as the app starts, a function that deterministically steps one display frame on the engine's clock.
+	StepFrame func(step func() bool)
 	// TestCleanup registers teardown of the graph without running quit handlers.
 	TestCleanup func(func())
 	// Storage keeps the app's entries; in memory for the engine's life
@@ -384,6 +386,7 @@ type runner struct {
 	event             func(uint32, driver.Event)
 	pin               func(driver.Environment) driver.Environment
 	authoredFontSizes bool
+	manualClock       bool
 	raw               driver.Environment // the first surface's last, before pinning
 	host              HostEnvironment
 	messageQueue
@@ -425,13 +428,16 @@ type message struct {
 	// resized are closed once the commit after the resize is mounted.
 	resized []chan struct{}
 	// synced is closed once this pass's commits have been mounted.
-	synced  chan struct{}
-	env     *driver.Environment
-	at      *driver.Event // a press to hit test
-	keyDown *keyDownRequest
-	tokens  *core.Tokens
-	fn      func()
-	fonts   bool
+	synced chan struct{}
+	// stepFrame runs one deterministic display frame on the engine's clock and
+	// reports whether a frame was pending once this pass's commits have mounted.
+	stepFrame *stepFrameRequest
+	env       *driver.Environment
+	at        *driver.Event // a press to hit test
+	keyDown   *keyDownRequest
+	tokens    *core.Tokens
+	fn        func()
+	fonts     bool
 	// attach is the platform of an opened surface; detach ends it.
 	attach Platform
 	detach bool
@@ -447,6 +453,14 @@ type message struct {
 type keyDownRequest struct {
 	event driver.Event
 	done  chan bool
+}
+
+// stepFrameRequest is a deterministic display frame step (StepFrame): done hears
+// once whether a pending frame ran after the pass's commits have mounted, or
+// false if the engine exited first.
+type stepFrameRequest struct {
+	done chan bool
+	ran  bool
 }
 
 // Trace, when set, hears each commit's batch, before the platform, and
@@ -465,6 +479,7 @@ func Start(p Platform, app App, opts Options) *Engine {
 		event:             opts.Event,
 		pin:               opts.Pin,
 		authoredFontSizes: opts.AuthoredFontSizes,
+		manualClock:       opts.Clock != nil,
 		messageQueue: messageQueue{
 			maxBatchMessages: opts.Queue.MaxBatchMessages,
 			maxBatchDuration: opts.Queue.MaxBatchDuration,
@@ -543,6 +558,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	surfaces := map[uint32]*surface{0: {p: p}}
 	var root *core.Scope
 	var pending []chan struct{}
+	var pendingFrames []*stepFrameRequest
 	var taken []message
 	var carry []message
 	report := func(err error) {
@@ -561,6 +577,9 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		e.stop()
 		for _, done := range pending {
 			close(done)
+		}
+		for _, req := range pendingFrames {
+			req.done <- false
 		}
 		for _, m := range taken {
 			discardMessage(m)
@@ -599,10 +618,14 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		driver.SetRecordingsDir(filepath.Join(opts.DataDir, "recordings"))
 	}
 	// frames routes the app tree's frames to a window that can supply them. Every other surface asks its own platform, at its own cadence.
+	// When an explicit Clock is supplied (deterministic test mode), OS display-link requests are suppressed and StepFrame drives frames on the clock.
 	var frames frameRequests
 	requestFrame := func(id uint32) {
 		if id == 0 {
 			frames.wanted = true
+			return
+		}
+		if opts.Clock != nil {
 			return
 		}
 		if s := surfaces[id]; s != nil {
@@ -653,6 +676,9 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	tree.SetTokens(tokens)
 	if opts.TransitionEnds != nil {
 		opts.TransitionEnds(func() bool { return e.transitionsEnding(tree) })
+	}
+	if opts.StepFrame != nil {
+		opts.StepFrame(e.StepFrame)
 	}
 	perf, trace := opts.Perf, Trace
 	// attach makes t's surface p's. A test host's observer may keep a
@@ -768,7 +794,9 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	if commit(start) {
 		e.recordCommit(time.Since(initCommitStart))
 	}
-	frames.request(surfaces)
+	if opts.Clock == nil {
+		frames.request(surfaces)
+	}
 	var scratch []message
 	var queueMore bool
 	for {
@@ -826,6 +854,25 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			switch {
 			case m.synced != nil:
 				continue
+			case m.stepFrame != nil:
+				req := m.stepFrame
+				taken[i].stepFrame = nil
+				pendingFrame := tree.FramePending()
+				if !pendingFrame {
+					for _, t := range tree.Surfaces() {
+						if !t.Closed() && t.FramePending() {
+							pendingFrame = true
+							break
+						}
+					}
+				}
+				if pendingFrame {
+					frames.wanted, frames.driver = false, nil
+					root.RunFrame()
+					req.ran = true
+				}
+				pendingFrames = append(pendingFrames, req)
+				continue
 			case m.frame:
 				// A display's time is on the system clock's base, which an app's own clock does not share.
 				at := m.frameAt
@@ -871,7 +918,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				}
 				attached := attach(tree.Surfaces()[surfaceIndex], opened)
 				taken[i].attach = nil
-				if attached.tree.FramePending() {
+				if opts.Clock == nil && attached.tree.FramePending() {
 					attached.p.RequestFrame()
 				}
 				continue
@@ -918,11 +965,17 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		commitStart := time.Now()
 		committed := commit(start)
 		commitDur := time.Since(commitStart)
-		frames.request(surfaces)
+		if opts.Clock == nil {
+			frames.request(surfaces)
+		}
 		for _, done := range pending {
 			close(done)
 		}
 		pending = pending[:0]
+		for _, req := range pendingFrames {
+			req.done <- req.ran
+		}
+		pendingFrames = pendingFrames[:0]
 		clear(taken)
 		scratch = taken[:0]
 		taken = nil
@@ -953,6 +1006,9 @@ func discardMessage(m message) {
 	}
 	if m.synced != nil {
 		close(m.synced)
+	}
+	if m.stepFrame != nil {
+		m.stepFrame.done <- false
 	}
 	if m.hidden != nil {
 		close(m.hidden)
@@ -1050,7 +1106,7 @@ func (e *Engine) enqueue(m message) bool {
 	if !merged {
 		seq := e.headSeq + uint64(len(e.queue)-e.head)
 		e.queue = append(e.queue, m)
-		if m.synced != nil {
+		if m.synced != nil || m.stepFrame != nil {
 			e.syncCount++
 		}
 		if !barrier && key.kind != coalesceNone {
@@ -1107,12 +1163,12 @@ func (e *Engine) takeBatch(dst []message) (batch []message, more bool) {
 		hitCountBudget = true
 	}
 
-	// Stop the batch right after a Sync fence so the pass commits strictly what
-	// preceded Sync and subsequent frames or events run in a fresh pass.
+	// Stop the batch right after a Sync or StepFrame fence so the pass commits
+	// strictly what preceded it and subsequent frames or events run in a fresh pass.
 	hitSync := false
 	if e.syncCount > 0 {
 		for i := 0; i < n; i++ {
-			if e.queue[e.head+i].synced != nil {
+			if e.queue[e.head+i].synced != nil || e.queue[e.head+i].stepFrame != nil {
 				n = i + 1
 				hitSync = true
 				hitCountBudget = false
@@ -1402,7 +1458,29 @@ func (e *Engine) transitionsEnding(tree *core.Tree) bool {
 
 // Frame reports that the display frame the app asked for has begun. The
 // engine runs the callbacks waiting for it on its goroutine, then commits.
-func (e *Engine) Frame() { e.push(message{surface: e.surface, frame: true}) }
+// When Options.Clock is set, asynchronous platform ticks are suppressed so
+// tests can step frames deterministically via StepFrame.
+func (e *Engine) Frame() {
+	if e.manualClock {
+		return
+	}
+	e.push(message{surface: e.surface, frame: true})
+}
+
+// StepFrame runs one display frame across the app's surfaces if any awaits
+// one, stamping it with the engine's clock, and waits for the resulting pass
+// to commit before returning whether a frame ran. It must not be called from
+// the engine goroutine.
+func (e *Engine) StepFrame() bool {
+	req := &stepFrameRequest{done: make(chan bool, 1)}
+	e.push(message{surface: e.surface, stepFrame: req})
+	select {
+	case ran := <-req.done:
+		return ran
+	case <-e.exited:
+		return false
+	}
+}
 
 // Remount recreates this surface's native views from the current graph. The optional before callback runs on the engine goroutine immediately before its complete batch is mounted, so a platform can reset its native tree in the same ordered stream. Components and their state remain alive.
 func (e *Engine) Remount(before func()) {
@@ -1412,8 +1490,11 @@ func (e *Engine) Remount(before func()) {
 	e.push(message{surface: e.surface, remount: before})
 }
 
-// FrameAt is Frame for a frame whose time the display gave, on time.Now's base: when it shows, or when it began where the platform tells no more (core.Scope.RunFrameAt). driver.DisplayTime brings a platform's timestamp to that base.
+// FrameAt is Frame for a frame whose time the display gave, on time.Now's base: when it shows, or when it began where the platform tells no more (core.Scope.RunFrameAt). driver.DisplayTime brings a platform's timestamp to that base. When Options.Clock is set, asynchronous platform ticks are suppressed in favor of StepFrame.
 func (e *Engine) FrameAt(at time.Time) {
+	if e.manualClock {
+		return
+	}
 	e.push(message{surface: e.surface, frame: true, frameAt: at})
 }
 

@@ -346,6 +346,8 @@ func classifyMessage(m message) (MessageClass, coalesceKey, bool) {
 	switch {
 	case m.synced != nil:
 		return MessageLifecycle, coalesceKey{}, true
+	case m.stepFrame != nil:
+		return MessageLifecycle, coalesceKey{}, true
 	case m.hidden != nil:
 		return MessageLifecycle, coalesceKey{}, true
 	case m.attach != nil:

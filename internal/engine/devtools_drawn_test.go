@@ -33,46 +33,34 @@ func TestEngineAuditRequestsFramesDuringTransformTransition(t *testing.T) {
 	})
 	defer e.Close()
 	e.Sync()
-	select {
-	case <-p.frames:
+	if e.StepFrame() {
 		t.Fatal("idle audit requested a display frame")
-	default:
 	}
 
 	scope.Post(func() { tx.Set(100) })
 	e.Sync()
-	select {
-	case <-p.frames:
-	default:
-		t.Fatal("transform transition did not request a display frame for the audit")
-	}
 
 	// Step halfway through the transition: audit redraws and requests another frame.
 	p.mu.Lock()
 	beforeBatches := len(p.batches)
 	p.mu.Unlock()
 	clock.Advance(50 * time.Millisecond)
-	e.Frame()
-	e.Sync()
+	if !e.StepFrame() {
+		t.Fatal("transform transition did not request a display frame for the audit")
+	}
 	p.mu.Lock()
 	afterBatches := len(p.batches)
 	p.mu.Unlock()
 	if afterBatches <= beforeBatches {
 		t.Fatal("expected audit redraw batch at midpoint of transition")
 	}
-	select {
-	case <-p.frames:
-	default:
-		t.Fatal("expected another frame request while transition is still active")
-	}
 
 	// Step to the end of the transition: audit redraws final box and stops requesting frames.
 	clock.Advance(50 * time.Millisecond)
-	e.Frame()
-	e.Sync()
-	select {
-	case <-p.frames:
+	if !e.StepFrame() {
+		t.Fatal("expected another frame request while transition is still active")
+	}
+	if e.StepFrame() {
 		t.Fatal("settled transition requested another frame")
-	default:
 	}
 }

@@ -268,7 +268,10 @@ func TestFramesFollowThePlatform(t *testing.T) {
 	}
 }
 
-// A frame the display timed runs the app's callbacks at the display's time on the system clock, and at the app's own clock's time under one of its own, whose base the display's time does not share.
+// A frame the display timed runs the app's callbacks at the display's time on
+// the system clock. Under an explicit Clock, asynchronous display-link requests
+// and Frame/FrameAt ticks are suppressed and StepFrame stamps frames with the
+// app's own clock.
 func TestFrameAtGivesTheDisplaysTime(t *testing.T) {
 	start := func(clock core.Clock) (*Engine, *recorder, chan time.Time) {
 		p := &recorder{mounted: make(chan struct{}, 1), frames: make(chan struct{}, 4)}
@@ -278,10 +281,19 @@ func TestFrameAtGivesTheDisplaysTime(t *testing.T) {
 			return core.View{}
 		}, Options{Clock: clock})
 		<-p.mounted
-		select {
-		case <-p.frames:
-		case <-time.After(5 * time.Second):
-			t.Fatal("the app asked for no display frame")
+		if clock == nil {
+			select {
+			case <-p.frames:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the app asked for no display frame")
+			}
+		} else {
+			e.Sync()
+			select {
+			case <-p.frames:
+				t.Fatal("manual clock unexpectedly asked the platform for an asynchronous display frame")
+			default:
+			}
 		}
 		return e, p, seen
 	}
@@ -306,7 +318,18 @@ func TestFrameAtGivesTheDisplaysTime(t *testing.T) {
 	clock := core.NewManualClock(time.Unix(100, 0))
 	e, _, seen = start(clock)
 	defer e.Close()
+	// Asynchronous OS display-link ticks are suppressed under Options.Clock.
+	e.Frame()
 	e.FrameAt(shown)
+	e.Sync()
+	select {
+	case at := <-seen:
+		t.Fatalf("suppressed Frame/FrameAt unexpectedly ran callback at %v", at)
+	default:
+	}
+	if !e.StepFrame() {
+		t.Fatal("StepFrame reported no pending frame")
+	}
 	if at := wait(seen); !at.Equal(clock.Now()) {
 		t.Errorf("under the app's clock the frame's time = %v, want the clock's %v", at, clock.Now())
 	}
