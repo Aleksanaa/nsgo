@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -760,5 +762,234 @@ func TestDataTableSortControlTakesATapOnPhones(t *testing.T) {
 	app.Drag("id:resize:symbol", core.Point{X: 20})
 	if len(resized) == 0 || resized[len(resized)-1] != "symbol 116" {
 		t.Fatalf("dragging sortable column resize handle: resized = %v, want symbol 116", resized)
+	}
+}
+
+func makeColumns(n int) []datatable.Column {
+	cols := make([]datatable.Column, n)
+	for i := range cols {
+		k := "c" + strconv.Itoa(i)
+		cols[i] = datatable.Column{Key: k, Title: k, Width: 100}
+	}
+	return cols
+}
+
+func TestDataTableCopyCapsMultiSelectWideRowAndColumn(t *testing.T) {
+	desktop := nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop})
+
+	t.Run("MultiSelect1MRowsCellCap", func(t *testing.T) {
+		var (
+			ref   datatable.Ref
+			calls int
+		)
+		cols := makeColumns(20)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return datatable.DataTable{
+				TestID:      "table",
+				Ref:         &ref,
+				MultiSelect: true,
+				Columns:     func() []datatable.Column { return cols },
+				RowCount:    func() int { return 1_000_000 },
+				Text: func(row, col int) string {
+					calls++
+					return "x"
+				},
+				Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)},
+			}
+		}, nsgotest.Size(400, 300), desktop)
+		app.Focus("id:table")
+		app.Key("down")
+		app.Key("shift+end")
+		calls = 0
+		ref.Copy()
+		app.Settle()
+		if calls != 1_000_000 {
+			t.Fatalf("MultiSelect 1M×20 copy read %d cells, want 1000000 (50000 rows × 20 cols)", calls)
+		}
+		if lines := strings.Count(app.Clipboard, "\n") + 1; lines != 50_000 {
+			t.Fatalf("MultiSelect 1M×20 copied %d lines, want 50000", lines)
+		}
+	})
+
+	t.Run("MultiSelect1MRowsRowCap", func(t *testing.T) {
+		var (
+			ref   datatable.Ref
+			calls int
+		)
+		cols := makeColumns(2)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return datatable.DataTable{
+				TestID:      "table",
+				Ref:         &ref,
+				MultiSelect: true,
+				Columns:     func() []datatable.Column { return cols },
+				RowCount:    func() int { return 1_000_000 },
+				Text: func(row, col int) string {
+					calls++
+					return "x"
+				},
+				Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)},
+			}
+		}, nsgotest.Size(400, 300), desktop)
+		app.Focus("id:table")
+		app.Key("down")
+		app.Key("shift+end")
+		calls = 0
+		ref.Copy()
+		app.Settle()
+		if calls != 200_000 {
+			t.Fatalf("MultiSelect 1M×2 copy read %d cells, want 200000 (100000 rows × 2 cols)", calls)
+		}
+		if lines := strings.Count(app.Clipboard, "\n") + 1; lines != 100_000 {
+			t.Fatalf("MultiSelect 1M×2 copied %d lines, want 100000", lines)
+		}
+	})
+
+	t.Run("SingleRow100kColumnsCap", func(t *testing.T) {
+		var (
+			ref   datatable.Ref
+			calls int
+		)
+		cols := makeColumns(100_000)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return datatable.DataTable{
+				TestID:   "table",
+				Ref:      &ref,
+				Columns:  func() []datatable.Column { return cols },
+				RowCount: func() int { return 5 },
+				Text: func(row, col int) string {
+					calls++
+					return "x"
+				},
+				Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)},
+			}
+		}, nsgotest.Size(400, 300), desktop)
+		ref.Select(datatable.Selection{Row: 0, Column: -1})
+		app.Settle()
+		calls = 0
+		ref.Copy()
+		app.Settle()
+		if calls != 10_000 {
+			t.Fatalf("selRow on 100k columns read %d cells, want 10000", calls)
+		}
+		if gotCols := strings.Count(app.Clipboard, "\t") + 1; gotCols != 10_000 {
+			t.Fatalf("selRow on 100k columns copied %d columns, want 10000", gotCols)
+		}
+	})
+
+	t.Run("MultiSelectWide100kColumnsCap", func(t *testing.T) {
+		var (
+			ref   datatable.Ref
+			calls int
+		)
+		cols := makeColumns(100_000)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return datatable.DataTable{
+				TestID:      "table",
+				Ref:         &ref,
+				MultiSelect: true,
+				Columns:     func() []datatable.Column { return cols },
+				RowCount:    func() int { return 200 },
+				Text: func(row, col int) string {
+					calls++
+					return "x"
+				},
+				Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)},
+			}
+		}, nsgotest.Size(400, 300), desktop)
+		app.Focus("id:table")
+		app.Key("down")
+		app.Key("shift+end")
+		calls = 0
+		ref.Copy()
+		app.Settle()
+		if calls != 1_000_000 {
+			t.Fatalf("MultiSelect 200×100k read %d cells, want 1000000 (100 rows × 10000 cols)", calls)
+		}
+		if lines := strings.Count(app.Clipboard, "\n") + 1; lines != 100 {
+			t.Fatalf("MultiSelect 200×100k copied %d lines, want 100", lines)
+		}
+	})
+
+	t.Run("SingleColumn1MRowsCap", func(t *testing.T) {
+		var (
+			ref   datatable.Ref
+			calls int
+		)
+		cols := makeColumns(3)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return datatable.DataTable{
+				TestID:   "table",
+				Ref:      &ref,
+				Columns:  func() []datatable.Column { return cols },
+				RowCount: func() int { return 1_000_000 },
+				Text: func(row, col int) string {
+					calls++
+					return "x"
+				},
+				Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)},
+			}
+		}, nsgotest.Size(400, 300), desktop)
+		ref.Select(datatable.Selection{Row: -1, Column: 0})
+		app.Settle()
+		calls = 0
+		ref.Copy()
+		app.Settle()
+		if calls != 100_000 {
+			t.Fatalf("selColumn on 1M rows read %d cells, want 100000", calls)
+		}
+		if lines := strings.Count(app.Clipboard, "\n") + 1; lines != 100_000 {
+			t.Fatalf("selColumn on 1M rows copied %d lines, want 100000", lines)
+		}
+	})
+}
+
+func TestDataTableMultiSelectResizeAppendAndShrink(t *testing.T) {
+	var (
+		ref   datatable.Ref
+		count *core.Signal[int]
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		count = core.NewSignal(cx, 200_000)
+		return datatable.DataTable{
+			TestID:      "table",
+			Ref:         &ref,
+			MultiSelect: true,
+			Columns:     func() []datatable.Column { return tableColumns(5) },
+			RowCount:    count.Get,
+			Text:        func(row, col int) string { return fmt.Sprintf("R%dC%d", row, col) },
+			Style:       core.Style{Width: core.Pt(400), Height: core.Pt(300)},
+		}
+	}, nsgotest.Size(400, 300), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	app.Press("text:R0C1")
+	app.Key("shift+end")
+	got := ref.SelectedRows()
+	if len(got) != 200_000 || got[0] != 0 || got[len(got)-1] != 199_999 {
+		t.Fatalf("after Shift+End: len=%d, want 200000", len(got))
+	}
+
+	// Column resize preserves the 200k-row selection.
+	ref.SetColumnWidth("c1", 180)
+	app.Settle()
+	got = ref.SelectedRows()
+	if len(got) != 200_000 || got[0] != 0 || got[len(got)-1] != 199_999 {
+		t.Fatalf("after column resize: len=%d, want 200000", len(got))
+	}
+
+	// Appending rows preserves the 200k-row selection.
+	app.Post(func() { count.Set(200_005) })
+	app.Settle()
+	got = ref.SelectedRows()
+	if len(got) != 200_000 || got[0] != 0 || got[len(got)-1] != 199_999 {
+		t.Fatalf("after appending rows: len=%d, want 200000", len(got))
+	}
+
+	// Shrinking rows clamps the selection cleanly.
+	app.Post(func() { count.Set(50_000) })
+	app.Settle()
+	got = ref.SelectedRows()
+	if len(got) != 50_000 || got[0] != 0 || got[len(got)-1] != 49_999 {
+		t.Fatalf("after shrinking rows: len=%d, want 50000", len(got))
 	}
 }

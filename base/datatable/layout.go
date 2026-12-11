@@ -413,6 +413,274 @@ func clampSel(s tableSel, a selectable, rows, columns int) tableSel {
 	return s
 }
 
+// rowSpan is a non-empty half-open range of selected rows [start, end).
+type rowSpan struct {
+	start, end int
+}
+
+func compareRowSpan(sp rowSpan, row int) int {
+	if sp.end <= row {
+		return -1
+	}
+	if sp.start > row {
+		return 1
+	}
+	return 0
+}
+
+// rowSelection is a sorted set of non-negative row indexes stored as minimal
+// coalesced half-open spans.
+type rowSelection struct {
+	spans []rowSpan
+	count int
+}
+
+func (s rowSelection) len() int { return s.count }
+
+func (s rowSelection) contains(row int) bool {
+	if row < 0 || len(s.spans) == 0 {
+		return false
+	}
+	_, found := slices.BinarySearchFunc(s.spans, row, compareRowSpan)
+	return found
+}
+
+func (s rowSelection) equal(other rowSelection) bool {
+	return s.count == other.count && slices.Equal(s.spans, other.spans)
+}
+
+// equalRows reports whether rows is strictly ascending, below limit, and
+// identical to s.
+func (s rowSelection) equalRows(rows []int, limit int) bool {
+	if len(rows) != s.count {
+		return false
+	}
+	if len(rows) == 0 {
+		return true
+	}
+	if s.spans[len(s.spans)-1].end > limit {
+		return false
+	}
+	idx := 0
+	for _, sp := range s.spans {
+		for r := sp.start; r < sp.end; r++ {
+			if rows[idx] != r {
+				return false
+			}
+			idx++
+		}
+	}
+	return true
+}
+
+func (s rowSelection) slice() []int {
+	if s.count == 0 {
+		return nil
+	}
+	out := make([]int, s.count)
+	idx := 0
+	for _, sp := range s.spans {
+		for r := sp.start; r < sp.end; r++ {
+			out[idx] = r
+			idx++
+		}
+	}
+	return out
+}
+
+// clamp drops every row >= limit from s in place, reporting whether s changed.
+func (s *rowSelection) clamp(limit int) bool {
+	if len(s.spans) == 0 {
+		return false
+	}
+	if limit <= 0 {
+		*s = rowSelection{}
+		return true
+	}
+	if s.spans[len(s.spans)-1].end <= limit {
+		return false
+	}
+	i, _ := slices.BinarySearchFunc(s.spans, limit, func(sp rowSpan, target int) int {
+		if sp.end <= target {
+			return -1
+		}
+		if sp.start >= target {
+			return 1
+		}
+		return 0
+	})
+	if i == 0 && s.spans[0].start >= limit {
+		*s = rowSelection{}
+		return true
+	}
+	var kept int
+	if i < len(s.spans) && s.spans[i].start < limit {
+		if i < len(s.spans)-1-i {
+			for j := range i {
+				kept += s.spans[j].end - s.spans[j].start
+			}
+			kept += limit - s.spans[i].start
+		} else {
+			dropped := s.spans[i].end - limit
+			for j := i + 1; j < len(s.spans); j++ {
+				dropped += s.spans[j].end - s.spans[j].start
+			}
+			kept = s.count - dropped
+		}
+		s.spans = s.spans[: i+1 : i+1]
+		s.spans[i].end = limit
+	} else {
+		if i < len(s.spans)-i {
+			for j := range i {
+				kept += s.spans[j].end - s.spans[j].start
+			}
+		} else {
+			dropped := 0
+			for j := i; j < len(s.spans); j++ {
+				dropped += s.spans[j].end - s.spans[j].start
+			}
+			kept = s.count - dropped
+		}
+		s.spans = s.spans[:i:i]
+	}
+	s.count = kept
+	return true
+}
+
+func (s rowSelection) toggle(row, limit int) rowSelection {
+	if row < 0 || row >= limit {
+		return s
+	}
+	i, found := slices.BinarySearchFunc(s.spans, row, compareRowSpan)
+	if found {
+		sp := s.spans[i]
+		var next []rowSpan
+		switch {
+		case sp.start == row && sp.end == row+1:
+			if len(s.spans) > 1 {
+				next = make([]rowSpan, 0, len(s.spans)-1)
+				next = append(next, s.spans[:i]...)
+				next = append(next, s.spans[i+1:]...)
+			}
+		case sp.start == row:
+			next = slices.Clone(s.spans)
+			next[i].start = row + 1
+		case sp.end == row+1:
+			next = slices.Clone(s.spans)
+			next[i].end = row
+		default:
+			next = make([]rowSpan, 0, len(s.spans)+1)
+			next = append(next, s.spans[:i]...)
+			next = append(next, rowSpan{start: sp.start, end: row}, rowSpan{start: row + 1, end: sp.end})
+			next = append(next, s.spans[i+1:]...)
+		}
+		return rowSelection{spans: next, count: s.count - 1}
+	}
+	mergePrev := i > 0 && s.spans[i-1].end == row
+	mergeNext := i < len(s.spans) && s.spans[i].start == row+1
+	var next []rowSpan
+	switch {
+	case mergePrev && mergeNext:
+		next = make([]rowSpan, 0, len(s.spans)-1)
+		next = append(next, s.spans[:i-1]...)
+		next = append(next, rowSpan{start: s.spans[i-1].start, end: s.spans[i].end})
+		next = append(next, s.spans[i+1:]...)
+	case mergePrev:
+		next = slices.Clone(s.spans)
+		next[i-1].end = row + 1
+	case mergeNext:
+		next = slices.Clone(s.spans)
+		next[i].start = row
+	default:
+		next = make([]rowSpan, 0, len(s.spans)+1)
+		next = append(next, s.spans[:i]...)
+		next = append(next, rowSpan{start: row, end: row + 1})
+		next = append(next, s.spans[i:]...)
+	}
+	return rowSelection{spans: next, count: s.count + 1}
+}
+
+func singleRowSelection(row, limit int) rowSelection {
+	if row < 0 || row >= limit {
+		return rowSelection{}
+	}
+	return rowSelection{spans: []rowSpan{{start: row, end: row + 1}}, count: 1}
+}
+
+func rangeSelection(anchor, row, limit int) rowSelection {
+	if limit <= 0 {
+		return rowSelection{}
+	}
+	lo, hi := min(anchor, row), max(anchor, row)
+	lo = max(lo, 0)
+	hi = min(hi, limit-1)
+	if lo > hi {
+		return rowSelection{}
+	}
+	return rowSelection{spans: []rowSpan{{start: lo, end: hi + 1}}, count: hi - lo + 1}
+}
+
+func isNonDecreasingInBounds(rows []int, limit int) bool {
+	prev := 0
+	for _, r := range rows {
+		if r < prev || r >= limit {
+			return false
+		}
+		prev = r
+	}
+	return true
+}
+
+func spansFromSorted(rows []int) rowSelection {
+	if len(rows) == 0 {
+		return rowSelection{}
+	}
+	var spans []rowSpan
+	start, end := rows[0], rows[0]+1
+	count := 1
+	for _, r := range rows[1:] {
+		switch {
+		case r < end:
+			// Duplicate.
+		case r == end:
+			end++
+			count++
+		default:
+			spans = append(spans, rowSpan{start: start, end: end})
+			start, end = r, r+1
+			count++
+		}
+	}
+	spans = append(spans, rowSpan{start: start, end: end})
+	return rowSelection{spans: spans, count: count}
+}
+
+func normalizeRowSelection(rows []int, limit int) rowSelection {
+	if len(rows) == 0 || limit <= 0 {
+		return rowSelection{}
+	}
+	if isNonDecreasingInBounds(rows, limit) {
+		return spansFromSorted(rows)
+	}
+	filtered := make([]int, 0, len(rows))
+	for _, r := range rows {
+		if r >= 0 && r < limit {
+			filtered = append(filtered, r)
+		}
+	}
+	slices.Sort(filtered)
+	return spansFromSorted(filtered)
+}
+
+func copyLimit(rows, cols int) (int, int) {
+	rows = min(max(rows, 0), copyRows)
+	cols = min(max(cols, 0), copyCols, copyCells)
+	if cols > 0 {
+		rows = min(rows, copyCells/cols)
+	}
+	return rows, cols
+}
+
 type tableMove uint8
 
 const (

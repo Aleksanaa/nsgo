@@ -22,8 +22,11 @@ const (
 	sortWidth = 20
 	// fitRows is the rows around the view a column's fit measures, at most.
 	fitRows = 500
-	// copyRows is the rows a selected column's copy takes, at most.
-	copyRows = 100_000
+	// copyRows, copyCols and copyCells bound how many rows, columns and
+	// total cells Copy writes to the clipboard synchronously.
+	copyRows  = 100_000
+	copyCols  = 10_000
+	copyCells = 1_000_000
 	// moveSlop is how far a title's drag goes before it moves its column.
 	moveSlop = 4
 	// handleDoublePress is the longest between two presses of a resize
@@ -397,7 +400,7 @@ func (r *Ref) SelectedRows() []int {
 	if r.t == nil || !r.t.multiRows() {
 		return nil
 	}
-	return append([]int(nil), r.t.st.selectedRows...)
+	return r.t.st.selectedRows.slice()
 }
 
 // SelectRows selects rows in MultiSelect mode, without OnSelectedRowsChange, and brings the last one into view; Shift extends from it.
@@ -521,7 +524,7 @@ type tableState struct {
 	toned []bool
 	sel   tableSel
 	// selectedRows is the sorted set in MultiSelect mode. anchorRow is the row a shifted press or key extends from.
-	selectedRows []int
+	selectedRows rowSelection
 	anchorRow    int
 	// active marks the row and column (-1 for none) a context menu was
 	// asked for.
@@ -703,9 +706,14 @@ func (t *dataTable) syncSelection() {
 	})
 	if t.p.MultiSelect && t.p.SelectedRows != nil {
 		t.cx.Effect(func() {
-			given := normalizeRows(t.p.SelectedRows(), t.rowCount())
+			raw := t.p.SelectedRows()
+			rows := t.rowCount()
 			t.cx.Untrack(func() {
-				if !slices.Equal(given, t.st.selectedRows) {
+				if t.st.selectedRows.equalRows(raw, rows) {
+					return
+				}
+				given := normalizeRowSelection(raw, rows)
+				if !given.equal(t.st.selectedRows) {
 					t.st.selectedRows = given
 					t.bumpData()
 				}
@@ -715,11 +723,8 @@ func (t *dataTable) syncSelection() {
 	if t.p.MultiSelect {
 		t.cx.Effect(func() {
 			rows := t.rowCount()
-			t.layoutRev.Get()
 			t.cx.Untrack(func() {
-				next := normalizeRows(t.st.selectedRows, rows)
-				if !slices.Equal(next, t.st.selectedRows) {
-					t.st.selectedRows = next
+				if t.st.selectedRows.clamp(rows) {
 					t.bumpData()
 				}
 			})
@@ -736,17 +741,6 @@ func (t *dataTable) selectable() selectable {
 }
 
 func (t *dataTable) multiRows() bool { return t.p.MultiSelect && !t.p.NoRowSelect }
-
-func normalizeRows(rows []int, count int) []int {
-	out := make([]int, 0, len(rows))
-	for _, row := range rows {
-		if row >= 0 && row < count {
-			out = append(out, row)
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
 
 func (t *dataTable) rowHeaderShown() bool {
 	return !t.p.NoRowHeader && (t.p.RowHeader || t.cellSelect())
@@ -1000,30 +994,28 @@ func (t *dataTable) rowSelected(row int) bool {
 	}
 	if t.multiRows() {
 		t.dataRev.Get()
-		_, found := slices.BinarySearch(t.st.selectedRows, row)
-		return found
+		return t.st.selectedRows.contains(row)
 	}
 	return t.selection() == tableSel{kind: selRow, row: row}
 }
 
-func (t *dataTable) selectRows(rows []int, report bool) {
-	rows = normalizeRows(rows, core.Untracked(t.cx, t.rowCount))
-	if slices.Equal(rows, t.st.selectedRows) {
+func (t *dataTable) setSelectedRows(next rowSelection, report bool) {
+	if next.equal(t.st.selectedRows) {
 		return
 	}
-	t.st.selectedRows = rows
+	t.st.selectedRows = next
 	t.bumpData()
 	if report && t.p.OnSelectedRowsChange != nil {
-		t.p.OnSelectedRowsChange(append([]int(nil), rows...))
+		t.p.OnSelectedRowsChange(next.slice())
 	}
 }
 
 // selectRowsPublic selects rows for the app: the last of them (in the order given) becomes the anchor and the keyboard's row.
 func (t *dataTable) selectRowsPublic(rows []int) {
-	t.selectRows(rows, false)
+	t.setSelectedRows(normalizeRowSelection(rows, core.Untracked(t.cx, t.rowCount)), false)
 	last := -1
 	for _, row := range slices.Backward(rows) {
-		if _, ok := slices.BinarySearch(t.st.selectedRows, row); ok {
+		if t.st.selectedRows.contains(row) {
 			last = row
 			break
 		}
@@ -1037,15 +1029,6 @@ func (t *dataTable) selectRowsPublic(rows []int) {
 	t.revealRow(last)
 }
 
-func (t *dataTable) rowRange(anchor, row int) []int {
-	lo, hi := min(anchor, row), max(anchor, row)
-	rows := make([]int, hi-lo+1)
-	for i := range rows {
-		rows[i] = lo + i
-	}
-	return rows
-}
-
 // secondary reports whether mods hold the command key: Command with Apple's keys, Control otherwise.
 func (t *dataTable) secondary(mods core.Modifiers) bool {
 	if core.Untracked(t.cx, t.cx.Env().AppleKeys) {
@@ -1055,24 +1038,21 @@ func (t *dataTable) secondary(mods core.Modifiers) bool {
 }
 
 func (t *dataTable) multiPress(row int, mods core.Modifiers) {
+	rows := core.Untracked(t.cx, t.rowCount)
 	anchor := t.st.anchorRow
 	switch {
 	case mods.Shift:
 		if anchor < 0 {
 			anchor = row
 		}
-		t.selectRows(t.rowRange(anchor, row), true)
+		t.setSelectedRows(rangeSelection(anchor, row, rows), true)
 	case t.secondary(mods):
-		rows := append([]int(nil), t.st.selectedRows...)
-		if i := slices.Index(rows, row); i >= 0 {
-			rows = slices.Delete(rows, i, i+1)
-		} else {
-			rows = append(rows, row)
-		}
-		t.selectRows(rows, true)
+		t.setSelectedRows(t.st.selectedRows.toggle(row, rows), true)
 		t.st.anchorRow = row
 	default:
-		t.selectRows([]int{row}, true)
+		if t.st.selectedRows.count != 1 || t.st.selectedRows.spans[0].start != row {
+			t.setSelectedRows(singleRowSelection(row, rows), true)
+		}
 		t.st.anchorRow = row
 	}
 	t.setSelection(tableSel{kind: selRow, row: row}, false)
@@ -1082,14 +1062,14 @@ func (t *dataTable) multiPress(row int, mods core.Modifiers) {
 func (t *dataTable) selectPublic(s Selection, report bool) {
 	rows := core.Untracked(t.cx, t.rowCount)
 	if t.multiRows() && s.Column < 0 {
-		selected := []int(nil)
+		var selected rowSelection
 		if s.Row >= 0 && s.Row < rows {
-			selected = []int{s.Row}
+			selected = singleRowSelection(s.Row, rows)
 			t.st.anchorRow = s.Row
 		} else {
 			t.st.anchorRow = -1
 		}
-		t.selectRows(selected, report)
+		t.setSelectedRows(selected, report)
 	}
 	t.setSelection(clampSel(s.sel(), t.selectable(), rows, t.st.columns.len()), report)
 	t.revealSelection()
@@ -1142,9 +1122,11 @@ func (t *dataTable) keyMoveRows(m tableMove, extend bool) {
 		if anchor < 0 {
 			anchor = row
 		}
-		t.selectRows(t.rowRange(anchor, row), true)
+		t.setSelectedRows(rangeSelection(anchor, row, nav.rows), true)
 	} else {
-		t.selectRows([]int{row}, true)
+		if t.st.selectedRows.count != 1 || t.st.selectedRows.spans[0].start != row {
+			t.setSelectedRows(singleRowSelection(row, nav.rows), true)
+		}
 		t.st.anchorRow = row
 	}
 	t.setSelection(next, false)
@@ -1175,8 +1157,8 @@ func (t *dataTable) keys(cx *core.Scope) {
 	// Escape clears the selection, and with nothing selected gives up the
 	// keyboard.
 	cx.OnKey("escape", func() {
-		if t.multiRows() && len(t.st.selectedRows) > 0 {
-			t.selectRows(nil, true)
+		if t.multiRows() && t.st.selectedRows.len() > 0 {
+			t.setSelectedRows(rowSelection{}, true)
 			t.st.anchorRow = -1
 			t.setSelection(tableSel{}, false)
 		} else if t.st.sel.kind == selNone || t.multiRows() {
@@ -1633,32 +1615,47 @@ func (t *dataTable) dump(start, end int) Dump {
 // column's with line breaks, a cell's.
 func (t *dataTable) selectionText() (string, bool) {
 	s := t.st.sel
+	hasMulti := t.multiRows() && t.st.selectedRows.len() > 0
 	var b strings.Builder
 	t.cx.Untrack(func() {
 		switch {
-		case t.multiRows() && len(t.st.selectedRows) > 0:
-			for i, row := range t.st.selectedRows {
-				if i > 0 {
-					b.WriteByte('\n')
-				}
-				for j, def := range t.st.columns.order {
-					if j > 0 {
-						b.WriteByte('\t')
+		case hasMulti:
+			nRows, nCols := copyLimit(t.st.selectedRows.len(), len(t.st.columns.order))
+			cols := t.st.columns.order[:nCols]
+			remaining := nRows
+			first := true
+			for _, sp := range t.st.selectedRows.spans {
+				take := min(sp.end-sp.start, remaining)
+				for row := sp.start; row < sp.start+take; row++ {
+					if !first {
+						b.WriteByte('\n')
 					}
-					b.WriteString(t.cellText(row, def))
+					first = false
+					for j, def := range cols {
+						if j > 0 {
+							b.WriteByte('\t')
+						}
+						b.WriteString(t.cellText(row, def))
+					}
+				}
+				remaining -= take
+				if remaining == 0 {
+					break
 				}
 			}
 		case s.kind == selCell:
 			b.WriteString(t.cellText(s.row, s.col))
 		case s.kind == selRow:
-			for i, def := range t.st.columns.order {
+			_, nCols := copyLimit(1, len(t.st.columns.order))
+			for i, def := range t.st.columns.order[:nCols] {
 				if i > 0 {
 					b.WriteByte('\t')
 				}
 				b.WriteString(t.cellText(s.row, def))
 			}
 		case s.kind == selColumn:
-			for row := range min(t.rowCount(), copyRows) {
+			nRows, _ := copyLimit(t.rowCount(), 1)
+			for row := range nRows {
 				if row > 0 {
 					b.WriteByte('\n')
 				}
@@ -1666,7 +1663,7 @@ func (t *dataTable) selectionText() (string, bool) {
 			}
 		}
 	})
-	return b.String(), (t.multiRows() && len(t.st.selectedRows) > 0) || s.kind != selNone
+	return b.String(), hasMulti || s.kind != selNone
 }
 
 func (t *dataTable) copySelection() {
