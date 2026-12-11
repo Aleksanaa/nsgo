@@ -952,6 +952,14 @@ func (cx *Scope) OpenFile(f SharedFile, done func(opened bool, err error)) {
 			done(opened, err)
 		}
 	}
+	resource := f.Path
+	if resource == "" {
+		resource = f.URI
+	}
+	if err := cx.gate(serviceOpenFile, resource); err != nil {
+		answer(false, err)
+		return
+	}
 	t := cx.tree()
 	if t == nil {
 		return
@@ -982,6 +990,10 @@ func (cx *Scope) RevealFile(path string, done func(error)) {
 			done(err)
 		}
 	}
+	if err := cx.gate(serviceRevealFile, path); err != nil {
+		answer(err)
+		return
+	}
 	t := cx.tree()
 	if t == nil {
 		return
@@ -1011,6 +1023,10 @@ func (cx *Scope) TrashFile(path string, done func(trashedAt string, err error)) 
 		if done != nil {
 			done(at, err)
 		}
+	}
+	if err := cx.gate(serviceTrashFile, path); err != nil {
+		answer("", err)
+		return
 	}
 	t := cx.tree()
 	if t == nil {
@@ -1091,6 +1107,10 @@ func (cx *Scope) Share(o ShareOptions, done func(shown bool, err error)) {
 			done(shown, err)
 		}
 	}
+	if err := cx.gate(serviceShare, ""); err != nil {
+		answer(false, err)
+		return
+	}
 	t := cx.tree()
 	if t == nil {
 		return
@@ -1131,6 +1151,12 @@ var errNoInstaller = Unavailable("core: only Android installs packages")
 // InstallPackage is the core's part of mobile.InstallPackage, which apps
 // use: it hands the APK at path to Android's package installer.
 func (cx *Scope) InstallPackage(path string, done func(started bool, err error)) {
+	if err := cx.gate(serviceInstallPackage, path); err != nil {
+		if done != nil {
+			done(false, err)
+		}
+		return
+	}
 	if cx.tree() == nil {
 		return
 	}

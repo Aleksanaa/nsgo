@@ -11,7 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// credentials keeps an app's secrets as generic credentials of the Credential Manager, which encrypts them for the user (DPAPI): the target is "Service/Account", the user name the account and the blob the value's UTF-8 bytes, persisted as CRED_PERSIST_ENTERPRISE, roaming with the user's profile on a domain, as MyGo's App.Secrets and keytar keep them, so an app keeps reading what they wrote. Windows has no access groups or accessibility, which it ignores. Its functions may be called from any thread.
+// credentials keeps an app's secrets as generic credentials of the Credential Manager, which encrypts them for the user (DPAPI): the target is "Service/Account" (percent-encoding '%' and '/' in each part so distinct pairs cannot collide), the user name the account and the blob the value's UTF-8 bytes, persisted as CRED_PERSIST_ENTERPRISE, roaming with the user's profile on a domain, as MyGo's App.Secrets and keytar keep them, so an app keeps reading what they wrote. Windows has no access groups or accessibility, which it ignores. Its functions may be called from any thread.
 type credentials struct{}
 
 var (
@@ -47,7 +47,7 @@ type credential struct {
 
 // credTarget is the target naming item, or why it cannot be one.
 func credTarget(item driver.SecretItem) (*uint16, error) {
-	return syscall.UTF16PtrFromString(item.Service + "/" + item.Account)
+	return syscall.UTF16PtrFromString(credTargetName(item))
 }
 
 func (credentials) ReadSecret(item driver.SecretItem) (string, bool, error) {

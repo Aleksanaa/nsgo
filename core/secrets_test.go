@@ -161,3 +161,79 @@ func TestSecretsHeldToAccessAndPartitioned(t *testing.T) {
 		t.Fatalf("the store holds %v", store.Items())
 	}
 }
+
+func TestProvideSecretsMonotonicAndCollisionFree(t *testing.T) {
+	store := &driver.MemorySecrets{}
+	root := core.NewRoot(core.RootOptions{Secrets: store})
+	defer root.Dispose()
+
+	app := root.Secrets()
+	if err := app.Set("token", "app-secret"); err != nil {
+		t.Fatal(err)
+	}
+
+	pluginA := root.Child()
+	pluginA.ProvideAccess(secretsOnly{})
+	pluginA.ProvideSecrets("plugin-a")
+	if err := pluginA.Secrets().Set("token", "a-secret"); err != nil {
+		t.Fatal(err)
+	}
+
+	pluginB := root.Child()
+	pluginB.ProvideAccess(secretsOnly{})
+	pluginB.ProvideSecrets("plugin-b")
+	if err := pluginB.Secrets().Set("token", "b-secret"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A child under plugin-a calling ProvideSecrets("plugin-b") strictly nests under plugin-a.
+	nested := pluginA.Child()
+	nested.ProvideSecrets("plugin-b")
+	sNested := nested.Secrets()
+	if sNested.Service == app.Service || sNested.Service == pluginA.Secrets().Service || sNested.Service == pluginB.Secrets().Service {
+		t.Fatalf("nested service %q collided with app/plugin-a/plugin-b", sNested.Service)
+	}
+	if v, ok, err := sNested.Get("token"); err != nil || ok || v != "" {
+		t.Fatalf("nested ProvideSecrets read another partition's secret: %q, %v, %v", v, ok, err)
+	}
+	if err := sNested.Set("token", "nested-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok, err := pluginB.Secrets().Get("token"); err != nil || !ok || v != "b-secret" {
+		t.Fatalf("plugin-b secret modified: %q, %v, %v", v, ok, err)
+	}
+
+	// Empty name inside a partitioned scope keeps the outer partition intact.
+	empty := pluginA.Child()
+	empty.ProvideSecrets("")
+	if empty.Secrets().Service != pluginA.Secrets().Service {
+		t.Fatalf("empty ProvideSecrets changed service from %q to %q", pluginA.Secrets().Service, empty.Secrets().Service)
+	}
+	if v, ok, err := empty.Secrets().Get("token"); err != nil || !ok || v != "a-secret" {
+		t.Fatalf("empty ProvideSecrets did not keep outer partition: %q, %v, %v", v, ok, err)
+	}
+
+	// Calling ProvideSecrets again on the same scope nests rather than escaping.
+	pluginA.ProvideSecrets("plugin-b")
+	if pluginA.Secrets().Service == pluginB.Secrets().Service || pluginA.Secrets().Service == app.Service {
+		t.Fatalf("same-scope ProvideSecrets escaped to %q", pluginA.Secrets().Service)
+	}
+
+	// A top-level partition name containing '#' or '%' cannot collide with nested partitions.
+	trickyHash := root.Child()
+	trickyHash.ProvideAccess(secretsOnly{})
+	trickyHash.ProvideSecrets("plugin-a#plugin-b")
+	trickyPct := root.Child()
+	trickyPct.ProvideAccess(secretsOnly{})
+	trickyPct.ProvideSecrets("plugin-a%23plugin-b")
+
+	if trickyHash.Secrets().Service == sNested.Service {
+		t.Fatalf("partition 'plugin-a#plugin-b' collided with nested service %q", sNested.Service)
+	}
+	if trickyHash.Secrets().Service == trickyPct.Secrets().Service {
+		t.Fatalf("partition 'plugin-a#plugin-b' collided with 'plugin-a%%23plugin-b': %q", trickyHash.Secrets().Service)
+	}
+	if v, ok, err := trickyHash.Secrets().Get("token"); err != nil || ok || v != "" {
+		t.Fatalf("partition 'plugin-a#plugin-b' read nested secret: %q, %v, %v", v, ok, err)
+	}
+}

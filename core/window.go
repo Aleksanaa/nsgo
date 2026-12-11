@@ -809,7 +809,7 @@ type Tray struct {
 // NewTray is the core's part of desktop.NewTray, which apps use: it adds a tray icon, the macOS menu bar's or the Windows notification area's, which cx keeps. It returns nil once cx is disposed.
 func (cx *Scope) NewTray(opts TrayOptions) *Tray {
 	rt := cx.rt
-	if (rt.windows == nil && !rt.tray) || cx.Disposed() {
+	if cx.denied(serviceTray, "") || (rt.windows == nil && !rt.tray) || cx.Disposed() {
 		return nil
 	}
 	if rt.tree != nil {
@@ -974,7 +974,7 @@ func (h *HotKey) State() HotKeyState {
 // RegisterHotKey is the core's part of desktop.RegisterHotKey, which apps use: fn runs when key, in OnKey's form, is pressed whichever app has the focus, while the current owner lives. The handle it returns says whether the platform registered it.
 func (cx *Scope) RegisterHotKey(key string, fn func()) *HotKey {
 	rt := cx.rt
-	if rt.windows == nil && !rt.takesHotKeys {
+	if cx.denied(serviceHotKey, key) || (rt.windows == nil && !rt.takesHotKeys) {
 		return &HotKey{state: NewSignal(cx, HotKeyUnsupported)}
 	}
 	rt.hotKeyID++
@@ -1030,6 +1030,9 @@ func (cx *Scope) SetDockVisible(on bool) {
 // SetLaunchAtLogin is the core's part of desktop.SetLaunchAtLogin, which
 // apps use: the system starts the app as the user logs in, or no more.
 func (cx *Scope) SetLaunchAtLogin(on bool) {
+	if cx.denied(serviceLaunchAtLogin, "") {
+		return
+	}
 	if cx.rt.windows != nil {
 		cx.rt.app(driver.MountItem{Kind: driver.ItemSetLaunchAtLogin, On: on})
 	}

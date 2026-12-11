@@ -206,6 +206,16 @@ const (
 	serviceCursorPoint        service = "cursorPoint"
 	serviceIdleTime           service = "idleTime"
 	serviceWatchPointer       service = "watchPointer"
+	serviceStore              service = "store"
+	serviceCloudStore         service = "cloudStore"
+	serviceOpenFile           service = "openFile"
+	serviceRevealFile         service = "revealFile"
+	serviceTrashFile          service = "trashFile"
+	serviceShare              service = "share"
+	serviceInstallPackage     service = "installPackage"
+	serviceLaunchAtLogin      service = "launchAtLogin"
+	serviceHotKey             service = "hotKey"
+	serviceTray               service = "tray"
 )
 
 // serviceRule is how core holds a kind of service to Access.
@@ -218,6 +228,8 @@ type serviceRule struct {
 	method string
 	// runtimeOnly says core lets the service through and only a sandbox host's runtime asks Access for it, as a Go component's copy, paste, pickers and microphone act on the user's own input.
 	runtimeOnly bool
+	// unrestrictedOnly says no Access may grant this service: any restricted owner is refused outright with AccessDenied.
+	unrestrictedOnly bool
 }
 
 type accessHooks struct {
@@ -295,6 +307,26 @@ func serviceRuleOf(kind service) (serviceRule, bool) {
 		return serviceRule{permission: AccessIdleTime}, true
 	case serviceWatchPointer:
 		return serviceRule{permission: AccessWatchPointer}, true
+	case serviceStore:
+		return serviceRule{permission: string(serviceStore), unrestrictedOnly: true}, true
+	case serviceCloudStore:
+		return serviceRule{permission: string(serviceCloudStore), unrestrictedOnly: true}, true
+	case serviceOpenFile:
+		return serviceRule{permission: string(serviceOpenFile), unrestrictedOnly: true}, true
+	case serviceRevealFile:
+		return serviceRule{permission: string(serviceRevealFile), unrestrictedOnly: true}, true
+	case serviceTrashFile:
+		return serviceRule{permission: string(serviceTrashFile), unrestrictedOnly: true}, true
+	case serviceShare:
+		return serviceRule{permission: string(serviceShare), unrestrictedOnly: true}, true
+	case serviceInstallPackage:
+		return serviceRule{permission: string(serviceInstallPackage), unrestrictedOnly: true}, true
+	case serviceLaunchAtLogin:
+		return serviceRule{permission: string(serviceLaunchAtLogin), unrestrictedOnly: true}, true
+	case serviceHotKey:
+		return serviceRule{permission: string(serviceHotKey), unrestrictedOnly: true}, true
+	case serviceTray:
+		return serviceRule{permission: string(serviceTray), unrestrictedOnly: true}, true
 	}
 	return serviceRule{}, false
 }
@@ -328,6 +360,8 @@ func gateScope(o *Scope, kind service, resource string) error {
 	switch {
 	case !ok:
 		return AccessDenied(string(kind), resource)
+	case rule.unrestrictedOnly:
+		return AccessDenied(rule.permission, resource)
 	case rule.runtimeOnly:
 		return nil
 	case rule.source:

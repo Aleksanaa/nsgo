@@ -117,6 +117,16 @@ var gated = map[string]service{
 	"CursorPoint":                   serviceCursorPoint,
 	"WatchPointer":                  serviceWatchPointer,
 	"CanWatchPointer":               serviceWatchPointer,
+	"Store":                         serviceStore,
+	"CloudStore":                    serviceCloudStore,
+	"OpenFile":                      serviceOpenFile,
+	"RevealFile":                    serviceRevealFile,
+	"TrashFile":                     serviceTrashFile,
+	"Share":                         serviceShare,
+	"InstallPackage":                serviceInstallPackage,
+	"SetLaunchAtLogin":              serviceLaunchAtLogin,
+	"RegisterHotKey":                serviceHotKey,
+	"NewTray":                       serviceTray,
 }
 
 // exempt are the exported Scope methods that do not ask gate, by why.
@@ -138,9 +148,9 @@ var exempt = map[string][]string{
 		"SetWindowWorkspaces", "SetWindowConstraints", "OrderFront", "SetMenuBar", "SetWindowControls", "SetWindowMaterial", "SetWindowTransparent",
 		"SetWindowShadow", "SetSkipTaskbar", "SetWindowExcludedFromCapture", "RequestOrientation", "OnOrientationError",
 		"SetApplicationMenu", "ExitApp", "RequestQuit", "RequestRestart", "OnQuitRequest", "OnQuit", "Quit", "Restart",
-		"SetShutdownMode", "SetMainWindow", "SetMainWindowFrame", "OnReopen", "NewTray", "RegisterHotKey", "SetDockVisible",
-		"SetLaunchAtLogin", "OnOpenFiles", "OnOpenLinks", "OnShared", "CheckForUpdates", "UpdateActive", "InstallPackage", "CanInstallPackages",
-		"OpenInstallSettings", "Store", "CloudStore", "DataDir", "CacheDir", "LogsDir", "UserDir", "CrashReports", "OpenFile", "Share", "RevealFile", "TrashFile", "KeepAwake",
+		"SetShutdownMode", "SetMainWindow", "SetMainWindowFrame", "OnReopen", "SetDockVisible",
+		"OnOpenFiles", "OnOpenLinks", "OnShared", "CheckForUpdates", "UpdateActive", "CanInstallPackages",
+		"OpenInstallSettings", "DataDir", "CacheDir", "LogsDir", "UserDir", "CrashReports", "KeepAwake",
 		"SetTaskProgress", "SetDockMenu", "AddRecentFile", "ClearRecentFiles", "LookUp", "QuickLook", "RequestReview", "ShowAppClipOverlay"},
 	"app-volume capacity, exposed to Go and gated by the project's declaration on Apple":       {"DiskSpace"},
 	"engine configuration reserved for unrestricted Go scopes":                                 {"SetSoundLimits"},
@@ -225,6 +235,18 @@ func TestGateRules(t *testing.T) {
 	}
 	if err := h.root.gate("unlisted", ""); err != nil {
 		t.Fatalf("an unlisted service gives %v to the app's code", err)
+	}
+	for name, kind := range consts {
+		rule, _ := serviceRuleOf(kind)
+		if !rule.unrestrictedOnly {
+			continue
+		}
+		if err := held.gate(kind, ""); ErrorCode(err) != CodeAccessDenied {
+			t.Errorf("%s (%q) gave %v to held code, want CodeAccessDenied", name, kind, err)
+		}
+		if err := h.root.gate(kind, ""); err != nil {
+			t.Errorf("%s (%q) gave %v to unrestricted root, want nil", name, kind, err)
+		}
 	}
 }
 
@@ -324,9 +346,9 @@ func gatesReached(name string, funcs, methods map[string][]*ast.FuncDecl, consts
 							}
 						}
 					}
-					visit(methods[f.Sel.Name])
+					visit(matchingArity(methods[f.Sel.Name], len(call.Args)))
 				case *ast.Ident:
-					visit(funcs[f.Name])
+					visit(matchingArity(funcs[f.Name], len(call.Args)))
 				}
 				return true
 			})
@@ -334,4 +356,40 @@ func gatesReached(name string, funcs, methods map[string][]*ast.FuncDecl, consts
 	}
 	visit(methods[name])
 	return kinds
+}
+
+func matchingArity(fns []*ast.FuncDecl, nargs int) []*ast.FuncDecl {
+	if len(fns) == 0 {
+		return nil
+	}
+	var out []*ast.FuncDecl
+	for _, fn := range fns {
+		if arityMatches(fn, nargs) {
+			out = append(out, fn)
+		}
+	}
+	return out
+}
+
+func arityMatches(fn *ast.FuncDecl, nargs int) bool {
+	if fn.Type.Params == nil {
+		return nargs == 0
+	}
+	minArgs := 0
+	variadic := false
+	for _, field := range fn.Type.Params.List {
+		n := len(field.Names)
+		if n == 0 {
+			n = 1
+		}
+		if _, ok := field.Type.(*ast.Ellipsis); ok {
+			variadic = true
+			continue
+		}
+		minArgs += n
+	}
+	if variadic {
+		return nargs >= minArgs
+	}
+	return nargs == minArgs
 }

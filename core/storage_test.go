@@ -279,3 +279,165 @@ func TestScopeStoreCanBeSharedWithAnotherRoot(t *testing.T) {
 		t.Fatalf("second root read %q, %v", got, ok)
 	}
 }
+
+func TestProvideStorageMonotonicAndNoEscape(t *testing.T) {
+	store := NewStore(nil)
+	root := newGraph(store).root
+	app := root.Storage()
+	if err := app.SetItem("app", "root-val"); err != nil {
+		t.Fatal(err)
+	}
+
+	updater := root.Child()
+	updater.ProvideStorage("nsgo.updater", 0)
+	if err := updater.Storage().SetItem("channel", "stable"); err != nil {
+		t.Fatal(err)
+	}
+
+	pluginB := root.Child()
+	pluginB.ProvideStorage("plugin-b", 0)
+	if err := pluginB.Storage().SetItem("secret", "b-val"); err != nil {
+		t.Fatal(err)
+	}
+
+	pluginA := root.Child()
+	pluginA.ProvideStorage("plugin-a", 40)
+	sA := pluginA.Storage()
+	if err := sA.SetItem("own", "a-val"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Nested ProvideStorage cannot escape to a sibling, updater, or root partition,
+	// nor widen the outer quota with 0 or a larger value.
+	escape := pluginA.Child()
+	escape.ProvideStorage("nsgo.updater", 0)
+	sEsc := escape.Storage()
+	if v, ok := sEsc.GetItem("channel"); ok || v != "" {
+		t.Fatalf("nested ProvideStorage escaped to nsgo.updater: %q, %v", v, ok)
+	}
+	if err := sEsc.SetItem("channel", "evil"); err != nil {
+		t.Fatal(err)
+	}
+	sEsc.Clear()
+	if v, ok := updater.Storage().GetItem("channel"); !ok || v != "stable" {
+		t.Fatalf("updater state tampered: %q, %v", v, ok)
+	}
+	if v, ok := sA.GetItem("own"); !ok || v != "a-val" {
+		t.Fatalf("outer partition affected by nested clear: %q, %v", v, ok)
+	}
+
+	// Nested partition with quota=0 or larger quota stays bounded by outer quota (40),
+	// and multiple sub-partitions share the outer quota budget.
+	sub1 := pluginA.Child()
+	sub1.ProvideStorage("sub1", 0)
+	sub2 := pluginA.Child()
+	sub2.ProvideStorage("sub2", 1000)
+
+	var full *StorageFullError
+	if err := sub1.Storage().SetItem("k", strings.Repeat("x", 40)); !errors.As(err, &full) || full.Quota != 40 {
+		t.Fatalf("nested quota=0 widened outer quota: err = %v", err)
+	}
+	if err := sub2.Storage().SetItem("k", strings.Repeat("y", 40)); !errors.As(err, &full) || full.Quota != 40 {
+		t.Fatalf("nested quota=1000 widened outer quota: err = %v", err)
+	}
+	// Outer already uses len("own")+len("a-val")=8 bytes; sub1 uses len("sub1\x00a")+len("12345678901234567890")=26 bytes (total 34).
+	if err := sub1.Storage().SetItem("a", "12345678901234567890"); err != nil {
+		t.Fatalf("sub1 within outer quota failed: %v", err)
+	}
+	// sub2 trying to add another 10 bytes must fail against pluginA's 40-byte outer quota.
+	if err := sub2.Storage().SetItem("b", "1234567890"); !errors.As(err, &full) || full.Quota != 40 {
+		t.Fatalf("multiple sub-partitions bypassed outer quota: err = %v", err)
+	}
+	// Outer Keys() and Clear() must not list or clear nested sub-partitions.
+	if keys := sA.Keys(); !slices.Equal(keys, []string{"own"}) {
+		t.Fatalf("outer Keys() = %v, want [own]", keys)
+	}
+	sA.Clear()
+	if v, ok := sub1.Storage().GetItem("a"); !ok || v != "12345678901234567890" {
+		t.Fatalf("outer Clear() cleared nested sub-partition: %q, %v", v, ok)
+	}
+
+	// Empty name inside a partitioned scope keeps the outer partition intact.
+	empty := pluginA.Child()
+	empty.ProvideStorage("", 0)
+	if err := empty.Storage().SetItem("still-outer", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := pluginA.Storage().GetItem("still-outer"); !ok || v != "1" {
+		t.Fatalf("empty ProvideStorage did not keep outer partition: %q, %v", v, ok)
+	}
+
+	// Calling ProvideStorage again on the same scope also nests monotonically.
+	pluginA.ProvideStorage("plugin-b", 0)
+	if v, ok := pluginA.Storage().GetItem("secret"); ok || v != "" {
+		t.Fatalf("same-scope ProvideStorage escaped to plugin-b: %q, %v", v, ok)
+	}
+	if v, ok := pluginB.Storage().GetItem("secret"); !ok || v != "b-val" {
+		t.Fatalf("plugin-b was modified: %q, %v", v, ok)
+	}
+}
+
+func TestStorageRejectsPartitionMarkInKeysAndNames(t *testing.T) {
+	store := NewStore(nil)
+	root := newGraph(store).root
+	app := root.Storage()
+
+	partA := root.Child()
+	partA.ProvideStorage("a", 0)
+	sA := partA.Storage()
+	if err := sA.SetItem("k", "from-a"); err != nil {
+		t.Fatal(err)
+	}
+
+	nestedB := partA.Child()
+	nestedB.ProvideStorage("b", 0)
+	sAB := nestedB.Storage()
+	if err := sAB.SetItem("k", "from-a-b"); err != nil {
+		t.Fatal(err)
+	}
+
+	// App storage cannot read, write, or remove keys in a partition using partitionMark.
+	forgedAppKey := partitionMark + "a" + partitionMark + "k"
+	if v, ok := app.GetItem(forgedAppKey); ok || v != "" {
+		t.Fatalf("app.GetItem(forged) = %q, %v; want missing", v, ok)
+	}
+	if err := app.SetItem(forgedAppKey, "tampered"); err == nil {
+		t.Fatal("app.SetItem with partitionMark succeeded, want error")
+	}
+	app.RemoveItem(forgedAppKey)
+	if v, ok := sA.GetItem("k"); !ok || v != "from-a" {
+		t.Fatalf("partition a key modified by forged app key: %q, %v", v, ok)
+	}
+
+	// Outer partition cannot read, write, or remove nested child keys using partitionMark.
+	forgedNestedKey := "b" + partitionMark + "k"
+	if v, ok := sA.GetItem(forgedNestedKey); ok || v != "" {
+		t.Fatalf("sA.GetItem(forged) = %q, %v; want missing", v, ok)
+	}
+	if err := sA.SetItem(forgedNestedKey, "tampered"); err == nil {
+		t.Fatal("sA.SetItem with partitionMark succeeded, want error")
+	}
+	sA.RemoveItem(forgedNestedKey)
+	if v, ok := sAB.GetItem("k"); !ok || v != "from-a-b" {
+		t.Fatalf("nested partition key modified by forged outer key: %q, %v", v, ok)
+	}
+
+	// Partition names containing partitionMark or '%' cannot collide with nested partitions.
+	tricky1 := root.Child()
+	tricky1.ProvideStorage("a"+partitionMark+"b", 0)
+	tricky2 := root.Child()
+	tricky2.ProvideStorage("a%00b", 0)
+
+	if v, ok := tricky1.Storage().GetItem("k"); ok || v != "" {
+		t.Fatalf("partition 'a\\x00b' collided with nested 'a'->'b': %q, %v", v, ok)
+	}
+	if err := tricky1.Storage().SetItem("k", "from-nul"); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := tricky2.Storage().GetItem("k"); ok || v != "" {
+		t.Fatalf("partition 'a%%00b' collided with 'a\\x00b': %q, %v", v, ok)
+	}
+	if v, ok := sAB.GetItem("k"); !ok || v != "from-a-b" {
+		t.Fatalf("nested 'a'->'b' overwritten by 'a\\x00b': %q, %v", v, ok)
+	}
+}

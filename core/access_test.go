@@ -864,3 +864,186 @@ func TestAccessAssetURIConfinement(t *testing.T) {
 		})
 	}
 }
+
+type stubCloudStore struct {
+	available bool
+	watched   int
+	conflicts int
+}
+
+func (s *stubCloudStore) Available() bool                 { return s.available }
+func (s *stubCloudStore) Get(string) ([]byte, error)      { return []byte("secret"), nil }
+func (s *stubCloudStore) Set(string, []byte) error        { return nil }
+func (s *stubCloudStore) Delete(string) error             { return nil }
+func (s *stubCloudStore) Keys() ([]string, error)         { return []string{"k"}, nil }
+func (s *stubCloudStore) ReadFile(string) ([]byte, error) { return []byte("file"), nil }
+func (s *stubCloudStore) WriteFile(string, []byte) error  { return nil }
+func (s *stubCloudStore) DeleteFile(string) error         { return nil }
+func (s *stubCloudStore) ListFiles() ([]string, error)    { return []string{"f"}, nil }
+func (s *stubCloudStore) WatchChanges(func(CloudChangeEvent)) func() {
+	s.watched++
+	return func() {}
+}
+func (s *stubCloudStore) OnConflict(func(CloudConflict)) func() {
+	s.conflicts++
+	return func() {}
+}
+
+func TestRestrictedScopeRefusesHighImpactServices(t *testing.T) {
+	filePath := filepath.Join(t.TempDir(), "doc.txt")
+	if err := os.WriteFile(filePath, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cloudStub := &stubCloudStore{available: true}
+	var root, restricted *Scope
+	w := newWindows(t, func(cx *Scope) {
+		root = cx
+		cx.rt.cloud = cloudStub
+		restricted = cx.Child()
+		// Even a permissive Access that grants every request cannot unlock unrestricted-only services.
+		restricted.Run(func() { restricted.ProvideAccess(allows(func(AccessRequest) bool { return true })) })
+	})
+	w.commit()
+
+	checkRefused := func(label string, call func(fn func(*Scope))) {
+		t.Helper()
+
+		var store *Store
+		call(func(s *Scope) { store = s.Store() })
+		if store != nil {
+			t.Errorf("%s: Store() = %p, want nil", label, store)
+		}
+
+		var cs CloudStore
+		call(func(s *Scope) { cs = s.CloudStore() })
+		if cs == nil || cs == cloudStub {
+			t.Fatalf("%s: CloudStore() = %v, want non-nil refusing store", label, cs)
+		}
+		if cs.Available() {
+			t.Errorf("%s: CloudStore().Available() = true, want false", label)
+		}
+		if _, err := cs.Get("k"); ErrorCode(err) != CodeAccessDenied {
+			t.Errorf("%s: CloudStore.Get err = %v, want CodeAccessDenied", label, err)
+		}
+		if err := cs.Set("k", []byte("v")); ErrorCode(err) != CodeAccessDenied {
+			t.Errorf("%s: CloudStore.Set err = %v, want CodeAccessDenied", label, err)
+		}
+		if err := cs.Delete("k"); ErrorCode(err) != CodeAccessDenied {
+			t.Errorf("%s: CloudStore.Delete err = %v, want CodeAccessDenied", label, err)
+		}
+		if _, err := cs.Keys(); ErrorCode(err) != CodeAccessDenied {
+			t.Errorf("%s: CloudStore.Keys err = %v, want CodeAccessDenied", label, err)
+		}
+		if _, err := cs.ReadFile("f"); ErrorCode(err) != CodeAccessDenied {
+			t.Errorf("%s: CloudStore.ReadFile err = %v, want CodeAccessDenied", label, err)
+		}
+		if err := cs.WriteFile("f", []byte("v")); ErrorCode(err) != CodeAccessDenied {
+			t.Errorf("%s: CloudStore.WriteFile err = %v, want CodeAccessDenied", label, err)
+		}
+		if err := cs.DeleteFile("f"); ErrorCode(err) != CodeAccessDenied {
+			t.Errorf("%s: CloudStore.DeleteFile err = %v, want CodeAccessDenied", label, err)
+		}
+		if _, err := cs.ListFiles(); ErrorCode(err) != CodeAccessDenied {
+			t.Errorf("%s: CloudStore.ListFiles err = %v, want CodeAccessDenied", label, err)
+		}
+		cs.WatchChanges(func(CloudChangeEvent) {})()
+		cs.OnConflict(func(CloudConflict) {})()
+		if cloudStub.watched != 0 || cloudStub.conflicts != 0 {
+			t.Errorf("%s: restricted CloudStore reached host cloud watchers", label)
+		}
+
+		var openOK bool
+		var openErr error
+		call(func(s *Scope) {
+			s.OpenFile(SharedFile{Path: filePath}, func(ok bool, err error) { openOK, openErr = ok, err })
+		})
+		if openOK || ErrorCode(openErr) != CodeAccessDenied {
+			t.Errorf("%s: OpenFile = (%v, %v), want (false, CodeAccessDenied)", label, openOK, openErr)
+		}
+
+		var revealErr error
+		call(func(s *Scope) {
+			s.RevealFile(filePath, func(err error) { revealErr = err })
+		})
+		if ErrorCode(revealErr) != CodeAccessDenied {
+			t.Errorf("%s: RevealFile err = %v, want CodeAccessDenied", label, revealErr)
+		}
+
+		var trashAt string
+		var trashErr error
+		call(func(s *Scope) {
+			s.TrashFile(filePath, func(at string, err error) { trashAt, trashErr = at, err })
+		})
+		if trashAt != "" || ErrorCode(trashErr) != CodeAccessDenied {
+			t.Errorf("%s: TrashFile = (%q, %v), want (\"\", CodeAccessDenied)", label, trashAt, trashErr)
+		}
+
+		var shareOK bool
+		var shareErr error
+		call(func(s *Scope) {
+			s.Share(ShareOptions{Text: "hi"}, func(shown bool, err error) { shareOK, shareErr = shown, err })
+		})
+		if shareOK || ErrorCode(shareErr) != CodeAccessDenied {
+			t.Errorf("%s: Share = (%v, %v), want (false, CodeAccessDenied)", label, shareOK, shareErr)
+		}
+
+		var installOK bool
+		var installErr error
+		call(func(s *Scope) {
+			s.InstallPackage(filePath, func(started bool, err error) { installOK, installErr = started, err })
+		})
+		if installOK || ErrorCode(installErr) != CodeAccessDenied {
+			t.Errorf("%s: InstallPackage = (%v, %v), want (false, CodeAccessDenied)", label, installOK, installErr)
+		}
+
+		call(func(s *Scope) { s.SetLaunchAtLogin(true) })
+
+		var hk *HotKey
+		call(func(s *Scope) { hk = s.RegisterHotKey("Ctrl+Alt+K", func() {}) })
+		if hk.State() != HotKeyUnsupported {
+			t.Errorf("%s: RegisterHotKey state = %v, want HotKeyUnsupported", label, hk.State())
+		}
+
+		var tray *Tray
+		call(func(s *Scope) { tray = s.NewTray(TrayOptions{Tooltip: "restricted"}) })
+		if tray != nil {
+			t.Errorf("%s: NewTray = %p, want nil", label, tray)
+		}
+	}
+
+	checkRefused("direct", func(fn func(*Scope)) { fn(restricted) })
+	checkRefused("via-root-in-restricted-run", func(fn func(*Scope)) {
+		restricted.Run(func() { fn(root) })
+	})
+
+	w.commit()
+	for _, kind := range []driver.ItemKind{
+		driver.ItemOpenFile, driver.ItemRevealFile, driver.ItemTrashFile,
+		driver.ItemShare, driver.ItemInstallPackage,
+		driver.ItemSetLaunchAtLogin, driver.ItemHotKeys, driver.ItemTray,
+	} {
+		if items := w.take(0, kind); len(items) != 0 {
+			t.Errorf("restricted scope emitted platform items of kind %v: %+v", kind, items)
+		}
+	}
+
+	// Unrestricted root keeps working normally.
+	if root.Store() == nil {
+		t.Fatal("unrestricted root.Store() = nil")
+	}
+	if root.CloudStore() != cloudStub {
+		t.Fatal("unrestricted root.CloudStore() did not return host cloud store")
+	}
+	if root.NewTray(TrayOptions{Tooltip: "host"}) == nil {
+		t.Fatal("unrestricted root.NewTray() = nil")
+	}
+	if root.RegisterHotKey("Ctrl+Alt+K", func() {}).State() != HotKeyPending {
+		t.Fatal("unrestricted root.RegisterHotKey() did not register")
+	}
+	root.SetLaunchAtLogin(true)
+	w.commit()
+	if len(w.take(0, driver.ItemTray)) == 0 || len(w.take(0, driver.ItemHotKeys)) == 0 || len(w.take(0, driver.ItemSetLaunchAtLogin)) == 0 {
+		t.Fatal("unrestricted root failed to emit tray, hot key, or launch-at-login commands")
+	}
+}

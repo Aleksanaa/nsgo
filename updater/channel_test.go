@@ -12,9 +12,15 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 )
 
-func channelApp(t *testing.T, state core.UpdaterState, opts ...nsgotest.Option) (*nsgotest.App, *updater.State) {
+func channelApp(t *testing.T, state core.UpdaterState, opts ...nsgotest.Option) (*nsgotest.App, *updater.State, core.Storage) {
 	seen := new(updater.State)
+	var storage core.Storage
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		part := cx.Child()
+		part.Run(func() {
+			part.ProvideStorage("nsgo.updater", 0)
+			storage = part.Storage()
+		})
 		cx.Effect(func() {
 			*seen = updater.Status(cx)
 			if c := updater.CapabilityOf(cx); c != seen.Capability {
@@ -29,11 +35,11 @@ func channelApp(t *testing.T, state core.UpdaterState, opts ...nsgotest.Option) 
 		}}
 	}, append([]nsgotest.Option{nsgotest.UpdaterState(state)}, opts...)...)
 	app.Update = func(bool) core.UpdateCheck { return core.UpdateCheck{App: "Hello", Current: "1.0"} }
-	return app, seen
+	return app, seen, storage
 }
 
 func TestChannelPersistsAndReachesChecks(t *testing.T) {
-	app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true})
+	app, seen, storage := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true})
 	if seen.Capability.Channels != true {
 		t.Errorf("Capability.Channels = %v, want true", seen.Capability.Channels)
 	}
@@ -41,7 +47,7 @@ func TestChannelPersistsAndReachesChecks(t *testing.T) {
 	if seen.Channel != "beta" {
 		t.Fatalf("Status().Channel = %q, want beta", seen.Channel)
 	}
-	if v, ok := app.Storage().GetItem("\x00nsgo.updater\x00channel"); !ok || v != "beta" {
+	if v, ok := storage.GetItem("channel"); !ok || v != "beta" {
 		t.Fatalf("kept channel %q, %v", v, ok)
 	}
 	app.Press("text:check")
@@ -69,7 +75,7 @@ func TestChannelPersistsAndReachesChecks(t *testing.T) {
 }
 
 func TestChannelSurvivesRestart(t *testing.T) {
-	_, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf},
+	_, seen, _ := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf},
 		nsgotest.Storage(map[string]string{"\x00nsgo.updater\x00channel": "beta", "\x00nsgo.updater\x00rollout-id": "10"}))
 	if seen.Channel != "beta" {
 		t.Fatalf("restored channel %q", seen.Channel)
@@ -77,7 +83,7 @@ func TestChannelSurvivesRestart(t *testing.T) {
 }
 
 func TestChannelWithNativePreferencesUsesTheBackend(t *testing.T) {
-	app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, NativePreferences: true}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	app, seen, storage := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, NativePreferences: true}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
 	if seen.Capability.Channels != true {
 		t.Errorf("Capability.Channels = %v, want true", seen.Capability.Channels)
 	}
@@ -85,7 +91,7 @@ func TestChannelWithNativePreferencesUsesTheBackend(t *testing.T) {
 	if seen.Channel != "beta" {
 		t.Fatalf("Status().Channel = %q, want the backend's beta", seen.Channel)
 	}
-	if _, ok := app.Storage().GetItem("\x00nsgo.updater\x00channel"); ok {
+	if _, ok := storage.GetItem("channel"); ok {
 		t.Error("a native updater's channel went into the partition")
 	}
 	app.Press("text:check")
@@ -95,7 +101,7 @@ func TestChannelWithNativePreferencesUsesTheBackend(t *testing.T) {
 }
 
 func TestChannelIgnoredWhereOthersUpdate(t *testing.T) {
-	app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterStore, Store: "Flatpak"})
+	app, seen, _ := channelApp(t, core.UpdaterState{Managed: core.UpdaterStore, Store: "Flatpak"})
 	if seen.Capability.Channels != false {
 		t.Errorf("Capability.Channels = %v, want false", seen.Capability.Channels)
 	}
@@ -107,7 +113,7 @@ func TestChannelIgnoredWhereOthersUpdate(t *testing.T) {
 
 func TestChannelIgnoredInAppStoreBuilds(t *testing.T) {
 	for _, os := range []core.OS{core.OSIOS, core.OSMacOS} {
-		app, seen := channelApp(t, core.UpdaterState{Managed: core.UpdaterPage, AutomaticChecks: true}, nsgotest.Environment(core.Environment{OS: os}))
+		app, seen, storage := channelApp(t, core.UpdaterState{Managed: core.UpdaterPage, AutomaticChecks: true}, nsgotest.Environment(core.Environment{OS: os}))
 		if seen.Capability.Channels {
 			t.Errorf("%s App Store build reports release channels", os)
 		}
@@ -115,7 +121,7 @@ func TestChannelIgnoredInAppStoreBuilds(t *testing.T) {
 		if seen.Channel != "" {
 			t.Errorf("%s App Store build reports channel %q", os, seen.Channel)
 		}
-		if _, ok := app.Storage().GetItem("\x00nsgo.updater\x00channel"); ok {
+		if _, ok := storage.GetItem("channel"); ok {
 			t.Errorf("%s App Store build kept a channel", os)
 		}
 		app.Press("text:daily")
@@ -149,7 +155,7 @@ func TestChannelRefusesNamesBuildRefuses(t *testing.T) {
 }
 
 func TestDailyChecksFollowTheConfiguredInterval(t *testing.T) {
-	app, _ := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true, CheckInterval: 6 * time.Hour})
+	app, _, _ := channelApp(t, core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true, CheckInterval: 6 * time.Hour})
 	app.Press("text:daily")
 	later(app, 5*time.Hour)
 	app.Press("text:daily")

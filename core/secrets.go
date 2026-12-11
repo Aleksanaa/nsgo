@@ -52,13 +52,63 @@ type Secrets struct {
 // secretsKey is where ProvideSecrets keeps an owner's partition.
 type secretsKey struct{}
 
+// secretsMark separates the app's service from a secret partition's name and
+// separates nested secret partitions.
+const secretsMark = "#"
+
+// secretsPartitionOf returns the secret partition name nearest o, or false if none.
+func secretsPartitionOf(o *Scope) (string, bool) {
+	if o == nil || !o.rt.secretsScoped {
+		return "", false
+	}
+	for s := o; s != nil; s = s.parent {
+		if name, ok := s.values[secretsKey{}]; ok {
+			return name.(string), true
+		}
+	}
+	return "", false
+}
+
+// escapeSecretPartition percent-encodes '%', '#' and NUL so distinct partition
+// chains never collide while plain names remain unchanged.
+func escapeSecretPartition(name string) string {
+	if !strings.ContainsAny(name, "%#\x00") {
+		return name
+	}
+	var b strings.Builder
+	b.Grow(len(name) + 4)
+	for i := range len(name) {
+		switch name[i] {
+		case '%':
+			b.WriteString("%25")
+		case '#':
+			b.WriteString("%23")
+		case 0:
+			b.WriteString("%00")
+		default:
+			b.WriteByte(name[i])
+		}
+	}
+	return b.String()
+}
+
 // ProvideSecrets gives the current owner and what it owns a partition of the app's secrets, name's: their Secrets keep their items under a service of their own, the app's own Service and the partition's name, and cannot name another service or access group. A host app gives code it did not write a partition of its own this way, as ProvideStorage does its storage.
+//
+// ProvideSecrets is monotonic: when an enclosing scope already holds a secret partition, a nested call strictly nests under it; an empty name keeps the outer partition intact.
 func (cx *Scope) ProvideSecrets(name string) {
 	o := cx.current()
+	outer, hasOuter := secretsPartitionOf(o)
+	if hasOuter && name == "" {
+		return
+	}
+	escaped := escapeSecretPartition(name)
+	if hasOuter {
+		escaped = outer + secretsMark + escaped
+	}
 	if o.values == nil {
 		o.values = map[any]any{}
 	}
-	o.values[secretsKey{}] = name
+	o.values[secretsKey{}] = escaped
 	cx.rt.secretsScoped = true
 }
 
@@ -69,12 +119,14 @@ func (cx *Scope) Secrets() Secrets {
 		s.refused = err
 	}
 	if cx.rt.secretsScoped {
-		for o := cx.current(); o != nil; o = o.parent {
-			if name, ok := o.values[secretsKey{}]; ok {
-				s.part = s.Service + "#" + name.(string)
-				s.Service = s.part
-				break
-			}
+		o := cx.current()
+		name, ok := secretsPartitionOf(o)
+		if !ok && o != cx {
+			name, ok = secretsPartitionOf(cx)
+		}
+		if ok {
+			s.part = s.Service + secretsMark + name
+			s.Service = s.part
 		}
 	}
 	return s
