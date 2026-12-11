@@ -72,6 +72,9 @@ type Drawing struct {
 	// (core's scaled/Painted/copyDrawingFrames) share the lease without
 	// copying an atomic value.
 	lease *atomic.Int32
+	// fontFamilies records the distinct raw Font.Family strings drawn or
+	// measured during this recording, used by core for scoped font invalidation.
+	fontFamilies []string
 }
 
 // NewDrawing returns an empty drawing that measures text with text, as
@@ -201,6 +204,26 @@ func (d *Drawing) Reset() {
 	d.textRendering = TextRenderingAuto
 	clear(d.saved)
 	d.saved = d.saved[:0]
+	clear(d.fontFamilies)
+	d.fontFamilies = d.fontFamilies[:0]
+}
+
+// DrawingFontFamilies returns the distinct raw Font.Family strings drawn or
+// measured while recording d.
+func DrawingFontFamilies(d *Drawing) []string {
+	if d == nil {
+		return nil
+	}
+	return d.fontFamilies
+}
+
+func (d *Drawing) recordFontFamily(family string) {
+	for _, existing := range d.fontFamilies {
+		if existing == family {
+			return
+		}
+	}
+	d.fontFamilies = append(d.fontFamilies, family)
 }
 
 // savedDrawing is the state a Drawing keeps itself across Save and
@@ -1000,6 +1023,7 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 	}
 	if o.Kind == DrawFillText || o.Kind == DrawStrokeText {
 		o.TextRendering = d.textRendering
+		d.recordFontFamily(o.Font.Family)
 	}
 	if o.ImageIndex > 0 {
 		o.Sampling = d.sampling
@@ -1553,6 +1577,7 @@ func (d *Drawing) MeasureText(text string, font Font) float32 {
 // character 0.6 of the font size wide, an ascent of 0.8 and a descent of
 // 0.2 of it.
 func (d *Drawing) TextMetrics(text string, font Font) TextMetrics {
+	d.recordFontFamily(font.Family)
 	if d.metrics == nil {
 		d.metrics = &TextMetricsCache{}
 	}

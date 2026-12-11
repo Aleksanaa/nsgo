@@ -219,12 +219,7 @@ func (t *Tree) makeCommanded() {
 		n := t.nodes[it.ID]
 		if n != nil && (n.deleted || t.detached(n) || t.deferHidden(n)) && n.scroll != nil &&
 			(it.Kind == driver.ItemScrollTo || it.Kind == driver.ItemScrollBy) {
-			sc := n.scroll
-			if last := len(sc.pending) - 1; last >= 0 {
-				sc.offset = sc.pending[last].before
-				sc.pending = sc.pending[:last]
-				sc.issued--
-			}
+			n.scroll.cancelLast()
 		}
 	}
 	for _, it := range t.commands {

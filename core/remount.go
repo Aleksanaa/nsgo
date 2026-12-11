@@ -25,11 +25,14 @@ func (t *Tree) Remount() {
 		}
 		if sc := n.scroll; sc != nil {
 			sc.sticky = nil
-			sc.issued, sc.applied, sc.pending = 0, 0, nil
+			sc.reset()
 			t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemZoomTo, ID: n.id, Payload: &driver.ZoomRequest{Scale: sc.zoom}})
 			// The current offset may exceed the unzoomed content's bounds.
 			t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemScrollTo, ID: n.id, Point: sc.offset})
 			sc.issue(true, false, sc.offset)
+		}
+		if in := n.input; in != nil && in.config.Multiline {
+			in.scroll.reset()
 		}
 		if n.canvas != nil {
 			n.canvas.fresh = true

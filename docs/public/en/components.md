@@ -80,6 +80,35 @@ More state built on signals:
 
 `cx.Batch` groups writes so downstream effects run once each after the batch finishes. Batching defers flushes; it does not roll back `Signal.Set` calls executed before a panic. If a handler or effect panics partway through updating several signals, writes made before the panic stay committed and surviving subscribers still flush. For coupled state transitions, compute and validate the next values before committing writes, or keep coupled fields in a single signal. When isolating failures with `core.Catch`, keep boundary-local state inside `Try` so disposal discards it on panic, or reset shared signals in `Fallback` before calling `reset`.
 
+## Goroutines and Scope.Post
+
+The reactive graph belongs to the engine goroutine and does not lock. Reading or writing a `core.Signal`, `core.Memo`, `core.Collection`, `core.Scope`, `core.Tree` or `core.Ref` from another goroutine is a data race; development and test builds check ownership and panic with a `Scope.Post` diagnostic.
+
+Only these `core` APIs are safe to call off the engine goroutine:
+
+- `Scope.Post`: schedules a callback on the engine goroutine under that scope in one batch, skipping it if the scope is disposed first.
+- `Scope.Disposed`: reports whether the scope has been disposed.
+- The `context.Context` returned by `Scope.Context()` (call `cx.Context()` on the engine goroutine before spawning the worker).
+- The `stop` function returned by `Scope.AfterFunc`.
+
+Capture plain Go value snapshots (`GetUntracked`) and `cx.Context()` on the engine goroutine before spawning background work, then post results back through `cx.Post`:
+
+```go
+func startSearch(cx *core.Scope, query *core.Signal[string], results *core.Signal[[]string]) {
+	q := query.GetUntracked()
+	ctx := cx.Context()
+	go func() {
+		items, err := fetchItems(ctx, q)
+		if err != nil || cx.Disposed() {
+			return
+		}
+		cx.Post(func() { results.Set(items) })
+	}()
+}
+```
+
+For request/response loading tied to a reactive source, prefer `core.NewResource`; for external push streams, use `core.From`.
+
 ## Look up a context value
 
 `core.NewKey` makes a context key. `key.Provide(cx, value)` gives the value to the scope running now and everything under it; `key.Use(cx)` returns the nearest value above the scope running now, or above `cx` when none is, else the key's default.

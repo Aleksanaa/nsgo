@@ -538,7 +538,8 @@ func (t *Tree) commitFastTexts() bool {
 		ts.RTL = n.textRTL(inherited, tn.content)
 		ts.Align = sidedAlign(ts.Align, ts.RTL)
 		shadow := inherited.textShadow()
-		if tn.stale || tn.prepared == nil || tn.fonts != t.fonts || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
+		fontChanged := tn.fonts != t.fonts || tn.fontStale
+		if tn.stale || tn.prepared == nil || fontChanged || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
 			lines, ellipsize := n.textLimits()
 			at := driver.AttributedText{Text: inherited.TextTransform.Apply(tn.content), Style: ts, MaxLines: lines,
 				Ellipsize: ellipsize, Shadow: shadow}
@@ -547,16 +548,17 @@ func (t *Tree) commitFastTexts() bool {
 			}
 			driver.UprightEmoji(&at)
 			tn.stale = false
-			if tn.prepared == nil || !at.Equal(&tn.text) || tn.fonts != t.fonts {
+			if tn.prepared == nil || !at.Equal(&tn.text) || fontChanged {
 				tn.dropTextLayout()
 				if tn.prepared != nil {
 					tn.prepared.Release()
 				}
 				tn.text = at
 				h := t.measures.hash(&tn.text)
-				same := tn.prepared != nil && h == tn.hash && tn.fonts == t.fonts
-				tn.hash, tn.fonts = h, t.fonts
+				same := tn.prepared != nil && h == tn.hash && !fontChanged
+				tn.hash, tn.fonts, tn.fontStale = h, t.fonts, false
 				tn.prepared = t.text.Prepare(&tn.text)
+				t.setTextFontDeps(n)
 				tn.minWidth = -1
 				tn.resent = true
 				if !same && !layout.MeasuresAsBefore(n) {
@@ -770,7 +772,8 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		ts.Align = sidedAlign(ts.Align, ts.RTL)
 		sized := tn.attachments > 0 && t.sizeAttachments(n, inherited, scale, kids)
 		shadow := inherited.textShadow()
-		if tn.stale || sized || tn.prepared == nil || tn.fonts != t.fonts || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
+		fontChanged := tn.fonts != t.fonts || tn.fontStale
+		if tn.stale || sized || tn.prepared == nil || fontChanged || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
 			lines, ellipsize := n.textLimits()
 			at := driver.AttributedText{Text: inherited.TextTransform.Apply(tn.content), Style: ts, MaxLines: lines,
 				Ellipsize: ellipsize, Shadow: shadow}
@@ -821,7 +824,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 			}
 			driver.UprightEmoji(&at)
 			tn.stale = false
-			if tn.prepared == nil || !at.Equal(&tn.text) || tn.fonts != t.fonts {
+			if tn.prepared == nil || !at.Equal(&tn.text) || fontChanged {
 				tn.dropTextLayout()
 				if tn.prepared != nil {
 					tn.prepared.Release()
@@ -832,9 +835,10 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 				// Prepared from tn.text, at stays on the stack.
 				tn.text = at
 				h := t.measures.hash(&tn.text)
-				same := tn.prepared != nil && h == tn.hash && tn.fonts == t.fonts
-				tn.hash, tn.fonts = h, t.fonts
+				same := tn.prepared != nil && h == tn.hash && !fontChanged
+				tn.hash, tn.fonts, tn.fontStale = h, t.fonts, false
 				tn.prepared = t.text.Prepare(&tn.text)
+				t.setTextFontDeps(n)
 				tn.minWidth = -1
 				tn.resent = true
 				if tn.attachments > 0 || !same && !layout.MeasuresAsBefore(n) {
@@ -864,6 +868,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 			p := t.text.Prepare(&driver.AttributedText{Text: "Ag", Style: ts})
 			in.lineH = p.Measure(Auto).Height
 			p.Release()
+			t.setInputFontDeps(n)
 			t.markLayout(n)
 		}
 		in.ratio = t.ratio

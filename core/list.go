@@ -1391,7 +1391,9 @@ func (t *Tree) scrollTo(n *node, p Point, animated bool) {
 // lists that scroll with it.
 func (t *Tree) scrolled(n *node, ev driver.Event) {
 	sc := n.scroll
-	sc.report(ev.Point, ev.Count)
+	if !sc.report(ev.Point, ev.Count) {
+		return
+	}
 	if ln := n.list; ln != nil && !ln.st.parent {
 		ln.st.movedTo(sc.main(sc.offset), sc.settled())
 		t.changed = true

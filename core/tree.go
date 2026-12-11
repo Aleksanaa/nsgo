@@ -186,9 +186,15 @@ type Tree struct {
 	offscreens    map[uint64]*OffscreenImage
 	measures      measureCache
 	canvasMetrics driver.TextMetricsCache
-	// fonts counts the fonts registered as the app runs: text prepared
-	// with fewer is prepared again.
-	fonts uint32
+	// fonts counts unscoped font invalidations: text prepared with fewer is
+	// prepared again. fontsSeq counts every font change (scoped or unscoped)
+	// for fontsRead subscribers. fontDeps indexes text, input and canvas nodes
+	// by normalized font family name ("" for system/fallback), with fontNodeKeys
+	// holding each indexed node's current keys so per-node structs stay small.
+	fonts        uint32
+	fontsSeq     uint32
+	fontDeps     map[string]map[*node]struct{}
+	fontNodeKeys map[*node][]string
 	// fontsRead invalidates reactive Scope.MeasureText users when fonts change.
 	fontsRead *Signal[uint32]
 	// followers are the views that follow another's frame, and followMoved
@@ -628,12 +634,13 @@ type textNode struct {
 	// layout is the layout sent last, which Ref's text queries read.
 	layout driver.TextLayout
 	// fitState holds fit-to-box state, allocated lazily only when fit is used.
-	fitState *textFitState
-	stale    bool // content or style changed since prepared
-	box      Bounds
-	sentBox  Bounds
-	shownBox Bounds // where the layout went: box, moved by its vertical alignment
-	resent   bool   // a new prepared text needs a new layout
+	fitState  *textFitState
+	stale     bool // content or style changed since prepared
+	fontStale bool // a font family this text depends on changed
+	box       Bounds
+	sentBox   Bounds
+	shownBox  Bounds // where the layout went: box, moved by its vertical alignment
+	resent    bool   // a new prepared text needs a new layout
 	// An attachment reads the line's baseline before the text is sent. Keep that layout for emission, and its baseline for later commits.
 	pending  *driver.TextContent
 	baseline *textBaseline
@@ -854,6 +861,56 @@ type inputNode struct {
 	deferredSelection *TextRange // selection queued while hidden before first creation
 }
 
+const (
+	// maxPendingScrolls bounds unacknowledged programmatic scrolls retained
+	// per scrollable view when a backend drops or delays acknowledgements.
+	maxPendingScrolls = 64
+	// scrollPendingCompactCap is the backing-array capacity above which
+	// drained or mostly drained pending slices are released/shrunk.
+	scrollPendingCompactCap = 16
+)
+
+// scrollSeqBefore reports whether serial a precedes b in modular uint32 space.
+func scrollSeqBefore(a, b uint32) bool { return int32(a-b) < 0 }
+
+// scrollSeqAtMost reports whether serial a precedes or equals b in modular uint32 space.
+func scrollSeqAtMost(a, b uint32) bool { return int32(a-b) <= 0 }
+
+// scrollSeqAfter reports whether serial a follows b in modular uint32 space.
+func scrollSeqAfter(a, b uint32) bool { return int32(a-b) > 0 }
+
+// mergePendingScroll composes two consecutive unacknowledged scroll commands
+// (a followed by b) into one entry with identical replay semantics over any
+// platform-reported base offset, keeping a.before and b.n.
+func mergePendingScroll(a, b pendingScroll) pendingScroll {
+	out := pendingScroll{n: b.n, before: a.before}
+	switch {
+	case b.to && !b.animated:
+		out.to = true
+		out.p = b.p
+	case !b.to:
+		switch {
+		case !a.to:
+			out.p = Point{X: a.p.X + b.p.X, Y: a.p.Y + b.p.Y}
+		case !a.animated:
+			out.to = true
+			out.p = Point{X: a.p.X + b.p.X, Y: a.p.Y + b.p.Y}
+		default:
+			out.p = b.p
+		}
+	default:
+		// b is an animated ScrollTo (a replay no-op): preserve a's replay effect.
+		out.to = a.to
+		out.animated = a.animated
+		if a.to && a.animated {
+			out.p = b.p
+		} else {
+			out.p = a.p
+		}
+	}
+	return out
+}
+
 // scrollTracker tracks a scrollable view's offset and unapplied scroll commands.
 type scrollTracker struct {
 	// offset is the reported offset with the scrolls the platform had not applied yet replayed over it.
@@ -867,7 +924,18 @@ type scrollTracker struct {
 // issue records a scroll sent to the platform.
 func (st *scrollTracker) issue(to, animated bool, p Point) {
 	st.issued++
-	st.pending = append(st.pending, pendingScroll{n: st.issued, to: to, animated: animated, p: p, before: st.offset})
+	cmd := pendingScroll{n: st.issued, to: to, animated: animated, p: p, before: st.offset}
+	if len(st.pending) >= maxPendingScrolls {
+		st.pending[0] = mergePendingScroll(st.pending[0], st.pending[1])
+		copy(st.pending[1:], st.pending[2:])
+		st.pending[len(st.pending)-1] = cmd
+		// Keep the unacknowledged window well inside modular int32 half-space.
+		if uint32(st.issued-st.applied) >= 1<<30 {
+			st.applied = st.pending[0].n - 1
+		}
+	} else {
+		st.pending = append(st.pending, cmd)
+	}
 	switch {
 	case !to:
 		st.offset.X += p.X
@@ -877,14 +945,66 @@ func (st *scrollTracker) issue(to, animated bool, p Point) {
 	}
 }
 
-// report records an offset the platform reported after applying applied scrolls: those it had not applied yet still count, so a report that predates them does not move the content back. Animated ScrollTo targets are not applied ahead of platform reports because the view has not reached them yet.
-func (st *scrollTracker) report(p Point, applied uint32) {
-	st.applied = max(st.applied, applied)
+// cancelLast undoes the most recently issued pending scroll when its unsent
+// command is dropped before commit.
+func (st *scrollTracker) cancelLast() {
+	last := len(st.pending) - 1
+	if last < 0 {
+		return
+	}
+	st.offset = st.pending[last].before
+	st.pending[last] = pendingScroll{}
+	st.pending = st.pending[:last]
+	st.issued--
+	if len(st.pending) == 0 && cap(st.pending) > scrollPendingCompactCap {
+		st.pending = nil
+	}
+}
+
+// reset clears pending commands and resets sequence counters for a fresh native view epoch (e.g. Remount).
+func (st *scrollTracker) reset() {
+	clear(st.pending)
+	st.pending = nil
+	st.issued = 0
+	st.applied = 0
+}
+
+// compactPending drops the first k acknowledged entries, zeroing vacated slots
+// and shrinking oversized backing arrays so peak memory does not linger.
+func (st *scrollTracker) compactPending(k int) {
+	if k <= 0 {
+		return
+	}
+	if k >= len(st.pending) {
+		clear(st.pending)
+		if cap(st.pending) > scrollPendingCompactCap {
+			st.pending = nil
+		} else {
+			st.pending = st.pending[:0]
+		}
+		return
+	}
+	n := copy(st.pending, st.pending[k:])
+	clear(st.pending[n:])
+	st.pending = st.pending[:n]
+	if cap(st.pending) > scrollPendingCompactCap && n <= scrollPendingCompactCap/2 {
+		shrunk := make([]pendingScroll, n)
+		copy(shrunk, st.pending)
+		st.pending = shrunk
+	}
+}
+
+// report records an offset the platform reported after applying applied scrolls: those it had not applied yet still count, so a report that predates them does not move the content back. Animated ScrollTo targets are not applied ahead of platform reports because the view has not reached them yet. Out-of-order reports preceding st.applied or stale reports exceeding st.issued are ignored.
+func (st *scrollTracker) report(p Point, applied uint32) bool {
+	if scrollSeqBefore(applied, st.applied) || scrollSeqAfter(applied, st.issued) {
+		return false
+	}
+	st.applied = applied
 	k := 0
-	for k < len(st.pending) && st.pending[k].n <= st.applied {
+	for k < len(st.pending) && scrollSeqAtMost(st.pending[k].n, st.applied) {
 		k++
 	}
-	st.pending = st.pending[k:]
+	st.compactPending(k)
 	for i := range st.pending {
 		s := &st.pending[i]
 		s.before = p
@@ -897,6 +1017,7 @@ func (st *scrollTracker) report(p Point, applied uint32) {
 		}
 	}
 	st.offset = p
+	return true
 }
 
 // settled reports whether every scroll sent so far has been applied.
@@ -1571,6 +1692,7 @@ func (t *Tree) discard(n *node) {
 	delete(t.classParents, n)
 	delete(t.peerParents, n)
 	delete(t.relationRoots, n)
+	t.clearNodeFontDeps(n)
 	if _, ok := t.relationSources[n]; ok {
 		delete(t.relationSources, n)
 		t.relationScopes = nil

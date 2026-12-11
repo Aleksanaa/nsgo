@@ -683,7 +683,9 @@ func init() {
 }
 
 // Context returns a context cancelled when the current owner is disposed
-// or runs again; pass it to work the owner starts on other goroutines.
+// or runs again. Call Context on the graph's goroutine before spawning
+// background work; the returned context.Context is safe to use from any
+// goroutine.
 func (cx *Scope) Context() context.Context { return cx.current().context() }
 
 func (o *Scope) context() context.Context {
@@ -1553,19 +1555,27 @@ func NewSignalFunc[T any](cx *Scope, v T, equal func(a, b T) bool) *Signal[T] {
 }
 
 // Get returns the value and subscribes the running computation to it.
+// Must be called on the graph's goroutine; capture snapshots before spawning
+// background work and hand updates back through Scope.Post.
 func (s *Signal[T]) Get() T {
+	s.rt.check()
 	s.rt.track(s, &s.subs)
 	return s.value
 }
 
 // GetUntracked returns the value without subscribing.
-func (s *Signal[T]) GetUntracked() T { return s.value }
+// Must be called on the graph's goroutine.
+func (s *Signal[T]) GetUntracked() T {
+	s.rt.check()
+	return s.value
+}
 
 // seed sets the initial value before the signal has any subscribers, without
 // recording a reactive write or scheduling a flush.
 func (s *Signal[T]) seed(v T) { s.value = v }
 
 // Set stores v and schedules the computations that read the signal.
+// Must be called on the graph's goroutine; use Scope.Post from other goroutines.
 func (s *Signal[T]) Set(v T) {
 	s.rt.check()
 	s.set(v)
@@ -1591,6 +1601,7 @@ func (s *Signal[T]) set(v T) {
 }
 
 // Update sets the value fn returns for the current one.
+// Must be called on the graph's goroutine; use Scope.Post from other goroutines.
 func (s *Signal[T]) Update(fn func(T) T) { s.rt.check(); s.set(fn(s.value)) }
 
 func (s *Signal[T]) readers() *subscribers { return &s.subs }
@@ -1640,15 +1651,18 @@ func newMemo[T any](cx *Scope, fn func() T, equal func(a, b T) bool) *Memo[T] {
 }
 
 // Get returns the value, recomputing it first if needed, and subscribes
-// the running computation to it.
+// the running computation to it. Must be called on the graph's goroutine.
 func (m *Memo[T]) Get() T {
+	m.c.rt.check()
 	m.refresh()
 	m.c.rt.track(m, m.c.subs)
 	return m.value
 }
 
 // GetUntracked returns the up-to-date value without subscribing.
+// Must be called on the graph's goroutine.
 func (m *Memo[T]) GetUntracked() T {
+	m.c.rt.check()
 	m.refresh()
 	return m.value
 }

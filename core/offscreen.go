@@ -34,6 +34,7 @@ type OffscreenImage struct {
 	released bool
 	snapshot *driver.OffscreenCanvas
 	frames   map[pixelKey]*image.RGBA
+	fontKeys []string
 }
 
 // NewOffscreenImage creates a retained offscreen image of logical size
@@ -162,6 +163,7 @@ func (o *OffscreenImage) record() {
 			o.draw(d)
 		}
 	}
+	o.fontKeys = updateFontKeys(o.fontKeys, driver.DrawingFontFamilies(d))
 	if o.tree != nil {
 		o.tree.pickDrawingScales(d)
 		if o.tree.rt.restricted {

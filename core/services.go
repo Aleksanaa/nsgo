@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -245,7 +246,7 @@ const MaxURLLength = driver.MaxURLLength
 // javascript:, data:, blob:, file:, about: or asset:.
 func CheckURL(u string) error { return driver.CheckURL(u) }
 
-// RegisterFont registers the font file data (TrueType, OpenType or a collection) with the platform, so text finds its families as a Style's FontFamily names them, as nsgo.Fonts' are, and prepares the text shown and records the canvases shown again once the font is available: call it before the text that uses it shows. Without a platform that registers fonts as the app runs (a headless test's) it does nothing.
+// RegisterFont registers the font file data (TrueType, OpenType or a collection) with the platform, so text finds its families as a Style's FontFamily names them, as nsgo.Fonts' are, and prepares the text shown and records the canvases shown again once the font is available: call it before the text that uses it shows. When the file's family names can be read, only views referencing those families or relying on fallback fonts are invalidated; otherwise every tree falls back to full invalidation. Without a platform that registers fonts as the app runs (a headless test's) it does nothing.
 func (cx *Scope) RegisterFont(data []byte) error {
 	t := cx.tree()
 	if t == nil {
@@ -258,13 +259,239 @@ func (cx *Scope) RegisterFont(data []byte) error {
 	if err := fr.RegisterFont(data); err != nil {
 		return err
 	}
-	t.FontsChanged()
+	families := driver.FontDataFamilies(data)
+	invalidateTreesForFonts(cx.rt, t, families)
 	return nil
+}
+
+func invalidateTreesForFonts(rt *runtime, origin *Tree, families []string) {
+	invalidate := func(tr *Tree) {
+		if len(families) > 0 {
+			tr.fontsChangedFor(families)
+		} else {
+			tr.FontsChanged()
+		}
+	}
+	if rt == nil {
+		if origin != nil {
+			invalidate(origin)
+		}
+		return
+	}
+	seenOrigin := false
+	if rt.tree != nil {
+		invalidate(rt.tree)
+		seenOrigin = rt.tree == origin
+	}
+	for _, sub := range rt.surfaces {
+		if sub == nil || sub == rt.tree {
+			continue
+		}
+		invalidate(sub)
+		if sub == origin {
+			seenOrigin = true
+		}
+	}
+	if origin != nil && !seenOrigin {
+		invalidate(origin)
+	}
+}
+
+const fontFallbackKey = ""
+
+// appendFontDepKeys appends the normalized dependency keys for CSS fontFamily
+// list familyList to dst without duplicates. A list with no named family (empty
+// or generic-only) adds fontFallbackKey so system/fallback views still update.
+func appendFontDepKeys(dst []string, familyList string) []string {
+	hasNamed := false
+	for _, f := range driver.FontFamilies(familyList) {
+		if f.Kind != driver.FamilyNamed {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(f.Name))
+		if key == "" {
+			continue
+		}
+		hasNamed = true
+		if !slices.Contains(dst, key) {
+			dst = append(dst, key)
+		}
+	}
+	if !hasNamed && !slices.Contains(dst, fontFallbackKey) {
+		dst = append(dst, fontFallbackKey)
+	}
+	return dst
+}
+
+func updateFontKeys(cur []string, rawFamilies []string) []string {
+	if len(rawFamilies) == 0 {
+		if len(cur) == 0 {
+			return cur
+		}
+		return nil
+	}
+	var buf [8]string
+	keys := buf[:0]
+	for _, fam := range rawFamilies {
+		keys = appendFontDepKeys(keys, fam)
+	}
+	if slices.Equal(cur, keys) {
+		return cur
+	}
+	return slices.Clone(keys)
+}
+
+func (t *Tree) setNodeFontDeps(n *node, keys []string) {
+	cur := t.fontNodeKeys[n]
+	if slices.Equal(cur, keys) {
+		return
+	}
+	for _, k := range cur {
+		if set := t.fontDeps[k]; set != nil {
+			delete(set, n)
+			if len(set) == 0 {
+				delete(t.fontDeps, k)
+			}
+		}
+	}
+	if len(keys) == 0 {
+		delete(t.fontNodeKeys, n)
+		return
+	}
+	if t.fontDeps == nil {
+		t.fontDeps = map[string]map[*node]struct{}{}
+	}
+	if t.fontNodeKeys == nil {
+		t.fontNodeKeys = map[*node][]string{}
+	}
+	stored := slices.Clone(keys)
+	for _, k := range stored {
+		set := t.fontDeps[k]
+		if set == nil {
+			set = map[*node]struct{}{}
+			t.fontDeps[k] = set
+		}
+		set[n] = struct{}{}
+	}
+	t.fontNodeKeys[n] = stored
+}
+
+func (t *Tree) setTextFontDeps(n *node) {
+	tn := n.text
+	var buf [8]string
+	keys := appendFontDepKeys(buf[:0], tn.text.Style.Font.Family)
+	base := tn.text.Style.Font.Family
+	for i := range tn.text.Spans {
+		if fam := tn.text.Spans[i].Style.Font.Family; fam != base {
+			keys = appendFontDepKeys(keys, fam)
+		}
+	}
+	t.setNodeFontDeps(n, keys)
+}
+
+func (t *Tree) setInputFontDeps(n *node) {
+	in := n.input
+	var buf [4]string
+	keys := appendFontDepKeys(buf[:0], in.config.Style.Font.Family)
+	t.setNodeFontDeps(n, keys)
+}
+
+func (t *Tree) setCanvasFontDeps(n *node, d *Drawing) {
+	cn := n.canvas
+	raw := driver.DrawingFontFamilies(d)
+	if slices.Equal(cn.fontRaw, raw) {
+		return
+	}
+	cn.fontRaw = append(cn.fontRaw[:0], raw...)
+	if len(raw) == 0 {
+		t.setNodeFontDeps(n, nil)
+		return
+	}
+	var buf [8]string
+	keys := buf[:0]
+	for _, fam := range raw {
+		keys = appendFontDepKeys(keys, fam)
+	}
+	t.setNodeFontDeps(n, keys)
+}
+
+func (t *Tree) clearNodeFontDeps(n *node) {
+	if len(t.fontNodeKeys[n]) > 0 {
+		t.setNodeFontDeps(n, nil)
+	}
+	if n.canvas != nil {
+		n.canvas.fontRaw = nil
+	}
+}
+
+func fontKeysOverlap(nodeKeys, changedKeys []string) bool {
+	for _, k := range nodeKeys {
+		if slices.Contains(changedKeys, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// fontsChangedFor invalidates only nodes depending on any family in families
+// (case-insensitive) or relying on system/fallback fonts, leaving unrelated
+// font families untouched.
+func (t *Tree) fontsChangedFor(families []string) {
+	var buf [8]string
+	keys := append(buf[:0], fontFallbackKey)
+	for _, fam := range families {
+		key := strings.ToLower(strings.TrimSpace(fam))
+		if key != "" && !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) <= 1 {
+		t.FontsChanged()
+		return
+	}
+	for _, key := range keys {
+		for n := range t.fontDeps[key] {
+			if n == nil || n.deleted {
+				continue
+			}
+			switch {
+			case n.text != nil:
+				n.text.stale = true
+				n.text.fontStale = true
+				t.markResolve(n)
+				t.markLayout(n)
+			case n.input != nil:
+				n.input.lineH = 0
+				n.input.measured.release()
+				n.input.sized.release()
+				t.markResolve(n)
+				t.markLayout(n)
+			case n.canvas != nil && n.canvas.effect != nil:
+				if n.icon != nil && !n.icon.currentSVGUntracked().HasText() {
+					continue
+				}
+				n.canvas.effect.mark(dirty)
+			}
+		}
+	}
+	for _, off := range t.offscreens {
+		if off.snapshot == nil || fontKeysOverlap(off.fontKeys, keys) {
+			off.Invalidate()
+		}
+	}
+	t.measures = newMeasureCache()
+	t.canvasMetrics.Reset()
+	t.fontsSeq++
+	if t.fontsRead != nil {
+		t.fontsRead.Set(t.fontsSeq)
+	}
+	t.rt.maybeFlush()
 }
 
 // FontsChanged prepares every text and records every canvas again, with fonts the platform made available since they were prepared.
 func (t *Tree) FontsChanged() {
 	t.fonts++
+	t.fontsSeq++
 	for _, n := range t.nodes {
 		if n == nil || n.deleted {
 			continue
@@ -272,9 +499,12 @@ func (t *Tree) FontsChanged() {
 		switch {
 		case n.text != nil:
 			n.text.stale = true
+			n.text.fontStale = false
 			t.markLayout(n)
 		case n.input != nil:
 			n.input.lineH = 0
+			n.input.measured.release()
+			n.input.sized.release()
 			t.markLayout(n)
 		case n.canvas != nil && n.canvas.effect != nil:
 			if n.icon != nil && !n.icon.currentSVGUntracked().HasText() {
@@ -291,7 +521,7 @@ func (t *Tree) FontsChanged() {
 	t.canvasMetrics.Reset()
 	t.markAll()
 	if t.fontsRead != nil {
-		t.fontsRead.Set(t.fonts)
+		t.fontsRead.Set(t.fontsSeq)
 	}
 	t.rt.maybeFlush()
 }

@@ -159,6 +159,7 @@ type canvasNode struct {
 	frames map[pixelKey]*image.RGBA
 	// copyItem is the extra clipboard representations supplied when a text selection copies this canvas as a single attachment.
 	copyItem *driver.ClipboardItem
+	fontRaw  []string
 }
 
 type pixelKey struct {
@@ -313,6 +314,7 @@ func (t *Tree) mountCanvas(cx *Scope, parent *node, c Canvas) {
 		}
 		d := cn.nextDrawing(t.text, &t.canvasMetrics)
 		cn.draw(d, size)
+		t.setCanvasFontDeps(n, d)
 		// A canvas that has drawn nothing has nothing to clear.
 		if cn.drawing == nil && len(d.Ops) == 0 && len(d.Nodes) == 0 {
 			return
@@ -425,7 +427,7 @@ func NewDrawing(text TextEngine) *Drawing { return driver.NewDrawing(text) }
 func (cx *Scope) MeasureText(text string, font Font) TextMetrics {
 	if t := cx.tree(); t != nil {
 		if t.fontsRead == nil {
-			t.fontsRead = NewSignal(t.root, t.fonts)
+			t.fontsRead = NewSignal(t.root, t.fontsSeq)
 		}
 		t.fontsRead.Get()
 		return t.canvasMetrics.Measure(t.text, text, font)
