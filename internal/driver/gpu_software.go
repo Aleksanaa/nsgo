@@ -1265,27 +1265,7 @@ func copySoftTextureRegion(s, t *softTexture, cp GPUCopyOp) error {
 }
 
 func mergeShaderPrograms(vs, fs *shaderir.Program) *shaderir.Program {
-	if vs == fs && vs != nil {
-		return vs
-	}
-	if vs == nil {
-		return fs
-	}
-	if fs == nil {
-		return vs
-	}
-	// Separate VS and FS modules: keep VS's attributes/bindings/VertexFunc and FS's FragmentFunc.
-	out := *vs
-	out.FragmentFunc = fs.FragmentFunc
-	out.FragmentEntry = fs.FragmentEntry
-	out.FragmentOutputs = fs.FragmentOutputs
-	out.FragmentOutputMeta = fs.FragmentOutputMeta
-	out.FragmentVoid = fs.FragmentVoid
-	if len(fs.Varyings) > len(out.Varyings) {
-		out.Varyings = fs.Varyings
-		out.VaryingMeta = fs.VaryingMeta
-	}
-	return &out
+	return shaderir.MergeStages(vs, fs)
 }
 
 type softColorTarget struct {
@@ -2366,6 +2346,7 @@ func (d *GPUSoftwareDevice) execComputePass(pass GPUPass) error {
 										vm := &irVM{
 											ctx:           tctx,
 											locals:        locals,
+											privates:      initPrivates(prog),
 											globalID:      [3]uint32{wgX*ws[0] + lx, wgY*ws[1] + ly, wgZ*ws[2] + lz},
 											localID:       [3]uint32{lx, ly, lz},
 											workgroupID:   [3]uint32{wgX, wgY, wgZ},
@@ -2394,6 +2375,7 @@ func (d *GPUSoftwareDevice) execComputePass(pass GPUPass) error {
 								vm := &irVM{
 									ctx:           ctx,
 									locals:        locals,
+									privates:      initPrivates(prog),
 									globalID:      [3]uint32{wgX*ws[0] + lx, wgY*ws[1] + ly, wgZ*ws[2] + lz},
 									localID:       [3]uint32{lx, ly, lz},
 									workgroupID:   [3]uint32{wgX, wgY, wgZ},
@@ -2594,10 +2576,11 @@ func (c *softDrawCtx) runVertexInto(out *shadedVertex, attrs []irVal, vertID, in
 		locals[na+1+i] = zeroIRVal(vt)
 	}
 	vm := irVM{
-		ctx:    c,
-		locals: locals,
-		vertID: vertID,
-		instID: instID,
+		ctx:      c,
+		locals:   locals,
+		privates: initPrivates(p),
+		vertID:   vertID,
+		instID:   instID,
 	}
 	vm.initLocals(p.VertexFunc.Block, na+nv+1, -1)
 	vm.execBlock(p.VertexFunc.Block)
@@ -2629,6 +2612,7 @@ func (c *softDrawCtx) runFragment(fragCoord [4]float32, varyings []irVal, frontF
 	vm := irVM{
 		ctx:         c,
 		locals:      locals,
+		privates:    initPrivates(p),
 		frontFacing: frontFacing,
 		fragCoord:   fragCoord,
 	}
@@ -4024,6 +4008,7 @@ func encodeBytes(t shaderir.Type, data []byte, offset int, v irVal) {
 type irVM struct {
 	ctx           *softDrawCtx
 	locals        []irVal
+	privates      []irVal
 	localFrame    irLocalFrame
 	localOffset   int
 	zeroSlots     [][]irVal
@@ -4041,6 +4026,17 @@ type irVM struct {
 	broken        bool
 	continued     bool
 	retVal        irVal
+}
+
+func initPrivates(p *shaderir.Program) []irVal {
+	if p == nil || len(p.Privates) == 0 {
+		return nil
+	}
+	priv := make([]irVal, len(p.Privates))
+	for i, t := range p.Privates {
+		priv[i] = zeroIRVal(t)
+	}
+	return priv
 }
 
 func (vm *irVM) initLocals(block *shaderir.Block, offset, base int) {
@@ -4324,6 +4320,10 @@ func (vm *irVM) assignExpr(lhs shaderir.Expr, val irVal) {
 		if lhs.Index >= 0 && lhs.Index < len(vm.locals) {
 			vm.locals[lhs.Index] = val
 		}
+	case shaderir.PrivateVariable:
+		if lhs.Index >= 0 && lhs.Index < len(vm.privates) {
+			vm.privates[lhs.Index] = val
+		}
 	case shaderir.FieldSelector:
 		base := vm.evalPtr(lhs.Exprs[0])
 		if base == nil {
@@ -4369,6 +4369,10 @@ func (vm *irVM) evalPtr(e shaderir.Expr) *irVal {
 	case shaderir.LocalVariable:
 		if e.Index >= 0 && e.Index < len(vm.locals) {
 			return &vm.locals[e.Index]
+		}
+	case shaderir.PrivateVariable:
+		if e.Index >= 0 && e.Index < len(vm.privates) {
+			return &vm.privates[e.Index]
 		}
 	case shaderir.FieldSelector:
 		base := vm.evalPtr(e.Exprs[0])
@@ -4418,6 +4422,11 @@ func (vm *irVM) evalExpr(e shaderir.Expr) irVal {
 		}
 	case shaderir.BindingVariable:
 		return vm.evalBinding(e.Index)
+	case shaderir.PrivateVariable:
+		if e.Index >= 0 && e.Index < len(vm.privates) {
+			return vm.privates[e.Index]
+		}
+		return irVal{}
 	case shaderir.WorkgroupVariable:
 		if vm.ctx != nil && e.Index >= 0 && e.Index < len(vm.ctx.workgroupBufs) && e.Index < len(vm.ctx.prog.Workgroups) {
 			return decodeBytes(vm.ctx.prog.Workgroups[e.Index], vm.ctx.workgroupBufs[e.Index].data, 0)
@@ -5121,6 +5130,7 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 		sub := irVM{
 			ctx:           vm.ctx,
 			locals:        locals,
+			privates:      vm.privates,
 			vertID:        vm.vertID,
 			instID:        vm.instID,
 			frontFacing:   vm.frontFacing,

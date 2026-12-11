@@ -248,3 +248,155 @@ func TestSoftwareDeviceCreatesPipelineNoTranslatorAccepts(t *testing.T) {
 		t.Fatalf("cache stored artifacts no translator produced: %+v", st)
 	}
 }
+
+func TestCompilePipelineArtifactsSeparateModules(t *testing.T) {
+	vsMod := MustCompileWGSL(`
+struct Uniforms {
+	offset: vec2<f32>,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+var<private> p_vs: f32 = 0.25;
+
+fn f_vs(p: vec2<f32>) -> vec2<f32> {
+	p_vs = p_vs + 0.0;
+	return p + u.offset;
+}
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = vec4<f32>(f_vs(pos), 0.0, 1.0);
+	out.uv = uv;
+	return out;
+}
+`)
+	fsMod := MustCompileWGSL(`
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+var<private> p_fs: f32 = 0.5;
+
+fn f_fs(uv: vec2<f32>) -> vec4<f32> {
+	let c = textureSample(tex, samp, uv);
+	return vec4<f32>(c.rgb * p_fs, c.a);
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+	return f_fs(uv);
+}
+`)
+	dd := driver.GPUPipelineDesc{
+		Label:    "separate-vs-fs",
+		Vertex:   driver.GPUShaderStage{IR: vsMod.ir, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: fsMod.ir, EntryPoint: "fs_main"},
+	}
+	art, err := compilePipelineArtifacts(dd)
+	if err != nil {
+		t.Fatalf("compilePipelineArtifacts(separate): %v", err)
+	}
+
+	if pipelineMSLEnabled {
+		if !strings.Contains(art.MSLSource, "constant S0& B0 [[buffer(8)]]") || !strings.Contains(art.MSLSource, "privates.P0") {
+			t.Errorf("MSL vertex artifact missing UBO or private:\n%s", art.MSLSource)
+		}
+		if !strings.Contains(art.MSLFragmentSource, "texture2d<float> B0 [[texture(0)]]") ||
+			!strings.Contains(art.MSLFragmentSource, "sampler B1 [[sampler(0)]]") ||
+			!strings.Contains(art.MSLFragmentSource, "privates.P0") {
+			t.Errorf("MSL fragment artifact missing texture/sampler/private:\n%s", art.MSLFragmentSource)
+		}
+		if art.MSLVertexEntry != "vs_main" || art.MSLFragmentEntry != "fs_main" {
+			t.Errorf("MSL entries = (%q, %q), want (vs_main, fs_main)", art.MSLVertexEntry, art.MSLFragmentEntry)
+		}
+		if len(art.MSLSlots) != 1 || art.MSLSlots[0].Binding != 0 || art.MSLSlots[0].Slot != 8 {
+			t.Errorf("MSL vertex slots = %+v", art.MSLSlots)
+		}
+		if len(art.MSLFragmentSlots) != 2 ||
+			art.MSLFragmentSlots[0].Binding != 1 || art.MSLFragmentSlots[0].Slot != 0 ||
+			art.MSLFragmentSlots[1].Binding != 2 || art.MSLFragmentSlots[1].Slot != 0 {
+			t.Errorf("MSL fragment slots = %+v", art.MSLFragmentSlots)
+		}
+	}
+	if pipelineHLSLEnabled {
+		if !strings.Contains(art.HLSLVertexSource, "register(b0)") || !strings.Contains(art.HLSLVertexSource, "static float P0;") {
+			t.Errorf("HLSL vertex artifact missing b0 or private:\n%s", art.HLSLVertexSource)
+		}
+		if !strings.Contains(art.HLSLPixelSource, "register(t0)") || !strings.Contains(art.HLSLPixelSource, "register(s0)") || !strings.Contains(art.HLSLPixelSource, "static float P0;") {
+			t.Errorf("HLSL pixel artifact missing t0/s0/private:\n%s", art.HLSLPixelSource)
+		}
+		if len(art.HLSLRegisters) != 1 || art.HLSLRegisters[0].Binding != 0 {
+			t.Errorf("HLSL vertex registers = %+v", art.HLSLRegisters)
+		}
+		if len(art.HLSLPixelRegisters) != 2 || art.HLSLPixelRegisters[0].Binding != 1 || art.HLSLPixelRegisters[1].Binding != 2 {
+			t.Errorf("HLSL pixel registers = %+v", art.HLSLPixelRegisters)
+		}
+	}
+	if pipelineGLSLEnabled {
+		if !strings.Contains(art.GLSLVertexSource, "uniform UB0") || !strings.Contains(art.GLSLVertexSource, "float P0;") {
+			t.Errorf("GLSL vertex artifact missing UB0 or private:\n%s", art.GLSLVertexSource)
+		}
+		if !strings.Contains(art.GLSLFragmentSource, "uniform sampler2D S_t0_s1;") || !strings.Contains(art.GLSLFragmentSource, "float P0;") {
+			t.Errorf("GLSL fragment artifact missing sampler or private:\n%s", art.GLSLFragmentSource)
+		}
+		if len(art.GLSLUniformBlocks) != 1 || art.GLSLUniformBlocks[0].Binding != 0 {
+			t.Errorf("GLSL uniform blocks = %+v", art.GLSLUniformBlocks)
+		}
+		if len(art.GLSLSamplerPairs) != 1 || art.GLSLSamplerPairs[0].TextureBinding != 1 || art.GLSLSamplerPairs[0].SamplerBinding != 2 {
+			t.Errorf("GLSL sampler pairs = %+v", art.GLSLSamplerPairs)
+		}
+	}
+	if pipelineGLESEnabled {
+		if !strings.Contains(art.GLESVertexSource, "uniform UB0") || !strings.Contains(art.GLESFragmentSource, "uniform sampler2D S_t0_s1;") {
+			t.Errorf("GLES artifacts missing expected stage bindings:\nVS:\n%s\nFS:\n%s", art.GLESVertexSource, art.GLESFragmentSource)
+		}
+		if len(art.GLESUniformBlocks) != 1 || len(art.GLESSamplerPairs) != 1 {
+			t.Errorf("GLES tables = ubo:%+v sp:%+v", art.GLESUniformBlocks, art.GLESSamplerPairs)
+		}
+	}
+	if pipelineWGSLEnabled {
+		if !strings.Contains(art.WGSLSource, "@group(0) @binding(0)") || !strings.Contains(art.WGSLSource, "var<private> P0: f32;") {
+			t.Errorf("WGSL vertex artifact missing binding 0 or private:\n%s", art.WGSLSource)
+		}
+		if !strings.Contains(art.WGSLFragmentSource, "@group(0) @binding(1)") ||
+			!strings.Contains(art.WGSLFragmentSource, "@group(0) @binding(2)") ||
+			!strings.Contains(art.WGSLFragmentSource, "var<private> P0: f32;") {
+			t.Errorf("WGSL fragment artifact missing bindings 1/2 or private:\n%s", art.WGSLFragmentSource)
+		}
+	}
+
+	// Verify disk persistence round-trip preserves separate-stage artifact fields.
+	dir := t.TempDir()
+	cache1, err := NewPipelineCache(dir)
+	if err != nil {
+		t.Fatalf("NewPipelineCache 1: %v", err)
+	}
+	desc := PipelineDesc{
+		Label:    "separate-vs-fs",
+		Vertex:   ShaderStage{Module: vsMod, EntryPoint: "vs_main"},
+		Fragment: ShaderStage{Module: fsMod, EntryPoint: "fs_main"},
+	}
+	key := computePipelineCacheKey(desc, dd)
+	cache1.store(key, desc.Label, art)
+
+	cache2, err := NewPipelineCache(dir)
+	if err != nil {
+		t.Fatalf("NewPipelineCache 2: %v", err)
+	}
+	reloaded, ok := cache2.lookup(key)
+	if !ok {
+		t.Fatalf("reloaded cache missed separate-module key %s", key)
+	}
+	if pipelineMSLEnabled && (reloaded.MSLFragmentSource != art.MSLFragmentSource || len(reloaded.MSLFragmentSlots) != len(art.MSLFragmentSlots)) {
+		t.Errorf("reloaded MSL fragment artifact mismatch")
+	}
+	if pipelineHLSLEnabled && len(reloaded.HLSLPixelRegisters) != len(art.HLSLPixelRegisters) {
+		t.Errorf("reloaded HLSL pixel registers mismatch")
+	}
+	if pipelineWGSLEnabled && reloaded.WGSLFragmentSource != art.WGSLFragmentSource {
+		t.Errorf("reloaded WGSL fragment source mismatch")
+	}
+}

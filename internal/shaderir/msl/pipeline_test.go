@@ -506,3 +506,149 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 		}
 	}
 }
+
+func TestCompilePipelineSeparateModulesAndPrivates(t *testing.T) {
+	const vsWGSL = `
+struct Uniforms {
+	offset: vec2<f32>,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+var<private> p_vs: f32 = 0.25;
+
+fn f_vs(p: vec2<f32>) -> vec2<f32> {
+	p_vs = p_vs + 0.0;
+	return p + u.offset;
+}
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+	@location(1) scale: f32,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = vec4<f32>(f_vs(pos), 0.0, 1.0);
+	out.uv = uv;
+	out.scale = p_vs;
+	return out;
+}
+`
+	const fsWGSL = `
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+var<private> p_fs: f32 = 0.5;
+
+fn f_fs(uv: vec2<f32>) -> vec4<f32> {
+	let c = textureSample(tex, samp, uv);
+	return vec4<f32>(c.rgb * p_fs, c.a);
+}
+
+struct FSIn {
+	@location(0) uv: vec2<f32>,
+	@location(1) scale: f32,
+}
+
+@fragment
+fn fs_main(in: FSIn) -> @location(0) vec4<f32> {
+	let c = f_fs(in.uv);
+	return vec4<f32>(c.rgb + vec3<f32>(in.scale), c.a);
+}
+`
+	vsProg, err := wgsl.CompilePipeline(vsWGSL)
+	if err != nil {
+		t.Fatalf("compile vs: %v", err)
+	}
+	fsProg, err := wgsl.CompilePipeline(fsWGSL)
+	if err != nil {
+		t.Fatalf("compile fs: %v", err)
+	}
+
+	// Independent stage compilation across MSL, HLSL, GLSL, GLES, and WGSL.
+	vsMSL, err := msl.CompilePipeline(vsProg.IR)
+	if err != nil {
+		t.Fatalf("msl vs: %v", err)
+	}
+	fsMSL, err := msl.CompilePipeline(fsProg.IR)
+	if err != nil {
+		t.Fatalf("msl fs: %v", err)
+	}
+	for _, want := range []string{
+		"struct Privates {\n\tfloat P0;\n};",
+		"thread Privates& privates",
+		"Privates privates = {};",
+		"privates.P0",
+		"constant S0& B0 [[buffer(8)]]",
+		"vertex StageOut vs_main(",
+	} {
+		if !strings.Contains(vsMSL.Source, want) {
+			t.Errorf("VS MSL missing %q:\n%s", want, vsMSL.Source)
+		}
+	}
+	for _, want := range []string{
+		"struct Privates {\n\tfloat P0;\n};",
+		"thread Privates& privates",
+		"Privates privates = {};",
+		"privates.P0",
+		"texture2d<float> B0 [[texture(0)]]",
+		"sampler B1 [[sampler(0)]]",
+		"B0.sample(B1,",
+		"fragment float4 fs_main(",
+	} {
+		if !strings.Contains(fsMSL.Source, want) {
+			t.Errorf("FS MSL missing %q:\n%s", want, fsMSL.Source)
+		}
+	}
+	if len(vsMSL.Slots) != 1 || vsMSL.Slots[0] != (msl.BindingSlot{Group: 0, Binding: 0, Kind: shaderir.BindingUniformBuffer, Slot: 8}) {
+		t.Errorf("VS MSL slots = %+v", vsMSL.Slots)
+	}
+	if len(fsMSL.Slots) != 2 ||
+		fsMSL.Slots[0] != (msl.BindingSlot{Group: 0, Binding: 1, Kind: shaderir.BindingTexture, Slot: 0}) ||
+		fsMSL.Slots[1] != (msl.BindingSlot{Group: 0, Binding: 2, Kind: shaderir.BindingSampler, Slot: 0}) {
+		t.Errorf("FS MSL slots = %+v", fsMSL.Slots)
+	}
+
+	// HLSL, GLSL, and WGSL emit var<private> cleanly per stage.
+	fsHLSL, err := hlsl.CompilePipeline(fsProg.IR)
+	if err != nil {
+		t.Fatalf("hlsl fs: %v", err)
+	}
+	if !strings.Contains(fsHLSL.PixelSource, "static float P0;") {
+		t.Errorf("FS HLSL missing static float P0:\n%s", fsHLSL.PixelSource)
+	}
+	fsGLSL, err := glsl.CompilePipeline(fsProg.IR, glsl.GLSLVersionDefault)
+	if err != nil {
+		t.Fatalf("glsl fs: %v", err)
+	}
+	if !strings.Contains(fsGLSL.FragmentSource, "float P0;") {
+		t.Errorf("FS GLSL missing float P0:\n%s", fsGLSL.FragmentSource)
+	}
+	fsOutWGSL, err := irwgsl.CompilePipeline(fsProg.IR)
+	if err != nil {
+		t.Fatalf("wgsl fs: %v", err)
+	}
+	if !strings.Contains(fsOutWGSL, "var<private> P0: f32;") {
+		t.Errorf("FS WGSL missing var<private> P0:\n%s", fsOutWGSL)
+	}
+
+	// Merged IR also compiles cleanly to MSL with all 3 bindings, both privates, and remapped helpers.
+	merged := shaderir.MergeStages(vsProg.IR, fsProg.IR)
+	mergedMSL, err := msl.CompilePipeline(merged)
+	if err != nil {
+		t.Fatalf("msl merged: %v", err)
+	}
+	for _, want := range []string{
+		"struct Privates {\n\tfloat P0;\n\tfloat P1;\n};",
+		"constant S0& B0 [[buffer(8)]]",
+		"texture2d<float> B1 [[texture(0)]]",
+		"sampler B2 [[sampler(0)]]",
+		"B1.sample(B2,",
+		"privates.P0",
+		"privates.P1",
+	} {
+		if !strings.Contains(mergedMSL.Source, want) {
+			t.Errorf("merged MSL missing %q:\n%s", want, mergedMSL.Source)
+		}
+	}
+}

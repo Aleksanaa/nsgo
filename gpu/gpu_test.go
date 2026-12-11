@@ -4899,3 +4899,216 @@ struct VertexOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>
 		t.Fatalf("CreatePipeline separate void fragment: %v", err)
 	}
 }
+
+func TestSeparateVertexFragmentModulesRender(t *testing.T) {
+	const singleWGSL = `
+struct VSUniform {
+	offset: vec2<f32>,
+}
+@group(0) @binding(0) var<uniform> u_vs: VSUniform;
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+var<private> p_vs: f32 = 0.25;
+var<private> p_fs: f32 = 0.5;
+
+fn f_vs(p: vec2<f32>) -> vec2<f32> {
+	p_vs = p_vs + 0.0;
+	return p + u_vs.offset;
+}
+
+fn f_fs(uv: vec2<f32>) -> vec4<f32> {
+	let c = textureSample(tex, samp, uv);
+	return vec4<f32>(c.rgb * p_fs, c.a);
+}
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+	@location(1) boost: f32,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = vec4<f32>(f_vs(pos), 0.0, 1.0);
+	out.uv = uv;
+	out.boost = p_vs;
+	return out;
+}
+
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	let c = f_fs(in.uv);
+	return vec4<f32>(c.r + in.boost, c.g, c.b, 1.0);
+}
+`
+	const vsOnlyWGSL = `
+struct VSUniform {
+	offset: vec2<f32>,
+}
+@group(0) @binding(0) var<uniform> u_vs: VSUniform;
+var<private> p_vs: f32 = 0.25;
+
+fn f_vs(p: vec2<f32>) -> vec2<f32> {
+	p_vs = p_vs + 0.0;
+	return p + u_vs.offset;
+}
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+	@location(1) boost: f32,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = vec4<f32>(f_vs(pos), 0.0, 1.0);
+	out.uv = uv;
+	out.boost = p_vs;
+	return out;
+}
+`
+	const fsOnlyWGSL = `
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+var<private> p_fs: f32 = 0.5;
+
+fn f_fs(uv: vec2<f32>) -> vec4<f32> {
+	let c = textureSample(tex, samp, uv);
+	return vec4<f32>(c.rgb * p_fs, c.a);
+}
+
+struct FSIn {
+	@location(1) boost: f32,
+	@location(0) uv: vec2<f32>,
+}
+
+@fragment
+fn fs_main(in: FSIn) -> @location(0) vec4<f32> {
+	let c = f_fs(in.uv);
+	return vec4<f32>(c.r + in.boost, c.g, c.b, 1.0);
+}
+`
+	singleMod := gpu.MustCompileWGSL(singleWGSL)
+	vsMod := gpu.MustCompileWGSL(vsOnlyWGSL)
+	fsMod := gpu.MustCompileWGSL(fsOnlyWGSL)
+
+	renderWith := func(vMod, fMod *gpu.ShaderModule) []byte {
+		t.Helper()
+		sr := gpu.NewSoftwareRenderer(8, 8, gpu.FormatUndefined)
+		dev := sr.Device()
+		cache := gpu.NewMemoryPipelineCache()
+		dev.SetPipelineCache(cache)
+
+		verts := packFloat32s(
+			-1, -1, 0, 1,
+			1, -1, 1, 1,
+			1, 1, 1, 0,
+			-1, -1, 0, 1,
+			1, 1, 1, 0,
+			-1, 1, 0, 0,
+		)
+		vb, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: verts})
+		if err != nil {
+			t.Fatalf("CreateBuffer vb: %v", err)
+		}
+		ub, err := dev.CreateBuffer(nil, gpu.BufferDesc{Usage: gpu.UsageUniform, Data: packFloat32s(0, 0, 0, 0)})
+		if err != nil {
+			t.Fatalf("CreateBuffer ub: %v", err)
+		}
+		tex, err := dev.CreateTexture(nil, gpu.TextureDesc{
+			Width:  2,
+			Height: 1,
+			Format: gpu.FormatRGBA8Unorm,
+			Usage:  gpu.TextureSampled | gpu.TextureCopyDst,
+		})
+		if err != nil {
+			t.Fatalf("CreateTexture: %v", err)
+		}
+		// Left texel (200, 100, 0, 255), right texel (0, 200, 100, 255).
+		dev.WriteTexture(tex, gpu.TextureCopy{Texture: tex}, []byte{200, 100, 0, 255, 0, 200, 100, 255}, gpu.DataLayout{BytesPerRow: 8, RowsPerImage: 1})
+		samp, err := dev.CreateSampler(nil, gpu.SamplerDesc{MinFilter: gpu.FilterNearest, MagFilter: gpu.FilterNearest})
+		if err != nil {
+			t.Fatalf("CreateSampler: %v", err)
+		}
+		bgl, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+			{Binding: 0, Visibility: gpu.StageVertex, Type: gpu.BindingUniform},
+			{Binding: 1, Visibility: gpu.StageFragment, Type: gpu.BindingTexture},
+			{Binding: 2, Visibility: gpu.StageFragment, Type: gpu.BindingSampler},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroupLayout: %v", err)
+		}
+		bg, err := dev.CreateBindGroup(nil, bgl, []gpu.BindGroupEntry{
+			{Binding: 0, Buffer: ub},
+			{Binding: 1, Texture: tex},
+			{Binding: 2, Sampler: samp},
+		})
+		if err != nil {
+			t.Fatalf("CreateBindGroup: %v", err)
+		}
+		pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+			Label:    "multi-mod-render",
+			Vertex:   gpu.ShaderStage{Module: vMod, EntryPoint: "vs_main"},
+			Fragment: gpu.ShaderStage{Module: fMod, EntryPoint: "fs_main"},
+			Layouts:  []*gpu.BindGroupLayout{bgl},
+			VertexBuffers: []gpu.VertexBufferLayout{{
+				Stride: 16,
+				Attributes: []gpu.VertexAttribute{
+					{Location: 0, Offset: 0, Format: gpu.VertexFloat32x2},
+					{Location: 1, Offset: 8, Format: gpu.VertexFloat32x2},
+				},
+			}},
+			Targets: []gpu.ColorTargetState{{Format: dev.SurfaceFormat()}},
+		})
+		if err != nil {
+			t.Fatalf("CreatePipeline: %v", err)
+		}
+
+		enc := dev.BeginEncoder()
+		pass := enc.BeginRenderPass(gpu.RenderPassDesc{
+			ColorAttachments: []gpu.ColorAttachment{{
+				LoadOp:     gpu.LoadClear,
+				StoreOp:    gpu.StoreStore,
+				ClearColor: core.RGBA(0, 1),
+			}},
+		})
+		pass.SetPipeline(pipe)
+		pass.SetBindGroup(0, bg)
+		pass.SetVertexBuffer(0, vb, 0)
+		pass.Draw(6, 0)
+		pass.End()
+		dev.Submit(enc.Finish())
+		if sr.LastError() != nil {
+			t.Fatalf("SoftwareRenderer error: %v", sr.LastError())
+		}
+		var pixels []byte
+		dev.ReadSurface(func(raw []byte, err error) {
+			if err != nil {
+				t.Errorf("ReadSurface: %v", err)
+			}
+			pixels = append([]byte(nil), raw...)
+		})
+		return pixels
+	}
+
+	want := renderWith(singleMod, singleMod)
+	got := renderWith(vsMod, fsMod)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("separate VS/FS module pixel output differs from single-module reference:\n got  left=%v right=%v\n want left=%v right=%v",
+			got[(4*8+2)*4:(4*8+2)*4+4], got[(4*8+6)*4:(4*8+6)*4+4],
+			want[(4*8+2)*4:(4*8+2)*4+4], want[(4*8+6)*4:(4*8+6)*4+4])
+	}
+	// Sanity-check the actual expected pixel values:
+	// Left texel (200/255 * 0.5 + 0.25 = ~164, 100/255 * 0.5 = ~50, 0, 255).
+	left := got[(4*8+2)*4 : (4*8+2)*4+4]
+	if left[0] < 155 || left[0] > 175 || left[1] < 45 || left[1] > 55 || left[2] != 0 || left[3] != 255 {
+		t.Fatalf("left pixel = %v, want ~(164, 50, 0, 255)", left)
+	}
+	// Right texel (0 + 0.25 = ~64, 200/255 * 0.5 = ~100, 100/255 * 0.5 = ~50, 255).
+	right := got[(4*8+6)*4 : (4*8+6)*4+4]
+	if right[0] < 58 || right[0] > 70 || right[1] < 94 || right[1] > 106 || right[2] < 45 || right[2] > 55 || right[3] != 255 {
+		t.Fatalf("right pixel = %v, want ~(64, 100, 50, 255)", right)
+	}
+}

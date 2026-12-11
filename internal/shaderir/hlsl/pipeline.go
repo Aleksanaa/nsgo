@@ -78,6 +78,9 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		}
 		w.typeStr(elem)
 	}
+	for _, pv := range p.Privates {
+		w.typeStr(pv)
+	}
 
 	vEntry := p.VertexEntry
 	if vEntry == "" && p.VertexFunc.Block != nil {
@@ -194,6 +197,9 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		}
 	}
 	header = append(header, w.storageFuncs...)
+	for i, pv := range p.Privates {
+		header = append(header, fmt.Sprintf("static %s;", w.declVar(pv, fmt.Sprintf("P%d", i))))
+	}
 	header = append(header, "")
 	var wgDecls []string
 	for i, wt := range p.Workgroups {
@@ -640,6 +646,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			}
 		}
 		return fmt.Sprintf("B%d", e.Index)
+	case shaderir.PrivateVariable:
+		return fmt.Sprintf("P%d", e.Index)
 	case shaderir.WorkgroupVariable:
 		return fmt.Sprintf("W%d", e.Index)
 	case shaderir.BuiltinInput:

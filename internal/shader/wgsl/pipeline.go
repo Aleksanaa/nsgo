@@ -62,6 +62,7 @@ type pipelineEntries struct {
 	base      shaderir.Program
 	global    *scope
 	src       string
+	initPriv  *shaderir.Func
 	vertices  []*fnDecl
 	fragments []*fnDecl
 	computes  []*fnDecl
@@ -80,7 +81,7 @@ func (e *pipelineEntries) selectEntries(vertex, fragment, compute string) (*shad
 	// The new program shares immutable helpers and resource bindings. Lower
 	// the fragment against the selected vertex's varying layout.
 	p := e.base
-	c := checker{user: len(e.src), pipeline: true, prog: &p, global: e.global, scope: e.global}
+	c := checker{user: len(e.src), pipeline: true, prog: &p, global: e.global, scope: e.global, initPriv: e.initPriv}
 	err := catch(func() {
 		if vertex != "" {
 			c.compileVertexEntry(findPipelineEntry(e.vertices, "vertex", vertex))
@@ -152,7 +153,8 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		}
 	}
 
-	// 2. Module-scope consts and @group/@binding resource variables.
+	// 2. Module-scope consts, var<private>, var<workgroup>, and @group/@binding resource variables.
+	var privSyms []*symbol
 	for _, g := range m.globals {
 		if g.kind == "const" {
 			if g.init == nil {
@@ -166,6 +168,15 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		}
 		grp, hasGrp := attrUint(g.attrs, "group")
 		bnd, hasBnd := attrUint(g.attrs, "binding")
+		if g.space == "private" {
+			if hasGrp || hasBnd {
+				fail(g.pos, "private variable %s must not have @group or @binding", g.name)
+			}
+			sym := &symbol{kind: symPrivate, constDecl: g}
+			c.declare(g.name, g.pos, sym)
+			privSyms = append(privSyms, sym)
+			continue
+		}
 		if g.space == "workgroup" {
 			if hasGrp || hasBnd {
 				fail(g.pos, "workgroup variable %s must not have @group or @binding", g.name)
@@ -186,9 +197,6 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			continue
 		}
 		if !hasGrp || !hasBnd {
-			if g.space == "private" {
-				fail(g.pos, "var<private> is not supported yet: declare the variable in the function")
-			}
 			fail(g.pos, "resource variable %s requires @group(G) @binding(B)", g.name)
 		}
 		if g.typ == nil {
@@ -311,9 +319,23 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 		}
 	}
 
+	// Resolve var<private> types and build their constant initializer before compiling helper bodies.
+	c.initPriv, _ = c.initPrivates(privSyms)
+	for _, sym := range privSyms {
+		if containsAtomic(sym.t) {
+			fail(sym.constDecl.pos, "private variable %s cannot contain atomic types", sym.constDecl.name)
+		}
+		if hasRuntimeSizedArray(sym.t) {
+			fail(sym.constDecl.pos, "private variable %s cannot have a runtime-sized array type", sym.constDecl.name)
+		}
+	}
+
 	// 4. Compile helper functions first.
 	for _, f := range c.fns {
 		p.Funcs = append(p.Funcs, c.function(f))
+	}
+	if c.initPriv != nil {
+		p.Funcs = append(p.Funcs, *c.initPriv)
 	}
 	c.recursion()
 
@@ -325,6 +347,7 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			base:      *p,
 			global:    c.global,
 			src:       src,
+			initPriv:  c.initPriv,
 			vertices:  vertFns,
 			fragments: fragFns,
 			computes:  compFns,
@@ -511,6 +534,7 @@ func (c *checker) compileVertexEntry(f *fnDecl) {
 		c.declare(plan.name, plan.pos, &symbol{kind: symLocal, t: plan.t, local: idx})
 	}
 
+	c.emitInitPrivates(&top.Stmts)
 	c.stmts(f.body.stmts, &top.Stmts)
 	if reachWorkgroup(info) {
 		fail(f.pos, "var<workgroup> is only allowed in @compute shaders")
@@ -735,6 +759,7 @@ func (c *checker) compileFragmentEntry(f *fnDecl) {
 		c.declare(plan.name, plan.pos, &symbol{kind: symLocal, t: plan.t, local: idx})
 	}
 
+	c.emitInitPrivates(&top.Stmts)
 	c.stmts(f.body.stmts, &top.Stmts)
 	if reachWorkgroup(info) {
 		fail(f.pos, "var<workgroup> is only allowed in @compute shaders")
@@ -815,6 +840,7 @@ func (c *checker) compileComputeEntry(f *fnDecl) {
 		c.declare(plan.name, plan.pos, &symbol{kind: symLocal, t: plan.t, local: idx})
 	}
 
+	c.emitInitPrivates(&top.Stmts)
 	c.stmts(f.body.stmts, &top.Stmts)
 	c.pop()
 	for _, b := range c.cur.blocks {
@@ -822,6 +848,19 @@ func (c *checker) compileComputeEntry(f *fnDecl) {
 	}
 	c.cur = nil
 	p.ComputeFunc.Block = top
+}
+
+func (c *checker) emitInitPrivates(out *[]shaderir.Stmt) {
+	if c.initPriv == nil {
+		return
+	}
+	*out = append(*out, shaderir.Stmt{
+		Type: shaderir.ExprStmt,
+		Exprs: []shaderir.Expr{{
+			Type:  shaderir.Call,
+			Exprs: []shaderir.Expr{{Type: shaderir.FunctionExpr, Index: c.initPriv.Index}},
+		}},
+	})
 }
 
 func (c *checker) structConstruct(t ty, x *callExpr, out *[]shaderir.Stmt) value {

@@ -12,30 +12,63 @@ import (
 
 const pipelineMSLEnabled = true
 
-func translatePipelineMSL(prog *shaderir.Program, art *driver.GPUPipelineArtifacts, ps *PipelineSources) {
+func translatePipelineMSL(vs, fs *shaderir.Program, art *driver.GPUPipelineArtifacts, ps *PipelineSources) {
 	ps.MSLError = runPipelineBackend("MSL", func() error {
-		mslSrc, err := msl.CompilePipeline(prog)
-		if err != nil {
-			return err
+		if fs == nil || vs == nil || vs == fs {
+			prog := vs
+			if prog == nil {
+				prog = fs
+			}
+			mslSrc, err := msl.CompilePipeline(prog)
+			if err != nil {
+				return err
+			}
+			if mslSrc.Source == "" {
+				return fmt.Errorf("empty shader output")
+			}
+			ps.MSL = mslSrc.Source
+			art.MSLSource = mslSrc.Source
+			art.MSLVertexEntry = mslSrc.VertexEntry
+			if fs != nil {
+				art.MSLFragmentEntry = mslSrc.FragmentEntry
+			}
+			art.MSLSlots = convertMSLSlots(mslSrc.Slots)
+			return nil
 		}
-		if mslSrc.Source == "" {
+		vsSrc, err := msl.CompilePipeline(vs)
+		if err != nil {
+			return fmt.Errorf("vertex: %w", err)
+		}
+		fsSrc, err := msl.CompilePipeline(fs)
+		if err != nil {
+			return fmt.Errorf("fragment: %w", err)
+		}
+		if vsSrc.Source == "" || fsSrc.Source == "" {
 			return fmt.Errorf("empty shader output")
 		}
-		ps.MSL = mslSrc.Source
-		art.MSLSource = mslSrc.Source
-		art.MSLVertexEntry = mslSrc.VertexEntry
-		art.MSLFragmentEntry = mslSrc.FragmentEntry
-		if len(mslSrc.Slots) > 0 {
-			art.MSLSlots = make([]driver.GPUPipelineBindingSlot, len(mslSrc.Slots))
-			for i, s := range mslSrc.Slots {
-				art.MSLSlots[i] = driver.GPUPipelineBindingSlot{
-					Group:   s.Group,
-					Binding: s.Binding,
-					Kind:    uint8(s.Kind),
-					Slot:    s.Slot,
-				}
-			}
-		}
+		ps.MSL = vsSrc.Source
+		art.MSLSource = vsSrc.Source
+		art.MSLFragmentSource = fsSrc.Source
+		art.MSLVertexEntry = vsSrc.VertexEntry
+		art.MSLFragmentEntry = fsSrc.FragmentEntry
+		art.MSLSlots = convertMSLSlots(vsSrc.Slots)
+		art.MSLFragmentSlots = convertMSLSlots(fsSrc.Slots)
 		return nil
 	})
+}
+
+func convertMSLSlots(in []msl.BindingSlot) []driver.GPUPipelineBindingSlot {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]driver.GPUPipelineBindingSlot, len(in))
+	for i, s := range in {
+		out[i] = driver.GPUPipelineBindingSlot{
+			Group:   s.Group,
+			Binding: s.Binding,
+			Kind:    uint8(s.Kind),
+			Slot:    s.Slot,
+		}
+	}
+	return out
 }

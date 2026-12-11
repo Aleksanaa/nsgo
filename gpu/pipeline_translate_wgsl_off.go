@@ -9,4 +9,5 @@ import (
 
 const pipelineWGSLEnabled = false
 
-func translatePipelineWGSL(*shaderir.Program, *driver.GPUPipelineArtifacts, *PipelineSources) {}
+func translatePipelineWGSL(*shaderir.Program, *shaderir.Program, *driver.GPUPipelineArtifacts, *PipelineSources) {
+}

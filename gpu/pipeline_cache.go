@@ -365,6 +365,19 @@ func computePipelineCacheKey(desc PipelineDesc, dd driver.GPUPipelineDesc) strin
 		// stages' artifacts there. Keep default-stage keys unchanged.
 		writeStr("selected WGSL entries")
 	}
+	if desc.Vertex.Module != nil && desc.Fragment.Module != nil {
+		separateStages := false
+		if desc.Vertex.Module.source != "" || desc.Fragment.Module.source != "" {
+			separateStages = desc.Vertex.Module.source != desc.Fragment.Module.source
+		} else if dd.Vertex.IR != nil && dd.Fragment.IR != nil {
+			separateStages = dd.Vertex.IR.SourceID != dd.Fragment.IR.SourceID
+		}
+		if separateStages {
+			// Older caches shallow-merged separate VS/FS modules and discarded
+			// fragment resources. Keep single-module keys unchanged.
+			writeStr("separate VS/FS stages")
+		}
+	}
 
 	// Bind group layout schemas (not runtime GPUIDs).
 	writeU32(uint32(len(desc.Layouts)))

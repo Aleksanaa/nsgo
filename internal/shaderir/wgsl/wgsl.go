@@ -25,6 +25,9 @@ func CompilePipeline(p *shaderir.Program) (string, error) {
 	for _, wt := range p.Workgroups {
 		w.registerStructs(wt)
 	}
+	for _, pv := range p.Privates {
+		w.registerStructs(pv)
+	}
 
 	var body []string
 	for _, f := range p.Funcs {
@@ -64,6 +67,9 @@ func CompilePipeline(p *shaderir.Program) (string, error) {
 	}
 	for i, wt := range p.Workgroups {
 		out = append(out, fmt.Sprintf("var<workgroup> W%d: %s;", i, w.typeStr(wt)))
+	}
+	for i, pv := range p.Privates {
+		out = append(out, fmt.Sprintf("var<private> P%d: %s;", i, w.typeStr(pv)))
 	}
 	out = append(out, "")
 	out = append(out, body...)
@@ -426,6 +432,8 @@ func (w *writer) emitExpr(e shaderir.Expr, stage string) string {
 		return w.localName(stage, e.Index)
 	case shaderir.BindingVariable:
 		return fmt.Sprintf("B%d", e.Index)
+	case shaderir.PrivateVariable:
+		return fmt.Sprintf("P%d", e.Index)
 	case shaderir.WorkgroupVariable:
 		return fmt.Sprintf("W%d", e.Index)
 	case shaderir.BuiltinInput:

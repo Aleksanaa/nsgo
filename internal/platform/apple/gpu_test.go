@@ -813,3 +813,263 @@ func TestMetalAdapterInfo(t *testing.T) {
 		}
 	}
 }
+
+// TestMetalGPUSeparateModules renders a quad with separate vertex and fragment
+// WGSL modules declaring independent bindings, helpers, and var<private> globals
+// on Metal and verifies pixel output matches the equivalent single-module shader.
+func TestMetalGPUSeparateModules(t *testing.T) {
+	const singleWGSL = `
+struct VSUniform {
+	offset: vec2<f32>,
+}
+@group(0) @binding(0) var<uniform> u_vs: VSUniform;
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+var<private> p_vs: f32 = 0.25;
+var<private> p_fs: f32 = 0.5;
+
+fn f_vs(p: vec2<f32>) -> vec2<f32> {
+	p_vs = p_vs + 0.0;
+	return p + u_vs.offset;
+}
+
+fn f_fs(uv: vec2<f32>) -> vec4<f32> {
+	let c = textureSample(tex, samp, uv);
+	return vec4<f32>(c.rgb * p_fs, c.a);
+}
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+	@location(1) boost: f32,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = vec4<f32>(f_vs(pos), 0.0, 1.0);
+	out.uv = uv;
+	out.boost = p_vs;
+	return out;
+}
+
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	let c = f_fs(in.uv);
+	return vec4<f32>(c.r + in.boost, c.g, c.b, 1.0);
+}
+`
+	const vsWGSL = `
+struct VSUniform {
+	offset: vec2<f32>,
+}
+@group(0) @binding(0) var<uniform> u_vs: VSUniform;
+var<private> p_vs: f32 = 0.25;
+
+fn f_vs(p: vec2<f32>) -> vec2<f32> {
+	p_vs = p_vs + 0.0;
+	return p + u_vs.offset;
+}
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+	@location(1) boost: f32,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = vec4<f32>(f_vs(pos), 0.0, 1.0);
+	out.uv = uv;
+	out.boost = p_vs;
+	return out;
+}
+`
+	const fsWGSL = `
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+var<private> p_fs: f32 = 0.5;
+
+fn f_fs(uv: vec2<f32>) -> vec4<f32> {
+	let c = textureSample(tex, samp, uv);
+	return vec4<f32>(c.rgb * p_fs, c.a);
+}
+
+struct FSIn {
+	@location(1) boost: f32,
+	@location(0) uv: vec2<f32>,
+}
+
+@fragment
+fn fs_main(in: FSIn) -> @location(0) vec4<f32> {
+	let c = f_fs(in.uv);
+	return vec4<f32>(c.r + in.boost, c.g, c.b, 1.0);
+}
+`
+	singleProg, err := wgsl.CompilePipeline(singleWGSL)
+	if err != nil {
+		t.Fatalf("compile single: %v", err)
+	}
+	vsProg, err := wgsl.CompilePipeline(vsWGSL)
+	if err != nil {
+		t.Fatalf("compile vs: %v", err)
+	}
+	fsProg, err := wgsl.CompilePipeline(fsWGSL)
+	if err != nil {
+		t.Fatalf("compile fs: %v", err)
+	}
+
+	events := make(chan *driver.GPUEvent, 32)
+	var layer *GPULayer
+	withPool(func() {
+		layer = NewGPULayer(driver.GPUViewConfig{SampleCount: 1}, func(ev *driver.GPUEvent) { events <- ev })
+		if layer != nil {
+			layer.Resize(8, 8, 1)
+		}
+	})
+	if layer == nil {
+		t.Skip("Metal unavailable")
+	}
+	t.Cleanup(func() {
+		withPool(layer.Release)
+		select {
+		case <-layer.render.done:
+		case <-time.After(10 * time.Second):
+			t.Error("the GPU render goroutine did not stop")
+		}
+	})
+	next := func() *driver.GPUEvent {
+		t.Helper()
+		select {
+		case ev := <-events:
+			if ev.Kind == driver.GPUEventError {
+				t.Fatalf("GPU error %d: %s", ev.ErrorCode, ev.Message)
+			}
+			return ev
+		case <-time.After(15 * time.Second):
+			t.Fatal("no GPU event")
+			return nil
+		}
+	}
+	ready := next()
+	gen := ready.Generation
+
+	const (
+		vbID       driver.GPUID = 1
+		ubID       driver.GPUID = 2
+		texID      driver.GPUID = 3
+		sampID     driver.GPUID = 4
+		layoutID   driver.GPUID = 5
+		groupID    driver.GPUID = 6
+		singlePipe driver.GPUID = 7
+		sepPipe    driver.GPUID = 8
+		targetA    driver.GPUID = 9
+		targetB    driver.GPUID = 10
+	)
+	verts := gpuFloats(
+		-1, -1, 0, 1,
+		1, -1, 1, 1,
+		1, 1, 1, 0,
+		-1, -1, 0, 1,
+		1, 1, 1, 0,
+		-1, 1, 0, 0,
+	)
+	rgba := driver.GPUFormatRGBA8Unorm
+	vbLayout := []driver.GPUVertexBufferLayout{{
+		Stride: 16,
+		Attributes: []driver.GPUVertexAttribute{
+			{Location: 0, Offset: 0, Format: driver.GPUVertexFloat32x2},
+			{Location: 1, Offset: 8, Format: driver.GPUVertexFloat32x2},
+		},
+	}}
+	layer.Submit(driver.GPUFrame{Generation: gen, Ops: []driver.GPUResourceOp{
+		{Kind: driver.GPUOpCreateBuffer, ID: vbID, Buffer: &driver.GPUBufferDesc{Usage: driver.GPUBufferVertex, Data: verts}},
+		{Kind: driver.GPUOpCreateBuffer, ID: ubID, Buffer: &driver.GPUBufferDesc{Size: 16, Usage: driver.GPUBufferUniform | driver.GPUBufferCopyDst}},
+		{Kind: driver.GPUOpWriteBuffer, ID: ubID, Data: gpuFloats(0, 0, 0, 0)},
+		{Kind: driver.GPUOpCreateTexture, ID: texID, Texture: &driver.GPUTextureDesc{Width: 2, Height: 1, Layers: 1, MipLevels: 1, Format: rgba, Usage: driver.GPUTextureSampled | driver.GPUTextureCopyDst}},
+		{Kind: driver.GPUOpWriteTexture, ID: texID, Data: []byte{200, 100, 0, 255, 0, 200, 100, 255}, TextureDst: driver.GPUTextureCopy{Texture: texID}, DataLayout: driver.GPUDataLayout{BytesPerRow: 8, RowsPerImage: 1}},
+		{Kind: driver.GPUOpCreateSampler, ID: sampID, Sampler: &driver.GPUSamplerDesc{}},
+		{Kind: driver.GPUOpCreateBindGroupLayout, ID: layoutID, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{Entries: []driver.GPUBindGroupLayoutEntry{
+			{Binding: 0, Visibility: driver.GPUStageVertex, Type: driver.GPUBindingUniform},
+			{Binding: 1, Visibility: driver.GPUStageFragment, Type: driver.GPUBindingTexture},
+			{Binding: 2, Visibility: driver.GPUStageFragment, Type: driver.GPUBindingSampler},
+		}}},
+		{Kind: driver.GPUOpCreateBindGroup, ID: groupID, BindGroup: &driver.GPUBindGroupDesc{Layout: layoutID, Entries: []driver.GPUBindGroupEntry{
+			{Binding: 0, Buffer: ubID, Size: 16},
+			{Binding: 1, Texture: texID},
+			{Binding: 2, Sampler: sampID},
+		}}},
+		{Kind: driver.GPUOpCreatePipeline, ID: singlePipe, Pipeline: &driver.GPUPipelineDesc{
+			Label:         "single",
+			Vertex:        driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "vs_main"},
+			Fragment:      driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "fs_main"},
+			Layouts:       []driver.GPUID{layoutID},
+			VertexBuffers: vbLayout,
+			Targets:       []driver.GPUColorTargetState{{Format: rgba, WriteMask: driver.GPUColorWriteAll}},
+			SampleCount:   1,
+		}},
+		{Kind: driver.GPUOpCreatePipeline, ID: sepPipe, Pipeline: &driver.GPUPipelineDesc{
+			Label:         "separate",
+			Vertex:        driver.GPUShaderStage{IR: vsProg.IR, EntryPoint: "vs_main"},
+			Fragment:      driver.GPUShaderStage{IR: fsProg.IR, EntryPoint: "fs_main"},
+			Layouts:       []driver.GPUID{layoutID},
+			VertexBuffers: vbLayout,
+			Targets:       []driver.GPUColorTargetState{{Format: rgba, WriteMask: driver.GPUColorWriteAll}},
+			SampleCount:   1,
+		}},
+		{Kind: driver.GPUOpCreateTexture, ID: targetA, Texture: &driver.GPUTextureDesc{Width: 8, Height: 8, Layers: 1, MipLevels: 1, Format: rgba, Usage: driver.GPUTextureRenderAttachment | driver.GPUTextureCopySrc}},
+		{Kind: driver.GPUOpCreateTexture, ID: targetB, Texture: &driver.GPUTextureDesc{Width: 8, Height: 8, Layers: 1, MipLevels: 1, Format: rgba, Usage: driver.GPUTextureRenderAttachment | driver.GPUTextureCopySrc}},
+	}})
+
+	layer.Submit(driver.GPUFrame{Generation: gen, Passes: []driver.GPUPass{
+		{
+			ColorAttachments: []driver.GPUColorAttachment{{Texture: targetA, LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}},
+			Commands: []driver.GPUCommand{
+				{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: groupID},
+				{Kind: driver.GPUCmdSetPipeline, ID: singlePipe},
+				{Kind: driver.GPUCmdSetVertexBuffer, Slot: 0, ID: vbID},
+				{Kind: driver.GPUCmdSetViewport, F2: 8, F3: 8, F5: 1},
+				{Kind: driver.GPUCmdDraw, U0: 6},
+			},
+		},
+		{
+			ColorAttachments: []driver.GPUColorAttachment{{Texture: targetB, LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}},
+			Commands: []driver.GPUCommand{
+				{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: groupID},
+				{Kind: driver.GPUCmdSetPipeline, ID: sepPipe},
+				{Kind: driver.GPUCmdSetVertexBuffer, Slot: 0, ID: vbID},
+				{Kind: driver.GPUCmdSetViewport, F2: 8, F3: 8, F5: 1},
+				{Kind: driver.GPUCmdDraw, U0: 6},
+			},
+		},
+	}})
+
+	readTarget := func(id uint64, tex driver.GPUID) []byte {
+		t.Helper()
+		layer.Submit(driver.GPUFrame{Generation: gen, Ops: []driver.GPUResourceOp{{
+			Kind:           driver.GPUOpReadTexture,
+			ReadbackID:     id,
+			ID:             tex,
+			ReadbackRegion: driver.GPUTextureRegion{Width: 8, Height: 8},
+		}}})
+		ev := next()
+		if ev.Kind != driver.GPUEventReadback || ev.ReadbackID != id || ev.Message != "" {
+			t.Fatalf("readback %d = %+v", id, ev)
+		}
+		return ev.Pixels
+	}
+	want := readTarget(1, targetA)
+	got := readTarget(2, targetB)
+	if len(got) != len(want) {
+		t.Fatalf("pixel length mismatch: got %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("Metal separate VS/FS pixel byte %d = %d, want %d (left=%v vs %v, right=%v vs %v)",
+				i, got[i], want[i],
+				got[(4*8+2)*4:(4*8+2)*4+4], want[(4*8+2)*4:(4*8+2)*4+4],
+				got[(4*8+6)*4:(4*8+6)*4+4], want[(4*8+6)*4:(4*8+6)*4+4])
+		}
+	}
+}

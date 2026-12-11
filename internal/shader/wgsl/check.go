@@ -30,7 +30,8 @@ type checker struct {
 	declared bool
 	members  []Uniform
 	// inInit is true while evaluating module-scope var<private> initializers.
-	inInit bool
+	inInit   bool
+	initPriv *shaderir.Func
 }
 
 type uniformInfo struct {

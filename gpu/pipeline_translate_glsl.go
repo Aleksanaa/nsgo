@@ -12,9 +12,9 @@ import (
 
 const pipelineGLSLEnabled = true
 
-func translatePipelineGLSL(prog *shaderir.Program, art *driver.GPUPipelineArtifacts, ps *PipelineSources) {
+func translatePipelineGLSL(vs, fs *shaderir.Program, art *driver.GPUPipelineArtifacts, ps *PipelineSources) {
 	ps.GLSLError = runPipelineBackend("GLSL", func() error {
-		glSrc, err := glsl.CompilePipeline(prog, glsl.GLSLVersionDefault)
+		glSrc, err := compileGLSLStages(vs, fs, glsl.GLSLVersionDefault)
 		if err != nil {
 			return err
 		}

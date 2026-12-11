@@ -4,10 +4,12 @@ package apple
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
@@ -261,5 +263,177 @@ func TestGPUBindGroupsZeroAllocs(t *testing.T) {
 	}
 	if calls == 0 {
 		t.Fatal("expected recorded Metal bind calls")
+	}
+}
+
+// TestCompileMetalPipelineSeparateModules verifies that separate vertex and
+// fragment WGSL modules compile independently with stage-tagged Metal binding
+// slots, keeping each stage's bindings, helpers, privates, and distinct
+// per-stage buffer indices intact during bindGroups dispatch.
+func TestCompileMetalPipelineSeparateModules(t *testing.T) {
+	vsProg, err := wgsl.CompilePipeline(`
+struct Cam {
+	offset: vec2<f32>,
+}
+struct Shared {
+	scale: f32,
+}
+@group(0) @binding(0) var<uniform> cam: Cam;
+@group(0) @binding(3) var<uniform> shared_u: Shared;
+var<private> p_vs: f32 = 0.25;
+
+fn f_vs(p: vec2<f32>) -> vec2<f32> {
+	p_vs = p_vs + 0.0;
+	return p * shared_u.scale + cam.offset;
+}
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = vec4<f32>(f_vs(pos), 0.0, 1.0);
+	out.uv = uv;
+	return out;
+}
+`)
+	if err != nil {
+		t.Fatalf("compile vs: %v", err)
+	}
+
+	fsProg, err := wgsl.CompilePipeline(`
+struct Shared {
+	scale: f32,
+}
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+@group(0) @binding(3) var<uniform> shared_u: Shared;
+var<private> p_fs: f32 = 0.5;
+
+fn f_fs(uv: vec2<f32>) -> vec4<f32> {
+	let c = textureSample(tex, samp, uv);
+	return vec4<f32>(c.rgb * p_fs * shared_u.scale, c.a);
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+	return f_fs(uv);
+}
+`)
+	if err != nil {
+		t.Fatalf("compile fs: %v", err)
+	}
+
+	compiled, err := compileMetalPipeline(&driver.GPUPipelineDesc{
+		Label:    "separate-metal",
+		Vertex:   driver.GPUShaderStage{IR: vsProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: fsProg.IR, EntryPoint: "fs_main"},
+	})
+	if err != nil {
+		t.Fatalf("compileMetalPipeline: %v", err)
+	}
+	if compiled.sharedSource {
+		t.Fatal("expected separate Metal libraries for distinct VS and FS modules")
+	}
+	if compiled.vertexEntry != "vs_main" || compiled.fragmentEntry != "fs_main" {
+		t.Fatalf("entries = (%q, %q), want (vs_main, fs_main)", compiled.vertexEntry, compiled.fragmentEntry)
+	}
+	for _, want := range []string{
+		"constant S0& B0 [[buffer(8)]]",
+		"constant S1& B1 [[buffer(9)]]",
+		"struct Privates {",
+		"privates.P0",
+		"vertex StageOut vs_main(",
+	} {
+		if !strings.Contains(compiled.vertexSource, want) {
+			t.Errorf("vertex MSL missing %q:\n%s", want, compiled.vertexSource)
+		}
+	}
+	for _, want := range []string{
+		"texture2d<float> B0 [[texture(0)]]",
+		"sampler B1 [[sampler(0)]]",
+		"constant S0& B2 [[buffer(8)]]",
+		"struct Privates {",
+		"privates.P0",
+		"B0.sample(B1,",
+		"fragment float4 fs_main(",
+	} {
+		if !strings.Contains(compiled.fragmentSource, want) {
+			t.Errorf("fragment MSL missing %q:\n%s", want, compiled.fragmentSource)
+		}
+	}
+
+	// Shared binding (0,3) has Metal buffer slot 9 in VS and buffer slot 8 in FS.
+	wantSlots := []gpuBindingSlot{
+		{Group: 0, Binding: 0, Kind: shaderir.BindingUniformBuffer, Slot: 8, Stage: driver.GPUStageVertex},
+		{Group: 0, Binding: 3, Kind: shaderir.BindingUniformBuffer, Slot: 9, Stage: driver.GPUStageVertex},
+		{Group: 0, Binding: 1, Kind: shaderir.BindingTexture, Slot: 0, Stage: driver.GPUStageFragment},
+		{Group: 0, Binding: 2, Kind: shaderir.BindingSampler, Slot: 0, Stage: driver.GPUStageFragment},
+		{Group: 0, Binding: 3, Kind: shaderir.BindingUniformBuffer, Slot: 8, Stage: driver.GPUStageFragment},
+	}
+	if !slices.Equal(compiled.slots, wantSlots) {
+		t.Fatalf("compiled slots:\n got  %+v\n want %+v", compiled.slots, wantSlots)
+	}
+
+	// Verify bindGroups dispatches each binding to its exact per-stage Metal slot
+	// even when bind group layout visibility includes both Vertex and Fragment.
+	const (
+		bufCam    driver.GPUID = 1
+		bufShared driver.GPUID = 2
+		texID     driver.GPUID = 3
+		sampID    driver.GPUID = 4
+		layoutID  driver.GPUID = 10
+		groupID   driver.GPUID = 20
+	)
+	var ops []gpuBindOp
+	r := &gpuRender{
+		buffers: map[driver.GPUID]objc.ID{
+			bufCam:    0x101,
+			bufShared: 0x102,
+		},
+		textures:     map[driver.GPUID]*gpuTexture{texID: {object: 0x201}},
+		samplers:     map[driver.GPUID]objc.ID{sampID: 0x301},
+		layouts:      map[driver.GPUID]*gpuBindGroupLayout{},
+		groups:       map[driver.GPUID]*gpuBindGroup{},
+		bindRecorder: func(op gpuBindOp) { ops = append(ops, op) },
+	}
+	r.layouts[layoutID] = newBindGroupLayout(&driver.GPUBindGroupLayoutDesc{
+		Entries: []driver.GPUBindGroupLayoutEntry{
+			{Binding: 0, Visibility: driver.GPUStageVertex | driver.GPUStageFragment, Type: driver.GPUBindingUniform},
+			{Binding: 1, Visibility: driver.GPUStageFragment, Type: driver.GPUBindingTexture},
+			{Binding: 2, Visibility: driver.GPUStageFragment, Type: driver.GPUBindingSampler},
+			{Binding: 3, Visibility: driver.GPUStageVertex | driver.GPUStageFragment, Type: driver.GPUBindingUniform},
+		},
+	})
+	r.groups[groupID] = r.newBindGroup(&driver.GPUBindGroupDesc{
+		Layout: layoutID,
+		Entries: []driver.GPUBindGroupEntry{
+			{Binding: 0, Buffer: bufCam},
+			{Binding: 1, Texture: texID},
+			{Binding: 2, Sampler: sampID},
+			{Binding: 3, Buffer: bufShared},
+		},
+	})
+	p := &gpuPipeline{fragment: 0x999, slots: compiled.slots}
+	p.indexSlots()
+	var ps passState
+	ps.pipeline = p
+	if err := r.command(&ps, driver.GPUCommand{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: groupID}); err != nil {
+		t.Fatal(err)
+	}
+	r.bindGroups(&ps)
+
+	wantOps := []gpuBindOp{
+		{kind: gpuBindVertexBuffer, obj: 0x101, offset: 0, slot: 8},
+		{kind: gpuBindFragmentTexture, obj: 0x201, slot: 0},
+		{kind: gpuBindFragmentSampler, obj: 0x301, slot: 0},
+		{kind: gpuBindVertexBuffer, obj: 0x102, offset: 0, slot: 9},
+		{kind: gpuBindFragmentBuffer, obj: 0x102, offset: 0, slot: 8},
+	}
+	if !slices.Equal(ops, wantOps) {
+		t.Fatalf("separate-module bind ops:\n got  %+v\n want %+v", ops, wantOps)
 	}
 }

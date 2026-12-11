@@ -130,11 +130,13 @@ type gpuTexture struct {
 
 // gpuBindingSlot mirrors msl.BindingSlot without naming its package, so an
 // app that draws no GPU view links none of the Metal shader writer.
+// Stage restricts the slot to vertex and/or fragment binding; zero means both.
 type gpuBindingSlot struct {
 	Group   uint32
 	Binding uint32
 	Kind    shaderir.BindingKind
 	Slot    uint32
+	Stage   driver.GPUShaderStageFlags
 }
 
 type gpuBindOpKind uint8
@@ -775,48 +777,105 @@ func gpuNewSampler(s *driver.GPUSamplerDesc) objc.ID {
 	return mtlDevice.Send(sel("newSamplerStateWithDescriptor:"), d)
 }
 
-// gpuProgram is the program a pipeline's stages compile from: one module's, or the vertex module's with the fragment module's entry, as the software device merges them.
-func gpuProgram(p *driver.GPUPipelineDesc) *shaderir.Program {
+type compiledMetalPipeline struct {
+	vertexSource   string
+	vertexEntry    string
+	fragmentSource string
+	fragmentEntry  string
+	sharedSource   bool
+	slots          []gpuBindingSlot
+}
+
+// compileMetalPipeline compiles p's vertex and fragment IR stages to MSL.
+// Single-module pipelines compile once and share a Metal library; separate
+// vertex and fragment modules compile independently with stage-tagged binding
+// slots so each stage keeps its own resources, helpers, privates, and slot
+// numbering.
+func compileMetalPipeline(p *driver.GPUPipelineDesc) (compiledMetalPipeline, error) {
+	if p == nil || p.Vertex.IR == nil || p.Vertex.IR.VertexFunc.Block == nil {
+		return compiledMetalPipeline{}, fmt.Errorf("the pipeline has no vertex stage")
+	}
 	vs, fs := p.Vertex.IR, p.Fragment.IR
 	if fs == nil || vs == fs {
-		return vs
+		src, err := msl.CompilePipeline(vs)
+		if err != nil {
+			return compiledMetalPipeline{}, err
+		}
+		stage := driver.GPUStageVertex
+		if fs != nil {
+			stage = driver.GPUStageVertex | driver.GPUStageFragment
+		}
+		slots := make([]gpuBindingSlot, len(src.Slots))
+		for i, s := range src.Slots {
+			slots[i] = gpuBindingSlot{Group: s.Group, Binding: s.Binding, Kind: s.Kind, Slot: s.Slot, Stage: stage}
+		}
+		out := compiledMetalPipeline{
+			vertexSource: src.Source,
+			vertexEntry:  src.VertexEntry,
+			sharedSource: true,
+			slots:        slots,
+		}
+		if fs != nil {
+			out.fragmentEntry = src.FragmentEntry
+		}
+		return out, nil
 	}
-	out := *vs
-	out.FragmentFunc = fs.FragmentFunc
-	out.FragmentEntry = fs.FragmentEntry
-	out.FragmentOutputs = fs.FragmentOutputs
-	out.FragmentOutputMeta = fs.FragmentOutputMeta
-	out.FragmentVoid = fs.FragmentVoid
-	if len(fs.Varyings) > len(out.Varyings) {
-		out.Varyings, out.VaryingMeta = fs.Varyings, fs.VaryingMeta
+	if fs.FragmentFunc.Block == nil {
+		return compiledMetalPipeline{}, fmt.Errorf("the pipeline's fragment stage has no fragment entry point")
 	}
-	return &out
+	vsSrc, err := msl.CompilePipeline(vs)
+	if err != nil {
+		return compiledMetalPipeline{}, fmt.Errorf("vertex: %w", err)
+	}
+	fsSrc, err := msl.CompilePipeline(fs)
+	if err != nil {
+		return compiledMetalPipeline{}, fmt.Errorf("fragment: %w", err)
+	}
+	slots := make([]gpuBindingSlot, 0, len(vsSrc.Slots)+len(fsSrc.Slots))
+	for _, s := range vsSrc.Slots {
+		slots = append(slots, gpuBindingSlot{Group: s.Group, Binding: s.Binding, Kind: s.Kind, Slot: s.Slot, Stage: driver.GPUStageVertex})
+	}
+	for _, s := range fsSrc.Slots {
+		slots = append(slots, gpuBindingSlot{Group: s.Group, Binding: s.Binding, Kind: s.Kind, Slot: s.Slot, Stage: driver.GPUStageFragment})
+	}
+	return compiledMetalPipeline{
+		vertexSource:   vsSrc.Source,
+		vertexEntry:    vsSrc.VertexEntry,
+		fragmentSource: fsSrc.Source,
+		fragmentEntry:  fsSrc.FragmentEntry,
+		sharedSource:   false,
+		slots:          slots,
+	}, nil
 }
 
 func gpuNewPipeline(p *driver.GPUPipelineDesc) (*gpuPipeline, error) {
-	prog := gpuProgram(p)
-	if prog == nil || prog.VertexFunc.Block == nil {
-		return nil, fmt.Errorf("the pipeline has no vertex stage")
-	}
-	src, err := msl.CompilePipeline(prog)
+	compiled, err := compileMetalPipeline(p)
 	if err != nil {
 		return nil, err
 	}
 	var errObj objc.ID
-	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(src.Source), objc.ID(0), unsafe.Pointer(&errObj))
-	if lib == 0 {
+	vsLib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(compiled.vertexSource), objc.ID(0), unsafe.Pointer(&errObj))
+	if vsLib == 0 {
 		return nil, fmt.Errorf("%s", errorText(errObj))
 	}
-	defer lib.Send(selRelease)
-	slots := make([]gpuBindingSlot, len(src.Slots))
-	for i, s := range src.Slots {
-		slots[i] = gpuBindingSlot{s.Group, s.Binding, s.Kind, s.Slot}
-	}
-	gp := &gpuPipeline{desc: p, slots: slots, states: map[uint]objc.ID{}}
+	defer vsLib.Send(selRelease)
+
+	gp := &gpuPipeline{desc: p, slots: compiled.slots, states: map[uint]objc.ID{}}
 	gp.indexSlots()
-	gp.vertex = lib.Send(sel("newFunctionWithName:"), NSString(src.VertexEntry))
+	gp.vertex = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.vertexEntry))
 	if p.Fragment.IR != nil {
-		gp.fragment = lib.Send(sel("newFunctionWithName:"), NSString(src.FragmentEntry))
+		if compiled.sharedSource {
+			gp.fragment = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
+		} else {
+			errObj = 0
+			fsLib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(compiled.fragmentSource), objc.ID(0), unsafe.Pointer(&errObj))
+			if fsLib == 0 {
+				gp.release()
+				return nil, fmt.Errorf("%s", errorText(errObj))
+			}
+			defer fsLib.Send(selRelease)
+			gp.fragment = fsLib.Send(sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
+		}
 	}
 	if gp.vertex == 0 || p.Fragment.IR != nil && gp.fragment == 0 {
 		gp.release()
@@ -1859,6 +1918,15 @@ func (r *gpuRender) bindGroup(ps *passState, group uint32, set driver.GPUCommand
 			if s.Group != group || s.Binding != ge.entry.Binding {
 				continue
 			}
+			slotStage := s.Stage
+			if slotStage == 0 {
+				slotStage = driver.GPUStageVertex | driver.GPUStageFragment
+			}
+			bindV := bindVertex && slotStage&driver.GPUStageVertex != 0
+			bindF := bindFragment && slotStage&driver.GPUStageFragment != 0
+			if !bindV && !bindF {
+				continue
+			}
 			switch s.Kind {
 			case shaderir.BindingUniformBuffer, shaderir.BindingStorageBufferRead:
 				b := r.buffers[ge.entry.Buffer]
@@ -1871,35 +1939,35 @@ func (r *gpuRender) bindGroup(ps *passState, group uint32, set driver.GPUCommand
 				}
 				offset := uint(ge.entry.Offset + dyn)
 				if offsetOnly {
-					if bindVertex {
+					if bindV {
 						r.encBind(e, gpuBindOp{kind: gpuBindVertexBufferOffset, offset: offset, slot: uint(s.Slot)})
 					}
-					if bindFragment {
+					if bindF {
 						r.encBind(e, gpuBindOp{kind: gpuBindFragmentBufferOffset, offset: offset, slot: uint(s.Slot)})
 					}
 				} else {
-					if bindVertex {
+					if bindV {
 						r.encBind(e, gpuBindOp{kind: gpuBindVertexBuffer, obj: b, offset: offset, slot: uint(s.Slot)})
 					}
-					if bindFragment {
+					if bindF {
 						r.encBind(e, gpuBindOp{kind: gpuBindFragmentBuffer, obj: b, offset: offset, slot: uint(s.Slot)})
 					}
 				}
 			case shaderir.BindingTexture:
 				if t := r.textures[ge.entry.Texture]; t != nil {
-					if bindVertex {
+					if bindV {
 						r.encBind(e, gpuBindOp{kind: gpuBindVertexTexture, obj: t.object, slot: uint(s.Slot)})
 					}
-					if bindFragment {
+					if bindF {
 						r.encBind(e, gpuBindOp{kind: gpuBindFragmentTexture, obj: t.object, slot: uint(s.Slot)})
 					}
 				}
 			case shaderir.BindingSampler:
 				if sm := r.samplers[ge.entry.Sampler]; sm != 0 {
-					if bindVertex {
+					if bindV {
 						r.encBind(e, gpuBindOp{kind: gpuBindVertexSampler, obj: sm, slot: uint(s.Slot)})
 					}
-					if bindFragment {
+					if bindF {
 						r.encBind(e, gpuBindOp{kind: gpuBindFragmentSampler, obj: sm, slot: uint(s.Slot)})
 					}
 				}

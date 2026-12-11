@@ -9,4 +9,5 @@ import (
 
 const pipelineGLSLEnabled = false
 
-func translatePipelineGLSL(*shaderir.Program, *driver.GPUPipelineArtifacts, *PipelineSources) {}
+func translatePipelineGLSL(*shaderir.Program, *shaderir.Program, *driver.GPUPipelineArtifacts, *PipelineSources) {
+}

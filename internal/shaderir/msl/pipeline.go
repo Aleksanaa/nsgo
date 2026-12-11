@@ -67,6 +67,9 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	for _, wt := range p.Workgroups {
 		w.registerStructs(wt)
 	}
+	for _, pv := range p.Privates {
+		w.registerStructs(pv)
+	}
 
 	var body []string
 	// Helper functions
@@ -105,6 +108,13 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		if w.needStructCtor[name] {
 			out = append(out, w.emitStructCtor(name, st)...)
 		}
+	}
+	if len(p.Privates) > 0 {
+		out = append(out, "struct Privates {")
+		for i, pv := range p.Privates {
+			out = append(out, fmt.Sprintf("\t%s;", w.declVar(pv, fmt.Sprintf("P%d", i))))
+		}
+		out = append(out, "};", "")
 	}
 	out = append(out, body...)
 
@@ -459,6 +469,9 @@ func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 			params = append(params, fmt.Sprintf("threadgroup %s& W%d", w.typeStr(wt), i))
 		}
 	}
+	if len(w.p.Privates) > 0 {
+		params = append(params, "thread Privates& privates")
+	}
 	for i, pt := range f.InParams {
 		params = append(params, w.declVar(pt, fmt.Sprintf("l%d", i)))
 	}
@@ -511,6 +524,9 @@ func (w *pipeWriter) emitVertex(entry string) []string {
 	}
 	lines = append(lines, fmt.Sprintf("vertex StageOut %s(%s) {", entry, strings.Join(params, ", ")))
 	lines = append(lines, "\tStageOut __out = {};")
+	if len(w.p.Privates) > 0 {
+		lines = append(lines, "\tPrivates privates = {};")
+	}
 	lines = append(lines, w.emitBlock(w.p.VertexFunc.Block, w.p.VertexFunc.Block, 1, "vertex", nil)...)
 	lines = append(lines, "\treturn __out;", "}", "")
 	return lines
@@ -540,6 +556,9 @@ func (w *pipeWriter) emitFragment(entry string) []string {
 	}
 	if w.p.FragmentVoid {
 		lines = append(lines, fmt.Sprintf("fragment void %s(%s) {", entry, strings.Join(params, ", ")))
+		if len(w.p.Privates) > 0 {
+			lines = append(lines, "\tPrivates privates = {};")
+		}
 		lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)...)
 		lines = append(lines, "}", "")
 		return lines
@@ -556,11 +575,17 @@ func (w *pipeWriter) emitFragment(entry string) []string {
 		lines = append(lines, "};", "")
 		lines = append(lines, fmt.Sprintf("fragment FragOut %s(%s) {", entry, strings.Join(params, ", ")))
 		lines = append(lines, "\tFragOut __fout = {};")
+		if len(w.p.Privates) > 0 {
+			lines = append(lines, "\tPrivates privates = {};")
+		}
 		lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)...)
 		lines = append(lines, "\treturn __fout;", "}", "")
 		return lines
 	}
 	lines = append(lines, fmt.Sprintf("fragment float4 %s(%s) {", entry, strings.Join(params, ", ")))
+	if len(w.p.Privates) > 0 {
+		lines = append(lines, "\tPrivates privates = {};")
+	}
 	lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)...)
 	lines = append(lines, "}", "")
 	return lines
@@ -581,6 +606,9 @@ func (w *pipeWriter) emitCompute(entry string) []string {
 	lines = append(lines, fmt.Sprintf("kernel void %s(%s) {", entry, strings.Join(params, ", ")))
 	for i, wt := range w.p.Workgroups {
 		lines = append(lines, fmt.Sprintf("\tthreadgroup %s;", w.declVar(wt, fmt.Sprintf("W%d", i))))
+	}
+	if len(w.p.Privates) > 0 {
+		lines = append(lines, "\tPrivates privates = {};")
 	}
 	lines = append(lines, w.emitBlock(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, 1, "compute", nil)...)
 	lines = append(lines, "}", "")
@@ -881,6 +909,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 		return w.localName(env.stage, e.Index)
 	case shaderir.BindingVariable:
 		return fmt.Sprintf("B%d", e.Index)
+	case shaderir.PrivateVariable:
+		return fmt.Sprintf("privates.P%d", e.Index)
 	case shaderir.WorkgroupVariable:
 		return fmt.Sprintf("W%d", e.Index)
 	case shaderir.BuiltinInput:
@@ -950,6 +980,9 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 				for i := range w.p.Workgroups {
 					bArgs = append(bArgs, fmt.Sprintf("W%d", i))
 				}
+			}
+			if len(w.p.Privates) > 0 {
+				bArgs = append(bArgs, "privates")
 			}
 			all := append(bArgs, args...)
 			return fmt.Sprintf("F%d(%s)", callee.Index, strings.Join(all, ", "))

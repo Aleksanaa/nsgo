@@ -31,35 +31,11 @@ func TranslateShaderModule(m *ShaderModule) (PipelineSources, error) {
 	return ps, nil
 }
 
-func mergePipelineIR(vs, fs *shaderir.Program) *shaderir.Program {
-	if vs == fs && vs != nil {
-		return vs
-	}
-	if vs == nil {
-		return fs
-	}
-	if fs == nil {
-		return vs
-	}
-	out := *vs
-	out.FragmentFunc = fs.FragmentFunc
-	out.FragmentEntry = fs.FragmentEntry
-	out.FragmentOutputs = fs.FragmentOutputs
-	out.FragmentOutputMeta = fs.FragmentOutputMeta
-	out.FragmentVoid = fs.FragmentVoid
-	if len(fs.Varyings) > len(out.Varyings) {
-		out.Varyings = fs.Varyings
-		out.VaryingMeta = fs.VaryingMeta
-	}
-	return &out
-}
-
 func compilePipelineArtifacts(dd driver.GPUPipelineDesc) (*driver.GPUPipelineArtifacts, error) {
-	prog := mergePipelineIR(dd.Vertex.IR, dd.Fragment.IR)
-	if prog == nil {
+	if dd.Vertex.IR == nil && dd.Fragment.IR == nil {
 		return nil, Error{Code: ErrShaderCompile, Message: "missing shader IR for pipeline compilation"}
 	}
-	art, ps := translatePipelineIR(prog)
+	art, ps := translatePipelineStages(dd.Vertex.IR, dd.Fragment.IR)
 	if !hasPipelineSource(ps) {
 		if err := ps.Err(); err != nil {
 			return nil, Error{Code: ErrShaderCompile, Message: err.Error(), Cause: err}
@@ -76,9 +52,17 @@ func hasPipelineSource(ps PipelineSources) bool {
 }
 
 func translatePipelineIR(prog *shaderir.Program) (*driver.GPUPipelineArtifacts, PipelineSources) {
+	return translatePipelineStages(prog, prog)
+}
+
+func programHasEntry(p *shaderir.Program) bool {
+	return p != nil && (p.VertexFunc.Block != nil || p.FragmentFunc.Block != nil || p.ComputeFunc.Block != nil)
+}
+
+func translatePipelineStages(vs, fs *shaderir.Program) (*driver.GPUPipelineArtifacts, PipelineSources) {
 	art := &driver.GPUPipelineArtifacts{}
 	var ps PipelineSources
-	if prog == nil || (prog.VertexFunc.Block == nil && prog.FragmentFunc.Block == nil && prog.ComputeFunc.Block == nil) {
+	if !programHasEntry(vs) && !programHasEntry(fs) {
 		for _, entry := range []struct {
 			enabled bool
 			name    string
@@ -97,11 +81,11 @@ func translatePipelineIR(prog *shaderir.Program) (*driver.GPUPipelineArtifacts, 
 		return art, ps
 	}
 
-	translatePipelineMSL(prog, art, &ps)
-	translatePipelineHLSL(prog, art, &ps)
-	translatePipelineGLSL(prog, art, &ps)
-	translatePipelineGLES(prog, art, &ps)
-	translatePipelineWGSL(prog, art, &ps)
+	translatePipelineMSL(vs, fs, art, &ps)
+	translatePipelineHLSL(vs, fs, art, &ps)
+	translatePipelineGLSL(vs, fs, art, &ps)
+	translatePipelineGLES(vs, fs, art, &ps)
+	translatePipelineWGSL(vs, fs, art, &ps)
 
 	return art, ps
 }

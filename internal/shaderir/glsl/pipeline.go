@@ -119,6 +119,9 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 	for _, wt := range p.Workgroups {
 		w.registerStructs(wt)
 	}
+	for _, pv := range p.Privates {
+		w.registerStructs(pv)
+	}
 
 	wgHelpers := computeWorkgroupHelpers(p)
 	var helperLines, nonComputeHelpers []string
@@ -228,6 +231,9 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 				glslType = "sampler2DArray"
 			}
 			lines = append(lines, fmt.Sprintf("uniform %s %s;", glslType, sp.Name))
+		}
+		for i, pv := range p.Privates {
+			lines = append(lines, fmt.Sprintf("%s;", w.declVar(pv, fmt.Sprintf("P%d", i))))
 		}
 		lines = append(lines, "")
 		switch stage {
@@ -650,6 +656,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 		return w.localName(stage, e.Index)
 	case shaderir.BindingVariable:
 		return fmt.Sprintf("B%d", e.Index)
+	case shaderir.PrivateVariable:
+		return fmt.Sprintf("P%d", e.Index)
 	case shaderir.WorkgroupVariable:
 		return fmt.Sprintf("W%d", e.Index)
 	case shaderir.BuiltinInput:
