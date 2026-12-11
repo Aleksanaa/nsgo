@@ -267,7 +267,7 @@ func pair(old, new []string, oldAt, newAt int) [][2]int {
 		}
 	}
 	// In order between the pairs found.
-	var out [][2]int
+	out := make([][2]int, 0, min(len(old), len(new)))
 	pi, pj := 0, 0
 	fill := func(i, j int) {
 		for pi < i && pj < j {
@@ -405,12 +405,17 @@ const (
 	InlineNone
 )
 
+// maxLineHighlightBytes caps the length of a single line processed by
+// intra-line word diffing and built-in syntax lexing so minified bundles do
+// not stall the diff view.
+const maxLineHighlightBytes = 10_000
+
 // inline is the byte ranges that changed in a pair's old and new lines;
-// none when more than 70% of either changed or a line is over 10 000
-// bytes.
+// none when more than 70% of either changed or a line is over
+// maxLineHighlightBytes.
 func inline(a, b string, mode Inline) (old, new [][2]int) {
 	a, b = strings.TrimSuffix(a, "\n"), strings.TrimSuffix(b, "\n")
-	if mode == InlineNone || len(a) > 10_000 || len(b) > 10_000 || a == b {
+	if mode == InlineNone || len(a) > maxLineHighlightBytes || len(b) > maxLineHighlightBytes || a == b {
 		return nil, nil
 	}
 	ta, tb := tokens(a, mode == InlineChar), tokens(b, mode == InlineChar)

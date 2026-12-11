@@ -4,6 +4,7 @@
 package syntax
 
 import (
+	"context"
 	"sort"
 	"strings"
 
@@ -114,14 +115,63 @@ func Lexer(name string) chroma.Lexer {
 // line that are not plain. It takes its time; run it off the engine
 // goroutine.
 func LexLines(lexer chroma.Lexer, lines []string) [][]Tok {
+	out, _ := LexLinesContext(context.Background(), lexer, lines, 0)
+	return out
+}
+
+// LexLinesContext is LexLines with cancellation and an optional per-line byte
+// cap (maxLineBytes > 0 skips lexing lines longer than maxLineBytes, leaving
+// them plain). It returns ok == false when ctx is cancelled before completion.
+func LexLinesContext(ctx context.Context, lexer chroma.Lexer, lines []string, maxLineBytes int) ([][]Tok, bool) {
+	if ctx.Err() != nil {
+		return nil, false
+	}
 	out := make([][]Tok, len(lines))
-	text := strings.Join(lines, "\n")
+	if len(lines) == 0 {
+		return out, true
+	}
+	var text string
+	if maxLineBytes > 0 {
+		total := len(lines) - 1
+		hasText := false
+		for _, l := range lines {
+			if len(l) <= maxLineBytes {
+				total += len(l)
+				if len(l) > 0 {
+					hasText = true
+				}
+			}
+		}
+		if !hasText {
+			return out, true
+		}
+		var b strings.Builder
+		b.Grow(total)
+		for i, l := range lines {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			if len(l) <= maxLineBytes {
+				b.WriteString(l)
+			}
+		}
+		text = b.String()
+	} else {
+		text = strings.Join(lines, "\n")
+	}
+	if ctx.Err() != nil {
+		return nil, false
+	}
 	it, err := lexer.Tokenise(&chroma.TokeniseOptions{State: "root"}, text)
 	if err != nil {
-		return out
+		return out, true
 	}
-	line, col := 0, 0
+	line, col, steps := 0, 0, 0
 	for t := it(); t != chroma.EOF; t = it() {
+		steps++
+		if steps&255 == 0 && ctx.Err() != nil {
+			return nil, false
+		}
 		k := KindOf(t.Type)
 		v := t.Value
 		for v != "" && line < len(out) {
@@ -145,7 +195,10 @@ func LexLines(lexer chroma.Lexer, lines []string) [][]Tok {
 			line, col, v = line+1, 0, v[i+1:]
 		}
 	}
-	return out
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	return out, true
 }
 
 // Highlighter is an app's highlighting of a language, in place of

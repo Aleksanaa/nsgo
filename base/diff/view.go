@@ -10,12 +10,18 @@
 package diff
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"path"
+	"runtime"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"github.com/alecthomas/chroma/v2"
@@ -319,13 +325,17 @@ type dv struct {
 	reported bool
 	nav      *nav
 	job      int
+	ctx      context.Context
+	hlCancel context.CancelFunc
 	// tops is every row's top, and the rows' height last; geo counts
 	// moves of the rows; wrapCols is the columns lines wrap at.
 	tops     []float32
 	geo      *core.Signal[int]
 	wrapCols int
-	// oldRow and newRow are the row showing each line, -1 for none.
+	// oldRow and newRow are the row showing each line, -1 for none;
+	// hunkRow is the first row showing each change, -1 when hidden.
 	oldRow, newRow []int
+	hunkRow        []int
 	// The split sides' horizontal scroll views and where they are.
 	hs      []*core.Ref
 	scrollX float32
@@ -375,6 +385,8 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 		v.sepH = v.lh
 	}
 	v.charW = max(cx.MeasureText("0000000000", v.font).Width/10, 1)
+	v.ctx = cx.Context()
+	cx.Cleanup(v.cancelHighlight)
 	if p.Ref != nil {
 		p.Ref.v = v
 	}
@@ -603,7 +615,10 @@ func (v *dv) load(oldText, newText, patch string) {
 	}
 	v.inl = map[[2]int][2][][2]int{}
 	v.widest = 0
-	for _, l := range append(slices.Clone(oldLines), newLines...) {
+	for _, l := range oldLines {
+		v.widest = max(v.widest, columns(l))
+	}
+	for _, l := range newLines {
 		v.widest = max(v.widest, columns(l))
 	}
 	v.build()
@@ -671,6 +686,7 @@ func (v *dv) build() {
 	}
 	v.rows = rows
 	v.oldRow, v.newRow = lineRows(v.oldRow, len(v.m.old)), lineRows(v.newRow, len(v.m.new))
+	v.hunkRow = lineRows(v.hunkRow, len(v.m.hunks))
 	for i, r := range rows {
 		if r.kind == rowSeparator || r.kind == rowFile {
 			continue
@@ -680,6 +696,9 @@ func (v *dv) build() {
 		}
 		if r.new >= 0 {
 			v.newRow[r.new] = i
+		}
+		if r.hunk >= 0 && v.hunkRow[r.hunk] < 0 {
+			v.hunkRow[r.hunk] = i
 		}
 	}
 	v.layoutRows()
@@ -694,11 +713,31 @@ func (v *dv) build() {
 // lines over the added ones.
 func (v *dv) hunkRows(rows []row, h hunk, index int) []row {
 	if v.unified {
+		rows = slices.Grow(rows, (h.oldEnd-h.oldStart)+(h.newEnd-h.newStart))
+		// h.pairs is strictly increasing in both sides' line indices.
+		pi := 0
 		for i := h.oldStart; i < h.oldEnd; i++ {
-			rows = append(rows, row{kind: rowDeleted, old: i, new: -1, hunk: index, pair: h.pairOf(0, i)})
+			for pi < len(h.pairs) && h.pairs[pi][0] < i {
+				pi++
+			}
+			pair := -1
+			if pi < len(h.pairs) && h.pairs[pi][0] == i {
+				pair = h.pairs[pi][1]
+				pi++
+			}
+			rows = append(rows, row{kind: rowDeleted, old: i, new: -1, hunk: index, pair: pair})
 		}
+		pj := 0
 		for j := h.newStart; j < h.newEnd; j++ {
-			rows = append(rows, row{kind: rowAdded, old: -1, new: j, hunk: index, pair: h.pairOf(1, j)})
+			for pj < len(h.pairs) && h.pairs[pj][1] < j {
+				pj++
+			}
+			pair := -1
+			if pj < len(h.pairs) && h.pairs[pj][1] == j {
+				pair = h.pairs[pj][0]
+				pj++
+			}
+			rows = append(rows, row{kind: rowAdded, old: -1, new: j, hunk: index, pair: pair})
 		}
 		return rows
 	}
@@ -712,16 +751,6 @@ func (v *dv) hunkRows(rows []row, h hunk, index int) []row {
 		rows = append(rows, row{kind: kind, old: o, new: n, hunk: index, pair: -1})
 	})
 	return rows
-}
-
-// pairOf is the line paired with line of side (0 old, 1 new), -1 for none.
-func (h hunk) pairOf(side, line int) int {
-	for _, pr := range h.pairs {
-		if pr[side] == line {
-			return pr[1-side]
-		}
-	}
-	return -1
 }
 
 // textRows are two texts' rows: the changes with their context, and
@@ -811,46 +840,244 @@ func (v *dv) setLanguage(lang string) {
 	v.highlight()
 }
 
-// highlight lexes each file's sides on a goroutine of its own.
+const (
+	hlMaxWorkers    = 4
+	hlFlushInterval = 16 * time.Millisecond
+)
+
+type hlTask struct {
+	oldAt, newAt int
+	old, new     []string
+	lexer        chroma.Lexer
+	app          Highlighter
+}
+
+type hlResult struct {
+	oldAt, newAt int
+	old, new     [][]syntax.Tok
+}
+
+func highlightWorkers(tasks int) int {
+	w := min(runtime.GOMAXPROCS(0), hlMaxWorkers)
+	if w < 1 {
+		w = 1
+	}
+	return min(w, tasks)
+}
+
+func (v *dv) cancelHighlight() {
+	v.job++
+	if v.hlCancel != nil {
+		v.hlCancel()
+		v.hlCancel = nil
+	}
+}
+
+func highlightAppContext(ctx context.Context, app Highlighter, lines []string) ([][]syntax.Tok, bool) {
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	if len(lines) == 0 {
+		return nil, true
+	}
+	const chunk = 512
+	out := make([][]syntax.Tok, len(lines))
+	for start := 0; start < len(lines); start += chunk {
+		if ctx.Err() != nil {
+			return nil, false
+		}
+		end := min(start+chunk, len(lines))
+		part := syntax.HighlightLines(app, lines, start, end)
+		for i, ts := range part {
+			out[start+i] = flattenToks(ts)
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+// flattenToks guarantees sorted non-overlapping token ranges, giving later
+// tokens precedence on overlaps to match the original spans semantics.
+func flattenToks(toks []syntax.Tok) []syntax.Tok {
+	if len(toks) <= 1 {
+		return toks
+	}
+	disjoint := true
+	for i := 1; i < len(toks); i++ {
+		if toks[i].Start < toks[i-1].End {
+			disjoint = false
+			break
+		}
+	}
+	if disjoint {
+		return toks
+	}
+	cuts := make([]int, 0, len(toks)*2)
+	for _, t := range toks {
+		if t.Start < t.End {
+			cuts = append(cuts, t.Start, t.End)
+		}
+	}
+	slices.Sort(cuts)
+	cuts = slices.Compact(cuts)
+	out := make([]syntax.Tok, 0, len(cuts))
+	type activeTok struct {
+		idx int
+		tok syntax.Tok
+	}
+	var active []activeTok
+	ti := 0
+	for i := 0; i+1 < len(cuts); i++ {
+		a, b := cuts[i], cuts[i+1]
+		for ti < len(toks) && toks[ti].Start <= a {
+			if toks[ti].End > a {
+				active = append(active, activeTok{ti, toks[ti]})
+			}
+			ti++
+		}
+		n := 0
+		best := -1
+		var bestKind syntax.Kind
+		for _, act := range active {
+			if act.tok.End > a {
+				active[n] = act
+				n++
+				if act.idx > best {
+					best = act.idx
+					bestKind = act.tok.Kind
+				}
+			}
+		}
+		active = active[:n]
+		if best >= 0 {
+			out = append(out, syntax.Tok{Start: a, End: b, Kind: bestKind})
+		}
+	}
+	return out
+}
+
+// highlight lexes each file's sides on a bounded, cancellable worker pool
+// and coalesces token updates onto the engine goroutine.
 func (v *dv) highlight() {
 	v.hlOld, v.hlNew = make([][]syntax.Tok, len(v.m.old)), make([][]syntax.Tok, len(v.m.new))
-	v.job++
+	v.cancelHighlight()
 	job := v.job
-	started := false
+
+	strip := func(lines []string) []string {
+		if len(lines) == 0 {
+			return nil
+		}
+		out := make([]string, len(lines))
+		for i, l := range lines {
+			out[i] = strings.TrimSuffix(l, "\n")
+		}
+		return out
+	}
+
+	var tasks []hlTask
 	for _, s := range v.segs {
 		if s.lexer == nil && s.app == nil {
 			continue
 		}
-		started = true
-		strip := func(lines []string) []string {
-			out := make([]string, len(lines))
-			for i, l := range lines {
-				out[i] = strings.TrimSuffix(l, "\n")
+		tasks = append(tasks, hlTask{
+			oldAt: s.oldAt,
+			newAt: s.newAt,
+			old:   strip(v.m.old[s.oldAt : s.oldAt+s.oldLen]),
+			new:   strip(v.m.new[s.newAt : s.newAt+s.newLen]),
+			lexer: s.lexer,
+			app:   s.app,
+		})
+	}
+	if len(tasks) == 0 {
+		v.hlRev.Update(func(n int) int { return n + 1 })
+		return
+	}
+
+	parent := v.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	v.hlCancel = cancel
+
+	workers := highlightWorkers(len(tasks))
+	var next atomic.Int64
+	var (
+		mu        sync.Mutex
+		pending   []hlResult
+		remaining = len(tasks)
+		scheduled bool
+		lastFlush = time.Now()
+	)
+	flush := func() {
+		v.cx.Post(func() {
+			mu.Lock()
+			batch := pending
+			pending = nil
+			scheduled = false
+			mu.Unlock()
+			if v.job != job || ctx.Err() != nil || len(batch) == 0 {
+				return
 			}
-			return out
-		}
-		old := strip(v.m.old[s.oldAt : s.oldAt+s.oldLen])
-		new := strip(v.m.new[s.newAt : s.newAt+s.newLen])
-		lexer, app, at := s.lexer, s.app, [2]int{s.oldAt, s.newAt}
+			for _, r := range batch {
+				copy(v.hlOld[r.oldAt:], r.old)
+				copy(v.hlNew[r.newAt:], r.new)
+			}
+			v.hlRev.Update(func(n int) int { return n + 1 })
+		})
+	}
+
+	for range workers {
 		go func() {
-			var o, n [][]syntax.Tok
-			if app != nil {
-				o, n = syntax.HighlightLines(app, old, 0, len(old)), syntax.HighlightLines(app, new, 0, len(new))
-			} else {
-				o, n = syntax.LexLines(lexer, old), syntax.LexLines(lexer, new)
-			}
-			v.cx.Post(func() {
-				if v.job != job {
+			for {
+				if ctx.Err() != nil {
 					return
 				}
-				copy(v.hlOld[at[0]:], o)
-				copy(v.hlNew[at[1]:], n)
-				v.hlRev.Update(func(n int) int { return n + 1 })
-			})
+				idx := int(next.Add(1) - 1)
+				if idx >= len(tasks) {
+					return
+				}
+				t := tasks[idx]
+				var o, n [][]syntax.Tok
+				var ok bool
+				if t.app != nil {
+					o, ok = highlightAppContext(ctx, t.app, t.old)
+					if !ok {
+						return
+					}
+					n, ok = highlightAppContext(ctx, t.app, t.new)
+					if !ok {
+						return
+					}
+				} else {
+					o, ok = syntax.LexLinesContext(ctx, t.lexer, t.old, maxLineHighlightBytes)
+					if !ok {
+						return
+					}
+					n, ok = syntax.LexLinesContext(ctx, t.lexer, t.new, maxLineHighlightBytes)
+					if !ok {
+						return
+					}
+				}
+				if ctx.Err() != nil {
+					return
+				}
+				mu.Lock()
+				pending = append(pending, hlResult{oldAt: t.oldAt, newAt: t.newAt, old: o, new: n})
+				remaining--
+				needFlush := !scheduled && (remaining == 0 || time.Since(lastFlush) >= hlFlushInterval)
+				if needFlush {
+					scheduled = true
+					lastFlush = time.Now()
+				}
+				mu.Unlock()
+				if needFlush {
+					flush()
+				}
+			}
 		}()
-	}
-	if !started {
-		v.hlRev.Update(func(n int) int { return n + 1 })
 	}
 }
 
@@ -1365,7 +1592,9 @@ func (v *dv) wordBoxes(r row, isOld bool, line, from, to int, text core.Text) co
 	}
 	full := v.lineText(isOld, line)
 	var children []core.Node
-	for _, m := range marks {
+	mi := sort.Search(len(marks), func(i int) bool { return marks[i][1] > from })
+	for ; mi < len(marks) && marks[mi][0] < to; mi++ {
+		m := marks[mi]
 		a, b := max(m[0], from), min(m[1], to)
 		if a >= b {
 			continue
@@ -1526,47 +1755,124 @@ func (v *dv) spans(r row, isOld bool, line, from, to int) []core.Span {
 	}
 	text, toks, word := v.lineText(isOld, line), []syntax.Tok(nil), v.styles().WordDeleted
 	if isOld {
-		toks = v.hlOld[line]
+		if line < len(v.hlOld) {
+			toks = v.hlOld[line]
+		}
 	} else {
-		toks, word = v.hlNew[line], v.styles().WordAdded
+		if line < len(v.hlNew) {
+			toks = v.hlNew[line]
+		}
+		word = v.styles().WordAdded
 	}
 	// The word's box draws these (wordBoxes).
 	word.Background, word.Gradients, word.CornerRadius = 0, nil, 0
 	text = strings.TrimSuffix(text, "\n")
+	return buildSpans(text, toks, v.marks(r, isOld), palette, word, from, to)
+}
+
+// buildSpans merges sorted non-overlapping syntax tokens and inline diff
+// marks across [from, to) in O(log(T+M) + k) time.
+func buildSpans(text string, toks []syntax.Tok, marks [][2]int, palette *[syntax.Kinds]core.Style, word core.Style, from, to int) []core.Span {
+	from = max(from, 0)
 	to = min(to, len(text))
-	marks := v.marks(r, isOld)
-	cuts := []int{from, to}
-	for _, t := range toks {
-		cuts = append(cuts, t.Start, t.End)
+	if from >= to {
+		return []core.Span{{Content: ""}}
 	}
-	for _, m := range marks {
-		cuts = append(cuts, m[0], m[1])
+	ti0 := sort.Search(len(toks), func(i int) bool { return toks[i].End > from })
+	mi0 := sort.Search(len(marks), func(i int) bool { return marks[i][1] > from })
+	if (ti0 >= len(toks) || toks[ti0].Start >= to) && (mi0 >= len(marks) || marks[mi0][0] >= to) {
+		return []core.Span{{Content: expandTabs(text[from:to])}}
 	}
-	slices.Sort(cuts)
-	cuts = slices.Compact(cuts)
-	var out []core.Span
-	for i := 0; i+1 < len(cuts); i++ {
-		a, b := cuts[i], cuts[i+1]
-		if a < from || b > to || a >= b {
-			continue
+
+	// Pass 1: count spans so []core.Span is allocated once (core.Span embeds
+	// core.Style, so avoiding slice growth avoids megabytes of copies).
+	count := 0
+	ti, mi := ti0, mi0
+	for pos := from; pos < to; {
+		for ti < len(toks) && toks[ti].End <= pos {
+			ti++
 		}
-		var st core.Style
-		for _, t := range toks {
-			if t.Start <= a && b <= t.End {
-				st = palette[t.Kind]
+		for mi < len(marks) && marks[mi][1] <= pos {
+			mi++
+		}
+		next := to
+		if ti < len(toks) {
+			if toks[ti].Start <= pos {
+				next = min(next, toks[ti].End)
+			} else {
+				next = min(next, toks[ti].Start)
 			}
 		}
-		for _, m := range marks {
-			if m[0] <= a && b <= m[1] {
-				st = merge(st, word)
+		if mi < len(marks) {
+			if marks[mi][0] <= pos {
+				next = min(next, marks[mi][1])
+			} else {
+				next = min(next, marks[mi][0])
 			}
 		}
-		out = append(out, core.Span{Content: strings.ReplaceAll(text[a:b], "\t", "    "), Style: st})
+		count++
+		pos = next
 	}
-	if len(out) == 0 {
-		out = []core.Span{{Content: ""}}
+
+	out := make([]core.Span, count)
+	wordZero := word.IsZero()
+	var merged [syntax.Kinds]core.Style
+	var mergedOK [syntax.Kinds]bool
+
+	ti, mi = ti0, mi0
+	idx := 0
+	for pos := from; pos < to; {
+		for ti < len(toks) && toks[ti].End <= pos {
+			ti++
+		}
+		for mi < len(marks) && marks[mi][1] <= pos {
+			mi++
+		}
+		inTok := ti < len(toks) && toks[ti].Start <= pos
+		inMark := mi < len(marks) && marks[mi][0] <= pos
+		next := to
+		if inTok {
+			next = min(next, toks[ti].End)
+		} else if ti < len(toks) {
+			next = min(next, toks[ti].Start)
+		}
+		if inMark {
+			next = min(next, marks[mi][1])
+		} else if mi < len(marks) {
+			next = min(next, marks[mi][0])
+		}
+
+		sp := &out[idx]
+		sp.Content = expandTabs(text[pos:next])
+		if inMark && !wordZero {
+			kind := syntax.Plain
+			if inTok {
+				kind = toks[ti].Kind
+			}
+			if !mergedOK[kind] {
+				merged[kind] = palette[kind].Merge(word)
+				mergedOK[kind] = true
+			}
+			sp.Style = merged[kind]
+		} else if inTok {
+			// syntax.Light and syntax.Dark only populate Color, FontStyle and
+			// FontWeight; writing those fields avoids copying all of core.Style.
+			p := &palette[toks[ti].Kind]
+			sp.Style.Color = p.Color
+			sp.Style.FontStyle = p.FontStyle
+			sp.Style.FontWeight = p.FontWeight
+		}
+		idx++
+		pos = next
 	}
 	return out
+}
+
+func expandTabs(s string) string {
+	if strings.IndexByte(s, '\t') < 0 {
+		return s
+	}
+	return strings.ReplaceAll(s, "\t", "    ")
 }
 
 // actions are the app's actions on each change in view, at its first
@@ -1595,10 +1901,9 @@ func (v *dv) actions() core.Node {
 				v.rev.Get()
 				v.geo.Get()
 				top := float32(0)
-				for i, r := range v.rows {
-					if r.hunk == h() {
-						top = v.tops[i]
-						break
+				if hi := h(); hi >= 0 && hi < len(v.hunkRow) {
+					if row := v.hunkRow[hi]; row >= 0 && row < len(v.tops) {
+						top = v.tops[row]
 					}
 				}
 				return merge(core.Style{Position: core.Absolute, Left: core.Pt(0), Width: core.Pt(core.Points(v.viewWidth() - 8)),
@@ -1798,11 +2103,8 @@ func (r *Ref) GoToHunk(i int) {
 			v.toggleFile(s.file.Path)
 		}
 	}
-	for row, x := range v.rows {
-		if x.hunk == i {
-			v.goTo(row, i)
-			return
-		}
+	if i < len(v.hunkRow) && v.hunkRow[i] >= 0 {
+		v.goTo(v.hunkRow[i], i)
 	}
 }
 
