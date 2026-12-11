@@ -22,6 +22,12 @@ type Show struct {
 func (s Show) Render(*Scope) Node { return s }
 
 // Catch builds Try and, when it or anything under it panics, Fallback instead, disposing what failed before its bindings can run again. Calling reset builds Try again.
+//
+// Catch isolates the failed subtree and disposes its scope (running its
+// cleanups), but does not roll back Signal.Set calls already made to signals
+// outside Try before the panic. Keep boundary-local state inside Try so
+// disposal discards it on failure, or reset shared signals in Fallback before
+// calling reset.
 type Catch struct {
 	Try      func(cx *Scope) Node
 	Fallback func(cx *Scope, err error, reset func()) Node

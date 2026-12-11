@@ -78,6 +78,8 @@ More state built on signals:
 - `core.NewPersisted`: a value saved in the app's storage.
 - `core.From`: a value from outside, such as a subscription on another goroutine.
 
+`cx.Batch` groups writes so downstream effects run once each after the batch finishes. Batching defers flushes; it does not roll back `Signal.Set` calls executed before a panic. If a handler or effect panics partway through updating several signals, writes made before the panic stay committed and surviving subscribers still flush. For coupled state transitions, compute and validate the next values before committing writes, or keep coupled fields in a single signal. When isolating failures with `core.Catch`, keep boundary-local state inside `Try` so disposal discards it on panic, or reset shared signals in `Fallback` before calling `reset`.
+
 ## Look up a context value
 
 `core.NewKey` makes a context key. `key.Provide(cx, value)` gives the value to the scope running now and everything under it; `key.Use(cx)` returns the nearest value above the scope running now, or above `cx` when none is, else the key's default.

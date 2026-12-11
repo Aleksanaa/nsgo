@@ -3,8 +3,11 @@ package core
 import (
 	"context"
 	"fmt"
+	"reflect"
+	goruntime "runtime"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -146,6 +149,13 @@ type RootOptions struct {
 	Tray bool
 	// AuthoredFontSizes uses the app's own font sizes as the baseline instead of scaling text by Environment.TypeScale (nsgo.UseAuthoredFontSizes).
 	AuthoredFontSizes bool
+	// MaxComputationRuns caps how many times a single computation may run
+	// within one reactive flush before cycle detection aborts the flush.
+	// Zero uses the default (100).
+	MaxComputationRuns int
+	// MaxFlushRuns caps the total number of computation runs executed within
+	// one reactive flush before aborting. Zero uses the default (1,000,000).
+	MaxFlushRuns int
 }
 
 // NewRoot returns the root scope of a new graph.
@@ -155,7 +165,8 @@ func NewRoot(opts RootOptions) *Scope {
 	}
 	rt := &runtime{graphOwner: newGraphOwner(opts.CheckCommits), post: opts.Post, clock: opts.Clock, report: opts.Report, checkCommits: opts.CheckCommits,
 		store: opts.Storage, secrets: opts.Secrets, readAsset: opts.ReadAsset, gameServices: opts.GameServices, attest: opts.Attest, cloud: opts.Cloud, dataDir: opts.DataDir, cacheDir: opts.CacheDir, logsDir: opts.LogsDir, userDir: opts.UserDir,
-		requestFrame: opts.RequestFrame, requestSurfaceFrame: opts.RequestSurfaceFrame, setFrameRate: opts.SetFrameRate, windows: opts.Windows, platformMain: opts.PlatformMain, takesHotKeys: opts.HotKeys, tray: opts.Tray, authoredFontSizes: opts.AuthoredFontSizes, networkWatcher: opts.NetworkWatcher, envProbe: opts.EnvProbe}
+		requestFrame: opts.RequestFrame, requestSurfaceFrame: opts.RequestSurfaceFrame, setFrameRate: opts.SetFrameRate, windows: opts.Windows, platformMain: opts.PlatformMain, takesHotKeys: opts.HotKeys, tray: opts.Tray, authoredFontSizes: opts.AuthoredFontSizes, networkWatcher: opts.NetworkWatcher, envProbe: opts.EnvProbe,
+		maxCompRuns: opts.MaxComputationRuns, maxFlushRuns: opts.MaxFlushRuns}
 	rt.root = &Scope{rt: rt}
 	if devtools.Enabled {
 		rt.dev = newDevState()
@@ -167,7 +178,105 @@ func NewRoot(opts RootOptions) *Scope {
 	return rt.root
 }
 
-const maxRuns = 1_000_000
+const (
+	// defaultMaxCompRuns caps how many times one computation may execute
+	// within a single flush before reactive cycle detection aborts it.
+	defaultMaxCompRuns = 100
+	// defaultMaxFlushRuns caps total computation runs within a single flush.
+	defaultMaxFlushRuns = 1_000_000
+
+	// flushQueueShrinkMinCap is the backing capacity above which a flush
+	// queue becomes eligible to shrink after sustained low utilization.
+	flushQueueShrinkMinCap = 1024
+	// flushQueueShrinkFloor is the minimum retained capacity after shrinking,
+	// so steady-state flushes do not reallocate.
+	flushQueueShrinkFloor = 256
+	// flushQueueShrinkStreak is the number of consecutive low-utilization
+	// flushes required before shrinking an oversized flush queue.
+	flushQueueShrinkStreak = 64
+
+	// cycleTraceCap bounds the stack-allocated ring buffer of recent
+	// computations captured once a computation nears the cycle threshold.
+	cycleTraceCap = 16
+)
+
+// FlushStats reports reactive flush metrics for a graph.
+type FlushStats struct {
+	// Flushes is the number of reactive flushes completed or aborted.
+	Flushes uint64
+	// Runs is the total number of computation runs across all flushes.
+	Runs uint64
+	// LastRuns is the number of computation runs in the most recent flush.
+	LastRuns int
+	// MaxRuns is the highest number of computation runs in a single flush.
+	MaxRuns int
+	// LastDuration is the duration of the most recent flush.
+	LastDuration time.Duration
+	// MaxDuration is the longest single flush duration observed.
+	MaxDuration time.Duration
+	// PeakRenderCap is the all-time peak backing capacity of the render-effect queue.
+	PeakRenderCap int
+	// PeakUserCap is the all-time peak backing capacity of the user-effect queue.
+	PeakUserCap int
+	// RenderCap is the current backing capacity of the render-effect queue.
+	RenderCap int
+	// UserCap is the current backing capacity of the user-effect queue.
+	UserCap int
+	// Shrinks is the number of times a flush queue backing slice was shrunk after sustained low utilization.
+	Shrinks uint64
+	// CycleAborts is the number of flushes aborted due to cycle detection or flush run budget overflow.
+	CycleAborts uint64
+}
+
+// FlushStats returns reactive flush statistics for the scope's graph.
+func (cx *Scope) FlushStats() FlushStats {
+	rt := cx.rt
+	s := rt.flushStats
+	s.RenderCap = cap(rt.render)
+	s.UserCap = cap(rt.user)
+	return s
+}
+
+// CycleError is reported when a reactive flush aborts because a single
+// computation ran repeatedly without settling or because the flush exceeded
+// its total run budget.
+type CycleError struct {
+	// Kind is the kind of computation that tripped the limit ("effect", "binding" or "memo").
+	Kind string
+	// Site identifies the cycling computation's source location, when known.
+	Site string
+	// Runs is how many times that computation ran in this flush (for per-computation
+	// cycle detection), or the total flush run count when BudgetExceeded is true.
+	Runs int
+	// Limit is the threshold that was exceeded.
+	Limit int
+	// TotalRuns is the total number of computation runs executed in the aborted flush.
+	TotalRuns int
+	// BudgetExceeded reports whether the flush exceeded the total run budget
+	// rather than the per-computation cycle limit.
+	BudgetExceeded bool
+	// Chain lists the computations participating in the detected cycle, in execution order.
+	Chain []string
+}
+
+func (e *CycleError) Error() string {
+	target := e.Kind
+	if target == "" {
+		target = "computation"
+	}
+	if e.Site != "" {
+		target += " (" + e.Site + ")"
+	}
+	if e.BudgetExceeded {
+		return fmt.Sprintf("core: reactive flush exceeded %d runs without settling (last: %s)", e.Limit, target)
+	}
+	if len(e.Chain) > 0 {
+		return fmt.Sprintf("core: reactive cycle: %s ran %d times in one flush (limit %d, total runs %d; chain: %s)",
+			target, e.Runs, e.Limit, e.TotalRuns, strings.Join(e.Chain, " -> "))
+	}
+	return fmt.Sprintf("core: reactive cycle: %s ran %d times in one flush (limit %d, total runs %d)",
+		target, e.Runs, e.Limit, e.TotalRuns)
+}
 
 type runtime struct {
 	graphOwner
@@ -198,6 +307,14 @@ type runtime struct {
 	// renderAt and userAt are the next in each queue flush runs.
 	renderAt, userAt int
 	runs             int
+	maxCompRuns      int
+	maxFlushRuns     int
+	flushGen         uint64
+	flushStats       FlushStats
+	renderLowStreak  int
+	userLowStreak    int
+	renderLowMax     int
+	userLowMax       int
 	post             func(func())
 	clock            Clock
 	report           func(error)
@@ -708,6 +825,13 @@ func Untracked[T any](cx *Scope, fn func() T) (v T) {
 }
 
 // Batch runs fn and then the effects its writes scheduled, once each.
+//
+// Batching defers downstream flushes; it is not a transaction and does not
+// roll back Signal.Set calls that ran before a panic. When fn panics inside a
+// guarded callback or effect, signals written before the panic retain their
+// new values and their surviving subscribers still flush when the batch ends.
+// For multi-signal invariants, validate and compute the next state before
+// committing writes, or group coupled fields into a single signal.
 func (cx *Scope) Batch(fn func()) {
 	cx.rt.check()
 	rt := cx.rt
@@ -868,7 +992,8 @@ const (
 
 type source interface {
 	readers() *subscribers
-	refresh() // brings a memo up to date
+	refresh()           // brings a memo up to date
+	comp() *computation // the memo's computation, or nil for a signal
 }
 
 type computation struct {
@@ -879,6 +1004,11 @@ type computation struct {
 	kind   compKind
 	state  compState
 	queued bool
+	// notifyNeeded is set on a non-clean memo whose downstream reader was
+	// dropped when a flush aborted, so the next write still marks its readers.
+	notifyNeeded bool
+	flushRuns    uint32
+	flushGen     uint64
 	// sources are what c read, each with c's index in the source's
 	// readers, so unlinking takes constant time however many read it.
 	sources []sourceLink
@@ -910,11 +1040,14 @@ func (c *computation) mark(s compState) {
 		return
 	}
 	c.rt.noteMarked(c)
-	if c.state >= s {
+	if c.state >= s && !c.notifyNeeded {
 		return
 	}
-	wasClean := c.state == clean
-	c.state = s
+	wasClean := c.state == clean || c.notifyNeeded
+	c.notifyNeeded = false
+	if s > c.state {
+		c.state = s
+	}
 	if !wasClean {
 		return
 	}
@@ -954,6 +1087,7 @@ func (c *computation) update() {
 		return
 	}
 	c.state = clean
+	c.notifyNeeded = false
 	c.clearPendingCause()
 }
 
@@ -1015,6 +1149,7 @@ func (c *computation) run() {
 	rt.endDisposal(disp)
 	c.unlink()
 	c.state = clean
+	c.notifyNeeded = false
 	prevOwner, prevObs := rt.owner, rt.observer
 	rt.owner, rt.observer = &c.Scope, c
 	changed := false
@@ -1067,11 +1202,33 @@ func (rt *runtime) maybeFlush() {
 	}
 }
 
+func (rt *runtime) compRunLimit() int {
+	if rt.maxCompRuns > 0 {
+		return rt.maxCompRuns
+	}
+	return defaultMaxCompRuns
+}
+
+func (rt *runtime) flushRunLimit() int {
+	if rt.maxFlushRuns > 0 {
+		return rt.maxFlushRuns
+	}
+	return defaultMaxFlushRuns
+}
+
 func (rt *runtime) flush() {
-	if rt.aborted {
+	if rt.aborted || (rt.renderAt >= len(rt.render) && rt.userAt >= len(rt.user)) {
 		return
 	}
 	rt.flushing = true
+	began := time.Now()
+	rt.flushGen++
+	gen := rt.flushGen
+	compLimit := rt.compRunLimit()
+	flushLimit := rt.flushRunLimit()
+	traceStart := max(2, compLimit-cycleTraceCap)
+	var trace [cycleTraceCap]*computation
+	traceHead, traceLen := 0, 0
 	defer func() { rt.flushing = false }()
 	for {
 		var c *computation
@@ -1086,18 +1243,196 @@ func (rt *runtime) flush() {
 			rt.user[rt.userAt] = nil
 			rt.userAt++
 		default:
-			rt.render, rt.user, rt.renderAt, rt.userAt = rt.render[:0], rt.user[:0], 0, 0
-			rt.runs = 0
+			rt.finishFlush(began)
 			return
 		}
 		c.queued = false
-		if rt.runs++; rt.runs > maxRuns {
-			rt.render, rt.user, rt.renderAt, rt.userAt = nil, nil, 0, 0
-			rt.runs = 0
-			rt.fail(&c.Scope, fmt.Errorf("core: effects ran %d times without settling", maxRuns))
+		if c.flushGen != gen {
+			c.flushGen = gen
+			c.flushRuns = 1
+		} else {
+			c.flushRuns++
+		}
+		if int(c.flushRuns) >= traceStart {
+			trace[traceHead] = c
+			traceHead = (traceHead + 1) % cycleTraceCap
+			if traceLen < cycleTraceCap {
+				traceLen++
+			}
+		}
+		rt.runs++
+		if int(c.flushRuns) > compLimit {
+			err := rt.cycleError(c, int(c.flushRuns), compLimit, rt.runs, false, trace[:], traceHead, traceLen)
+			rt.abortFlush(c, began, err)
+			return
+		}
+		if rt.runs > flushLimit {
+			err := rt.cycleError(c, rt.runs, flushLimit, rt.runs, true, trace[:], traceHead, traceLen)
+			rt.abortFlush(c, began, err)
 			return
 		}
 		c.runTop()
+	}
+}
+
+func (rt *runtime) recordFlushStats(began time.Time, aborted bool) {
+	dur := time.Since(began)
+	s := &rt.flushStats
+	s.Flushes++
+	s.Runs += uint64(rt.runs)
+	s.LastRuns = rt.runs
+	if rt.runs > s.MaxRuns {
+		s.MaxRuns = rt.runs
+	}
+	s.LastDuration = dur
+	if dur > s.MaxDuration {
+		s.MaxDuration = dur
+	}
+	if c := cap(rt.render); c > s.PeakRenderCap {
+		s.PeakRenderCap = c
+	}
+	if c := cap(rt.user); c > s.PeakUserCap {
+		s.PeakUserCap = c
+	}
+	if aborted {
+		s.CycleAborts++
+	}
+}
+
+func (rt *runtime) finishFlush(began time.Time) {
+	rt.recordFlushStats(began, false)
+	rt.shrinkQueue(&rt.render, &rt.renderLowStreak, &rt.renderLowMax)
+	rt.shrinkQueue(&rt.user, &rt.userLowStreak, &rt.userLowMax)
+	rt.renderAt, rt.userAt = 0, 0
+	rt.runs = 0
+}
+
+func (rt *runtime) shrinkQueue(q *[]*computation, streak, lowMax *int) {
+	used := len(*q)
+	c := cap(*q)
+	*q = (*q)[:0]
+	if c > flushQueueShrinkMinCap && used*4 < c {
+		if used > *lowMax {
+			*lowMax = used
+		}
+		*streak++
+		if *streak >= flushQueueShrinkStreak {
+			target := max(flushQueueShrinkFloor, *lowMax*2)
+			if target < c {
+				*q = make([]*computation, 0, target)
+				rt.flushStats.Shrinks++
+			}
+			*streak = 0
+			*lowMax = 0
+		}
+		return
+	}
+	*streak = 0
+	*lowMax = 0
+}
+
+func (rt *runtime) abortFlush(culprit *computation, began time.Time, err error) {
+	rt.recordFlushStats(began, true)
+	rt.resetAbortedComputation(culprit)
+	for _, q := range rt.render[rt.renderAt:] {
+		if q != nil {
+			rt.resetAbortedComputation(q)
+		}
+	}
+	for _, q := range rt.user[rt.userAt:] {
+		if q != nil {
+			rt.resetAbortedComputation(q)
+		}
+	}
+	rt.render, rt.user, rt.renderAt, rt.userAt = nil, nil, 0, 0
+	rt.renderLowStreak, rt.userLowStreak = 0, 0
+	rt.renderLowMax, rt.userLowMax = 0, 0
+	rt.runs = 0
+	// Clear flushing before reporting so Catch's failure signal flushes
+	// immediately and disposes the failing Try subtree.
+	rt.flushing = false
+	rt.fail(&culprit.Scope, err)
+}
+
+func (rt *runtime) resetAbortedComputation(c *computation) {
+	c.queued = false
+	c.state = clean
+	c.notifyNeeded = false
+	c.clearPendingCause()
+	markUpstreamMemosNotifyNeeded(c)
+}
+
+func markUpstreamMemosNotifyNeeded(c *computation) {
+	for _, link := range c.sources {
+		m := link.src.comp()
+		if m == nil || m.state == clean || m.notifyNeeded {
+			continue
+		}
+		m.notifyNeeded = true
+		markUpstreamMemosNotifyNeeded(m)
+	}
+}
+
+func (rt *runtime) compDiagnosticSite(c *computation) string {
+	if site := rt.compSite(c); site != "" {
+		return site
+	}
+	var fn any
+	if c.effect != nil {
+		fn = c.effect
+	} else if c.fn != nil {
+		fn = c.fn
+	}
+	if fn == nil {
+		return ""
+	}
+	pc := reflect.ValueOf(fn).Pointer()
+	if f := goruntime.FuncForPC(pc); f != nil {
+		file, line := f.FileLine(f.Entry())
+		if file != "" && line > 0 {
+			return fileSite(file, line)
+		}
+		return f.Name()
+	}
+	return ""
+}
+
+func (rt *runtime) compLabel(c *computation) string {
+	kind := compKindName(c.kind)
+	if site := rt.compDiagnosticSite(c); site != "" {
+		return kind + " " + site
+	}
+	return kind
+}
+
+func (rt *runtime) cycleError(c *computation, runs, limit, totalRuns int, budgetExceeded bool, trace []*computation, head, count int) *CycleError {
+	var chain []string
+	if count > 0 {
+		ordered := make([]*computation, count)
+		start := (head - count + len(trace)) % len(trace)
+		for i := range count {
+			ordered[i] = trace[(start+i)%len(trace)]
+		}
+		from := 0
+		for i := len(ordered) - 2; i >= 0; i-- {
+			if ordered[i] == c {
+				from = i
+				break
+			}
+		}
+		chain = make([]string, 0, len(ordered)-from)
+		for _, item := range ordered[from:] {
+			chain = append(chain, rt.compLabel(item))
+		}
+	}
+	return &CycleError{
+		Kind:           compKindName(c.kind),
+		Site:           rt.compDiagnosticSite(c),
+		Runs:           runs,
+		Limit:          limit,
+		TotalRuns:      totalRuns,
+		BudgetExceeded: budgetExceeded,
+		Chain:          chain,
 	}
 }
 
@@ -1260,6 +1595,7 @@ func (s *Signal[T]) Update(fn func(T) T) { s.rt.check(); s.set(fn(s.value)) }
 
 func (s *Signal[T]) readers() *subscribers { return &s.subs }
 func (s *Signal[T]) refresh()              {}
+func (s *Signal[T]) comp() *computation    { return nil }
 
 // Memo caches a computed value and notifies its readers only when the
 // value changes.
@@ -1318,6 +1654,7 @@ func (m *Memo[T]) GetUntracked() T {
 }
 
 func (m *Memo[T]) readers() *subscribers { return m.c.subs }
+func (m *Memo[T]) comp() *computation    { return m.c }
 func (m *Memo[T]) refresh() {
 	if m.c.state != clean {
 		m.c.update()
