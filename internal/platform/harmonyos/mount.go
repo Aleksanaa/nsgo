@@ -819,7 +819,11 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 	case driver.ItemReleaseAwake:
 		m.s.bridge.Call("releaseawake", int(it.Count))
 	case driver.ItemBiometricAvailability:
-		m.s.bridge.Call("bioavail", int(it.Count))
+		if it.On {
+			m.s.dispatch(driver.NoBiometric(it))
+		} else {
+			m.s.bridge.Call("bioavail", int(it.Count))
+		}
 	case driver.ItemBiometricAuthenticate:
 		m.s.bridge.Call("bioauth", int(it.Count), it.Value)
 	case driver.ItemPermission:

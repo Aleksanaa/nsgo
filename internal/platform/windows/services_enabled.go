@@ -187,7 +187,11 @@ func (*window) EnableAlerts() { winAlerts.Enable((*window).showAlert) }
 func (*window) EnableBiometric() {
 	winBiometrics.Enable(func(w *window, it *driver.MountItem) {
 		if it.Kind == driver.ItemBiometricAvailability {
-			w.biometricAvailability(it.Count)
+			if it.On {
+				w.deviceCredentialAvailable(it.Count)
+			} else {
+				w.biometricAvailability(it.Count)
+			}
 		} else {
 			w.biometricAuthenticate(it.Count, it.Value)
 		}

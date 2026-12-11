@@ -2109,13 +2109,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | (switchControl ? Protocol.A11Y_SWITCH_CONTROL : 0));
             // Optional trailing audio state byte: whether another app's music is active (AudioManager.isMusicActive).
             d.writeByte(Audio.otherAudioPlaying(getContext()) ? 1 : 0);
-            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC, Protocol.CAP_WIDE_COLOR, Protocol.CAP_SCROLL_TARGET and Protocol.CAP_IMAGE_STILL.
+            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC, Protocol.CAP_WIDE_COLOR, Protocol.CAP_SCROLL_TARGET, Protocol.CAP_IMAGE_STILL and Protocol.CAP_DEVICE_CREDENTIAL.
             boolean wideColor = Build.VERSION.SDK_INT >= 26 && config.isScreenWideColorGamut();
             d.writeByte((GpuView.available(getContext()) ? Protocol.CAP_COMPRESSED_ETC2 : 0)
                     | (CompressedCanvasBlitter.supportsASTC(getContext()) ? Protocol.CAP_COMPRESSED_ASTC : 0)
                     | (wideColor ? Protocol.CAP_WIDE_COLOR : 0)
                     | Protocol.CAP_SCROLL_TARGET
-                    | Protocol.CAP_IMAGE_STILL);
+                    | Protocol.CAP_IMAGE_STILL
+                    | Protocol.CAP_DEVICE_CREDENTIAL);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -4680,7 +4681,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             case Protocol.ITEM_BIOMETRIC_AVAILABILITY: {
                 long count = in.readInt() & 0xffffffffL;
-                event(Protocol.EVENT_BIOMETRIC, 0, count, 0, 0, "", 0, 0, biometricAvailability());
+                boolean deviceCredential = Protocol.flag(in.readUnsignedByte(), 0);
+                int result = deviceCredential ? (deviceCredentialAvailable() ? 1 : 0) : biometricAvailability();
+                event(Protocol.EVENT_BIOMETRIC, 0, count, 0, 0, "", 0, 0, result);
                 break;
             }
             case Protocol.ITEM_ORIENTATION:
@@ -4717,7 +4720,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             case Protocol.ITEM_BIOMETRIC_AUTHENTICATE: {
                 long count = in.readInt() & 0xffffffffL;
-                authenticateBiometric(count, Protocol.readString(in));
+                String reason = Protocol.readString(in);
+                boolean allowDeviceCredential = Protocol.flag(in.readUnsignedByte(), 0);
+                authenticateBiometric(count, reason, allowDeviceCredential);
                 break;
             }
             case Protocol.ITEM_PICK_IMAGES: {
@@ -6007,15 +6012,32 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
+    /** Returns whether a device credential (PIN, pattern, or password) is configured and usable with BiometricPrompt. */
+    private boolean deviceCredentialAvailable() {
+        if (Build.VERSION.SDK_INT < 29
+                || getContext().checkSelfPermission("android.permission.USE_BIOMETRIC") != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        android.app.KeyguardManager km =
+                (android.app.KeyguardManager) getContext().getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isDeviceSecure();
+    }
+
     /**
      * Shows Android's biometric prompt and reports its result once: success, a cancel by the user, the
-     * system or the prompt's button, unavailable when the hardware, the enrolment or a lockout stops it,
-     * else a failure. The framework calls only the button's listener when the user presses it, not
-     * onAuthenticationError, so the listener answers too.
+     * system or the prompt's button, locked out after too many failed attempts, unavailable when the
+     * hardware or enrolment stops it, else a failure. When allowDeviceCredential is true on API 30+,
+     * BIOMETRIC_STRONG | DEVICE_CREDENTIAL is enabled (omitting the negative button as required by
+     * BiometricPrompt); on API 29, setDeviceCredentialAllowed(true) is used. The framework calls only
+     * the button's listener when the user presses it, not onAuthenticationError, so the listener
+     * answers too.
      */
-    private void authenticateBiometric(long count, String reason) {
+    @SuppressWarnings("deprecation")
+    private void authenticateBiometric(long count, String reason, boolean allowDeviceCredential) {
         Activity activity = activity();
-        if (activity == null || biometricAvailability() == Protocol.BIOMETRIC_NONE) {
+        boolean canUseCredential = allowDeviceCredential && deviceCredentialAvailable();
+        boolean canUseBiometric = biometricAvailability() != Protocol.BIOMETRIC_NONE;
+        if (activity == null || (!canUseBiometric && !canUseCredential)) {
             event(Protocol.EVENT_BIOMETRIC, 0, count, 0, 0, "", 0, 0, Protocol.BIOMETRIC_UNAVAILABLE);
             return;
         }
@@ -6037,11 +6059,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     case 13: // ERROR_NEGATIVE_BUTTON, as androidx numbers it
                         answer.accept(Protocol.BIOMETRIC_CANCELLED);
                         break;
-                    case BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE:
                     case BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT:
                     case BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT:
+                        answer.accept(Protocol.BIOMETRIC_LOCKED_OUT);
+                        break;
+                    case BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE:
                     case BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS:
                     case BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT:
+                    case BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL:
                         answer.accept(Protocol.BIOMETRIC_UNAVAILABLE);
                         break;
                     default:
@@ -6049,13 +6074,20 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 }
             }
         };
-        BiometricPrompt prompt = new BiometricPrompt.Builder(activity)
+        BiometricPrompt.Builder builder = new BiometricPrompt.Builder(activity)
                 .setTitle(getContext().getApplicationInfo().loadLabel(getContext().getPackageManager()))
-                .setDescription(reason)
-                .setNegativeButton(getContext().getString(android.R.string.cancel), main,
-                        (dialog, which) -> answer.accept(Protocol.BIOMETRIC_CANCELLED))
-                .build();
-        prompt.authenticate(new CancellationSignal(), main, callback);
+                .setDescription(reason);
+        if (canUseCredential && Build.VERSION.SDK_INT >= 30) {
+            builder.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG
+                    | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+        } else if (canUseCredential && Build.VERSION.SDK_INT >= 29) {
+            builder.setDeviceCredentialAllowed(true);
+        } else {
+            builder.setNegativeButton(getContext().getString(android.R.string.cancel), main,
+                    (dialog, which) -> answer.accept(Protocol.BIOMETRIC_CANCELLED));
+        }
+        builder.build().authenticate(new CancellationSignal(), main, callback);
     }
 
     /** The notification permission requests waiting for the system's prompt. */

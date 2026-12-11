@@ -82,3 +82,94 @@ func TestBiometricsWindowsHelloKind(t *testing.T) {
 		t.Fatalf("reasons %v", app.AuthenticationReasons)
 	}
 }
+
+func TestAuthenticateUserDeviceCredentialAndLockout(t *testing.T) {
+	var scope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{}
+	})
+	app.BiometricAvailability = core.BiometricNone
+	app.DeviceCredentialAvailable = true
+	app.AuthenticationAnswer = func(req nsgotest.AuthenticationRequest) core.BiometricResult {
+		if req.AllowDeviceCredential {
+			return core.BiometricSuccess
+		}
+		return core.BiometricLockedOut
+	}
+
+	var credAvail bool
+	var lockedResult, fallbackResult core.BiometricResult
+	scope.DeviceCredentialAvailable(func(v bool) { credAvail = v })
+	scope.AuthenticateBiometric("Unlock vault", func(v core.BiometricResult) { lockedResult = v })
+	scope.AuthenticateUser("Confirm delete", core.UserAuthOptions{AllowDeviceCredential: true}, func(v core.BiometricResult) { fallbackResult = v })
+	app.Settle()
+
+	if !credAvail {
+		t.Fatal("DeviceCredentialAvailable = false, want true")
+	}
+	if lockedResult != core.BiometricLockedOut {
+		t.Fatalf("biometric-only result = %v, want BiometricLockedOut", lockedResult)
+	}
+	if fallbackResult != core.BiometricSuccess {
+		t.Fatalf("device-credential result = %v, want BiometricSuccess", fallbackResult)
+	}
+	wantReqs := []nsgotest.AuthenticationRequest{
+		{Reason: "Unlock vault", AllowDeviceCredential: false},
+		{Reason: "Confirm delete", AllowDeviceCredential: true},
+	}
+	if !slices.Equal(app.AuthenticationRequests, wantReqs) {
+		t.Fatalf("AuthenticationRequests = %+v, want %+v", app.AuthenticationRequests, wantReqs)
+	}
+	if !slices.Equal(app.AuthenticationReasons, []string{"Unlock vault", "Confirm delete"}) {
+		t.Fatalf("AuthenticationReasons = %v", app.AuthenticationReasons)
+	}
+}
+
+func TestAuthenticateUserBiometricAnswerLockoutAndEmptyReason(t *testing.T) {
+	var scope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{}
+	})
+	app.BiometricAnswer = core.BiometricLockedOut
+	var emptyResult, lockoutResult core.BiometricResult
+	scope.AuthenticateUser("", core.UserAuthOptions{AllowDeviceCredential: true}, func(v core.BiometricResult) { emptyResult = v })
+	scope.AuthenticateUser("Sign transaction", core.UserAuthOptions{}, func(v core.BiometricResult) { lockoutResult = v })
+	app.Settle()
+
+	if emptyResult != core.BiometricFailure {
+		t.Fatalf("empty reason result = %v, want BiometricFailure", emptyResult)
+	}
+	if lockoutResult != core.BiometricLockedOut {
+		t.Fatalf("lockout result = %v, want BiometricLockedOut", lockoutResult)
+	}
+	wantReqs := []nsgotest.AuthenticationRequest{{Reason: "Sign transaction", AllowDeviceCredential: false}}
+	if !slices.Equal(app.AuthenticationRequests, wantReqs) {
+		t.Fatalf("AuthenticationRequests = %+v, want %+v", app.AuthenticationRequests, wantReqs)
+	}
+}
+
+func TestDeviceCredentialAndAuthenticateUserHeldToAccess(t *testing.T) {
+	var scope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		cx.ProvideAccess(denyAll{})
+		return core.View{}
+	})
+	app.DeviceCredentialAvailable = true
+	app.BiometricAnswer = core.BiometricSuccess
+
+	avail := true
+	var result core.BiometricResult
+	scope.DeviceCredentialAvailable(func(v bool) { avail = v })
+	scope.AuthenticateUser("Confirm", core.UserAuthOptions{AllowDeviceCredential: true}, func(v core.BiometricResult) { result = v })
+	app.Settle()
+
+	if avail || result != core.BiometricUnavailable {
+		t.Fatalf("refused answers: avail=%v result=%v", avail, result)
+	}
+	if len(app.AuthenticationRequests) != 0 {
+		t.Fatalf("refused call recorded requests: %+v", app.AuthenticationRequests)
+	}
+}

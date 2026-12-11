@@ -88,9 +88,19 @@ func releaseBiometricAsync(op, asyncInfo *comObject, cancel bool) {
 	op.release()
 }
 
-// biometricAvailability serves driver.ItemBiometricAvailability without showing
-// any prompt.
+// biometricAvailability serves driver.ItemBiometricAvailability (On false)
+// without showing any prompt.
 func (w *window) biometricAvailability(id uint32) {
+	w.checkBiometricAvailability(id, false)
+}
+
+// deviceCredentialAvailable serves driver.ItemBiometricAvailability (On true)
+// without showing any prompt, reporting 1 when Windows Hello is available.
+func (w *window) deviceCredentialAvailable(id uint32) {
+	w.checkBiometricAvailability(id, true)
+}
+
+func (w *window) checkBiometricAvailability(id uint32, deviceCredential bool) {
 	if w.destroying || w.biometricsClosed {
 		return
 	}
@@ -123,7 +133,11 @@ func (w *window) biometricAvailability(id uint32) {
 		resultsOK := st == winHelloAsyncCompleted &&
 			!failed(op.call(asyncGetResults, uintptr(unsafe.Pointer(&avail))))
 		releaseBiometricAsync(op, asyncInfo, false)
-		w.biometricPostAnswer(id, windowsHelloAvailabilityKind(st, avail, resultsOK))
+		index := windowsHelloAvailabilityKind(st, avail, resultsOK)
+		if deviceCredential {
+			index = windowsHelloDeviceCredentialAvailable(st, avail, resultsOK)
+		}
+		w.biometricPostAnswer(id, index)
 	})
 	completed.agile = true
 	hr = op.call(asyncPutCompleted, completed.ptr())

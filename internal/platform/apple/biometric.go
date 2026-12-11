@@ -5,6 +5,7 @@ package apple
 import (
 	"log"
 	"sync"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -14,7 +15,13 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
 
-const localAuthenticationPath = "/System/Library/Frameworks/LocalAuthentication.framework/LocalAuthentication"
+const (
+	localAuthenticationPath = "/System/Library/Frameworks/LocalAuthentication.framework/LocalAuthentication"
+
+	// LAPolicy values, from LocalAuthentication's LAPublicDefines.h.
+	laPolicyDeviceOwnerAuthenticationWithBiometrics = 1
+	laPolicyDeviceOwnerAuthentication               = 2
+)
 
 var (
 	loadLocalAuthenticationOnce sync.Once
@@ -33,22 +40,40 @@ func loadLocalAuthentication() bool {
 	return loadLocalAuthenticationVal
 }
 
-// HandleBiometric carries out a biometric request on the main thread and
-// dispatches its answer to the engine.
+// biometricPolicy returns the LAPolicy for an authentication request:
+// LAPolicyDeviceOwnerAuthentication when device credential fallback is allowed,
+// otherwise LAPolicyDeviceOwnerAuthenticationWithBiometrics.
+func biometricPolicy(allowDeviceCredential bool) int {
+	if allowDeviceCredential {
+		return laPolicyDeviceOwnerAuthentication
+	}
+	return laPolicyDeviceOwnerAuthenticationWithBiometrics
+}
+
+// HandleBiometric carries out a biometric or user-verification request on the
+// main thread and dispatches its answer to the engine.
 func HandleBiometric(it *driver.MountItem, dispatch func(driver.Event)) {
 	id := it.Count
 	if !loadLocalAuthentication() {
-		dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: driver.BiometricUnavailable})
+		dispatch(driver.NoBiometric(it))
 		return
 	}
 	ctx := objc.ID(Class("LAContext")).Send(sel("new"))
 	if ctx == 0 {
-		dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: driver.BiometricUnavailable})
+		dispatch(driver.NoBiometric(it))
 		return
 	}
 	if it.Kind == driver.ItemBiometricAvailability {
 		defer ctx.Send(selRelease)
-		if !objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), 1, objc.ID(0)) {
+		if it.On {
+			avail := 0
+			if objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), laPolicyDeviceOwnerAuthentication, objc.ID(0)) {
+				avail = 1
+			}
+			dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: avail})
+			return
+		}
+		if !objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), laPolicyDeviceOwnerAuthenticationWithBiometrics, objc.ID(0)) {
 			dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: driver.BiometricNone})
 			return
 		}
@@ -63,13 +88,23 @@ func HandleBiometric(it *driver.MountItem, dispatch func(driver.Event)) {
 		return
 	}
 
-	// biometryType is set only once canEvaluatePolicy has run.
-	if !objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), 1, objc.ID(0)) {
+	policy := biometricPolicy(it.On)
+	// biometryType is set only once canEvaluatePolicy has run. Read the NSError
+	// so an existing biometry lockout answers BiometricLockedOut rather than
+	// BiometricUnavailable.
+	var nsErr objc.ID
+	if !objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), policy, unsafe.Pointer(&nsErr)) {
+		result := driver.BiometricUnavailable
+		if nsErr != 0 {
+			result = biometricResult(objc.Send[int](nsErr, sel("code")))
+		}
 		ctx.Send(selRelease)
-		dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: driver.BiometricUnavailable})
+		dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: result})
 		return
 	}
-	if !privacy.DeclaresUsage("NSFaceIDUsageDescription") && objc.Send[int](ctx, sel("biometryType")) == 2 {
+	needsFaceID := objc.Send[int](ctx, sel("biometryType")) == 2 &&
+		(!it.On || objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), laPolicyDeviceOwnerAuthenticationWithBiometrics, objc.ID(0)))
+	if needsFaceID && !privacy.DeclaresUsage("NSFaceIDUsageDescription") {
 		log.Printf("nsgo: biometric authentication needs NSFaceIDUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)")
 		ctx.Send(selRelease)
 		dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: driver.BiometricFailure})
@@ -89,7 +124,7 @@ func HandleBiometric(it *driver.MountItem, dispatch func(driver.Event)) {
 			dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: result})
 		})
 	})
-	ctx.Send(sel("evaluatePolicy:localizedReason:reply:"), 1, reason, block)
+	ctx.Send(sel("evaluatePolicy:localizedReason:reply:"), policy, reason, block)
 	block.Release()
 }
 
@@ -106,12 +141,18 @@ const (
 	laErrorNotInteractive       = -1004
 )
 
-// biometricResult answers a failed evaluation by its LAError code: a cancel by the user, the system or the app, or a press of the fallback button, is a cancel; missing hardware, enrolment or passcode, a lockout and a context that cannot show a prompt are unavailable; anything else, such as a biometric that does not match, is a failure.
+// biometricResult answers a failed evaluation by its LAError code: a cancel by
+// the user, the system or the app, or a press of the fallback button, is a
+// cancel; a biometry lockout is locked out; missing hardware, enrolment or
+// passcode and a context that cannot show a prompt are unavailable; anything
+// else, such as a biometric that does not match, is a failure.
 func biometricResult(code int) int {
 	switch code {
 	case laErrorUserCancel, laErrorUserFallback, laErrorSystemCancel, laErrorAppCancel:
 		return driver.BiometricCancelled
-	case laErrorPasscodeNotSet, laErrorBiometryNotAvailable, laErrorBiometryNotEnrolled, laErrorBiometryLockout, laErrorNotInteractive:
+	case laErrorBiometryLockout:
+		return driver.BiometricLockedOut
+	case laErrorPasscodeNotSet, laErrorBiometryNotAvailable, laErrorBiometryNotEnrolled, laErrorNotInteractive:
 		return driver.BiometricUnavailable
 	}
 	return driver.BiometricFailure

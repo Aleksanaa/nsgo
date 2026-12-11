@@ -1076,10 +1076,23 @@ func (a *App) apply(b *driver.MountBatch) {
 				a.TaskProgress = core.TaskProgress{State: core.TaskProgressState(it.Progress().State), Value: it.Progress().Value}
 			}
 		case driver.ItemBiometricAvailability:
-			a.post(driver.Event{Kind: driver.EventBiometric, Count: it.Count, Index: int(a.BiometricAvailability)})
+			if it.On {
+				avail := 0
+				if a.DeviceCredentialAvailable {
+					avail = 1
+				}
+				a.post(driver.Event{Kind: driver.EventBiometric, Count: it.Count, Index: avail})
+			} else {
+				a.post(driver.Event{Kind: driver.EventBiometric, Count: it.Count, Index: int(a.BiometricAvailability)})
+			}
 		case driver.ItemBiometricAuthenticate:
+			req := AuthenticationRequest{Reason: it.Value, AllowDeviceCredential: it.On}
 			a.AuthenticationReasons = append(a.AuthenticationReasons, it.Value)
+			a.AuthenticationRequests = append(a.AuthenticationRequests, req)
 			result := a.BiometricAnswer
+			if a.AuthenticationAnswer != nil {
+				result = a.AuthenticationAnswer(req)
+			}
 			if result == 0 {
 				result = core.BiometricUnavailable
 			}

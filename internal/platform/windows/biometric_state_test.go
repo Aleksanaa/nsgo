@@ -33,6 +33,28 @@ func TestWindowsHelloAvailabilityKind(t *testing.T) {
 	}
 }
 
+func TestWindowsHelloDeviceCredentialAvailable(t *testing.T) {
+	tests := []struct {
+		name      string
+		status    uintptr
+		value     int32
+		resultsOK bool
+		want      int
+	}{
+		{"available", winHelloAsyncCompleted, winHelloAvailAvailable, true, 1},
+		{"not configured", winHelloAsyncCompleted, winHelloAvailNotConfiguredForUser, true, 0},
+		{"disabled by policy", winHelloAsyncCompleted, winHelloAvailDisabledByPolicy, true, 0},
+		{"device busy", winHelloAsyncCompleted, winHelloAvailDeviceBusy, true, 0},
+		{"get results failed", winHelloAsyncCompleted, winHelloAvailAvailable, false, 0},
+		{"async error", winHelloAsyncError, winHelloAvailAvailable, true, 0},
+	}
+	for _, tc := range tests {
+		if got := windowsHelloDeviceCredentialAvailable(tc.status, tc.value, tc.resultsOK); got != tc.want {
+			t.Errorf("%s: windowsHelloDeviceCredentialAvailable(%d, %d, %v) = %d, want %d", tc.name, tc.status, tc.value, tc.resultsOK, got, tc.want)
+		}
+	}
+}
+
 func TestWindowsHelloVerificationResult(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -48,7 +70,7 @@ func TestWindowsHelloVerificationResult(t *testing.T) {
 		{"not configured", winHelloAsyncCompleted, winHelloVerifyNotConfiguredForUser, true, 0, driver.BiometricUnavailable},
 		{"disabled by policy", winHelloAsyncCompleted, winHelloVerifyDisabledByPolicy, true, 0, driver.BiometricUnavailable},
 		{"device busy", winHelloAsyncCompleted, winHelloVerifyDeviceBusy, true, 0, driver.BiometricFailure},
-		{"retries exhausted", winHelloAsyncCompleted, winHelloVerifyRetriesExhausted, true, 0, driver.BiometricFailure},
+		{"retries exhausted", winHelloAsyncCompleted, winHelloVerifyRetriesExhausted, true, 0, driver.BiometricLockedOut},
 		{"unknown result value", winHelloAsyncCompleted, 42, true, 0, driver.BiometricFailure},
 		{"completed but GetResults failed", winHelloAsyncCompleted, winHelloVerifyVerified, false, 0, driver.BiometricFailure},
 		{"async canceled", winHelloAsyncCanceled, 0, false, 0, driver.BiometricCancelled},

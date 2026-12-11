@@ -318,11 +318,12 @@ const (
 	// ItemBadge shows Count on the app's icon; 0 clears it.
 	ItemBadge
 	// ItemBiometricAvailability asks whether an enrolled biometric can be
-	// used; the platform answers with EventBiometric and its kind in Index.
+	// used (On false), or whether a device credential is configured (On true);
+	// the platform answers with EventBiometric and its kind (or 1/0) in Index.
 	ItemBiometricAvailability
 	// ItemBiometricAuthenticate asks the user to authenticate with the
-	// reason in Value; the platform answers with EventBiometric and its
-	// result in Index.
+	// reason in Value, allowing device credential fallback when On is true;
+	// the platform answers with EventBiometric and its result in Index.
 	ItemBiometricAuthenticate
 	// ItemQuitResponse answers EventQuitRequest Count, after the kinds Android's Protocol.java mirrors so that they keep their values. On permits the platform's pending termination request; false cancels it.
 	ItemQuitResponse
@@ -526,6 +527,7 @@ const (
 	BiometricFailure
 	BiometricCancelled
 	BiometricUnavailable
+	BiometricLockedOut
 )
 
 // NoBiometric is how a platform without biometric authentication answers a biometric request: no kind for availability, unavailable for authentication.

@@ -14,6 +14,13 @@ type SpeechSession struct {
 	Interim bool
 }
 
+// AuthenticationRequest records a call to core.Scope.AuthenticateBiometric or
+// core.Scope.AuthenticateUser.
+type AuthenticationRequest struct {
+	Reason                string
+	AllowDeviceCredential bool
+}
+
 // AppleSignInRequest records the requested credential fields and the
 // SHA-256 hex of the nonce, empty when the app supplies none.
 type AppleSignInRequest struct {

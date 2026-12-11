@@ -7,21 +7,25 @@ order: 69
 
 ## Biometrics
 
-`cx.BiometricAvailability` says whether Face ID, Touch ID, a fingerprint or Windows Hello is set up; `cx.AuthenticateBiometric` asks the user to confirm:
+`cx.BiometricAvailability` says whether Face ID, Touch ID, a fingerprint or Windows Hello is set up; `cx.DeviceCredentialAvailable` says whether a device passcode, PIN, pattern, Mac login password or Windows Hello credential is configured. `cx.AuthenticateBiometric` asks for biometrics alone on Apple, Android and HarmonyOS (and Windows Hello on Windows); `cx.AuthenticateUser` with `AllowDeviceCredential: true` falls back to the device credential when biometrics are unavailable, not enrolled or locked out:
 
 ```go
-cx.BiometricAvailability(func(kind core.BiometricKind) {
-	if kind != core.BiometricNone {
-		cx.AuthenticateBiometric("Confirm deleting this account", func(result core.BiometricResult) {
-			if result == core.BiometricSuccess {
-				deleteAccount()
-			}
-		})
+cx.DeviceCredentialAvailable(func(ok bool) {
+	if !ok {
+		return
 	}
+	cx.AuthenticateUser("Confirm deleting this account", core.UserAuthOptions{AllowDeviceCredential: true}, func(result core.BiometricResult) {
+		switch result {
+		case core.BiometricSuccess:
+			deleteAccount()
+		case core.BiometricLockedOut:
+			showLockedOut()
+		}
+	})
 })
 ```
 
-Face ID needs `NSFaceIDUsageDescription` in `apple.info`; Android needs `USE_BIOMETRIC`.
+A biometric-only request after too many failed attempts answers `core.BiometricLockedOut`; retrying with `AllowDeviceCredential: true` lets the OS unlock biometry with the device credential. Face ID needs `NSFaceIDUsageDescription` in `apple.info`; Android needs `USE_BIOMETRIC`. In headless tests, configure `nsgotest.App.BiometricAvailability`, `DeviceCredentialAvailable`, `BiometricAnswer` or `AuthenticationAnswer`, and inspect `AuthenticationRequests`.
 
 ## Signing in
 

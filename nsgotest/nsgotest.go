@@ -450,11 +450,18 @@ type App struct {
 	NotificationPermission core.NotificationPermission
 	NotificationAnswer     core.NotificationPermission
 	// BiometricAvailability is the enrolled biometric the test platform
-	// reports. BiometricAnswer is the result of each authentication request;
-	// zero makes it unavailable. AuthenticationReasons records prompts.
-	BiometricAvailability core.BiometricKind
-	BiometricAnswer       core.BiometricResult
-	AuthenticationReasons []string
+	// reports. DeviceCredentialAvailable reports whether a device passcode,
+	// PIN, pattern, or login password is available. BiometricAnswer is the
+	// result of each authentication request; zero makes it unavailable.
+	// AuthenticationAnswer, when non-nil, overrides BiometricAnswer per request.
+	// AuthenticationReasons records each prompt's reason and
+	// AuthenticationRequests records the full request (reason and options).
+	BiometricAvailability     core.BiometricKind
+	DeviceCredentialAvailable bool
+	BiometricAnswer           core.BiometricResult
+	AuthenticationAnswer      func(AuthenticationRequest) core.BiometricResult
+	AuthenticationReasons     []string
+	AuthenticationRequests    []AuthenticationRequest
 	// MiniProgramSignIns records requests; MiniProgramSignIn supplies a code or error. Without it the platform answers unavailable.
 	MiniProgramSignIns []core.MiniProgramSignInOptions
 	MiniProgramSignIn  func(core.MiniProgramSignInOptions) (core.MiniProgramCredential, error)

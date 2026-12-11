@@ -291,11 +291,12 @@ type surface struct {
 	// trimMemoryCap is set once the runtime's environment says it reads extTrimMemory (capTrimMemory).
 	trimMemoryCap atomic.Bool
 	// compressedETC2 and compressedASTC are set when the runtime supports native GLES 3.0 NSGC canvas textures.
-	compressedETC2  atomic.Bool
-	compressedASTC  atomic.Bool
-	scrollTargetCap atomic.Bool
-	imageStillCap   atomic.Bool
-	nowPlaying      nowPlayingState
+	compressedETC2      atomic.Bool
+	compressedASTC      atomic.Bool
+	scrollTargetCap     atomic.Bool
+	imageStillCap       atomic.Bool
+	deviceCredentialCap atomic.Bool
+	nowPlaying          nowPlayingState
 	// perf measures the surface when an app or test asks (-fps).
 	perf *performance
 
@@ -762,6 +763,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.compressedASTC.Store(sixth&capCompressedASTC != 0)
 			s.scrollTargetCap.Store(sixth&capScrollTarget != 0)
 			s.imageStillCap.Store(sixth&capImageStill != 0)
+			s.deviceCredentialCap.Store(sixth&capDeviceCredential != 0)
 			env.WideColor = sixth&capWideColor != 0
 			// The bulk hello waits for the first environment, which says whether the runtime reads extended messages: one that does not keeps both sides on complete messages (errNoExtendedMessages).
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
@@ -1956,6 +1958,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 	b = filterWebDataStore(b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterWebProxy(b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterWebSnapshots(s.webSnapshots.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
+	b = filterDeviceCredentials(s.deviceCredentialCap.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = s.withoutUpdateChecks(v.id, withoutDesktopItems(b))
 	if wh := webViews.Load(); wh != nil {
 		b = wh.withoutCookies(s, v.id, b)
@@ -2065,7 +2068,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeWith(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), requests, nativeItems, shaderItems, canvasesMap)
+			encodeWith(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil || len(pending) == 0 {
 			break
@@ -2581,10 +2584,10 @@ func defaults(sendScrollTarget bool) []byte {
 
 // encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled and the desktop-only ItemMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
 func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
-	encodeWith(w, b, first, false, false, false, requests, nativeItems, shaderItems, canvasesMap)
+	encodeWith(w, b, first, false, false, false, false, requests, nativeItems, shaderItems, canvasesMap)
 }
 
-func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
@@ -2804,10 +2807,9 @@ func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCh
 		case driver.ItemAuthSession:
 			writeAuthRequest(w, it.Count, it.Auth())
 		case driver.ItemBiometricAvailability:
-			w.u32(it.Count)
+			writeBiometricAvailability(w, it.Count, it.On, sendDeviceCredential)
 		case driver.ItemBiometricAuthenticate:
-			w.u32(it.Count)
-			w.str(it.Value)
+			writeBiometricAuthenticate(w, it.Count, it.Value, it.On, sendDeviceCredential)
 		case driver.ItemSensor:
 			if fn, ok := andSensorWrite.Get(); ok {
 				fn(w, it.Count, *it.Sensor())

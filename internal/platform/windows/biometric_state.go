@@ -58,6 +58,16 @@ func windowsHelloAvailabilityKind(status uintptr, value int32, resultsOK bool) i
 	return driver.BiometricNone
 }
 
+// windowsHelloDeviceCredentialAvailable maps the completion of
+// IUserConsentVerifierStatics::CheckAvailabilityAsync to 1 when Windows Hello
+// (including PIN) is configured and available, or 0 otherwise.
+func windowsHelloDeviceCredentialAvailable(status uintptr, value int32, resultsOK bool) int {
+	if windowsHelloAvailabilityKind(status, value, resultsOK) != driver.BiometricNone {
+		return 1
+	}
+	return 0
+}
+
 // windowsHelloVerificationResult maps the completion of
 // IUserConsentVerifierInterop::RequestVerificationForWindowAsync to driver's
 // BiometricResult.
@@ -76,7 +86,9 @@ func windowsHelloVerificationResult(status uintptr, value int32, resultsOK bool,
 			return driver.BiometricCancelled
 		case winHelloVerifyDeviceNotPresent, winHelloVerifyNotConfiguredForUser, winHelloVerifyDisabledByPolicy:
 			return driver.BiometricUnavailable
-		case winHelloVerifyRetriesExhausted, winHelloVerifyDeviceBusy:
+		case winHelloVerifyRetriesExhausted:
+			return driver.BiometricLockedOut
+		case winHelloVerifyDeviceBusy:
 			return driver.BiometricFailure
 		default:
 			return driver.BiometricFailure

@@ -422,6 +422,8 @@ final class Protocol {
     static final int CAP_SCROLL_TARGET = 8;
     /** The environment's sixth capability byte's bit for a runtime that reads ImageConfig.Still in bit 1 of ITEM_IMAGE's flags byte and decodes only frame 0 when set (capImageStill in protocol.go). */
     static final int CAP_IMAGE_STILL = 16;
+    /** The environment's sixth capability byte's bit for a runtime that reads the trailing flags byte on ITEM_BIOMETRIC_AVAILABILITY and ITEM_BIOMETRIC_AUTHENTICATE for device-credential queries and fallback (capDeviceCredential in protocol.go). */
+    static final int CAP_DEVICE_CREDENTIAL = 32;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;
@@ -958,6 +960,7 @@ final class Protocol {
     static final int BIOMETRIC_FAILURE = 2;
     static final int BIOMETRIC_CANCELLED = 3;
     static final int BIOMETRIC_UNAVAILABLE = 4;
+    static final int BIOMETRIC_LOCKED_OUT = 5;
 
     // core.Haptic, what ITEM_HAPTIC plays.
     static final int HAPTIC_SELECTION = 1;

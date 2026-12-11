@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -681,13 +682,54 @@ func readAudioEnvironmentTail(r *reader) bool {
 // capWideColor is the sixth capability byte's bit for a device whose screen reports wide color gamut support (Configuration.isScreenWideColorGamut, Protocol.CAP_WIDE_COLOR).
 // capScrollTarget is the sixth capability byte's bit for a runtime that reads ViewProps.ScrollTarget after Level and forwards touch drags on Group to the target scroll view (Protocol.CAP_SCROLL_TARGET).
 // capImageStill is the sixth capability byte's bit for a runtime that reads bit 1 of ITEM_IMAGE's flags byte as ImageConfig.Still and decodes only frame 0 when set (Protocol.CAP_IMAGE_STILL).
+// capDeviceCredential is the sixth capability byte's bit for a runtime that reads the trailing flags byte on ITEM_BIOMETRIC_AVAILABILITY (device-credential availability) and ITEM_BIOMETRIC_AUTHENTICATE (allow device credential fallback) (Protocol.CAP_DEVICE_CREDENTIAL).
 const (
-	capCompressedETC2 = 1
-	capCompressedASTC = 2
-	capWideColor      = 4
-	capScrollTarget   = 8
-	capImageStill     = 16
+	capCompressedETC2   = 1
+	capCompressedASTC   = 2
+	capWideColor        = 4
+	capScrollTarget     = 8
+	capImageStill       = 16
+	capDeviceCredential = 32
 )
+
+// filterDeviceCredentials keeps device-credential availability requests from a
+// legacy runtime that does not advertise capDeviceCredential, answering false
+// locally so the wire format stays backward-compatible.
+func filterDeviceCredentials(capable bool, b *driver.MountBatch, dispatch func(driver.Event)) *driver.MountBatch {
+	deviceCredAvail := func(it driver.MountItem) bool {
+		return it.Kind == driver.ItemBiometricAvailability && it.On
+	}
+	if capable || !slices.ContainsFunc(b.Items, deviceCredAvail) {
+		return b
+	}
+	for _, it := range b.Items {
+		if deviceCredAvail(it) {
+			dispatch(driver.Event{Kind: driver.EventBiometric, Count: it.Count, Index: driver.BiometricNone})
+		}
+	}
+	out := *b
+	out.Items = slices.DeleteFunc(slices.Clone(b.Items), deviceCredAvail)
+	return &out
+}
+
+// writeBiometricAvailability encodes ItemBiometricAvailability's body. Older
+// runtimes without capDeviceCredential read only Count (4 bytes).
+func writeBiometricAvailability(w *writer, count uint32, deviceCredential, sendDeviceCredential bool) {
+	w.u32(count)
+	if sendDeviceCredential {
+		w.flags(deviceCredential)
+	}
+}
+
+// writeBiometricAuthenticate encodes ItemBiometricAuthenticate's body. Older
+// runtimes without capDeviceCredential read only Count and reason.
+func writeBiometricAuthenticate(w *writer, count uint32, reason string, allowDeviceCredential, sendDeviceCredential bool) {
+	w.u32(count)
+	w.str(reason)
+	if sendDeviceCredential {
+		w.flags(allowDeviceCredential)
+	}
+}
 
 // writeImageFlags writes the ITEM_IMAGE flags byte. Older runtimes read this
 // byte with DataInputStream.readBoolean() as nearest-neighbor sampling, so bit 1

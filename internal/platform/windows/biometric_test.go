@@ -246,6 +246,47 @@ func TestWindowsBiometricAvailabilityFlow(t *testing.T) {
 	}
 }
 
+func TestWindowsBiometricDeviceCredentialAvailableFlow(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		avail int32
+		want  int
+	}{
+		{"available", winHelloAvailAvailable, 1},
+		{"not configured", winHelloAvailNotConfiguredForUser, 0},
+		{"disabled by policy", winHelloAvailDisabledByPolicy, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeUserConsentVerifier()
+			f.asStatics()
+			f.resultVal = tc.avail
+
+			oldFactory := biometricActivationFactory
+			biometricActivationFactory = func(name string, iid *guid) *comObject {
+				if name != userConsentVerifierClass || *iid != iidUserConsentVerifierStatics {
+					t.Errorf("unexpected activationFactory(%q, %v)", name, iid)
+					return nil
+				}
+				return &f.factory
+			}
+			defer func() { biometricActivationFactory = oldFactory }()
+
+			w, events := biometricTestWindow(t, 0x100)
+			w.deviceCredentialAvailable(8)
+			f.complete(winHelloAsyncCompleted)
+			w.runTasks()
+
+			got := events()
+			if len(got) != 1 || got[0].Count != 8 || got[0].Index != tc.want {
+				t.Fatalf("events = %+v, want Count=8 Index=%d", got, tc.want)
+			}
+			if windowsBiometricRuns.count() != 0 {
+				t.Fatalf("leaked active runs: %d", windowsBiometricRuns.count())
+			}
+		})
+	}
+}
+
 func TestWindowsBiometricAuthenticateFlow(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -259,7 +300,7 @@ func TestWindowsBiometricAuthenticateFlow(t *testing.T) {
 		{"canceled", winHelloAsyncCompleted, winHelloVerifyCanceled, 0, 0, driver.BiometricCancelled},
 		{"not configured", winHelloAsyncCompleted, winHelloVerifyNotConfiguredForUser, 0, 0, driver.BiometricUnavailable},
 		{"disabled by policy", winHelloAsyncCompleted, winHelloVerifyDisabledByPolicy, 0, 0, driver.BiometricUnavailable},
-		{"retries exhausted", winHelloAsyncCompleted, winHelloVerifyRetriesExhausted, 0, 0, driver.BiometricFailure},
+		{"retries exhausted", winHelloAsyncCompleted, winHelloVerifyRetriesExhausted, 0, 0, driver.BiometricLockedOut},
 		{"device busy", winHelloAsyncCompleted, winHelloVerifyDeviceBusy, 0, 0, driver.BiometricFailure},
 		{"async error cancelled", winHelloAsyncError, 0, winHelloHRCancelled, 0, driver.BiometricCancelled},
 		{"sync E_NOINTERFACE", 0, 0, 0, uintptr(winHelloHRNoInterface), driver.BiometricUnavailable},
