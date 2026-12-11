@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
 
@@ -482,12 +483,61 @@ func isSwapchainPass(pass driver.GPUPass) bool {
 
 const webgl2EmptyFragSource = "#version 300 es\nprecision highp float;\nvoid main() {}\n"
 
+// glslCompilePipeline wraps glsl.CompilePipeline so unit tests can count IR translations and assert zero calls on warm CachedArtifacts hits.
+var glslCompilePipeline = glsl.CompilePipeline
+
 func compileWebGL2Shaders(vs, fs driver.GPUShaderStage) (glsl.PipelineSource, error) {
+	return compileWebGL2ShadersWithCache(vs, fs, nil)
+}
+
+// compileWebGL2ShadersWithCache resolves WebGL 2 GLSL ES 3.00 sources and binding tables, bypassing glsl.CompilePipeline whenever art carries valid pre-translated GLSL ES 3.00 artifacts.
+func compileWebGL2ShadersWithCache(vs, fs driver.GPUShaderStage, art *driver.GPUPipelineArtifacts) (glsl.PipelineSource, error) {
+	if art != nil && art.GLESVertexSource != "" {
+		wantFrag := fs.IR != nil || (vs.IR == nil && art.GLESFragmentSource != "")
+		if !wantFrag || art.GLESFragmentSource != "" {
+			fragSrc := art.GLESFragmentSource
+			if !wantFrag || fragSrc == "" {
+				fragSrc = webgl2EmptyFragSource
+			}
+			out := glsl.PipelineSource{
+				VertexSource:   art.GLESVertexSource,
+				FragmentSource: fragSrc,
+			}
+			if len(art.GLESUniformBlocks) > 0 {
+				out.UniformBlocks = make([]glsl.UniformBlockSlot, len(art.GLESUniformBlocks))
+				for i, u := range art.GLESUniformBlocks {
+					out.UniformBlocks[i] = glsl.UniformBlockSlot{
+						Group:     u.Group,
+						Binding:   u.Binding,
+						BlockName: u.BlockName,
+						Slot:      u.Slot,
+					}
+				}
+			}
+			if len(art.GLESSamplerPairs) > 0 {
+				out.SamplerPairs = make([]glsl.SamplerPair, len(art.GLESSamplerPairs))
+				for i, sp := range art.GLESSamplerPairs {
+					out.SamplerPairs[i] = glsl.SamplerPair{
+						Name:           sp.Name,
+						Unit:           sp.Unit,
+						TextureGroup:   sp.TextureGroup,
+						TextureBinding: sp.TextureBinding,
+						SamplerGroup:   sp.SamplerGroup,
+						SamplerBinding: sp.SamplerBinding,
+						HasSampler:     sp.HasSampler,
+						TextureType:    shaderir.BasicType(sp.TextureType),
+						Comparison:     sp.Comparison,
+					}
+				}
+			}
+			return out, nil
+		}
+	}
 	if vs.IR == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("webgl2: vertex shader IR is nil")
 	}
 	if fs.IR == nil {
-		src, err := glsl.CompilePipeline(vs.IR, glsl.GLSLVersionES300)
+		src, err := glslCompilePipeline(vs.IR, glsl.GLSLVersionES300)
 		if err != nil {
 			return glsl.PipelineSource{}, err
 		}
@@ -497,7 +547,7 @@ func compileWebGL2Shaders(vs, fs driver.GPUShaderStage) (glsl.PipelineSource, er
 		return src, nil
 	}
 	if vs.IR == fs.IR {
-		src, err := glsl.CompilePipeline(vs.IR, glsl.GLSLVersionES300)
+		src, err := glslCompilePipeline(vs.IR, glsl.GLSLVersionES300)
 		if err != nil {
 			return glsl.PipelineSource{}, err
 		}
@@ -506,11 +556,11 @@ func compileWebGL2Shaders(vs, fs driver.GPUShaderStage) (glsl.PipelineSource, er
 		}
 		return src, nil
 	}
-	vSrc, err := glsl.CompilePipeline(vs.IR, glsl.GLSLVersionES300)
+	vSrc, err := glslCompilePipeline(vs.IR, glsl.GLSLVersionES300)
 	if err != nil {
 		return glsl.PipelineSource{}, fmt.Errorf("webgl2 vertex: %w", err)
 	}
-	fSrc, err := glsl.CompilePipeline(fs.IR, glsl.GLSLVersionES300)
+	fSrc, err := glslCompilePipeline(fs.IR, glsl.GLSLVersionES300)
 	if err != nil {
 		return glsl.PipelineSource{}, fmt.Errorf("webgl2 fragment: %w", err)
 	}

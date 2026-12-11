@@ -1077,6 +1077,9 @@ type GPUPipelineSamplerPair struct {
 	TextureBinding uint32 `json:"texture_binding"`
 	SamplerGroup   uint32 `json:"sampler_group"`
 	SamplerBinding uint32 `json:"sampler_binding"`
+	HasSampler     bool   `json:"has_sampler,omitempty"`
+	TextureType    int    `json:"texture_type,omitempty"`
+	Comparison     bool   `json:"comparison,omitempty"`
 }
 
 // GPUPipelineArtifacts holds precompiled portable target shader sources and binding tables persisted by gpu.PipelineCache so backends skip recompilation across launches and avoid first-draw hitches.
@@ -1105,6 +1108,12 @@ type GPUPipelineArtifacts struct {
 	WGSLFragmentSource string                    `json:"wgsl_fragment_source,omitempty"`
 }
 
+// GPUPipelineBlobCache persists opaque backend-native compiled pipeline blobs (such as Metal binary archives, D3D11 DXBC bytecode, or OpenGL program binaries) keyed by cache token and backend name. gpu.PipelineCache implements this interface.
+type GPUPipelineBlobCache interface {
+	GetBackendBlob(key, backend string) ([]byte, bool)
+	PutBackendBlob(key, backend string, data []byte) error
+}
+
 // GPUPipelineDesc describes an immutable render pipeline.
 type GPUPipelineDesc struct {
 	Label           string
@@ -1118,6 +1127,7 @@ type GPUPipelineDesc struct {
 	SampleCount     int
 	CacheKey        string
 	CachedArtifacts *GPUPipelineArtifacts
+	BlobCache       GPUPipelineBlobCache
 }
 
 // GPUComputePipelineDesc describes an immutable compute pipeline.

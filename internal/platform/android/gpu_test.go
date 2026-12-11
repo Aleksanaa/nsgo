@@ -5,12 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
+	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -1103,5 +1106,82 @@ func TestGPUEventCompressedFeatureBitsAndCanvasEnvelope(t *testing.T) {
 		if m == nil || string(m[1]) != strconv.Itoa(want) {
 			t.Errorf("Protocol.java %s = %q, want %d", name, m, want)
 		}
+	}
+}
+
+func TestCompileGPUPipelineCachedArtifactsFastPath(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(testTexturedLitWGSL)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	var compileCalls int
+	orig := glslCompilePipeline
+	glslCompilePipeline = func(p *shaderir.Program, ver glsl.GLSLVersion) (glsl.PipelineSource, error) {
+		compileCalls++
+		return orig(p, ver)
+	}
+	t.Cleanup(func() { glslCompilePipeline = orig })
+
+	cold, err := compileGPUPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+	})
+	if err != nil {
+		t.Fatalf("cold compileGPUPipeline: %v", err)
+	}
+	if compileCalls != 1 {
+		t.Fatalf("cold compileCalls = %d, want 1", compileCalls)
+	}
+
+	ubs := make([]driver.GPUPipelineUniformBlock, len(cold.UniformBlocks))
+	for i, u := range cold.UniformBlocks {
+		ubs[i] = driver.GPUPipelineUniformBlock{Group: u.Group, Binding: u.Binding, BlockName: u.BlockName, Slot: u.Slot}
+	}
+	sps := make([]driver.GPUPipelineSamplerPair, len(cold.SamplerPairs))
+	for i, sp := range cold.SamplerPairs {
+		sps[i] = driver.GPUPipelineSamplerPair{
+			Name: sp.Name, Unit: sp.Unit,
+			TextureGroup: sp.TextureGroup, TextureBinding: sp.TextureBinding,
+			SamplerGroup: sp.SamplerGroup, SamplerBinding: sp.SamplerBinding,
+			HasSampler: sp.HasSampler, TextureType: int(sp.TextureType), Comparison: sp.Comparison,
+		}
+	}
+
+	compileCalls = 0
+	warm, err := compileGPUPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			GLESVertexSource:   cold.VertexSource,
+			GLESFragmentSource: cold.FragmentSource,
+			GLESUniformBlocks:  ubs,
+			GLESSamplerPairs:   sps,
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm compileGPUPipeline: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm compileCalls = %d, want 0", compileCalls)
+	}
+	if warm.VertexSource != cold.VertexSource || warm.FragmentSource != cold.FragmentSource ||
+		!slices.Equal(warm.UniformBlocks, cold.UniformBlocks) || !slices.Equal(warm.SamplerPairs, cold.SamplerPairs) {
+		t.Fatalf("warm mismatch:\n got  %+v\n want %+v", warm, cold)
+	}
+
+	// Depth-only fast path clears fragment source with 0 IR translations.
+	compileCalls = 0
+	warmDepth, err := compileGPUPipeline(&driver.GPUPipelineDesc{
+		Vertex: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			GLESVertexSource:  cold.VertexSource,
+			GLESUniformBlocks: ubs,
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm depth-only compileGPUPipeline: %v", err)
+	}
+	if compileCalls != 0 || warmDepth.FragmentSource != "" || warmDepth.VertexSource != cold.VertexSource {
+		t.Fatalf("warm depth-only unexpected result: calls=%d got=%+v", compileCalls, warmDepth)
 	}
 }

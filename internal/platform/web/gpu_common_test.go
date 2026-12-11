@@ -446,3 +446,91 @@ func TestDecodeWebGPUTimestamps(t *testing.T) {
 		t.Errorf("truncated buffer decoded %+v, want nil", short)
 	}
 }
+
+func TestCompileWebGPUShadersCachedArtifactsFastPath(t *testing.T) {
+	ir := samplePipelineIR()
+	var compileCalls int
+	orig := wgslCompilePipeline
+	wgslCompilePipeline = func(p *shaderir.Program) (string, error) {
+		compileCalls++
+		return orig(p)
+	}
+	t.Cleanup(func() { wgslCompilePipeline = orig })
+
+	// 1. Single shared module.
+	cold, err := compileWebGPUShadersWithCache(
+		driver.GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+		driver.GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("cold single compileWebGPUShadersWithCache: %v", err)
+	}
+	if compileCalls != 1 {
+		t.Fatalf("cold single compileCalls = %d, want 1", compileCalls)
+	}
+
+	compileCalls = 0
+	warm, err := compileWebGPUShadersWithCache(
+		driver.GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+		driver.GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
+		&driver.GPUPipelineArtifacts{WGSLSource: cold.VertexWGSL},
+	)
+	if err != nil {
+		t.Fatalf("warm single compileWebGPUShadersWithCache: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm single compileCalls = %d, want 0", compileCalls)
+	}
+	if warm != cold {
+		t.Fatalf("warm single mismatch:\n got  %+v\n want %+v", warm, cold)
+	}
+
+	// 2. Separate VS/FS modules.
+	vsIR := samplePipelineIR()
+	fsIR := samplePipelineIR()
+	compileCalls = 0
+	coldSep, err := compileWebGPUShadersWithCache(
+		driver.GPUShaderStage{IR: vsIR, EntryPoint: "vs_main"},
+		driver.GPUShaderStage{IR: fsIR, EntryPoint: "fs_main"},
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("cold sep compileWebGPUShadersWithCache: %v", err)
+	}
+	if compileCalls != 2 {
+		t.Fatalf("cold sep compileCalls = %d, want 2", compileCalls)
+	}
+	compileCalls = 0
+	warmSep, err := compileWebGPUShadersWithCache(
+		driver.GPUShaderStage{IR: vsIR, EntryPoint: "vs_main"},
+		driver.GPUShaderStage{IR: fsIR, EntryPoint: "fs_main"},
+		&driver.GPUPipelineArtifacts{
+			WGSLSource:         coldSep.VertexWGSL,
+			WGSLFragmentSource: coldSep.FragmentWGSL,
+		},
+	)
+	if err != nil {
+		t.Fatalf("warm sep compileWebGPUShadersWithCache: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm sep compileCalls = %d, want 0", compileCalls)
+	}
+	if warmSep != coldSep {
+		t.Fatalf("warm sep mismatch:\n got  %+v\n want %+v", warmSep, coldSep)
+	}
+
+	// 3. Depth-only pipeline.
+	compileCalls = 0
+	warmDepth, err := compileWebGPUShadersWithCache(
+		driver.GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+		driver.GPUShaderStage{},
+		&driver.GPUPipelineArtifacts{WGSLSource: cold.VertexWGSL},
+	)
+	if err != nil {
+		t.Fatalf("warm depth compileWebGPUShadersWithCache: %v", err)
+	}
+	if compileCalls != 0 || warmDepth.FragmentWGSL != "" || warmDepth.VertexWGSL != cold.VertexWGSL {
+		t.Fatalf("warm depth unexpected result: calls=%d got=%+v", compileCalls, warmDepth)
+	}
+}

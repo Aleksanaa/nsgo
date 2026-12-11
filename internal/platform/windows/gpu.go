@@ -128,8 +128,8 @@ func gpuAvailable() bool {
 	return d3dCompile.Find() == nil
 }
 
-// compileHLSLDetailed compiles entry of src for target (vs_5_0 / ps_5_0), returning bytecode or the compiler's diagnostic text.
-func compileHLSLDetailed(src, entry, target string) ([]byte, string) {
+// d3dCompileHLSLRaw invokes D3DCompile directly without consulting the bytecode cache.
+func d3dCompileHLSLRaw(src, entry, target string, flags uint32) ([]byte, string) {
 	if err := d3dCompile.Find(); err != nil {
 		return nil, err.Error()
 	}
@@ -147,7 +147,7 @@ func compileHLSLDetailed(src, entry, target string) ([]byte, string) {
 		0, 0,
 		uintptr(unsafe.Pointer(&e[0])),
 		uintptr(unsafe.Pointer(&t[0])),
-		0, 0,
+		uintptr(flags), 0,
 		uintptr(unsafe.Pointer(&blob)),
 		uintptr(unsafe.Pointer(&errs)),
 	)
@@ -166,6 +166,16 @@ func compileHLSLDetailed(src, entry, target string) ([]byte, string) {
 	}
 	defer blob.release()
 	return []byte(blobString(blob)), ""
+}
+
+// compileHLSLDetailedCached compiles entry of src for target (vs_5_0 / ps_5_0), reusing compiled DXBC bytecode across devices via globalHLSLCache and optional persistent blobCache (#3718, #3828).
+func compileHLSLDetailedCached(src, entry, target string, blobCache driver.GPUPipelineBlobCache) ([]byte, string) {
+	return globalHLSLCache.GetOrCompile(src, entry, target, d3dCompileFlagsDefault, blobCache, d3dCompileHLSLRaw)
+}
+
+// compileHLSLDetailed compiles entry of src for target (vs_5_0 / ps_5_0), returning cached or freshly compiled DXBC bytecode or the compiler's diagnostic text.
+func compileHLSLDetailed(src, entry, target string) ([]byte, string) {
+	return compileHLSLDetailedCached(src, entry, target, nil)
 }
 
 // --- Native D3D11 resource wrappers implementing d3dReleaser ---
@@ -845,16 +855,31 @@ func (n *d3d11NativeOps) CreatePipeline(
 	if err != nil {
 		return nil, driver.GPUErrorFailed, 0, err
 	}
-	vsBC, diag := compileHLSLDetailed(compiled.VertexSource, compiled.VertexEntry, "vs_5_0")
-	if diag != "" {
-		return nil, driver.GPUErrorShaderCompile, 0, fmt.Errorf("d3d11: vertex HLSL compile: %s", diag)
+	var blobCache driver.GPUPipelineBlobCache
+	if desc != nil {
+		blobCache = desc.BlobCache
 	}
-	var psBC []byte
+	var (
+		vsBC, psBC     []byte
+		vsDiag, psDiag string
+	)
 	if compiled.PixelSource != "" {
-		psBC, diag = compileHLSLDetailed(compiled.PixelSource, compiled.PixelEntry, "ps_5_0")
-		if diag != "" {
-			return nil, driver.GPUErrorShaderCompile, 0, fmt.Errorf("d3d11: pixel HLSL compile: %s", diag)
-		}
+		// Compile vertex and pixel HLSL stages concurrently on worker threads; D3DCompile is pure CPU and thread-safe, while D3D11 device calls stay on this goroutine.
+		psDone := make(chan struct{})
+		go func() {
+			psBC, psDiag = compileHLSLDetailedCached(compiled.PixelSource, compiled.PixelEntry, "ps_5_0", blobCache)
+			close(psDone)
+		}()
+		vsBC, vsDiag = compileHLSLDetailedCached(compiled.VertexSource, compiled.VertexEntry, "vs_5_0", blobCache)
+		<-psDone
+	} else {
+		vsBC, vsDiag = compileHLSLDetailedCached(compiled.VertexSource, compiled.VertexEntry, "vs_5_0", blobCache)
+	}
+	if vsDiag != "" {
+		return nil, driver.GPUErrorShaderCompile, 0, fmt.Errorf("d3d11: vertex HLSL compile: %s", vsDiag)
+	}
+	if psDiag != "" {
+		return nil, driver.GPUErrorShaderCompile, 0, fmt.Errorf("d3d11: pixel HLSL compile: %s", psDiag)
 	}
 
 	h := &d3d11PipelineHandle{}

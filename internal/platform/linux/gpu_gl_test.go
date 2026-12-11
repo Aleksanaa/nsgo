@@ -1527,3 +1527,219 @@ func packFloats(vals ...float32) []byte {
 	}
 	return out
 }
+
+func TestCompilePipelineGLSLCachedArtifactsFastPath(t *testing.T) {
+	const singleWGSL = `
+struct UBO { mvp: mat4x4<f32> };
+@group(0) @binding(0) var<uniform> ubo: UBO;
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+
+struct VSOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex
+fn vs_main(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = ubo.mvp * vec4<f32>(p, 1.0);
+	out.uv = uv;
+	return out;
+}
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	return textureSample(tex, samp, in.uv);
+}
+`
+	prog, err := wgsl.CompilePipeline(singleWGSL)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+
+	var compileCalls int
+	orig := glslCompilePipeline
+	glslCompilePipeline = func(p *shaderir.Program, ver glsl.GLSLVersion) (glsl.PipelineSource, error) {
+		compileCalls++
+		return orig(p, ver)
+	}
+	t.Cleanup(func() { glslCompilePipeline = orig })
+
+	toUBs := func(in []glsl.UniformBlockSlot) []driver.GPUPipelineUniformBlock {
+		out := make([]driver.GPUPipelineUniformBlock, len(in))
+		for i, u := range in {
+			out[i] = driver.GPUPipelineUniformBlock{Group: u.Group, Binding: u.Binding, BlockName: u.BlockName, Slot: u.Slot}
+		}
+		return out
+	}
+	toSPs := func(in []glsl.SamplerPair) []driver.GPUPipelineSamplerPair {
+		out := make([]driver.GPUPipelineSamplerPair, len(in))
+		for i, sp := range in {
+			out[i] = driver.GPUPipelineSamplerPair{
+				Name: sp.Name, Unit: sp.Unit,
+				TextureGroup: sp.TextureGroup, TextureBinding: sp.TextureBinding,
+				SamplerGroup: sp.SamplerGroup, SamplerBinding: sp.SamplerBinding,
+				HasSampler: sp.HasSampler, TextureType: int(sp.TextureType), Comparison: sp.Comparison,
+			}
+		}
+		return out
+	}
+
+	for _, ver := range []glsl.GLSLVersion{glsl.GLSLVersionDefault, glsl.GLSLVersionES300} {
+		compileCalls = 0
+		cold, err := compilePipelineGLSL(&driver.GPUPipelineDesc{
+			Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+			Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+		}, ver)
+		if err != nil {
+			t.Fatalf("cold ver=%v: %v", ver, err)
+		}
+		if compileCalls != 1 {
+			t.Fatalf("cold ver=%v compileCalls = %d, want 1", ver, compileCalls)
+		}
+
+		art := &driver.GPUPipelineArtifacts{}
+		if ver == glsl.GLSLVersionES300 {
+			art.GLESVertexSource = cold.VertexSource
+			art.GLESFragmentSource = cold.FragmentSource
+			art.GLESUniformBlocks = toUBs(cold.UniformBlocks)
+			art.GLESSamplerPairs = toSPs(cold.SamplerPairs)
+		} else {
+			art.GLSLVertexSource = cold.VertexSource
+			art.GLSLFragmentSource = cold.FragmentSource
+			art.GLSLUniformBlocks = toUBs(cold.UniformBlocks)
+			art.GLSLSamplerPairs = toSPs(cold.SamplerPairs)
+		}
+
+		compileCalls = 0
+		warm, err := compilePipelineGLSL(&driver.GPUPipelineDesc{
+			Vertex:          driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+			Fragment:        driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+			CachedArtifacts: art,
+		}, ver)
+		if err != nil {
+			t.Fatalf("warm ver=%v: %v", ver, err)
+		}
+		if compileCalls != 0 {
+			t.Fatalf("warm ver=%v compileCalls = %d, want 0", ver, compileCalls)
+		}
+		if warm.VertexSource != cold.VertexSource || warm.FragmentSource != cold.FragmentSource ||
+			!slices.Equal(warm.UniformBlocks, cold.UniformBlocks) || !slices.Equal(warm.SamplerPairs, cold.SamplerPairs) {
+			t.Fatalf("warm ver=%v mismatch:\n got  %+v\n want %+v", ver, warm, cold)
+		}
+	}
+}
+
+type mockProgramBinaryGL struct {
+	*mockGL
+	supported     bool
+	rejectBinary  bool
+	hints         int
+	loadedCalls   int
+	savedCalls    int
+	storedFormat  uint32
+	storedPayload []byte
+	loadedProgs   map[uint32]bool
+}
+
+func (m *mockProgramBinaryGL) SupportsProgramBinary() bool { return m.supported }
+func (m *mockProgramBinaryGL) ProgramBinaryHint(uint32)    { m.hints++ }
+func (m *mockProgramBinaryGL) ProgramBinary(prog uint32, binaryFormat uint32, data []byte) {
+	m.loadedCalls++
+	if m.loadedProgs == nil {
+		m.loadedProgs = map[uint32]bool{}
+	}
+	m.loadedProgs[prog] = !m.rejectBinary && binaryFormat == m.storedFormat && bytes.Equal(data, m.storedPayload)
+}
+func (m *mockProgramBinaryGL) GetProgramiv(prog, pname uint32) int32 {
+	if pname == gpuGLLinkStatus {
+		if ok, wasBinary := m.loadedProgs[prog]; wasBinary {
+			if ok {
+				return 1
+			}
+			return 0
+		}
+	}
+	return m.mockGL.GetProgramiv(prog, pname)
+}
+func (m *mockProgramBinaryGL) GetProgramBinary(uint32) (uint32, []byte, bool) {
+	m.savedCalls++
+	return m.storedFormat, slices.Clone(m.storedPayload), true
+}
+
+type testGLBlobCache struct {
+	blobs map[string][]byte
+}
+
+func (c *testGLBlobCache) GetBackendBlob(key, backend string) ([]byte, bool) {
+	b, ok := c.blobs[key+"."+backend]
+	if !ok {
+		return nil, false
+	}
+	return slices.Clone(b), true
+}
+
+func (c *testGLBlobCache) PutBackendBlob(key, backend string, data []byte) error {
+	if c.blobs == nil {
+		c.blobs = map[string][]byte{}
+	}
+	c.blobs[key+"."+backend] = slices.Clone(data)
+	return nil
+}
+
+func TestGLProgramBinaryBlobCache(t *testing.T) {
+	const simpleWGSL = `
+struct VSOut { @builtin(position) pos: vec4<f32> };
+@vertex
+fn vs_main(@location(0) p: vec3<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = vec4<f32>(p, 1.0);
+	return out;
+}
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+`
+	prog, err := wgsl.CompilePipeline(simpleWGSL)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	blobs := &testGLBlobCache{}
+	gl := &mockProgramBinaryGL{
+		mockGL:        newMockGL(),
+		supported:     true,
+		storedFormat:  0x1234,
+		storedPayload: []byte("GL_BIN_PAYLOAD"),
+	}
+	ctx := newGLGPUContext(gl, false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+
+	desc := &driver.GPUPipelineDesc{
+		Vertex:    driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+		Fragment:  driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+		CacheKey:  "pipe-key-1",
+		BlobCache: blobs,
+	}
+
+	// Cold create compiles from source, sets retrievable hint, and saves program binary blob.
+	if gErr := ctx.createPipeline(1, desc); gErr != nil {
+		t.Fatalf("cold createPipeline: %+v", gErr)
+	}
+	if len(gl.shaderSources) != 2 || gl.hints != 1 || gl.savedCalls != 1 || gl.loadedCalls != 0 {
+		t.Fatalf("cold stats: shaders=%d hints=%d saved=%d loaded=%d", len(gl.shaderSources), gl.hints, gl.savedCalls, gl.loadedCalls)
+	}
+
+	// Warm create loads program binary directly with zero shader source compilations.
+	gl.shaderSources = nil
+	if gErr := ctx.createPipeline(2, desc); gErr != nil {
+		t.Fatalf("warm createPipeline: %+v", gErr)
+	}
+	if len(gl.shaderSources) != 0 || gl.loadedCalls != 1 {
+		t.Fatalf("warm stats: shaders=%d loaded=%d, want shaders=0 loaded=1", len(gl.shaderSources), gl.loadedCalls)
+	}
+
+	// Rejected/stale program binary falls back cleanly to source compilation and refreshes the blob.
+	gl.rejectBinary = true
+	if gErr := ctx.createPipeline(3, desc); gErr != nil {
+		t.Fatalf("fallback createPipeline: %+v", gErr)
+	}
+	if len(gl.shaderSources) != 2 || gl.loadedCalls != 2 || gl.savedCalls != 2 {
+		t.Fatalf("fallback stats: shaders=%d loaded=%d saved=%d", len(gl.shaderSources), gl.loadedCalls, gl.savedCalls)
+	}
+}

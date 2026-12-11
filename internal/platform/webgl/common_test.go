@@ -5,11 +5,13 @@ import (
 	"encoding/binary"
 	"go/constant"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
+	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
 
 func TestDescriptorMappingsAndPixelHelpers(t *testing.T) {
@@ -465,4 +467,80 @@ func TestDecodeDrawIndirectArgs(t *testing.T) {
 func withAPI(a driver.GPUAdapterInfo, api string) driver.GPUAdapterInfo {
 	a.API = api
 	return a
+}
+
+func TestCompileWebGL2ShadersCachedArtifactsFastPath(t *testing.T) {
+	ir := samplePipelineIR()
+	var compileCalls int
+	orig := glslCompilePipeline
+	glslCompilePipeline = func(p *shaderir.Program, ver glsl.GLSLVersion) (glsl.PipelineSource, error) {
+		compileCalls++
+		return orig(p, ver)
+	}
+	t.Cleanup(func() { glslCompilePipeline = orig })
+
+	cold, err := compileWebGL2ShadersWithCache(
+		driver.GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+		driver.GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("cold compileWebGL2ShadersWithCache: %v", err)
+	}
+	if compileCalls != 1 {
+		t.Fatalf("cold compileCalls = %d, want 1", compileCalls)
+	}
+
+	ubs := make([]driver.GPUPipelineUniformBlock, len(cold.UniformBlocks))
+	for i, u := range cold.UniformBlocks {
+		ubs[i] = driver.GPUPipelineUniformBlock{Group: u.Group, Binding: u.Binding, BlockName: u.BlockName, Slot: u.Slot}
+	}
+	sps := make([]driver.GPUPipelineSamplerPair, len(cold.SamplerPairs))
+	for i, sp := range cold.SamplerPairs {
+		sps[i] = driver.GPUPipelineSamplerPair{
+			Name: sp.Name, Unit: sp.Unit,
+			TextureGroup: sp.TextureGroup, TextureBinding: sp.TextureBinding,
+			SamplerGroup: sp.SamplerGroup, SamplerBinding: sp.SamplerBinding,
+			HasSampler: sp.HasSampler, TextureType: int(sp.TextureType), Comparison: sp.Comparison,
+		}
+	}
+
+	compileCalls = 0
+	warm, err := compileWebGL2ShadersWithCache(
+		driver.GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+		driver.GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
+		&driver.GPUPipelineArtifacts{
+			GLESVertexSource:   cold.VertexSource,
+			GLESFragmentSource: cold.FragmentSource,
+			GLESUniformBlocks:  ubs,
+			GLESSamplerPairs:   sps,
+		},
+	)
+	if err != nil {
+		t.Fatalf("warm compileWebGL2ShadersWithCache: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm compileCalls = %d, want 0", compileCalls)
+	}
+	if warm.VertexSource != cold.VertexSource || warm.FragmentSource != cold.FragmentSource ||
+		!slices.Equal(warm.UniformBlocks, cold.UniformBlocks) || !slices.Equal(warm.SamplerPairs, cold.SamplerPairs) {
+		t.Fatalf("warm mismatch:\n got  %+v\n want %+v", warm, cold)
+	}
+
+	// Depth-only fast path injects fallback empty fragment shader with 0 IR translations.
+	compileCalls = 0
+	warmDepth, err := compileWebGL2ShadersWithCache(
+		driver.GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+		driver.GPUShaderStage{},
+		&driver.GPUPipelineArtifacts{
+			GLESVertexSource:  cold.VertexSource,
+			GLESUniformBlocks: ubs,
+		},
+	)
+	if err != nil {
+		t.Fatalf("warm depth compileWebGL2ShadersWithCache: %v", err)
+	}
+	if compileCalls != 0 || warmDepth.FragmentSource != webgl2EmptyFragSource || warmDepth.VertexSource != cold.VertexSource {
+		t.Fatalf("warm depth unexpected result: calls=%d got=%+v", compileCalls, warmDepth)
+	}
 }

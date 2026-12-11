@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
 
@@ -26,17 +27,72 @@ func writeGPUViewConfig(w *writer, c *driver.GPUViewConfig) {
 	w.u32(uint32(max(cfg.SampleCount, 1)))
 }
 
-// compileGPUPipeline compiles a GPUPipelineDesc's shaderir stages into GLSL ES 3.00 vertex and fragment sources plus flattened uniform block slots and combined sampler pairs for Android's GpuView.java.
+// glslCompilePipeline wraps glsl.CompilePipeline so unit tests can count IR translations and assert zero calls on warm CachedArtifacts hits.
+var glslCompilePipeline = glsl.CompilePipeline
+
+// compiledGLESFromArtifacts reconstructs glsl.PipelineSource directly from desc.CachedArtifacts without invoking glsl.CompilePipeline.
+func compiledGLESFromArtifacts(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, bool) {
+	if desc == nil || desc.CachedArtifacts == nil {
+		return glsl.PipelineSource{}, false
+	}
+	art := desc.CachedArtifacts
+	if art.GLESVertexSource == "" {
+		return glsl.PipelineSource{}, false
+	}
+	wantFrag := desc.Fragment.IR != nil || (desc.Vertex.IR == nil && art.GLESFragmentSource != "")
+	if wantFrag && art.GLESFragmentSource == "" {
+		return glsl.PipelineSource{}, false
+	}
+	out := glsl.PipelineSource{
+		VertexSource: art.GLESVertexSource,
+	}
+	if wantFrag {
+		out.FragmentSource = art.GLESFragmentSource
+	}
+	if len(art.GLESUniformBlocks) > 0 {
+		out.UniformBlocks = make([]glsl.UniformBlockSlot, len(art.GLESUniformBlocks))
+		for i, u := range art.GLESUniformBlocks {
+			out.UniformBlocks[i] = glsl.UniformBlockSlot{
+				Group:     u.Group,
+				Binding:   u.Binding,
+				BlockName: u.BlockName,
+				Slot:      u.Slot,
+			}
+		}
+	}
+	if len(art.GLESSamplerPairs) > 0 {
+		out.SamplerPairs = make([]glsl.SamplerPair, len(art.GLESSamplerPairs))
+		for i, sp := range art.GLESSamplerPairs {
+			out.SamplerPairs[i] = glsl.SamplerPair{
+				Name:           sp.Name,
+				Unit:           sp.Unit,
+				TextureGroup:   sp.TextureGroup,
+				TextureBinding: sp.TextureBinding,
+				SamplerGroup:   sp.SamplerGroup,
+				SamplerBinding: sp.SamplerBinding,
+				HasSampler:     sp.HasSampler,
+				TextureType:    shaderir.BasicType(sp.TextureType),
+				Comparison:     sp.Comparison,
+			}
+		}
+	}
+	return out, true
+}
+
+// compileGPUPipeline compiles a GPUPipelineDesc's shaderir stages into GLSL ES 3.00 vertex and fragment sources plus flattened uniform block slots and combined sampler pairs for Android's GpuView.java, bypassing IR translation whenever desc.CachedArtifacts carries valid GLSL ES 3.00 sources.
 func compileGPUPipeline(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, error) {
 	if desc == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: nil pipeline descriptor")
+	}
+	if compiled, ok := compiledGLESFromArtifacts(desc); ok {
+		return compiled, nil
 	}
 	if desc.Vertex.IR == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: pipeline missing vertex shader IR")
 	}
 	// Common case: single WGSL module containing both @vertex and @fragment.
 	if desc.Fragment.IR == nil || desc.Fragment.IR == desc.Vertex.IR {
-		src, err := glsl.CompilePipeline(desc.Vertex.IR, glsl.GLSLVersionES300)
+		src, err := glslCompilePipeline(desc.Vertex.IR, glsl.GLSLVersionES300)
 		if err != nil {
 			return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile GLSL ES 3.00: %w", err)
 		}
@@ -47,11 +103,11 @@ func compileGPUPipeline(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, erro
 	}
 
 	// Separate vertex and fragment shaderir programs: compile each and merge their uniform block and combined-sampler binding tables deterministically.
-	vs, err := glsl.CompilePipeline(desc.Vertex.IR, glsl.GLSLVersionES300)
+	vs, err := glslCompilePipeline(desc.Vertex.IR, glsl.GLSLVersionES300)
 	if err != nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile vertex GLSL ES 3.00: %w", err)
 	}
-	fs, err := glsl.CompilePipeline(desc.Fragment.IR, glsl.GLSLVersionES300)
+	fs, err := glslCompilePipeline(desc.Fragment.IR, glsl.GLSLVersionES300)
 	if err != nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: compile fragment GLSL ES 3.00: %w", err)
 	}

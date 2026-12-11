@@ -924,7 +924,7 @@ func (b *Backend) compileShader(kind uint32, src string) (js.Value, error) {
 
 func (b *Backend) createPipeline(id driver.GPUID, desc driver.GPUPipelineDesc) {
 	gl := b.gl
-	compiled, err := compileWebGL2Shaders(desc.Vertex, desc.Fragment)
+	compiled, err := compileWebGL2ShadersWithCache(desc.Vertex, desc.Fragment, desc.CachedArtifacts)
 	if err != nil {
 		b.report(b.ctrl.MakeError(driver.GPUErrorShaderCompile, err.Error()))
 		return

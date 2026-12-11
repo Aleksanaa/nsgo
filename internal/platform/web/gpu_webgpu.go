@@ -955,7 +955,7 @@ func (b *webgpuBackend) resolveBindGroup(bg *webgpuBindGroup, pipe *webgpuPipeli
 }
 
 func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineDesc) {
-	compiled, err := compileWebGPUShaders(desc.Vertex, desc.Fragment)
+	compiled, err := compileWebGPUShadersWithCache(desc.Vertex, desc.Fragment, desc.CachedArtifacts)
 	if err != nil {
 		b.g.emitEvent(b.g.ctrl.MakeError(driver.GPUErrorShaderCompile, err.Error()))
 		return

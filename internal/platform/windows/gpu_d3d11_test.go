@@ -7,6 +7,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -14,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
+	"github.com/nsgo-dev/nsgo/internal/shaderir/hlsl"
 )
 
 func TestD3D11StructSizesMatchABI(t *testing.T) {
@@ -1156,6 +1159,321 @@ func TestD3D11CompressedTextureFormatsAndFeatures(t *testing.T) {
 		})
 		if td.format != tc.want || srv.format != tc.want || rtv.format != 0 || dsv.format != 0 {
 			t.Errorf("%s: td=%d srv=%d rtv=%d dsv=%d, want %d", tc.fm, td.format, srv.format, rtv.format, dsv.format, tc.want)
+		}
+	}
+}
+
+type testMemBlobCache struct {
+	mu    sync.Mutex
+	blobs map[string][]byte
+	gets  atomic.Int32
+	puts  atomic.Int32
+}
+
+func newTestMemBlobCache() *testMemBlobCache {
+	return &testMemBlobCache{blobs: map[string][]byte{}}
+}
+
+func (c *testMemBlobCache) GetBackendBlob(key, backend string) ([]byte, bool) {
+	c.gets.Add(1)
+	c.mu.Lock()
+	b, ok := c.blobs[key+"."+backend]
+	c.mu.Unlock()
+	if !ok {
+		return nil, false
+	}
+	return slices.Clone(b), true
+}
+
+func (c *testMemBlobCache) PutBackendBlob(key, backend string, data []byte) error {
+	c.puts.Add(1)
+	c.mu.Lock()
+	c.blobs[key+"."+backend] = slices.Clone(data)
+	c.mu.Unlock()
+	return nil
+}
+
+func TestD3DCompilePipelineHLSLCachedArtifactsFastPath(t *testing.T) {
+	const singleWGSL = `
+struct UBO { mvp: mat4x4<f32> };
+@group(0) @binding(0) var<uniform> ubo: UBO;
+struct VSOut { @builtin(position) pos: vec4<f32> };
+@vertex
+fn vs_main(@location(0) p: vec3<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = ubo.mvp * vec4<f32>(p, 1.0);
+	return out;
+}
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	return vec4<f32>(0.2, 0.4, 0.8, 1.0);
+}
+`
+	const sepVSWGSL = `
+struct Cam { vp: mat4x4<f32> };
+@group(0) @binding(0) var<uniform> cam: Cam;
+struct VSOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex
+fn vs_main(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = cam.vp * vec4<f32>(p, 1.0);
+	out.uv = uv;
+	return out;
+}
+`
+	const sepFSWGSL = `
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+struct FSIn { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@fragment
+fn fs_main(in: FSIn) -> @location(0) vec4<f32> {
+	return textureSample(tex, samp, in.uv);
+}
+`
+
+	singleProg, err := wgsl.CompilePipeline(singleWGSL)
+	if err != nil {
+		t.Fatalf("compile singleWGSL: %v", err)
+	}
+	vsProg, err := wgsl.CompilePipeline(sepVSWGSL)
+	if err != nil {
+		t.Fatalf("compile sepVSWGSL: %v", err)
+	}
+	fsProg, err := wgsl.CompilePipeline(sepFSWGSL)
+	if err != nil {
+		t.Fatalf("compile sepFSWGSL: %v", err)
+	}
+
+	var compileCalls int
+	orig := hlslCompilePipeline
+	hlslCompilePipeline = func(p *shaderir.Program) (hlsl.PipelineSource, error) {
+		compileCalls++
+		return orig(p)
+	}
+	t.Cleanup(func() { hlslCompilePipeline = orig })
+
+	toSlots := func(in []d3dRegisterBinding) []driver.GPUPipelineBindingSlot {
+		if len(in) == 0 {
+			return nil
+		}
+		out := make([]driver.GPUPipelineBindingSlot, len(in))
+		for i, r := range in {
+			out[i] = driver.GPUPipelineBindingSlot{
+				Group:   r.Group,
+				Binding: r.Binding,
+				Kind:    uint8(r.Kind),
+				Slot:    r.Register,
+			}
+		}
+		return out
+	}
+
+	// 1. Single-module: cold translates once, warm hits CachedArtifacts with 0 translations.
+	coldSingle, err := d3dCompilePipelineHLSL(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "fs_main"},
+	})
+	if err != nil {
+		t.Fatalf("cold single d3dCompilePipelineHLSL: %v", err)
+	}
+	if compileCalls != 1 {
+		t.Fatalf("cold single compileCalls = %d, want 1", compileCalls)
+	}
+	compileCalls = 0
+	warmSingle, err := d3dCompilePipelineHLSL(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "fs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			HLSLVertexSource: coldSingle.VertexSource,
+			HLSLPixelSource:  coldSingle.PixelSource,
+			HLSLVertexEntry:  coldSingle.VertexEntry,
+			HLSLPixelEntry:   coldSingle.PixelEntry,
+			HLSLRegisters:    toSlots(coldSingle.VSRegisters),
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm single d3dCompilePipelineHLSL: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm single compileCalls = %d, want 0", compileCalls)
+	}
+	if warmSingle.VertexSource != coldSingle.VertexSource || warmSingle.PixelSource != coldSingle.PixelSource ||
+		warmSingle.VertexEntry != coldSingle.VertexEntry || warmSingle.PixelEntry != coldSingle.PixelEntry ||
+		!slices.Equal(warmSingle.VSRegisters, coldSingle.VSRegisters) || !slices.Equal(warmSingle.PSRegisters, coldSingle.PSRegisters) {
+		t.Fatalf("warm single mismatch:\n got  %+v\n want %+v", warmSingle, coldSingle)
+	}
+
+	// 2. Separate VS/FS modules: cold translates twice, warm hits CachedArtifacts with 0 translations.
+	coldSep, err := d3dCompilePipelineHLSL(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: vsProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: fsProg.IR, EntryPoint: "fs_main"},
+	})
+	if err != nil {
+		t.Fatalf("cold separate d3dCompilePipelineHLSL: %v", err)
+	}
+	if compileCalls != 2 {
+		t.Fatalf("cold separate compileCalls = %d, want 2", compileCalls)
+	}
+	compileCalls = 0
+	warmSep, err := d3dCompilePipelineHLSL(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: vsProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: fsProg.IR, EntryPoint: "fs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			HLSLVertexSource:   coldSep.VertexSource,
+			HLSLPixelSource:    coldSep.PixelSource,
+			HLSLVertexEntry:    coldSep.VertexEntry,
+			HLSLPixelEntry:     coldSep.PixelEntry,
+			HLSLRegisters:      toSlots(coldSep.VSRegisters),
+			HLSLPixelRegisters: toSlots(coldSep.PSRegisters),
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm separate d3dCompilePipelineHLSL: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm separate compileCalls = %d, want 0", compileCalls)
+	}
+	if warmSep.VertexSource != coldSep.VertexSource || warmSep.PixelSource != coldSep.PixelSource ||
+		!slices.Equal(warmSep.VSRegisters, coldSep.VSRegisters) || !slices.Equal(warmSep.PSRegisters, coldSep.PSRegisters) {
+		t.Fatalf("warm separate mismatch:\n got  %+v\n want %+v", warmSep, coldSep)
+	}
+
+	// 3. Depth-only pipeline (Fragment.IR == nil): warm hits CachedArtifacts with 0 translations.
+	compileCalls = 0
+	warmDepth, err := d3dCompilePipelineHLSL(&driver.GPUPipelineDesc{
+		Vertex: driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "vs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			HLSLVertexSource: coldSingle.VertexSource,
+			HLSLVertexEntry:  coldSingle.VertexEntry,
+			HLSLRegisters:    toSlots(coldSingle.VSRegisters),
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm depth-only d3dCompilePipelineHLSL: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm depth-only compileCalls = %d, want 0", compileCalls)
+	}
+	if warmDepth.PixelSource != "" || warmDepth.VertexSource != coldSingle.VertexSource {
+		t.Fatalf("warm depth-only unexpected result: %+v", warmDepth)
+	}
+}
+
+func TestD3DHLSLBytecodeCacheAcrossDevices(t *testing.T) {
+	cache := newD3DHLSLCache()
+	blobs := newTestMemBlobCache()
+
+	const vsSrc = "float4 vs_main(float3 p : TEXCOORD0) : SV_Position { return float4(p, 1.0); }"
+	const psSrc = "float4 fs_main() : SV_Target { return float4(1, 0, 0, 1); }"
+
+	var d3dCompileCalls atomic.Int32
+	fakeD3DCompile := func(src, entry, target string, flags uint32) ([]byte, string) {
+		d3dCompileCalls.Add(1)
+		if strings.Contains(src, "BROKEN") {
+			return nil, "syntax error"
+		}
+		return []byte(fmt.Sprintf("DXBC:%s:%s:%d:%d", target, entry, flags, len(src))), ""
+	}
+
+	// Device 1 compiles VS + PS: invokes D3DCompile twice and persists blobs.
+	vs1, diag := cache.GetOrCompile(vsSrc, "vs_main", "vs_5_0", d3dCompileFlagsDefault, blobs, fakeD3DCompile)
+	if diag != "" || len(vs1) == 0 {
+		t.Fatalf("device 1 vs compile failed: diag=%q", diag)
+	}
+	ps1, diag := cache.GetOrCompile(psSrc, "fs_main", "ps_5_0", d3dCompileFlagsDefault, blobs, fakeD3DCompile)
+	if diag != "" || len(ps1) == 0 {
+		t.Fatalf("device 1 ps compile failed: diag=%q", diag)
+	}
+	if got := d3dCompileCalls.Load(); got != 2 {
+		t.Fatalf("device 1 D3DCompile calls = %d, want 2", got)
+	}
+	if got := blobs.puts.Load(); got != 2 {
+		t.Fatalf("blob cache puts = %d, want 2", got)
+	}
+
+	// Device 2 in the same process compiles the exact same shaders (even without a BlobCache): 0 D3DCompile calls!
+	vs2, diag := cache.GetOrCompile(vsSrc, "vs_main", "vs_5_0", d3dCompileFlagsDefault, nil, fakeD3DCompile)
+	if diag != "" || !bytes.Equal(vs1, vs2) {
+		t.Fatalf("device 2 vs mismatch: diag=%q got=%q want=%q", diag, vs2, vs1)
+	}
+	ps2, diag := cache.GetOrCompile(psSrc, "fs_main", "ps_5_0", d3dCompileFlagsDefault, nil, fakeD3DCompile)
+	if diag != "" || !bytes.Equal(ps1, ps2) {
+		t.Fatalf("device 2 ps mismatch: diag=%q got=%q want=%q", diag, ps2, ps1)
+	}
+	if got := d3dCompileCalls.Load(); got != 2 {
+		t.Fatalf("device 2 invoked D3DCompile unexpectedly: total calls = %d, want 2", got)
+	}
+
+	// Fresh process (new in-memory d3dHLSLCache) backed by warm persistent BlobCache: 0 D3DCompile calls!
+	cacheNextLaunch := newD3DHLSLCache()
+	vs3, diag := cacheNextLaunch.GetOrCompile(vsSrc, "vs_main", "vs_5_0", d3dCompileFlagsDefault, blobs, fakeD3DCompile)
+	if diag != "" || !bytes.Equal(vs1, vs3) {
+		t.Fatalf("next launch vs mismatch: diag=%q got=%q want=%q", diag, vs3, vs1)
+	}
+	if got := d3dCompileCalls.Load(); got != 2 {
+		t.Fatalf("warm BlobCache launch invoked D3DCompile unexpectedly: total calls = %d, want 2", got)
+	}
+
+	// Changing flags, entry, target, or source produces distinct keys and compiles cleanly.
+	k0 := d3dHLSLCacheKey(vsSrc, "vs_main", "vs_5_0", 0)
+	kFlags := d3dHLSLCacheKey(vsSrc, "vs_main", "vs_5_0", 1<<14)
+	kEntry := d3dHLSLCacheKey(vsSrc, "vs_alt", "vs_5_0", 0)
+	kTarget := d3dHLSLCacheKey(vsSrc, "vs_main", "vs_4_0", 0)
+	kSrc := d3dHLSLCacheKey(vsSrc+" ", "vs_main", "vs_5_0", 0)
+	if len(map[string]bool{k0: true, kFlags: true, kEntry: true, kTarget: true, kSrc: true}) != 5 {
+		t.Fatalf("cache keys collided across distinct (source, entry, target, flags)")
+	}
+
+	// Failed compilations are never cached.
+	if bc, diag := cache.GetOrCompile("BROKEN", "vs_main", "vs_5_0", 0, blobs, fakeD3DCompile); diag == "" || bc != nil {
+		t.Fatalf("expected broken shader to fail, got bc=%v diag=%q", bc, diag)
+	}
+	beforeRetry := d3dCompileCalls.Load()
+	if _, diag := cache.GetOrCompile("BROKEN", "vs_main", "vs_5_0", 0, blobs, fakeD3DCompile); diag == "" {
+		t.Fatal("expected second broken compile to fail")
+	}
+	if d3dCompileCalls.Load() != beforeRetry+1 {
+		t.Fatalf("failed compilation was erroneously cached")
+	}
+
+	// Concurrent compilations of the same new shader coalesce into a single D3DCompile call.
+	const concurrentSrc = "float4 vs_par(float3 p : TEXCOORD0) : SV_Position { return float4(p, 1.0); }"
+	var parCalls atomic.Int32
+	gate := make(chan struct{})
+	started := make(chan struct{}, 1)
+	slowCompile := func(src, entry, target string, flags uint32) ([]byte, string) {
+		parCalls.Add(1)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-gate
+		return []byte("DXBC_PAR"), ""
+	}
+	const workers = 8
+	var wg sync.WaitGroup
+	results := make([][]byte, workers)
+	for i := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			bc, d := cache.GetOrCompile(concurrentSrc, "vs_par", "vs_5_0", 0, nil, slowCompile)
+			if d != "" {
+				t.Errorf("worker %d failed: %s", idx, d)
+			}
+			results[idx] = bc
+		}(i)
+	}
+	<-started
+	time.Sleep(15 * time.Millisecond)
+	close(gate)
+	wg.Wait()
+	if got := parCalls.Load(); got != 1 {
+		t.Fatalf("concurrent D3DCompile calls = %d, want 1 (singleflight)", got)
+	}
+	for i, bc := range results {
+		if !bytes.Equal(bc, []byte("DXBC_PAR")) {
+			t.Fatalf("worker %d bytecode = %q, want DXBC_PAR", i, bc)
 		}
 	}
 }

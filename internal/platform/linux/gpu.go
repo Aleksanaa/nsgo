@@ -109,6 +109,9 @@ var (
 	glGetQueryObjectui64v             func(id, pname uint32, params *uint64)
 	glGetQueryObjectui64vEXT          func(id, pname uint32, params *uint64)
 	glGetStringi                      func(name, index uint32) uintptr
+	glProgramParameteri               func(prog, pname uint32, value int32)
+	glGetProgramBinary                func(prog uint32, bufSize int32, length *int32, binaryFormat *uint32, binary unsafe.Pointer)
+	glProgramBinary                   func(prog, binaryFormat uint32, binary unsafe.Pointer, length int32)
 
 	gtkGLAreaSetHasDepthBuffer   func(uintptr, int32)
 	gtkGLAreaSetHasStencilBuffer func(uintptr, int32)
@@ -243,6 +246,9 @@ func loadGPUFuncs() bool {
 			opt(&glGetQueryObjectuiv, "glGetQueryObjectuiv")
 			opt(&glGetQueryObjectui64v, "glGetQueryObjectui64v")
 			opt(&glGetQueryObjectui64vEXT, "glGetQueryObjectui64vEXT")
+			opt(&glProgramParameteri, "glProgramParameteri")
+			opt(&glGetProgramBinary, "glGetProgramBinary")
+			opt(&glProgramBinary, "glProgramBinary")
 
 			if !ok {
 				log.Printf("nsgo: gpu: libepoxy lacks required OpenGL 3.3 / ES 3.0 functions")
@@ -666,6 +672,51 @@ func (e epoxyGL) QueryResultUI64(id uint32) uint64 {
 		glGetQueryObjectui64v(id, gpuGLQueryResult, &ns)
 	}
 	return ns
+}
+
+func (e epoxyGL) SupportsProgramBinary() bool {
+	if glGetProgramBinary == nil || glProgramBinary == nil {
+		return false
+	}
+	if !e.es {
+		major := e.GetIntegerv(gpuGLMajorVersion)
+		minor := e.GetIntegerv(gpuGLMinorVersion)
+		if (major < 4 || (major == 4 && minor < 1)) && !e.hasExtension("GL_ARB_get_program_binary") {
+			return false
+		}
+	}
+	return e.GetIntegerv(gpuGLNumProgramBinaryFormats) > 0
+}
+
+func (e epoxyGL) ProgramBinaryHint(prog uint32) {
+	if glProgramParameteri != nil {
+		glProgramParameteri(prog, gpuGLProgramBinaryRetrievableHint, gpuGLTrue)
+	}
+}
+
+func (e epoxyGL) ProgramBinary(prog uint32, binaryFormat uint32, data []byte) {
+	if glProgramBinary == nil || len(data) == 0 {
+		return
+	}
+	glProgramBinary(prog, binaryFormat, unsafe.Pointer(&data[0]), int32(len(data)))
+}
+
+func (e epoxyGL) GetProgramBinary(prog uint32) (uint32, []byte, bool) {
+	if glGetProgramBinary == nil {
+		return 0, nil, false
+	}
+	n := e.GetProgramiv(prog, gpuGLProgramBinaryLength)
+	if n <= 0 {
+		return 0, nil, false
+	}
+	buf := make([]byte, n)
+	var written int32
+	var binFmt uint32
+	glGetProgramBinary(prog, n, &written, &binFmt, unsafe.Pointer(&buf[0]))
+	if written <= 0 || int(written) > len(buf) {
+		return 0, nil, false
+	}
+	return binFmt, buf[:written], true
 }
 
 // setGPU configures v's GtkGLArea for 3D rendering, creating it on first mount.

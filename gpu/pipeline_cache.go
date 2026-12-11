@@ -459,6 +459,9 @@ func computePipelineCacheKey(desc PipelineDesc, dd driver.GPUPipelineDesc) strin
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// compilePipelineArtifactsHook optionally intercepts compilePipelineArtifacts in package-internal tests.
+var compilePipelineArtifactsHook func(driver.GPUPipelineDesc) (*driver.GPUPipelineArtifacts, error)
+
 // compileOrLoadPipelineArtifacts returns dd's native shader artifacts from cache, or compiles and stores them. A device that runs the IR itself (runsIR) never uses them, so when no translator linked into the build accepts dd, such as a storage-buffer shader in a Linux build that links only GLSL 3.30 and ES 3.00, it gets none instead of an error (#3686).
 func compileOrLoadPipelineArtifacts(cache *PipelineCache, key string, dd driver.GPUPipelineDesc, runsIR bool) (*driver.GPUPipelineArtifacts, error) {
 	if cache != nil {
@@ -466,7 +469,11 @@ func compileOrLoadPipelineArtifacts(cache *PipelineCache, key string, dd driver.
 			return art, nil
 		}
 	}
-	art, err := compilePipelineArtifacts(dd)
+	compileFn := compilePipelineArtifacts
+	if compilePipelineArtifactsHook != nil {
+		compileFn = compilePipelineArtifactsHook
+	}
+	art, err := compileFn(dd)
 	if err != nil {
 		if runsIR {
 			return nil, nil

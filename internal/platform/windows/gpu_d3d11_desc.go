@@ -1,11 +1,15 @@
 package windows
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
 	"math/bits"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -1163,12 +1167,200 @@ type d3dCompiledHLSL struct {
 	PSRegisters  []d3dRegisterBinding
 }
 
-// d3dCompilePipelineHLSL compiles a pipeline's vertex and fragment shader IRs into HLSL SM 5.0 sources and per-stage register tables.
+// hlslCompilePipeline wraps hlsl.CompilePipeline so unit tests can count IR translations and assert zero calls on warm CachedArtifacts hits.
+var hlslCompilePipeline = hlsl.CompilePipeline
+
+// d3dCompileFlagsDefault selects D3DCompile's default flags (0 == D3DCOMPILE_OPTIMIZATION_LEVEL1).
+const d3dCompileFlagsDefault uint32 = 0
+
+// d3dHLSLCacheKey computes a deterministic SHA-256 hex digest of (source, entry, target, flags) for process-wide and persistent DXBC bytecode caching (#3718).
+func d3dHLSLCacheKey(src, entry, target string, flags uint32) string {
+	h := sha256.New()
+	var buf [4]byte
+	writeStr := func(s string) {
+		binary.LittleEndian.PutUint32(buf[:], uint32(len(s)))
+		_, _ = h.Write(buf[:])
+		_, _ = h.Write([]byte(s))
+	}
+	binary.LittleEndian.PutUint32(buf[:], flags)
+	_, _ = h.Write(buf[:])
+	writeStr(target)
+	writeStr(entry)
+	writeStr(src)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+type d3dHLSLInflight struct {
+	done chan struct{}
+	bc   []byte
+	diag string
+}
+
+// d3dHLSLCache caches compiled HLSL DXBC bytecode across devices in the same process, deduplicating concurrent compilations of identical shaders and optionally persisting blobs through driver.GPUPipelineBlobCache (#3718, #3828).
+type d3dHLSLCache struct {
+	mu       sync.Mutex
+	entries  map[string][]byte
+	inflight map[string]*d3dHLSLInflight
+}
+
+func newD3DHLSLCache() *d3dHLSLCache {
+	return &d3dHLSLCache{
+		entries:  map[string][]byte{},
+		inflight: map[string]*d3dHLSLInflight{},
+	}
+}
+
+var globalHLSLCache = newD3DHLSLCache()
+
+func (c *d3dHLSLCache) Clear() {
+	c.mu.Lock()
+	clear(c.entries)
+	c.mu.Unlock()
+}
+
+func (c *d3dHLSLCache) Len() int {
+	c.mu.Lock()
+	n := len(c.entries)
+	c.mu.Unlock()
+	return n
+}
+
+func (c *d3dHLSLCache) GetOrCompile(
+	src, entry, target string,
+	flags uint32,
+	blobCache driver.GPUPipelineBlobCache,
+	compile func(src, entry, target string, flags uint32) ([]byte, string),
+) ([]byte, string) {
+	if len(src) == 0 {
+		return nil, "empty HLSL source"
+	}
+	key := d3dHLSLCacheKey(src, entry, target, flags)
+
+	c.mu.Lock()
+	if bc, ok := c.entries[key]; ok {
+		c.mu.Unlock()
+		return bc, ""
+	}
+	if in, ok := c.inflight[key]; ok {
+		c.mu.Unlock()
+		<-in.done
+		return in.bc, in.diag
+	}
+	if blobCache != nil {
+		// Release lock during disk/cache lookup, registering an inflight entry so concurrent callers coalesce.
+		in := &d3dHLSLInflight{done: make(chan struct{})}
+		c.inflight[key] = in
+		c.mu.Unlock()
+
+		var bc []byte
+		var diag string
+		if persisted, ok := blobCache.GetBackendBlob(key, "d3d11_dxbc"); ok && len(persisted) > 0 {
+			bc = persisted
+		} else {
+			bc, diag = compile(src, entry, target, flags)
+			if diag == "" && len(bc) > 0 {
+				_ = blobCache.PutBackendBlob(key, "d3d11_dxbc", bc)
+			}
+		}
+		if diag == "" && len(bc) > 0 {
+			bc = slices.Clone(bc)
+		}
+		c.mu.Lock()
+		if diag == "" && len(bc) > 0 {
+			c.entries[key] = bc
+		}
+		delete(c.inflight, key)
+		in.bc = bc
+		in.diag = diag
+		close(in.done)
+		c.mu.Unlock()
+		return bc, diag
+	}
+	in := &d3dHLSLInflight{done: make(chan struct{})}
+	c.inflight[key] = in
+	c.mu.Unlock()
+
+	bc, diag := compile(src, entry, target, flags)
+	if diag == "" && len(bc) > 0 {
+		bc = slices.Clone(bc)
+	}
+	c.mu.Lock()
+	if diag == "" && len(bc) > 0 {
+		c.entries[key] = bc
+	}
+	delete(c.inflight, key)
+	in.bc = bc
+	in.diag = diag
+	close(in.done)
+	c.mu.Unlock()
+	return bc, diag
+}
+
+// d3dRegistersFromArtifacts copies cached GPUPipelineBindingSlot entries into d3dRegisterBinding.
+func d3dRegistersFromArtifacts(slots []driver.GPUPipelineBindingSlot) []d3dRegisterBinding {
+	if len(slots) == 0 {
+		return nil
+	}
+	out := make([]d3dRegisterBinding, len(slots))
+	for i, s := range slots {
+		out[i] = d3dRegisterBinding{
+			Group:    s.Group,
+			Binding:  s.Binding,
+			Kind:     shaderir.BindingKind(s.Kind),
+			Register: s.Slot,
+		}
+	}
+	return out
+}
+
+// d3dCompiledHLSLFromArtifacts reconstructs d3dCompiledHLSL directly from desc.CachedArtifacts without invoking hlsl.CompilePipeline.
+func d3dCompiledHLSLFromArtifacts(desc *driver.GPUPipelineDesc) (d3dCompiledHLSL, bool) {
+	if desc == nil || desc.CachedArtifacts == nil {
+		return d3dCompiledHLSL{}, false
+	}
+	art := desc.CachedArtifacts
+	if art.HLSLVertexSource == "" || art.HLSLVertexEntry == "" {
+		return d3dCompiledHLSL{}, false
+	}
+	wantPixel := desc.Fragment.IR != nil || (desc.Vertex.IR == nil && art.HLSLPixelSource != "")
+	if wantPixel && (art.HLSLPixelSource == "" || art.HLSLPixelEntry == "") {
+		return d3dCompiledHLSL{}, false
+	}
+	out := d3dCompiledHLSL{
+		VertexSource: art.HLSLVertexSource,
+		VertexEntry:  art.HLSLVertexEntry,
+		VSRegisters:  d3dRegistersFromArtifacts(art.HLSLRegisters),
+	}
+	if desc.Vertex.EntryPoint != "" && desc.Vertex.IR != nil && desc.Vertex.IR.VertexEntry == desc.Vertex.EntryPoint {
+		out.VertexEntry = desc.Vertex.EntryPoint
+	}
+	if !wantPixel {
+		return out, true
+	}
+	out.PixelSource = art.HLSLPixelSource
+	out.PixelEntry = art.HLSLPixelEntry
+	if desc.Vertex.IR != nil && desc.Fragment.IR != nil && desc.Vertex.IR != desc.Fragment.IR {
+		out.PSRegisters = d3dRegistersFromArtifacts(art.HLSLPixelRegisters)
+	} else if len(art.HLSLPixelRegisters) > 0 {
+		out.PSRegisters = d3dRegistersFromArtifacts(art.HLSLPixelRegisters)
+	} else {
+		out.PSRegisters = d3dRegistersFromArtifacts(art.HLSLRegisters)
+	}
+	if desc.Fragment.EntryPoint != "" && desc.Fragment.IR != nil && desc.Fragment.IR.FragmentEntry == desc.Fragment.EntryPoint {
+		out.PixelEntry = desc.Fragment.EntryPoint
+	}
+	return out, true
+}
+
+// d3dCompilePipelineHLSL compiles a pipeline's vertex and fragment shader IRs into HLSL SM 5.0 sources and per-stage register tables, bypassing IR translation whenever desc.CachedArtifacts carries valid HLSL sources.
 func d3dCompilePipelineHLSL(desc *driver.GPUPipelineDesc) (d3dCompiledHLSL, error) {
+	if compiled, ok := d3dCompiledHLSLFromArtifacts(desc); ok {
+		return compiled, nil
+	}
 	if desc == nil || desc.Vertex.IR == nil {
 		return d3dCompiledHLSL{}, errors.New("d3d11: pipeline missing vertex shader IR")
 	}
-	vsOut, err := hlsl.CompilePipeline(desc.Vertex.IR)
+	vsOut, err := hlslCompilePipeline(desc.Vertex.IR)
 	if err != nil {
 		return d3dCompiledHLSL{}, err
 	}
@@ -1191,7 +1383,7 @@ func d3dCompilePipelineHLSL(desc *driver.GPUPipelineDesc) (d3dCompiledHLSL, erro
 		out.PixelEntry = vsOut.PixelEntry
 		out.PSRegisters = d3dRegisters(vsOut.Registers)
 	} else {
-		psOut, err := hlsl.CompilePipeline(desc.Fragment.IR)
+		psOut, err := hlslCompilePipeline(desc.Fragment.IR)
 		if err != nil {
 			return d3dCompiledHLSL{}, err
 		}

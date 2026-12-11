@@ -82,6 +82,10 @@ type Device struct {
 	retainedBindGroups []*BindGroup
 	retainedPipelines  []*Pipeline
 
+	// asyncPipelines tracks in-flight CreatePipelineAsync handles so Device.invalidate always unblocks their Done() channels and callbacks promptly.
+	asyncMu        sync.Mutex
+	asyncPipelines map[*Pipeline]struct{}
+
 	// onError receives the validation errors found while recording, such as a pipeline refused by SetPipeline: ViewProps.OnError for a view, LastError for a SoftwareRenderer. reportedMismatches holds the pipeline mismatches already reported, so a mistake repeated every frame is reported once.
 	onError            func(Error)
 	reportedMismatches map[pipelineMismatch]struct{}
@@ -158,6 +162,7 @@ func newDevice(surf *core.GPUSurface, scope *core.Scope, gen uint32, w, h int, f
 		readbacks:         map[uint64]func([]byte, error){},
 		textureSources:    map[uint64]pendingTextureSource{},
 		timestampQueries:  map[driver.GPUID]*TimestampQuery{},
+		asyncPipelines:    map[*Pipeline]struct{}{},
 	}
 }
 
@@ -239,6 +244,16 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 	d.activeFence = nil
 	d.fenceMu.Unlock()
 	err := Error{Code: ErrDeviceLost, Message: msg}
+	d.asyncMu.Lock()
+	var pendingAsync []*Pipeline
+	for p := range d.asyncPipelines {
+		pendingAsync = append(pendingAsync, p)
+	}
+	clear(d.asyncPipelines)
+	d.asyncMu.Unlock()
+	for _, p := range pendingAsync {
+		p.finishAsync(nil, err)
+	}
 	for _, fn := range rbs {
 		if fn != nil {
 			fn(nil, err)
@@ -249,6 +264,27 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 			req.done(nil, err)
 		}
 	}
+}
+
+func (d *Device) trackAsyncPipeline(p *Pipeline) {
+	if d == nil || p == nil {
+		return
+	}
+	d.asyncMu.Lock()
+	if d.asyncPipelines == nil {
+		d.asyncPipelines = map[*Pipeline]struct{}{}
+	}
+	d.asyncPipelines[p] = struct{}{}
+	d.asyncMu.Unlock()
+}
+
+func (d *Device) untrackAsyncPipeline(p *Pipeline) {
+	if d == nil || p == nil {
+		return
+	}
+	d.asyncMu.Lock()
+	delete(d.asyncPipelines, p)
+	d.asyncMu.Unlock()
 }
 
 func (d *Device) completePassTimings(raw []driver.GPUPassTiming) []PassTiming {
@@ -1058,21 +1094,45 @@ func (g *BindGroup) Close() error {
 
 // Pipeline is an immutable vertex+fragment GPU render pipeline.
 type Pipeline struct {
-	dev         *Device
-	id          driver.GPUID
-	epoch       uint32
-	desc        PipelineDesc
-	cacheKey    string
-	retained    bool
-	retainedIdx int
-	ready       atomic.Bool
-	done        chan struct{}
-	compileErr  error
-	cleanup     func()
-	closed      bool
+	dev          *Device
+	id           driver.GPUID
+	epoch        uint32
+	desc         PipelineDesc
+	cacheKey     string
+	retained     bool
+	retainedIdx  int
+	ready        atomic.Bool
+	done         chan struct{}
+	asyncClaimed atomic.Bool
+	doneOnce     sync.Once
+	onReady      func(*Pipeline, error)
+	compileErr   error
+	cleanup      func()
+	closed       atomic.Bool
 }
 
 func (p *Pipeline) retainedSlot() *int { return &p.retainedIdx }
+
+// finishAsync transitions an asynchronously compiled pipeline into its terminal state at most once, guaranteeing onReady runs before p.done closes so <-p.Done() synchronizes-after both compileErr and onReady, while never deadlocking if onReady calls p.Close().
+func (p *Pipeline) finishAsync(readyPipe *Pipeline, err error) bool {
+	if p == nil || !p.asyncClaimed.CompareAndSwap(false, true) {
+		return false
+	}
+	p.compileErr = err
+	cb := p.onReady
+	p.onReady = nil
+	if p.dev != nil {
+		p.dev.untrackAsyncPipeline(p)
+	}
+	if readyPipe != nil {
+		p.ready.Store(true)
+	}
+	if cb != nil {
+		cb(readyPipe, err)
+	}
+	p.doneOnce.Do(func() { close(p.done) })
+	return true
+}
 
 // ID returns the pipeline's numeric handle.
 func (p *Pipeline) ID() uint64 { return uint64(p.id) }
@@ -1087,7 +1147,7 @@ func (p *Pipeline) Epoch() uint32 {
 
 // Valid reports whether p is open and bound to a live device at its current epoch.
 func (p *Pipeline) Valid() bool {
-	return p != nil && !p.closed && p.dev != nil && p.dev.alive() && p.epoch == p.dev.generation
+	return p != nil && !p.closed.Load() && p.dev != nil && p.dev.alive() && p.epoch == p.dev.generation
 }
 
 // Ready reports whether p has finished compiling (for asynchronous precompilation) and is valid for binding in a RenderPass.
@@ -1128,18 +1188,18 @@ func (p *Pipeline) Done() <-chan struct{} {
 
 // Close releases the pipeline immediately.
 func (p *Pipeline) Close() error {
-	if p == nil || p.closed {
+	if p == nil || p.closed.Swap(true) {
 		return nil
 	}
-	p.closed = true
-	p.ready.Store(false)
+	wasReady := p.ready.Swap(false)
 	unbind(&p.cleanup)
 	if p.dev != nil {
 		forgetRetained(&p.dev.retainedMu, &p.dev.retainedPipelines, p)
 	}
-	if p.dev != nil && p.dev.alive() && p.epoch == p.dev.generation {
+	if wasReady && p.dev != nil && p.dev.alive() && p.epoch == p.dev.generation {
 		p.dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyPipeline, ID: p.id})
 	}
+	p.finishAsync(nil, Error{Code: ErrDeviceLost, Message: "device was lost or pipeline closed during compilation"})
 	return nil
 }
 
@@ -2292,6 +2352,9 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 	}
 	key := computePipelineCacheKey(desc, dd)
 	dd.CacheKey = key
+	if d.cache != nil {
+		dd.BlobCache = d.cache
+	}
 	return dd, key, nil
 }
 
@@ -2310,8 +2373,6 @@ func (d *Device) CreatePipeline(cx *core.Scope, desc PipelineDesc) (*Pipeline, e
 	}
 	id := d.nextID()
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreatePipeline, ID: id, Pipeline: &dd})
-	done := make(chan struct{})
-	close(done)
 	retained := desc.Retained || d.retainResources
 	p := &Pipeline{
 		dev:         d,
@@ -2321,14 +2382,39 @@ func (d *Device) CreatePipeline(cx *core.Scope, desc PipelineDesc) (*Pipeline, e
 		cacheKey:    key,
 		retained:    retained,
 		retainedIdx: -1,
-		done:        done,
+		done:        make(chan struct{}),
 	}
+	p.asyncClaimed.Store(true)
+	p.doneOnce.Do(func() { close(p.done) })
 	p.ready.Store(true)
 	if retained {
 		keepRetained(&d.retainedMu, &d.retainedPipelines, p)
 	}
 	p.cleanup = d.bindCleanup(cx, p)
 	return p, nil
+}
+
+// postGuaranteed schedules fn on scope when live, or invokes it immediately if scope is nil or already disposed. If scope is disposed before the posted closure executes, fn still runs once during scope cleanup so async callers never hang.
+func postGuaranteed(scope *core.Scope, fn func()) {
+	if fn == nil {
+		return
+	}
+	if scope == nil || scope.Disposed() {
+		fn()
+		return
+	}
+	var once sync.Once
+	var unbindFn func()
+	fire := func() { once.Do(fn) }
+	if driver.ScopeCleanup != nil {
+		unbindFn = driver.ScopeCleanup(scope, fire)
+	}
+	scope.Post(func() {
+		if unbindFn != nil {
+			unbindFn()
+		}
+		fire()
+	})
 }
 
 // CreatePipelineAsync validates desc synchronously and compiles target shader artifacts asynchronously off the engine goroutine without blocking frames. The returned *Pipeline starts with Ready() == false and flips to Ready() == true once compilation finishes and the pipeline is submitted to the backend; onReady then runs on the engine goroutine (or synchronously on a standalone renderer).
@@ -2340,11 +2426,7 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 	dd, key, err := d.preparePipelineDesc(desc)
 	if err != nil {
 		if onReady != nil {
-			if postScope != nil {
-				postScope.Post(func() { onReady(nil, err) })
-			} else {
-				onReady(nil, err)
-			}
+			postGuaranteed(postScope, func() { onReady(nil, err) })
 		}
 		return nil
 	}
@@ -2359,6 +2441,18 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 		retained:    retained,
 		retainedIdx: -1,
 		done:        make(chan struct{}),
+		onReady:     onReady,
+	}
+	if postScope != nil && postScope.Disposed() {
+		p.closed.Store(true)
+		p.finishAsync(nil, Error{Code: ErrDeviceLost, Message: "device was lost or pipeline closed during compilation"})
+		return p
+	}
+	d.trackAsyncPipeline(p)
+	if !d.alive() {
+		p.closed.Store(true)
+		p.finishAsync(nil, Error{Code: ErrDeviceLost, Message: "device is lost or disposed"})
+		return p
 	}
 	if retained {
 		keepRetained(&d.retainedMu, &d.retainedPipelines, p)
@@ -2370,37 +2464,33 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 	runsIR := d.runsShaderIR()
 	go func() {
 		art, compileErr := compileOrLoadPipelineArtifacts(cache, key, dd, runsIR)
+		lostErr := func() error {
+			if compileErr != nil {
+				return compileErr
+			}
+			return Error{Code: ErrDeviceLost, Message: "device was lost or pipeline closed during compilation"}
+		}
 		finish := func() {
-			if p.closed || !d.alive() || gen != d.generation {
-				errOut := compileErr
-				if errOut == nil {
-					errOut = Error{Code: ErrDeviceLost, Message: "device was lost or pipeline closed during compilation"}
-				}
-				p.compileErr = errOut
-				if onReady != nil {
-					onReady(nil, errOut)
-				}
-				close(p.done)
+			if p.closed.Load() || !d.alive() || gen != d.generation {
+				p.finishAsync(nil, lostErr())
 				return
 			}
 			if compileErr != nil {
-				p.compileErr = compileErr
-				if onReady != nil {
-					onReady(nil, compileErr)
-				}
-				close(p.done)
+				p.finishAsync(nil, compileErr)
 				return
 			}
 			dd.CachedArtifacts = art
 			d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreatePipeline, ID: p.id, Pipeline: &dd})
 			d.flushOpsOnly()
-			p.ready.Store(true)
-			if onReady != nil {
-				onReady(p, nil)
+			if !p.finishAsync(p, nil) && p.closed.Load() && d.alive() && gen == d.generation {
+				d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyPipeline, ID: p.id})
 			}
-			close(p.done)
 		}
 		if postScope != nil {
+			if postScope.Disposed() || p.closed.Load() || !d.alive() || gen != d.generation {
+				p.finishAsync(nil, lostErr())
+				return
+			}
 			postScope.Post(finish)
 		} else {
 			finish()
@@ -2417,11 +2507,7 @@ func (d *Device) PrecompilePipelines(cx *core.Scope, descs []PipelineDesc, onDon
 	}
 	if len(descs) == 0 {
 		if onDone != nil {
-			if postScope != nil {
-				postScope.Post(func() { onDone(nil, nil) })
-			} else {
-				onDone(nil, nil)
-			}
+			postGuaranteed(postScope, func() { onDone(nil, nil) })
 		}
 		return nil
 	}
@@ -2580,7 +2666,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 	// Determine which BindGroupLayouts are needed by retained bind groups or pipelines.
 	neededLayouts := map[*BindGroupLayout]bool{}
 	for _, p := range prevPipelines {
-		if p == nil || p.closed || !p.retained {
+		if p == nil || p.closed.Load() || !p.retained {
 			continue
 		}
 		for _, l := range p.desc.Layouts {
@@ -2691,7 +2777,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 	}
 
 	for _, p := range prevPipelines {
-		if p == nil || p.closed || !p.retained || !p.ready.Load() {
+		if p == nil || p.closed.Load() || !p.retained || !p.ready.Load() {
 			continue
 		}
 		dd, key, err := d.preparePipelineDesc(p.desc)

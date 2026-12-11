@@ -115,6 +115,9 @@ func convertGLSLSamplerPairs(in []glsl.SamplerPair) []driver.GPUPipelineSamplerP
 			TextureBinding: sp.TextureBinding,
 			SamplerGroup:   sp.SamplerGroup,
 			SamplerBinding: sp.SamplerBinding,
+			HasSampler:     sp.HasSampler,
+			TextureType:    int(sp.TextureType),
+			Comparison:     sp.Comparison,
 		}
 	}
 	return out

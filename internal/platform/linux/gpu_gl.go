@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
 
@@ -186,6 +187,11 @@ const (
 	gpuGLQueryResultAvailable = 0x8867
 	gpuGLTimeElapsed          = 0x88BF
 	gpuGLGPUDisjoint          = 0x8FBB
+
+	// Program binaries (OpenGL 4.1+ / GL_ARB_get_program_binary / OpenGL ES 3.0).
+	gpuGLProgramBinaryLength          = 0x8741
+	gpuGLNumProgramBinaryFormats      = 0x87FE
+	gpuGLProgramBinaryRetrievableHint = 0x8257
 )
 
 // glAPI abstracts OpenGL 3.3 Core / OpenGL ES 3.0 entry points so the full GPU command interpreter, resource manager, and state machine are unit-testable on any host while gpu.go wires it directly to libepoxy through purego on Linux.
@@ -312,6 +318,14 @@ type glTimerAPI interface {
 	EndQuery(target uint32)
 	QueryResultAvailable(id uint32) bool
 	QueryResultUI64(id uint32) uint64
+}
+
+// glProgramBinaryAPI is optionally implemented by glAPI providers that support OpenGL 4.1+ / ARB_get_program_binary / OpenGL ES 3.0 program binaries.
+type glProgramBinaryAPI interface {
+	SupportsProgramBinary() bool
+	ProgramBinaryHint(prog uint32)
+	ProgramBinary(prog uint32, binaryFormat uint32, data []byte)
+	GetProgramBinary(prog uint32) (binaryFormat uint32, data []byte, ok bool)
 }
 
 const glMaxPendingTimingFrames = 16
@@ -1302,19 +1316,90 @@ func (c *glGPUContext) createSampler(id driver.GPUID, desc *driver.GPUSamplerDes
 	return nil
 }
 
-// compilePipelineGLSL emits GLSL 3.30 Core or GLSL ES 3.00 sources and binding tables from desc, handling both single-module and separate VS/FS modules.
+// glslCompilePipeline wraps glsl.CompilePipeline so unit tests can count IR translations and assert zero calls on warm CachedArtifacts hits.
+var glslCompilePipeline = glsl.CompilePipeline
+
+// compiledGLSLFromArtifacts reconstructs glsl.PipelineSource directly from desc.CachedArtifacts without invoking glsl.CompilePipeline.
+func compiledGLSLFromArtifacts(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion) (glsl.PipelineSource, bool) {
+	if desc == nil || desc.CachedArtifacts == nil {
+		return glsl.PipelineSource{}, false
+	}
+	art := desc.CachedArtifacts
+	var (
+		vsSrc, fsSrc string
+		ubs          []driver.GPUPipelineUniformBlock
+		sps          []driver.GPUPipelineSamplerPair
+	)
+	if version == glsl.GLSLVersionES300 {
+		vsSrc = art.GLESVertexSource
+		fsSrc = art.GLESFragmentSource
+		ubs = art.GLESUniformBlocks
+		sps = art.GLESSamplerPairs
+	} else {
+		vsSrc = art.GLSLVertexSource
+		fsSrc = art.GLSLFragmentSource
+		ubs = art.GLSLUniformBlocks
+		sps = art.GLSLSamplerPairs
+	}
+	if vsSrc == "" {
+		return glsl.PipelineSource{}, false
+	}
+	wantFrag := desc.Fragment.IR != nil || (desc.Vertex.IR == nil && fsSrc != "")
+	if wantFrag && fsSrc == "" {
+		return glsl.PipelineSource{}, false
+	}
+	out := glsl.PipelineSource{
+		VertexSource: vsSrc,
+	}
+	if wantFrag {
+		out.FragmentSource = fsSrc
+	}
+	if len(ubs) > 0 {
+		out.UniformBlocks = make([]glsl.UniformBlockSlot, len(ubs))
+		for i, u := range ubs {
+			out.UniformBlocks[i] = glsl.UniformBlockSlot{
+				Group:     u.Group,
+				Binding:   u.Binding,
+				BlockName: u.BlockName,
+				Slot:      u.Slot,
+			}
+		}
+	}
+	if len(sps) > 0 {
+		out.SamplerPairs = make([]glsl.SamplerPair, len(sps))
+		for i, sp := range sps {
+			out.SamplerPairs[i] = glsl.SamplerPair{
+				Name:           sp.Name,
+				Unit:           sp.Unit,
+				TextureGroup:   sp.TextureGroup,
+				TextureBinding: sp.TextureBinding,
+				SamplerGroup:   sp.SamplerGroup,
+				SamplerBinding: sp.SamplerBinding,
+				HasSampler:     sp.HasSampler,
+				TextureType:    shaderir.BasicType(sp.TextureType),
+				Comparison:     sp.Comparison,
+			}
+		}
+	}
+	return out, true
+}
+
+// compilePipelineGLSL emits GLSL 3.30 Core or GLSL ES 3.00 sources and binding tables from desc, bypassing IR translation whenever desc.CachedArtifacts carries valid sources for version.
 func compilePipelineGLSL(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion) (glsl.PipelineSource, error) {
+	if compiled, ok := compiledGLSLFromArtifacts(desc, version); ok {
+		return compiled, nil
+	}
 	if desc == nil || desc.Vertex.IR == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("pipeline missing vertex shader IR")
 	}
 	if desc.Fragment.IR == nil || desc.Fragment.IR == desc.Vertex.IR {
-		return glsl.CompilePipeline(desc.Vertex.IR, version)
+		return glslCompilePipeline(desc.Vertex.IR, version)
 	}
-	vs, err := glsl.CompilePipeline(desc.Vertex.IR, version)
+	vs, err := glslCompilePipeline(desc.Vertex.IR, version)
 	if err != nil {
 		return glsl.PipelineSource{}, err
 	}
-	fs, err := glsl.CompilePipeline(desc.Fragment.IR, version)
+	fs, err := glslCompilePipeline(desc.Fragment.IR, version)
 	if err != nil {
 		return glsl.PipelineSource{}, err
 	}
@@ -1352,8 +1437,10 @@ func (c *glGPUContext) createPipeline(id driver.GPUID, desc *driver.GPUPipelineD
 		return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: "nil pipeline descriptor"}
 	}
 	ver := glsl.GLSLVersionDefault
+	binBackend := "gl_progbin"
 	if c.es {
 		ver = glsl.GLSLVersionES300
+		binBackend = "gles_progbin"
 	}
 	compiled, err := compilePipelineGLSL(desc, ver)
 	if err != nil {
@@ -1362,48 +1449,86 @@ func (c *glGPUContext) createPipeline(id driver.GPUID, desc *driver.GPUPipelineD
 	if compiled.VertexSource == "" {
 		return &glGPUError{code: driver.GPUErrorShaderCompile, message: "empty vertex shader source"}
 	}
-	fragSrc := compiled.FragmentSource
-	if fragSrc == "" {
-		// Depth-only pass fallback fragment shader.
-		if c.es {
-			fragSrc = "#version 300 es\nprecision highp float;\nvoid main() {}\n"
-		} else {
-			fragSrc = "#version 330 core\nvoid main() {}\n"
+
+	var (
+		prog         uint32
+		binAPI       glProgramBinaryAPI
+		canProgBin   bool
+		loadedBinary bool
+	)
+	if desc.BlobCache != nil && desc.CacheKey != "" {
+		if api, ok := c.gl.(glProgramBinaryAPI); ok && api.SupportsProgramBinary() {
+			binAPI = api
+			canProgBin = true
+			if raw, hit := desc.BlobCache.GetBackendBlob(desc.CacheKey, binBackend); hit && len(raw) > 4 {
+				binFmt := binary.LittleEndian.Uint32(raw[:4])
+				cand := c.gl.CreateProgram()
+				binAPI.ProgramBinary(cand, binFmt, raw[4:])
+				if c.gl.GetProgramiv(cand, gpuGLLinkStatus) != 0 {
+					prog = cand
+					loadedBinary = true
+				} else {
+					c.gl.DeleteProgram(cand)
+				}
+			}
 		}
 	}
 
-	compileStage := func(kind uint32, src string) (uint32, string) {
-		sh := c.gl.CreateShader(kind)
-		c.gl.ShaderSource(sh, src)
-		c.gl.CompileShader(sh)
-		if c.gl.GetShaderiv(sh, gpuGLCompileStatus) == 0 {
-			info := c.gl.GetShaderInfoLog(sh)
-			c.gl.DeleteShader(sh)
-			return 0, info
+	if prog == 0 {
+		fragSrc := compiled.FragmentSource
+		if fragSrc == "" {
+			// Depth-only pass fallback fragment shader.
+			if c.es {
+				fragSrc = "#version 300 es\nprecision highp float;\nvoid main() {}\n"
+			} else {
+				fragSrc = "#version 330 core\nvoid main() {}\n"
+			}
 		}
-		return sh, ""
-	}
 
-	vs, vsErr := compileStage(gpuGLVertexShader, compiled.VertexSource)
-	if vs == 0 {
-		return &glGPUError{code: driver.GPUErrorShaderCompile, message: fmt.Sprintf("vertex shader compile failed: %s", vsErr)}
-	}
-	fs, fsErr := compileStage(gpuGLFragmentShader, fragSrc)
-	if fs == 0 {
+		compileStage := func(kind uint32, src string) (uint32, string) {
+			sh := c.gl.CreateShader(kind)
+			c.gl.ShaderSource(sh, src)
+			c.gl.CompileShader(sh)
+			if c.gl.GetShaderiv(sh, gpuGLCompileStatus) == 0 {
+				info := c.gl.GetShaderInfoLog(sh)
+				c.gl.DeleteShader(sh)
+				return 0, info
+			}
+			return sh, ""
+		}
+
+		vs, vsErr := compileStage(gpuGLVertexShader, compiled.VertexSource)
+		if vs == 0 {
+			return &glGPUError{code: driver.GPUErrorShaderCompile, message: fmt.Sprintf("vertex shader compile failed: %s", vsErr)}
+		}
+		fs, fsErr := compileStage(gpuGLFragmentShader, fragSrc)
+		if fs == 0 {
+			c.gl.DeleteShader(vs)
+			return &glGPUError{code: driver.GPUErrorShaderCompile, message: fmt.Sprintf("fragment shader compile failed: %s", fsErr)}
+		}
+
+		prog = c.gl.CreateProgram()
+		if canProgBin {
+			binAPI.ProgramBinaryHint(prog)
+		}
+		c.gl.AttachShader(prog, vs)
+		c.gl.AttachShader(prog, fs)
+		c.gl.LinkProgram(prog)
 		c.gl.DeleteShader(vs)
-		return &glGPUError{code: driver.GPUErrorShaderCompile, message: fmt.Sprintf("fragment shader compile failed: %s", fsErr)}
-	}
-
-	prog := c.gl.CreateProgram()
-	c.gl.AttachShader(prog, vs)
-	c.gl.AttachShader(prog, fs)
-	c.gl.LinkProgram(prog)
-	c.gl.DeleteShader(vs)
-	c.gl.DeleteShader(fs)
-	if c.gl.GetProgramiv(prog, gpuGLLinkStatus) == 0 {
-		info := c.gl.GetProgramInfoLog(prog)
-		c.gl.DeleteProgram(prog)
-		return &glGPUError{code: driver.GPUErrorShaderCompile, message: fmt.Sprintf("program link failed: %s", info)}
+		c.gl.DeleteShader(fs)
+		if c.gl.GetProgramiv(prog, gpuGLLinkStatus) == 0 {
+			info := c.gl.GetProgramInfoLog(prog)
+			c.gl.DeleteProgram(prog)
+			return &glGPUError{code: driver.GPUErrorShaderCompile, message: fmt.Sprintf("program link failed: %s", info)}
+		}
+		if canProgBin && !loadedBinary {
+			if binFmt, data, ok := binAPI.GetProgramBinary(prog); ok && len(data) > 0 {
+				payload := make([]byte, 4+len(data))
+				binary.LittleEndian.PutUint32(payload[:4], binFmt)
+				copy(payload[4:], data)
+				_ = desc.BlobCache.PutBackendBlob(desc.CacheKey, binBackend, payload)
+			}
+		}
 	}
 
 	// Bind uniform block indices to flattened slots and combined sampler uniforms to texture units.

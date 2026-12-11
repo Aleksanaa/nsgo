@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
+	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
 )
 
 // TestGPUBindGroupsDirtyAndOffsetOnly verifies that bindGroups only binds
@@ -435,5 +436,174 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
 	}
 	if !slices.Equal(ops, wantOps) {
 		t.Fatalf("separate-module bind ops:\n got  %+v\n want %+v", ops, wantOps)
+	}
+}
+
+func TestCompileMetalPipelineCachedArtifactsFastPath(t *testing.T) {
+	const singleWGSL = `
+struct UBO { mvp: mat4x4<f32> };
+@group(0) @binding(0) var<uniform> ubo: UBO;
+
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+};
+
+@vertex
+fn vs_main(@location(0) p: vec3<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = ubo.mvp * vec4<f32>(p, 1.0);
+	return out;
+}
+
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.5, 0.25, 1.0);
+}
+`
+	const sepVSWGSL = `
+struct Cam { vp: mat4x4<f32> };
+@group(0) @binding(0) var<uniform> cam: Cam;
+struct VSOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex
+fn vs_main(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>) -> VSOut {
+	var out: VSOut;
+	out.pos = cam.vp * vec4<f32>(p, 1.0);
+	out.uv = uv;
+	return out;
+}
+`
+	const sepFSWGSL = `
+@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+struct FSIn { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@fragment
+fn fs_main(in: FSIn) -> @location(0) vec4<f32> {
+	return textureSample(tex, samp, in.uv);
+}
+`
+
+	singleProg, err := wgsl.CompilePipeline(singleWGSL)
+	if err != nil {
+		t.Fatalf("compile singleWGSL: %v", err)
+	}
+	vsProg, err := wgsl.CompilePipeline(sepVSWGSL)
+	if err != nil {
+		t.Fatalf("compile sepVSWGSL: %v", err)
+	}
+	fsProg, err := wgsl.CompilePipeline(sepFSWGSL)
+	if err != nil {
+		t.Fatalf("compile sepFSWGSL: %v", err)
+	}
+
+	var compileCalls int
+	orig := mslCompilePipeline
+	mslCompilePipeline = func(p *shaderir.Program) (msl.PipelineSource, error) {
+		compileCalls++
+		return orig(p)
+	}
+	t.Cleanup(func() { mslCompilePipeline = orig })
+
+	toArtifactSlots := func(in []gpuBindingSlot, stage driver.GPUShaderStageFlags) []driver.GPUPipelineBindingSlot {
+		var out []driver.GPUPipelineBindingSlot
+		for _, s := range in {
+			if stage == 0 || s.Stage&stage != 0 {
+				out = append(out, driver.GPUPipelineBindingSlot{
+					Group:   s.Group,
+					Binding: s.Binding,
+					Kind:    uint8(s.Kind),
+					Slot:    s.Slot,
+				})
+			}
+		}
+		return out
+	}
+
+	// 1. Single-module pipeline: cold compiles once, warm hits CachedArtifacts with 0 IR translations.
+	coldSingle, err := compileMetalPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "fs_main"},
+	})
+	if err != nil {
+		t.Fatalf("cold single compileMetalPipeline: %v", err)
+	}
+	if compileCalls != 1 {
+		t.Fatalf("cold single compileCalls = %d, want 1", compileCalls)
+	}
+	compileCalls = 0
+	warmSingle, err := compileMetalPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "fs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			MSLSource:        coldSingle.vertexSource,
+			MSLVertexEntry:   coldSingle.vertexEntry,
+			MSLFragmentEntry: coldSingle.fragmentEntry,
+			MSLSlots:         toArtifactSlots(coldSingle.slots, 0),
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm single compileMetalPipeline: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm single compileCalls = %d, want 0", compileCalls)
+	}
+	if warmSingle.vertexSource != coldSingle.vertexSource || warmSingle.vertexEntry != coldSingle.vertexEntry ||
+		warmSingle.fragmentEntry != coldSingle.fragmentEntry || !warmSingle.sharedSource || !slices.Equal(warmSingle.slots, coldSingle.slots) {
+		t.Fatalf("warm single mismatch:\n got  %+v\n want %+v", warmSingle, coldSingle)
+	}
+
+	// 2. Separate VS/FS modules: cold compiles twice, warm hits CachedArtifacts with 0 IR translations.
+	coldSep, err := compileMetalPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: vsProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: fsProg.IR, EntryPoint: "fs_main"},
+	})
+	if err != nil {
+		t.Fatalf("cold separate compileMetalPipeline: %v", err)
+	}
+	if compileCalls != 2 {
+		t.Fatalf("cold separate compileCalls = %d, want 2", compileCalls)
+	}
+	compileCalls = 0
+	warmSep, err := compileMetalPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: vsProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: fsProg.IR, EntryPoint: "fs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			MSLSource:         coldSep.vertexSource,
+			MSLFragmentSource: coldSep.fragmentSource,
+			MSLVertexEntry:    coldSep.vertexEntry,
+			MSLFragmentEntry:  coldSep.fragmentEntry,
+			MSLSlots:          toArtifactSlots(coldSep.slots, driver.GPUStageVertex),
+			MSLFragmentSlots:  toArtifactSlots(coldSep.slots, driver.GPUStageFragment),
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm separate compileMetalPipeline: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm separate compileCalls = %d, want 0", compileCalls)
+	}
+	if warmSep.vertexSource != coldSep.vertexSource || warmSep.fragmentSource != coldSep.fragmentSource ||
+		warmSep.vertexEntry != coldSep.vertexEntry || warmSep.fragmentEntry != coldSep.fragmentEntry ||
+		warmSep.sharedSource || !slices.Equal(warmSep.slots, coldSep.slots) {
+		t.Fatalf("warm separate mismatch:\n got  %+v\n want %+v", warmSep, coldSep)
+	}
+
+	// 3. Depth-only pipeline (Fragment.IR == nil): warm hits CachedArtifacts with 0 IR translations.
+	compileCalls = 0
+	warmDepth, err := compileMetalPipeline(&driver.GPUPipelineDesc{
+		Vertex: driver.GPUShaderStage{IR: singleProg.IR, EntryPoint: "vs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			MSLSource:      coldSingle.vertexSource,
+			MSLVertexEntry: coldSingle.vertexEntry,
+			MSLSlots:       toArtifactSlots(coldSingle.slots, 0),
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm depth-only compileMetalPipeline: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm depth-only compileCalls = %d, want 0", compileCalls)
+	}
+	if warmDepth.fragmentEntry != "" || !warmDepth.sharedSource {
+		t.Fatalf("warm depth-only unexpected result: %+v", warmDepth)
 	}
 }

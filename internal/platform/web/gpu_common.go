@@ -531,7 +531,54 @@ type compiledWebGPUShaders struct {
 	SharedModule  bool
 }
 
+// wgslCompilePipeline wraps wgsl.CompilePipeline so unit tests can count IR translations and assert zero calls on warm CachedArtifacts hits.
+var wgslCompilePipeline = wgsl.CompilePipeline
+
 func compileWebGPUShaders(vs, fs driver.GPUShaderStage) (compiledWebGPUShaders, error) {
+	return compileWebGPUShadersWithCache(vs, fs, nil)
+}
+
+// compileWebGPUShadersWithCache resolves WebGPU WGSL sources, bypassing wgsl.CompilePipeline whenever art carries valid pre-translated WGSL sources.
+func compileWebGPUShadersWithCache(vs, fs driver.GPUShaderStage, art *driver.GPUPipelineArtifacts) (compiledWebGPUShaders, error) {
+	if art != nil && art.WGSLSource != "" {
+		vsEntry := "vs_main"
+		if vs.IR != nil && vs.IR.VertexEntry != "" {
+			vsEntry = vs.IR.VertexEntry
+		} else if vs.EntryPoint != "" {
+			vsEntry = vs.EntryPoint
+		}
+		wantFrag := fs.IR != nil || (vs.IR == nil && (fs.EntryPoint != "" || art.WGSLFragmentSource != ""))
+		if !wantFrag {
+			return compiledWebGPUShaders{
+				VertexWGSL:  art.WGSLSource,
+				VertexEntry: vsEntry,
+			}, nil
+		}
+		fsEntry := "fs_main"
+		if fs.IR != nil && fs.IR.FragmentEntry != "" {
+			fsEntry = fs.IR.FragmentEntry
+		} else if fs.EntryPoint != "" {
+			fsEntry = fs.EntryPoint
+		}
+		if art.WGSLFragmentSource != "" {
+			return compiledWebGPUShaders{
+				VertexWGSL:    art.WGSLSource,
+				VertexEntry:   vsEntry,
+				FragmentWGSL:  art.WGSLFragmentSource,
+				FragmentEntry: fsEntry,
+				SharedModule:  false,
+			}, nil
+		}
+		if vs.IR == nil || fs.IR == nil || vs.IR == fs.IR {
+			return compiledWebGPUShaders{
+				VertexWGSL:    art.WGSLSource,
+				VertexEntry:   vsEntry,
+				FragmentWGSL:  art.WGSLSource,
+				FragmentEntry: fsEntry,
+				SharedModule:  true,
+			}, nil
+		}
+	}
 	if vs.IR == nil {
 		return compiledWebGPUShaders{}, fmt.Errorf("webgpu: vertex shader IR is nil")
 	}
@@ -540,7 +587,7 @@ func compileWebGPUShaders(vs, fs driver.GPUShaderStage) (compiledWebGPUShaders, 
 		vsEntry = "vs_main"
 	}
 	if fs.IR == nil {
-		code, err := wgsl.CompilePipeline(vs.IR)
+		code, err := wgslCompilePipeline(vs.IR)
 		if err != nil {
 			return compiledWebGPUShaders{}, err
 		}
@@ -554,7 +601,7 @@ func compileWebGPUShaders(vs, fs driver.GPUShaderStage) (compiledWebGPUShaders, 
 		fsEntry = "fs_main"
 	}
 	if vs.IR == fs.IR {
-		code, err := wgsl.CompilePipeline(vs.IR)
+		code, err := wgslCompilePipeline(vs.IR)
 		if err != nil {
 			return compiledWebGPUShaders{}, err
 		}
@@ -566,11 +613,11 @@ func compileWebGPUShaders(vs, fs driver.GPUShaderStage) (compiledWebGPUShaders, 
 			SharedModule:  true,
 		}, nil
 	}
-	vsCode, err := wgsl.CompilePipeline(vs.IR)
+	vsCode, err := wgslCompilePipeline(vs.IR)
 	if err != nil {
 		return compiledWebGPUShaders{}, fmt.Errorf("webgpu vertex: %w", err)
 	}
-	fsCode, err := wgsl.CompilePipeline(fs.IR)
+	fsCode, err := wgslCompilePipeline(fs.IR)
 	if err != nil {
 		return compiledWebGPUShaders{}, fmt.Errorf("webgpu fragment: %w", err)
 	}

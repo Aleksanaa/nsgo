@@ -4,9 +4,11 @@ package apple
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"math"
 	"math/bits"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -796,18 +798,95 @@ type compiledMetalPipeline struct {
 	slots          []gpuBindingSlot
 }
 
-// compileMetalPipeline compiles p's vertex and fragment IR stages to MSL.
+// mslCompilePipeline wraps msl.CompilePipeline so unit tests can count IR translations and assert zero calls on warm CachedArtifacts hits.
+var mslCompilePipeline = msl.CompilePipeline
+
+// compiledMetalFromArtifacts reconstructs a compiledMetalPipeline directly from p.CachedArtifacts without invoking msl.CompilePipeline.
+func compiledMetalFromArtifacts(p *driver.GPUPipelineDesc) (compiledMetalPipeline, bool) {
+	if p == nil || p.CachedArtifacts == nil {
+		return compiledMetalPipeline{}, false
+	}
+	art := p.CachedArtifacts
+	if art.MSLSource == "" || art.MSLVertexEntry == "" {
+		return compiledMetalPipeline{}, false
+	}
+	wantFrag := p.Fragment.IR != nil || (p.Vertex.IR == nil && (art.MSLFragmentEntry != "" || art.MSLFragmentSource != ""))
+	if wantFrag && art.MSLFragmentEntry == "" {
+		return compiledMetalPipeline{}, false
+	}
+	if art.MSLFragmentSource == "" {
+		if p.Vertex.IR != nil && p.Fragment.IR != nil && p.Vertex.IR != p.Fragment.IR {
+			return compiledMetalPipeline{}, false
+		}
+		stage := driver.GPUStageVertex
+		if wantFrag {
+			stage = driver.GPUStageVertex | driver.GPUStageFragment
+		}
+		slots := make([]gpuBindingSlot, len(art.MSLSlots))
+		for i, s := range art.MSLSlots {
+			slots[i] = gpuBindingSlot{
+				Group:   s.Group,
+				Binding: s.Binding,
+				Kind:    shaderir.BindingKind(s.Kind),
+				Slot:    s.Slot,
+				Stage:   stage,
+			}
+		}
+		out := compiledMetalPipeline{
+			vertexSource: art.MSLSource,
+			vertexEntry:  art.MSLVertexEntry,
+			sharedSource: true,
+			slots:        slots,
+		}
+		if wantFrag {
+			out.fragmentEntry = art.MSLFragmentEntry
+		}
+		return out, true
+	}
+	slots := make([]gpuBindingSlot, 0, len(art.MSLSlots)+len(art.MSLFragmentSlots))
+	for _, s := range art.MSLSlots {
+		slots = append(slots, gpuBindingSlot{
+			Group:   s.Group,
+			Binding: s.Binding,
+			Kind:    shaderir.BindingKind(s.Kind),
+			Slot:    s.Slot,
+			Stage:   driver.GPUStageVertex,
+		})
+	}
+	for _, s := range art.MSLFragmentSlots {
+		slots = append(slots, gpuBindingSlot{
+			Group:   s.Group,
+			Binding: s.Binding,
+			Kind:    shaderir.BindingKind(s.Kind),
+			Slot:    s.Slot,
+			Stage:   driver.GPUStageFragment,
+		})
+	}
+	return compiledMetalPipeline{
+		vertexSource:   art.MSLSource,
+		vertexEntry:    art.MSLVertexEntry,
+		fragmentSource: art.MSLFragmentSource,
+		fragmentEntry:  art.MSLFragmentEntry,
+		sharedSource:   false,
+		slots:          slots,
+	}, true
+}
+
+// compileMetalPipeline compiles p's vertex and fragment IR stages to MSL, bypassing IR translation whenever p.CachedArtifacts carries valid MSL sources.
 // Single-module pipelines compile once and share a Metal library; separate
 // vertex and fragment modules compile independently with stage-tagged binding
 // slots so each stage keeps its own resources, helpers, privates, and slot
 // numbering.
 func compileMetalPipeline(p *driver.GPUPipelineDesc) (compiledMetalPipeline, error) {
+	if compiled, ok := compiledMetalFromArtifacts(p); ok {
+		return compiled, nil
+	}
 	if p == nil || p.Vertex.IR == nil || p.Vertex.IR.VertexFunc.Block == nil {
 		return compiledMetalPipeline{}, fmt.Errorf("the pipeline has no vertex stage")
 	}
 	vs, fs := p.Vertex.IR, p.Fragment.IR
 	if fs == nil || vs == fs {
-		src, err := msl.CompilePipeline(vs)
+		src, err := mslCompilePipeline(vs)
 		if err != nil {
 			return compiledMetalPipeline{}, err
 		}
@@ -833,11 +912,11 @@ func compileMetalPipeline(p *driver.GPUPipelineDesc) (compiledMetalPipeline, err
 	if fs.FragmentFunc.Block == nil {
 		return compiledMetalPipeline{}, fmt.Errorf("the pipeline's fragment stage has no fragment entry point")
 	}
-	vsSrc, err := msl.CompilePipeline(vs)
+	vsSrc, err := mslCompilePipeline(vs)
 	if err != nil {
 		return compiledMetalPipeline{}, fmt.Errorf("vertex: %w", err)
 	}
-	fsSrc, err := msl.CompilePipeline(fs)
+	fsSrc, err := mslCompilePipeline(fs)
 	if err != nil {
 		return compiledMetalPipeline{}, fmt.Errorf("fragment: %w", err)
 	}
@@ -858,36 +937,164 @@ func compileMetalPipeline(p *driver.GPUPipelineDesc) (compiledMetalPipeline, err
 	}, nil
 }
 
+// mtlLibCache caches compiled MTLLibrary handles process-wide on the singleton mtlDevice by SHA-256 of MSL source so repeated pipelines and devices avoid invoking Metal's source compiler again.
+var (
+	mtlLibCacheMu    sync.Mutex
+	mtlLibCacheDev   objc.ID
+	mtlLibCache      = map[[32]byte]objc.ID{}
+	mtlLibCacheOrder [][32]byte
+	selRetain        = sel("retain")
+)
+
+const mtlLibCacheMaxEntries = 256
+
+func gpuGetMetalLibrary(source string) (objc.ID, error) {
+	key := sha256.Sum256([]byte(source))
+	mtlLibCacheMu.Lock()
+	if mtlLibCacheDev != mtlDevice {
+		for k, lib := range mtlLibCache {
+			lib.Send(selRelease)
+			delete(mtlLibCache, k)
+		}
+		mtlLibCacheOrder = nil
+		mtlLibCacheDev = mtlDevice
+	}
+	if cached, ok := mtlLibCache[key]; ok && cached != 0 {
+		cached.Send(selRetain)
+		mtlLibCacheMu.Unlock()
+		return cached, nil
+	}
+	mtlLibCacheMu.Unlock()
+
+	var errObj objc.ID
+	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(source), objc.ID(0), unsafe.Pointer(&errObj))
+	if lib == 0 {
+		return 0, fmt.Errorf("%s", errorText(errObj))
+	}
+
+	mtlLibCacheMu.Lock()
+	if mtlLibCacheDev == mtlDevice {
+		if _, exists := mtlLibCache[key]; !exists {
+			if len(mtlLibCacheOrder) >= mtlLibCacheMaxEntries {
+				evict := mtlLibCacheOrder[0]
+				mtlLibCacheOrder = mtlLibCacheOrder[1:]
+				if old := mtlLibCache[evict]; old != 0 {
+					old.Send(selRelease)
+				}
+				delete(mtlLibCache, evict)
+			}
+			lib.Send(selRetain)
+			mtlLibCache[key] = lib
+			mtlLibCacheOrder = append(mtlLibCacheOrder, key)
+		}
+	}
+	mtlLibCacheMu.Unlock()
+	return lib, nil
+}
+
+func gpuLoadMetalBinaryArchive(data []byte) objc.ID {
+	if len(data) == 0 || mtlDevice == 0 {
+		return 0
+	}
+	cls := Class("MTLBinaryArchiveDescriptor")
+	if cls == 0 || !objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("newBinaryArchiveWithDescriptor:error:")) {
+		return 0
+	}
+	tmp, err := os.CreateTemp("", "nsgo-mtl-archive-*.metallib")
+	if err != nil {
+		return 0
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return 0
+	}
+	if err := tmp.Close(); err != nil {
+		return 0
+	}
+	desc := objc.ID(cls).Send(selNew)
+	if desc == 0 {
+		return 0
+	}
+	defer desc.Send(selRelease)
+	url := objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(tmpPath))
+	desc.Send(sel("setUrl:"), url)
+	var errObj objc.ID
+	return mtlDevice.Send(sel("newBinaryArchiveWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+}
+
+func gpuSaveMetalBinaryArchive(pipeDesc objc.ID) []byte {
+	if pipeDesc == 0 || mtlDevice == 0 {
+		return nil
+	}
+	cls := Class("MTLBinaryArchiveDescriptor")
+	if cls == 0 || !objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("newBinaryArchiveWithDescriptor:error:")) {
+		return nil
+	}
+	desc := objc.ID(cls).Send(selNew)
+	if desc == 0 {
+		return nil
+	}
+	defer desc.Send(selRelease)
+	var errObj objc.ID
+	archive := mtlDevice.Send(sel("newBinaryArchiveWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+	if archive == 0 {
+		return nil
+	}
+	defer archive.Send(selRelease)
+	errObj = 0
+	if !objc.Send[bool](archive, sel("addRenderPipelineFunctionsWithDescriptor:error:"), pipeDesc, unsafe.Pointer(&errObj)) {
+		return nil
+	}
+	tmp, err := os.CreateTemp("", "nsgo-mtl-archive-*.metallib")
+	if err != nil {
+		return nil
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+	url := objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(tmpPath))
+	errObj = 0
+	if !objc.Send[bool](archive, sel("serializeToURL:error:"), url, unsafe.Pointer(&errObj)) {
+		return nil
+	}
+	data, err := os.ReadFile(tmpPath)
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	return data
+}
+
 func gpuNewPipeline(p *driver.GPUPipelineDesc) (*gpuPipeline, error) {
 	compiled, err := compileMetalPipeline(p)
 	if err != nil {
 		return nil, err
 	}
-	var errObj objc.ID
-	vsLib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(compiled.vertexSource), objc.ID(0), unsafe.Pointer(&errObj))
-	if vsLib == 0 {
-		return nil, fmt.Errorf("%s", errorText(errObj))
+	vsLib, err := gpuGetMetalLibrary(compiled.vertexSource)
+	if err != nil {
+		return nil, err
 	}
 	defer vsLib.Send(selRelease)
 
 	gp := &gpuPipeline{desc: p, slots: compiled.slots, states: map[uint]objc.ID{}}
 	gp.indexSlots()
 	gp.vertex = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.vertexEntry))
-	if p.Fragment.IR != nil {
+	hasFrag := compiled.fragmentEntry != ""
+	if hasFrag {
 		if compiled.sharedSource {
 			gp.fragment = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
 		} else {
-			errObj = 0
-			fsLib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(compiled.fragmentSource), objc.ID(0), unsafe.Pointer(&errObj))
-			if fsLib == 0 {
+			fsLib, err := gpuGetMetalLibrary(compiled.fragmentSource)
+			if err != nil {
 				gp.release()
-				return nil, fmt.Errorf("%s", errorText(errObj))
+				return nil, err
 			}
 			defer fsLib.Send(selRelease)
 			gp.fragment = fsLib.Send(sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
 		}
 	}
-	if gp.vertex == 0 || p.Fragment.IR != nil && gp.fragment == 0 {
+	if gp.vertex == 0 || hasFrag && gp.fragment == 0 {
 		gp.release()
 		return nil, fmt.Errorf("the Metal library lacks the pipeline's entry points")
 	}
@@ -961,10 +1168,36 @@ func (p *gpuPipeline) state(depth uint) (objc.ID, error) {
 		}
 		d.Send(sel("setVertexDescriptor:"), vd)
 	}
+	var (
+		archive objc.ID
+		blobKey string
+	)
+	if p.desc != nil && p.desc.BlobCache != nil && p.desc.CacheKey != "" {
+		blobKey = fmt.Sprintf("%s_d%d", p.desc.CacheKey, depth)
+		if data, ok := p.desc.BlobCache.GetBackendBlob(blobKey, "metal"); ok && len(data) > 0 {
+			if archive = gpuLoadMetalBinaryArchive(data); archive != 0 {
+				defer archive.Send(selRelease)
+				arr := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), archive)
+				d.Send(sel("setBinaryArchives:"), arr)
+			}
+		}
+	}
 	var errObj objc.ID
 	s := mtlDevice.Send(sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
+	if s == 0 && archive != 0 {
+		// Stale or incompatible binary archive: retry cleanly without it.
+		d.Send(sel("setBinaryArchives:"), objc.ID(0))
+		errObj = 0
+		s = mtlDevice.Send(sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
+		archive = 0
+	}
 	if s == 0 {
 		return 0, fmt.Errorf("%s", errorText(errObj))
+	}
+	if archive == 0 && blobKey != "" && p.desc != nil && p.desc.BlobCache != nil {
+		if data := gpuSaveMetalBinaryArchive(d); len(data) > 0 {
+			_ = p.desc.BlobCache.PutBackendBlob(blobKey, "metal", data)
+		}
 	}
 	p.states[depth] = s
 	return s, nil
