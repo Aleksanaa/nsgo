@@ -2659,3 +2659,27 @@ func TestWrapRegionWrapsWhatRegionsBuild(t *testing.T) {
 	check("on", map[string]string{"show": "then then+", "dynamic": "dyn dyn+", "presence": "then then+", "presence-of": "on on+",
 		"each": "c c+ c-after a a+ a-after", "twice": "then then+ then*"})
 }
+
+func TestClearTextSelectionEmitsMountItem(t *testing.T) {
+	var scope *Scope
+	h := newHost(t, Size{Width: 300, Height: 200}, func(cx *Scope) Node {
+		scope = cx
+		return Text{Content: "hello", Selectable: SelectableOn}
+	})
+	h.commit()
+	scope.ClearTextSelection()
+	b := h.commit()
+	if b == nil {
+		t.Fatal("ClearTextSelection produced no mount batch")
+	}
+	found := false
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemClearTextSelection {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("batch items = %+v, want ItemClearTextSelection", b.Items)
+	}
+}

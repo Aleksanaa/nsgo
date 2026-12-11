@@ -336,6 +336,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 	case driver.ItemKeymap:
 		m.setKeymap(it.Keys(), it.HeldKeys)
 		return
+	case driver.ItemClearTextSelection:
+		m.clearSelection()
+		return
 	case driver.ItemCreate:
 		for len(m.views) <= int(it.ID) {
 			m.views = append(m.views, nil)

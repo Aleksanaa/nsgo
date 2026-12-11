@@ -331,6 +331,7 @@ domains:
       - ItemInput
       - ItemInputValue
       - ItemSelection
+      - ItemClearTextSelection
       - ItemInputSource
       - ItemEditMenu
       - ItemLookUp
@@ -349,7 +350,7 @@ domains:
         fallback: Unsupported text-service items are safe no-ops gated by Env.CanLookUp.
       android:
         status: supported
-        notes: Full native text layout, EditText/InputConnection IME composition, selection, and floating ActionMode edit menu; dictionary lookup and input source switching are unavailable.
+        notes: Full native text layout, EditText/InputConnection IME composition, selection, and floating ActionMode edit menu; dictionary lookup, input source switching, and programmatic ItemClearTextSelection are unavailable.
       windows:
         status: supported
         notes: Full DirectWrite text layout, IMM32/TSF IME composition, selection, and controlled editing; macOS dictionary lookup and mobile touch edit menu are unavailable and gated off.

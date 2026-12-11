@@ -40,7 +40,7 @@ var unsupportedItems = map[string]string{
 	// reply event and do not register a wait in core.Tree.
 	"no-reply commands and view items": `ItemAccessibilityFocus ItemAnnounce
 		ItemAppClipOverlay ItemAppearance ItemBackPreview ItemBackUnhandled
-		ItemBadge ItemBlockNative ItemCanvas ItemCloseNotification ItemDirection
+		ItemBadge ItemBlockNative ItemCanvas ItemClearTextSelection ItemCloseNotification ItemDirection
 		ItemDock ItemDockMenu ItemEditMenu ItemGPU ItemHaptic ItemHapticPattern
 		ItemHistory ItemHotKeys ItemImage ItemImageCacheLimit ItemInputSource
 		ItemKeepAwake ItemKeepImage ItemLookUp ItemMatch ItemMenu ItemModal

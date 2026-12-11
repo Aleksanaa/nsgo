@@ -107,6 +107,20 @@ func TestSelectionAreaLongPressDragHandlesAndClear(t *testing.T) {
 	if shOps = h.ops("sh"); shOps[len(shOps)-1] != `[2,null]` {
 		t.Fatalf("sh after clear = %v", shOps)
 	}
+
+	// ItemClearTextSelection clears an active selection and cancels a selection drag in progress.
+	m.press(2, driver.EventLongPress, driver.Point{X: 20, Y: 26})
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{{Kind: driver.ItemClearTextSelection}}})
+	last = h.events[len(h.events)-1]
+	if last.Kind != driver.EventSelectionChange || last.Text != "" || len(last.Ranges) != 0 {
+		t.Fatalf("after ItemClearTextSelection event = %+v", last)
+	}
+	if m.selDragging || m.selecting != nil {
+		t.Fatalf("ItemClearTextSelection left selection state active: dragging=%v selecting=%v", m.selDragging, m.selecting)
+	}
+	if shOps = h.ops("sh"); shOps[len(shOps)-1] != `[2,null]` {
+		t.Fatalf("sh after ItemClearTextSelection = %v", shOps)
+	}
 }
 
 func TestStandaloneSelectableTextAndBatchRefresh(t *testing.T) {

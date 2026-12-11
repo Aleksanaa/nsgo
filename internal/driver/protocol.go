@@ -229,6 +229,7 @@ var itemSpecs = [256]itemSpec{
 	ItemFocus:              {DomainInput, payloadNone},
 	ItemBlur:               {DomainInput, payloadNone},
 	ItemDismissKeyboard:    {DomainInput, payloadNone},
+	ItemClearTextSelection: {DomainInput, payloadNone},
 	ItemInputSource:        {DomainInput, payloadNone},
 	ItemKeymap:             {DomainInput, payloadKeyBindingsOptional},
 	ItemHotKeys:            {DomainInput, payloadKeyBindingsOptional},

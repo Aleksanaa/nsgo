@@ -58,6 +58,23 @@ func (s *surface) selectionStyle() {
 	pageStyle(s.doc, "nsgo-selection", selectionCSS)
 }
 
+// clearSelection clears any active selectable-text highlight inside the surface.
+func (s *surface) clearSelection() {
+	if editing(s.doc.Get("activeElement")) {
+		return
+	}
+	sel := js.Global().Call("getSelection")
+	if !sel.Truthy() || sel.Get("rangeCount").Int() == 0 {
+		return
+	}
+	node := sel.Get("anchorNode")
+	if !node.Truthy() || !s.host.Call("contains", node).Bool() {
+		return
+	}
+	sel.Call("removeAllRanges")
+	s.selectionChanged()
+}
+
 // selectKey selects the whole area or text the selection is in on Cmd or
 // Ctrl+A, rather than the page, and clears the selection on Escape. It
 // reports whether it took the key.
