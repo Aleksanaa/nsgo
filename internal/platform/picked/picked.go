@@ -87,6 +87,17 @@ func Photo(r driver.PickRequest, pix []byte, width, height, stride int) (driver.
 		Size: driver.Size{Width: driver.Points(m.Bounds().Dx()), Height: driver.Points(m.Bounds().Dy())}}, nil
 }
 
+// maxBitmapPixels bounds a picked image decoded for scaling or re-encoding,
+// matching imagedecode.MaxBitmapPixels (64 Mi pixels).
+const maxBitmapPixels = 1 << 26
+
+func withinPixelBudget(w, h int) bool {
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	return int64(w) <= maxBitmapPixels/int64(h)
+}
+
 func prepare(r driver.PickRequest, f *driver.PickedFile) {
 	if m := driver.SniffImage(f.Data); m != "" {
 		f.MIME = m
@@ -95,14 +106,18 @@ func prepare(r driver.PickRequest, f *driver.PickedFile) {
 	if f.MIME == "image/jpeg" {
 		turn = orientation(f.Data)
 	}
-	if c, _, err := decodeConfig(f.Data, f.MIME); err == nil {
-		f.Size = driver.Size{Width: driver.Points(c.Width), Height: driver.Points(c.Height)}
+	cfg, _, cfgErr := decodeConfig(f.Data, f.MIME)
+	if cfgErr == nil {
+		f.Size = driver.Size{Width: driver.Points(cfg.Width), Height: driver.Points(cfg.Height)}
 		if turn >= 5 {
 			f.Size.Width, f.Size.Height = f.Size.Height, f.Size.Width
 		}
 	}
 	enc := r.Encoding(f.MIME, f.Size)
 	if enc == driver.PickKeep {
+		return
+	}
+	if cfgErr != nil || !withinPixelBudget(cfg.Width, cfg.Height) {
 		return
 	}
 	m, err := decode(f.Data, f.MIME)
@@ -174,7 +189,7 @@ func orientation(b []byte) int {
 		}
 		marker := b[i+1]
 		n := int(binary.BigEndian.Uint16(b[i+2:]))
-		if marker == 0xDA || n < 2 || i+2+n > len(b) {
+		if marker == 0xDA || n < 2 || n > len(b)-i-2 {
 			return 1
 		}
 		seg := b[i+4 : i+2+n]
@@ -187,6 +202,9 @@ func orientation(b []byte) int {
 }
 
 func exifOrientation(t []byte) int {
+	if len(t) < 8 {
+		return 1
+	}
 	var order binary.ByteOrder
 	switch string(t[:2]) {
 	case "II":
@@ -196,16 +214,18 @@ func exifOrientation(t []byte) int {
 	default:
 		return 1
 	}
-	ifd := int(order.Uint32(t[4:]))
-	if ifd+2 > len(t) {
+	ifdOff := uint64(order.Uint32(t[4:]))
+	if ifdOff+2 > uint64(len(t)) {
 		return 1
 	}
+	ifd := int(ifdOff)
 	count := int(order.Uint16(t[ifd:]))
 	for k := range count {
-		e := ifd + 2 + k*12
-		if e+12 > len(t) {
+		eOff := ifdOff + 2 + uint64(k)*12
+		if eOff+12 > uint64(len(t)) {
 			return 1
 		}
+		e := int(eOff)
 		if order.Uint16(t[e:]) == 0x0112 {
 			if v := int(order.Uint16(t[e+8:])); v >= 1 && v <= 8 {
 				return v

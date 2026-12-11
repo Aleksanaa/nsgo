@@ -673,7 +673,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			case driver.EventClipboard:
 				readClipboard(&ev, data)
 			case driver.EventPick:
-				ev.Data = readPicked(data)
+				ev.Data, ev.Index = readPicked(data, ev.Index), 0
 			case driver.EventSpeak:
 				if fn, ok := andSpeaks.Get(); ok {
 					ev.Data, ev.Text, ev.Index = fn(ev, data), "", 0
@@ -690,7 +690,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				} else if strings.HasPrefix(data, "content://") {
 					ev.Data = data
 				} else {
-					ev.Data = readFiles(data)
+					ev.Data, ev.Index = readFiles(data, s.pickCacheDir(), ev.Index), 0
 				}
 				s.unstage(answerKey(from, ev.Count))
 			case driver.EventDownload:
@@ -984,41 +984,11 @@ func (s *surface) enableImageLoad() {
 	})
 }
 
-// readPicked reads the files an EventPick carries in its data, one per
-// line: the name, the MIME type, the width, the height, the time it was
-// last changed in milliseconds and the bytes in base64.
-func readPicked(data string) []driver.PickedFile {
-	var files []driver.PickedFile
-	for line := range strings.SplitSeq(data, "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) != 6 {
-			continue
-		}
-		b, err := base64.StdEncoding.DecodeString(f[5])
-		if err != nil {
-			continue
-		}
-		w, _ := strconv.Atoi(f[2])
-		h, _ := strconv.Atoi(f[3])
-		file := driver.PickedFile{Name: f[0], MIME: f[1], Data: b, Size: driver.Size{Width: driver.Points(w), Height: driver.Points(h)}}
-		if ms, _ := strconv.ParseInt(f[4], 10, 64); ms > 0 {
-			file.Modified = time.UnixMilli(ms)
-		}
-		files = append(files, file)
+func (s *surface) pickCacheDir() string {
+	if s != nil && s.cacheDir != "" {
+		return s.cacheDir
 	}
-	return files
-}
-
-// readFiles reads the files an EventFiles carries in its data, one per
-// line: the name, the MIME type and the path of the copy Java made.
-func readFiles(data string) []driver.File {
-	var files []driver.File
-	for line := range strings.SplitSeq(data, "\n") {
-		if f := strings.Split(line, "\t"); len(f) == 3 {
-			files = append(files, driver.File{Name: f[0], MIME: f[1], Path: f[2], Temporary: true})
-		}
-	}
-	return files
+	return os.Getenv("NSGO_CACHE_DIR")
 }
 
 // stage writes the data of the batch's saves and byte-backed shares that

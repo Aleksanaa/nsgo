@@ -2329,15 +2329,19 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 : new java.util.ArrayList<>();
         Context context = getContext().getApplicationContext();
         // Reading and encoding photos takes a while: off the UI thread.
-        new Thread(() -> answerPick(p, Services.prepare(context, uris, p)), "nsgo-pick").start();
+        new Thread(() -> answerPick(p, Services.prepare(context, uris, p), "", uris.size()), "nsgo-pick").start();
     }
 
     private void answerPick(Services.Pick p, String files) {
-        answerPick(p, files, "");
+        answerPick(p, files, "", 0);
     }
 
     private void answerPick(Services.Pick p, String files, String error) {
-        event(Protocol.EVENT_PICK, 0, p.count, 0, 0, error, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, false, files, false);
+        answerPick(p, files, error, 0);
+    }
+
+    private void answerPick(Services.Pick p, String files, String error, int maxCount) {
+        event(Protocol.EVENT_PICK, 0, p.count, 0, 0, error, 0, 0, maxCount, 0, 0, 0, 0, null, 0, 0, false, files, false);
     }
 
     /**
@@ -2444,7 +2448,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             } finally {
                 f.delete();
             }
-            answerPick(p, files);
+            answerPick(p, files, "", files.isEmpty() ? 0 : 1);
         }, "nsgo-photo").start();
     }
 
@@ -2479,7 +2483,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         new Thread(() -> {
             try {
-                if (d.from == null) answerDocuments(d, Services.copyPicked(context, uris), "", false);
+                if (d.from == null) answerDocuments(d, Services.copyPicked(context, uris), "", false, uris.size());
                 else {
                     Services.save(context, d.from, created);
                     answerDocuments(d, "", "", true);
@@ -2492,7 +2496,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** Answers a file pick with its files' lines, or a save with whether it saved; error says what failed. */
     private void answerDocuments(Services.Documents d, String files, String error, boolean saved) {
-        event(Protocol.EVENT_FILES, 0, d.count, 0, 0, error, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, false, files, saved);
+        answerDocuments(d, files, error, saved, 0);
+    }
+
+    private void answerDocuments(Services.Documents d, String files, String error, boolean saved, int maxCount) {
+        event(Protocol.EVENT_FILES, 0, d.count, 0, 0, error, 0, 0, maxCount, 0, 0, 0, 0, null, 0, 0, false, files, saved);
     }
 
     private void checkSaveDestination(Services.Documents d, android.net.Uri tree) {

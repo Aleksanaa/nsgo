@@ -16,21 +16,21 @@ func TestSkipSingleInstanceForDevBuilds(t *testing.T) {
 	id := "dev.nsgo.skip-instance-test-" + t.TempDir()
 
 	// Two overlapping dev builds with the same ID both proceed without claiming the lock.
-	dev1, already1 := claimRunInstance(Options{ID: id, SkipSingleInstance: true}, launch{})
-	if already1 || dev1 != nil {
+	dev1, already1, err1 := claimRunInstance(Options{ID: id, SkipSingleInstance: true}, launch{})
+	if err1 != nil || already1 || dev1 != nil {
 		dev1.close()
-		t.Fatalf("first dev build claim = (%v, %v), want (nil, false)", dev1, already1)
+		t.Fatalf("first dev build claim = (%v, %v, %v), want (nil, false, nil)", dev1, already1, err1)
 	}
-	dev2, already2 := claimRunInstance(Options{ID: id, SkipSingleInstance: true}, launch{})
-	if already2 || dev2 != nil {
+	dev2, already2, err2 := claimRunInstance(Options{ID: id, SkipSingleInstance: true}, launch{})
+	if err2 != nil || already2 || dev2 != nil {
 		dev2.close()
-		t.Fatalf("second dev build claim = (%v, %v), want (nil, false)", dev2, already2)
+		t.Fatalf("second dev build claim = (%v, %v, %v), want (nil, false, nil)", dev2, already2, err2)
 	}
 
 	// A release build can still become the owner even after dev builds ran.
-	release, already := claimRunInstance(Options{ID: id}, launch{})
-	if already || release == nil {
-		t.Fatalf("release claim = (%v, %v), want owner", release, already)
+	release, already, err := claimRunInstance(Options{ID: id}, launch{})
+	if err != nil || already || release == nil {
+		t.Fatalf("release claim = (%v, %v, %v), want owner", release, already, err)
 	}
 	defer release.close()
 
@@ -38,17 +38,17 @@ func TestSkipSingleInstanceForDevBuilds(t *testing.T) {
 	release.setDelivery(func(l launch) { got <- l })
 
 	// A dev build started while the release copy runs opens independently without handing off.
-	devWhileRelease, already := claimRunInstance(Options{ID: id, SkipSingleInstance: true}, launch{Launch: engine.Launch{Files: []string{`C:\dev.txt`}}})
-	if already || devWhileRelease != nil {
+	devWhileRelease, already, err := claimRunInstance(Options{ID: id, SkipSingleInstance: true}, launch{Launch: engine.Launch{Files: []string{`C:\dev.txt`}}})
+	if err != nil || already || devWhileRelease != nil {
 		devWhileRelease.close()
-		t.Fatalf("dev claim alongside release = (%v, %v), want (nil, false)", devWhileRelease, already)
+		t.Fatalf("dev claim alongside release = (%v, %v, %v), want (nil, false, nil)", devWhileRelease, already, err)
 	}
 
 	// A second release build still hands off to the running release copy.
-	secondRelease, already := claimRunInstance(Options{ID: id}, launch{Launch: engine.Launch{Files: []string{`C:\release.txt`}}})
-	if !already || secondRelease != nil {
+	secondRelease, already, err := claimRunInstance(Options{ID: id}, launch{Launch: engine.Launch{Files: []string{`C:\release.txt`}}})
+	if err != nil || !already || secondRelease != nil {
 		secondRelease.close()
-		t.Fatalf("second release claim = (%v, %v), want handoff", secondRelease, already)
+		t.Fatalf("second release claim = (%v, %v, %v), want handoff", secondRelease, already, err)
 	}
 	select {
 	case l := <-got:

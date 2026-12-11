@@ -3,10 +3,13 @@ package picked
 import (
 	"bytes"
 	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math"
+	"runtime"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -122,5 +125,123 @@ func TestPrepare(t *testing.T) {
 	files = Prepare(driver.PickRequest{Limit: 1, Quality: 0.2}, []driver.PickedFile{{Name: "a.jpg", Data: photo}})
 	if bytes.Equal(files[0].Data, photo) || files[0].Size != (driver.Size{Width: 20, Height: 40}) {
 		t.Fatalf("requality = %+v", files[0].Size)
+	}
+}
+
+func TestExifOrientationLargeOffsets(t *testing.T) {
+	// Truncated TIFF headers must return 1 without panicking.
+	for _, short := range [][]byte{nil, {}, []byte("MM"), []byte("II\x2a\x00\x00\x00")} {
+		if got := exifOrientation(short); got != 1 {
+			t.Fatalf("exifOrientation(%x) = %d, want 1", short, got)
+		}
+	}
+
+	// Offsets at or above 0x80000000 become negative ints on 32-bit builds if
+	// converted before bounds checking; both byte orders must return 1 safely.
+	offsets := []uint32{0x80000000, 0x80000001, 0xFFFFFFF0, 0xFFFFFFFF}
+	for _, endian := range []struct {
+		magic string
+		order binary.ByteOrder
+	}{
+		{"II", binary.LittleEndian},
+		{"MM", binary.BigEndian},
+	} {
+		for _, off := range offsets {
+			tiff := make([]byte, 24)
+			copy(tiff[:2], endian.magic)
+			endian.order.PutUint16(tiff[2:4], 0x002a)
+			endian.order.PutUint32(tiff[4:8], off)
+			if got := exifOrientation(tiff); got != 1 {
+				t.Fatalf("%s offset %#x: exifOrientation = %d, want 1", endian.magic, off, got)
+			}
+
+			// Also exercise via JPEG APP1 parsing.
+			seg := append([]byte("Exif\x00\x00"), tiff...)
+			app1 := []byte{0xFF, 0xE1, 0, 0}
+			binary.BigEndian.PutUint16(app1[2:], uint16(len(seg)+2))
+			jpegBytes := append([]byte{0xFF, 0xD8}, append(app1, seg...)...)
+			jpegBytes = append(jpegBytes, 0xFF, 0xD9)
+			if got := orientation(jpegBytes); got != 1 {
+				t.Fatalf("%s offset %#x via JPEG: orientation = %d, want 1", endian.magic, off, got)
+			}
+		}
+	}
+
+	// Valid IFD0 offset with an entry count whose entry offset runs past len(t).
+	tiff := make([]byte, 20)
+	copy(tiff[:2], "MM")
+	binary.BigEndian.PutUint16(tiff[2:4], 0x002a)
+	binary.BigEndian.PutUint32(tiff[4:8], 8)
+	binary.BigEndian.PutUint16(tiff[8:10], 0xFFFF)
+	if got := exifOrientation(tiff); got != 1 {
+		t.Fatalf("huge IFD entry count: exifOrientation = %d, want 1", got)
+	}
+}
+
+// pngHeaderOnly returns a tiny PNG carrying a valid IHDR declaring w×h pixels
+// and an empty IEND, enough for png.DecodeConfig to report w×h while a full
+// png.Decode would allocate w*h*4 bytes upfront.
+func pngHeaderOnly(w, h uint32) []byte {
+	var out bytes.Buffer
+	out.WriteString("\x89PNG\r\n\x1a\n")
+	writeChunk := func(kind string, data []byte) {
+		var lenBuf [4]byte
+		binary.BigEndian.PutUint32(lenBuf[:], uint32(len(data)))
+		out.Write(lenBuf[:])
+		out.WriteString(kind)
+		out.Write(data)
+		crc := crc32.NewIEEE()
+		crc.Write([]byte(kind))
+		crc.Write(data)
+		var crcBuf [4]byte
+		binary.BigEndian.PutUint32(crcBuf[:], crc.Sum32())
+		out.Write(crcBuf[:])
+	}
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr[0:4], w)
+	binary.BigEndian.PutUint32(ihdr[4:8], h)
+	ihdr[8] = 8 // bit depth
+	ihdr[9] = 6 // RGBA
+	writeChunk("IHDR", ihdr)
+	writeChunk("IEND", nil)
+	return out.Bytes()
+}
+
+func TestPrepareSkipsDecodeOverPixelBudget(t *testing.T) {
+	if !withinPixelBudget(8192, 8192) {
+		t.Fatal("8192x8192 should fit within maxBitmapPixels")
+	}
+	for _, bad := range [][2]int{
+		{8193, 8192},
+		{60000, 60000},
+		{0, 100},
+		{100, 0},
+		{-10, 10},
+		{math.MaxInt32, math.MaxInt32},
+	} {
+		if withinPixelBudget(bad[0], bad[1]) {
+			t.Fatalf("withinPixelBudget(%d, %d) = true, want false", bad[0], bad[1])
+		}
+	}
+
+	bomb := pngHeaderOnly(60000, 60000)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	files := Prepare(driver.PickRequest{Limit: 1, MaxDimension: 2048}, []driver.PickedFile{
+		{Name: "bomb.png", Data: bomb},
+	})
+	runtime.ReadMemStats(&after)
+
+	if len(files) != 1 {
+		t.Fatalf("len(files) = %d, want 1", len(files))
+	}
+	if !bytes.Equal(files[0].Data, bomb) {
+		t.Fatal("over-budget PNG bytes were modified instead of kept unchanged")
+	}
+	if files[0].MIME != "image/png" || files[0].Size != (driver.Size{Width: 60000, Height: 60000}) {
+		t.Fatalf("over-budget PNG metadata = %s %v, want image/png 60000x60000", files[0].MIME, files[0].Size)
+	}
+	if delta := after.TotalAlloc - before.TotalAlloc; delta > 10<<20 {
+		t.Fatalf("Prepare allocated %d bytes for an over-budget PNG, want < 10 MiB", delta)
 	}
 }

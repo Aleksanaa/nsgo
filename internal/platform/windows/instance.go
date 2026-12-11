@@ -27,6 +27,12 @@ const (
 	instancePipeReadmodeMessage = 0x00000002
 	instancePipeWait            = 0x00000000
 	instanceFirstPipeInstance   = 0x00080000
+
+	instanceSecuritySQOSPresent = 0x00100000
+	instanceSecurityAnonymous   = 0x00000000
+	instanceSDDLRevision1       = 1
+	instanceSEKernelObject      = 6
+	instanceDACLSecurityInfo    = 0x00000004
 )
 
 var (
@@ -42,6 +48,10 @@ var (
 	processIDToSession  = kernel32.NewProc("ProcessIdToSessionId")
 
 	getNamedPipeServerProcessID = kernel32.NewProc("GetNamedPipeServerProcessId")
+	getNamedPipeServerSessionID = kernel32.NewProc("GetNamedPipeServerSessionId")
+	convertStringSDToSDW        = advapi32.NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
+	convertSDToStringSDW        = advapi32.NewProc("ConvertSecurityDescriptorToStringSecurityDescriptorW")
+	getSecurityInfo             = advapi32.NewProc("GetSecurityInfo")
 	allowSetForegroundWindow    = user32.NewProc("AllowSetForegroundWindow")
 )
 
@@ -63,23 +73,27 @@ type launch struct {
 	Task string `json:"task,omitempty"`
 }
 
-func claimInstance(id, key string, args launch) (*instance, bool) {
+func claimInstance(id, key string, args launch) (*instance, bool, error) {
 	mutexName, pipeName := instanceNames(id, key)
 	h, _, err := createMutexW.Call(0, 1, uintptr(unsafe.Pointer(mutexName)))
 	if h == 0 {
-		log.Printf("nsgo: single-instance mutex: %v", err)
-		return nil, false
+		return nil, false, fmt.Errorf("single-instance mutex: %w", err)
 	}
 	if err == syscall.Errno(instanceMutexExists) {
 		closeHandle.Call(h)
-		if err := sendInstance(pipeName, args); err != nil {
-			log.Printf("nsgo: could not hand launch to the running instance: %v", err)
+		if sendErr := sendInstance(pipeName, args); sendErr != nil {
+			return nil, true, fmt.Errorf("could not hand launch to the running instance: %w", sendErr)
 		}
-		return nil, true
+		return nil, true, nil
+	}
+	pipe, pipeErr := createInstancePipe(pipeName)
+	if pipe == instanceInvalidHandle {
+		closeHandle.Call(h)
+		return nil, false, fmt.Errorf("%w: %w", errInstancePipeUnavailable, pipeErr)
 	}
 	i := &instance{mutex: h, name: pipeName, done: make(chan struct{})}
-	go i.serve()
-	return i, false
+	go i.serve(pipe)
+	return i, false, nil
 }
 
 // instanceNames are the mutex and pipe of app id and key in this logon session. Local\ mutexes are per session already; pipe names are machine-wide, so the pipe's carries the session too, or a second user's launch would reach the first user's app.
@@ -89,13 +103,96 @@ func instanceNames(id, key string) (*uint16, *uint16) {
 		identity += "\x00" + key
 	}
 	digest := driver.Sum256([]byte(identity))
-	var session uint32
-	processIDToSession.Call(uintptr(syscall.Getpid()), uintptr(unsafe.Pointer(&session)))
+	session, _ := currentSessionID()
 	name := fmt.Sprintf("NSGo-%x", digest[:12])
 	return wide("Local\\" + name), wide(fmt.Sprintf("\\\\.\\pipe\\%s-%d", name, session))
 }
 
+func currentSessionID() (uint32, error) {
+	var session uint32
+	ok, _, err := processIDToSession.Call(uintptr(syscall.Getpid()), uintptr(unsafe.Pointer(&session)))
+	if ok == 0 {
+		return 0, fmt.Errorf("query current session: %w", err)
+	}
+	return session, nil
+}
+
+func tokenUserSID(tok syscall.Token) (string, error) {
+	user, err := tok.GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	if user == nil || user.User.Sid == nil {
+		return "", errors.New("missing token user SID")
+	}
+	return user.User.Sid.String()
+}
+
+func currentUserSID() (string, error) {
+	tok, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		return "", err
+	}
+	defer tok.Close()
+	return tokenUserSID(tok)
+}
+
+func processUserSID(pid uint32) (string, error) {
+	if pid == 0 {
+		return "", errors.New("invalid server process ID")
+	}
+	proc, _, err := openProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
+	if proc == 0 {
+		return "", fmt.Errorf("open server process %d: %w", pid, err)
+	}
+	defer closeHandle.Call(proc)
+	var tok syscall.Token
+	if err := syscall.OpenProcessToken(syscall.Handle(proc), syscall.TOKEN_QUERY, &tok); err != nil {
+		return "", fmt.Errorf("open server process %d token: %w", pid, err)
+	}
+	defer tok.Close()
+	return tokenUserSID(tok)
+}
+
+// verifyInstancePipeServer checks that the named pipe server runs in the
+// sender's own logon session and as the sender's own user SID.
+func verifyInstancePipeServer(h uintptr) (uint32, error) {
+	selfSession, err := currentSessionID()
+	if err != nil {
+		return 0, err
+	}
+	selfSID, err := currentUserSID()
+	if err != nil {
+		return 0, fmt.Errorf("query sender user SID: %w", err)
+	}
+	var serverSession uint32
+	if ok, _, err := getNamedPipeServerSessionID.Call(h, uintptr(unsafe.Pointer(&serverSession))); ok == 0 {
+		return 0, fmt.Errorf("%w: query server session: %w", errInstancePeerUntrusted, err)
+	}
+	var serverPID uint32
+	if ok, _, err := getNamedPipeServerProcessID.Call(h, uintptr(unsafe.Pointer(&serverPID))); ok == 0 {
+		return 0, fmt.Errorf("%w: query server process: %w", errInstancePeerUntrusted, err)
+	}
+	serverSID, err := processUserSID(serverPID)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", errInstancePeerUntrusted, err)
+	}
+	if err := verifyInstancePeerIdentity(
+		instancePeerIdentity{session: selfSession, userSID: selfSID},
+		instancePeerIdentity{session: serverSession, userSID: serverSID},
+	); err != nil {
+		return 0, err
+	}
+	return serverPID, nil
+}
+
 func sendInstance(name *uint16, args launch) error {
+	return sendInstanceWith(name, args, verifyInstancePipeServer, func(pid uint32) {
+		allowSetForegroundWindow.Call(uintptr(pid))
+	})
+}
+
+func sendInstanceWith(name *uint16, args launch, verify func(uintptr) (uint32, error), allowForeground func(uint32)) error {
 	payload, err := marshalInstanceLaunch(args.Launch, args.Task)
 	if err != nil {
 		return err
@@ -103,42 +200,40 @@ func sendInstance(name *uint16, args launch) error {
 	var lastErr error
 	for range 20 {
 		h, _, err := createFileW.Call(uintptr(unsafe.Pointer(name)), instanceGenericWrite, 0, 0,
-			instanceOpenExisting, 0, 0)
+			instanceOpenExisting, instanceSecuritySQOSPresent|instanceSecurityAnonymous, 0)
 		if h != instanceInvalidHandle {
-			// The running app brings its window to the front as it hears the launch, which Windows refuses a background process unless the foreground one, this launch, lets it.
-			var owner uint32
-			if ok, _, _ := getNamedPipeServerProcessID.Call(h, uintptr(unsafe.Pointer(&owner))); ok != 0 {
-				allowSetForegroundWindow.Call(uintptr(owner))
-			}
-			var written uint32
-			// WriteFile reports success by a nonzero result; LazyProc.Call's error is never nil.
-			ok, _, writeErr := writeFile.Call(h, uintptr(unsafe.Pointer(&payload[0])), uintptr(len(payload)), uintptr(unsafe.Pointer(&written)), 0)
+			sendErr := deliverInstanceLaunch(
+				payload,
+				func() (uint32, error) { return verify(h) },
+				allowForeground,
+				func(data []byte) error {
+					var written uint32
+					// WriteFile reports success by a nonzero result; LazyProc.Call's error is never nil.
+					ok, _, writeErr := writeFile.Call(h, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), uintptr(unsafe.Pointer(&written)), 0)
+					if ok == 0 {
+						return fmt.Errorf("write instance pipe: %w", writeErr)
+					}
+					if written != uint32(len(data)) {
+						return fmt.Errorf("short write to instance pipe (%d of %d bytes)", written, len(data))
+					}
+					return nil
+				},
+			)
 			closeHandle.Call(h)
-			if ok == 0 {
-				return fmt.Errorf("write instance pipe: %w", writeErr)
-			}
-			if written != uint32(len(payload)) {
-				return fmt.Errorf("short write to instance pipe (%d of %d bytes)", written, len(payload))
-			}
-			return nil
+			return sendErr
 		}
 		lastErr = err
-		// The first process may still be creating its pipe. Retry briefly; a
+		// The first process may still be servicing a prior launch. Retry briefly; a
 		// mutex owner is authoritative even if it never reaches its loop.
 		sleep.Call(50)
 	}
 	return fmt.Errorf("connect instance pipe: %w", lastErr)
 }
 
-func (i *instance) serve() {
+func (i *instance) serve(pipe uintptr) {
+	defer closeHandle.Call(pipe)
 	for {
-		pipe, err := createInstancePipe(i.name)
-		if pipe == instanceInvalidHandle {
-			log.Printf("nsgo: single-instance pipe: %v", err)
-			return
-		}
 		args, received := receiveInstance(pipe)
-		closeHandle.Call(pipe)
 		select {
 		case <-i.done:
 			return
@@ -150,12 +245,73 @@ func (i *instance) serve() {
 	}
 }
 
-// createInstancePipe creates the one inbound instance of the pipe name; FILE_FLAG_FIRST_PIPE_INSTANCE makes sure only the mutex's owner may serve this name.
+// createInstancePipe creates the one inbound instance of the pipe name with a
+// protected DACL granting access only to the current user's SID;
+// FILE_FLAG_FIRST_PIPE_INSTANCE makes sure only the mutex's owner may serve
+// this name.
 func createInstancePipe(name *uint16) (uintptr, error) {
+	sid, err := currentUserSID()
+	if err != nil {
+		return instanceInvalidHandle, fmt.Errorf("resolve current user SID: %w", err)
+	}
+	sddl, err := instancePipeSDDL(sid)
+	if err != nil {
+		return instanceInvalidHandle, err
+	}
+	var sd uintptr
+	ok, _, sdErr := convertStringSDToSDW.Call(
+		uintptr(unsafe.Pointer(wide(sddl))),
+		instanceSDDLRevision1,
+		uintptr(unsafe.Pointer(&sd)),
+		0,
+	)
+	if ok == 0 || sd == 0 {
+		return instanceInvalidHandle, fmt.Errorf("build pipe security descriptor: %w", sdErr)
+	}
+	defer syscall.LocalFree(syscall.Handle(sd))
+
+	sa := syscall.SecurityAttributes{
+		Length:             uint32(unsafe.Sizeof(syscall.SecurityAttributes{})),
+		SecurityDescriptor: sd,
+	}
 	pipe, _, err := createNamedPipeW.Call(uintptr(unsafe.Pointer(name)),
 		instancePipeAccessInbound|instanceFirstPipeInstance, instancePipeTypeMessage|instancePipeReadmodeMessage|instancePipeWait,
-		1, 64<<10, 64<<10, 0, 0)
+		1, 64<<10, 64<<10, 0, uintptr(unsafe.Pointer(&sa)))
 	return pipe, err
+}
+
+// readPipeDACLSDDL reads the explicit DACL of pipe as an SDDL string.
+func readPipeDACLSDDL(pipe uintptr) (string, error) {
+	var dacl, sd uintptr
+	r, _, _ := getSecurityInfo.Call(
+		pipe,
+		instanceSEKernelObject,
+		instanceDACLSecurityInfo,
+		0, 0,
+		uintptr(unsafe.Pointer(&dacl)),
+		0,
+		uintptr(unsafe.Pointer(&sd)),
+	)
+	if r != 0 {
+		return "", fmt.Errorf("GetSecurityInfo: %w", syscall.Errno(r))
+	}
+	if sd != 0 {
+		defer syscall.LocalFree(syscall.Handle(sd))
+	}
+	var strPtr *uint16
+	var strLen uint32
+	ok, _, err := convertSDToStringSDW.Call(
+		sd,
+		instanceSDDLRevision1,
+		instanceDACLSecurityInfo,
+		uintptr(unsafe.Pointer(&strPtr)),
+		uintptr(unsafe.Pointer(&strLen)),
+	)
+	if ok == 0 || strPtr == nil {
+		return "", fmt.Errorf("ConvertSecurityDescriptorToStringSecurityDescriptorW: %w", err)
+	}
+	defer syscall.LocalFree(syscall.Handle(unsafe.Pointer(strPtr)))
+	return syscall.UTF16ToString(unsafe.Slice(strPtr, strLen)), nil
 }
 
 // receiveInstance waits for one launch to connect to pipe and reads the message it wrote. A sender connects, writes and closes in one go, so it may be done before ConnectNamedPipe is called: ConnectNamedPipe then fails with ERROR_PIPE_CONNECTED if the sender is still connected, or ERROR_NO_DATA if it has already closed its end, and in both cases its message is waiting in the pipe's buffer to be read (CPython's multiprocessing handles the second case the same way, bpo-14725).
@@ -221,7 +377,7 @@ func (i *instance) close() {
 	i.once.Do(func() {
 		close(i.done)
 		if h, _, _ := createFileW.Call(uintptr(unsafe.Pointer(i.name)), instanceGenericWrite, 0, 0,
-			instanceOpenExisting, 0, 0); h != instanceInvalidHandle {
+			instanceOpenExisting, instanceSecuritySQOSPresent|instanceSecurityAnonymous, 0); h != instanceInvalidHandle {
 			closeHandle.Call(h)
 		}
 		closeHandle.Call(i.mutex)

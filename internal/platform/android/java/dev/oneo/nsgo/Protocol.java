@@ -1271,7 +1271,31 @@ final class Protocol {
     /** Encodes a pasted file's MIME type and bytes as a line in EventPaste's data. */
     static void appendPasteFile(StringBuilder data, String mime, byte[] bytes) {
         if (mime == null || mime.isEmpty()) return;
-        data.append("file\t").append(mime).append('\t')
+        data.append("file\t").append(sanitizeField(mime)).append('\t')
+                .append(java.util.Base64.getEncoder().encodeToString(bytes == null ? new byte[0] : bytes))
+                .append('\n');
+    }
+
+    /** Replaces tab and line-break characters so an untrusted field cannot split or forge records. */
+    static String sanitizeField(String s) {
+        if (s == null) return "";
+        return s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+    }
+
+    /** Encodes a picked file as a tab-separated line in EventFiles' data, as Go's readFiles reads it. */
+    static void appendPickedFile(StringBuilder data, String name, String mime, String path) {
+        data.append(sanitizeField(name)).append('\t')
+                .append(sanitizeField(mime)).append('\t')
+                .append(sanitizeField(path)).append('\n');
+    }
+
+    /** Encodes a prepared picked image as a tab-separated line in EventPick's data, as Go's readPicked reads it. */
+    static void appendPickedImage(StringBuilder data, String name, String mime, int width, int height,
+            long modifiedMillis, byte[] bytes) {
+        data.append(sanitizeField(name)).append('\t')
+                .append(sanitizeField(mime)).append('\t')
+                .append(width).append('\t').append(height).append('\t')
+                .append(modifiedMillis).append('\t')
                 .append(java.util.Base64.getEncoder().encodeToString(bytes == null ? new byte[0] : bytes))
                 .append('\n');
     }

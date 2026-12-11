@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -1234,6 +1235,82 @@ func readPaste(text, data string) *driver.PasteEvent {
 		}
 	}
 	return p
+}
+
+// readPicked reads the files an EventPick carries in its data, one per
+// line: the name, the MIME type, the width, the height, the time it was
+// last changed in milliseconds and the bytes in base64. When maxFiles > 0,
+// any extra records beyond the number of URIs picked are dropped.
+func readPicked(data string, maxFiles int) []driver.PickedFile {
+	var files []driver.PickedFile
+	for line := range strings.SplitSeq(data, "\n") {
+		if maxFiles > 0 && len(files) >= maxFiles {
+			break
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != 6 {
+			continue
+		}
+		b, err := base64.StdEncoding.DecodeString(f[5])
+		if err != nil {
+			continue
+		}
+		w, _ := strconv.Atoi(f[2])
+		h, _ := strconv.Atoi(f[3])
+		file := driver.PickedFile{Name: f[0], MIME: f[1], Data: b, Size: driver.Size{Width: driver.Points(w), Height: driver.Points(h)}}
+		if ms, _ := strconv.ParseInt(f[4], 10, 64); ms > 0 {
+			file.Modified = time.UnixMilli(ms)
+		}
+		files = append(files, file)
+	}
+	return files
+}
+
+// pickedCachePath verifies that p names a file directly inside Java's pick
+// cache (<cacheDir>/nsgo-files/pick*/*) and returns its cleaned POSIX path.
+func pickedCachePath(cacheDir, p string) (string, bool) {
+	if cacheDir == "" || p == "" || strings.ContainsAny(p, "\x00\r\n\t") || strings.ContainsAny(cacheDir, "\x00\r\n\t") {
+		return "", false
+	}
+	if !path.IsAbs(cacheDir) || !path.IsAbs(p) {
+		return "", false
+	}
+	base := path.Join(path.Clean(cacheDir), "nsgo-files")
+	clean := path.Clean(p)
+	prefix := base + "/"
+	if !strings.HasPrefix(clean, prefix) {
+		return "", false
+	}
+	rel := strings.TrimPrefix(clean, prefix)
+	sub, name, ok := strings.Cut(rel, "/")
+	if !ok || !strings.HasPrefix(sub, "pick") || name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+		return "", false
+	}
+	return clean, true
+}
+
+// readFiles reads the files an EventFiles carries in its data, one per
+// line: the name, the MIME type and the path of the copy Java made. Any
+// record whose path lies outside <cacheDir>/nsgo-files/pick* is dropped,
+// and when maxFiles > 0 any extra lines beyond the picked URI count are
+// dropped.
+func readFiles(data, cacheDir string, maxFiles int) []driver.File {
+	var files []driver.File
+	for line := range strings.SplitSeq(data, "\n") {
+		if maxFiles > 0 && len(files) >= maxFiles {
+			break
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != 3 {
+			continue
+		}
+		clean, ok := pickedCachePath(cacheDir, f[2])
+		if !ok {
+			continue
+		}
+		files = append(files, driver.File{Name: f[0], MIME: f[1], Path: clean, Temporary: true})
+	}
+	return files
 }
 
 // writeWebConfig encodes an ItemWeb's fields in the order WebNode.configure reads them.

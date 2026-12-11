@@ -814,8 +814,7 @@ final class Services {
     static String copyPicked(Context context, List<Uri> uris) throws IOException {
         StringBuilder out = new StringBuilder();
         for (CachedFile file : copyToCache(context, uris, "pick")) {
-            out.append(file.name.replace('\t', ' ').replace('\n', ' ')).append('\t')
-                    .append(file.mime).append('\t').append(file.path).append('\n');
+            Protocol.appendPickedFile(out, file.name, file.mime, file.path);
         }
         return out.toString();
     }
@@ -847,7 +846,8 @@ final class Services {
                     copy(in, o);
                 }
                 String mime = resolver.getType(uri);
-                files.add(new CachedFile(name, mime == null ? "" : mime.toLowerCase(java.util.Locale.ROOT),
+                files.add(new CachedFile(name,
+                        mime == null ? "" : Protocol.sanitizeField(mime.toLowerCase(java.util.Locale.ROOT)),
                         to.getAbsolutePath()));
             }
         } catch (IOException | RuntimeException e) {
@@ -866,7 +866,7 @@ final class Services {
             // A provider without the column leaves the URI's last segment.
         }
         if (name == null) name = uri.getLastPathSegment();
-        if (name != null) name = name.replace('/', '_').replace('\0', '_').trim();
+        if (name != null) name = Protocol.sanitizeField(name.replace('/', '_').replace('\0', '_')).trim();
         return name == null || name.isEmpty() || name.equals(".") || name.equals("..") ? "file" : name;
     }
 
@@ -974,7 +974,7 @@ final class Services {
                 byte[] bytes = read(resolver, uri);
                 String mime = resolver.getType(uri);
                 if (mime == null) mime = "";
-                mime = mime.toLowerCase();
+                mime = Protocol.sanitizeField(mime.toLowerCase(java.util.Locale.ROOT));
                 String name = "image";
                 long modified = 0;
                 try (Cursor c = resolver.query(uri, null, null, null, null)) {
@@ -1022,9 +1022,7 @@ final class Services {
                     w = bitmap.getWidth();
                     h = bitmap.getHeight();
                 }
-                out.append(name.replace('\t', ' ').replace('\n', ' ')).append('\t').append(mime).append('\t')
-                        .append(w).append('\t').append(h).append('\t').append(modified).append('\t')
-                        .append(Base64.encodeToString(bytes, Base64.NO_WRAP)).append('\n');
+                Protocol.appendPickedImage(out, name, mime, w, h, modified, bytes);
             } catch (IOException | RuntimeException e) {
                 // An image that cannot be read or decoded is left out.
             }
