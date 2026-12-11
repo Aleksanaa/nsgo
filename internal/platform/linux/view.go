@@ -435,7 +435,8 @@ func (w *window) updatePointerCursor() {
 					if hasSpanCursor {
 						c, ok = driver.SpanCursor(text.spans, idx)
 					}
-					if !ok && canSelect && idx >= 0 && !(text.events.Has(driver.EventPress) && driver.PressesAt(text.spans, idx)) {
+					presses := text.events.Has(driver.EventPress) || text.events.Has(driver.EventLongPress) || text.events.Has(driver.EventPressDown)
+					if !ok && canSelect && idx >= 0 && !(presses && driver.PressesAt(text.spans, idx)) {
 						c, ok = driver.CursorText, true
 					}
 				}

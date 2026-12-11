@@ -3276,8 +3276,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.layout, _ = it.Text.Layout.(*apple.Layout)
 			v.box = it.Text.Content
 			v.sizeContent()
-			if driver.HasSpanCursor(v.spans) || driver.HasSpanCursor(it.Text.Spans) {
-				s.repick = true // the cursor over a still pointer may change with the spans
+			if driver.HasSpanCursor(v.spans) || driver.HasSpanCursor(it.Text.Spans) || v.selects() {
+				s.repick = true // the cursor over a still pointer may change with the spans or glyphs
 			}
 			v.spans = it.Text.Spans
 			v.textChanged(it.Text.Text)

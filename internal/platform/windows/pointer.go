@@ -388,7 +388,8 @@ func (w *window) cursorAt(p driver.Point) (driver.Cursor, *driver.CustomCursor, 
 		if c := v.style.Cursor; c != driver.CursorAuto {
 			return c, nil, true
 		}
-		if v == top && idx >= 0 && v.selects() && !(v.events.Has(driver.EventPress) && driver.PressesAt(v.spans, idx)) {
+		presses := v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) || v.events.Has(driver.EventPressDown)
+		if v == top && idx >= 0 && v.selects() && !(presses && driver.PressesAt(v.spans, idx)) {
 			return driver.CursorText, nil, true
 		}
 	}
