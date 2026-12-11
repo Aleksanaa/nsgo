@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"sync"
@@ -17,7 +18,42 @@ var ErrChunkVersionMismatch = driver.ErrChunkVersionMismatch
 // caused by deployment skew, so apps can prompt for a reload instead of
 // treating it as a transient network error. It unwraps to
 // ErrChunkVersionMismatch.
-type ChunkVersionMismatchError = driver.ChunkVersionMismatchError
+type ChunkVersionMismatchError struct {
+	Chunk    string
+	Expected string
+	Latest   string
+	Status   int
+	Message  string
+}
+
+func (e *ChunkVersionMismatchError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Chunk != "" {
+		return "core: chunk " + e.Chunk + " no longer matches the deployed release; reload required"
+	}
+	return ErrChunkVersionMismatch.Error()
+}
+
+func (e *ChunkVersionMismatchError) Unwrap() error { return ErrChunkVersionMismatch }
+
+func wrapChunkLoadError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var mismatch *driver.ChunkVersionMismatchError
+	if errors.As(err, &mismatch) {
+		return &ChunkVersionMismatchError{
+			Chunk:    mismatch.Chunk,
+			Expected: mismatch.Expected,
+			Latest:   mismatch.Latest,
+			Status:   mismatch.Status,
+			Message:  mismatch.Message,
+		}
+	}
+	return err
+}
 
 // LoadChunk ensures the named split WebAssembly code chunk is loaded and
 // instantiated before code belonging to it runs. On native targets, or when
@@ -39,7 +75,7 @@ func LoadChunk(ctx context.Context, name string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return loader.LoadChunk(ctx, name)
+	return wrapChunkLoadError(loader.LoadChunk(ctx, name))
 }
 
 // Deferred loads the named split WebAssembly code chunk before building
@@ -117,7 +153,7 @@ func (d Deferred) Render(cx *Scope) Node {
 		state.Set(chunkLoading)
 
 		go func() {
-			err := loader.LoadChunk(ctx, d.Chunk)
+			err := wrapChunkLoadError(loader.LoadChunk(ctx, d.Chunk))
 			if ctx.Err() != nil {
 				return
 			}

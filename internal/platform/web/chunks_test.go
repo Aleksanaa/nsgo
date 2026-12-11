@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func TestChunkLoadErrorClassification(t *testing.T) {
@@ -23,9 +24,9 @@ func TestChunkLoadErrorClassification(t *testing.T) {
 	if !errors.Is(err, core.ErrChunkVersionMismatch) {
 		t.Fatalf("chunkLoadError(mismatch) = %v, want ErrChunkVersionMismatch", err)
 	}
-	var mismatch *core.ChunkVersionMismatchError
+	var mismatch *driver.ChunkVersionMismatchError
 	if !errors.As(err, &mismatch) {
-		t.Fatalf("chunkLoadError(mismatch) type = %T, want *core.ChunkVersionMismatchError", err)
+		t.Fatalf("chunkLoadError(mismatch) type = %T, want *driver.ChunkVersionMismatchError", err)
 	}
 	if mismatch.Chunk != "editor" || mismatch.Expected != "chunk-editor.v1.wasm" || mismatch.Latest != "chunk-editor.v2.wasm" || mismatch.Status != 404 {
 		t.Fatalf("mismatch = %+v", mismatch)

@@ -183,7 +183,7 @@ func TestLoadChunkAndDeferredVersionMismatchError(t *testing.T) {
 	prev := driver.ChunkHost
 	t.Cleanup(func() { driver.ChunkHost = prev })
 
-	wantErr := &ChunkVersionMismatchError{
+	driverErr := &driver.ChunkVersionMismatchError{
 		Chunk:    "editor",
 		Expected: "chunk-editor.v1.wasm",
 		Latest:   "chunk-editor.v2.wasm",
@@ -192,7 +192,7 @@ func TestLoadChunkAndDeferredVersionMismatchError(t *testing.T) {
 	}
 	driver.ChunkHost = &fakeChunkLoader{
 		ready: map[string]bool{},
-		load:  func(context.Context, string) error { return wantErr },
+		load:  func(context.Context, string) error { return driverErr },
 	}
 
 	err := LoadChunk(t.Context(), "editor")
@@ -204,7 +204,7 @@ func TestLoadChunkAndDeferredVersionMismatchError(t *testing.T) {
 		t.Fatalf("LoadChunk error = %T, want *ChunkVersionMismatchError", err)
 	}
 	if mismatch.Chunk != "editor" || mismatch.Expected != "chunk-editor.v1.wasm" || mismatch.Latest != "chunk-editor.v2.wasm" || mismatch.Status != 404 {
-		t.Fatalf("mismatch = %+v, want %+v", mismatch, wantErr)
+		t.Fatalf("mismatch = %+v, want %+v", mismatch, driverErr)
 	}
 
 	posts := make(chan func(), 2)
@@ -232,5 +232,12 @@ func TestLoadChunkAndDeferredVersionMismatchError(t *testing.T) {
 	tree.Commit()
 	if !errors.Is(gotDeferredErr, ErrChunkVersionMismatch) {
 		t.Fatalf("Deferred error = %v, want ErrChunkVersionMismatch", gotDeferredErr)
+	}
+	var deferredMismatch *ChunkVersionMismatchError
+	if !errors.As(gotDeferredErr, &deferredMismatch) {
+		t.Fatalf("Deferred error = %T, want *ChunkVersionMismatchError", gotDeferredErr)
+	}
+	if deferredMismatch.Chunk != "editor" || deferredMismatch.Latest != "chunk-editor.v2.wasm" {
+		t.Fatalf("deferredMismatch = %+v", deferredMismatch)
 	}
 }
