@@ -26,6 +26,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/wasmhost"
+	"github.com/nsgo-dev/nsgo/internal/platform/webstorage"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
@@ -512,7 +513,7 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 		s.indexedStorage = newIndexedStorage(opts.ID)
 		eopts.Storage = engine.NewStorageWithQuota(s.indexedStorage, indexedStorageQuota)
 	} else {
-		eopts.Storage = engine.NewStorage(newLocalStorage(opts.ID))
+		eopts.Storage = engine.NewStorage(webstorage.NewLocal(opts.ID))
 	}
 	if opts.Perf || (test != nil && test.options.FPS) {
 		s.perf = engine.NewPerfMonitor()

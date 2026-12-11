@@ -23,6 +23,7 @@ import (
 	_ "github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/webstorage"
 )
 
 // Options configure the app.
@@ -67,11 +68,7 @@ func Run(app engine.App, opts Options) {
 		ReadAsset: readAsset, NetworkWatcher: networkWatcher{},
 		Size: s.size0, Environment: s.env, Appearance: opts.Appearance, AuthoredFontSizes: opts.AuthoredFontSizes, Perf: s.perf,
 	}
-	if paths := js.Global().Get("nsgoSandboxPaths"); paths.Type() == js.TypeObject {
-		engineOpts.DataDir = paths.Get("data").String()
-		engineOpts.CacheDir = paths.Get("cache").String()
-		engineOpts.LogsDir = filepath.Join(engineOpts.DataDir, "logs")
-	}
+	configureStorage(&engineOpts, opts.ID, js.Global())
 	s.engine = engine.Start(s, app, engineOpts)
 	s.install()
 	s.bridge.Call("ready")
@@ -81,6 +78,34 @@ func Run(app engine.App, opts Options) {
 		s.bridge.Call("tick")
 	}
 	select {}
+}
+
+// configureStorage attaches the app's sandbox directories and file-backed
+// storage when the host's boot page exposed nsgoSandboxPaths. Older hosts
+// without the sandbox bridge still enable ArkWeb DOM storage, so it falls back
+// to localStorage keyed by Options.ID.
+func configureStorage(engineOpts *engine.Options, id string, global js.Value) {
+	var data, cache string
+	if paths := global.Get("nsgoSandboxPaths"); paths.Type() == js.TypeObject {
+		data = jsString(paths, "data")
+		cache = jsString(paths, "cache")
+	}
+	if data != "" {
+		engineOpts.SetDirs(data, cache, filepath.Join(data, "logs"))
+		return
+	}
+	if cache != "" {
+		engineOpts.CacheDir = cache
+	}
+	engineOpts.Storage = engine.NewStorage(webstorage.NewLocal(id))
+}
+
+func jsString(obj js.Value, key string) string {
+	v := obj.Get(key)
+	if v.Type() != js.TypeString {
+		return ""
+	}
+	return v.String()
 }
 
 // newSurface makes the surface an app runs on, before its engine starts.

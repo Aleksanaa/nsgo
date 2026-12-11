@@ -237,3 +237,85 @@ func TestStorageBackendAdaptsHostChanges(t *testing.T) {
 		t.Fatal("in-memory storage retained a cleared key")
 	}
 }
+
+func TestSetDirsPersistsAcrossEngineRestart(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
+	cacheDir := filepath.Join(root, "cache")
+	logsDir := filepath.Join(dataDir, "logs")
+
+	firstOpts := Options{Size: driver.Size{Width: 100, Height: 100}}
+	firstOpts.SetDirs(dataDir, cacheDir, logsDir)
+	if firstOpts.Storage == nil {
+		t.Fatal("SetDirs left Storage nil")
+	}
+
+	r1 := &recorder{mounted: make(chan struct{}, 8)}
+	e1 := Start(r1, func(cx *core.Scope) core.Node {
+		store := cx.Storage()
+		if err := store.SetItem("theme", "light"); err != nil {
+			t.Errorf("SetItem theme: %v", err)
+		}
+		if err := store.SetItem("draft", "temp"); err != nil {
+			t.Errorf("SetItem draft: %v", err)
+		}
+		return core.View{}
+	}, firstOpts)
+	<-r1.mounted
+	e1.Close()
+	SyncStorage()
+
+	// Write a second update through the same store before simulating a cold
+	// restart, ensuring an existing storage.json is atomically replaced.
+	r1b := &recorder{mounted: make(chan struct{}, 8)}
+	e1b := Start(r1b, func(cx *core.Scope) core.Node {
+		store := cx.Storage()
+		if err := store.SetItem("theme", "dark"); err != nil {
+			t.Errorf("overwrite theme: %v", err)
+		}
+		store.RemoveItem("draft")
+		if err := store.SetItem("locale", "zh-Hans"); err != nil {
+			t.Errorf("SetItem locale: %v", err)
+		}
+		return core.View{}
+	}, firstOpts)
+	<-r1b.mounted
+	e1b.Close()
+	SyncStorage()
+
+	storagePath := filepath.Join(dataDir, "storage.json")
+	if _, err := os.Stat(storagePath + ".tmp"); !os.IsNotExist(err) {
+		t.Fatalf("leftover temp file: %v", err)
+	}
+
+	// Evict the process's open-store cache so the next engine.Start must reload
+	// storage.json from disk, as a restarted process does.
+	openMu.Lock()
+	delete(open, storagePath)
+	openMu.Unlock()
+
+	secondOpts := Options{Size: driver.Size{Width: 100, Height: 100}}
+	secondOpts.SetDirs(dataDir, cacheDir, logsDir)
+	var gotTheme, gotLocale string
+	var hasTheme, hasLocale, hasDraft bool
+	r2 := &recorder{mounted: make(chan struct{}, 8)}
+	e2 := Start(r2, func(cx *core.Scope) core.Node {
+		store := cx.Storage()
+		gotTheme, hasTheme = store.GetItem("theme")
+		gotLocale, hasLocale = store.GetItem("locale")
+		_, hasDraft = store.GetItem("draft")
+		return core.View{}
+	}, secondOpts)
+	<-r2.mounted
+	e2.Close()
+
+	if !hasTheme || gotTheme != "dark" {
+		t.Fatalf("restarted theme = %q (%v), want dark (true)", gotTheme, hasTheme)
+	}
+	if !hasLocale || gotLocale != "zh-Hans" {
+		t.Fatalf("restarted locale = %q (%v), want zh-Hans (true)", gotLocale, hasLocale)
+	}
+	if hasDraft {
+		t.Fatal("removed key draft reappeared after restart")
+	}
+}

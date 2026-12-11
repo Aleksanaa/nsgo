@@ -9,6 +9,7 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/webstorage"
 )
 
 const (
@@ -29,7 +30,7 @@ type indexedStorage struct {
 }
 
 func newIndexedStorage(id string) *indexedStorage {
-	return &indexedStorage{name: "nsgo:" + storageAppID(id), pending: make(chan struct{})}
+	return &indexedStorage{name: "nsgo:" + webstorage.AppID(id), pending: make(chan struct{})}
 }
 
 // waiting closes when a storage operation needs the browser event loop.
@@ -52,8 +53,8 @@ func (b *indexedStorage) endWait() {
 }
 
 func (b *indexedStorage) Load() (entries map[string]string, err error) {
-	defer storageException("IndexedDB load", &err)
-	api := storageGlobal("indexedDB")
+	defer webstorage.Catch("IndexedDB load", &err)
+	api := webstorage.Global("indexedDB")
 	if !api.Truthy() {
 		return nil, fmt.Errorf("IndexedDB is unavailable")
 	}
@@ -97,7 +98,7 @@ func openIndexedStorage(request js.Value) (js.Value, error) {
 	var upgradeErr error
 	ls.on(request, "upgradeneeded", func(js.Value) {
 		func() {
-			defer storageException("IndexedDB upgrade", &upgradeErr)
+			defer webstorage.Catch("IndexedDB upgrade", &upgradeErr)
 			request.Get("result").Call("createObjectStore", indexedEntries)
 		}()
 		if upgradeErr != nil {
@@ -125,7 +126,7 @@ func (b *indexedStorage) Write(c driver.StorageChange) {
 }
 
 func (b *indexedStorage) WriteErr(c driver.StorageChange) (err error) {
-	defer storageException("IndexedDB write", &err)
+	defer webstorage.Catch("IndexedDB write", &err)
 	tx := b.db.Call("transaction", indexedEntries, "readwrite", map[string]any{"durability": "strict"})
 	store := tx.Call("objectStore", indexedEntries)
 	switch c.Op {
