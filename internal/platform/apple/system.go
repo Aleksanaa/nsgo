@@ -16,16 +16,20 @@ import (
 )
 
 var (
-	dispatchAsyncF       func(queue, context, work uintptr)
 	machTime             func() uint64
 	poolPush             func() uintptr
 	poolPop              func(uintptr)
 	mainQueue            uintptr
-	mainWork             uintptr
+	mainRunLoop          uintptr
+	cfCommonModes        uintptr
+	symCFRunLoopPerform  uintptr
+	symCFRunLoopWakeUp   uintptr
+	mainWork             objc.Block
 	msgSend              uintptr
 	setQOS               func(class uint32, priority int32) int32
 	mainMu               sync.Mutex
 	mainFuncs            []func()
+	mainScheduled        bool
 	selAddObserver       = sel("addObserverForName:object:queue:usingBlock:")
 	selMainQueue         = sel("mainQueue")
 	selCount             = sel("count")
@@ -37,12 +41,17 @@ var (
 	classCATransaction   objc.ID
 )
 
-func loadSystem() {
+func loadSystem(cf uintptr) {
 	lib := load("/usr/lib/libSystem.B.dylib")
-	purego.RegisterLibFunc(&dispatchAsyncF, lib, "dispatch_async_f")
 	purego.RegisterLibFunc(&machTime, lib, "mach_absolute_time")
 	mainQueue = symbol(lib, "_dispatch_main_q")
-	mainWork = purego.NewCallback(func(uintptr) { runMain() })
+	var cfRunLoopGetMain func() uintptr
+	purego.RegisterLibFunc(&cfRunLoopGetMain, cf, "CFRunLoopGetMain")
+	mainRunLoop = cfRunLoopGetMain()
+	cfCommonModes = constant(cf, "kCFRunLoopCommonModes")
+	symCFRunLoopPerform = symbol(cf, "CFRunLoopPerformBlock")
+	symCFRunLoopWakeUp = symbol(cf, "CFRunLoopWakeUp")
+	mainWork = objcblock.New(func(objc.Block) { runMainStep() })
 	runtimeLib := load("/usr/lib/libobjc.A.dylib")
 	purego.RegisterLibFunc(&poolPush, runtimeLib, "objc_autoreleasePoolPush")
 	purego.RegisterLibFunc(&poolPop, runtimeLib, "objc_autoreleasePoolPop")
@@ -99,15 +108,27 @@ func MsgBool(id objc.ID, sel objc.SEL, args ...uintptr) bool {
 	return byte(Msg(id, sel, args...)) != 0
 }
 
+func scheduleMain() {
+	purego.SyscallN(symCFRunLoopPerform, mainRunLoop, cfCommonModes, uintptr(mainWork))
+	purego.SyscallN(symCFRunLoopWakeUp, mainRunLoop)
+}
+
 // OnMain runs fn on the main thread after what is queued there already.
 // It never waits, so any goroutine may call it.
+//
+// Work is scheduled on the main CFRunLoop in kCFRunLoopCommonModes rather
+// than _dispatch_main_q so a nested Cocoa modal or event-tracking run loop
+// cannot stall queued peer closures or newly posted OnMain / OnMainSync work.
 func OnMain(fn func()) {
 	mainMu.Lock()
 	mainFuncs = append(mainFuncs, fn)
-	first := len(mainFuncs) == 1
+	schedule := !mainScheduled
+	if schedule {
+		mainScheduled = true
+	}
 	mainMu.Unlock()
-	if first {
-		dispatchAsyncF(mainQueue, 0, mainWork)
+	if schedule {
+		scheduleMain()
 	}
 }
 
@@ -131,10 +152,40 @@ func OnMainSync(fn func()) {
 	<-done
 }
 
+// runMainStep pops and runs a single queued main-thread closure, re-scheduling
+// the run-loop wakeup beforehand when more closures remain so entering a nested
+// run loop inside fn still lets subsequent closures execute.
+func runMainStep() {
+	mainMu.Lock()
+	if len(mainFuncs) == 0 {
+		mainScheduled = false
+		mainMu.Unlock()
+		return
+	}
+	fn := mainFuncs[0]
+	mainFuncs[0] = nil
+	mainFuncs = mainFuncs[1:]
+	more := len(mainFuncs) > 0
+	if !more {
+		mainFuncs = nil
+		mainScheduled = false
+	}
+	mainMu.Unlock()
+	if more {
+		scheduleMain()
+	}
+	pool := poolPush()
+	defer poolPop(pool)
+	fn()
+}
+
+// runMain drains all currently queued main-thread closures inline. Unit tests
+// that do not run the main CFRunLoop call it directly to flush OnMain work.
 func runMain() {
 	mainMu.Lock()
 	fns := mainFuncs
 	mainFuncs = nil
+	mainScheduled = false
 	mainMu.Unlock()
 	for _, fn := range fns {
 		fn()

@@ -237,20 +237,27 @@ func (s *surface) trayMenu(id uint32, entries []driver.MenuEntry, popup uint32) 
 	s.directMenu(menu)
 	s.closePopup()
 	s.popup = menu
-	apple.OnMain(func() {
-		// The status item tracks its own menu, under its button, which
-		// returns once it closed.
-		if s.popup == menu && tr.item != 0 && !finished {
-			s.tracking = true
-			tr.item.Send(sel("setMenu:"), menu)
-			tr.item.Send(sel("button")).Send(sel("performClick:"), objc.ID(0))
-			tr.item.Send(sel("setMenu:"), objc.ID(0))
-			s.tracking = false
-		}
-		if s.popup == menu {
-			s.popup = 0
-		}
-		menu.Send(selRelease)
-		s.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: popup})
-	})
+	schedulePopup(func() { s.showTrayMenu(tr, menu, popup) })
+}
+
+func (s *surface) showTrayMenu(tr *tray, menu objc.ID, popup uint32) {
+	if s.tracking {
+		s.nextPopups = append(s.nextPopups, func() { s.showTrayMenu(tr, menu, popup) })
+		return
+	}
+	// The status item tracks its own menu, under its button, which
+	// returns once it closed.
+	if s.popup == menu && tr.item != 0 && !finished {
+		s.tracking = true
+		tr.item.Send(sel("setMenu:"), menu)
+		tr.item.Send(sel("button")).Send(sel("performClick:"), objc.ID(0))
+		tr.item.Send(sel("setMenu:"), objc.ID(0))
+		s.tracking = false
+	}
+	if s.popup == menu {
+		s.popup = 0
+	}
+	menu.Send(selRelease)
+	s.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: popup})
+	s.drainNextPopups()
 }

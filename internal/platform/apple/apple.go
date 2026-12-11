@@ -165,7 +165,7 @@ func init() {
 	purego.RegisterLibFunc(&cgColorCreateSRGB, cg, "CGColorCreateSRGB")
 	loadText(cf, cg)
 	loadWord(cf)
-	loadSystem()
+	loadSystem(cf)
 	loadImage(cf, cg)
 	loadSharedCG(cg)
 	loadBorders(cg)

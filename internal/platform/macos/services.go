@@ -417,9 +417,35 @@ func (s *surface) saveFile(r driver.SaveRequest, id uint32) {
 	})
 }
 
+// schedulePopup runs fn on the main run loop outside _dispatch_main_q so a
+// menu's nested event-tracking loop cannot stall queued main-thread work.
+func schedulePopup(fn func()) {
+	block := objcblock.New(func(_ objc.Block) { fn() })
+	modes := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	if common := apple.CommonModes(); common != 0 {
+		modes.Send(sel("addObject:"), common)
+	} else {
+		modes.Send(sel("addObject:"), apple.NSString("kCFRunLoopDefaultMode"))
+	}
+	if tracking := apple.Global(appKitPath, "NSEventTrackingRunLoopMode"); tracking != 0 {
+		modes.Send(sel("addObject:"), tracking)
+	}
+	objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("performInModes:block:"), modes, block)
+	block.Release()
+}
+
+// drainNextPopups schedules any popups queued while another menu was tracking.
+func (s *surface) drainNextPopups() {
+	next := s.nextPopups
+	s.nextPopups = nil
+	for _, fn := range next {
+		schedulePopup(fn)
+	}
+}
+
 // popupMenu shows entries as a context menu at p in the root's points.
-// AppKit tracks it in a loop of its own, so it opens from the main queue
-// after the batch, which keeps applying batches meanwhile.
+// AppKit tracks it in a loop of its own, so it opens from the main run loop
+// after the batch, which keeps applying batches and main-thread work meanwhile.
 func (s *surface) popupMenu(entries []driver.MenuEntry, p driver.Point, id uint32) {
 	s.ensureMenuTarget()
 	menu := s.submenu("", entries)
@@ -427,7 +453,7 @@ func (s *surface) popupMenu(entries []driver.MenuEntry, p driver.Point, id uint3
 	// One menu at a time: the one tracking closes first.
 	s.closePopup()
 	s.popup = menu
-	apple.OnMain(func() { s.showPopup(menu, p, id) })
+	schedulePopup(func() { s.showPopup(menu, p, id) })
 }
 
 // showPopup tracks menu unless another replaced it, once the menu
@@ -449,11 +475,7 @@ func (s *surface) showPopup(menu objc.ID, p driver.Point, id uint32) {
 	menu.Send(selRelease)
 	// The chosen item's action is sent before the menu returns.
 	s.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: id})
-	next := s.nextPopups
-	s.nextPopups = nil
-	for _, fn := range next {
-		apple.OnMain(fn)
-	}
+	s.drainNextPopups()
 }
 
 // closePopup closes the context menu that tracks, if any.
