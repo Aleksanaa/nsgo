@@ -2526,10 +2526,10 @@ func (w *window) moveOffset(v *view, offset driver.Point) {
 }
 
 // wheel scrolls the innermost scroll view under at that can move in the
-// wheel's direction. dx and dy are GTK's scroll deltas in points. A
-// mouse wheel's turns ease there (wheelEase) unless the user turned
+// wheel's direction. dx and dy are GTK's scroll deltas: wheel notches when
+// notches is set, else touchpad points. A mouse wheel's turns ease there (wheelEase) unless the user turned
 // animation effects off; a touchpad's follow the fingers.
-func (w *window) wheel(at driver.Point, dx, dy float64, eased bool) {
+func (w *window) wheel(at driver.Point, dx, dy float64, notches bool) {
 	root := w.view(w.root)
 	if root == nil {
 		return
@@ -2540,16 +2540,16 @@ func (w *window) wheel(at driver.Point, dx, dy float64, eased bool) {
 			return v.kind == driver.KindScroll || v.kind == driver.KindInput && v.textView != 0
 		}, nil)
 		if n := len(hitScrolls); n > 0 && hitScrolls[n-1].kind == driver.KindInput {
-			if w.wheelInput(hitScrolls[n-1], dy) {
+			if w.wheelInput(hitScrolls[n-1], dy, notches) {
 				return
 			}
 		}
 	}
 	under := scrollsAt(root, at, nil)
-	if eased && dx == 0 && wheelSideways(under, dy) {
+	if notches && dx == 0 && wheelSideways(under, dy) {
 		dx, dy = dy, 0
 	}
-	if eased && !w.motionReduced() {
+	if notches && !w.motionReduced() {
 		w.wheelEase(under, dx, dy)
 		return
 	}
@@ -2558,22 +2558,23 @@ func (w *window) wheel(at driver.Point, dx, dy float64, eased bool) {
 			continue
 		}
 		offset := v.offset
+		d := v.wheelDelta(dx, dy, notches)
 		if v.scroll.Zooms() {
 			if dx == 0 && dy == 0 {
 				continue
 			}
-			offset.X += driver.Points(dx)
-			offset.Y += driver.Points(dy)
+			offset.X += d.X
+			offset.Y += d.Y
 		} else if v.scroll.Horizontal {
 			if dx == 0 {
 				continue
 			}
-			offset.X += driver.Points(dx)
+			offset.X += d.X
 		} else {
 			if dy == 0 {
 				continue
 			}
-			offset.Y += driver.Points(dy)
+			offset.Y += d.Y
 		}
 		from := v.offset
 		w.stopWheelScrolls(under, v)
@@ -2600,9 +2601,9 @@ func wheelSideways(under []*view, dy float64) bool {
 		if v.scroll.Behavior.NoScroll {
 			continue
 		}
-		d := driver.Point{Y: driver.Points(dy)}
+		d := v.wheelDelta(0, dy, true)
 		if v.scroll.Horizontal && !v.scroll.Zooms() {
-			d = driver.Point{X: driver.Points(dy)}
+			d = v.wheelDelta(dy, 0, true)
 		}
 		base, _ := scrollbar.WheelBase(&v.scroll, v.frame.Size, v.size, v.zoomScale(), v.offset, v.wheeling, d, false)
 		to := base

@@ -2052,15 +2052,16 @@ func TestWheelEasesNotchesAndCarriesScrollBy(t *testing.T) {
 	scroll.offset.Y = 1000
 	at := driver.Point{X: 150, Y: 200}
 
-	w.wheel(at, 0, 48, true)
-	w.wheel(at, 0, 48, true)
+	// A notch over the 400-point view moves 400^(2/3) ≈ 54 points.
+	w.wheel(at, 0, 1, true)
+	w.wheel(at, 0, 1, true)
 	m := scroll.wheeling
-	if m == nil || scroll.offset.Y != 1000 || m.From.Y != 1000 || m.To.Y != 1096 {
-		t.Fatalf("two notches: offset %v, motion %+v; want 1000 easing to 1096", scroll.offset.Y, m)
+	if m == nil || scroll.offset.Y != 1000 || m.From.Y != 1000 || m.To.Y != 1108 {
+		t.Fatalf("two notches: offset %v, motion %+v; want 1000 easing to 1108", scroll.offset.Y, m)
 	}
 	w.step(scroll, m.Start.Add(100*time.Millisecond))
-	if y := scroll.offset.Y; y <= 1000 || y >= 1096 {
-		t.Fatalf("mid-ease offset = %v, want between 1000 and 1096", y)
+	if y := scroll.offset.Y; y <= 1000 || y >= 1108 {
+		t.Fatalf("mid-ease offset = %v, want between 1000 and 1108", y)
 	}
 	scroll.size.Height += 960
 	w.scrollBy(scroll, driver.Point{Y: 960})
@@ -2068,16 +2069,16 @@ func TestWheelEasesNotchesAndCarriesScrollBy(t *testing.T) {
 		t.Fatal("the ease ended early")
 	}
 	w.step(scroll, m.Start.Add(scrollbar.Animation))
-	if scroll.wheeling != nil || scroll.offset.Y != 2056 {
-		t.Fatalf("after rows landed above, the ease ended at %v (motion %+v), want 2056", scroll.offset.Y, scroll.wheeling)
+	if scroll.wheeling != nil || scroll.offset.Y != 2068 {
+		t.Fatalf("after rows landed above, the ease ended at %v (motion %+v), want 2068", scroll.offset.Y, scroll.wheeling)
 	}
 
-	w.wheel(at, 0, 48, true)
+	w.wheel(at, 0, 1, true)
 	w.step(scroll, scroll.wheeling.Start.Add(50*time.Millisecond))
 	shown := scroll.offset.Y
-	w.wheel(at, 0, -48, true)
-	if m := scroll.wheeling; m == nil || m.From.Y != shown || m.To.Y != shown-48 {
-		t.Fatalf("reversed notch = %+v, want %v easing to %v", m, shown, shown-48)
+	w.wheel(at, 0, -1, true)
+	if m := scroll.wheeling; m == nil || m.From.Y != shown || m.To.Y != shown-54 {
+		t.Fatalf("reversed notch = %+v, want %v easing to %v", m, shown, shown-54)
 	}
 
 	w.wheel(at, 0, 10, false)
@@ -2102,14 +2103,16 @@ func TestWheelNotchesPassOnAtThePendingEdge(t *testing.T) {
 	w.views = append(w.views, inner)
 	at := driver.Point{X: 150, Y: 50}
 
-	w.wheel(at, 0, 48, true)
-	w.wheel(at, 0, 48, true)
+	// Notches move the 100-point inner view 22 points and the outer 54.
+	w.wheel(at, 0, 1, true)
+	w.wheel(at, 0, 1, true)
+	w.wheel(at, 0, 1, true)
 	if inner.wheeling == nil || inner.wheeling.To.Y != 50 || outer.wheeling != nil {
 		t.Fatalf("inner motion %+v, outer motion %+v; want only the inner easing to its end at 50", inner.wheeling, outer.wheeling)
 	}
-	w.wheel(at, 0, 48, true)
-	if outer.wheeling == nil || outer.wheeling.To.Y != 48 || inner.wheeling == nil {
-		t.Fatalf("outer motion %+v, inner motion %+v; want the outer easing to 48 while the inner goes on", outer.wheeling, inner.wheeling)
+	w.wheel(at, 0, 1, true)
+	if outer.wheeling == nil || outer.wheeling.To.Y != 54 || inner.wheeling == nil {
+		t.Fatalf("outer motion %+v, inner motion %+v; want the outer easing to 54 while the inner goes on", outer.wheeling, inner.wheeling)
 	}
 
 	// Once inner has settled at its bottom edge while outer still eases down,
@@ -2125,16 +2128,16 @@ func TestWheelNotchesPassOnAtThePendingEdge(t *testing.T) {
 	w.views = append(w.views, horiz)
 	inner.wheeling = nil
 	inner.offset.Y = 50
-	w.wheel(at, 48, 0, true) // start horizontal ease
+	w.wheel(at, 1, 0, true) // start horizontal ease
 	if horiz.wheeling == nil {
 		t.Fatal("horizontal view did not start easing")
 	}
-	w.wheel(at, 0, -48, true) // reverse vertically
+	w.wheel(at, 0, -1, true) // reverse vertically
 	if outer.wheeling != nil {
 		t.Fatalf("outer wheeling = %+v after vertical reversal, want stopped", outer.wheeling)
 	}
-	if inner.wheeling == nil || inner.wheeling.To.Y != 2 {
-		t.Fatalf("inner wheeling = %+v, want easing up to 2", inner.wheeling)
+	if inner.wheeling == nil || inner.wheeling.To.Y != 28 {
+		t.Fatalf("inner wheeling = %+v, want easing up to 28", inner.wheeling)
 	}
 	if horiz.wheeling == nil {
 		t.Fatal("vertical reversal stopped an unrelated horizontal ease")
@@ -2281,16 +2284,16 @@ func TestWheelTurnsSidewaysRow(t *testing.T) {
 	w.views = append(w.views, row)
 	at := driver.Point{X: 150, Y: 50}
 
-	w.wheel(at, 0, 48, true)
+	w.wheel(at, 0, 1, true)
 	if list.wheeling == nil || row.wheeling != nil {
 		t.Fatalf("list motion %+v, row motion %+v; want the list to take the wheel", list.wheeling, row.wheeling)
 	}
 
 	list.wheeling = nil
 	list.size.Height = 400 // nothing to scroll vertically
-	w.wheel(at, 0, 48, true)
-	if row.wheeling == nil || row.wheeling.To.X != 48 || list.wheeling != nil {
-		t.Fatalf("row motion %+v, list motion %+v; want the row easing to 48", row.wheeling, list.wheeling)
+	w.wheel(at, 0, 1, true)
+	if row.wheeling == nil || row.wheeling.To.X != 45 || list.wheeling != nil {
+		t.Fatalf("row motion %+v, list motion %+v; want the row easing to 45", row.wheeling, list.wheeling)
 	}
 
 	row.wheeling = nil
