@@ -319,6 +319,7 @@ func TestAndroidHandshakeAndMultiSurfaceLifecycle(t *testing.T) {
 	args := []string{
 		"-d", classes,
 		"java/dev/oneo/nsgo/Protocol.java",
+		"java/dev/oneo/nsgo/NsgoBillingBridge.java",
 		"java/dev/oneo/nsgo/NsgoEngine.java",
 		"java/dev/oneo/nsgo/TextCache.java",
 		"java/dev/oneo/nsgo/ViewAttachment.java",

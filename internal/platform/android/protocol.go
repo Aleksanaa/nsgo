@@ -626,6 +626,7 @@ func readEnvironment(r *reader) driver.Environment {
 	env.OtherAudioPlaying = readAudioEnvironmentTail(r)
 	sixth := readSixthCapabilities(r)
 	env.WideColor = sixth&capWideColor != 0
+	env.Purchases = purchasesSupported(third, sixth)
 	return env
 }
 
@@ -708,6 +709,7 @@ func readAudioEnvironmentTail(r *reader) bool {
 // capImageStill is the sixth capability byte's bit for a runtime that reads bit 1 of ITEM_IMAGE's flags byte as ImageConfig.Still and decodes only frame 0 when set (Protocol.CAP_IMAGE_STILL).
 // capDeviceCredential is the sixth capability byte's bit for a runtime that reads the trailing flags byte on ITEM_BIOMETRIC_AVAILABILITY (device-credential availability) and ITEM_BIOMETRIC_AUTHENTICATE (allow device credential fallback) (Protocol.CAP_DEVICE_CREDENTIAL).
 // capHeaderSearch is the sixth capability byte's bit for a runtime that reads bit 1 of ITEM_SCREEN's second flags byte and the trailing header search configuration for Header.java's expandable Material SearchView (Protocol.CAP_HEADER_SEARCH).
+// capPurchases is the sixth capability byte's bit for an embedded runtime with an NsgoBillingBridge registered that reads extPurchase (Protocol.CAP_PURCHASES).
 const (
 	capCompressedETC2   = 1
 	capCompressedASTC   = 2
@@ -716,6 +718,7 @@ const (
 	capImageStill       = 16
 	capDeviceCredential = 32
 	capHeaderSearch     = 64
+	capPurchases        = 128
 )
 
 // filterDeviceCredentials keeps device-credential availability requests from a
@@ -822,6 +825,11 @@ func nowPlayingSupported(third, fifth byte) bool {
 // ageSignalsSupported reports whether a runtime with these third and fifth capability bytes answers extAgeSignals.
 func ageSignalsSupported(third, fifth byte) bool {
 	return fifth&capAgeSignals != 0 && third&capExtendedMessages != 0
+}
+
+// purchasesSupported reports whether an embedded runtime with these third and sixth capability bytes has a billing bridge and reads extPurchase.
+func purchasesSupported(third, sixth byte) bool {
+	return sixth&capPurchases != 0 && third&capExtendedMessages != 0
 }
 
 // attestSupported reports whether a runtime with these third and fifth capability bytes handles Play Integrity attestation over extAttest.

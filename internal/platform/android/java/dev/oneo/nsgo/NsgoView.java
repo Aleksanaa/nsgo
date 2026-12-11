@@ -159,6 +159,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private Audio audio;
     // The first view owns the app's MediaSession for Now Playing.
     private NowPlaying nowPlaying;
+    /** Billing bridge registered before this view creates or attaches to an NsgoEngine. */
+    private NsgoBillingBridge pendingBillingBridge;
     /** The surface this view shows: 0 for the primary surface, 1..SURFACE_CLIENT_BASE-1 for Go overlays, or >= SURFACE_CLIENT_BASE for independent attached surfaces. */
     private int surface;
     final CanvasImages<CanvasNode.Picture> canvasImages = new CanvasImages<>(this::requestCanvasImage, CanvasNode.Picture::dispose, ui::post);
@@ -693,6 +695,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             if (engine == null) {
                 engine = new NsgoEngine(getContext());
                 ownsEngine = true;
+                if (pendingBillingBridge != null) {
+                    engine.setBillingBridge(pendingBillingBridge);
+                }
             }
             // An engine whose process ended stays ended: a host decides whether to make another.
             if (engine.canStart()) {
@@ -978,6 +983,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (needAttach) {
             engine = next;
             ownsEngine = false;
+            if (pendingBillingBridge != null && !next.hasBillingBridge()) {
+                next.setBillingBridge(pendingBillingBridge);
+            }
             if (next.canStart()) {
                 next.attachSurface(surface, this);
             }
@@ -1231,6 +1239,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     /**
+     * Installs or removes the host's in-app billing bridge (Google Play Billing).
+     * When attached to an NsgoEngine, registers it on that engine; otherwise applies
+     * it when this view creates its engine on start. Pass null to remove the bridge.
+     */
+    public void setBillingBridge(NsgoBillingBridge bridge) {
+        pendingBillingBridge = bridge;
+        if (engine != null) {
+            engine.setBillingBridge(bridge);
+        }
+    }
+
+    /**
      * Registers a component of the host's for this view's app, which shows
      * it with a Native element of name. Names under nsgo/ are NSGo's own.
      */
@@ -1324,6 +1344,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                                     Attestation.handle(appContext, Arrays.copyOfRange(payload, 1, payload.length),
                                             report -> engine.write(Protocol.ATTEST_REPORT, report));
                                     return true;
+                                case Protocol.EXT_PURCHASE: {
+                                    byte[] copy = Arrays.copyOfRange(payload, 1, payload.length);
+                                    main.post(() -> Purchases.handle(
+                                            engine.getBillingBridge(),
+                                            engine::currentActivityFor,
+                                            copy,
+                                            report -> engine.write(Protocol.PURCHASE_REPLY, report)));
+                                    return true;
+                                }
                                 default:
                                     return false;
                             }
@@ -1489,6 +1518,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     @Override
     public void onMediaPlaybackEnded() {
         ui.post(this::keeperEnded);
+    }
+
+    @Override
+    public Activity currentActivity() {
+        return activity();
+    }
+
+    @Override
+    public void onBillingBridgeChanged() {
+        ui.post(() -> {
+            if (!hostStopped && attached) environment();
+        });
     }
 
     /**
@@ -1909,6 +1950,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 });
                 break;
             }
+            case Protocol.EXT_PURCHASE: {
+                byte[] copy = Arrays.copyOfRange(payload, 1, payload.length);
+                ui.post(() -> {
+                    if (hostStopped) return;
+                    Purchases.handle(
+                            engine != null ? engine.getBillingBridge() : null,
+                            surfaceId -> engine != null ? engine.currentActivityFor(surfaceId) : activity(),
+                            copy,
+                            report -> write(Protocol.PURCHASE_REPLY, report));
+                });
+                break;
+            }
             default:
                 Log.w(TAG, "unknown extended message " + kind);
         }
@@ -2109,15 +2162,17 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | (switchControl ? Protocol.A11Y_SWITCH_CONTROL : 0));
             // Optional trailing audio state byte: whether another app's music is active (AudioManager.isMusicActive).
             d.writeByte(Audio.otherAudioPlaying(getContext()) ? 1 : 0);
-            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC, Protocol.CAP_WIDE_COLOR, Protocol.CAP_SCROLL_TARGET, Protocol.CAP_IMAGE_STILL, Protocol.CAP_DEVICE_CREDENTIAL and Protocol.CAP_HEADER_SEARCH.
+            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC, Protocol.CAP_WIDE_COLOR, Protocol.CAP_SCROLL_TARGET, Protocol.CAP_IMAGE_STILL, Protocol.CAP_DEVICE_CREDENTIAL, Protocol.CAP_HEADER_SEARCH and Protocol.CAP_PURCHASES.
             boolean wideColor = Build.VERSION.SDK_INT >= 26 && config.isScreenWideColorGamut();
+            boolean hasPurchases = engine != null && engine.hasBillingBridge();
             d.writeByte((GpuView.available(getContext()) ? Protocol.CAP_COMPRESSED_ETC2 : 0)
                     | (CompressedCanvasBlitter.supportsASTC(getContext()) ? Protocol.CAP_COMPRESSED_ASTC : 0)
                     | (wideColor ? Protocol.CAP_WIDE_COLOR : 0)
                     | Protocol.CAP_SCROLL_TARGET
                     | Protocol.CAP_IMAGE_STILL
                     | Protocol.CAP_DEVICE_CREDENTIAL
-                    | Protocol.CAP_HEADER_SEARCH);
+                    | Protocol.CAP_HEADER_SEARCH
+                    | (hasPurchases ? Protocol.CAP_PURCHASES : 0));
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

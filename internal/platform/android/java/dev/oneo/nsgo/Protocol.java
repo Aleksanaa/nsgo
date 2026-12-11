@@ -175,6 +175,8 @@ final class Protocol {
                 return true;
             case EXT_ENGINE_HANDSHAKE:
                 return true;
+            case EXT_PURCHASE:
+                return true;
             default:
                 return false;
         }
@@ -287,6 +289,8 @@ final class Protocol {
     static final int EXT_AUDIO_OBSERVE = 20;
     /** Answers ENGINE_HANDSHAKE with negotiated protocol version, feature bitmap or rejection reason (handshake.go). */
     static final int EXT_ENGINE_HANDSHAKE = 21;
+    /** Carries an in-app purchase request as JSON to the embedded host's NsgoBillingBridge (purchases.go, Purchases), answered by PURCHASE_REPLY. */
+    static final int EXT_PURCHASE = 22;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -426,6 +430,8 @@ final class Protocol {
     static final int CAP_DEVICE_CREDENTIAL = 32;
     /** The environment's sixth capability byte's bit for a runtime that reads bit 1 of ITEM_SCREEN's second flags byte and the trailing header search configuration (capHeaderSearch in protocol.go). */
     static final int CAP_HEADER_SEARCH = 64;
+    /** The environment's sixth capability byte's bit for an embedded runtime with an NsgoBillingBridge registered (capPurchases in protocol.go). */
+    static final int CAP_PURCHASES = 128;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;
@@ -543,6 +549,8 @@ final class Protocol {
     static final int MEMORY_PRESSURE = 47;
     /** Startup engine protocol handshake: version, minimum supported version, engine ID and feature bitmap (handshake.go). */
     static final int ENGINE_HANDSHAKE = 48;
+    /** Answers EXT_PURCHASE or delivers an unsolicited transaction update as JSON (Purchases, purchases.go). */
+    static final int PURCHASE_REPLY = 49;
 
     // MemoryPressure levels, matching driver.MemoryPressure.
     static final int MEMORY_PRESSURE_WARNING = 1;

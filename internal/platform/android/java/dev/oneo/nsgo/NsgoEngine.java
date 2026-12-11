@@ -1,5 +1,6 @@
 package dev.oneo.nsgo;
 
+import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.ComponentCallbacks2;
 import android.content.Context;
@@ -63,6 +64,12 @@ public final class NsgoEngine {
 
         /** A mediaPlayback foreground service session ended. */
         default void onMediaPlaybackEnded() {}
+
+        /** Returns the Activity currently hosting this surface, or null if none. */
+        default Activity currentActivity() { return null; }
+
+        /** Called when the engine's billing bridge is installed or removed. */
+        default void onBillingBridgeChanged() {}
     }
 
     /**
@@ -85,6 +92,8 @@ public final class NsgoEngine {
     private final ConcurrentHashMap<Integer, AtomicLong> surfaceGenerations = new ConcurrentHashMap<>();
     private final AtomicInteger nextClientSurface = new AtomicInteger(Protocol.SURFACE_CLIENT_BASE);
     private volatile ProcessHandler processHandler;
+    private volatile NsgoBillingBridge billingBridge;
+    private final ArrayList<byte[]> pendingPurchaseUpdates = new ArrayList<>();
     /** Active log sink while a view is attached or draining stderr at process exit; cleared immediately on detach. */
     private volatile Listener logRecipient;
 
@@ -140,6 +149,86 @@ public final class NsgoEngine {
     /** Reports whether opt-in native state checkpointing is allowed on this engine. */
     public boolean isStateCheckpointingEnabled() {
         return stateStore.isEnabled();
+    }
+
+    /**
+     * Installs or removes the host's in-app billing bridge (Google Play Billing).
+     * Safe to call before or after the engine starts. While a bridge is installed,
+     * attached views advertise Env.CanPurchase() = true and forward core purchase
+     * requests and asynchronous transaction updates through it. Pass null to remove.
+     */
+    public void setBillingBridge(NsgoBillingBridge bridge) {
+        NsgoBillingBridge prev;
+        List<Listener> listeners = null;
+        synchronized (this) {
+            if (closed || billingBridge == bridge) return;
+            prev = billingBridge;
+            billingBridge = bridge;
+            if (bridge == null) {
+                pendingPurchaseUpdates.clear();
+            }
+            if (!surfaces.isEmpty()) {
+                listeners = snapshotListeners();
+            }
+        }
+        if (prev != null) {
+            prev.setTransactionUpdateListener(null);
+        }
+        if (bridge != null) {
+            bridge.setTransactionUpdateListener(tx -> emitPurchaseUpdate(bridge, tx));
+        }
+        if (listeners != null) {
+            for (Listener l : listeners) {
+                l.onBillingBridgeChanged();
+            }
+        }
+    }
+
+    /** Returns the currently registered billing bridge, or null when none is installed. */
+    public NsgoBillingBridge getBillingBridge() {
+        return billingBridge;
+    }
+
+    /** Reports whether an embedded billing bridge is currently installed on this engine. */
+    boolean hasBillingBridge() {
+        return billingBridge != null;
+    }
+
+    /** Returns the live Activity for surfaceId (or any attached surface), without retaining it. */
+    Activity currentActivityFor(int surfaceId) {
+        Listener target = surfaceListener(surfaceId);
+        if (target != null) {
+            Activity a = target.currentActivity();
+            if (a != null) return a;
+        }
+        Listener fallback = anyListener();
+        return fallback != null ? fallback.currentActivity() : null;
+    }
+
+    private void emitPurchaseUpdate(NsgoBillingBridge source, NsgoBillingBridge.Transaction tx) {
+        if (tx == null) return;
+        byte[] encoded = Purchases.encodeUpdate(tx);
+        if (encoded == null) return;
+        synchronized (this) {
+            if (closed || billingBridge != source) return;
+            if (out == null) {
+                pendingPurchaseUpdates.add(encoded);
+                return;
+            }
+        }
+        write(Protocol.PURCHASE_REPLY, encoded);
+    }
+
+    private void flushPendingPurchaseUpdates() {
+        List<byte[]> queued;
+        synchronized (this) {
+            if (pendingPurchaseUpdates.isEmpty() || out == null || closed) return;
+            queued = new ArrayList<>(pendingPurchaseUpdates);
+            pendingPurchaseUpdates.clear();
+        }
+        for (byte[] update : queued) {
+            write(Protocol.PURCHASE_REPLY, update);
+        }
     }
 
     /** Overrides protocol bounds for compatibility matrix tests before start. */
@@ -208,6 +297,7 @@ public final class NsgoEngine {
         sendHandshake();
         watchTimeZone();
         watchMemory();
+        flushPendingPurchaseUpdates();
         liveActions.put(liveActionToken, this);
     }
 
@@ -221,6 +311,7 @@ public final class NsgoEngine {
         sendHandshake();
         watchTimeZone();
         watchMemory();
+        flushPendingPurchaseUpdates();
     }
 
     private void sendHandshake() {
@@ -498,6 +589,7 @@ public final class NsgoEngine {
     public void destroy() {
         List<Listener> idle = null;
         ProcessHandler handler = null;
+        NsgoBillingBridge detachedBridge = null;
         // Its recording's file is finished, for the next process to hear of.
         RecordingService.ownerEnded(this);
         BackgroundDownloadService.ownerEnded(this);
@@ -506,6 +598,9 @@ public final class NsgoEngine {
         synchronized (this) {
             if (closed) return;
             closed = true;
+            detachedBridge = billingBridge;
+            billingBridge = null;
+            pendingPurchaseUpdates.clear();
             liveActions.remove(liveActionToken, this);
             if (socket != null) AndroidHostDev.closeSocket(socket);
             text.close();
@@ -530,6 +625,7 @@ public final class NsgoEngine {
                 processHandler = null;
             }
         }
+        if (detachedBridge != null) detachedBridge.setTransactionUpdateListener(null);
         if (handler != null) handler.onEngineClosed();
         if (idle != null) {
             for (Listener l : idle) l.onProcessEnded(null);
@@ -648,17 +744,22 @@ public final class NsgoEngine {
         MediaPlaybackService.ownerEnded(this);
         List<Listener> attached;
         ProcessHandler handler;
+        NsgoBillingBridge detachedBridge;
         synchronized (this) {
             if (socket != null) AndroidHostDev.closeSocket(socket);
             attached = snapshotListeners();
             surfaces.clear();
             handler = processHandler;
             processHandler = null;
+            detachedBridge = billingBridge;
+            billingBridge = null;
+            pendingPurchaseUpdates.clear();
             out = null;
             liveActions.remove(liveActionToken, this);
             unwatchTimeZone();
             unwatchMemory();
         }
+        if (detachedBridge != null) detachedBridge.setTransactionUpdateListener(null);
         if (handler != null) handler.onEngineClosed();
         if (failure != null && testRun != null && !testRun.isEmpty()) {
             dispatchLog("nsgo-test-error " + testRun + " " + failure.getMessage());

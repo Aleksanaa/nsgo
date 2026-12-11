@@ -160,6 +160,8 @@ const (
 	msgMemoryPressure = 47
 	// msgEngineHandshake is Java's startup greeting exchanging protocol version, minimum version, engine ID and feature bitmap (handshake.go).
 	msgEngineHandshake = 48
+	// msgPurchaseReply answers extPurchase or delivers an unsolicited transaction update as JSON (Purchases.java, purchases.go).
+	msgPurchaseReply = 49
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -198,6 +200,8 @@ const (
 	extAudioObserve = 20
 	// extEngineHandshake answers msgEngineHandshake with the negotiated protocol version, feature bitmap or rejection reason (handshake.go).
 	extEngineHandshake = 21
+	// extPurchase sends an in-app purchase request as JSON to the embedded host's NsgoBillingBridge (purchases.go, Purchases.java), answered by msgPurchaseReply.
+	extPurchase = 22
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -298,6 +302,9 @@ type surface struct {
 	imageStillCap       atomic.Bool
 	deviceCredentialCap atomic.Bool
 	headerSearchCap     atomic.Bool
+	purchasesCap        atomic.Bool
+	purchasePendingMu   sync.Mutex
+	purchasePending     [][]byte
 	nowPlaying          nowPlayingState
 	// perf measures the surface when an app or test asks (-fps).
 	perf *performance
@@ -768,6 +775,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.deviceCredentialCap.Store(sixth&capDeviceCredential != 0)
 			s.headerSearchCap.Store(sixth&capHeaderSearch != 0)
 			env.WideColor = sixth&capWideColor != 0
+			env.Purchases = purchasesSupported(third, sixth)
+			s.purchasesCap.Store(env.Purchases)
 			// The bulk hello waits for the first environment, which says whether the runtime reads extended messages: one that does not keeps both sides on complete messages (errNoExtendedMessages).
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
 				_ = s.sendExtended(extBulk, func(*writer) {})
@@ -876,6 +885,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			if fn, ok := andAgeSignalsReply.Get(); ok {
 				fn(s, payload)
 			}
+		case msgPurchaseReply:
+			s.receivePurchaseReply(payload)
 		case msgMemoryPressure:
 			if level, ok := readMemoryPressure(&r); ok {
 				s.dispatchTo(0, driver.Event{Kind: driver.EventMemoryPressure, Index: int(level)})
@@ -1978,7 +1989,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			it.Kind == driver.ItemRenderDrawing ||
 			it.Kind == driver.ItemDiskSpace || it.Kind == driver.ItemDiscovery ||
 			it.Kind == driver.ItemNowPlaying || it.Kind == driver.ItemAgeRange ||
-			it.Kind == driver.ItemTrimMemory ||
+			it.Kind == driver.ItemPurchase || it.Kind == driver.ItemTrimMemory ||
 			it.Kind == driver.ItemPermission && it.Permission().Name == driver.PermissionLocalNetwork
 	}
 	if slices.ContainsFunc(b.Items, outsideBatch) {
@@ -2011,6 +2022,16 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			case driver.ItemAgeRange:
 				if fn, ok := andAgeSignals.Get(); ok {
 					fn(s, v.id, it.Count)
+				}
+			case driver.ItemPurchase:
+				if fn, ok := andPurchases.Get(); ok {
+					fn(s, v.id, it.Count, it.Purchase())
+				} else {
+					s.dispatchTo(v.id, driver.Event{
+						Kind:  driver.EventPurchase,
+						Count: it.Count,
+						Data:  &driver.PurchaseAnswer{Error: driver.PurchasesUnavailable},
+					})
 				}
 			case driver.ItemTrimMemory:
 				imageload.Trim()
