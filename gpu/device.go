@@ -21,11 +21,12 @@ var (
 )
 
 type pendingTextureSource struct {
-	id   driver.GPUID
-	cx   *core.Scope
-	desc TextureDesc
-	src  core.ImageSource
-	done func(*Texture, error)
+	id         driver.GPUID
+	cx         *core.Scope
+	desc       TextureDesc
+	src        core.ImageSource
+	done       func(*Texture, error)
+	restoreTex *Texture
 }
 
 // Device owns persistent GPU resources and submits recorded command buffers
@@ -74,13 +75,14 @@ type Device struct {
 	timestampQueries map[driver.GPUID]*TimestampQuery
 
 	// Retained resource lists for opt-in automatic recreation after device loss. retainedMu guards every retained list so a frame that creates and closes resources cannot race a restore walking them.
-	retainedMu         sync.Mutex
-	retainedBuffers    []*Buffer
-	retainedTextures   []*Texture
-	retainedSamplers   []*Sampler
-	retainedLayouts    []*BindGroupLayout
-	retainedBindGroups []*BindGroup
-	retainedPipelines  []*Pipeline
+	retainedMu               sync.Mutex
+	retainedBuffers          []*Buffer
+	retainedTextures         []*Texture
+	retainedSamplers         []*Sampler
+	retainedLayouts          []*BindGroupLayout
+	retainedBindGroups       []*BindGroup
+	retainedPipelines        []*Pipeline
+	retainedComputePipelines []*ComputePipeline
 
 	// asyncPipelines tracks in-flight CreatePipelineAsync handles so Device.invalidate always unblocks their Done() channels and callbacks promptly.
 	asyncMu        sync.Mutex
@@ -395,6 +397,36 @@ func (d *Device) completeTextureSource(ev *driver.GPUEvent) {
 	}
 	d.opMu.Unlock()
 	if !ok {
+		return
+	}
+	if req.restoreTex != nil {
+		tex := req.restoreTex
+		if ev.ErrorCode != 0 || ev.ImageError != "" || ev.Message != "" {
+			if tex.dev == d && tex.epoch == d.generation {
+				tex.restorePending = false
+			}
+			return
+		}
+		if !d.alive() {
+			return
+		}
+		if tex.closed || tex.dev != d || tex.epoch != d.generation || tex.id != req.id {
+			if tex.closed {
+				d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyTexture, ID: req.id})
+				d.flushOpsOnly()
+			}
+			return
+		}
+		tex.restorePending = false
+		tex.desc.Dimension = Dim2D
+		tex.desc.Width = uint32(max(ev.Width, 1))
+		tex.desc.Height = uint32(max(ev.Height, 1))
+		tex.desc.Layers = 1
+		tex.desc.SampleCount = 1
+		tex.desc.MipLevels = max(ev.MipLevels, 1)
+		if d.enqueueTextureShadowOps(tex, tex.id) {
+			d.flushOpsOnly()
+		}
 		return
 	}
 	if ev.ErrorCode != 0 || ev.ImageError != "" || ev.Message != "" {
@@ -824,26 +856,477 @@ func (b *Buffer) Close() error {
 type retainedTextureWrite struct {
 	dst    TextureCopy
 	layout DataLayout
+	w, h   uint32
 	data   []byte
 }
 
+type textureSubresourceKey struct {
+	layer uint32
+	mip   uint32
+}
+
+type textureSubresourceShadow struct {
+	// data holds a flat, tightly-packed CPU copy of the subresource (uncompressed:
+	// mw*mh*md*bpp bytes; compressed: blocksX*blocksY*bytesPerBlock bytes).
+	// For non-source textures every WriteTexture blits into data in place, bounding
+	// CPU shadow memory to <= 1x the texture byte size. For source textures
+	// (t.source != nil), small overlays stay in overlays until they would exceed
+	// the subresource budget or entry limit, at which point they promote to
+	// data + mask (1 bit per texel) so unwritten source pixels stay untouched.
+	data         []byte
+	mask         []byte
+	maskedCount  int
+	overlays     []retainedTextureWrite
+	overlayBytes int
+}
+
+const maxSourceShadowOverlays = 64
+
 // Texture is a retained GPU 2D, cube, array, or depth texture.
 type Texture struct {
-	dev          *Device
-	id           driver.GPUID
-	epoch        uint32
-	desc         TextureDesc
-	retained     bool
-	retainedIdx  int
-	shadowWrites []retainedTextureWrite
-	source       *core.ImageSource
-	cleanup      func()
-	closed       bool
+	dev            *Device
+	id             driver.GPUID
+	epoch          uint32
+	desc           TextureDesc
+	retained       bool
+	retainedIdx    int
+	shadow         map[textureSubresourceKey]*textureSubresourceShadow
+	source         *core.ImageSource
+	restorePending bool
+	cleanup        func()
+	closed         bool
 	// external marks a texture from ImportTexture, which is only sampled.
 	external bool
 }
 
 func (t *Texture) retainedSlot() *int { return &t.retainedIdx }
+
+func (t *Texture) subresourceDims(mip uint32) (uint32, uint32, uint32) {
+	if t.desc.Dimension == Dim3D {
+		return MipSize3D(t.desc.Width, t.desc.Height, t.desc.Depth, mip)
+	}
+	mw, mh := MipSize(t.desc.Width, t.desc.Height, mip)
+	return mw, mh, 1
+}
+
+// textureByteSize returns the tight CPU byte size of all layers and mip levels in t.
+func (t *Texture) textureByteSize() uint64 {
+	if t == nil {
+		return 0
+	}
+	mips := max(t.desc.MipLevels, 1)
+	layers := max(t.desc.Layers, 1)
+	if t.desc.Dimension == Dim3D {
+		layers = 1
+	}
+	var total uint64
+	if t.desc.Format.IsCompressed() {
+		bw, bh := t.desc.Format.BlockSize()
+		bpb := driver.GPUTextureFormat(t.desc.Format).BytesPerBlock()
+		if bw == 0 || bh == 0 || bpb == 0 {
+			return 0
+		}
+		for mip := range mips {
+			mw, mh := MipSize(t.desc.Width, t.desc.Height, mip)
+			bx := (mw + bw - 1) / bw
+			by := (mh + bh - 1) / bh
+			total += uint64(layers) * uint64(bx) * uint64(by) * uint64(bpb)
+		}
+		return total
+	}
+	bpp := driver.GPUTextureFormat(t.desc.Format).BytesPerPixel()
+	if bpp == 0 {
+		bpp = 4
+	}
+	for mip := range mips {
+		mw, mh, md := t.subresourceDims(mip)
+		total += uint64(layers) * uint64(mw) * uint64(mh) * uint64(md) * uint64(bpp)
+	}
+	return total
+}
+
+// shadowByteSize returns the total CPU bytes currently held for t's retained writes.
+func (t *Texture) shadowByteSize() uint64 {
+	if t == nil {
+		return 0
+	}
+	var total uint64
+	for _, sub := range t.shadow {
+		total += uint64(len(sub.data)) + uint64(len(sub.mask))
+		for _, w := range sub.overlays {
+			total += uint64(len(w.data))
+		}
+	}
+	return total
+}
+
+func (t *Texture) ensureSubresourceShadow(key textureSubresourceKey) *textureSubresourceShadow {
+	if t.shadow == nil {
+		t.shadow = map[textureSubresourceKey]*textureSubresourceShadow{}
+	}
+	sub := t.shadow[key]
+	if sub == nil {
+		sub = &textureSubresourceShadow{}
+		t.shadow[key] = sub
+	}
+	return sub
+}
+
+func blit2DIntoShadow(sub *textureSubresourceShadow, mw, mh, bpp, ox, oy, copyW, copyH uint32, src []byte, srcStride uint64, withMask bool) {
+	copyRowBytes := uint64(copyW) * uint64(bpp)
+	for y := range copyH {
+		srcOff := uint64(y) * srcStride
+		dstOff := (uint64(oy+y)*uint64(mw) + uint64(ox)) * uint64(bpp)
+		copy(sub.data[dstOff:dstOff+copyRowBytes], src[srcOff:srcOff+copyRowBytes])
+		if withMask && sub.mask != nil {
+			rowBase := int(oy+y)*int(mw) + int(ox)
+			for x := range int(copyW) {
+				idx := rowBase + x
+				bit := byte(1 << (uint(idx) & 7))
+				if sub.mask[idx>>3]&bit == 0 {
+					sub.mask[idx>>3] |= bit
+					sub.maskedCount++
+				}
+			}
+		}
+	}
+	if withMask && sub.mask != nil && sub.maskedCount >= int(mw)*int(mh) {
+		sub.mask = nil
+	}
+}
+
+func (t *Texture) recordShadowWrite(dst TextureCopy, data []byte, layout DataLayout) {
+	mips := max(t.desc.MipLevels, 1)
+	layers := max(t.desc.Layers, 1)
+	if dst.MipLevel >= mips || dst.ArrayLayer >= layers || layout.Offset >= uint64(len(data)) {
+		return
+	}
+	src := data[layout.Offset:]
+	key := textureSubresourceKey{layer: dst.ArrayLayer, mip: dst.MipLevel}
+
+	if t.desc.Format.IsCompressed() {
+		bw, bh := t.desc.Format.BlockSize()
+		bpb := driver.GPUTextureFormat(t.desc.Format).BytesPerBlock()
+		if bw == 0 || bh == 0 || bpb == 0 {
+			return
+		}
+		mw, mh := MipSize(t.desc.Width, t.desc.Height, dst.MipLevel)
+		if dst.OriginX >= mw || dst.OriginY >= mh || dst.OriginX%bw != 0 || dst.OriginY%bh != 0 {
+			return
+		}
+		totalBX := (mw + bw - 1) / bw
+		totalBY := (mh + bh - 1) / bh
+		startBX := dst.OriginX / bw
+		startBY := dst.OriginY / bh
+		w := mw - dst.OriginX
+		h := mh - dst.OriginY
+		if layout.RowsPerImage > 0 && layout.RowsPerImage*bh < h {
+			h = layout.RowsPerImage * bh
+		}
+		copyBX := (w + bw - 1) / bw
+		bpr := uint64(layout.BytesPerRow)
+		if bpr == 0 {
+			bpr = uint64(copyBX) * uint64(bpb)
+		} else if bpr < uint64(copyBX)*uint64(bpb) {
+			copyBX = uint32(bpr / uint64(bpb))
+		}
+		copyRowBytes := uint64(copyBX) * uint64(bpb)
+		if copyBX == 0 || bpr == 0 || uint64(len(src)) < copyRowBytes {
+			return
+		}
+		maxBY := (h + bh - 1) / bh
+		copyBY := min(uint32((uint64(len(src))-copyRowBytes)/bpr)+1, maxBY)
+		if copyBY == 0 {
+			return
+		}
+		sub := t.ensureSubresourceShadow(key)
+		if sub.data == nil {
+			sub.data = make([]byte, uint64(totalBX)*uint64(totalBY)*uint64(bpb))
+		}
+		for by := range copyBY {
+			srcOff := uint64(by) * bpr
+			dstOff := (uint64(startBY+by)*uint64(totalBX) + uint64(startBX)) * uint64(bpb)
+			copy(sub.data[dstOff:dstOff+copyRowBytes], src[srcOff:srcOff+copyRowBytes])
+		}
+		return
+	}
+
+	bpp := driver.GPUTextureFormat(t.desc.Format).BytesPerPixel()
+	if bpp == 0 {
+		bpp = 4
+	}
+	mw, mh, md := t.subresourceDims(dst.MipLevel)
+	ox, oy := dst.OriginX, dst.OriginY
+	oz := uint32(0)
+	if t.desc.Dimension == Dim3D {
+		oz = dst.OriginZ
+	}
+	if ox >= mw || oy >= mh || oz >= md {
+		return
+	}
+	srcStride := uint64(layout.BytesPerRow)
+	if srcStride == 0 {
+		srcStride = uint64(mw-ox) * uint64(bpp)
+	}
+	copyW := uint32(min(srcStride/uint64(bpp), uint64(mw-ox)))
+	if copyW == 0 {
+		return
+	}
+	copyRowBytes := uint64(copyW) * uint64(bpp)
+	if uint64(len(src)) < copyRowBytes {
+		return
+	}
+	copyH := mh - oy
+	sliceRows := copyH
+	if layout.RowsPerImage > 0 {
+		sliceRows = layout.RowsPerImage
+		copyH = min(copyH, sliceRows)
+	}
+	if copyH == 0 {
+		return
+	}
+
+	if t.desc.Dimension == Dim3D {
+		sliceStride := srcStride * uint64(max(sliceRows, 1))
+		minSlice := uint64(copyH-1)*srcStride + copyRowBytes
+		if sliceStride == 0 || uint64(len(src)) < minSlice {
+			return
+		}
+		copyD := min(md-oz, uint32((uint64(len(src))-minSlice)/sliceStride)+1)
+		if copyD == 0 {
+			return
+		}
+		sub := t.ensureSubresourceShadow(key)
+		if sub.data == nil {
+			sub.data = make([]byte, uint64(mw)*uint64(mh)*uint64(md)*uint64(bpp))
+		}
+		for z := range copyD {
+			zSrc := uint64(z) * sliceStride
+			zDst := uint64(oz+z) * uint64(mw) * uint64(mh)
+			for y := range copyH {
+				srcOff := zSrc + uint64(y)*srcStride
+				dstOff := (zDst + uint64(oy+y)*uint64(mw) + uint64(ox)) * uint64(bpp)
+				copy(sub.data[dstOff:dstOff+copyRowBytes], src[srcOff:srcOff+copyRowBytes])
+			}
+		}
+		return
+	}
+
+	availRows := uint32((uint64(len(src))-copyRowBytes)/srcStride + 1)
+	copyH = min(copyH, availRows)
+	if copyH == 0 {
+		return
+	}
+
+	sub := t.ensureSubresourceShadow(key)
+	subSize := uint64(mw) * uint64(mh) * uint64(bpp)
+	if t.source == nil {
+		if sub.data == nil {
+			sub.data = make([]byte, subSize)
+		}
+		blit2DIntoShadow(sub, mw, mh, bpp, ox, oy, copyW, copyH, src, srcStride, false)
+		return
+	}
+
+	// Source texture overlay retention: preserve unwritten pixels from t.source.
+	if sub.data != nil {
+		blit2DIntoShadow(sub, mw, mh, bpp, ox, oy, copyW, copyH, src, srcStride, true)
+		return
+	}
+	if ox == 0 && oy == 0 && copyW == mw && copyH == mh {
+		sub.overlays = nil
+		sub.overlayBytes = 0
+		sub.mask = nil
+		sub.maskedCount = int(mw) * int(mh)
+		sub.data = make([]byte, subSize)
+		blit2DIntoShadow(sub, mw, mh, bpp, 0, 0, mw, mh, src, srcStride, false)
+		return
+	}
+	packed := make([]byte, uint64(copyH)*copyRowBytes)
+	for y := range copyH {
+		copy(packed[uint64(y)*copyRowBytes:uint64(y+1)*copyRowBytes], src[uint64(y)*srcStride:uint64(y)*srcStride+copyRowBytes])
+	}
+	kept := sub.overlays[:0]
+	sub.overlayBytes = 0
+	for _, prev := range sub.overlays {
+		if prev.dst.OriginX >= ox && prev.dst.OriginY >= oy &&
+			prev.dst.OriginX+prev.w <= ox+copyW && prev.dst.OriginY+prev.h <= oy+copyH {
+			continue
+		}
+		kept = append(kept, prev)
+		sub.overlayBytes += len(prev.data)
+	}
+	sub.overlays = kept
+	if uint64(sub.overlayBytes)+uint64(len(packed)) <= subSize && len(sub.overlays) < maxSourceShadowOverlays {
+		sub.overlays = append(sub.overlays, retainedTextureWrite{
+			dst: TextureCopy{
+				MipLevel:   dst.MipLevel,
+				ArrayLayer: dst.ArrayLayer,
+				OriginX:    ox,
+				OriginY:    oy,
+			},
+			layout: DataLayout{
+				BytesPerRow:  uint32(copyRowBytes),
+				RowsPerImage: copyH,
+			},
+			w:    copyW,
+			h:    copyH,
+			data: packed,
+		})
+		sub.overlayBytes += len(packed)
+		return
+	}
+	// Promote to flat backing buffer + 1-bit dirty mask to cap memory.
+	sub.data = make([]byte, subSize)
+	sub.mask = make([]byte, (uint64(mw)*uint64(mh)+7)/8)
+	sub.maskedCount = 0
+	for _, prev := range sub.overlays {
+		blit2DIntoShadow(sub, mw, mh, bpp, prev.dst.OriginX, prev.dst.OriginY, prev.w, prev.h, prev.data, uint64(prev.layout.BytesPerRow), true)
+	}
+	sub.overlays = nil
+	sub.overlayBytes = 0
+	blit2DIntoShadow(sub, mw, mh, bpp, ox, oy, copyW, copyH, packed, copyRowBytes, true)
+}
+
+func (d *Device) enqueueTextureShadowOps(t *Texture, id driver.GPUID) bool {
+	if t == nil || len(t.shadow) == 0 {
+		return false
+	}
+	keys := make([]textureSubresourceKey, 0, len(t.shadow))
+	for k := range t.shadow {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b textureSubresourceKey) int {
+		if a.layer != b.layer {
+			if a.layer < b.layer {
+				return -1
+			}
+			return 1
+		}
+		if a.mip < b.mip {
+			return -1
+		}
+		if a.mip > b.mip {
+			return 1
+		}
+		return 0
+	})
+
+	enqueued := false
+	for _, key := range keys {
+		sub := t.shadow[key]
+		if len(sub.overlays) > 0 {
+			for _, w := range sub.overlays {
+				d.enqueueOp(driver.GPUResourceOp{
+					Kind: driver.GPUOpWriteTexture,
+					ID:   id,
+					Data: slices.Clone(w.data),
+					TextureDst: driver.GPUTextureCopy{
+						Texture:    id,
+						MipLevel:   w.dst.MipLevel,
+						ArrayLayer: w.dst.ArrayLayer,
+						OriginX:    w.dst.OriginX,
+						OriginY:    w.dst.OriginY,
+						OriginZ:    w.dst.OriginZ,
+					},
+					DataLayout: driver.GPUDataLayout{
+						Offset:       w.layout.Offset,
+						BytesPerRow:  w.layout.BytesPerRow,
+						RowsPerImage: w.layout.RowsPerImage,
+					},
+				})
+				enqueued = true
+			}
+			continue
+		}
+		if len(sub.data) == 0 {
+			continue
+		}
+		if t.desc.Format.IsCompressed() {
+			bw, bh := t.desc.Format.BlockSize()
+			bpb := driver.GPUTextureFormat(t.desc.Format).BytesPerBlock()
+			mw, mh := MipSize(t.desc.Width, t.desc.Height, key.mip)
+			totalBX := (mw + bw - 1) / bw
+			totalBY := (mh + bh - 1) / bh
+			d.enqueueOp(driver.GPUResourceOp{
+				Kind: driver.GPUOpWriteTexture,
+				ID:   id,
+				Data: slices.Clone(sub.data),
+				TextureDst: driver.GPUTextureCopy{
+					Texture:    id,
+					MipLevel:   key.mip,
+					ArrayLayer: key.layer,
+				},
+				DataLayout: driver.GPUDataLayout{
+					BytesPerRow:  totalBX * bpb,
+					RowsPerImage: totalBY,
+				},
+			})
+			enqueued = true
+			continue
+		}
+		bpp := driver.GPUTextureFormat(t.desc.Format).BytesPerPixel()
+		if bpp == 0 {
+			bpp = 4
+		}
+		mw, mh, _ := t.subresourceDims(key.mip)
+		if sub.mask == nil {
+			d.enqueueOp(driver.GPUResourceOp{
+				Kind: driver.GPUOpWriteTexture,
+				ID:   id,
+				Data: slices.Clone(sub.data),
+				TextureDst: driver.GPUTextureCopy{
+					Texture:    id,
+					MipLevel:   key.mip,
+					ArrayLayer: key.layer,
+				},
+				DataLayout: driver.GPUDataLayout{
+					BytesPerRow:  mw * bpp,
+					RowsPerImage: mh,
+				},
+			})
+			enqueued = true
+			continue
+		}
+		// Partial dirty mask on a source texture: emit only dirty horizontal spans.
+		for y := range mh {
+			rowBase := int(y) * int(mw)
+			for x := uint32(0); x < mw; {
+				for x < mw && sub.mask[(rowBase+int(x))>>3]&(1<<(uint(rowBase+int(x))&7)) == 0 {
+					x++
+				}
+				if x >= mw {
+					break
+				}
+				x0 := x
+				for x < mw && sub.mask[(rowBase+int(x))>>3]&(1<<(uint(rowBase+int(x))&7)) != 0 {
+					x++
+				}
+				x1 := x
+				spanBytes := uint64(x1-x0) * uint64(bpp)
+				off := (uint64(y)*uint64(mw) + uint64(x0)) * uint64(bpp)
+				d.enqueueOp(driver.GPUResourceOp{
+					Kind: driver.GPUOpWriteTexture,
+					ID:   id,
+					Data: slices.Clone(sub.data[off : off+spanBytes]),
+					TextureDst: driver.GPUTextureCopy{
+						Texture:    id,
+						MipLevel:   key.mip,
+						ArrayLayer: key.layer,
+						OriginX:    x0,
+						OriginY:    y,
+					},
+					DataLayout: driver.GPUDataLayout{
+						BytesPerRow:  uint32(spanBytes),
+						RowsPerImage: 1,
+					},
+				})
+				enqueued = true
+			}
+		}
+	}
+	return enqueued
+}
 
 // ID returns the texture's numeric handle.
 func (t *Texture) ID() uint64 { return uint64(t.id) }
@@ -870,8 +1353,9 @@ func (t *Texture) Close() error {
 		return nil
 	}
 	t.closed = true
-	t.shadowWrites = nil
+	t.shadow = nil
 	t.source = nil
+	t.restorePending = false
 	unbind(&t.cleanup)
 	if t.dev != nil {
 		forgetRetained(&t.dev.retainedMu, &t.dev.retainedTextures, t)
@@ -1272,18 +1756,30 @@ func (d *Device) CreateTimestampQuery(cx *core.Scope, label string) (*TimestampQ
 
 // ComputePipeline is an immutable GPU compute shader pipeline.
 type ComputePipeline struct {
-	dev     *Device
-	id      driver.GPUID
-	epoch   uint32
-	desc    ComputePipelineDesc
-	cleanup func()
-	closed  bool
+	dev         *Device
+	id          driver.GPUID
+	epoch       uint32
+	desc        ComputePipelineDesc
+	retained    bool
+	retainedIdx int
+	cleanup     func()
+	closed      bool
 }
+
+func (p *ComputePipeline) retainedSlot() *int { return &p.retainedIdx }
 
 // ID returns the compute pipeline's numeric handle.
 func (p *ComputePipeline) ID() uint64 { return uint64(p.id) }
 
-// Valid reports whether p is open and bound to a live device at its current epoch. Compute pipelines are not restored after device loss; recreate them when Valid returns false.
+// Epoch returns the device epoch this compute pipeline currently belongs to.
+func (p *ComputePipeline) Epoch() uint32 {
+	if p == nil {
+		return 0
+	}
+	return p.epoch
+}
+
+// Valid reports whether p is open and bound to a live device at its current epoch.
 func (p *ComputePipeline) Valid() bool {
 	return p != nil && !p.closed && p.dev != nil && p.dev.alive() && p.epoch == p.dev.generation
 }
@@ -1295,6 +1791,9 @@ func (p *ComputePipeline) Close() error {
 	}
 	p.closed = true
 	unbind(&p.cleanup)
+	if p.dev != nil {
+		forgetRetained(&p.dev.retainedMu, &p.dev.retainedComputePipelines, p)
+	}
 	if p.dev != nil && p.dev.alive() && p.epoch == p.dev.generation {
 		p.dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyComputePipeline, ID: p.id})
 	}
@@ -2538,7 +3037,7 @@ func (d *Device) PrecompilePipelines(cx *core.Scope, descs []PipelineDesc, onDon
 	return pipes
 }
 
-// restoreRetainedFrom recreates all open retained resources from a previous lost Device onto d in dependency order (buffers -> textures -> samplers -> bind group layouts -> bind groups -> pipelines) so apps opting into retention continue rendering seamlessly after device or surface restoration.
+// restoreRetainedFrom recreates all open retained resources from a previous lost Device onto d in dependency order (buffers -> textures -> samplers -> bind group layouts -> bind groups -> render & compute pipelines) so apps opting into retention continue rendering seamlessly after device or surface restoration.
 func (d *Device) restoreRetainedFrom(prev *Device) {
 	if d == nil || prev == nil || !d.alive() {
 		return
@@ -2550,6 +3049,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 	prevLayouts := slices.Clone(prev.retainedLayouts)
 	prevBindGroups := slices.Clone(prev.retainedBindGroups)
 	prevPipelines := slices.Clone(prev.retainedPipelines)
+	prevComputePipelines := slices.Clone(prev.retainedComputePipelines)
 	prev.retainedMu.Unlock()
 
 	restoredBufs := map[*Buffer]bool{}
@@ -2578,28 +3078,24 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			continue
 		}
 		id := d.nextID()
-		dd := driver.GPUTextureDesc{
-			Label:       t.desc.Label,
-			Dimension:   driver.GPUTextureDimension(t.desc.Dimension),
-			Width:       t.desc.Width,
-			Height:      t.desc.Height,
-			Depth:       t.desc.Depth,
-			Layers:      t.desc.Layers,
-			MipLevels:   t.desc.MipLevels,
-			SampleCount: t.desc.SampleCount,
-			Format:      driver.GPUTextureFormat(t.desc.Format),
-			Usage:       driver.GPUTextureUsage(t.desc.Usage),
-		}
-		d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateTexture, ID: id, Texture: &dd})
 		if t.source != nil {
 			srcCopy := *t.source
 			if len(srcCopy.Data) > 0 {
 				srcCopy.Data = slices.Clone(srcCopy.Data)
 			}
-			d.enqueueOp(driver.GPUResourceOp{
+			reqID := textureSourceIDGen.Add(1)
+			d.opMu.Lock()
+			d.textureSources[reqID] = pendingTextureSource{
+				id:         id,
+				desc:       t.desc,
+				src:        srcCopy,
+				restoreTex: t,
+			}
+			d.pendingOps = append(d.pendingOps, driver.GPUResourceOp{
 				Kind: driver.GPUOpCreateTextureFromSource,
 				ID:   id,
 				TextureSource: &driver.GPUTextureSourceDesc{
+					RequestID:       reqID,
 					Source:          srcCopy,
 					Label:           t.desc.Label,
 					Format:          driver.GPUTextureFormat(t.desc.Format),
@@ -2609,26 +3105,23 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 					AlphaMode:       driver.GPUAlphaMode(t.desc.AlphaMode),
 				},
 			})
-		}
-		for _, w := range t.shadowWrites {
-			d.enqueueOp(driver.GPUResourceOp{
-				Kind: driver.GPUOpWriteTexture,
-				ID:   id,
-				Data: slices.Clone(w.data),
-				TextureDst: driver.GPUTextureCopy{
-					Texture:    id,
-					MipLevel:   w.dst.MipLevel,
-					ArrayLayer: w.dst.ArrayLayer,
-					OriginX:    w.dst.OriginX,
-					OriginY:    w.dst.OriginY,
-					OriginZ:    w.dst.OriginZ,
-				},
-				DataLayout: driver.GPUDataLayout{
-					Offset:       w.layout.Offset,
-					BytesPerRow:  w.layout.BytesPerRow,
-					RowsPerImage: w.layout.RowsPerImage,
-				},
-			})
+			d.opMu.Unlock()
+			t.restorePending = true
+		} else {
+			dd := driver.GPUTextureDesc{
+				Label:       t.desc.Label,
+				Dimension:   driver.GPUTextureDimension(t.desc.Dimension),
+				Width:       t.desc.Width,
+				Height:      t.desc.Height,
+				Depth:       t.desc.Depth,
+				Layers:      t.desc.Layers,
+				MipLevels:   t.desc.MipLevels,
+				SampleCount: t.desc.SampleCount,
+				Format:      driver.GPUTextureFormat(t.desc.Format),
+				Usage:       driver.GPUTextureUsage(t.desc.Usage),
+			}
+			d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateTexture, ID: id, Texture: &dd})
+			d.enqueueTextureShadowOps(t, id)
 		}
 		t.dev = d
 		t.id = id
@@ -2670,6 +3163,16 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			continue
 		}
 		for _, l := range p.desc.Layouts {
+			if l != nil && !l.closed {
+				neededLayouts[l] = true
+			}
+		}
+	}
+	for _, cp := range prevComputePipelines {
+		if cp == nil || cp.closed || !cp.retained {
+			continue
+		}
+		for _, l := range cp.desc.Layouts {
 			if l != nil && !l.closed {
 				neededLayouts[l] = true
 			}
@@ -2798,18 +3301,33 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		p.ready.Store(true)
 		keepRetained(&d.retainedMu, &d.retainedPipelines, p)
 	}
+
+	for _, cp := range prevComputePipelines {
+		if cp == nil || cp.closed || !cp.retained {
+			continue
+		}
+		dd, err := d.prepareComputePipelineDesc(cp.desc)
+		if err != nil {
+			continue
+		}
+		id := d.nextID()
+		d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateComputePipeline, ID: id, ComputePipeline: &dd})
+		cp.dev = d
+		cp.id = id
+		cp.epoch = d.generation
+		keepRetained(&d.retainedMu, &d.retainedComputePipelines, cp)
+	}
 }
 
-// CreateComputePipeline compiles and validates an immutable compute pipeline scoped to cx. Returns ErrUnsupported on devices where SupportsCompute() is false (such as WebGL 2 and OpenGL ES 3.0).
-func (d *Device) CreateComputePipeline(cx *core.Scope, desc ComputePipelineDesc) (*ComputePipeline, error) {
+func (d *Device) prepareComputePipelineDesc(desc ComputePipelineDesc) (driver.GPUComputePipelineDesc, error) {
 	if !d.alive() {
-		return nil, Error{Code: ErrDeviceLost, Message: "device is lost or disposed"}
+		return driver.GPUComputePipelineDesc{}, Error{Code: ErrDeviceLost, Message: "device is lost or disposed"}
 	}
 	if !d.features.Compute {
-		return nil, Error{Code: ErrUnsupported, Message: "compute shaders are not supported on this device (WebGL 2 / GLES 3.0 requires CPU or render-pass fallback)"}
+		return driver.GPUComputePipelineDesc{}, Error{Code: ErrUnsupported, Message: "compute shaders are not supported on this device (WebGL 2 / GLES 3.0 requires CPU or render-pass fallback)"}
 	}
 	if desc.Compute.Module == nil || !desc.Compute.Module.HasComputeEntry(desc.Compute.EntryPoint) {
-		return nil, Error{Code: ErrInvalidDescriptor, Message: "compute pipeline requires a valid @compute shader stage"}
+		return driver.GPUComputePipelineDesc{}, Error{Code: ErrInvalidDescriptor, Message: "compute pipeline requires a valid @compute shader stage"}
 	}
 	mod := desc.Compute.Module
 	ir := mod.ir
@@ -2817,43 +3335,63 @@ func (d *Device) CreateComputePipeline(cx *core.Scope, desc ComputePipelineDesc)
 		var err error
 		ir, err = mod.selectShaderIR("", "", desc.Compute.EntryPoint)
 		if err != nil {
-			return nil, err
+			return driver.GPUComputePipelineDesc{}, err
 		}
 	}
 	ws := ir.ComputeFunc.WorkgroupSize
 	if d.limits.MaxComputeWorkgroupSizeX > 0 && ws[0] > d.limits.MaxComputeWorkgroupSizeX {
-		return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("workgroup_size.x %d exceeds limit %d", ws[0], d.limits.MaxComputeWorkgroupSizeX)}
+		return driver.GPUComputePipelineDesc{}, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("workgroup_size.x %d exceeds limit %d", ws[0], d.limits.MaxComputeWorkgroupSizeX)}
 	}
 	if d.limits.MaxComputeWorkgroupSizeY > 0 && ws[1] > d.limits.MaxComputeWorkgroupSizeY {
-		return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("workgroup_size.y %d exceeds limit %d", ws[1], d.limits.MaxComputeWorkgroupSizeY)}
+		return driver.GPUComputePipelineDesc{}, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("workgroup_size.y %d exceeds limit %d", ws[1], d.limits.MaxComputeWorkgroupSizeY)}
 	}
 	if d.limits.MaxComputeWorkgroupSizeZ > 0 && ws[2] > d.limits.MaxComputeWorkgroupSizeZ {
-		return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("workgroup_size.z %d exceeds limit %d", ws[2], d.limits.MaxComputeWorkgroupSizeZ)}
+		return driver.GPUComputePipelineDesc{}, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("workgroup_size.z %d exceeds limit %d", ws[2], d.limits.MaxComputeWorkgroupSizeZ)}
 	}
 	if d.limits.MaxComputeInvocationsPerGroup > 0 && uint64(ws[0])*uint64(ws[1])*uint64(ws[2]) > uint64(d.limits.MaxComputeInvocationsPerGroup) {
-		return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("workgroup invocations %d exceed limit %d", uint64(ws[0])*uint64(ws[1])*uint64(ws[2]), d.limits.MaxComputeInvocationsPerGroup)}
+		return driver.GPUComputePipelineDesc{}, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("workgroup invocations %d exceed limit %d", uint64(ws[0])*uint64(ws[1])*uint64(ws[2]), d.limits.MaxComputeInvocationsPerGroup)}
 	}
 	if d.limits.MaxBindGroups > 0 && uint32(len(desc.Layouts)) > d.limits.MaxBindGroups {
-		return nil, Error{Code: ErrInvalidDescriptor, Message: "too many bind group layouts in compute pipeline"}
+		return driver.GPUComputePipelineDesc{}, Error{Code: ErrInvalidDescriptor, Message: "too many bind group layouts in compute pipeline"}
 	}
 	layoutIDs := make([]driver.GPUID, len(desc.Layouts))
 	for i, l := range desc.Layouts {
-		if l == nil || l.closed || l.dev != d {
-			return nil, Error{Code: ErrInvalidDescriptor, Message: "compute pipeline BindGroupLayout is nil or invalid"}
+		if l == nil || !l.Valid() || l.dev != d {
+			return driver.GPUComputePipelineDesc{}, Error{Code: ErrInvalidDescriptor, Message: "compute pipeline BindGroupLayout is nil or invalid"}
 		}
 		layoutIDs[i] = l.id
 	}
-	dd := driver.GPUComputePipelineDesc{
-		Label: desc.Label,
+	return driver.GPUComputePipelineDesc{
+		Label: debugLabel(desc.Label),
 		Compute: driver.GPUShaderStage{
 			IR:         ir,
 			EntryPoint: ir.ComputeEntry,
 		},
 		Layouts: layoutIDs,
+	}, nil
+}
+
+// CreateComputePipeline compiles and validates an immutable compute pipeline scoped to cx. Returns ErrUnsupported on devices where SupportsCompute() is false (such as WebGL 2 and OpenGL ES 3.0).
+func (d *Device) CreateComputePipeline(cx *core.Scope, desc ComputePipelineDesc) (*ComputePipeline, error) {
+	dd, err := d.prepareComputePipelineDesc(desc)
+	if err != nil {
+		return nil, err
 	}
+	desc.Layouts = slices.Clone(desc.Layouts)
 	id := d.nextID()
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateComputePipeline, ID: id, ComputePipeline: &dd})
-	cp := &ComputePipeline{dev: d, id: id, epoch: d.generation, desc: desc}
+	retained := desc.Retained || d.retainResources
+	cp := &ComputePipeline{
+		dev:         d,
+		id:          id,
+		epoch:       d.generation,
+		desc:        desc,
+		retained:    retained,
+		retainedIdx: -1,
+	}
+	if retained {
+		keepRetained(&d.retainedMu, &d.retainedComputePipelines, cp)
+	}
 	cp.cleanup = d.bindCleanup(cx, cp)
 	return cp, nil
 }
@@ -2884,33 +3422,18 @@ func (d *Device) WriteTexture(tex *Texture, dst TextureCopy, data []byte, layout
 	if !d.alive() || tex == nil || !tex.Valid() || tex.dev != d || tex.external || len(data) == 0 {
 		return
 	}
-	cloned := slices.Clone(data)
 	if tex.retained {
-		// Replace any earlier write to the exact same subresource/origin to bound memory.
-		replaced := false
-		for i := range tex.shadowWrites {
-			w := &tex.shadowWrites[i]
-			if w.dst.MipLevel == dst.MipLevel && w.dst.ArrayLayer == dst.ArrayLayer &&
-				w.dst.OriginX == dst.OriginX && w.dst.OriginY == dst.OriginY && w.dst.OriginZ == dst.OriginZ &&
-				len(w.data) == len(cloned) {
-				w.layout = layout
-				w.data = slices.Clone(cloned)
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			tex.shadowWrites = append(tex.shadowWrites, retainedTextureWrite{
-				dst:    dst,
-				layout: layout,
-				data:   slices.Clone(cloned),
-			})
+		tex.recordShadowWrite(dst, data, layout)
+		if tex.restorePending {
+			// Source restore is still decoding asynchronously; completeTextureSource
+			// replays tex.shadow strictly after source upload completes.
+			return
 		}
 	}
 	d.enqueueOp(driver.GPUResourceOp{
 		Kind: driver.GPUOpWriteTexture,
 		ID:   tex.id,
-		Data: cloned,
+		Data: slices.Clone(data),
 		TextureDst: driver.GPUTextureCopy{
 			Texture:    tex.id,
 			MipLevel:   dst.MipLevel,

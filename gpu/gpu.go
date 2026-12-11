@@ -748,9 +748,10 @@ type PipelineDesc struct {
 
 // ComputePipelineDesc configures Device.CreateComputePipeline.
 type ComputePipelineDesc struct {
-	Label   string
-	Compute ShaderStage
-	Layouts []*BindGroupLayout
+	Label    string
+	Compute  ShaderStage
+	Layouts  []*BindGroupLayout
+	Retained bool // opt in to automatic recreation after device loss
 }
 
 // LoadOp selects how an attachment is initialized at the start of a RenderPass.

@@ -635,6 +635,14 @@ func (b *Backend) execOp(op driver.GPUResourceOp) {
 		if op.Texture == nil {
 			return
 		}
+		if old, ok := b.textures[op.ID]; ok {
+			if old.isRB {
+				gl.Call("deleteRenderbuffer", old.glRB)
+			} else {
+				gl.Call("deleteTexture", old.glTex)
+			}
+			delete(b.textures, op.ID)
+		}
 		desc := *op.Texture
 		info := glFormatInfo(desc.Format)
 		samples := max(desc.SampleCount, 1)

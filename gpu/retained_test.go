@@ -1,6 +1,10 @@
 package gpu
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
 	"sync/atomic"
 	"testing"
 
@@ -204,10 +208,12 @@ fn cs_main() {}
 	}
 	if len(d.retainedBuffers) != 0 || len(d.retainedTextures) != 0 ||
 		len(d.retainedSamplers) != 0 || len(d.retainedLayouts) != 0 ||
-		len(d.retainedBindGroups) != 0 || len(d.retainedPipelines) != 0 {
-		t.Fatalf("retained lists not empty: bufs=%d texs=%d samps=%d layouts=%d bgs=%d pipes=%d",
+		len(d.retainedBindGroups) != 0 || len(d.retainedPipelines) != 0 ||
+		len(d.retainedComputePipelines) != 0 {
+		t.Fatalf("retained lists not empty: bufs=%d texs=%d samps=%d layouts=%d bgs=%d pipes=%d cpipes=%d",
 			len(d.retainedBuffers), len(d.retainedTextures), len(d.retainedSamplers),
-			len(d.retainedLayouts), len(d.retainedBindGroups), len(d.retainedPipelines))
+			len(d.retainedLayouts), len(d.retainedBindGroups), len(d.retainedPipelines),
+			len(d.retainedComputePipelines))
 	}
 }
 
@@ -354,5 +360,784 @@ func TestRepeatedDeviceLossKeepsTheScopeBounded(t *testing.T) {
 	}
 	if got := live.Load(); got != base {
 		t.Fatalf("live cleanups went from %d to %d over five losses", base, got)
+	}
+}
+
+func makeSolidTestPNG(t *testing.T, w, h int, c color.NRGBA) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// Retained compute pipelines (via ViewProps.RetainResources or ComputePipelineDesc.Retained)
+// survive device loss and restore together with their bind group layouts, and can dispatch
+// compute work immediately after restoration (#3836).
+func TestRetainedComputePipelineRestoredAcrossDeviceLoss(t *testing.T) {
+	const compWGSL = `
+@group(0) @binding(0) var<storage, read_write> outBuf: array<u32>;
+
+@compute @workgroup_size(1)
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+	outBuf[gid.x] = gid.x + 42u;
+}
+`
+	mod, err := CompileShader(ShaderDesc{Source: compWGSL})
+	if err != nil {
+		t.Fatalf("CompileShader: %v", err)
+	}
+
+	var (
+		curDev  *Device
+		storage *Buffer
+		layout  *BindGroupLayout
+		bg      *BindGroup
+		cp      *ComputePipeline
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return View(cx, ViewProps{
+			TestID:          "compute-loss",
+			RetainResources: true,
+			Style:           core.Style{Width: core.Pt(16), Height: core.Pt(16)},
+			OnReady: func(d *Device) {
+				curDev = d
+				if d.Epoch() > 1 {
+					return
+				}
+				var err error
+				storage, err = d.CreateBuffer(cx, BufferDesc{
+					Size:  16,
+					Usage: UsageStorage | UsageCopySrc,
+				})
+				if err != nil {
+					t.Errorf("CreateBuffer: %v", err)
+					return
+				}
+				layout, err = d.CreateBindGroupLayout(cx, []BindGroupLayoutEntry{
+					{Binding: 0, Visibility: StageCompute, Type: BindingStorage},
+				})
+				if err != nil {
+					t.Errorf("CreateBindGroupLayout: %v", err)
+					return
+				}
+				bg, err = d.CreateBindGroup(cx, layout, []BindGroupEntry{
+					{Binding: 0, Buffer: storage},
+				})
+				if err != nil {
+					t.Errorf("CreateBindGroup: %v", err)
+					return
+				}
+				cp, err = d.CreateComputePipeline(cx, ComputePipelineDesc{
+					Label:   "fill-42",
+					Compute: ShaderStage{Module: mod},
+					Layouts: []*BindGroupLayout{layout},
+				})
+				if err != nil {
+					t.Errorf("CreateComputePipeline: %v", err)
+				}
+			},
+		})
+	}, nsgotest.Size(16, 16))
+	app.Settle()
+
+	if cp == nil || !cp.Valid() || cp.Epoch() != 1 {
+		t.Fatalf("initial compute pipeline invalid: cp=%v", cp)
+	}
+
+	app.TriggerGPUDeviceLostWithReason("id:compute-loss", nsgotest.GPULostReset, "reset")
+	if cp.Valid() {
+		t.Fatal("compute pipeline should be invalid while device is lost")
+	}
+
+	app.RestoreGPUDevice("id:compute-loss")
+	if !cp.Valid() || cp.Epoch() != 2 {
+		t.Fatalf("retained compute pipeline not restored: valid=%v epoch=%d", cp.Valid(), cp.Epoch())
+	}
+	if !layout.Valid() || layout.Epoch() != 2 || !bg.Valid() || bg.Epoch() != 2 {
+		t.Fatalf("compute pipeline dependencies not restored: layout=%v/%d bg=%v/%d", layout.Valid(), layout.Epoch(), bg.Valid(), bg.Epoch())
+	}
+
+	// Dispatch the restored compute pipeline on epoch 2 and verify output via ReadBuffer.
+	var got []byte
+	var readErr error
+	app.Post(func() {
+		enc := curDev.BeginEncoder()
+		pass := enc.BeginComputePass()
+		pass.SetPipeline(cp)
+		pass.SetBindGroup(0, bg)
+		pass.Dispatch(4, 1, 1)
+		pass.End()
+		curDev.Submit(enc.Finish())
+		curDev.ReadBuffer(storage, 0, 16, func(data []byte, err error) {
+			got, readErr = data, err
+		})
+	})
+	app.Settle()
+
+	if readErr != nil {
+		t.Fatalf("ReadBuffer after restore: %v", readErr)
+	}
+	if len(got) != 16 {
+		t.Fatalf("ReadBuffer len = %d, want 16", len(got))
+	}
+	for i := range 4 {
+		v := uint32(got[i*4]) | uint32(got[i*4+1])<<8 | uint32(got[i*4+2])<<16 | uint32(got[i*4+3])<<24
+		if v != uint32(i+42) {
+			t.Fatalf("outBuf[%d] = %d, want %d", i, v, i+42)
+		}
+	}
+}
+
+// Per-descriptor ComputePipelineDesc.Retained restores a compute pipeline and its
+// non-retained layout even when ViewProps.RetainResources is false (#3836).
+func TestComputePipelineDescRetainedRestoresNeededLayout(t *testing.T) {
+	const compWGSL = `
+@group(0) @binding(0) var<storage, read_write> outBuf: array<u32>;
+@compute @workgroup_size(1) fn cs_main() { outBuf[0] = 1u; }
+`
+	mod, err := CompileShader(ShaderDesc{Source: compWGSL})
+	if err != nil {
+		t.Fatalf("CompileShader: %v", err)
+	}
+	d1 := newDevice(nil, nil, 1, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{MaxBindGroups: 4}, Features{Compute: true, StorageBuffers: true}, nil, AdapterInfo{})
+	layout, err := d1.CreateBindGroupLayout(nil, []BindGroupLayoutEntry{
+		{Binding: 0, Visibility: StageCompute, Type: BindingStorage},
+	})
+	if err != nil {
+		t.Fatalf("CreateBindGroupLayout: %v", err)
+	}
+	kept, err := d1.CreateComputePipeline(nil, ComputePipelineDesc{
+		Compute:  ShaderStage{Module: mod},
+		Layouts:  []*BindGroupLayout{layout},
+		Retained: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateComputePipeline kept: %v", err)
+	}
+	ephemeral, err := d1.CreateComputePipeline(nil, ComputePipelineDesc{
+		Compute: ShaderStage{Module: mod},
+		Layouts: []*BindGroupLayout{layout},
+	})
+	if err != nil {
+		t.Fatalf("CreateComputePipeline ephemeral: %v", err)
+	}
+	d1.invalidate(LostReset, "reset")
+
+	d2 := newDevice(nil, nil, 2, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{MaxBindGroups: 4}, Features{Compute: true, StorageBuffers: true}, nil, AdapterInfo{})
+	d2.restoreRetainedFrom(d1)
+
+	if !layout.Valid() || layout.Epoch() != 2 {
+		t.Fatalf("layout needed by retained compute pipeline was not restored: valid=%v epoch=%d", layout.Valid(), layout.Epoch())
+	}
+	if !kept.Valid() || kept.Epoch() != 2 {
+		t.Fatalf("retained compute pipeline not restored: valid=%v epoch=%d", kept.Valid(), kept.Epoch())
+	}
+	if ephemeral.Valid() || ephemeral.Epoch() != 1 {
+		t.Fatalf("non-retained compute pipeline should stay invalid: valid=%v epoch=%d", ephemeral.Valid(), ephemeral.Epoch())
+	}
+	if len(d2.retainedComputePipelines) != 1 || d2.retainedComputePipelines[0] != kept {
+		t.Fatalf("d2.retainedComputePipelines = %v, want [%v]", d2.retainedComputePipelines, kept)
+	}
+}
+
+// Writing 1,000 distinct sub-rects to a retained texture keeps CPU shadow memory
+// strictly bounded to <= 1x the texture's byte size and restores exact final pixels (#3836).
+func TestRetainedTextureShadowMemoryBoundedAfter1000SubRectWrites(t *testing.T) {
+	const texW, texH = 64, 64
+	d1 := newDevice(nil, nil, 1, 64, 64, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
+	d1.retainResources = true
+
+	tex, err := d1.CreateTexture(nil, TextureDesc{
+		Width:  texW,
+		Height: texH,
+		Format: FormatRGBA8Unorm,
+		Usage:  TextureSampled | TextureCopyDst | TextureCopySrc,
+	})
+	if err != nil {
+		t.Fatalf("CreateTexture: %v", err)
+	}
+
+	// Reference CPU canvas tracking exact expected last-writer-wins pixels.
+	want := make([]byte, texW*texH*4)
+
+	for i := range 1000 {
+		w := uint32(1 + (i % 8))
+		h := uint32(1 + ((i / 3) % 8))
+		ox := uint32((i * 13) % (texW - int(w) + 1))
+		oy := uint32((i * 29) % (texH - int(h) + 1))
+		r := byte((i * 37) & 0xff)
+		g := byte((i * 73) & 0xff)
+		b := byte((i * 113) & 0xff)
+		a := byte(255)
+		patch := make([]byte, w*h*4)
+		for p := 0; p < len(patch); p += 4 {
+			patch[p+0] = r
+			patch[p+1] = g
+			patch[p+2] = b
+			patch[p+3] = a
+		}
+		d1.WriteTextureRegion(TextureWrite{
+			Texture: tex,
+			OriginX: ox,
+			OriginY: oy,
+			Width:   w,
+			Height:  h,
+		}, patch, DataLayout{BytesPerRow: w * 4, RowsPerImage: h})
+
+		for y := range h {
+			for x := range w {
+				off := ((oy+y)*texW + (ox + x)) * 4
+				want[off+0] = r
+				want[off+1] = g
+				want[off+2] = b
+				want[off+3] = a
+			}
+		}
+	}
+
+	texBytes := tex.textureByteSize()
+	shadowBytes := tex.shadowByteSize()
+	if texBytes != texW*texH*4 {
+		t.Fatalf("textureByteSize = %d, want %d", texBytes, texW*texH*4)
+	}
+	if shadowBytes == 0 || shadowBytes > texBytes {
+		t.Fatalf("shadowByteSize after 1,000 sub-rect writes = %d, want in (0, %d] (<= 1x texture byte size)", shadowBytes, texBytes)
+	}
+
+	// Restore onto a real software device and verify every restored pixel matches want.
+	d1.invalidate(LostReset, "reset")
+	sr := NewSoftwareRenderer(64, 64, FormatRGBA8Unorm)
+	defer sr.Close()
+	d2 := sr.Device()
+	d2.generation = 2
+	d2.retainResources = true
+	d2.restoreRetainedFrom(d1)
+
+	// Restore should emit exactly 1 GPUOpWriteTexture for the single subresource, not 1,000.
+	writeOps := 0
+	for _, op := range d2.pendingOps {
+		if op.Kind == driver.GPUOpWriteTexture {
+			writeOps++
+		}
+	}
+	if writeOps != 1 {
+		t.Fatalf("restore emitted %d GPUOpWriteTexture ops, want 1", writeOps)
+	}
+	d2.flushOpsOnly()
+
+	var got []byte
+	var readErr error
+	d2.ReadTexture(tex, TextureRegion{}, func(rgba []byte, err error) {
+		got, readErr = rgba, err
+	})
+	d2.flushOpsOnly()
+	if readErr != nil {
+		t.Fatalf("ReadTexture: %v", readErr)
+	}
+	if !bytes.Equal(got, want) {
+		for p := 0; p < len(want); p += 4 {
+			if !bytes.Equal(got[p:p+4], want[p:p+4]) {
+				t.Fatalf("restored pixel %d = %v, want %v", p/4, got[p:p+4], want[p:p+4])
+			}
+		}
+	}
+}
+
+// Restoring a retained CreateTextureFromSource texture must not emit a conflicting
+// placeholder GPUOpCreateTexture or replay shadowWrites before async decode completes,
+// and must preserve post-load WriteTexture overlays and BindGroup sampling after restore (#3836).
+func TestRetainedTextureFromSourceRestoreOrderingAndOverlay(t *testing.T) {
+	redPNG := makeSolidTestPNG(t, 4, 4, color.NRGBA{220, 20, 30, 255})
+
+	// 1. Verify op ordering on a standalone Device: restoreRetainedFrom emits ONLY
+	// GPUOpCreateTextureFromSource (no placeholder GPUOpCreateTexture, no premature
+	// GPUOpWriteTexture), and replays overlays strictly after GPUEventTextureSource.
+	d1 := newDevice(nil, nil, 1, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
+	d1.retainResources = true
+	var (
+		initReqID uint64
+		initTexID driver.GPUID
+	)
+	d1.submitFn = func(f driver.GPUFrame) {
+		for _, op := range f.Ops {
+			if op.Kind == driver.GPUOpCreateTextureFromSource && op.TextureSource != nil {
+				initReqID = op.TextureSource.RequestID
+				initTexID = op.ID
+			}
+		}
+	}
+	var loaded *Texture
+	d1.CreateTextureFromSource(nil, core.ImageSource{Data: redPNG}, TextureDesc{
+		Format: FormatRGBA8Unorm,
+		Usage:  TextureSampled | TextureCopyDst | TextureCopySrc,
+	}, func(tex *Texture, err error) {
+		if err != nil {
+			t.Fatalf("CreateTextureFromSource: %v", err)
+		}
+		loaded = tex
+	})
+	if initReqID == 0 {
+		t.Fatal("expected initial GPUOpCreateTextureFromSource op")
+	}
+	d1.completeTextureSource(&driver.GPUEvent{
+		Kind:      driver.GPUEventTextureSource,
+		RequestID: initReqID,
+		TextureID: initTexID,
+		Width:     4,
+		Height:    4,
+		MipLevels: 1,
+	})
+	if loaded == nil {
+		t.Fatal("expected loaded texture")
+	}
+	// Apply a 2x2 green overlay at (1, 1).
+	green2x2 := []byte{
+		10, 230, 40, 255, 10, 230, 40, 255,
+		10, 230, 40, 255, 10, 230, 40, 255,
+	}
+	d1.WriteTextureRegion(TextureWrite{
+		Texture: loaded,
+		OriginX: 1,
+		OriginY: 1,
+		Width:   2,
+		Height:  2,
+	}, green2x2, DataLayout{BytesPerRow: 8, RowsPerImage: 2})
+	d1.invalidate(LostReset, "reset")
+
+	d2 := newDevice(nil, nil, 2, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
+	d2.retainResources = true
+	d2.restoreRetainedFrom(d1)
+
+	var (
+		createTexOps    int
+		sourceOps       int
+		prematureWrites int
+		restoreReqID    uint64
+		restoreTexID    driver.GPUID
+	)
+	for _, op := range d2.pendingOps {
+		switch op.Kind {
+		case driver.GPUOpCreateTexture:
+			createTexOps++
+		case driver.GPUOpCreateTextureFromSource:
+			sourceOps++
+			if op.TextureSource != nil {
+				restoreReqID = op.TextureSource.RequestID
+				restoreTexID = op.ID
+			}
+		case driver.GPUOpWriteTexture:
+			prematureWrites++
+		}
+	}
+	if createTexOps != 0 {
+		t.Fatalf("restore emitted %d placeholder GPUOpCreateTexture ops for source texture, want 0", createTexOps)
+	}
+	if sourceOps != 1 || restoreReqID == 0 {
+		t.Fatalf("restore emitted %d GPUOpCreateTextureFromSource ops (reqID=%d), want 1 with non-zero RequestID", sourceOps, restoreReqID)
+	}
+	if prematureWrites != 0 {
+		t.Fatalf("restore emitted %d GPUOpWriteTexture ops before GPUEventTextureSource, want 0", prematureWrites)
+	}
+
+	// Simulate an additional write while restore decode is still pending; it must also wait.
+	blue1x1 := []byte{20, 40, 240, 255}
+	d2.WriteTextureRegion(TextureWrite{
+		Texture: loaded,
+		OriginX: 3,
+		OriginY: 3,
+		Width:   1,
+		Height:  1,
+	}, blue1x1, DataLayout{BytesPerRow: 4, RowsPerImage: 1})
+	for _, op := range d2.pendingOps {
+		if op.Kind == driver.GPUOpWriteTexture {
+			t.Fatal("WriteTexture during pending source restore must not emit GPUOpWriteTexture before source upload finishes")
+		}
+	}
+
+	// Now simulate the backend finishing async decode and emitting GPUEventTextureSource.
+	var flushedFrames []driver.GPUFrame
+	d2.submitFn = func(f driver.GPUFrame) { flushedFrames = append(flushedFrames, f) }
+	d2.pendingOps = nil // pretend initial restore frame was already submitted
+	d2.completeTextureSource(&driver.GPUEvent{
+		Kind:       driver.GPUEventTextureSource,
+		Generation: 2,
+		RequestID:  restoreReqID,
+		TextureID:  restoreTexID,
+		Width:      4,
+		Height:     4,
+		MipLevels:  1,
+	})
+	postWrites := 0
+	for _, f := range flushedFrames {
+		for _, op := range f.Ops {
+			if op.Kind == driver.GPUOpWriteTexture {
+				postWrites++
+			}
+		}
+	}
+	if postWrites != 2 {
+		t.Fatalf("post-source-completion emitted %d GPUOpWriteTexture ops, want 2 (pre-loss green 2x2 + mid-restore blue 1x1)", postWrites)
+	}
+
+	// 2. End-to-end View test: retained CreateTextureFromSource + overlay + retained BindGroup
+	// renders decoded red pixels AND green overlay pixels after device loss and restore.
+	const quadWGSL = `
+struct VSOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+};
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> VSOut {
+	var pos = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+	var uv = array<vec2<f32>, 3>(vec2<f32>(0.0, 1.0), vec2<f32>(2.0, 1.0), vec2<f32>(0.0, -1.0));
+	var out: VSOut;
+	out.pos = vec4<f32>(pos[i], 0.0, 1.0);
+	out.uv = uv[i];
+	return out;
+}
+@group(0) @binding(0) var srcTex: texture_2d<f32>;
+@group(0) @binding(1) var srcSamp: sampler;
+@fragment
+fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+	return textureSample(srcTex, srcSamp, in.uv);
+}
+`
+	quadMod, err := CompileShader(ShaderDesc{Source: quadWGSL})
+	if err != nil {
+		t.Fatalf("CompileShader quad: %v", err)
+	}
+
+	var (
+		viewDev  *Device
+		srcTex   *Texture
+		srcBG    *BindGroup
+		srcPipe  *Pipeline
+		srcError error
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return View(cx, ViewProps{
+			TestID:          "src-restore",
+			RetainResources: true,
+			Style:           core.Style{Width: core.Pt(16), Height: core.Pt(16)},
+			OnReady: func(d *Device) {
+				viewDev = d
+				if d.Epoch() > 1 {
+					return
+				}
+				d.CreateTextureFromSource(cx, core.ImageSource{Data: redPNG}, TextureDesc{
+					Format: FormatRGBA8Unorm,
+					Usage:  TextureSampled | TextureCopyDst | TextureCopySrc,
+				}, func(tex *Texture, err error) {
+					if err != nil {
+						srcError = err
+						return
+					}
+					srcTex = tex
+					d.WriteTextureRegion(TextureWrite{
+						Texture: tex,
+						OriginX: 1,
+						OriginY: 1,
+						Width:   2,
+						Height:  2,
+					}, green2x2, DataLayout{BytesPerRow: 8, RowsPerImage: 2})
+					samp, err := d.CreateSampler(cx, SamplerDesc{MinFilter: FilterNearest, MagFilter: FilterNearest})
+					if err != nil {
+						srcError = err
+						return
+					}
+					bgl, err := d.CreateBindGroupLayout(cx, []BindGroupLayoutEntry{
+						{Binding: 0, Visibility: StageFragment, Type: BindingTexture},
+						{Binding: 1, Visibility: StageFragment, Type: BindingSampler},
+					})
+					if err != nil {
+						srcError = err
+						return
+					}
+					srcBG, err = d.CreateBindGroup(cx, bgl, []BindGroupEntry{
+						{Binding: 0, Texture: tex},
+						{Binding: 1, Sampler: samp},
+					})
+					if err != nil {
+						srcError = err
+						return
+					}
+					srcPipe, err = d.CreatePipeline(cx, PipelineDesc{
+						Vertex:   ShaderStage{Module: quadMod},
+						Fragment: ShaderStage{Module: quadMod},
+						Layouts:  []*BindGroupLayout{bgl},
+						Targets:  []ColorTargetState{{Format: d.SurfaceFormat()}},
+					})
+					if err != nil {
+						srcError = err
+					}
+				})
+			},
+		})
+	}, nsgotest.Size(16, 16))
+	app.Settle()
+	if srcError != nil || srcTex == nil || srcBG == nil || srcPipe == nil {
+		t.Fatalf("setup failed: err=%v tex=%v bg=%v pipe=%v", srcError, srcTex, srcBG, srcPipe)
+	}
+
+	app.TriggerGPUDeviceLostWithReason("id:src-restore", nsgotest.GPULostReset, "reset")
+	app.RestoreGPUDevice("id:src-restore")
+
+	// Render using the restored BindGroup & Pipeline without recreating any resource.
+	app.Post(func() {
+		enc := viewDev.BeginEncoder()
+		rp := enc.BeginRenderPass(RenderPassDesc{
+			ColorAttachments: []ColorAttachment{{
+				LoadOp:     LoadClear,
+				StoreOp:    StoreStore,
+				ClearColor: core.RGBA(0x000000, 1),
+			}},
+		})
+		rp.SetPipeline(srcPipe)
+		rp.SetBindGroup(0, srcBG)
+		rp.Draw(3, 0)
+		rp.End()
+		viewDev.Submit(enc.Finish())
+	})
+	app.Settle()
+
+	img, err := app.GPUReadPixels("id:src-restore")
+	if err != nil {
+		t.Fatalf("GPUReadPixels: %v", err)
+	}
+	// Corner (1, 1) samples texel (0, 0) -> decoded red PNG [220, 20, 30, 255].
+	corner := img.RGBAAt(1, 1)
+	if corner.R < 200 || corner.G > 40 || corner.B > 50 || corner.A != 255 {
+		t.Fatalf("corner pixel after restore = %v, want decoded red [~220 ~20 ~30 255]", corner)
+	}
+	// Center (8, 8) samples texel (2, 2) -> preserved green WriteTexture overlay [10, 230, 40, 255].
+	center := img.RGBAAt(8, 8)
+	if center.R > 30 || center.G < 210 || center.B > 60 || center.A != 255 {
+		t.Fatalf("center pixel after restore = %v, want preserved green overlay [~10 ~230 ~40 255]", center)
+	}
+}
+
+// Closing a retained CreateTextureFromSource texture while its restore decode is still
+// in flight must destroy the decoded GPU texture when GPUEventTextureSource arrives (#3836).
+func TestClosedTextureMidSourceRestoreDestroysDecodedTexture(t *testing.T) {
+	redPNG := makeSolidTestPNG(t, 2, 2, color.NRGBA{255, 0, 0, 255})
+	d1 := newDevice(nil, nil, 1, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
+	d1.retainResources = true
+	var (
+		initReq   uint64
+		initTexID driver.GPUID
+	)
+	d1.submitFn = func(f driver.GPUFrame) {
+		for _, op := range f.Ops {
+			if op.Kind == driver.GPUOpCreateTextureFromSource && op.TextureSource != nil {
+				initReq = op.TextureSource.RequestID
+				initTexID = op.ID
+			}
+		}
+	}
+	var tex *Texture
+	d1.CreateTextureFromSource(nil, core.ImageSource{Data: redPNG}, TextureDesc{
+		Format: FormatRGBA8Unorm,
+		Usage:  TextureSampled | TextureCopyDst,
+	}, func(got *Texture, err error) {
+		if err != nil {
+			t.Fatalf("CreateTextureFromSource: %v", err)
+		}
+		tex = got
+	})
+	d1.completeTextureSource(&driver.GPUEvent{
+		Kind:      driver.GPUEventTextureSource,
+		RequestID: initReq,
+		TextureID: initTexID,
+		Width:     2,
+		Height:    2,
+		MipLevels: 1,
+	})
+	d1.invalidate(LostReset, "reset")
+
+	d2 := newDevice(nil, nil, 2, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
+	d2.retainResources = true
+	d2.restoreRetainedFrom(d1)
+	var restoreReq uint64
+	var restoreID driver.GPUID
+	for _, op := range d2.pendingOps {
+		if op.Kind == driver.GPUOpCreateTextureFromSource && op.TextureSource != nil {
+			restoreReq = op.TextureSource.RequestID
+			restoreID = op.ID
+		}
+	}
+	d2.pendingOps = nil
+	if err := tex.Close(); err != nil {
+		t.Fatalf("tex.Close: %v", err)
+	}
+	d2.pendingOps = nil // pretend pre-completion destroy already flushed before decode finished
+
+	var destroyOps int
+	d2.submitFn = func(f driver.GPUFrame) {
+		for _, op := range f.Ops {
+			if op.Kind == driver.GPUOpDestroyTexture && op.ID == restoreID {
+				destroyOps++
+			}
+		}
+	}
+	d2.completeTextureSource(&driver.GPUEvent{
+		Kind:       driver.GPUEventTextureSource,
+		Generation: 2,
+		RequestID:  restoreReq,
+		TextureID:  restoreID,
+		Width:      2,
+		Height:     2,
+		MipLevels:  1,
+	})
+	if destroyOps != 1 {
+		t.Fatalf("expected 1 GPUOpDestroyTexture for closed mid-restore texture, got %d", destroyOps)
+	}
+}
+
+// Simulates a native backend (such as imagedecode.RunTextureSource on Windows/Linux)
+// decoding a restored CreateTextureFromSource asynchronously and emitting
+// GPUOpCreateTexture + GPUOpWriteTexture before GPUEventTextureSource fires, verifying
+// post-load WriteTexture overlays survive intact and are never wiped out (#3836).
+func TestRetainedTextureFromSourceAsyncNativeDecodePreservesOverlays(t *testing.T) {
+	redPNG := makeSolidTestPNG(t, 4, 4, color.NRGBA{210, 30, 40, 255})
+	green2x2 := []byte{
+		15, 225, 35, 255, 15, 225, 35, 255,
+		15, 225, 35, 255, 15, 225, 35, 255,
+	}
+
+	d1 := newDevice(nil, nil, 1, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
+	d1.retainResources = true
+	var (
+		initReq   uint64
+		initTexID driver.GPUID
+	)
+	d1.submitFn = func(f driver.GPUFrame) {
+		for _, op := range f.Ops {
+			if op.Kind == driver.GPUOpCreateTextureFromSource && op.TextureSource != nil {
+				initReq = op.TextureSource.RequestID
+				initTexID = op.ID
+			}
+		}
+	}
+	var tex *Texture
+	d1.CreateTextureFromSource(nil, core.ImageSource{Data: redPNG}, TextureDesc{
+		Format: FormatRGBA8Unorm,
+		Usage:  TextureSampled | TextureCopyDst | TextureCopySrc,
+	}, func(got *Texture, err error) {
+		if err != nil {
+			t.Fatalf("CreateTextureFromSource: %v", err)
+		}
+		tex = got
+	})
+	d1.completeTextureSource(&driver.GPUEvent{
+		Kind:      driver.GPUEventTextureSource,
+		RequestID: initReq,
+		TextureID: initTexID,
+		Width:     4,
+		Height:    4,
+		MipLevels: 1,
+	})
+	// Write 80 small overlays (exceeding maxSourceShadowOverlays) to also verify
+	// promotion from overlay list to bounded (data + mask) preserves unwritten red pixels.
+	for i := range 80 {
+		px := []byte{byte(i), 100, 200, 255}
+		d1.WriteTextureRegion(TextureWrite{
+			Texture: tex,
+			OriginX: uint32(i % 2),
+			OriginY: 0,
+			Width:   1,
+			Height:  1,
+		}, px, DataLayout{BytesPerRow: 4, RowsPerImage: 1})
+	}
+	// Final 2x2 green overlay at (1, 1) leaving (3, 3) untouched (must stay red from PNG).
+	d1.WriteTextureRegion(TextureWrite{
+		Texture: tex,
+		OriginX: 1,
+		OriginY: 1,
+		Width:   2,
+		Height:  2,
+	}, green2x2, DataLayout{BytesPerRow: 8, RowsPerImage: 2})
+	d1.invalidate(LostReset, "reset")
+
+	// Restore onto a real GPUSoftwareDevice where GPUOpCreateTextureFromSource is
+	// held back and executed asynchronously just like imagedecode.RunTextureSource.
+	soft := driver.NewGPUSoftwareDevice(16, 16, driver.GPUViewConfig{ColorFormat: driver.GPUFormatRGBA8Unorm})
+	d2 := newDevice(nil, nil, 2, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
+	d2.retainResources = true
+	var deferredSources []driver.GPUResourceOp
+	d2.submitFn = func(f driver.GPUFrame) {
+		var immediate []driver.GPUResourceOp
+		for _, op := range f.Ops {
+			if op.Kind == driver.GPUOpCreateTextureFromSource {
+				deferredSources = append(deferredSources, op)
+				continue
+			}
+			immediate = append(immediate, op)
+		}
+		f.Ops = immediate
+		rbs, err := soft.Submit(f)
+		if err != nil {
+			t.Fatalf("soft.Submit immediate: %v", err)
+		}
+		for _, rb := range rbs {
+			d2.completeReadback(rb.ID, rb.Pixels, rb.Err)
+		}
+	}
+	d2.restoreRetainedFrom(d1)
+	d2.flushOpsOnly()
+
+	if len(deferredSources) != 1 {
+		t.Fatalf("deferredSources = %d, want 1", len(deferredSources))
+	}
+	// Now execute the deferred GPUOpCreateTextureFromSource asynchronously and emit GPUEventTextureSource.
+	if _, err := soft.Submit(driver.GPUFrame{Generation: 2, Ops: deferredSources}); err != nil {
+		t.Fatalf("soft.Submit deferred source: %v", err)
+	}
+	for _, ts := range soft.LastTextureSources() {
+		d2.completeTextureSource(&driver.GPUEvent{
+			Kind:       driver.GPUEventTextureSource,
+			Generation: 2,
+			RequestID:  ts.RequestID,
+			TextureID:  ts.TextureID,
+			Width:      int(ts.Width),
+			Height:     int(ts.Height),
+			MipLevels:  ts.MipLevels,
+		})
+	}
+
+	var got []byte
+	var readErr error
+	d2.ReadTexture(tex, TextureRegion{}, func(rgba []byte, err error) {
+		got, readErr = rgba, err
+	})
+	d2.flushOpsOnly()
+	if readErr != nil {
+		t.Fatalf("ReadTexture: %v", readErr)
+	}
+	if len(got) != 4*4*4 {
+		t.Fatalf("ReadTexture len = %d, want 64", len(got))
+	}
+	// Pixel (3, 3) was never written by any overlay -> must retain decoded red PNG.
+	untouched := got[(3*4+3)*4 : (3*4+3)*4+4]
+	if !bytes.Equal(untouched, []byte{210, 30, 40, 255}) {
+		t.Fatalf("untouched pixel (3,3) = %v, want decoded red [210 30 40 255]", untouched)
+	}
+	// Pixel (1, 1) and (2, 2) must retain the green overlay.
+	for _, pt := range [][2]int{{1, 1}, {2, 1}, {1, 2}, {2, 2}} {
+		px := got[(pt[1]*4+pt[0])*4 : (pt[1]*4+pt[0])*4+4]
+		if !bytes.Equal(px, []byte{15, 225, 35, 255}) {
+			t.Fatalf("overlay pixel (%d,%d) = %v, want green [15 225 35 255]", pt[0], pt[1], px)
+		}
+	}
+	// Pixel (0, 0) was last written on i=78 -> [78, 100, 200, 255]; (1, 0) on i=79 -> [79, 100, 200, 255].
+	if !bytes.Equal(got[0:4], []byte{78, 100, 200, 255}) || !bytes.Equal(got[4:8], []byte{79, 100, 200, 255}) {
+		t.Fatalf("promoted overlay pixels (0,0)=%v (1,0)=%v, want [78 100 200 255] [79 100 200 255]", got[0:4], got[4:8])
 	}
 }

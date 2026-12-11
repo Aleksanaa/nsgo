@@ -243,6 +243,7 @@ func (b *webgpuBackend) execCreateTextureFromSource(op driver.GPUResourceOp) {
 			Usage:       ts.Usage,
 		}
 		b.textures[texID] = &webgpuTexture{gpuTex: gpuTex, gpuView: gpuView, desc: desc}
+		b.rebuildBindGroupsForTexture(texID)
 
 		if ts.RequestID != 0 {
 			b.g.emitEvent(&driver.GPUEvent{
