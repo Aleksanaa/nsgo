@@ -675,13 +675,25 @@ func (t *Tree) backTaken() bool {
 	if t.topmostCancel(t.view) != nil || t.topOverlay(t.view) != nil || t.framedCancel(t.view) != nil {
 		return true
 	}
+	// Read only the places of the handlers that may take back, and of the
+	// scopes around them that shows looks through: on every commit, the
+	// tree's other owners need no entry.
 	var places *keyPlaces
 	for _, b := range t.backs {
 		if b.owner.Disposed() || !t.focusWithin(b.within) || !t.backTakes(b) {
 			continue
 		}
 		if places == nil {
-			places = t.keyPlaces()
+			round, mark := t.markKeyPlaces()
+			for _, h := range t.backs {
+				if h.owner.Disposed() {
+					continue
+				}
+				for s := h.owner; s != nil; s = s.parent {
+					mark(s)
+				}
+			}
+			places = t.keyPlacesOf(round)
 		}
 		if places.shows(b.owner, true) {
 			return true

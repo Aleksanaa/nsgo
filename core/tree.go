@@ -140,6 +140,9 @@ type Tree struct {
 	keys           []*keyBinding
 	keyID          uint32
 	keysChanged    bool
+	// keyMarks counts the rounds of keyPlacesOf that read only marked
+	// scopes (Scope.keyMark).
+	keyMarks uint64
 	// held counts the keys down on the surface by name, from EventKeyDown and EventKeyUp, so both Shifts read as one "shift" until both are up; heldRead is what KeysDown reads, made by the first read, which asks the platform for every key (heldKeys).
 	held, heldCodes    map[string]int
 	heldRead, codeRead *Signal[[]string]

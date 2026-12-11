@@ -34,12 +34,15 @@ import (
 // While the graph runs code, reactive primitives (Effect, Memo, Cleanup, AfterFunc, Context, Child, Key.Provide and event registrations) belong to the innermost running owner, whichever cx the code captured, so closures inside an Effect clean up when the Effect runs again; use Scope.Run to switch the running owner when calling those from another handler. Explicit-lifetime resources and surfaces (OpenWindow, OpenPanel, NewTray, OpenOverlay, NewAudioPlayer, LoadSound, NewHolder and Post) instead belong to cx itself, so passing a longer-lived scope such as the app's from an OnPress handler keeps them alive after the button's scope goes.
 type Scope struct {
 	scopeCausal
-	rt       *runtime
-	parent   *Scope
-	first    *Scope // owned scopes, oldest first
-	last     *Scope
-	prev     *Scope
-	next     *Scope
+	rt     *runtime
+	parent *Scope
+	first  *Scope // owned scopes, oldest first
+	last   *Scope
+	prev   *Scope
+	next   *Scope
+	// keyMark is the Tree.keyMarks round that wants this scope's key place
+	// (keyPlacesOf), so the walk tells it apart without a map.
+	keyMark  uint64
 	cleanups []*cleanup
 	removed  int // how many in cleanups cleanup.remove left as holes, so the rest keep their order
 	timerMu  sync.Mutex

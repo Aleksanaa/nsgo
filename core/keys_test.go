@@ -1640,3 +1640,81 @@ func TestEditsTextLeavesShiftedCommandChordsToTheApp(t *testing.T) {
 		t.Errorf("FindKey(mod+shift+a) in a text input = %d, %v; want 1, true", id, consumed)
 	}
 }
+
+// keyPlacesOf, read for an owner and the scopes around it marked, answers shows
+// as keyPlaces does for every owner of the tree, as a modal opens and
+// closes, a Holder's content moves and a part turns DisplayNone.
+func TestKeyPlacesOfMatchesKeyPlaces(t *testing.T) {
+	var open, hide *Signal[bool]
+	var tab *Signal[int]
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		open, hide, tab = NewSignal(cx, true), NewSignal(cx, false), NewSignal(cx, 0)
+		held := NewHolder(cx, func(cx *Scope) Node {
+			return Func(func(cx *Scope) Node { return Text{Content: "held"} })
+		})
+		place := func(i int) Node {
+			return Show{When: func() bool { return tab.Get() == i }, Then: func(*Scope) Node { return held.Place() }}
+		}
+		return View{Children: []Node{
+			Func(func(cx *Scope) Node { return Text{Content: "page"} }),
+			View{StyleFunc: func() Style {
+				if hide.Get() {
+					return Style{Display: DisplayNone}
+				}
+				return Style{}
+			}, Children: []Node{Func(func(cx *Scope) Node { return Text{Content: "hidden"} }), place(1)}},
+			Overlay{Topmost: true, Children: []Node{Func(func(cx *Scope) Node { return Text{Content: "dev"} })}},
+			place(0),
+			Show{When: open.Get, Then: func(cx *Scope) Node {
+				return Modal{Children: []Node{
+					Func(func(cx *Scope) Node { return Text{Content: "dialog"} }),
+					place(2),
+				}}
+			}},
+		}}
+	})
+	check := func(state string) {
+		t.Helper()
+		all := h.tree.keyPlaces()
+		owners := map[*Scope]bool{}
+		for _, n := range h.tree.nodes {
+			if n != nil && n.owner != nil {
+				owners[n.owner] = true
+			}
+		}
+		if len(owners) < 4 {
+			t.Fatalf("%s: %d owners, want the fixture's", state, len(owners))
+		}
+		for o := range owners {
+			round, mark := h.tree.markKeyPlaces()
+			for s := o; s != nil; s = s.parent {
+				mark(s)
+			}
+			some := h.tree.keyPlacesOf(round)
+			for _, over := range []bool{false, true} {
+				if got, want := some.shows(o, over), all.shows(o, over); got != want {
+					t.Fatalf("%s: shows(overModals %v) = %v, want %v", state, over, got, want)
+				}
+			}
+			if some.modal != all.modal {
+				t.Fatalf("%s: modal = %v, want %v", state, some.modal, all.modal)
+			}
+		}
+	}
+	h.commit()
+	check("modal open")
+	tab.Set(1)
+	h.commit()
+	check("held in the hidden-to-be view")
+	hide.Set(true)
+	h.commit()
+	check("view hidden")
+	tab.Set(2)
+	open.Set(false)
+	h.commit()
+	check("modal closed")
+	open.Set(true)
+	hide.Set(false)
+	h.commit()
+	check("modal reopened, held in it")
+}
