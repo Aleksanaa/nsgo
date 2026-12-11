@@ -174,6 +174,26 @@ func TestPixelsAreCopiedOncePerVersion(t *testing.T) {
 	}
 }
 
+func TestFrozenPixelsSendTheBufferItself(t *testing.T) {
+	frame := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	sub := frame.SubImage(image.Rect(1, 1, 3, 3)).(*image.RGBA)
+	var src *Signal[ImageSource]
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		src = NewSignalFunc(cx, ImageSource{Pixels: frame, Version: 1, Frozen: true}, nil)
+		return Image{TestID: "frame", SourceFunc: src.Get}
+	})
+	b := h.commit()
+	id := h.find("frame").id
+	if it := pixelsItem(b, id); it == nil || it.Source.Pixels != frame {
+		t.Fatalf("sent %+v, want the frozen buffer itself", it)
+	}
+	src.Set(ImageSource{Pixels: sub, Version: 1, Frozen: true})
+	it := pixelsItem(h.commit(), id)
+	if it == nil || it.Source.Pixels == sub || it.Source.Pixels.Rect != image.Rect(0, 0, 2, 2) {
+		t.Fatalf("sent %+v, want a packed copy of the frozen sub-image", it)
+	}
+}
+
 func TestPixelsMeasureTheirPixels(t *testing.T) {
 	frame := image.NewRGBA(image.Rect(0, 0, 64, 32))
 	var src *Signal[ImageSource]

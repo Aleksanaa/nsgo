@@ -73,11 +73,15 @@ type pixelFrame struct {
 	copy    *image.RGBA
 }
 
-// of returns the copy of src's pixels to send: the one made last while src names the same buffer at the same version, so a platform keeps its frame when only the look changes, else a new one. A buffer with no pixels sends none, as the view then shows nothing.
+// of returns the copy of src's pixels to send: the one made last while src names the same buffer at the same version, so a platform keeps its frame when only the look changes, else a new one. A frozen, packed buffer is sent itself. A buffer with no pixels sends none, as the view then shows nothing.
 func (f *pixelFrame) of(src ImageSource) *image.RGBA {
 	if src.Pixels == nil || src.Pixels.Rect.Empty() {
 		*f = pixelFrame{}
 		return nil
+	}
+	if src.Frozen && driver.Packed(src.Pixels) {
+		*f = pixelFrame{from: src.Pixels, version: src.Version, copy: src.Pixels}
+		return src.Pixels
 	}
 	if f.from != src.Pixels || f.version != src.Version || f.copy == nil {
 		*f = pixelFrame{from: src.Pixels, version: src.Version, copy: driver.CopyPixels(src.Pixels)}

@@ -1682,6 +1682,8 @@ type ImageSource struct {
 	Compressed *CompressedImage
 	// Pixels, when set, is the image itself, premultiplied as image.RGBA is: nothing loads or decodes, and the view fires no load events and fades nothing in. The core copies it when the commit that carries a new Pixels or Version runs, so the app may write the next frame into the same buffer from then on, from its next RequestAnimationFrame callback for one. Without Size it measures its pixels in points. An Image's Source, a canvas's images and a Shader's Images take pixels; a Placeholder, which shows while a source loads, ignores them.
 	Pixels *image.RGBA
+	// Frozen promises the app never writes Pixels again, as for a decoded image it caches: the core then sends the buffer itself instead of a copy each time a view mounts it, unless its rows need packing at the origin.
+	Frozen bool
 	// Offscreen, when set, is a recorded 2D drawing that platforms render once into a retained offscreen surface keyed by (ID, Version) and reuse across frames without re-executing its drawing operations. Like Pixels, it loads nothing and fires no load events.
 	Offscreen *OffscreenCanvas
 	// Version tells frames written into the same Pixels apart: the same Pixels with another Version is shown again in place, the previous frame staying until the new one is drawn. For Offscreen it mirrors Offscreen.Version.
@@ -1764,7 +1766,7 @@ func (s ImageSource) Key() string {
 func (s ImageSource) Same(o ImageSource) bool {
 	return s.URI == o.URI && s.Size == o.Size && s.Scales == o.Scales && len(s.Data) == len(o.Data) &&
 		(len(s.Data) == 0 || &s.Data[0] == &o.Data[0]) && s.Compressed.Same(o.Compressed) &&
-		s.Pixels == o.Pixels && s.Offscreen.Same(o.Offscreen) && s.Version == o.Version &&
+		s.Pixels == o.Pixels && s.Frozen == o.Frozen && s.Offscreen.Same(o.Offscreen) && s.Version == o.Version &&
 		s.ColorSpace == o.ColorSpace &&
 		(s.sourceCheck != nil) == (o.sourceCheck != nil) && s.svgKey == o.svgKey
 }
@@ -1791,6 +1793,12 @@ func CopyPixels(img *image.RGBA) *image.RGBA {
 		copy(out.Pix[y*row:(y+1)*row], img.Pix[at:at+row])
 	}
 	return out
+}
+
+// Packed reports whether img already sits at the origin with rows of 4 bytes a pixel, as CopyPixels returns them.
+func Packed(img *image.RGBA) bool {
+	b := img.Rect
+	return b.Min == image.Point{} && img.Stride == 4*b.Dx() && len(img.Pix) >= img.Stride*b.Dy()
 }
 
 // ResizeMode fits an image or a video into its view. The zero value is
