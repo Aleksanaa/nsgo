@@ -51,6 +51,8 @@ func buildEnvironment(env driver.Environment, d deviceData) driver.Environment {
 	env.Camera = true
 	// ArkWeb hosts core.WebView nodes through ItemWeb and ItemWebCommand.
 	env.HasWebView = true
+	env.HasIsolatedWebDataStore = false
+	env.WebViewCapabilities = driver.WebViewCapabilities{FilterNavigation: true}
 	// Sounds and players have no host here yet, and the microphone's permission is the page's to answer.
 	env.Audio = false
 	env.Speak = false

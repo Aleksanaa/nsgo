@@ -986,6 +986,14 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	if !a.envGiven {
 		env.CanRenderDrawings = canRenderDrawings()
 		env.HasWebView = true
+		env.HasIsolatedWebDataStore = true
+		env.WebViewCapabilities = driver.WebViewCapabilities{
+			IsolatedDataStore:    true,
+			FilterNavigation:     true,
+			RestrictSubresources: true,
+			HandleSchemes:        true,
+			Proxy:                true,
+		}
 	}
 	if !a.noGPU {
 		env.GPU = true

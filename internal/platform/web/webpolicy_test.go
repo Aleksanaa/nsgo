@@ -235,4 +235,91 @@ func TestSameWebFrameChecksRestrictions(t *testing.T) {
 	if sameWebFrame(a, &b) {
 		t.Fatal("changed Restricted reported same")
 	}
+	b = *a
+	b.DataStore = "work"
+	if sameWebFrame(a, &b) {
+		t.Fatal("changed DataStore reported same")
+	}
+	b = *a
+	b.Incognito = true
+	if sameWebFrame(a, &b) {
+		t.Fatal("changed Incognito reported same")
+	}
+	b = *a
+	b.Subresources = &driver.WebSubresources{Schemes: []string{"data"}}
+	if sameWebFrame(a, &b) {
+		t.Fatal("changed Subresources reported same")
+	}
+}
+
+func TestWebFrameUnsupportedBoundaries(t *testing.T) {
+	const pageOrigin = "https://app.example"
+
+	// Named DataStore fails closed unless Incognito takes precedence.
+	if u, msg, bad := webFrameUnsupportedReason(&driver.WebConfig{DataStore: "acct-a"}, driver.WebSource{Src: "https://a.example"}, pageOrigin, false); !bad || u != "https://a.example" || msg != driver.NoWebDataStore {
+		t.Fatalf("DataStore = (%q, %q, %v), want unsupported with NoWebDataStore", u, msg, bad)
+	}
+	if _, _, bad := webFrameUnsupportedReason(&driver.WebConfig{DataStore: "acct-a", Incognito: true}, driver.WebSource{Src: "https://a.example"}, pageOrigin, false); bad {
+		t.Fatal("Incognito+DataStore unexpectedly rejected")
+	}
+
+	// Proxy and custom SchemeHandlers fail closed.
+	if _, msg, bad := webFrameUnsupportedReason(&driver.WebConfig{Proxy: driver.WebProxy{URL: "http://127.0.0.1:8080"}}, driver.WebSource{Src: "https://a.example"}, pageOrigin, false); !bad || msg != noWebProxy {
+		t.Fatalf("Proxy = (%q, %v), want noWebProxy", msg, bad)
+	}
+	if _, msg, bad := webFrameUnsupportedReason(&driver.WebConfig{SchemeHandlers: map[string]driver.WebSchemeHandler{"app": nil}}, driver.WebSource{Src: "app://bundle/index.html"}, pageOrigin, false); !bad || msg != noWebSchemes {
+		t.Fatalf("SchemeHandlers = (%q, %v), want noWebSchemes", msg, bad)
+	}
+
+	// Subresources: allowed on HTML, about:blank, and restricted data:text/html; refused on external URLs.
+	subCfg := &driver.WebConfig{Subresources: &driver.WebSubresources{Schemes: []string{"data"}}}
+	for _, okSrc := range []driver.WebSource{
+		{HTML: "<p>hi</p>"},
+		{Src: "about:blank"},
+	} {
+		if _, _, bad := webFrameSourceUnsupportedReason(subCfg, okSrc, pageOrigin, false); bad {
+			t.Errorf("Subresources unexpectedly rejected %+v", okSrc)
+		}
+	}
+	subRestricted := &driver.WebConfig{Restricted: true, Subresources: &driver.WebSubresources{Schemes: []string{"data"}}}
+	if _, _, bad := webFrameSourceUnsupportedReason(subRestricted, driver.WebSource{Src: "data:text/html,<p>hi</p>"}, pageOrigin, false); bad {
+		t.Error("Subresources unexpectedly rejected restricted data:text/html")
+	}
+	if u, msg, bad := webFrameSourceUnsupportedReason(subCfg, driver.WebSource{Src: "https://other.example/page"}, pageOrigin, false); !bad || u != "https://other.example/page" || msg != noURLSubresources {
+		t.Fatalf("Subresources external URL = (%q, %q, %v), want noURLSubresources", u, msg, bad)
+	}
+
+	// Restricted navigation / WebSchemes: HTML srcdoc and about:blank work;
+	// external URLs fail closed on direct load and on cross-origin bridge navigation,
+	// while same-origin bridge navigation and allow-all policies remain allowed.
+	restricted := &driver.WebConfig{Restricted: true, Hosts: "allowed.example app.example", Schemes: "about"}
+	if !restrictsWebNavigation(restricted) {
+		t.Fatal("restrictsWebNavigation = false, want true")
+	}
+	if _, _, bad := webFrameSourceUnsupportedReason(restricted, driver.WebSource{HTML: "<p>ok</p>"}, pageOrigin, false); bad {
+		t.Error("restricted HTML unexpectedly rejected")
+	}
+	if _, _, bad := webFrameSourceUnsupportedReason(restricted, driver.WebSource{Src: "about:blank"}, pageOrigin, false); bad {
+		t.Error("restricted about:blank unexpectedly rejected")
+	}
+	if _, _, bad := webFrameSourceUnsupportedReason(restricted, driver.WebSource{Src: "data:text/html,<p>ok</p>"}, pageOrigin, false); bad {
+		t.Error("restricted data:text/html unexpectedly rejected")
+	}
+	if _, msg, bad := webFrameSourceUnsupportedReason(restricted, driver.WebSource{Src: "https://allowed.example/app"}, pageOrigin, false); !bad || msg != noCrossOriginNavigationFilter {
+		t.Fatalf("restricted direct external URL = (%q, %v), want noCrossOriginNavigationFilter", msg, bad)
+	}
+	if _, msg, bad := webFrameSourceUnsupportedReason(restricted, driver.WebSource{Src: "https://allowed.example/app"}, pageOrigin, true); !bad || msg != noCrossOriginNavigationFilter {
+		t.Fatalf("restricted cross-origin bridge navigation = (%q, %v), want noCrossOriginNavigationFilter", msg, bad)
+	}
+	if _, _, bad := webFrameSourceUnsupportedReason(restricted, driver.WebSource{Src: "https://app.example/inner"}, pageOrigin, true); bad {
+		t.Error("restricted same-origin bridge navigation unexpectedly rejected")
+	}
+	// Wildcard hosts + all PageSchemes does not restrict navigation beyond iframe sandbox.
+	allowAll := &driver.WebConfig{Restricted: true, Hosts: "*", Schemes: "about blob data"}
+	if restrictsWebNavigation(allowAll) {
+		t.Fatal("restrictsWebNavigation(allowAll) = true, want false")
+	}
+	if _, _, bad := webFrameSourceUnsupportedReason(allowAll, driver.WebSource{Src: "https://any.example/page"}, pageOrigin, false); bad {
+		t.Error("allowAll external URL unexpectedly rejected")
+	}
 }

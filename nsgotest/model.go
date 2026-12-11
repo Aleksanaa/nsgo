@@ -1776,6 +1776,11 @@ func (a *App) signInWithApple(it *driver.MountItem) {
 
 // webCookies answers an ItemWebCookies as a platform with a web view cookie store does: it sets cookies in WebCookies (or WebDataStores[r.DataStore]), lists those of them the filter picks and that have not expired at the clock's wall time, clears the store, or deletes a named store.
 func (a *App) webCookies(id uint32, r *driver.WebCookiesRequest) {
+	if (r.DataStore != "" || r.Op == driver.WebCookiesDelete) &&
+		a.env != nil && (!a.env.HasWebView || (!a.env.HasIsolatedWebDataStore && !a.env.WebViewCapabilities.IsolatedDataStore)) {
+		a.post(driver.Event{Kind: driver.EventWebCookies, Count: id, Text: driver.NoWebDataStore})
+		return
+	}
 	switch r.Op {
 	case driver.WebCookiesList:
 		var stored []core.WebCookie

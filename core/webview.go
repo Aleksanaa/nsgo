@@ -39,7 +39,7 @@ type WebView struct {
 	Headers map[string]string
 	// Incognito keeps website data in memory for this view, apart from the app's other web views, on Apple platforms, Windows, Linux and HarmonyOS. Android has one cookie store and one set of website data per app, so there it only keeps the view from the HTTP cache, DOM storage and saved form data. It is read when the native view is first made; changing it afterwards has no effect.
 	Incognito bool
-	// DataStore names a persistent website data store (profile) kept apart from the app's default store and from every other name on macOS 14+, iOS 17+, Windows and Linux: cookies, localStorage, IndexedDB and caches survive restarts and are shared only by web views with the same DataStore. Empty uses the app's default shared store, and Incognito takes precedence over DataStore. Android, HarmonyOS, the web and Apple platforms before macOS 14 / iOS 17 have no per-view named stores and keep the app's shared store. It is read when the native view is first made; changing it afterwards has no effect.
+	// DataStore names a persistent website data store (profile) kept apart from the app's default store and from every other name on macOS 14+, iOS 17+, Windows and Linux: cookies, localStorage, IndexedDB and caches survive restarts and are shared only by web views with the same DataStore. Empty uses the app's default shared store, and Incognito takes precedence over DataStore. Check Env.HasIsolatedWebDataStore (or Env.WebViewCapabilities().IsolatedDataStore) before relying on named profiles: on Android, HarmonyOS, the web and Apple platforms before macOS 14 / iOS 17, setting a non-empty DataStore without Incognito fails closed, refusing to load the page and reporting OnError wrapping ErrWebDataStoreUnsupported (errors.ErrUnsupported) rather than silently sharing the default store. It is read when the native view is first made; changing it afterwards has no effect.
 	DataStore string
 	// Proxy routes this web view's network traffic through an HTTP, HTTPS or SOCKS5 proxy (such as WebProxy{URL: "socks5://127.0.0.1:1080"}) on macOS 14+, iOS 17+, Windows and Linux. Because these platforms attach proxy settings to the data store or network session, a proxy set with a DataStore applies to every view sharing that store (pass the same Proxy on each, as Windows reads it when the store's environment first starts); a proxy set without DataStore or Incognito uses an ephemeral store of its own so views on the default store stay direct. Apple's Network.framework always connects directly to loopback IP literals (127.0.0.1, ::1), while Windows and Linux route loopback addresses through the proxy unless listed in Bypass. Android, HarmonyOS, the web and Apple platforms before macOS 14 / iOS 17 cannot route a single view through a proxy and report OnError (wrapping errors.ErrUnsupported) without loading the page, as does an invalid proxy URL on any platform. It is read when the native view is first made; changing it afterwards has no effect.
 	Proxy WebProxy
@@ -156,6 +156,13 @@ type webNode struct {
 	dropped bool
 	// refused is the source Access refused last.
 	refused string
+	// capRefused is the capability refusal key reported last, so repeated
+	// commits do not re-emit the same unsupported error. blocked and blockErr
+	// record when the current configuration is held closed by a missing
+	// platform capability.
+	capRefused string
+	blocked    bool
+	blockErr   error
 	// evals are the Evaluates waiting for their pages' answers, by the
 	// marker their answers start with.
 	evals   map[string]*webEval
@@ -370,8 +377,12 @@ func (t *Tree) dispatchWeb(n *node, ev driver.Event) {
 			case driver.WebFailure:
 				failure = f
 			}
+			errVal := failure.Err
+			if ev.Text == driver.NoWebDataStore {
+				errVal = ErrWebDataStoreUnsupported
+			}
 			t.within(n.owner, func() {
-				wn.loadError(&WebError{URL: nav.URL, Message: ev.Text, Domain: failure.Domain, Code: failure.Code, Err: failure.Err})
+				wn.loadError(&WebError{URL: nav.URL, Message: ev.Text, Domain: failure.Domain, Code: failure.Code, Err: errVal})
 			})
 		}
 	case driver.EventDownload:
@@ -456,6 +467,19 @@ func (r *Ref) Load(src WebSource) {
 		}
 	}
 	src = driver.ResolveWebSource(src)
+	eff := wn.config
+	if r.t.rt.restricted {
+		if a := accessOf(r.n.owner); a != nil {
+			eff.Restricted = true
+			eff.Hosts = strings.Join(a.WebHosts(), " ")
+			eff.Schemes = strings.Join(webSchemes(a), " ")
+		}
+	}
+	if _, webErr := webCapabilityError(r.n.owner.Env(), &eff, src); webErr != nil {
+		r.t.endEvals(r.n, webErr)
+		r.t.reportWebError(r.n, webErr)
+		return
+	}
 	r.t.commands = append(r.t.commands, driver.MountItem{Kind: driver.ItemWebCommand, ID: r.n.id,
 		WebCommand: driver.WebLoad, Payload: &src})
 	r.t.changed = true
@@ -560,6 +584,26 @@ var (
 	// answer within WebEvaluateTimeout. It matches context.DeadlineExceeded via
 	// errors.Is.
 	ErrWebEvaluateTimeout error = fmt.Errorf("nsgo: the web view script did not answer in time: %w", context.DeadlineExceeded)
+
+	// ErrWebDataStoreUnsupported reports that the active target cannot isolate
+	// named WebView.DataStore profiles or named-store website data operations.
+	// It carries CodeUnavailable and matches errors.ErrUnsupported via errors.Is.
+	ErrWebDataStoreUnsupported error = &Error{
+		Code:    CodeUnavailable,
+		Message: driver.NoWebDataStore,
+		Err:     errors.ErrUnsupported,
+	}
+
+	// ErrWebRestrictionUnsupported reports that the active target cannot
+	// enforce a requested WebView security restriction (such as custom URL
+	// scheme handlers, subresource restrictions on an external URL, per-view
+	// proxies, or restricted navigation filtering on external URLs on the web).
+	// It carries CodeUnavailable and matches errors.ErrUnsupported via errors.Is.
+	ErrWebRestrictionUnsupported error = &Error{
+		Code:    CodeUnavailable,
+		Message: "nsgo: this platform cannot enforce the requested web view restriction",
+		Err:     errors.ErrUnsupported,
+	}
 
 	errWebNoJS = errors.New("nsgo: the web view runs no JavaScript")
 )
@@ -737,6 +781,10 @@ func (r *Ref) EvaluateContext(ctx context.Context, script string, done func(json
 		done("", errWebNoJS)
 		return
 	}
+	if wn.blocked && wn.blockErr != nil {
+		done("", wn.blockErr)
+		return
+	}
 	if !Untracked(n.owner, n.owner.Env().HasWebView) {
 		done("", fmt.Errorf("nsgo: web views are not supported on this platform: %w", errors.ErrUnsupported))
 		return
@@ -873,4 +921,157 @@ func (t *Tree) endEvalsDeferred(n *node, err error) {
 	for _, ev := range pending {
 		ev.failAsync(err)
 	}
+}
+
+// reportWebError delivers err to n's OnError callback on the next engine turn
+// (or directly when no poster is configured), skipping disposed owners.
+func (t *Tree) reportWebError(n *node, err error) {
+	if n == nil || n.web == nil || n.web.loadError == nil || err == nil {
+		return
+	}
+	owner := n.owner
+	cb := n.web.loadError
+	if t.rt != nil && t.rt.post != nil {
+		t.rt.post(func() {
+			if owner == nil || !owner.Disposed() {
+				t.within(owner, func() { cb(err) })
+			}
+		})
+		return
+	}
+	if owner == nil || !owner.Disposed() {
+		t.within(owner, func() { cb(err) })
+	}
+}
+
+// enforceWebCapabilities checks c against the configured platform WebView
+// capabilities. When a requested storage or security boundary cannot be
+// enforced, it neutralizes c so nothing loads unsafely, reports the *WebError
+// once via OnError, and returns true.
+func (t *Tree) enforceWebCapabilities(n *node, c *driver.WebConfig) bool {
+	wn := n.web
+	key, webErr := webCapabilityError(n.owner.Env(), c, c.Source)
+	if webErr == nil {
+		if !t.checking {
+			wn.blocked = false
+			wn.blockErr = nil
+			wn.capRefused = ""
+		}
+		return false
+	}
+	c.Source = driver.WebSource{Src: "about:blank"}
+	c.DataStore = ""
+	c.Proxy = driver.WebProxy{}
+	c.Subresources = nil
+	c.SchemeHandlers = nil
+	if !t.checking {
+		wn.blocked = true
+		wn.blockErr = webErr
+		if wn.capRefused != key {
+			wn.capRefused = key
+			t.endEvalsDeferred(n, webErr)
+			t.reportWebError(n, webErr)
+		}
+	}
+	return true
+}
+
+// webCapabilityError returns a *WebError wrapping ErrWebDataStoreUnsupported or
+// ErrWebRestrictionUnsupported when env has been configured with a WebView host
+// that cannot enforce a requested storage or security restriction for c and src.
+func webCapabilityError(env *Env, c *driver.WebConfig, src driver.WebSource) (string, *WebError) {
+	if env == nil || !env.configured || !env.hasWebView.GetUntracked() {
+		return "", nil
+	}
+	caps := env.webViewCapabilities.GetUntracked()
+	targetURL := src.Src
+	if targetURL == "" {
+		targetURL = src.BaseURL
+	}
+	// 1. Named persistent DataStore isolation. Incognito takes precedence.
+	if !c.Incognito && c.DataStore != "" && !caps.IsolatedDataStore {
+		return "datastore:" + c.DataStore + ":" + targetURL, &WebError{
+			URL:     targetURL,
+			Message: driver.NoWebDataStore,
+			Err:     ErrWebDataStoreUnsupported,
+		}
+	}
+	// 2. Per-view network proxy.
+	if c.Proxy.URL != "" && !caps.Proxy {
+		return "proxy:" + c.Proxy.URL + ":" + targetURL, &WebError{
+			URL:     targetURL,
+			Message: "nsgo: this platform does not support per-view web view proxies, so the view loads nothing",
+			Err:     ErrWebRestrictionUnsupported,
+		}
+	}
+	// 3. App-owned custom URL scheme handlers (ServeScheme / ServeSchemeRequest).
+	if len(c.SchemeHandlers) > 0 && !caps.HandleSchemes {
+		return "schemes:" + targetURL, &WebError{
+			URL:     targetURL,
+			Message: "nsgo: this platform does not support custom web view URL scheme handlers, so the view loads nothing",
+			Err:     ErrWebRestrictionUnsupported,
+		}
+	}
+	// 4. Subresource allowlist (WebView.Subresources). On the web, srcdoc HTML
+	// (and restricted data:text/html decoded to srcdoc) receives a CSP meta
+	// element; external URLs cannot be restricted. On other targets lacking
+	// RestrictSubresources (HarmonyOS, older Android runtimes), neither HTML
+	// nor URL sources can enforce Subresources.
+	isBlank := src.HTML == "" && (src.Src == "" || strings.EqualFold(src.Src, "about:blank"))
+	if c.Subresources != nil && !caps.RestrictSubresources {
+		isWebSrcdoc := env.hostUntracked() == OSWeb && (src.HTML != "" || (c.Restricted && isHTMLDataURL(src.Src)))
+		if !isWebSrcdoc && !isBlank {
+			return "subresources:" + targetURL, &WebError{
+				URL:     targetURL,
+				Message: "nsgo: this platform cannot restrict subresources for this web view source, so the view loads nothing",
+				Err:     ErrWebRestrictionUnsupported,
+			}
+		}
+	}
+	// 5. Restricted navigation allowlists / page-scheme policies on external
+	// URLs where the host cannot intercept subsequent in-frame navigations.
+	if c.Restricted && !caps.FilterNavigation && restrictsWebNavigation(c) {
+		isSrcdoc := src.HTML != "" || isHTMLDataURL(src.Src)
+		if !isSrcdoc && !isBlank {
+			return "navigation:" + targetURL, &WebError{
+				URL:     targetURL,
+				Message: "nsgo: this platform cannot enforce restricted navigation or scheme policies on external URLs, so the view loads nothing",
+				Err:     ErrWebRestrictionUnsupported,
+			}
+		}
+	}
+	return "", nil
+}
+
+// restrictsWebNavigation reports whether c narrows allowed navigation hosts
+// (omitting "*") or page schemes (omitting any of about, blob, data).
+func restrictsWebNavigation(c *driver.WebConfig) bool {
+	if !c.Restricted {
+		return false
+	}
+	if !slices.Contains(strings.Fields(c.Hosts), "*") {
+		return true
+	}
+	schemes := strings.Fields(c.Schemes)
+	for _, ps := range driver.PageSchemes {
+		if !slices.ContainsFunc(schemes, func(s string) bool { return strings.EqualFold(s, ps) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// isHTMLDataURL reports whether rawURL is a data: URL with an HTML media type
+// that the web target decodes through its guarded srcdoc pipeline.
+func isHTMLDataURL(rawURL string) bool {
+	if len(rawURL) < 5 || !strings.EqualFold(rawURL[:5], "data:") {
+		return false
+	}
+	meta, _, ok := strings.Cut(rawURL[5:], ",")
+	if !ok {
+		return false
+	}
+	mediaType, _, _ := strings.Cut(meta, ";")
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	return mediaType == "text/html" || mediaType == "application/xhtml+xml"
 }

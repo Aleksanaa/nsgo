@@ -38,15 +38,54 @@ func filterWebSubresources(capable bool, b *driver.MountBatch, dispatch func(dri
 			continue
 		}
 		c := *it.Web()
+		refusedURL := c.Source.Src
 		c.Subresources, c.Source = nil, driver.WebSource{Src: "about:blank"}
 		out.Items[i].Payload = &c
-		dispatch(driver.Event{Kind: driver.EventError, ID: it.ID, Text: noWebSubresources})
+		dispatch(driver.Event{
+			Kind:       driver.EventError,
+			ID:         it.ID,
+			Text:       noWebSubresources,
+			Data:       &driver.WebFailure{Err: errors.ErrUnsupported},
+			Navigation: &driver.WebNavigation{URL: refusedURL},
+		})
 	}
 	return &out
 }
 
 // noWebSubresources is the error of a web view whose subresource policy the Android runtime cannot hold.
 const noWebSubresources = "nsgo: this Android runtime cannot restrict a web view's subresources, so the view loads nothing"
+
+// filterWebDataStore refuses a web view with a non-empty named DataStore (without Incognito) on Android (which omits AndroidX WebKit's ProfileStore), loading about:blank and reporting an EventError wrapping errors.ErrUnsupported so named profiles never silently share the app's default store.
+func filterWebDataStore(b *driver.MountBatch, dispatch func(driver.Event)) *driver.MountBatch {
+	named := func(it driver.MountItem) bool {
+		return it.Kind == driver.ItemWeb && it.Web() != nil && !it.Web().Incognito && it.Web().DataStore != ""
+	}
+	if !slices.ContainsFunc(b.Items, named) {
+		return b
+	}
+	out := *b
+	out.Items = slices.Clone(b.Items)
+	for i, it := range out.Items {
+		if !named(it) {
+			continue
+		}
+		c := *it.Web()
+		refusedURL := c.Source.Src
+		if refusedURL == "" {
+			refusedURL = c.Source.BaseURL
+		}
+		c.DataStore, c.Source = "", driver.WebSource{Src: "about:blank"}
+		out.Items[i].Payload = &c
+		dispatch(driver.Event{
+			Kind:       driver.EventError,
+			ID:         it.ID,
+			Text:       driver.NoWebDataStore,
+			Data:       &driver.WebFailure{Err: errors.ErrUnsupported},
+			Navigation: &driver.WebNavigation{URL: refusedURL},
+		})
+	}
+	return &out
+}
 
 // filterWebProxy refuses a web view with a Proxy on Android (where per-view proxies are unsupported), loading about:blank and reporting an EventError wrapping errors.ErrUnsupported so traffic never silently bypasses the requested proxy.
 func filterWebProxy(b *driver.MountBatch, dispatch func(driver.Event)) *driver.MountBatch {

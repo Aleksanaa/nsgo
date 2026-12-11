@@ -24,6 +24,10 @@ func TestBuildEnvironmentHarmonyOSCapabilities(t *testing.T) {
 	if !phone.HasWebView {
 		t.Error("HarmonyOS: HasWebView = false, want true (ArkWeb hosts WebView)")
 	}
+	if phone.HasIsolatedWebDataStore || phone.WebViewCapabilities != (driver.WebViewCapabilities{FilterNavigation: true}) {
+		t.Errorf("HarmonyOS: WebView caps = (isolated=%v, %+v), want (false, {FilterNavigation:true})",
+			phone.HasIsolatedWebDataStore, phone.WebViewCapabilities)
+	}
 	if !phone.Camera {
 		t.Error("HarmonyOS: Camera = false, want true")
 	}

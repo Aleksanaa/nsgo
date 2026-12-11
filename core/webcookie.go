@@ -32,7 +32,7 @@ func (cx *Scope) SetWebCookies(cookies []WebCookie, done func(err error)) {
 	cx.SetWebCookiesIn("", cookies, done)
 }
 
-// SetWebCookiesIn is SetWebCookies for the named persistent data store dataStore (WebView.DataStore), or the app's default store when dataStore is empty. Named stores are supported on macOS 14+, iOS 17+, Windows and Linux; other platforms answer with an Unavailable error when dataStore is non-empty.
+// SetWebCookiesIn is SetWebCookies for the named persistent data store dataStore (WebView.DataStore), or the app's default store when dataStore is empty. Named stores are supported where Env.HasIsolatedWebDataStore is true (macOS 14+, iOS 17+, Windows and Linux); other platforms fail closed with ErrWebDataStoreUnsupported (CodeUnavailable wrapping errors.ErrUnsupported) when dataStore is non-empty.
 func (cx *Scope) SetWebCookiesIn(dataStore string, cookies []WebCookie, done func(err error)) {
 	answer := func(err error) {
 		if done != nil {
@@ -55,6 +55,12 @@ func (cx *Scope) SetWebCookiesIn(dataStore string, cookies []WebCookie, done fun
 			return
 		}
 		r.Cookies[i] = c
+	}
+	if dataStore != "" {
+		if env := cx.Env(); env.configured && !env.isolatedWebDataStore.GetUntracked() {
+			answer(ErrWebDataStoreUnsupported)
+			return
+		}
 	}
 	if len(r.Cookies) == 0 {
 		answer(nil)
@@ -85,6 +91,12 @@ func (cx *Scope) WebCookies(f WebCookieFilter, done func(cookies []WebCookie, er
 	if cx.denied(serviceWebCookies, resource) {
 		answer(nil, AccessDenied(AccessWebView, resource))
 		return
+	}
+	if f.DataStore != "" {
+		if env := cx.Env(); env.configured && !env.isolatedWebDataStore.GetUntracked() {
+			answer(nil, ErrWebDataStoreUnsupported)
+			return
+		}
 	}
 	cx.webCookies(t, driver.WebCookiesRequest{Op: driver.WebCookiesList, DataStore: f.DataStore, Filter: f}, func(ev driver.Event, err error) {
 		cookies, _ := ev.Data.([]WebCookie)
@@ -117,6 +129,12 @@ func (cx *Scope) ClearWebsiteDataIn(dataStore string, done func(err error)) {
 		answer(AccessDenied(AccessWebView, ""))
 		return
 	}
+	if dataStore != "" {
+		if env := cx.Env(); env.configured && !env.isolatedWebDataStore.GetUntracked() {
+			answer(ErrWebDataStoreUnsupported)
+			return
+		}
+	}
 	cx.webCookies(t, driver.WebCookiesRequest{Op: driver.WebCookiesClear, DataStore: dataStore}, func(_ driver.Event, err error) { answer(err) })
 }
 
@@ -139,6 +157,10 @@ func (cx *Scope) DeleteWebsiteDataStore(dataStore string, done func(err error)) 
 		answer(AccessDenied(AccessWebView, ""))
 		return
 	}
+	if env := cx.Env(); env.configured && !env.isolatedWebDataStore.GetUntracked() {
+		answer(ErrWebDataStoreUnsupported)
+		return
+	}
 	cx.webCookies(t, driver.WebCookiesRequest{Op: driver.WebCookiesDelete, DataStore: dataStore}, func(_ driver.Event, err error) { answer(err) })
 }
 
@@ -150,7 +172,9 @@ func (cx *Scope) webCookies(t *Tree, r driver.WebCookiesRequest, answer func(dri
 		switch ev.Text {
 		case "":
 			answer(ev, nil)
-		case driver.NoWebCookieStore, driver.NoWebCookieDomains, driver.NoWebDataStore:
+		case driver.NoWebDataStore:
+			answer(ev, ErrWebDataStoreUnsupported)
+		case driver.NoWebCookieStore, driver.NoWebCookieDomains:
 			answer(ev, Unavailable(ev.Text))
 		default:
 			answer(ev, errors.New(ev.Text))

@@ -790,12 +790,13 @@ const capDataSync = 128
 // readEnvironmentCapabilities reads the environment as readEnvironment does, with the third and fourth capability bytes, which say what the runtime itself can do (cap* bits) rather than the device, so they stay out of driver.Environment.
 func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 	env := driver.Environment{
-		OS:             driver.OSAndroid,
-		HasWebView:     true,
-		SafeArea:       driver.Edges{Top: r.points(), Right: r.points(), Bottom: r.points(), Left: r.points()},
-		KeyboardHeight: r.points(),
-		FontScale:      r.float(),
-		PixelRatio:     r.float(),
+		OS:                  driver.OSAndroid,
+		HasWebView:          true,
+		WebViewCapabilities: driver.WebViewCapabilities{FilterNavigation: true},
+		SafeArea:            driver.Edges{Top: r.points(), Right: r.points(), Bottom: r.points(), Left: r.points()},
+		KeyboardHeight:      r.points(),
+		FontScale:           r.float(),
+		PixelRatio:          r.float(),
 
 		// The runtime's alarms show them, its receiver setting them again after a reboot.
 		ScheduledNotifications: true,

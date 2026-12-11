@@ -604,6 +604,23 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		m.o.op("vseek", it.ID).num(it.Time.Seconds())
 	case driver.ItemWeb:
 		if c := it.Web(); c != nil {
+			if !c.Incognito && c.DataStore != "" {
+				// HarmonyOS ArkWeb has no per-view named persistent store: fail closed rather than silently sharing the default store.
+				held := *c
+				refusedURL := held.Source.Src
+				if refusedURL == "" {
+					refusedURL = held.Source.BaseURL
+				}
+				held.DataStore, held.Source = "", driver.WebSource{Src: "about:blank"}
+				c = &held
+				m.s.dispatch(driver.Event{
+					Kind:       driver.EventError,
+					ID:         it.ID,
+					Text:       driver.NoWebDataStore,
+					Data:       &driver.WebFailure{Err: errors.ErrUnsupported},
+					Navigation: &driver.WebNavigation{URL: refusedURL},
+				})
+			}
 			if c.Proxy.URL != "" {
 				// HarmonyOS ArkWeb has no per-view proxy setting: load nothing rather than bypassing the requested proxy.
 				held := *c
@@ -621,9 +638,16 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 			if c.Subresources != nil {
 				// ArkWeb's onInterceptRequest is not bridged yet: a view with a policy loads nothing rather than everything.
 				held := *c
+				refusedURL := held.Source.Src
 				held.Subresources, held.Source = nil, driver.WebSource{Src: "about:blank"}
 				c = &held
-				m.s.dispatch(driver.Event{Kind: driver.EventError, ID: it.ID, Text: "nsgo: HarmonyOS cannot restrict a web view's subresources yet, so the view loads nothing"})
+				m.s.dispatch(driver.Event{
+					Kind:       driver.EventError,
+					ID:         it.ID,
+					Text:       "nsgo: HarmonyOS cannot restrict a web view's subresources yet, so the view loads nothing",
+					Data:       &driver.WebFailure{Err: errors.ErrUnsupported},
+					Navigation: &driver.WebNavigation{URL: refusedURL},
+				})
 			}
 			if v := m.views[it.ID]; v != nil {
 				v.web = cloneWebConfig(c)

@@ -1399,6 +1399,11 @@ func (t *Tree) emitParts(n *node) bool {
 			t.restrictWeb(n, &c)
 		}
 		c.Source = driver.ResolveWebSource(c.Source)
+		blocked := t.enforceWebCapabilities(n, &c)
+		if first && blocked {
+			wn.sent = c
+			break
+		}
 		if first || !sameWebConfig(c, wn.sent) {
 			if !first {
 				if c.NoJavaScript && !wn.sent.NoJavaScript {

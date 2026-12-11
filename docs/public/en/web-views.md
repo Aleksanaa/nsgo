@@ -20,13 +20,18 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 
 tvOS and mini programs have no web view: `cx.Env().HasWebView()` is false there, and the view reports an error through `OnError`. Show something else on those targets.
 
+Check `cx.Env().HasIsolatedWebDataStore()` and `cx.Env().WebViewCapabilities()` (`IsolatedDataStore`, `FilterNavigation`, `RestrictSubresources`, `HandleSchemes`, `Proxy`) before relying on per-profile storage isolation or desktop WebView restrictions:
+
+- **Fail-closed named profiles**: On macOS 14+, iOS 17+, Windows and Linux, `HasIsolatedWebDataStore()` is true and each `DataStore` isolates cookies, `localStorage`, IndexedDB and caches. On Android, HarmonyOS, the web and earlier Apple OS versions, `HasIsolatedWebDataStore()` is false; setting a non-empty `DataStore` (without `Incognito`) or calling named-store cookie/data APIs fails closed with `core.ErrWebDataStoreUnsupported` (wrapping `errors.ErrUnsupported`) instead of silently sharing the app's default store.
+- **Desktop vs browser boundaries**: On the web target (`<iframe>`), `WebViewCapabilities()` is all false. Guarded `srcdoc` HTML (including `Subresources` via CSP and `Access` navigation guards) and unrestricted external URLs work normally, while browser same-origin policy keeps native iframe history and prevents enforcing custom `ServeScheme` handlers, `Subresources` on external URLs, `Proxy`, named `DataStore`, or restricted `Access` host/scheme allowlists on external cross-origin URLs; requesting any of those fails closed with `core.ErrWebRestrictionUnsupported` or `core.ErrWebDataStoreUnsupported` (wrapping `errors.ErrUnsupported`).
+
 ### Permissions and limits
 
 - **Camera and microphone**: set `Media` to `core.WebCamera`, `core.WebMicrophone` or both, and declare the permissions in `nsgo.yaml` ([permissions](permissions.md)).
-- **What a page may load**: `Subresources` restricts scripts, images and requests, such as `&core.WebSubresources{Schemes: []string{"data"}}` for HTML you did not write.
+- **What a page may load**: `Subresources` restricts scripts, images and requests, such as `&core.WebSubresources{Schemes: []string{"data"}}` for HTML you did not write. On targets where `WebViewCapabilities().RestrictSubresources` is false, external URL sources (and HTML on HarmonyOS) fail closed with `core.ErrWebRestrictionUnsupported`.
 - **Popups**: `OnOpenWindow` receives new-window requests; open the URL yourself or ignore it.
 - **Downloads**: `OnDownload` saves files into the app's data folder; without it, downloads are cancelled.
-- **Profiles**: `DataStore` keeps cookies, `localStorage` and IndexedDB in a named persistent store apart from other profiles and the default store, on macOS 14+, iOS 17+, Windows and Linux (`Incognito` keeps data in memory and takes precedence).
+- **Profiles**: `DataStore` keeps cookies, `localStorage` and IndexedDB in a named persistent store apart from other profiles and the default store when `cx.Env().HasIsolatedWebDataStore()` is true (`Incognito` keeps data in memory and takes precedence). On unsupported targets, a non-empty `DataStore` without `Incognito` fails closed with `core.ErrWebDataStoreUnsupported`.
 - **Proxy**: `Proxy` (`core.WebProxy{URL: "socks5://127.0.0.1:1080", Bypass: ...}`) routes traffic through an HTTP, HTTPS or SOCKS5 proxy on macOS 14+, iOS 17+, Windows and Linux; paired with `DataStore`, it applies to views sharing that store, and without one it uses an ephemeral store so default views stay direct.
 - **Sound**: `Muted` silences the page.
 - **Phone layout**: `Mobile` shows a page as a phone would, on desktops.

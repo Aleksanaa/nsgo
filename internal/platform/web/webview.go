@@ -128,7 +128,7 @@ func (s *surface) webBridged(v *view, e js.Value) {
 							Navigation: &driver.WebNavigation{URL: dest}})
 						return nil
 					}
-					s.loadFrame(v, driver.WebSource{Src: dest})
+					s.loadFrameWithOriginCheck(v, driver.WebSource{Src: dest}, true)
 					return nil
 				}
 				if data.Get("uncheckedNav").Bool() {
@@ -183,17 +183,21 @@ func (s *surface) setWeb(v *view, c *driver.WebConfig) {
 
 // loadFrame loads src in v's frame with the config's settings.
 func (s *surface) loadFrame(v *view, src driver.WebSource) {
+	s.loadFrameWithOriginCheck(v, src, false)
+}
+
+func (s *surface) loadFrameWithOriginCheck(v *view, src driver.WebSource, fromBridge bool) {
 	w := v.web
 	c := &w.config
-	if c.Proxy.URL != "" {
-		refusedURL := src.Src
+	pageOrigin := js.Global().Get("location").Get("origin").String()
+	reportUnsupported := func(refusedURL, msg string) {
 		var report js.Func
 		report = js.FuncOf(func(js.Value, []js.Value) any {
 			report.Release()
 			if s.view(v.id) == v {
 				s.send(v, driver.Event{
 					Kind:       driver.EventError,
-					Text:       "nsgo: the web cannot route a web view through a proxy, so the view loads nothing",
+					Text:       msg,
 					Data:       &driver.WebFailure{Err: errors.ErrUnsupported},
 					Navigation: &driver.WebNavigation{URL: refusedURL},
 				})
@@ -201,6 +205,9 @@ func (s *surface) loadFrame(v *view, src driver.WebSource) {
 			return nil
 		})
 		js.Global().Call("queueMicrotask", report)
+	}
+	if refusedURL, msg, unsupported := webFrameUnsupportedReason(c, src, pageOrigin, fromBridge); unsupported {
+		reportUnsupported(refusedURL, msg)
 		return
 	}
 	if c.Restricted && src.HTML == "" && src.Src != "" && !c.SourceNavigable(src.Src) {
@@ -217,18 +224,8 @@ func (s *surface) loadFrame(v *view, src driver.WebSource) {
 		js.Global().Call("queueMicrotask", report)
 		return
 	}
-	if _, decodable := decodeRestrictedDataHTML(src.Src); c.Subresources != nil && src.HTML == "" && src.Src != "" && !(c.Restricted && decodable) {
-		// The browser lets the app's page set no policy on a URL's page, which is another document of its own.
-		refusedURL := src.Src
-		var report js.Func
-		report = js.FuncOf(func(js.Value, []js.Value) any {
-			report.Release()
-			if s.view(v.id) == v {
-				s.send(v, driver.Event{Kind: driver.EventError, Text: noURLSubresources, Navigation: &driver.WebNavigation{URL: refusedURL}})
-			}
-			return nil
-		})
-		js.Global().Call("queueMicrotask", report)
+	if refusedURL, msg, unsupported := webFrameSourceUnsupportedReason(c, src, pageOrigin, fromBridge); unsupported {
+		reportUnsupported(refusedURL, msg)
 		return
 	}
 	w.source = src
@@ -249,7 +246,6 @@ func (s *surface) loadFrame(v *view, src driver.WebSource) {
 		w.token = strconv.FormatUint(rand.Uint64(), 36)
 	}
 	w.awaitBridge()
-	pageOrigin := js.Global().Get("location").Get("origin").String()
 	w.frame.Call("setAttribute", "sandbox", webFrameSandbox(c, src, pageOrigin, isSrcdoc))
 	// The browser asks the user for what the frame may capture and
 	// refuses the rest, from the frame's next page on.

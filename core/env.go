@@ -58,6 +58,9 @@ type Env struct {
 	level, place                                   *Signal[bool]
 	workspaces                                     *Signal[bool]
 	hasWebView                                     *Signal[bool]
+	isolatedWebDataStore                           *Signal[bool]
+	webViewCapabilities                            *Signal[WebViewCapabilities]
+	configured                                     bool
 	appleSignIn                                    *Signal[bool]
 	miniSignIn                                     *Signal[bool]
 	miniAPIs                                       *Signal[MiniProgramAPI]
@@ -198,6 +201,8 @@ func newEnv(cx *Scope, app *Env) *Env {
 		place:                     f(),
 		workspaces:                f(),
 		hasWebView:                f(),
+		isolatedWebDataStore:      f(),
+		webViewCapabilities:       NewSignal(cx, WebViewCapabilities{}),
 		appleSignIn:               f(),
 		miniSignIn:                f(),
 		miniAPIs:                  NewSignal(cx, MiniProgramAPI(0)),
@@ -361,7 +366,15 @@ func (e *Env) set(v Environment) {
 	e.canDockPanels.Set(wc.DockPanels)
 	e.windowCapabilities.Set(wc)
 	e.workspaces.Set(v.CanSetWindowWorkspaces)
+	e.configured = true
 	e.hasWebView.Set(v.HasWebView)
+	var wvc WebViewCapabilities
+	if v.HasWebView {
+		wvc = v.WebViewCapabilities
+		wvc.IsolatedDataStore = v.HasIsolatedWebDataStore || v.WebViewCapabilities.IsolatedDataStore
+	}
+	e.isolatedWebDataStore.Set(wvc.IsolatedDataStore)
+	e.webViewCapabilities.Set(wvc)
 	e.appleSignIn.Set(v.SignInWithApple)
 	e.miniSignIn.Set(v.MiniProgramSignIn)
 	e.miniAPIs.Set(v.MiniProgramAPIs)
@@ -807,6 +820,22 @@ func (e *Env) CanQuickLook() bool {
 // HasWebView reports whether this target provides the native or browser web
 // view host used by WebView.
 func (e *Env) HasWebView() bool { return e.hasWebView.Get() }
+
+// HasIsolatedWebDataStore reports whether named WebView.DataStore profiles and
+// named-store website data operations (Scope.SetWebCookiesIn, Scope.WebCookies
+// with WebCookieFilter.DataStore, Scope.ClearWebsiteDataIn and
+// Scope.DeleteWebsiteDataStore) isolate storage per name on this target: true
+// on macOS 14+, iOS 17+, Windows and Linux; false on Android, HarmonyOS, the
+// web, earlier Apple OS versions and targets without WebView. Where this is
+// false, requesting a named DataStore fails closed with
+// ErrWebDataStoreUnsupported (wrapping errors.ErrUnsupported) instead of
+// sharing the app's default store.
+func (e *Env) HasIsolatedWebDataStore() bool { return e.isolatedWebDataStore.Get() }
+
+// WebViewCapabilities reports which WebView storage, navigation, subresource,
+// custom-scheme and proxy security boundaries this target enforces. It is zero
+// where HasWebView is false.
+func (e *Env) WebViewCapabilities() WebViewCapabilities { return e.webViewCapabilities.Get() }
 
 // CanSignInWithApple reports whether Scope.SignInWithApple and Scope.AppleCredentialState reach Sign in with Apple here: macOS, iOS and tvOS.
 func (e *Env) CanSignInWithApple() bool { return e.appleSignIn.Get() }

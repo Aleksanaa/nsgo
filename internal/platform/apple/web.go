@@ -3,6 +3,8 @@
 package apple
 
 import (
+	"errors"
+	"fmt"
 	"log"
 	"maps"
 	neturl "net/url"
@@ -49,6 +51,10 @@ type Web struct {
 	// ruling is set while WebKit compiles the content rules of WebConfig.Subresources, and deferred the source a load asked for meanwhile, which waits for them.
 	ruling   bool
 	deferred *driver.WebSource
+	// storeErr is non-nil when WebConfig.DataStore was requested on an Apple
+	// OS without WKWebsiteDataStore.dataStoreForIdentifier: (pre-macOS 14 /
+	// pre-iOS 17); loads fail closed instead of sharing the default store.
+	storeErr error
 	// proxyErr is non-nil when WebConfig.Proxy was invalid or unsupported on this OS; loads refuse to connect directly and report it through OnError.
 	proxyErr error
 }
@@ -501,9 +507,11 @@ func (w *Web) make() {
 	} else if w.config.DataStore != "" {
 		if s, ok := webDataStoreForName(w.config.DataStore); ok {
 			store = s
+		} else {
+			w.storeErr = fmt.Errorf("%s: %w", driver.NoWebDataStore, errors.ErrUnsupported)
 		}
 	}
-	if w.config.Proxy.URL != "" || (!ephemeral && store != 0) {
+	if w.storeErr == nil && (w.config.Proxy.URL != "" || (!ephemeral && store != 0)) {
 		if err := applyWebProxy(store, w.config.Proxy); err != nil {
 			w.proxyErr = err
 		}
@@ -576,6 +584,15 @@ func (w *Web) addScripts() {
 }
 
 func (w *Web) load(src driver.WebSource) {
+	if w.storeErr != nil {
+		w.Dispatch(driver.Event{
+			Kind:       driver.EventError,
+			Text:       driver.NoWebDataStore,
+			Data:       &driver.WebFailure{Err: w.storeErr},
+			Navigation: &driver.WebNavigation{URL: src.Src},
+		})
+		return
+	}
 	if w.proxyErr != nil {
 		w.Dispatch(driver.Event{
 			Kind:       driver.EventError,

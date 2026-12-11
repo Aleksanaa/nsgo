@@ -132,6 +132,15 @@ type Environment struct {
 	CanSetWindowWorkspaces bool
 	// HasWebView says this target provides a web view host.
 	HasWebView bool
+	// HasIsolatedWebDataStore says named WebView.DataStore profiles and
+	// named-store website data operations isolate data per name rather than
+	// sharing the app's default store. Kept in sync with
+	// WebViewCapabilities.IsolatedDataStore.
+	HasIsolatedWebDataStore bool
+	// WebViewCapabilities describes what WebView storage, navigation,
+	// subresource, custom-scheme and proxy boundaries this platform host
+	// enforces. Zero where HasWebView is false.
+	WebViewCapabilities WebViewCapabilities
 	// SignInWithApple says ItemSignInWithApple and ItemAppleCredentialState reach Sign in with Apple here.
 	SignInWithApple bool
 	// MiniProgramSignIn says ItemMiniProgramSignIn reaches the host login API.
@@ -413,6 +422,41 @@ type NetworkWatcher interface {
 	WatchNetwork(changed func(Network)) (initial Network, stop func())
 }
 
+// WebViewCapabilities describes what WebView storage, navigation, subresource,
+// custom-scheme and proxy boundaries the active platform host can enforce.
+// Zero where Environment.HasWebView is false.
+type WebViewCapabilities struct {
+	// IsolatedDataStore reports whether WebView.DataStore and named-store
+	// website data operations (SetWebCookiesIn, WebCookies with DataStore,
+	// ClearWebsiteDataIn, DeleteWebsiteDataStore) isolate storage per name:
+	// true on macOS 14+, iOS 17+, Windows and Linux; false on Android,
+	// HarmonyOS, the web and earlier Apple OS versions.
+	IsolatedDataStore bool
+	// FilterNavigation reports whether the host enforces restricted top-level
+	// navigation allowlists (Access.WebHosts) and page-scheme policies
+	// (AccessWebSchemes) across all navigations, including subsequent
+	// navigations inside external URL pages and history traversals: true on
+	// macOS, iOS, Windows, Linux, Android and HarmonyOS; false on the web,
+	// where browser same-origin policy hides cross-origin in-frame navigations
+	// and native iframe history from the host page.
+	FilterNavigation bool
+	// RestrictSubresources reports whether the host enforces
+	// WebView.Subresources on external URL sources in addition to HTML
+	// sources: true on macOS, iOS, Windows, Linux and Android (when the
+	// runtime supports subresource interception); false on the web (where CSP
+	// meta tags apply only to srcdoc HTML) and HarmonyOS.
+	RestrictSubresources bool
+	// HandleSchemes reports whether Scope.ServeScheme and
+	// Scope.ServeSchemeRequest serve app-owned URL schemes to WebView pages:
+	// true on macOS, iOS, Windows and Linux; false on Android, HarmonyOS and
+	// the web.
+	HandleSchemes bool
+	// Proxy reports whether WebView.Proxy routes a view's traffic through a
+	// per-view proxy: true on macOS 14+, iOS 17+, Windows and Linux; false on
+	// Android, HarmonyOS, the web and earlier Apple OS versions.
+	Proxy bool
+}
+
 // WindowCapabilities describes what desktop windows and panels the app opens
 // can do on this platform and session, known from startup even in the app's own
 // scope or a tray icon's before any window opens; zero for an embedded view, a
@@ -514,6 +558,8 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanPlaceWindows == other.CanPlaceWindows &&
 		e.CanSetWindowWorkspaces == other.CanSetWindowWorkspaces &&
 		e.HasWebView == other.HasWebView &&
+		e.HasIsolatedWebDataStore == other.HasIsolatedWebDataStore &&
+		e.WebViewCapabilities == other.WebViewCapabilities &&
 		e.SignInWithApple == other.SignInWithApple &&
 		e.MiniProgramSignIn == other.MiniProgramSignIn &&
 		e.MiniProgramAPIs == other.MiniProgramAPIs &&

@@ -42,6 +42,9 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 	if tv.HasWebView {
 		t.Error("tvOS: HasWebView = true, want false (tvOS has no WebKit)")
 	}
+	if tv.HasIsolatedWebDataStore || tv.WebViewCapabilities != (driver.WebViewCapabilities{}) {
+		t.Errorf("tvOS: web capabilities = (isolated=%v, %+v), want all false", tv.HasIsolatedWebDataStore, tv.WebViewCapabilities)
+	}
 	if !tv.SignInWithApple {
 		t.Error("tvOS: SignInWithApple = false, want true")
 	}
@@ -63,13 +66,37 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 
 	var phone driver.Environment
 	phone.OS = driver.OSIOS
+	phone.OSVersion = driver.OSVersion{Major: 17, Minor: 0}
 	phone.Idiom = driver.IdiomPhone
 	applyCapabilities(&phone, driver.IdiomPhone, allProbed)
 
 	if !phone.Speech || !phone.Speak || !phone.Audio || !phone.Camera || !phone.ScanCode ||
-		!phone.HasWebView || !phone.SignInWithApple || !phone.Purchases || !phone.AgeRange || !phone.ScheduledNotifications ||
+		!phone.HasWebView || !phone.HasIsolatedWebDataStore || !phone.SignInWithApple || !phone.Purchases || !phone.AgeRange || !phone.ScheduledNotifications ||
 		!phone.GPU || !phone.AudioPlaybackControls || !phone.CanSendInput {
 		t.Errorf("iOS phone capabilities = %+v, want all probed iOS capabilities true", phone)
+	}
+	wantFullWeb := driver.WebViewCapabilities{
+		IsolatedDataStore:    true,
+		FilterNavigation:     true,
+		RestrictSubresources: true,
+		HandleSchemes:        true,
+		Proxy:                true,
+	}
+	if phone.WebViewCapabilities != wantFullWeb {
+		t.Errorf("iOS 17 WebViewCapabilities = %+v, want %+v", phone.WebViewCapabilities, wantFullWeb)
+	}
+
+	var oldPhone driver.Environment
+	oldPhone.OS = driver.OSIOS
+	oldPhone.OSVersion = driver.OSVersion{Major: 16, Minor: 6}
+	oldPhone.Idiom = driver.IdiomPhone
+	applyCapabilities(&oldPhone, driver.IdiomPhone, allProbed)
+	if oldPhone.HasIsolatedWebDataStore || oldPhone.WebViewCapabilities.IsolatedDataStore || oldPhone.WebViewCapabilities.Proxy {
+		t.Errorf("iOS 16 should not report IsolatedDataStore or Proxy: flag=%v caps=%+v",
+			oldPhone.HasIsolatedWebDataStore, oldPhone.WebViewCapabilities)
+	}
+	if !oldPhone.WebViewCapabilities.FilterNavigation || !oldPhone.WebViewCapabilities.RestrictSubresources || !oldPhone.WebViewCapabilities.HandleSchemes {
+		t.Errorf("iOS 16 missing baseline WebView capabilities: %+v", oldPhone.WebViewCapabilities)
 	}
 	if phone.CustomCursor {
 		t.Error("iOS phone: CustomCursor = true, want false")

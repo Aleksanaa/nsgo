@@ -36,6 +36,20 @@ func applyCapabilities(env *driver.Environment, idiom driver.Idiom, c capabiliti
 		env.WebInputFeatures = driver.WebInputFeatureKeyModifiers | driver.WebInputFeatureDrag
 	}
 	env.HasWebView = !tv
+	if !tv {
+		isolated := env.OSVersion.AtLeast(17, 0)
+		env.HasIsolatedWebDataStore = isolated
+		env.WebViewCapabilities = driver.WebViewCapabilities{
+			IsolatedDataStore:    isolated,
+			FilterNavigation:     true,
+			RestrictSubresources: true,
+			HandleSchemes:        true,
+			Proxy:                isolated,
+		}
+	} else {
+		env.HasIsolatedWebDataStore = false
+		env.WebViewCapabilities = driver.WebViewCapabilities{}
+	}
 	env.SignInWithApple = c.signInApple
 	env.Purchases = c.purchases
 	env.AgeRange = !tv && c.ageRange

@@ -439,3 +439,179 @@ func TestRestrictedWebViewNavigationGrants(t *testing.T) {
 		t.Fatalf("host top-level location changed from %q to %q", topBefore, got)
 	}
 }
+
+// TestWebViewCapabilitiesAndFailClosedRestrictions verifies in a real browser
+// that the web target reports accurate WebView capability boundaries, fails
+// closed with errors.ErrUnsupported on unenforceable storage/security
+// restrictions (named DataStore, Subresources on external URLs, ServeScheme,
+// restricted cross-origin URLs and cross-origin bridge navigations), and keeps
+// guarded srcdoc HTML, history and frame events working cleanly.
+func TestWebViewCapabilitiesAndFailClosedRestrictions(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("no document here: run with nsgo test -target web")
+	}
+	mount := doc.Call("createElement", "div")
+	mount.Set("id", "nsgo-webview-caps-test")
+	setStyle(mount, map[string]string{"width": "200px", "height": "200px"})
+	doc.Get("body").Call("appendChild", mount)
+	defer mount.Call("remove")
+
+	var mu sync.Mutex
+	var envSnap *core.Env
+	var dataStoreLoads, subURLLoads, schemeLoads, restrictedURLLoads, srcdocLoads int
+	var dataStoreErrs, subURLErrs, schemeErrs, restrictedURLErrs, srcdocErrs []error
+	var navEvents []core.WebNavigation
+	var srcdocRef core.Ref
+	scopeCh := make(chan *core.Scope, 1)
+
+	srcdocHTML := `<!doctype html><html><head><title>Caps</title></head><body>` +
+		`<a id="xorigin" href="https://sub.allowed.invalid/external">xorigin</a>` +
+		`<script>history.pushState({step:1}, "", "#step1");</script>` +
+		`</body></html>`
+
+	s := open(func(cx *core.Scope) core.Node {
+		envSnap = cx.Env()
+		scopeCh <- cx
+		return core.View{Children: []core.Node{
+			core.WebView{
+				Source:    core.WebHTML("<p>secret</p>", ""),
+				DataStore: "acct-a",
+				Style:     core.Style{Width: core.Pt(40), Height: core.Pt(40)},
+				OnLoad:    func(core.WebNavigation) { mu.Lock(); dataStoreLoads++; mu.Unlock() },
+				OnError:   func(err error) { mu.Lock(); dataStoreErrs = append(dataStoreErrs, err); mu.Unlock() },
+			},
+			core.WebView{
+				Source:       core.WebSrc("https://example.invalid/page"),
+				Subresources: &core.WebSubresources{Schemes: []string{"data"}},
+				Style:        core.Style{Width: core.Pt(40), Height: core.Pt(40)},
+				OnLoad:       func(core.WebNavigation) { mu.Lock(); subURLLoads++; mu.Unlock() },
+				OnError:      func(err error) { mu.Lock(); subURLErrs = append(subURLErrs, err); mu.Unlock() },
+			},
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if err := cx.ServeScheme("app", func(string) []byte { return []byte("ok") }); err != nil {
+					t.Fatal(err)
+				}
+				return core.WebView{
+					Source:  core.WebSrc("app://bundle/index.html"),
+					Style:   core.Style{Width: core.Pt(40), Height: core.Pt(40)},
+					OnLoad:  func(core.WebNavigation) { mu.Lock(); schemeLoads++; mu.Unlock() },
+					OnError: func(err error) { mu.Lock(); schemeErrs = append(schemeErrs, err); mu.Unlock() },
+				}
+			}),
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				cx.ProvideAccess(restrictedWebTestAccess{
+					hosts:   []string{"*.allowed.invalid"},
+					schemes: []string{"about"},
+				})
+				return core.View{Children: []core.Node{
+					core.WebView{
+						Source:  core.WebSrc("https://sub.allowed.invalid/direct"),
+						Style:   core.Style{Width: core.Pt(40), Height: core.Pt(40)},
+						OnLoad:  func(core.WebNavigation) { mu.Lock(); restrictedURLLoads++; mu.Unlock() },
+						OnError: func(err error) { mu.Lock(); restrictedURLErrs = append(restrictedURLErrs, err); mu.Unlock() },
+					},
+					core.WebView{
+						Ref:                     &srcdocRef,
+						Source:                  core.WebHTML(srcdocHTML, ""),
+						Subresources:            &core.WebSubresources{Schemes: []string{"data"}},
+						Style:                   core.Style{Width: core.Pt(40), Height: core.Pt(40)},
+						OnLoad:                  func(core.WebNavigation) { mu.Lock(); srcdocLoads++; mu.Unlock() },
+						OnNavigationStateChange: func(nav core.WebNavigation) { mu.Lock(); navEvents = append(navEvents, nav); mu.Unlock() },
+						OnError:                 func(err error) { mu.Lock(); srcdocErrs = append(srcdocErrs, err); mu.Unlock() },
+					},
+				}}
+			}),
+		}}
+	}, Options{Mount: "#nsgo-webview-caps-test"}, nil)
+	defer s.engine.Close()
+	cx := <-scopeCh
+
+	wait := func(what string, cond func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: timed out", what)
+			}
+		}
+	}
+
+	// Verify environment capabilities on Web.
+	if !envSnap.HasWebView() {
+		t.Fatal("Web: Env.HasWebView() = false, want true")
+	}
+	if envSnap.HasIsolatedWebDataStore() {
+		t.Fatal("Web: Env.HasIsolatedWebDataStore() = true, want false")
+	}
+	if got := envSnap.WebViewCapabilities(); got != (core.WebViewCapabilities{}) {
+		t.Fatalf("Web: Env.WebViewCapabilities() = %+v, want zero", got)
+	}
+
+	// Wait for all unsupported views to report OnError and the guarded srcdoc view to load.
+	wait("initial fail-closed errors and srcdoc load", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(dataStoreErrs) >= 1 && len(subURLErrs) >= 1 && len(schemeErrs) >= 1 && len(restrictedURLErrs) >= 1 && srcdocLoads >= 1
+	})
+
+	mu.Lock()
+	if dataStoreLoads != 0 || subURLLoads != 0 || schemeLoads != 0 || restrictedURLLoads != 0 {
+		t.Fatalf("fail-closed views unexpectedly fired OnLoad: dataStore=%d subURL=%d scheme=%d restrictedURL=%d",
+			dataStoreLoads, subURLLoads, schemeLoads, restrictedURLLoads)
+	}
+	if !errors.Is(dataStoreErrs[0], core.ErrWebDataStoreUnsupported) || !errors.Is(dataStoreErrs[0], errors.ErrUnsupported) {
+		t.Fatalf("DataStore error = %v, want ErrWebDataStoreUnsupported", dataStoreErrs[0])
+	}
+	for name, errs := range map[string][]error{
+		"subURL":        subURLErrs,
+		"scheme":        schemeErrs,
+		"restrictedURL": restrictedURLErrs,
+	} {
+		if !errors.Is(errs[0], core.ErrWebRestrictionUnsupported) || !errors.Is(errs[0], errors.ErrUnsupported) {
+			t.Errorf("%s error = %v, want ErrWebRestrictionUnsupported / ErrUnsupported", name, errs[0])
+		}
+	}
+	if len(navEvents) == 0 {
+		t.Error("guarded srcdoc reported no OnNavigationStateChange events")
+	}
+	mu.Unlock()
+
+	// Cross-origin link inside guarded srcdoc (even to a host in WebHosts) must
+	// fail closed with errors.ErrUnsupported rather than escaping into an
+	// unmonitored cross-origin iframe.
+	cx.Post(func() {
+		srcdocRef.InjectJavaScript(`document.getElementById("xorigin").click()`)
+	})
+	wait("cross-origin bridge refusal", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(srcdocErrs) >= 1
+	})
+	mu.Lock()
+	gotCrossErr := srcdocErrs[0]
+	mu.Unlock()
+	if !errors.Is(gotCrossErr, errors.ErrUnsupported) {
+		t.Fatalf("cross-origin bridge click error = %v, want errors.ErrUnsupported", gotCrossErr)
+	}
+
+	// Same-document history navigation via bridge (GoBack) keeps the guarded srcdoc active.
+	hashCh := make(chan string, 1)
+	cx.Post(func() {
+		srcdocRef.GoBack()
+		srcdocRef.Evaluate(`location.hash`, func(json string, err error) {
+			if err != nil {
+				hashCh <- "err:" + err.Error()
+				return
+			}
+			hashCh <- json
+		})
+	})
+	select {
+	case h := <-hashCh:
+		if strings.HasPrefix(h, "err:") {
+			t.Fatalf("Evaluate after GoBack failed: %s", h)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for Evaluate after GoBack")
+	}
+}

@@ -20,9 +20,10 @@ import (
 func sameWebFrame(a, b *driver.WebConfig) bool {
 	if a.Source != b.Source || a.InjectedJavaScript != b.InjectedJavaScript ||
 		a.InjectedJavaScriptBeforeContent != b.InjectedJavaScriptBeforeContent ||
+		a.Incognito != b.Incognito || a.DataStore != b.DataStore ||
 		a.NoScroll != b.NoScroll || a.NoJavaScript != b.NoJavaScript || a.Media != b.Media ||
 		a.Restricted != b.Restricted || a.Hosts != b.Hosts || a.Schemes != b.Schemes ||
-		!a.Proxy.Equal(b.Proxy) {
+		!a.Proxy.Equal(b.Proxy) || !a.Subresources.Equal(b.Subresources) {
 		return false
 	}
 	if len(a.SchemeHandlers) != len(b.SchemeHandlers) {
@@ -880,6 +881,75 @@ func parseMetaRefresh(content string) (delayMS int, dest string, ok bool) {
 
 // noURLSubresources is the error of a web view with a subresource policy whose source is a URL, which the web cannot hold to one.
 const noURLSubresources = "nsgo: on the web, a web view with Subresources shows only HTML"
+
+const (
+	noWebProxy                    = "nsgo: the web cannot route a web view through a proxy, so the view loads nothing"
+	noWebSchemes                  = "nsgo: the web does not support custom web view URL scheme handlers, so the view loads nothing"
+	noCrossOriginNavigationFilter = "nsgo: on the web, restricted navigation and scheme policies cannot be enforced on external URLs, so the view loads nothing"
+)
+
+// restrictsWebNavigation reports whether c narrows allowed navigation hosts
+// (omitting "*") or page schemes (omitting any of about, blob, data).
+func restrictsWebNavigation(c *driver.WebConfig) bool {
+	if !c.Restricted {
+		return false
+	}
+	if !slices.Contains(strings.Fields(c.Hosts), "*") {
+		return true
+	}
+	schemes := strings.Fields(c.Schemes)
+	for _, ps := range driver.PageSchemes {
+		if !slices.ContainsFunc(schemes, func(s string) bool { return strings.EqualFold(s, ps) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// webFrameUnsupportedReason reports whether the web target cannot enforce a
+// requested storage or security boundary for c and src. When unsupported is
+// true, callers must fail closed without loading src and report EventError
+// wrapping errors.ErrUnsupported.
+//
+// Order matters: Access source refusals (c.Restricted && !c.SourceNavigable)
+// are checked before external-URL capability errors so a disallowed URL still
+// reports RefusedNavigation.
+func webFrameUnsupportedReason(c *driver.WebConfig, src driver.WebSource, pageOrigin string, fromBridge bool) (refusedURL, msg string, unsupported bool) {
+	refusedURL = src.Src
+	if refusedURL == "" {
+		refusedURL = src.BaseURL
+	}
+	if !c.Incognito && c.DataStore != "" {
+		return refusedURL, driver.NoWebDataStore, true
+	}
+	if c.Proxy.URL != "" {
+		return refusedURL, noWebProxy, true
+	}
+	if len(c.SchemeHandlers) > 0 {
+		return refusedURL, noWebSchemes, true
+	}
+	return "", "", false
+}
+
+// webFrameSourceUnsupportedReason checks source-dependent restrictions after
+// Access SourceNavigable validation has passed.
+func webFrameSourceUnsupportedReason(c *driver.WebConfig, src driver.WebSource, pageOrigin string, fromBridge bool) (refusedURL, msg string, unsupported bool) {
+	_, decodable := decodeRestrictedDataHTML(src.Src)
+	isBlank := src.HTML == "" && (src.Src == "" || strings.EqualFold(src.Src, "about:blank"))
+	if c.Subresources != nil && src.HTML == "" && !isBlank && !(c.Restricted && decodable) {
+		return src.Src, noURLSubresources, true
+	}
+	if c.Restricted && restrictsWebNavigation(c) && src.HTML == "" && !isBlank && !decodable {
+		// Browser same-origin policy hides subsequent in-frame navigations and
+		// page-scheme transitions once an iframe loads an external URL. Allow
+		// only guarded bridge-approved same-origin transitions from srcdoc;
+		// fail closed on direct external URLs and cross-origin transitions.
+		if !fromBridge || !isSameOrOpaqueOrigin(src.Src, pageOrigin) {
+			return src.Src, noCrossOriginNavigationFilter, true
+		}
+	}
+	return "", "", false
+}
 
 // subresourcePolicyMeta is the meta element that holds a srcdoc page to p, or "" for no policy. It must come before anything the page loads, as a meta Content-Security-Policy guards only what follows it.
 func subresourcePolicyMeta(p *driver.WebSubresources) string {

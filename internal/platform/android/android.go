@@ -378,7 +378,7 @@ func connect(opts Options) *surface {
 		in:            in,
 		out:           out,
 		started:       make(chan struct{}),
-		env:           driver.Environment{OS: driver.OSAndroid, HasWebView: true, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true},
+		env:           driver.Environment{OS: driver.OSAndroid, HasWebView: true, WebViewCapabilities: driver.WebViewCapabilities{FilterNavigation: true}, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true},
 		main:          treeView{images: map[driver.NodeID]*imageView{}},
 		overlays:      map[uint32]*overlay{},
 		pendingScenes: map[uint32]*overlay{},
@@ -734,6 +734,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			env.OtherAudioPlaying = readAudioEnvironmentTail(&r)
 			sixth := readSixthCapabilities(&r)
 			s.webSubresources.Store(fifth&capWebSubresources != 0)
+			env.WebViewCapabilities.RestrictSubresources = fifth&capWebSubresources != 0
 			s.webSnapshots.Store(fifth&capWebSnapshot != 0)
 			s.audioEvents.Store(fifth&capAudioEvents != 0 && third&capExtendedMessages != 0)
 			s.extendedMessages.Store(third&capExtendedMessages != 0)
@@ -1951,6 +1952,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 	b = filterAuthSessions(s.authSessions.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterCaptures(s.captures.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterWebSubresources(s.webSubresources.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
+	b = filterWebDataStore(b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterWebProxy(b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = filterWebSnapshots(s.webSnapshots.Load(), b, func(ev driver.Event) { s.dispatchTo(v.id, ev) })
 	b = s.withoutUpdateChecks(v.id, withoutDesktopItems(b))

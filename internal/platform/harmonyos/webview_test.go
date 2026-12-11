@@ -4,6 +4,7 @@ package harmonyos
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"syscall/js"
 	"testing"
@@ -574,5 +575,55 @@ func TestWebCookiesBridgeRoundTrip(t *testing.T) {
 	}
 	if len(s.m.cookieFilters) != 0 {
 		t.Fatalf("leaked pending cookieFilters: %+v", s.m.cookieFilters)
+	}
+}
+
+func TestHarmonyOSWebViewNamedDataStoreFailsClosed(t *testing.T) {
+	bridge := js.Global().Get("Object").New()
+	noop := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+	t.Cleanup(noop.Release)
+	bridge.Set("submit", noop)
+	bridge.Set("tick", noop)
+	s := &surface{bridge: bridge}
+	s.m = newMounter(s)
+
+	gotCh := make(chan driver.Event, 4)
+	s.engine = engine.Start(s, func(*core.Scope) core.Node {
+		return core.View{}
+	}, engine.Options{
+		Environment: driver.Environment{HasWebView: true},
+		Event: func(_ uint32, ev driver.Event) {
+			if ev.Kind == driver.EventError {
+				gotCh <- ev
+			}
+		},
+	})
+	t.Cleanup(s.engine.Close)
+
+	s.m.item(&driver.MountBatch{}, &driver.MountItem{
+		Kind: driver.ItemCreate,
+		ID:   7,
+		View: driver.KindWeb,
+	})
+	cfg := driver.WebConfig{
+		Source:    driver.WebSource{Src: "https://acct-a.example/private"},
+		DataStore: "acct-a",
+	}
+	s.m.item(&driver.MountBatch{}, &driver.MountItem{Kind: driver.ItemWeb, ID: 7, Payload: &cfg})
+
+	if s.m.views[7].web == nil || s.m.views[7].web.DataStore != "" || s.m.views[7].web.Source.Src != "about:blank" {
+		t.Fatalf("named DataStore view stored %+v, want about:blank with empty DataStore", s.m.views[7].web)
+	}
+	select {
+	case ev := <-gotCh:
+		if ev.ID != 7 || ev.Text != driver.NoWebDataStore {
+			t.Fatalf("event = %+v, want ID=7 Text=%q", ev, driver.NoWebDataStore)
+		}
+		failure, ok := ev.Data.(*driver.WebFailure)
+		if !ok || !errors.Is(failure.Err, errors.ErrUnsupported) {
+			t.Fatalf("EventError Data = %#v, want ErrUnsupported", ev.Data)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for EventError")
 	}
 }
