@@ -23,6 +23,13 @@ type browserPipes struct {
 	parent []*os.File
 }
 
+// The private first arguments that re-execute nsgo or its test binary as a watchdog. Only darwin, linux and windows start watchdogs, but tests on every target recognize the arguments.
+const (
+	browserWatchdogCommand = "--nsgo-browser-watchdog"
+	serviceWatchdogCommand = "--nsgo-service-watchdog"
+	testWatchdogCommand    = "--nsgo-test-watchdog"
+)
+
 type watchdogKind uint8
 
 const (

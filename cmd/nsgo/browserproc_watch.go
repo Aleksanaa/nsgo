@@ -11,12 +11,6 @@ import (
 	"os/exec"
 )
 
-const (
-	browserWatchdogCommand = "--nsgo-browser-watchdog"
-	serviceWatchdogCommand = "--nsgo-service-watchdog"
-	testWatchdogCommand    = "--nsgo-test-watchdog"
-)
-
 // The same private entry points work when re-executing either nsgo or its test
 // binary, before main or TestMain can parse the arguments.
 func init() {
