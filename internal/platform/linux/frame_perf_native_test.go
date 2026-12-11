@@ -287,11 +287,14 @@ func TestPerfHUDCachesRenderNode(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	w := &window{hud: &hud{
+	w := &window{primary: true}
+	h := &hud{
 		monitor: engine.NewPerfMonitor(),
 		text:    "FPS 60\nMAIN 1.2 ms",
 		done:    make(chan struct{}),
-	}}
+		owner:   w,
+	}
+	w.hud = h
 	stopped := false
 	defer func() {
 		if !stopped {
@@ -330,8 +333,8 @@ func TestPerfHUDCachesRenderNode(t *testing.T) {
 
 	w.stopPerf()
 	stopped = true
-	if w.hud.node != 0 {
-		t.Fatalf("stopPerf leaked HUD node %x", w.hud.node)
+	if h.node != 0 {
+		t.Fatalf("stopPerf leaked HUD node %x", h.node)
 	}
 }
 

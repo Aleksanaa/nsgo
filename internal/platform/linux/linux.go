@@ -705,6 +705,9 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	// Applied as the window maps (windowMappedCallback).
 	child.workspaces = cfg.Workspaces
 	child.createWindow(opts)
+	if cfg.Main && w.hud != nil && w.opts.Hidden {
+		child.adoptPerf(w)
+	}
 	if child.parentWindow != nil {
 		gtkWindowSetTransientFor(child.win, child.parentWindow.win)
 	}

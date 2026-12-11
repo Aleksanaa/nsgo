@@ -57,12 +57,17 @@ type hud struct {
 	clock   uintptr
 	laidOut time.Time
 	done    chan struct{}
+	// owner is the window that draws the panel and ticks its frames: the
+	// primary window, or the main window SetMainView opens when the primary
+	// is hidden (adoptPerf); nil while no window shows it. Every window that
+	// shares the hud still records its work.
+	owner *window
 }
 
 // startPerf installs w's monitor and shows its panel.
 func (w *window) startPerf() *engine.PerfMonitor {
 	bindPerf()
-	h := &hud{monitor: engine.NewPerfMonitor(), done: make(chan struct{})}
+	h := &hud{monitor: engine.NewPerfMonitor(), done: make(chan struct{}), owner: w}
 	w.hud = h
 	gtkWidgetAddTickCallback(w.surface, cbPerfTick, w.handle, 0)
 	go func() {
@@ -72,7 +77,7 @@ func (w *window) startPerf() *engine.PerfMonitor {
 			select {
 			case <-ticker.C:
 				h.monitor.SetProcess(h.sampler.Sample())
-				w.post(w.updatePerf)
+				w.post(h.update)
 			case <-h.done:
 				return
 			}
@@ -81,44 +86,67 @@ func (w *window) startPerf() *engine.PerfMonitor {
 	return h.monitor
 }
 
-// stopPerf stops sampling as the window closes.
+// adoptPerf has w, the main window opened over a hidden primary, draw
+// from's panel, which the hidden primary never shows.
+func (w *window) adoptPerf(from *window) {
+	h := from.hud
+	h.dropNode()
+	h.owner, h.clock, h.laidOut = w, 0, time.Time{}
+	w.hud = h
+	gtkWidgetAddTickCallback(w.surface, cbPerfTick, w.handle, 0)
+}
+
+// stopPerf detaches w from the panel as it closes; the primary's closing
+// stops sampling.
 func (w *window) stopPerf() {
-	if w.hud != nil {
-		if w.hud.node != 0 {
-			gskRenderNodeUnref(w.hud.node)
-			w.hud.node = 0
-		}
-		close(w.hud.done)
+	h := w.hud
+	if h == nil {
+		return
+	}
+	if h.owner == w {
+		h.dropNode()
+		h.owner, h.clock = nil, 0
+	}
+	if w.primary {
+		close(h.done)
+	}
+	w.hud = nil
+}
+
+func (h *hud) dropNode() {
+	if h.node != 0 {
+		gskRenderNodeUnref(h.node)
+		h.node = 0
 	}
 }
 
 // measuring starts timing main-thread work when a monitor measures, and
 // returns what records it; dirty says the work changes what shows.
 func (w *window) measuring(dirty bool) func() {
-	if w.hud == nil {
+	h := w.hud
+	if h == nil {
 		return func() {}
 	}
 	start := time.Now()
-	return func() { w.hud.monitor.RecordWork(time.Since(start), dirty) }
+	return func() { h.monitor.RecordWork(time.Since(start), dirty) }
 }
 
-// updatePerf shows the latest readings.
-func (w *window) updatePerf() {
-	h := w.hud
+// update shows the latest readings in the window that draws the panel.
+func (h *hud) update() {
+	if h.owner == nil {
+		return
+	}
 	h.snapshot = h.monitor.Snapshot()
 	h.text = h.snapshot.Readings()
-	if h.node != 0 {
-		gskRenderNodeUnref(h.node)
-		h.node = 0
-	}
-	gtkWidgetQueueDraw(w.surface)
+	h.dropNode()
+	gtkWidgetQueueDraw(h.owner.surface)
 }
 
 // perfTickCallback closes a frame at each refresh of the surface's frame
 // clock, and connects to the clock's phases once.
 func perfTickCallback(widget, clock, data uintptr) int32 {
 	w := windowOf(data)
-	if w == nil || w.closing.Load() || w.hud == nil {
+	if  w == nil || w.closing.Load() || w.hud == nil || w.hud.owner != w {
 		return 0
 	}
 	h := w.hud
@@ -134,13 +162,13 @@ func perfTickCallback(widget, clock, data uintptr) int32 {
 }
 
 func perfLayoutCallback(clock, data uintptr) {
-	if w := windowOf(data); w != nil && w.hud != nil {
+	if w := windowOf(data); w != nil && w.hud != nil && w.hud.owner == w {
 		w.hud.laidOut = time.Now()
 	}
 }
 
 func perfPaintedCallback(clock, data uintptr) {
-	if w := windowOf(data); w != nil && w.hud != nil && !w.hud.laidOut.IsZero() {
+	if w := windowOf(data); w != nil && w.hud != nil && w.hud.owner == w && !w.hud.laidOut.IsZero() {
 		w.hud.monitor.RecordWork(time.Since(w.hud.laidOut), true)
 		w.hud.laidOut = time.Time{}
 	}
@@ -151,7 +179,7 @@ func perfPaintedCallback(clock, data uintptr) {
 // reuse the panel without re-running Cairo and Pango.
 func (w *window) snapshotPerf(snap uintptr, width float32) {
 	h := w.hud
-	if h == nil || h.text == "" {
+	if h == nil || h.owner != w || h.text == "" {
 		return
 	}
 	const pw, m, pad, graph = engine.PerfWidth, engine.PerfMargin, engine.PerfPadding, engine.PerfGraphHeight
