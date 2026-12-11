@@ -424,6 +424,9 @@ type window struct {
 	// its glide after the touchpad's fingers lifted.
 	wheeled     *view
 	wheelMotion *scrollbar.Motion
+	// wheelLast is when the last wheel turn or touchpad scroll came, which
+	// keeps wheel notches on wheeled (wheelLatched).
+	wheelLast time.Time
 	// roles are the accessible roles of the views the batch being applied
 	// creates (access.go).
 	roles           map[driver.NodeID]int32
@@ -2546,6 +2549,11 @@ func (w *window) wheel(at driver.Point, dx, dy float64, notches bool) {
 		}
 	}
 	under := scrollsAt(root, at, nil)
+	now := time.Now()
+	if v := w.wheelLatched(under, notches, now); v != nil {
+		under = []*view{v}
+	}
+	w.wheelLast = now
 	if notches && dx == 0 && wheelSideways(under, dy) {
 		dx, dy = dy, 0
 	}
@@ -2586,6 +2594,32 @@ func (w *window) wheel(at driver.Point, dx, dy float64, notches bool) {
 		}
 	}
 	w.stopWheelScrolls(under, nil)
+}
+
+// wheelLatchGap is the longest pause between wheel notches that keeps them
+// on the view the last one moved, as on macOS.
+const wheelLatchGap = 200 * time.Millisecond
+
+// wheelLatched is the scroll view a wheel turn or touchpad scroll at now
+// stays on, or nil when it finds its view anew among under, innermost
+// last: a touchpad's scroll stays on the view it moved until the fingers
+// land again (wheelBegin), and wheel notches while they come within
+// wheelLatchGap and the pointer stays over it, so a view the content
+// brings under the pointer does not take a scroll already going. A
+// latched view at its edge takes the scroll without moving, as no other
+// view moves in the same scroll.
+func (w *window) wheelLatched(under []*view, notches bool, now time.Time) *view {
+	v := w.wheeled
+	if v == nil || v.deleted {
+		return nil
+	}
+	if !notches {
+		return v
+	}
+	if now.Sub(w.wheelLast) > wheelLatchGap || !slices.Contains(under, v) {
+		return nil
+	}
+	return v
 }
 
 // wheelSideways reports whether a mouse wheel's vertical turn of dy moves a
