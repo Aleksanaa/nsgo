@@ -680,12 +680,21 @@ func readAudioEnvironmentTail(r *reader) bool {
 // capCompressedETC2 and capCompressedASTC are the sixth capability byte's bits for a runtime that uploads NSGC compressed canvas textures natively on OpenGL ES 3.0 (Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC); older runtimes receive CPU-decoded PNGs instead.
 // capWideColor is the sixth capability byte's bit for a device whose screen reports wide color gamut support (Configuration.isScreenWideColorGamut, Protocol.CAP_WIDE_COLOR).
 // capScrollTarget is the sixth capability byte's bit for a runtime that reads ViewProps.ScrollTarget after Level and forwards touch drags on Group to the target scroll view (Protocol.CAP_SCROLL_TARGET).
+// capImageStill is the sixth capability byte's bit for a runtime that reads bit 1 of ITEM_IMAGE's flags byte as ImageConfig.Still and decodes only frame 0 when set (Protocol.CAP_IMAGE_STILL).
 const (
 	capCompressedETC2 = 1
 	capCompressedASTC = 2
 	capWideColor      = 4
 	capScrollTarget   = 8
+	capImageStill     = 16
 )
+
+// writeImageFlags writes the ITEM_IMAGE flags byte. Older runtimes read this
+// byte with DataInputStream.readBoolean() as nearest-neighbor sampling, so bit 1
+// (Still) is only set when the runtime advertises capImageStill.
+func writeImageFlags(w *writer, c *driver.ImageConfig, sendImageStill bool) {
+	w.flags(c.Sampling == driver.ImageSamplingNearest, sendImageStill && c.Still)
+}
 
 // readSixthCapabilities reads the sixth capability byte after the trailing audio state byte; older runtimes leave it absent and read as 0.
 func readSixthCapabilities(r *reader) byte {

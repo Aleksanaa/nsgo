@@ -255,3 +255,67 @@ func TestDecodeAPNGRejectsOverflowAndMalformedChunks(t *testing.T) {
 		}
 	})
 }
+
+func TestDecodeAPNGStill(t *testing.T) {
+	t.Run("IDAT as frame 0", func(t *testing.T) {
+		raw := buildTestAPNG(t)
+		anim, err := Decode(raw, Options{Layout: RGBA})
+		if err != nil {
+			t.Fatalf("Decode animated APNG: %v", err)
+		}
+		if len(anim.Frames) != 2 {
+			t.Fatalf("animated frames = %d, want 2", len(anim.Frames))
+		}
+		stillImg, err := Decode(raw, Options{Layout: RGBA, Still: true})
+		if err != nil {
+			t.Fatalf("Decode still APNG: %v", err)
+		}
+		if len(stillImg.Frames) != 1 {
+			t.Fatalf("still APNG frames = %d, want 1", len(stillImg.Frames))
+		}
+		if stillImg.Frames[0].Delay != 0 || stillImg.Plays != 0 {
+			t.Fatalf("still APNG delay=%v plays=%d, want 0 and 0", stillImg.Frames[0].Delay, stillImg.Plays)
+		}
+		if !bytes.Equal(stillImg.Frames[0].Pix, anim.Frames[0].Pix) {
+			t.Fatal("still APNG pixels differ from animated frame 0")
+		}
+	})
+
+	t.Run("separate default IDAT skips later fcTL frames", func(t *testing.T) {
+		ihdr, defaultIDAT := encodeSolidPNG(t, 2, 2, color.NRGBA{R: 10, G: 10, B: 10, A: 254})
+		_, redFull := encodeSolidPNG(t, 2, 2, color.NRGBA{R: 255, A: 254})
+		_, greenFull := encodeSolidPNG(t, 2, 2, color.NRGBA{G: 255, A: 254})
+
+		var buf bytes.Buffer
+		buf.Write(pngSig)
+		writePNGChunk(&buf, "IHDR", ihdr)
+		var actl [8]byte
+		binary.BigEndian.PutUint32(actl[0:4], 2)
+		binary.BigEndian.PutUint32(actl[4:8], 3)
+		writePNGChunk(&buf, "acTL", actl[:])
+		writePNGChunk(&buf, "IDAT", defaultIDAT)
+		writePNGChunk(&buf, "fcTL", makeAPNGFCTL(0, 2, 2, 0, 0, 1, 10, 0, 0))
+		writePNGChunk(&buf, "fdAT", makeAPNGFDAT(1, redFull))
+		writePNGChunk(&buf, "fcTL", makeAPNGFCTL(2, 2, 2, 0, 0, 1, 10, 0, 0))
+		writePNGChunk(&buf, "fdAT", makeAPNGFDAT(3, greenFull))
+		writePNGChunk(&buf, "IEND", nil)
+
+		anim, err := Decode(buf.Bytes(), Options{Layout: RGBA})
+		if err != nil {
+			t.Fatalf("Decode animated APNG: %v", err)
+		}
+		stillImg, err := Decode(buf.Bytes(), Options{Layout: RGBA, Still: true})
+		if err != nil {
+			t.Fatalf("Decode still APNG: %v", err)
+		}
+		if len(stillImg.Frames) != 1 {
+			t.Fatalf("still APNG frames = %d, want 1", len(stillImg.Frames))
+		}
+		if stillImg.Frames[0].Delay != 0 || stillImg.Plays != 0 {
+			t.Fatalf("still APNG delay=%v plays=%d, want 0 and 0", stillImg.Frames[0].Delay, stillImg.Plays)
+		}
+		if !bytes.Equal(stillImg.Frames[0].Pix, anim.Frames[0].Pix) {
+			t.Fatal("still APNG pixels differ from animated frame 0")
+		}
+	})
+}

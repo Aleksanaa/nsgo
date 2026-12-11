@@ -130,6 +130,9 @@ type Options struct {
 	// Oversample pixels per point and at most MaxOversampledSide a side
 	// (svg::rasterize_oversampled).
 	Scale float32
+	// Still, when true, decodes only the first frame of animated GIF, WebP
+	// and APNG images without decoding or allocating later frames.
+	Still bool
 }
 
 // Image is a decoded image: one frame, or the frames of an animation, each
@@ -190,16 +193,16 @@ func Decode(data []byte, opts Options) (img *Image, err error) {
 	format := Sniff(data)
 	switch format {
 	case PNG:
-		img, err = decodePNG(data, opts.Straight)
+		img, err = decodePNG(data, opts.Straight, opts.Still)
 	case JPEG:
 		img, err = decodeStill(data, format, opts.Straight)
 	case GIF:
-		img, err = decodeGIF(data)
+		img, err = decodeGIF(data, opts.Still)
 		if err == nil && opts.Straight {
 			unpremultiplyFrames(img.Frames)
 		}
 	case WebP:
-		img, err = decodeWebP(data, opts.Straight)
+		img, err = decodeWebP(data, opts.Straight, opts.Still)
 	case KTX2:
 		var comp *driver.CompressedImage
 		comp, err = driver.ParseKTX2(data)

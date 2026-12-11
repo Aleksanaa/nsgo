@@ -17,8 +17,8 @@ import (
 // decodeGIF decodes a GIF's frames composited as browsers show them: on a
 // transparent canvas, each frame drawn over what the ones before left, then
 // disposed of as it asks.
-func decodeGIF(data []byte) (*Image, error) {
-	data, err := limitGIF(data)
+func decodeGIF(data []byte, still bool) (*Image, error) {
+	data, err := limitGIF(data, still)
 	if err != nil {
 		return nil, err
 	}
@@ -31,11 +31,15 @@ func decodeGIF(data []byte) (*Image, error) {
 		return nil, err
 	}
 	canvas := image.NewRGBA(image.Rect(0, 0, w, h))
+	plays := gifPlays(g.LoopCount)
+	if still {
+		plays = 0
+	}
 	img := &Image{
 		Width:  w,
 		Height: h,
 		Size:   driver.Size{Width: driver.Points(w), Height: driver.Points(h)},
-		Plays:  gifPlays(g.LoopCount),
+		Plays:  plays,
 	}
 	var saved []byte
 	for i, m := range g.Image {
@@ -81,11 +85,11 @@ func gifPlays(loops int) int {
 
 // limitGIF validates a GIF's screen and frame dimensions before image/gif
 // allocates pixel buffers and cuts it after the frames decodeGIF keeps, since
-// image/gif decodes all frames at once: MaxFrames, or the first alone when they
-// would take more than MaxAnimationBytes. It refuses a canvas or frame over
-// MaxBitmapPixels, an animation's canvas over MaxPixels, and leaves bytes it
-// cannot follow to image/gif to report.
-func limitGIF(data []byte) ([]byte, error) {
+// image/gif decodes all frames at once: 1 when still is set, else MaxFrames or
+// the first alone when they would take more than MaxAnimationBytes. It refuses
+// a canvas or frame over MaxBitmapPixels, an animation's canvas over MaxPixels,
+// and leaves bytes it cannot follow to image/gif to report.
+func limitGIF(data []byte, still bool) ([]byte, error) {
 	if len(data) < 13 {
 		return data, nil
 	}
@@ -126,6 +130,9 @@ scan:
 			pos = skipSubBlocks(data, pos+1) // after the LZW code size
 			if pos > 0 {
 				ends = append(ends, pos)
+				if still {
+					break scan
+				}
 			}
 		default: // the trailer, or bytes that are no block
 			break scan
@@ -134,8 +141,18 @@ scan:
 			break
 		}
 	}
+	if still && len(ends) >= 1 {
+		end := ends[0]
+		if end >= len(data) {
+			return data, nil
+		}
+		if data[end] == 0x3b {
+			return data[:end+1], nil
+		}
+		return append(data[:end:end], 0x3b), nil
+	}
 	pixels := int64(w) * int64(h)
-	if frames > 1 && pixels > MaxPixels {
+	if !still && frames > 1 && pixels > MaxPixels {
 		return nil, fmt.Errorf("%w: a %d×%d animation", ErrTooLarge, w, h)
 	}
 	keep := min(frames, MaxFrames)

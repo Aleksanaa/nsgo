@@ -34,6 +34,7 @@ class ImageNode extends FrameLayout {
     /** The request whose bitmaps the node shows. */
     int request;
     boolean nearest;
+    boolean still;
     /** Whether the request's source is shown, which the placeholder then stays under. */
     private boolean loaded;
     private Bitmap pixels;
@@ -73,10 +74,11 @@ class ImageNode extends FrameLayout {
      * the fade in milliseconds, 0 for the default. A new request clears the
      * node until its bitmaps arrive.
      */
-    void configure(int request, int mode, float blur, int fadeMillis, boolean nearest) {
+    void configure(int request, int mode, float blur, int fadeMillis, boolean nearest, boolean still) {
         boolean refit = mode != this.mode || blur != this.blur;
         boolean samplingChanged = this.nearest != nearest;
         this.nearest = nearest;
+        this.still = still;
         this.mode = mode;
         fade = fadeMillis > 0 ? fadeMillis : DEFAULT_FADE;
         // Blurring a view needs API 31; before it fit blurs the bitmaps.
@@ -264,14 +266,15 @@ class ImageNode extends FrameLayout {
     }
 
     /**
-     * Decodes an image off the UI thread as decode does, but GIF and WebP
-     * with ImageDecoder, so animated ones come as an AnimatedImageDrawable,
-     * sampled down while they stay at least width by height pixels. Null
-     * when data is no image.
+     * Decodes an image off the UI thread as decode does, using ImageDecoder
+     * for GIF and WebP when still is false so animated ones come as an
+     * AnimatedImageDrawable, sampled down while they stay at least width by
+     * height pixels. When still is true, only frame 0 is decoded as a static
+     * BitmapDrawable. Null when data is no image.
      */
-    static Decoded decodeDrawable(Context context, byte[] data, float scale, int width, int height) {
+    static Decoded decodeDrawable(Context context, byte[] data, float scale, int width, int height, boolean still) {
         Decoded d = new Decoded();
-        if (animatable(data)) {
+        if (!still && animatable(data)) {
             try {
                 Drawable drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(data)),
                         (decoder, info, src) -> {

@@ -804,6 +804,8 @@ func (iv *ImageView) Configure(c *driver.ImageConfig) {
 		iv.pending, iv.quiet = true, true // the mode may show more pixels
 	} else if old.MaxPixels != c.MaxPixels && iv.source {
 		iv.pending, iv.quiet = true, true
+	} else if old.Still != c.Still && c.Source.Pixels == nil && c.Source.Offscreen == nil && c.Source.Compressed == nil {
+		iv.pending, iv.quiet = true, iv.source
 	}
 	iv.render(0)
 }
@@ -869,7 +871,7 @@ func redecode(reduced, shrinks bool, m, have float64) bool {
 
 func (iv *ImageView) request(ratio float64) request {
 	return request{mode: iv.config.ResizeMode, view: iv.bounds, ratio: ratio,
-		scale: uriScale(iv.config.Source.URI), blur: float64(iv.config.BlurRadius), sampling: iv.config.Sampling, limit: iv.config.MaxPixels}
+		scale: uriScale(iv.config.Source.URI), blur: float64(iv.config.BlurRadius), sampling: iv.config.Sampling, limit: iv.config.MaxPixels, still: iv.config.Still}
 }
 
 // Start loads what Configure or Layout changed, for a screen of ratio

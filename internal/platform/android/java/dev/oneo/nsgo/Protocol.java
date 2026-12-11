@@ -420,6 +420,8 @@ final class Protocol {
     static final int CAP_WIDE_COLOR = 4;
     /** The environment's sixth capability byte's bit for a runtime that reads ViewProps.ScrollTarget and hands drags on Group to the target scroll view (capScrollTarget in protocol.go). */
     static final int CAP_SCROLL_TARGET = 8;
+    /** The environment's sixth capability byte's bit for a runtime that reads ImageConfig.Still in bit 1 of ITEM_IMAGE's flags byte and decodes only frame 0 when set (capImageStill in protocol.go). */
+    static final int CAP_IMAGE_STILL = 16;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;

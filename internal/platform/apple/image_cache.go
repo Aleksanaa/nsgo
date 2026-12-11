@@ -18,6 +18,7 @@ type decodedCacheKey struct {
 	version  uint64
 	mode     driver.ResizeMode
 	sampling driver.ImageSampling
+	still    bool
 	limit    int
 	viewW    int
 	viewH    int
@@ -71,6 +72,7 @@ func makeDecodedKey(src driver.ImageSource, r request) (decodedCacheKey, bool) {
 		uri:      src.URI,
 		version:  src.Version,
 		sampling: r.sampling,
+		still:    r.still,
 	}
 	if r.sampling == driver.ImageSamplingNearest {
 		return key, true

@@ -964,6 +964,9 @@ type Image struct {
 	// leaves it to the view's size. Only Apple targets apply it so far,
 	// and not to nearest sampling, Pixels or SVG sources.
 	MaxPixels int
+	// Still decodes only the first frame of animated images (GIF, WebP,
+	// APNG) and attaches no frame animation.
+	Still bool
 	// HitTestAlpha is the minimum picture opacity, from 0 to 1, at which
 	// a painted window takes the pointer on macOS and Windows. Zero
 	// counts the whole image view.

@@ -107,8 +107,8 @@ func parseFCTL(d []byte) (apngFrameSpec, error) {
 }
 
 // decodePNG decodes a standard still PNG or an animated PNG (APNG) composited
-// onto its canvas.
-func decodePNG(data []byte, straight bool) (*Image, error) {
+// onto its canvas (or only frame 0 when still is set).
+func decodePNG(data []byte, straight, still bool) (*Image, error) {
 	chunks, ok := readPNGChunks(data)
 	if !ok {
 		return decodeStill(data, PNG, straight)
@@ -143,7 +143,11 @@ parsedHeader:
 	if cw32 == 0 || ch32 == 0 {
 		return nil, errAPNG
 	}
-	if uint64(cw32)*uint64(ch32) > MaxPixels {
+	maxFramePixels := uint64(MaxPixels)
+	if still {
+		maxFramePixels = MaxBitmapPixels
+	}
+	if uint64(cw32)*uint64(ch32) > maxFramePixels {
 		return nil, ErrTooLarge
 	}
 	cw, ch := int(cw32), int(ch32)
@@ -153,6 +157,7 @@ parsedHeader:
 	var cur *apngFrameSpec
 	seenIDAT := false
 	var expectSeq uint32
+scan:
 	for _, c := range chunks {
 		switch c.typ {
 		case "PLTE", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP":
@@ -160,6 +165,9 @@ parsedHeader:
 				shared = append(shared, c)
 			}
 		case "fcTL":
+			if still && len(frames) >= 1 {
+				break scan
+			}
 			spec, err := parseFCTL(c.data)
 			if err != nil {
 				return nil, err
@@ -168,7 +176,7 @@ parsedHeader:
 				return nil, errAPNG
 			}
 			expectSeq++
-			if uint64(spec.w)*uint64(spec.h) > MaxPixels {
+			if uint64(spec.w)*uint64(spec.h) > maxFramePixels {
 				return nil, ErrTooLarge
 			}
 			if uint64(spec.x)+uint64(spec.w) > uint64(cw32) || uint64(spec.y)+uint64(spec.h) > uint64(ch32) {
@@ -205,11 +213,16 @@ parsedHeader:
 	}
 
 	keep := min(len(frames), MaxFrames)
-	if int64(keep)*int64(cw)*int64(ch)*4 > MaxAnimationBytes {
+	if still {
+		keep = min(len(frames), 1)
+	} else if int64(keep)*int64(cw)*int64(ch)*4 > MaxAnimationBytes {
 		keep = 1
 	}
 
 	plays := int(min(uint64(numPlays), uint64(math.MaxInt)))
+	if still {
+		plays = 0
+	}
 	img := &Image{
 		Width:  cw,
 		Height: ch,

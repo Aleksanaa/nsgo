@@ -3,6 +3,11 @@
 package linux
 
 import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"image/gif"
 	"math"
 	"strings"
 	"testing"
@@ -2026,5 +2031,61 @@ func TestOverlayPopupBlocksClickThroughAndFindsPopupInput(t *testing.T) {
 	// Click outside the popup still reaches behindBtn.
 	if got := hit(root, driver.Point{X: 30, Y: 30}, func(v *view) bool { return v.events.Has(driver.EventPress) }); got != behindBtn {
 		t.Fatalf("hit outside popup = %v, want behindBtn (%d)", got, behindBtn.id)
+	}
+}
+
+func TestImageStillOptionReloadsAndDecodesFirstFrame(t *testing.T) {
+	pal := color.Palette{color.RGBA{R: 255, A: 255}, color.RGBA{G: 255, A: 255}}
+	g := &gif.GIF{}
+	for i := range 2 {
+		m := image.NewPaletted(image.Rect(0, 0, 4, 4), pal)
+		for j := range m.Pix {
+			m.Pix[j] = byte(i)
+		}
+		g.Image = append(g.Image, m)
+		g.Delay = append(g.Delay, 5)
+	}
+	var buf bytes.Buffer
+	if err := gif.EncodeAll(&buf, g); err != nil {
+		t.Fatal(err)
+	}
+
+	anim, err := decodeImage(context.Background(), buf.Bytes(), false)
+	if err != nil {
+		t.Fatalf("decodeImage(still=false): %v", err)
+	}
+	if len(anim.frames) != 2 {
+		t.Fatalf("animated frames = %d, want 2", len(anim.frames))
+	}
+
+	still, err := decodeImage(context.Background(), buf.Bytes(), true)
+	if err != nil {
+		t.Fatalf("decodeImage(still=true): %v", err)
+	}
+	if still.frames != nil || still.plays != 0 {
+		t.Fatalf("still decode kept frames=%d plays=%d, want nil and 0", len(still.frames), still.plays)
+	}
+	if !bytes.Equal(still.pix, anim.frames[0].Pix) {
+		t.Fatal("still decode pixels differ from animated frame 0")
+	}
+
+	w := &window{}
+	v := &view{kind: driver.KindImage}
+	src := driver.ImageSource{URI: "https://example.com/a.gif"}
+	if !w.setImage(v, &driver.ImageConfig{Source: src, Still: false}) {
+		t.Fatal("initial setImage did not report changed")
+	}
+	if w.setImage(v, &driver.ImageConfig{Source: src, Still: false}) {
+		t.Fatal("identical setImage unexpectedly reported changed")
+	}
+	if !w.setImage(v, &driver.ImageConfig{Source: src, Still: true}) {
+		t.Fatal("toggling Still on encoded source did not trigger reload")
+	}
+
+	px := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	pxSrc := driver.ImageSource{Pixels: px, Version: 1}
+	w.setImage(v, &driver.ImageConfig{Source: pxSrc, Still: false})
+	if w.setImage(v, &driver.ImageConfig{Source: pxSrc, Still: true}) {
+		t.Fatal("toggling Still on pixel source unexpectedly triggered reload")
 	}
 }

@@ -3,11 +3,14 @@
 package web
 
 import (
+	"bytes"
 	goimage "image"
 	"image/color"
 	"image/draw"
+	"image/gif"
 	"syscall/js"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -116,4 +119,78 @@ func TestWebPixelImageUpdatesInPlace(t *testing.T) {
 func rgbaAt(canvas js.Value, x, y int) color.RGBA {
 	data := canvas.Call("getContext", "2d").Call("getImageData", x, y, 1, 1).Get("data")
 	return color.RGBA{R: byte(data.Index(0).Int()), G: byte(data.Index(1).Int()), B: byte(data.Index(2).Int()), A: byte(data.Index(3).Int())}
+}
+
+func TestWebImageStillFreezesAnimatedGIF(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("run with nsgo test -target web")
+	}
+	pal := color.Palette{color.RGBA{R: 255, A: 255}, color.RGBA{G: 255, A: 255}}
+	g := &gif.GIF{}
+	for i := range 2 {
+		m := goimage.NewPaletted(goimage.Rect(0, 0, 8, 8), pal)
+		for j := range m.Pix {
+			m.Pix[j] = byte(i)
+		}
+		g.Image = append(g.Image, m)
+		g.Delay = append(g.Delay, 2)
+	}
+	var buf bytes.Buffer
+	if err := gif.EncodeAll(&buf, g); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &surface{doc: doc, animator: driver.NewAnimator(nil)}
+	v := s.create(1, driver.KindImage)
+	v.size = driver.Size{Width: 32, Height: 32}
+	doc.Get("body").Call("appendChild", v.el)
+	t.Cleanup(func() {
+		v.image.release()
+		v.listeners.release()
+		v.el.Call("remove")
+	})
+
+	loaded := make(chan struct{}, 2)
+	v.listeners.on(v.image.source.img, "load", func(js.Value) {
+		select {
+		case loaded <- struct{}{}:
+		default:
+		}
+	})
+
+	src := driver.ImageSource{Data: buf.Bytes()}
+	s.setImage(v, &driver.ImageConfig{Source: src, ResizeMode: driver.Contain, Still: true})
+	select {
+	case <-loaded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for still GIF load")
+	}
+	source := &v.image.source
+	if !source.stillFrame.Truthy() || !source.stillCanvas.Truthy() {
+		t.Fatal("Still: true did not freeze animated GIF into a still canvas")
+	}
+	if source.img.Call("hasAttribute", "src").Bool() {
+		t.Fatal("Still: true left hidden <img> src active after capturing frame 0")
+	}
+	if bg := source.layer.Get("style").Get("backgroundImage").String(); bg != "none" {
+		t.Fatalf("Still: true background-image = %q, want none", bg)
+	}
+	if got, want := rgbaAt(source.stillCanvas, 4, 4), (color.RGBA{R: 255, A: 255}); got != want {
+		t.Fatalf("still canvas pixel = %v, want frame 0 red %v", got, want)
+	}
+
+	// Toggling Still to false drops the still canvas and restores live CSS background rendering.
+	s.setImage(v, &driver.ImageConfig{Source: src, ResizeMode: driver.Contain, Still: false})
+	select {
+	case <-loaded:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for animated GIF reload")
+	}
+	if source.stillFrame.Truthy() || source.stillCanvas.Truthy() {
+		t.Fatal("Still: false kept still canvas after toggling")
+	}
+	if bg := source.layer.Get("style").Get("backgroundImage").String(); bg == "" || bg == "none" {
+		t.Fatalf("Still: false background-image = %q, want url(...)", bg)
+	}
 }

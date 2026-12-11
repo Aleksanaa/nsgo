@@ -865,3 +865,93 @@ func TestKTX2AndFromCompressed(t *testing.T) {
 		t.Errorf("FromCompressed(BGRA) pixel 0 = %v, want ~[0 0 128 128]", got)
 	}
 }
+
+func TestDecodeStillGIFAndWebP(t *testing.T) {
+	t.Run("GIF", func(t *testing.T) {
+		// Build a 4-frame animated GIF with distinct solid colors per frame.
+		pal := color.Palette{
+			color.RGBA{R: 255, A: 255},
+			color.RGBA{G: 255, A: 255},
+			color.RGBA{B: 255, A: 255},
+			color.RGBA{R: 255, G: 255, A: 255},
+		}
+		g := &gif.GIF{LoopCount: 3}
+		for i := range 4 {
+			m := image.NewPaletted(image.Rect(0, 0, 8, 8), pal)
+			for j := range m.Pix {
+				m.Pix[j] = byte(i)
+			}
+			g.Image = append(g.Image, m)
+			g.Delay = append(g.Delay, 5)
+		}
+		var buf bytes.Buffer
+		if err := gif.EncodeAll(&buf, g); err != nil {
+			t.Fatal(err)
+		}
+		raw := buf.Bytes()
+
+		anim := decode(t, raw, Options{Layout: RGBA})
+		if len(anim.Frames) != 4 {
+			t.Fatalf("animated GIF frames = %d, want 4", len(anim.Frames))
+		}
+
+		stillImg := decode(t, raw, Options{Layout: RGBA, Still: true})
+		if len(stillImg.Frames) != 1 {
+			t.Fatalf("still GIF frames = %d, want 1", len(stillImg.Frames))
+		}
+		if stillImg.Frames[0].Delay != 0 {
+			t.Fatalf("still GIF delay = %v, want 0", stillImg.Frames[0].Delay)
+		}
+		if stillImg.Plays != 0 {
+			t.Fatalf("still GIF plays = %d, want 0", stillImg.Plays)
+		}
+		if !bytes.Equal(stillImg.Frames[0].Pix, anim.Frames[0].Pix) {
+			t.Fatal("still GIF pixels differ from animated frame 0")
+		}
+		// Verify limitGIF cuts the stream right after frame 0 so gif.DecodeAll never decodes later frames.
+		cut, err := limitGIF(raw, true)
+		if err != nil {
+			t.Fatalf("limitGIF(still): %v", err)
+		}
+		if len(cut) >= len(raw) {
+			t.Fatalf("limitGIF(still) did not truncate multi-frame GIF: %d >= %d", len(cut), len(raw))
+		}
+	})
+
+	t.Run("WebP", func(t *testing.T) {
+		raw := readFixture(t, "animated-8x8.webp")
+		anim := decode(t, raw, Options{Layout: RGBA})
+		if len(anim.Frames) != 3 {
+			t.Fatalf("animated WebP frames = %d, want 3", len(anim.Frames))
+		}
+		stillImg := decode(t, raw, Options{Layout: RGBA, Still: true})
+		if len(stillImg.Frames) != 1 {
+			t.Fatalf("still WebP frames = %d, want 1", len(stillImg.Frames))
+		}
+		if stillImg.Frames[0].Delay != 0 {
+			t.Fatalf("still WebP delay = %v, want 0", stillImg.Frames[0].Delay)
+		}
+		if stillImg.Plays != 0 {
+			t.Fatalf("still WebP plays = %d, want 0", stillImg.Plays)
+		}
+		if !bytes.Equal(stillImg.Frames[0].Pix, anim.Frames[0].Pix) {
+			t.Fatal("still WebP pixels differ from animated frame 0")
+		}
+
+		// Trailing damaged ANMF chunks after frame 0 are never decoded when Still is set.
+		redStill := readFixture(t, "red-2x2.webp")
+		header := make([]byte, 10)
+		header[0] = 0x12
+		header[4], header[7] = 1, 1
+		withBadFrame1 := riff(
+			riffChunk{"VP8X", header},
+			riffChunk{"ANIM", []byte{0, 0, 0, 0, 0, 0}},
+			anmf(t, redStill, 0, 0, 2, 2, 50, 0),
+			riffChunk{"ANMF", append(make([]byte, 16), riff(riffChunk{"VP8L", []byte("corrupt")})[12:]...)},
+		)
+		got := decode(t, withBadFrame1, Options{Layout: RGBA, Still: true})
+		if len(got.Frames) != 1 {
+			t.Fatalf("still WebP with corrupt frame 1 decoded %d frames, want 1", len(got.Frames))
+		}
+	})
+}

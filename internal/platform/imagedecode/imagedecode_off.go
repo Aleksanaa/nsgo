@@ -53,6 +53,7 @@ type Options struct {
 	Straight bool
 	Cover    int
 	Scale    float32
+	Still    bool
 }
 
 type Image struct {

@@ -24,6 +24,15 @@ func TestMediaRecordsKeepSourcesAndSnapshots(t *testing.T) {
 	if image.Same(changed) {
 		t.Fatal("image comparison ignored the sampling change")
 	}
+	still := imageConfig(driver.ImageConfig{Source: source, Still: true})
+	if !still.Still {
+		t.Fatal("recording the image lost its Still option")
+	}
+	stillChanged := still
+	stillChanged.Still = false
+	if still.Same(stillChanged) {
+		t.Fatal("image comparison ignored the Still change")
+	}
 
 	headers := driver.NewVideoHeaders(map[string]string{"X-Trace": "fixture"})
 	video := videoConfig(driver.VideoConfig{Source: "movie", AudioSource: "sound", Headers: headers})

@@ -66,7 +66,7 @@ func (s *surface) captureFrame(id driver.NodeID, answer func([]byte, error)) {
 		}
 		if im := v.image; im != nil && im.tint == 0 {
 			for _, picture := range []*picture{&im.placeholder, &im.source} {
-				if picture.loaded && sameOrigin(picture.img) {
+				if picture.loaded && !picture.stillFrame.Truthy() && sameOrigin(picture.img) {
 					pictures.Call("set", picture.layer, picture.img)
 				}
 			}

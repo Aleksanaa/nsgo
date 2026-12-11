@@ -595,3 +595,49 @@ func TestCompressedImageSourceMeasuresSizeAndKeeps(t *testing.T) {
 		t.Fatalf("release = %+v, want %q", it, src.Key())
 	}
 }
+
+func TestImageStillOptionPropagatesAndToggles(t *testing.T) {
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			Image{TestID: "default", Source: Src("https://x/anim.gif"), Style: Style{Width: Pt(50), Height: Pt(50)}},
+			Image{TestID: "still", Source: Src("https://x/anim.gif"), Still: true, Style: Style{Width: Pt(50), Height: Pt(50)}},
+		}}
+	})
+	b := h.commit()
+	defID := h.find("default").id
+	stillID := h.find("still").id
+	defCfg := pixelsItem(b, defID)
+	stillCfg := pixelsItem(b, stillID)
+	if defCfg == nil || defCfg.Still {
+		t.Fatalf("default ImageConfig.Still = %+v, want false", defCfg)
+	}
+	if stillCfg == nil || !stillCfg.Still {
+		t.Fatalf("still ImageConfig.Still = %+v, want true", stillCfg)
+	}
+	if defCfg.Same(*stillCfg) {
+		t.Fatal("ImageConfig.Same ignored Still difference")
+	}
+
+	// Updating an existing image node via setImage toggles Still and emits a fresh ItemImage.
+	n := h.find("still")
+	h.tree.setImage(n, Image{TestID: "still", Source: Src("https://x/anim.gif"), Still: false, Style: Style{Width: Pt(50), Height: Pt(50)}})
+	b2 := h.commit()
+	toggled := pixelsItem(b2, stillID)
+	if toggled == nil || toggled.Still {
+		t.Fatalf("toggled ImageConfig = %+v, want Still=false", toggled)
+	}
+
+	// Re-committing with the same Still emits no redundant ItemImage.
+	h.tree.setImage(n, Image{TestID: "still", Source: Src("https://x/anim.gif"), Still: false, Style: Style{Width: Pt(50), Height: Pt(50)}})
+	if redundant := pixelsItem(h.commit(), stillID); redundant != nil {
+		t.Fatalf("unexpected redundant ItemImage: %+v", redundant)
+	}
+
+	// Toggling back to Still=true emits ItemImage with Still=true.
+	h.tree.setImage(n, Image{TestID: "still", Source: Src("https://x/anim.gif"), Still: true, Style: Style{Width: Pt(50), Height: Pt(50)}})
+	b3 := h.commit()
+	restored := pixelsItem(b3, stillID)
+	if restored == nil || !restored.Still {
+		t.Fatalf("restored ImageConfig = %+v, want Still=true", restored)
+	}
+}

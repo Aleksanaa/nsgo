@@ -27,17 +27,24 @@ type image struct {
 
 // picture is one image of an image view.
 type picture struct {
-	layer     js.Value
-	img       js.Value
-	css       *cssBox
-	bitmap    *pixelCanvas
-	bitmapCSS *cssBox
-	decoded   *goimage.RGBA
-	src       driver.ImageSource
-	url       string
-	object    bool // url is an object URL the picture revokes
-	loaded    bool
-	pixels    driver.Size // the natural size, once loaded
+	layer       js.Value
+	img         js.Value
+	css         *cssBox
+	bitmap      *pixelCanvas
+	bitmapCSS   *cssBox
+	still       bool
+	stillFrame  js.Value
+	stillCanvas js.Value
+	stillCtx    js.Value
+	stillCSS    *cssBox
+	stillDrawn  js.Value
+	stillTint   driver.Color
+	decoded     *goimage.RGBA
+	src         driver.ImageSource
+	url         string
+	object      bool // url is an object URL the picture revokes
+	loaded      bool
+	pixels      driver.Size // the natural size, once loaded
 }
 
 func (s *surface) createImage(v *view) {
@@ -61,6 +68,9 @@ func (s *surface) createImage(v *view) {
 			return
 		}
 		ph.loaded, ph.pixels = true, naturalSize(ph.img)
+		if ph.still && !isSVGSource(ph.src) {
+			ph.captureStill()
+		}
 		im.draw(v.size)
 	})
 	v.listeners.on(src.img, "load", func(js.Value) {
@@ -68,6 +78,9 @@ func (s *surface) createImage(v *view) {
 			return
 		}
 		src.loaded, src.pixels = true, naturalSize(src.img)
+		if src.still && !isSVGSource(src.src) {
+			src.captureStill()
+		}
 		im.draw(v.size)
 		if fade := int(im.config.FadeDuration.Milliseconds()); fade > 0 && src.src.Offscreen == nil {
 			animate(src.layer, map[string]any{"opacity": 0}, fade, "linear")
@@ -118,8 +131,8 @@ func (s *surface) setImage(v *view, c *driver.ImageConfig) {
 		}
 	}
 	im.config = *c
-	im.placeholder.load(s, v, c.Placeholder)
-	if im.source.load(s, v, c.Source) && c.Source.Offscreen == nil {
+	im.placeholder.load(s, v, c.Placeholder, c.Still)
+	if im.source.load(s, v, c.Source, c.Still) && c.Source.Offscreen == nil {
 		s.send(v, driver.Event{Kind: driver.EventLoadStart})
 	}
 	im.draw(v.size)
@@ -130,10 +143,12 @@ func (s *surface) setImage(v *view, c *driver.ImageConfig) {
 
 // load installs a pixel frame, renders an offscreen drawing, or starts loading an encoded source.
 // It reports whether the browser began a load.
-func (p *picture) load(s *surface, v *view, src driver.ImageSource) bool {
-	if sameSource(p.src, src) {
+func (p *picture) load(s *surface, v *view, src driver.ImageSource, still bool) bool {
+	if sameSource(p.src, src) && (p.still == still || src.Pixels != nil || src.Compressed != nil || src.Offscreen != nil || isSVGSource(src)) {
+		p.still = still
 		return false
 	}
+	p.still = still
 	p.src, p.loaded, p.decoded = src, src.Pixels != nil, nil
 	if src.Pixels != nil {
 		b := src.Pixels.Rect
@@ -302,8 +317,99 @@ func jsStringMap(obj js.Value) map[string]string {
 	return out
 }
 
+// isSVGSource reports whether src is an SVG document, which stays vector rather
+// than being frozen onto a raster still canvas.
+func isSVGSource(src driver.ImageSource) bool {
+	if driver.IsSVGSource(src) {
+		return true
+	}
+	if len(src.Data) > 0 {
+		head := src.Data[:min(len(src.Data), 512)]
+		return bytes.Contains(head, []byte("<svg"))
+	}
+	lower := strings.ToLower(src.URI)
+	if strings.HasPrefix(lower, "data:image/svg+xml") {
+		return true
+	}
+	if i := strings.IndexAny(lower, "?#"); i >= 0 {
+		lower = lower[:i]
+	}
+	return strings.HasSuffix(lower, ".svg")
+}
+
+// captureStill draws the loaded <img>'s first frame into a detached static
+// canvas and clears the <img> src so the browser does not tick animations.
+func (p *picture) captureStill() {
+	w, h := p.img.Get("naturalWidth").Int(), p.img.Get("naturalHeight").Int()
+	if w <= 0 || h <= 0 {
+		return
+	}
+	frame := p.layer.Get("ownerDocument").Call("createElement", "canvas")
+	frame.Set("width", w)
+	frame.Set("height", h)
+	ctx := frame.Call("getContext", "2d")
+	if !ctx.Truthy() {
+		return
+	}
+	ctx.Call("drawImage", p.img, 0, 0)
+	p.stillFrame = frame
+	if p.img.Truthy() {
+		p.img.Call("removeAttribute", "src")
+	}
+}
+
+func (p *picture) drawStill(tint driver.Color, x, y, w, h string) {
+	if !p.stillCanvas.Truthy() {
+		el := p.layer.Get("ownerDocument").Call("createElement", "canvas")
+		el.Set("className", "nsgo-el")
+		el.Call("setAttribute", "aria-hidden", "true")
+		p.layer.Call("appendChild", el)
+		p.stillCanvas = el
+		p.stillCtx = el.Call("getContext", "2d")
+		p.stillCSS = newCSSBox(el)
+	}
+	if p.stillCtx.Truthy() && (!p.stillDrawn.Equal(p.stillFrame) || p.stillTint != tint) {
+		fw := p.stillFrame.Get("width").Int()
+		fh := p.stillFrame.Get("height").Int()
+		if p.stillCanvas.Get("width").Int() != fw {
+			p.stillCanvas.Set("width", fw)
+		}
+		if p.stillCanvas.Get("height").Int() != fh {
+			p.stillCanvas.Set("height", fh)
+		}
+		p.stillCtx.Set("globalCompositeOperation", "source-over")
+		p.stillCtx.Call("clearRect", 0, 0, fw, fh)
+		p.stillCtx.Call("drawImage", p.stillFrame, 0, 0)
+		if tint != 0 {
+			p.stillCtx.Set("globalCompositeOperation", "source-in")
+			p.stillCtx.Set("fillStyle", webstyle.Color(tint))
+			p.stillCtx.Call("fillRect", 0, 0, fw, fh)
+			p.stillCtx.Set("globalCompositeOperation", "source-over")
+		}
+		p.stillDrawn = p.stillFrame
+		p.stillTint = tint
+	}
+	p.stillCSS.set1("width", w)
+	p.stillCSS.set1("height", h)
+	p.stillCSS.set1("left", x)
+	p.stillCSS.set1("top", y)
+}
+
+func (p *picture) clearStill() {
+	if p.stillCanvas.Truthy() {
+		p.stillCanvas.Call("remove")
+	}
+	p.stillFrame = js.Undefined()
+	p.stillCanvas = js.Undefined()
+	p.stillCtx = js.Undefined()
+	p.stillCSS = nil
+	p.stillDrawn = js.Undefined()
+	p.stillTint = 0
+}
+
 // release stops loading and revokes the object URL the picture made.
 func (p *picture) release() {
+	p.clearStill()
 	// Without a src attribute, the <img> stops and reports nothing.
 	if p.img.Truthy() {
 		p.img.Call("removeAttribute", "src")
@@ -355,6 +461,8 @@ func (p *picture) draw(im *image, box driver.Size) {
 			p.bitmapCSS.set1("height", h)
 			p.bitmapCSS.set1("left", x)
 			p.bitmapCSS.set1("top", y)
+		case p.stillFrame.Truthy():
+			p.drawStill(im.tint, x, y, w, h)
 		case im.tint != 0:
 			url := cssURL(p.url)
 			style["background-color"] = webstyle.Color(im.tint)

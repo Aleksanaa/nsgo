@@ -294,6 +294,7 @@ type surface struct {
 	compressedETC2  atomic.Bool
 	compressedASTC  atomic.Bool
 	scrollTargetCap atomic.Bool
+	imageStillCap   atomic.Bool
 	nowPlaying      nowPlayingState
 	// perf measures the surface when an app or test asks (-fps).
 	perf *performance
@@ -758,6 +759,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.compressedETC2.Store(sixth&capCompressedETC2 != 0)
 			s.compressedASTC.Store(sixth&capCompressedASTC != 0)
 			s.scrollTargetCap.Store(sixth&capScrollTarget != 0)
+			s.imageStillCap.Store(sixth&capImageStill != 0)
 			env.WideColor = sixth&capWideColor != 0
 			// The bulk hello waits for the first environment, which says whether the runtime reads extended messages: one that does not keeps both sides on complete messages (errNoExtendedMessages).
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
@@ -2060,7 +2062,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeWith(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), requests, nativeItems, shaderItems, canvasesMap)
+			encodeWith(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil || len(pending) == 0 {
 			break
@@ -2147,6 +2149,7 @@ func answerKey(surface, count uint32) uint64 { return uint64(surface)<<32 | uint
 type imageView struct {
 	source, placeholder driver.ImageSource
 	sampling            driver.ImageSampling
+	still               bool
 	events              driver.EventMask
 	request             uint32
 	cancel              context.CancelFunc
@@ -2216,9 +2219,10 @@ func (s *surface) trackImages(tv *treeView, b *driver.MountBatch, frames *[]pixe
 					*frames = append(*frames, pixelFrame{item: i, pixels: px, colorSpace: c.Source.ColorSpace})
 				}
 			}
-			// A decoded source turning nearest reloads at its full size; pixels are never downsampled.
+			// A decoded source turning nearest or toggling still reloads; pixels are never downsampled or animated.
 			if v.request == 0 || (v.pixels == nil) != (px == nil) || !sameSource(v.source, source) || !sameSource(v.placeholder, placeholder) ||
-				(px == nil && v.sampling != c.Sampling && c.Sampling == driver.ImageSamplingNearest) {
+				(px == nil && v.sampling != c.Sampling && c.Sampling == driver.ImageSamplingNearest) ||
+				(px == nil && v.still != c.Still) {
 				v.stop()
 				s.requests++
 				v.source, v.placeholder, v.request = source, placeholder, s.requests
@@ -2231,6 +2235,7 @@ func (s *surface) trackImages(tv *treeView, b *driver.MountBatch, frames *[]pixe
 			}
 			v.pixels, v.pixelColorSpace = px, c.Source.ColorSpace
 			v.sampling = c.Sampling
+			v.still = c.Still
 			requests = append(requests, v.request)
 		}
 	}
@@ -2573,10 +2578,10 @@ func defaults(sendScrollTarget bool) []byte {
 
 // encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled and the desktop-only ItemMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
 func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
-	encodeWith(w, b, first, false, false, requests, nativeItems, shaderItems, canvasesMap)
+	encodeWith(w, b, first, false, false, false, requests, nativeItems, shaderItems, canvasesMap)
 }
 
-func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
@@ -2673,7 +2678,7 @@ func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCh
 			w.byte(byte(c.ResizeMode - driver.Cover)) // Java's are 0-based
 			w.points(c.BlurRadius)
 			w.u32(uint32(max(c.FadeDuration.Milliseconds(), 0))) // 0: the platform's
-			w.flags(c.Sampling == driver.ImageSamplingNearest)
+			writeImageFlags(w, c, sendImageStill)
 			// Each axis of the position as a fraction of the free space
 			// plus points, which is what any position resolves to.
 			for _, a := range [...]driver.PositionAxis{c.Position.X, c.Position.Y} {

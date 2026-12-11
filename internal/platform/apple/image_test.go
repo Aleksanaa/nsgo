@@ -16,6 +16,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -355,6 +357,25 @@ func TestMakeDecodedKey(t *testing.T) {
 	kn2, _ := makeDecodedKey(src, near2)
 	if kn1 != kn2 {
 		t.Fatalf("nearest sampling should share full-size decode key: %+v vs %+v", kn1, kn2)
+	}
+
+	stillReq := baseReq
+	stillReq.still = true
+	kStill, ok := makeDecodedKey(src, stillReq)
+	if !ok {
+		t.Fatal("expected valid key for still URI source")
+	}
+	if kContain == kStill {
+		t.Fatal("still and animated requests must not collide in decoded cache")
+	}
+	nearStill := near1
+	nearStill.still = true
+	knStill, ok := makeDecodedKey(src, nearStill)
+	if !ok {
+		t.Fatal("expected valid key for nearest still URI source")
+	}
+	if kn1 == knStill {
+		t.Fatal("nearest still and animated requests must not collide in decoded cache")
 	}
 }
 
@@ -1122,5 +1143,149 @@ func TestImageViewFrameAnimationStability(t *testing.T) {
 	iv2.Close()
 	if got := animOn(iv2.picture); got != 0 {
 		t.Fatalf("Close left nsgoFrames attached: %#x", got)
+	}
+}
+
+func TestImageViewStillOptionAndCacheIsolation(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	savedLimit := decodedCache.limit
+	decodedCache.clear()
+	t.Cleanup(func() {
+		decodedCache.setLimit(savedLimit)
+		decodedCache.clear()
+	})
+
+	animOn := func(layer objc.ID) objc.ID {
+		if layer == 0 {
+			return 0
+		}
+		return layer.Send(sel("animationForKey:"), NSString(frameAnimationKey))
+	}
+	frameCount := func(anim objc.ID) int {
+		if anim == 0 {
+			return 0
+		}
+		return objc.Send[int](anim.Send(sel("values")), sel("count"))
+	}
+
+	gif4 := makeAnimatedGIF(t, 32, 32, 4)
+
+	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer host.Send(selRelease)
+	iv := NewImageView(host)
+	defer iv.Close()
+
+	var loaded bool
+	var changed int
+	iv.Dispatch = func(ev driver.Event) {
+		if ev.Kind == driver.EventLoadEnd {
+			loaded = true
+		}
+	}
+	iv.Changed = func() { changed++ }
+	waitUntil := func(cond func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for !cond() {
+			runMain()
+			if !cond() {
+				if time.Now().After(deadline) {
+					t.Fatal("timed out waiting for image view update")
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+
+	// Still: true decodes only frame 0 and attaches no nsgoFrames animation.
+	src := driver.ImageSource{Data: gif4}
+	loaded = false
+	iv.Configure(&driver.ImageConfig{Source: src, ResizeMode: driver.Contain, Still: true})
+	iv.Layout(CGSize{Width: 64, Height: 64})
+	iv.Start(1)
+	waitUntil(func() bool { return loaded })
+	if iv.image == 0 {
+		t.Fatal("expected decoded frame 0 image with Still: true")
+	}
+	if len(iv.shown.frames) != 0 {
+		t.Fatalf("Still: true decoded %d animated frames, want 0", len(iv.shown.frames))
+	}
+	if got := animOn(iv.picture); got != 0 {
+		t.Fatalf("Still: true attached nsgoFrames animation: %#x", got)
+	}
+
+	// Toggling Still to false on the same ImageView decodes all 4 frames and animates.
+	prevShown := iv.shownID
+	iv.Configure(&driver.ImageConfig{Source: src, ResizeMode: driver.Contain, Still: false})
+	iv.Start(1)
+	waitUntil(func() bool { return iv.shownID != prevShown })
+	anim := animOn(iv.picture)
+	if anim == 0 {
+		t.Fatal("toggling Still to false did not attach nsgoFrames animation")
+	}
+	if got := frameCount(anim); got != 4 {
+		t.Fatalf("animated frame count = %d, want 4", got)
+	}
+
+	// Toggling Still back to true removes nsgoFrames and decodes only frame 0.
+	prevShown = iv.shownID
+	iv.Configure(&driver.ImageConfig{Source: src, ResizeMode: driver.Contain, Still: true})
+	iv.Start(1)
+	waitUntil(func() bool { return iv.shownID != prevShown })
+	if got := animOn(iv.picture); got != 0 {
+		t.Fatalf("toggling Still back to true left nsgoFrames attached: %#x", got)
+	}
+	if len(iv.shown.frames) != 0 {
+		t.Fatalf("toggling Still back to true kept %d animated frames, want 0", len(iv.shown.frames))
+	}
+
+	// Cache isolation: a Still: true view caching a file URI must not prevent a
+	// Still: false view of the exact same URI and size from animating.
+	path := filepath.Join(t.TempDir(), "anim.gif")
+	if err := os.WriteFile(path, gif4, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fileSrc := driver.ImageSource{URI: "file://" + path}
+
+	hostStill := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer hostStill.Send(selRelease)
+	ivStill := NewImageView(hostStill)
+	defer ivStill.Close()
+	stillDone := false
+	ivStill.Dispatch = func(ev driver.Event) {
+		if ev.Kind == driver.EventLoadEnd {
+			stillDone = true
+		}
+	}
+	ivStill.Configure(&driver.ImageConfig{Source: fileSrc, ResizeMode: driver.Contain, Still: true})
+	ivStill.Layout(CGSize{Width: 64, Height: 64})
+	ivStill.Start(1)
+	waitUntil(func() bool { return stillDone })
+	if animOn(ivStill.picture) != 0 {
+		t.Fatal("still file view unexpectedly attached nsgoFrames")
+	}
+
+	hostAnim := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer hostAnim.Send(selRelease)
+	ivAnim := NewImageView(hostAnim)
+	defer ivAnim.Close()
+	animDone := false
+	ivAnim.Dispatch = func(ev driver.Event) {
+		if ev.Kind == driver.EventLoadEnd {
+			animDone = true
+		}
+	}
+	ivAnim.Configure(&driver.ImageConfig{Source: fileSrc, ResizeMode: driver.Contain, Still: false})
+	ivAnim.Layout(CGSize{Width: 64, Height: 64})
+	ivAnim.Start(1)
+	waitUntil(func() bool { return animDone })
+	anim2 := animOn(ivAnim.picture)
+	if anim2 == 0 {
+		t.Fatal("animated view collided with still cache entry and did not animate")
+	}
+	if got := frameCount(anim2); got != 4 {
+		t.Fatalf("animated view frame count = %d, want 4", got)
 	}
 }

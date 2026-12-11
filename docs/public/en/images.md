@@ -21,7 +21,7 @@ core.Image{
 - `TintColor` recolors, `BlurRadius` blurs, `ObjectPosition` aligns.
 - `Sampling: core.ImageSamplingNearest` keeps pixel art crisp.
 - Give the image a size, or a size in its source: without one it is 0 by 0.
-- GIF and WebP animations play; SVGs stay sharp at any size.
+- GIF, WebP and APNG animations play by default; set `Still: true` to decode only the first frame without playing frame animations. SVGs stay sharp at any size.
 
 ## Resources
 

@@ -2109,12 +2109,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | (switchControl ? Protocol.A11Y_SWITCH_CONTROL : 0));
             // Optional trailing audio state byte: whether another app's music is active (AudioManager.isMusicActive).
             d.writeByte(Audio.otherAudioPlaying(getContext()) ? 1 : 0);
-            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC, Protocol.CAP_WIDE_COLOR and Protocol.CAP_SCROLL_TARGET.
+            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC, Protocol.CAP_WIDE_COLOR, Protocol.CAP_SCROLL_TARGET and Protocol.CAP_IMAGE_STILL.
             boolean wideColor = Build.VERSION.SDK_INT >= 26 && config.isScreenWideColorGamut();
             d.writeByte((GpuView.available(getContext()) ? Protocol.CAP_COMPRESSED_ETC2 : 0)
                     | (CompressedCanvasBlitter.supportsASTC(getContext()) ? Protocol.CAP_COMPRESSED_ASTC : 0)
                     | (wideColor ? Protocol.CAP_WIDE_COLOR : 0)
-                    | Protocol.CAP_SCROLL_TARGET);
+                    | Protocol.CAP_SCROLL_TARGET
+                    | Protocol.CAP_IMAGE_STILL);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -2784,10 +2785,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             DisplayMetrics screen = getResources().getDisplayMetrics();
             // Nearest-neighbor scaling needs the original raster pixels.
             boolean nearest = n.image.nearest;
+            boolean still = n.image.still;
             int width = nearest ? Integer.MAX_VALUE : (lp != null && lp.width > 0 ? lp.width : screen.widthPixels);
             int height = nearest ? Integer.MAX_VALUE : (lp != null && lp.height > 0 ? lp.height : screen.heightPixels);
             decoder.execute(() -> {
-                ImageNode.Decoded image = ImageNode.decodeDrawable(getContext(), data, scale, width, height);
+                ImageNode.Decoded image = ImageNode.decodeDrawable(getContext(), data, scale, width, height, still);
                 ui.post(() -> {
                     if (nodes.get(id) != n || n.image.request != request) return;
                     if (part == Protocol.IMAGE_PLACEHOLDER) {
@@ -4435,11 +4437,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 int mode = in.readUnsignedByte();
                 float blur = in.readFloat() * density;
                 int fade = in.readInt();
-                boolean nearest = in.readBoolean();
+                int flags = in.readUnsignedByte();
+                boolean nearest = Protocol.flag(flags, 0);
+                boolean still = Protocol.flag(flags, 1);
                 // Each axis of the position: a fraction of the free space plus points.
                 float xFraction = in.readFloat(), x = in.readFloat() * density;
                 float yFraction = in.readFloat(), y = in.readFloat() * density;
-                n.image.configure(request, mode, blur, fade, nearest);
+                n.image.configure(request, mode, blur, fade, nearest, still);
                 n.image.position(xFraction, x, yFraction, y);
                 PixelFrame frame = frames.get("");
                 if (frame != null) n.image.showPixels(frame);

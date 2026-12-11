@@ -63,9 +63,10 @@ func riff(chunks ...riffChunk) []byte {
 func le24(b []byte) int { return int(b[0]) | int(b[1])<<8 | int(b[2])<<16 }
 
 // decodeWebP decodes a still WebP with x/image/webp, or the frames of an
-// animated one composited on its canvas. x/image/webp reads still images
-// only, so each frame of an animation becomes a still WebP of its own.
-func decodeWebP(data []byte, straight bool) (*Image, error) {
+// animated one composited on its canvas (or only frame 0 when stillOnly is set).
+// x/image/webp reads still images only, so each frame of an animation becomes
+// a still WebP of its own.
+func decodeWebP(data []byte, straight, stillOnly bool) (*Image, error) {
 	end := len(data)
 	if size := uint64(binary.LittleEndian.Uint32(data[4:])) + 8; size < uint64(end) {
 		end = int(max(size, 12))
@@ -95,7 +96,11 @@ func decodeWebP(data []byte, straight bool) (*Image, error) {
 	}
 	vp8x := chunks[0].data
 	cw, ch := 1+le24(vp8x[4:]), 1+le24(vp8x[7:])
-	if int64(cw)*int64(ch) > MaxPixels {
+	if stillOnly {
+		if err := checkBitmap(cw, ch); err != nil {
+			return nil, err
+		}
+	} else if int64(cw)*int64(ch) > MaxPixels {
 		return nil, fmt.Errorf("%w: a %d×%d animation", ErrTooLarge, cw, ch)
 	}
 	img := &Image{
@@ -104,19 +109,25 @@ func decodeWebP(data []byte, straight bool) (*Image, error) {
 		Size:   driver.Size{Width: driver.Points(cw), Height: driver.Points(ch)},
 	}
 	var frames [][]byte
+scan:
 	for _, c := range chunks[1:] {
 		switch c.id {
 		case "ANIM":
 			// The background color is a hint browsers ignore, as this does.
-			if len(c.data) >= 6 {
+			if !stillOnly && len(c.data) >= 6 {
 				img.Plays = int(binary.LittleEndian.Uint16(c.data[4:]))
 			}
 		case "ANMF":
 			frames = append(frames, c.data)
+			if stillOnly {
+				break scan
+			}
 		}
 	}
 	keep := min(len(frames), MaxFrames)
-	if int64(keep)*int64(cw)*int64(ch)*4 > MaxAnimationBytes {
+	if stillOnly {
+		keep = min(len(frames), 1)
+	} else if int64(keep)*int64(cw)*int64(ch)*4 > MaxAnimationBytes {
 		keep = 1
 	}
 	canvas := image.NewRGBA(image.Rect(0, 0, cw, ch))

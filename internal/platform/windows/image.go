@@ -174,10 +174,11 @@ func decodeCompressedPicture(c *driver.CompressedImage) (*picture, error) {
 // source changed, to load once the batch is applied and the view's
 // events are known.
 func (w *window) setImage(v *view, c *driver.ImageConfig) bool {
+	stillChanged := v.image.Still != c.Still
 	v.image = *c
 	changed := false
 	switch {
-	case sameSource(v.source.src, c.Source):
+	case sameSource(v.source.src, c.Source) && (!stillChanged || c.Source.Pixels != nil || c.Source.Offscreen != nil || c.Source.Compressed != nil):
 	case c.Source.Pixels != nil:
 		v.source.showPixels(c.Source)
 		w.redrawView(v)
@@ -188,7 +189,7 @@ func (w *window) setImage(v *view, c *driver.ImageConfig) bool {
 		v.source.reset(c.Source)
 		changed = true
 	}
-	if !sameSource(v.placeholder.src, c.Placeholder) {
+	if !sameSource(v.placeholder.src, c.Placeholder) || (stillChanged && !v.placeholder.empty() && c.Placeholder.Compressed == nil) {
 		v.placeholder.reset(c.Placeholder)
 		changed = true
 	}
@@ -223,6 +224,7 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 		}
 	}
 	src := s.src
+	still := v.image.Still
 	go func() {
 		var pic *picture
 		var err error
@@ -232,7 +234,7 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 			var data []byte
 			data, err = imageload.Load(ctx, src, progress)
 			if err == nil {
-				pic, err = decode(ctx, data)
+				pic, err = decodeImage(ctx, data, still)
 			}
 		}
 		if ctx.Err() != nil {
@@ -277,12 +279,16 @@ func (w *window) report(v *view, ev driver.Event) {
 // oversampled, in one of imagedecode's slots; it returns ctx's error if
 // ctx ends first.
 func decode(ctx context.Context, data []byte) (*picture, error) {
+	return decodeImage(ctx, data, false)
+}
+
+func decodeImage(ctx context.Context, data []byte, still bool) (*picture, error) {
 	done, err := imagedecode.Wait(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA})
+	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA, Still: still})
 	if err != nil {
 		return nil, err
 	}
