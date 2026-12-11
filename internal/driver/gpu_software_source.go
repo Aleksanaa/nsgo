@@ -209,8 +209,11 @@ func softLoadSourceBytes(src ImageSource) ([]byte, string, error) {
 			return nil, ImageDecode, err
 		}
 		return data, "", nil
-	case strings.HasPrefix(uri, "asset:"):
-		path := strings.TrimLeft(uri[len("asset:"):], "/")
+	case HasSchemePrefix(uri, "asset"):
+		path, err := ParseAssetURI(uri)
+		if err != nil {
+			return nil, ImageNetwork, err
+		}
 		data, err := ReadAssetFile(context.Background(), softResourceRoot(), path)
 		if err != nil {
 			return nil, ImageNetwork, err

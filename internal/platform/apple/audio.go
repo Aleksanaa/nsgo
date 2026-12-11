@@ -1303,8 +1303,12 @@ func resolvePlayerSource(src driver.ImageSource) (path string, temp bool, code, 
 		return path, true, "", ""
 	}
 	switch {
-	case strings.HasPrefix(uri, "asset:"):
-		_, path, _ = locate(uri, imageload.ResourceRoot)
+	case driver.HasSchemePrefix(uri, "asset"):
+		var ok bool
+		_, path, ok = locate(uri, imageload.ResourceRoot)
+		if !ok {
+			return "", false, driver.AudioNotSupported, "cannot read " + uri + ": invalid asset path"
+		}
 	case strings.HasPrefix(strings.ToLower(uri), "file:"):
 		u, err := url.Parse(uri)
 		if err != nil {

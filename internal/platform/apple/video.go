@@ -4,7 +4,6 @@ package apple
 
 import (
 	"math"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"structs"
@@ -249,13 +248,14 @@ func (v *Video) applyGravity() {
 }
 
 // locate finds source: "asset:" paths under root, a URL when it has a
-// scheme, else a file path. ok is false when there is no root.
+// scheme, else a file path. ok is false when there is no root or the asset path escapes root.
 func locate(source, root string) (url, path string, ok bool) {
-	if p, isAsset := strings.CutPrefix(source, "asset:"); isAsset {
-		if root == "" {
+	if driver.HasSchemePrefix(source, "asset") {
+		p, err := driver.ResolveAssetPath(root, source)
+		if err != nil {
 			return "", "", false
 		}
-		return "", filepath.Join(root, filepath.FromSlash(strings.TrimLeft(p, "/"))), true
+		return "", p, true
 	}
 	if strings.Contains(source, "://") {
 		return source, "", true

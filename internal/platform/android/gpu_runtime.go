@@ -23,26 +23,30 @@ func (s *surface) SubmitGPU(frame driver.GPUFrame) {
 		if op.Kind == driver.GPUOpCreateTextureFromSource && op.TextureSource != nil {
 			ts := op.TextureSource
 			if len(ts.Source.Data) == 0 {
-				if strings.HasPrefix(ts.Source.URI, "asset:") {
-					if check := driver.ImageSourceCheck(ts.Source); check != nil {
-						if err := check(ts.Source.URI); err != nil {
-							if ts.RequestID != 0 {
-								s.dispatchTo(frame.SurfaceID, driver.Event{
-									Kind: driver.EventGPU,
-									ID:   frame.ViewID,
-									Data: &driver.GPUEvent{
-										Kind:       driver.GPUEventTextureSource,
-										Generation: frame.Generation,
-										RequestID:  ts.RequestID,
-										TextureID:  op.ID,
-										ErrorCode:  driver.GPUErrorFailed,
-										ImageError: driver.ImageNetwork,
-										Message:    err.Error(),
-									},
-								})
-							}
-							continue
+				if driver.HasSchemePrefix(ts.Source.URI, "asset") {
+					var assetErr error
+					if _, err := driver.ParseAssetURI(ts.Source.URI); err != nil {
+						assetErr = err
+					} else if check := driver.ImageSourceCheck(ts.Source); check != nil {
+						assetErr = check(ts.Source.URI)
+					}
+					if assetErr != nil {
+						if ts.RequestID != 0 {
+							s.dispatchTo(frame.SurfaceID, driver.Event{
+								Kind: driver.EventGPU,
+								ID:   frame.ViewID,
+								Data: &driver.GPUEvent{
+									Kind:       driver.GPUEventTextureSource,
+									Generation: frame.Generation,
+									RequestID:  ts.RequestID,
+									TextureID:  op.ID,
+									ErrorCode:  driver.GPUErrorFailed,
+									ImageError: driver.ImageNetwork,
+									Message:    assetErr.Error(),
+								},
+							})
 						}
+						continue
 					}
 				} else {
 					fetchOps = append(fetchOps, op)

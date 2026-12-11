@@ -4,9 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
-	"strings"
-	"unicode"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // ErrAssetNotFound means the app does not ship a file at the requested asset URL.
@@ -55,16 +54,9 @@ func (cx *Scope) ReadAsset(uri string, done func(data []byte, err error)) {
 // assetPath returns a slash-separated path within the app's resources.
 // An asset URL's query and fragment are independent of the file name.
 func assetPath(uri string) (string, error) {
-	u, err := url.Parse(uri)
-	if err == nil && u.Scheme == "asset" && u.Host == "" && u.User == nil && !strings.HasPrefix(u.Path, "//") {
-		name := strings.TrimPrefix(u.Path, "/")
-		if u.Opaque != "" {
-			name, err = url.PathUnescape(u.Opaque)
-		}
-		if err == nil && fs.ValidPath(name) && name != "." &&
-			!strings.ContainsAny(name, `\:`) && strings.IndexFunc(name, unicode.IsControl) < 0 {
-			return name, nil
-		}
+	name, err := driver.ParseAssetURI(uri)
+	if err != nil {
+		return "", fmt.Errorf("core: invalid asset URL %q", uri)
 	}
-	return "", fmt.Errorf("core: invalid asset URL %q", uri)
+	return name, nil
 }

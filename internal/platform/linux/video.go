@@ -4,7 +4,6 @@ package linux
 
 import (
 	"log"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -109,10 +108,13 @@ func contentFit(m driver.ResizeMode) int32 {
 }
 
 // videoFile resolves a media source to a GFile: "asset:" paths in the app's
-// resources, URIs and file paths.
+// resources, URIs and file paths. Returns 0 for an invalid or escaping asset path.
 func videoFile(source string) uintptr {
-	if path, ok := strings.CutPrefix(source, "asset:"); ok {
-		path = filepath.Join(imageload.ResourceRoot, filepath.FromSlash(strings.TrimLeft(path, "/")))
+	if driver.HasSchemePrefix(source, "asset") {
+		path, err := driver.ResolveAssetPath(imageload.ResourceRoot, source)
+		if err != nil {
+			return 0
+		}
 		return gFileNewForPath(cstr(path))
 	}
 	if strings.HasPrefix(source, "file:") || strings.Contains(source, "://") {
@@ -138,10 +140,15 @@ func (w *window) openVideo(v *view) {
 		w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: source + ": " + msg, Index: driver.VideoErrorAlphaUnsupported})
 		return
 	}
+	file := videoFile(source)
+	if file == 0 {
+		vd.failed = true
+		w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: source + ": cannot resolve the video's location"})
+		return
+	}
+	defer gObjectUnref(file)
 	vd.alpha = alpha != videoalpha.None
 	w.report(v, driver.Event{Kind: driver.EventLoadStart, ID: v.id})
-	file := videoFile(source)
-	defer gObjectUnref(file)
 	var headers *driver.VideoHeaders
 	if videoHTTPSource(source) {
 		headers = vd.config.Headers

@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -684,5 +686,181 @@ func TestAccessMediaFSReadMenuIconsAndCanonicalURL(t *testing.T) {
 	h.drain()
 	if len(errs) != 3 {
 		t.Fatalf("expected 3 OnError callbacks (img-outside, img-symlink, vid-outside), got %d: %v", len(errs), errs)
+	}
+}
+
+func TestAccessAssetURIConfinement(t *testing.T) {
+	denyAll := allows(func(AccessRequest) bool { return false })
+
+	var failed []error
+	var webErr error
+	onErr := func(err error) { failed = append(failed, err) }
+
+	var held *Scope
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return Func(func(cx *Scope) Node {
+			held = cx
+			cx.ProvideAccess(denyAll)
+			return View{Children: []Node{
+				Image{Source: Src("asset:ok.png"), TestID: "img-ok"},
+				Image{Source: Src("asset:/ok.png"), TestID: "img-ok-slash"},
+				Image{Source: Src("asset:../secret"), OnError: onErr, TestID: "img-dotdot"},
+				Image{Source: Src("asset:/../../secret"), OnError: onErr, TestID: "img-slash-dotdot"},
+				Image{Source: Src("asset:/sub/%2e%2e/%2e%2e/secret"), OnError: onErr, TestID: "img-encoded"},
+				Image{Source: Src("asset://host/secret"), OnError: onErr, TestID: "img-host"},
+				Image{Source: Src("asset:///secret"), OnError: onErr, TestID: "img-triple"},
+				Image{Source: Src(`asset:..\secret`), OnError: onErr, TestID: "img-backslash"},
+				Image{Source: Src("ASSET:../secret"), OnError: onErr, TestID: "img-upper"},
+				Video{Source: "asset:clip.mp4", TestID: "vid-ok"},
+				Video{Source: "asset:../secret", OnError: onErr, TestID: "vid-dotdot"},
+				Video{Source: "asset:/../../secret", OnError: onErr, TestID: "vid-slash-dotdot"},
+				WebView{Source: WebSrc("asset:../secret"), OnError: func(err error) { webErr = err }, TestID: "web-dotdot"},
+			}}
+		})
+	})
+
+	b := h.commit()
+	imgURIs := map[string]string{}
+	vidURIs := map[string]string{}
+	var webSrc string
+	for _, it := range b.Items {
+		switch it.Kind {
+		case driver.ItemImage:
+			imgURIs[h.tree.nodes[it.ID].props.TestID] = it.Image().Source.URI
+		case driver.ItemVideo:
+			vidURIs[h.tree.nodes[it.ID].props.TestID] = it.Video().Source
+		case driver.ItemWeb:
+			webSrc = it.Web().Source.Src
+		}
+	}
+	if imgURIs["img-ok"] != "asset:ok.png" || imgURIs["img-ok-slash"] != "asset:/ok.png" {
+		t.Fatalf("valid asset images refused: %v", imgURIs)
+	}
+	for _, id := range []string{"img-dotdot", "img-slash-dotdot", "img-encoded", "img-host", "img-triple", "img-backslash", "img-upper"} {
+		if imgURIs[id] != "" {
+			t.Errorf("%s leaked %q, want empty", id, imgURIs[id])
+		}
+	}
+	if vidURIs["vid-ok"] != "asset:clip.mp4" || vidURIs["vid-dotdot"] != "" || vidURIs["vid-slash-dotdot"] != "" {
+		t.Fatalf("video asset URIs = %v", vidURIs)
+	}
+	if webSrc != "about:blank" {
+		t.Fatalf("webview asset traversal = %q, want about:blank", webSrc)
+	}
+
+	var sizeErr error
+	held.Run(func() {
+		held.ImageSize(Src("asset:../secret"), func(_ Size, err error) { sizeErr = err })
+	})
+	if ErrorCode(sizeErr) != CodeAccessDenied {
+		t.Fatalf("ImageSize(asset:../secret) = %v, want ERR_ACCESS_DENIED", sizeErr)
+	}
+
+	h.tree.reported.OS = OSMacOS
+	held.Run(func() {
+		held.SetApplicationMenu([]MenuItem{
+			{Label: "OK", Icon: MenuIcon{Source: Src("asset:ok.png")}},
+			{Label: "Traversal", Icon: MenuIcon{Source: Src("asset:/../../secret")}},
+		})
+	})
+	for _, it := range h.commit().Items {
+		if it.Kind == driver.ItemMenu {
+			if it.Menu()[0].Icon.Source.URI != "asset:ok.png" || !it.Menu()[1].Icon.Empty() {
+				t.Fatalf("menu asset icons = %+v", it.Menu())
+			}
+		}
+	}
+
+	h.drain()
+	if len(failed) != 9 {
+		t.Fatalf("expected 9 OnError callbacks for image/video asset traversal, got %d: %v", len(failed), failed)
+	}
+	for _, err := range failed {
+		if ErrorCode(err) != CodeAccessDenied {
+			t.Errorf("OnError = %v, want ERR_ACCESS_DENIED", err)
+		}
+	}
+	var werr *WebError
+	if !errors.As(webErr, &werr) || !strings.Contains(werr.Message, "asset:../secret") || !strings.Contains(werr.Message, AccessWebView) {
+		t.Fatalf("WebView OnError = %v, want *WebError refusing asset:../secret", webErr)
+	}
+
+	if goruntime.GOOS == "js" {
+		return
+	}
+
+	// Verify ReadAsset rejects traversal URIs and symlinks escaping ResourceRoot
+	// under both unrestricted and restricted Access scopes.
+	base := t.TempDir()
+	resRoot := filepath.Join(base, "a", "resources")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(resRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(resRoot, "ok.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "a", "secret"), []byte("secret-parent"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "secret"), []byte("secret-grandparent"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(outside, "secret")
+	if err := os.WriteFile(outsideFile, []byte("secret-outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hasSymlinks := os.Symlink(outsideFile, filepath.Join(resRoot, "escape.txt")) == nil
+
+	for _, restricted := range []bool{false, true} {
+		name := "unrestricted"
+		if restricted {
+			name = "restricted"
+		}
+		t.Run(name, func(t *testing.T) {
+			posts := make(chan func(), 8)
+			root := testRoot(RootOptions{
+				Post: func(fn func()) { posts <- fn },
+				ReadAsset: func(ctx context.Context, path string) ([]byte, error) {
+					return driver.ReadAssetFile(ctx, resRoot, path)
+				},
+			})
+			defer root.Dispose()
+			scope := root
+			if restricted {
+				scope = root.Child()
+				scope.Run(func() { scope.ProvideAccess(denyAll) })
+			}
+			read := func(uri string) ([]byte, error) {
+				t.Helper()
+				var got []byte
+				var gotErr error
+				scope.ReadAsset(uri, func(data []byte, err error) {
+					got, gotErr = data, err
+				})
+				select {
+				case fn := <-posts:
+					fn()
+				case <-time.After(3 * time.Second):
+					t.Fatalf("ReadAsset(%q) did not complete", uri)
+				}
+				return got, gotErr
+			}
+			if data, err := read("asset:ok.txt"); err != nil || string(data) != "ok" {
+				t.Fatalf("ReadAsset(asset:ok.txt) = %q, %v; want ok", data, err)
+			}
+			badURIs := []string{"asset:../secret", "asset:/../../secret"}
+			if hasSymlinks {
+				badURIs = append(badURIs, "asset:escape.txt")
+			}
+			for _, uri := range badURIs {
+				if data, err := read(uri); err == nil {
+					t.Errorf("ReadAsset(%q) succeeded with %q, want error", uri, data)
+				}
+			}
+		})
 	}
 }

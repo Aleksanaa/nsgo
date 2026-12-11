@@ -11,6 +11,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -213,8 +214,12 @@ func (d *trackDecoder) close() {
 
 // trackURI is the URI GStreamer reads a player's source from, as videoFile opens it for GtkMediaFile: an asset under the resource root, a URI as it is, or a file path.
 func trackURI(source string) string {
-	if path, ok := strings.CutPrefix(source, "asset:"); ok {
-		source = filepath.Join(imageload.ResourceRoot, filepath.FromSlash(strings.TrimLeft(path, "/")))
+	if driver.HasSchemePrefix(source, "asset") {
+		path, err := driver.ResolveAssetPath(imageload.ResourceRoot, source)
+		if err != nil {
+			return ""
+		}
+		source = path
 	} else if strings.HasPrefix(source, "file:") || strings.Contains(source, "://") {
 		return source
 	}

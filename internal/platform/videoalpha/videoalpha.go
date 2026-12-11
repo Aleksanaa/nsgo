@@ -4,12 +4,15 @@ package videoalpha
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 )
 
 // Codec is the codec of a video track that declares an alpha channel, or None.
@@ -43,6 +46,9 @@ const maxHeader = 1 << 20
 
 // Source returns the alpha codec of a Video source: an "asset:" path under root, a file URL or a file path. Other URLs are not read and give None.
 func Source(source, root string) Codec {
+	if hasAssetScheme(source) {
+		return assetFile(source, root)
+	}
 	path, ok := Local(source, root)
 	if !ok {
 		return None
@@ -50,13 +56,70 @@ func Source(source, root string) Codec {
 	return File(path)
 }
 
-// Local returns the file a Video source names: an "asset:" path under root, a file URL or a file path. ok is false for other URLs and for an asset without a root.
+func assetFile(source, root string) Codec {
+	if root == "" {
+		return None
+	}
+	rel, ok := parseAssetURI(source)
+	if !ok {
+		return None
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return None
+	}
+	defer dir.Close()
+	f, err := dir.Open(rel)
+	if err != nil {
+		return None
+	}
+	defer f.Close()
+	return fileCodec(f)
+}
+
+func hasAssetScheme(source string) bool {
+	return len(source) >= len("asset:") && source[len("asset")] == ':' && strings.EqualFold(source[:len("asset")], "asset")
+}
+
+func parseAssetURI(source string) (string, bool) {
+	if !hasAssetScheme(source) || strings.HasPrefix(source[len("asset:"):], "//") {
+		return "", false
+	}
+	u, err := url.Parse(source)
+	if err != nil || u.Scheme != "asset" || u.Host != "" || u.User != nil || strings.HasPrefix(u.Path, "//") {
+		return "", false
+	}
+	name := strings.TrimPrefix(u.Path, "/")
+	if u.Opaque != "" {
+		name, err = url.PathUnescape(u.Opaque)
+		if err != nil {
+			return "", false
+		}
+	}
+	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, `\:`) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return "", false
+	}
+	return name, true
+}
+
+// Local returns the file a Video source names: an "asset:" path under root, a file URL or a file path. ok is false for other URLs, invalid or escaping asset paths, and for an asset without a root.
 func Local(source, root string) (path string, ok bool) {
-	if p, isAsset := strings.CutPrefix(source, "asset:"); isAsset {
+	if hasAssetScheme(source) {
 		if root == "" {
 			return "", false
 		}
-		return filepath.Join(root, filepath.FromSlash(strings.TrimLeft(p, "/"))), true
+		rel, valid := parseAssetURI(source)
+		if !valid {
+			return "", false
+		}
+		if dir, err := os.OpenRoot(root); err == nil {
+			_, statErr := dir.Stat(rel)
+			dir.Close()
+			if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
+				return "", false
+			}
+		}
+		return filepath.Join(root, filepath.FromSlash(rel)), true
 	}
 	if !strings.Contains(source, "://") {
 		return source, source != ""
@@ -80,6 +143,10 @@ func File(path string) Codec {
 		return None
 	}
 	defer f.Close()
+	return fileCodec(f)
+}
+
+func fileCodec(f *os.File) Codec {
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return None

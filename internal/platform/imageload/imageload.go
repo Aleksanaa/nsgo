@@ -40,20 +40,26 @@ var ResourceRoot = func() string {
 
 // ReadResource reads one of the app's resources by its slash-separated
 // path, as "asset:" sources do.
-func ReadResource(path string) ([]byte, error) { return readResource(path) }
+func ReadResource(path string) ([]byte, error) { return readResource(context.Background(), path) }
 
 // ReadAsset reads the app's bundled file from its native resource directory.
 func ReadAsset(ctx context.Context, path string) ([]byte, error) {
-	return driver.ReadAssetFile(ctx, ResourceRoot, path)
+	return readResource(ctx, path)
 }
 
 // readResource reads one of the app's resources by its slash-separated
-// path.
-func readResource(path string) ([]byte, error) {
+// path, confining reads to ResourceRoot (or the APK's assets on Android).
+func readResource(ctx context.Context, path string) ([]byte, error) {
+	if !driver.ValidAssetPath(path) {
+		return nil, fmt.Errorf("imageload: invalid asset path %q", path)
+	}
 	if runtime.GOOS == "android" {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return readAPKAsset(path)
 	}
-	return os.ReadFile(filepath.Join(ResourceRoot, filepath.FromSlash(path)))
+	return driver.ReadAssetFile(ctx, ResourceRoot, path)
 }
 
 // CacheBytes is the default byte budget of the in-memory encoded image cache.
@@ -201,8 +207,12 @@ func loadChecked(ctx context.Context, uri string, check func(string) error, prog
 	switch {
 	case strings.HasPrefix(uri, "data:"):
 		return decodeDataURI(uri)
-	case strings.HasPrefix(uri, "asset:"):
-		return readResource(strings.TrimLeft(uri[len("asset:"):], "/"))
+	case driver.HasSchemePrefix(uri, "asset"):
+		rel, err := driver.ParseAssetURI(uri)
+		if err != nil {
+			return nil, err
+		}
+		return readResource(ctx, rel)
 	case driver.HasSchemePrefix(uri, "http"), driver.HasSchemePrefix(uri, "https"):
 		canon, err := driver.CanonicalHTTPURL(uri)
 		if err != nil {
@@ -357,8 +367,12 @@ func fetch(ctx context.Context, uri string, progress Progress) ([]byte, error) {
 	switch {
 	case strings.HasPrefix(uri, "data:"):
 		return decodeDataURI(uri)
-	case strings.HasPrefix(uri, "asset:"):
-		return readResource(strings.TrimLeft(uri[len("asset:"):], "/"))
+	case driver.HasSchemePrefix(uri, "asset"):
+		rel, err := driver.ParseAssetURI(uri)
+		if err != nil {
+			return nil, err
+		}
+		return readResource(ctx, rel)
 	case strings.HasPrefix(uri, "file:"):
 		u, err := url.Parse(uri)
 		if err != nil {

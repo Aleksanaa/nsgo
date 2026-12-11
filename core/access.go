@@ -406,9 +406,10 @@ func isURLScheme(s string) bool {
 // exact canonical URL to load: http(s) URLs are canonicalized and checked
 // against permission ("GET"); for media (AccessNetwork), file: URLs and bare
 // absolute local paths are symlink-resolved, checked against AccessFS ("read")
-// and returned as canonical file:/// URLs; bytes (data:, blob:) and bundled
-// assets (asset:) need no grant. Web views (AccessWebView) also allow about:
-// and registered ServeScheme schemes, and never allow local fs.read files.
+// and returned as canonical file:/// URLs; bytes (data:, blob:) and valid
+// bundled assets (asset:) need no grant. Web views (AccessWebView) also allow
+// about: and registered ServeScheme schemes, and never allow local fs.read
+// files.
 func resolveSource(o *Scope, permission, uri string) (string, error) {
 	if o == nil || !o.rt.restricted || o.rt.access == nil || uri == "" {
 		return uri, nil
@@ -430,7 +431,12 @@ func resolveSourceWithAccess(a Access, o *Scope, permission, uri string) (string
 	}
 	if scheme, _, ok := strings.Cut(uri, ":"); ok && isURLScheme(scheme) {
 		switch strings.ToLower(scheme) {
-		case "data", "blob", "asset":
+		case "data", "blob":
+			return uri, nil
+		case "asset":
+			if _, err := driver.ParseAssetURI(uri); err != nil {
+				return "", AccessDenied(permission, uri)
+			}
 			return uri, nil
 		case "about":
 			if permission == AccessWebView {

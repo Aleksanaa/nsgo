@@ -167,3 +167,75 @@ func TestSourceReadsAssets(t *testing.T) {
 		t.Errorf("a remote source is read: %v", got)
 	}
 }
+
+func TestAssetConfinement(t *testing.T) {
+	if runtime.GOOS == "js" {
+		t.Skip("no local filesystem on js")
+	}
+	base := t.TempDir()
+	root := filepath.Join(base, "a", "resources")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "ok.webm"), clips.VP9Alpha, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "a", "secret"), clips.VP9Alpha, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "secret"), clips.VP9Alpha, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(outside, "secret.webm")
+	if err := os.WriteFile(outsideFile, clips.VP9Alpha, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := Source("asset:ok.webm", root); got != VP9 {
+		t.Fatalf("Source(asset:ok.webm) = %v, want VP9", got)
+	}
+	if got := Source("asset:/ok.webm", root); got != VP9 {
+		t.Fatalf("Source(asset:/ok.webm) = %v, want VP9", got)
+	}
+	if p, ok := Local("asset:ok.webm", root); !ok || p != filepath.Join(root, "ok.webm") {
+		t.Fatalf("Local(asset:ok.webm) = %q, %v", p, ok)
+	}
+
+	badURIs := []string{
+		"asset:../secret",
+		"asset:/../../secret",
+		"asset:sub/../../secret",
+		"asset:/sub/%2e%2e/%2e%2e/secret",
+		"asset://host/ok.webm",
+		"asset:///ok.webm",
+		`asset:..\secret`,
+		"ASSET:../secret",
+		"asset:",
+		"asset:/",
+	}
+	if err := os.Symlink("ok.webm", filepath.Join(root, "inroot.webm")); err == nil {
+		if err := os.Symlink(outsideFile, filepath.Join(root, "escape.webm")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(root, "escape_dir")); err != nil {
+			t.Fatal(err)
+		}
+		if got := Source("asset:inroot.webm", root); got != VP9 {
+			t.Errorf("Source(asset:inroot.webm) = %v, want VP9", got)
+		}
+		badURIs = append(badURIs, "asset:escape.webm", "asset:escape_dir/secret.webm")
+	}
+
+	for _, uri := range badURIs {
+		if p, ok := Local(uri, root); ok {
+			t.Errorf("Local(%q) = %q, true; want false", uri, p)
+		}
+		if got := Source(uri, root); got != None {
+			t.Errorf("Source(%q) = %v, want None", uri, got)
+		}
+	}
+}

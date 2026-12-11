@@ -3,10 +3,13 @@
 package imageload
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // apk is the APK the app runs from, opened on first use.
@@ -19,6 +22,9 @@ var apk struct {
 // readAPKAsset reads path from the assets of the APK the app runs from,
 // where packaging puts its resources.
 func readAPKAsset(path string) ([]byte, error) {
+	if !driver.ValidAssetPath(path) {
+		return nil, fmt.Errorf("imageload: invalid asset path %q", path)
+	}
 	apk.Do(func() {
 		// The runtime starts the app from the extracted native libraries,
 		// lib/<abi> beside the installed base.apk.

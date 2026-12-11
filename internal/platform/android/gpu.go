@@ -2,7 +2,6 @@ package android
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
@@ -436,8 +435,10 @@ func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp) error {
 			ts = *op.TextureSource
 		}
 		assetPath := ""
-		if len(ts.Source.Data) == 0 && strings.HasPrefix(ts.Source.URI, "asset:") {
-			assetPath = strings.TrimLeft(ts.Source.URI[len("asset:"):], "/")
+		if len(ts.Source.Data) == 0 && driver.HasSchemePrefix(ts.Source.URI, "asset") {
+			if p, err := driver.ParseAssetURI(ts.Source.URI); err == nil {
+				assetPath = p
+			}
 		}
 		w.u64(ts.RequestID)
 		w.byte(byte(ts.Format))

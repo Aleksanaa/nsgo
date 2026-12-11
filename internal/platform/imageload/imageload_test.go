@@ -457,3 +457,131 @@ func TestCancelledFetchDoesNotCacheCompletedResponse(t *testing.T) {
 		t.Fatalf("cancelled fetch with nil err polluted LRU cache: size %d -> %d", beforeSize, gotSize)
 	}
 }
+
+func TestAssetURIConfinement(t *testing.T) {
+	if runtime.GOOS == "js" {
+		t.Skip("no local filesystem on js")
+	}
+	isolatedCache(t)
+
+	base := t.TempDir()
+	deep := filepath.Join(base, "a", "resources")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(filepath.Join(deep, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(deep, "ok.png"), []byte("ok-asset"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(deep, "sub", "nested.png"), []byte("nested-asset"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "a", "secret"), []byte("secret-parent"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "secret"), []byte("secret-grandparent"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(outside, "secret")
+	if err := os.WriteFile(outsideFile, []byte("secret-outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	hasSymlinks := true
+	if err := os.Symlink("ok.png", filepath.Join(deep, "inroot.png")); err != nil {
+		hasSymlinks = false
+	} else {
+		if err := os.Symlink(outsideFile, filepath.Join(deep, "escape.png")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(deep, "escape_dir")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	savedRoot := ResourceRoot
+	ResourceRoot = deep
+	t.Cleanup(func() { ResourceRoot = savedRoot })
+
+	denyAll := func(raw string) error {
+		return core.AccessDenied(core.AccessFS, raw)
+	}
+
+	for _, mode := range []struct {
+		name  string
+		check func(string) error
+	}{
+		{"unrestricted", nil},
+		{"restricted", denyAll},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			makeSrc := func(uri string) driver.ImageSource {
+				src := core.Src(uri)
+				if mode.check != nil {
+					driver.SetImageSourceCheck(&src, mode.check)
+				}
+				return src
+			}
+
+			for uri, want := range map[string]string{
+				"asset:ok.png":          "ok-asset",
+				"asset:/ok.png":         "ok-asset",
+				"ASSET:/sub/nested.png": "nested-asset",
+			} {
+				got, err := Load(context.Background(), makeSrc(uri), nil)
+				if err != nil || string(got) != want {
+					t.Errorf("Load(%q) = %q, %v; want %q, nil", uri, got, err, want)
+				}
+			}
+			if hasSymlinks {
+				got, err := Load(context.Background(), makeSrc("asset:inroot.png"), nil)
+				if err != nil || string(got) != "ok-asset" {
+					t.Errorf("Load(asset:inroot.png) = %q, %v; want ok-asset, nil", got, err)
+				}
+			}
+
+			badURIs := []string{
+				"asset:../secret",
+				"asset:/../../secret",
+				"asset:sub/../../secret",
+				"asset:/sub/%2e%2e/%2e%2e/secret",
+				"asset://host/ok.png",
+				"asset:///ok.png",
+				`asset:..\secret`,
+				"ASSET:../secret",
+				"asset:",
+				"asset:/",
+			}
+			if hasSymlinks {
+				badURIs = append(badURIs, "asset:escape.png", "asset:escape_dir/secret")
+			}
+			for _, uri := range badURIs {
+				if data, err := Load(context.Background(), makeSrc(uri), nil); err == nil {
+					t.Errorf("Load(%q) succeeded with %q, want error", uri, data)
+				}
+			}
+		})
+	}
+
+	if got, err := ReadResource("ok.png"); err != nil || string(got) != "ok-asset" {
+		t.Fatalf("ReadResource(ok.png) = %q, %v; want ok-asset", got, err)
+	}
+	if got, err := ReadAsset(context.Background(), "ok.png"); err != nil || string(got) != "ok-asset" {
+		t.Fatalf("ReadAsset(ok.png) = %q, %v; want ok-asset", got, err)
+	}
+	badPaths := []string{"../secret", "/../../secret", "/ok.png", `..\secret`}
+	if hasSymlinks {
+		badPaths = append(badPaths, "escape.png", "escape_dir/secret")
+	}
+	for _, p := range badPaths {
+		if data, err := ReadResource(p); err == nil {
+			t.Errorf("ReadResource(%q) succeeded with %q, want error", p, data)
+		}
+		if data, err := ReadAsset(context.Background(), p); err == nil {
+			t.Errorf("ReadAsset(%q) succeeded with %q, want error", p, data)
+		}
+	}
+}
