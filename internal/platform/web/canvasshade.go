@@ -319,6 +319,21 @@ func (g *canvasGL) dropPixels() {
 	g.textures.endPass()
 }
 
+func (g *canvasGL) release() {
+	if g == nil || g.gl.IsNull() || g.gl.IsUndefined() {
+		return
+	}
+	for px, t := range g.pixels {
+		g.gl.Call("deleteTexture", t.tex)
+		delete(g.pixels, px)
+	}
+	g.textures.clear()
+	if lose := g.gl.Call("getExtension", "WEBGL_lose_context"); lose.Truthy() {
+		lose.Call("loseContext")
+	}
+	g.gl = js.Null()
+}
+
 // link translates p for canvas passes and links it; a program that fails
 // has a null prog.
 func (g *canvasGL) link(p *driver.ShaderProgram) *canvasProgram {

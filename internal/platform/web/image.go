@@ -305,7 +305,9 @@ func jsStringMap(obj js.Value) map[string]string {
 // release stops loading and revokes the object URL the picture made.
 func (p *picture) release() {
 	// Without a src attribute, the <img> stops and reports nothing.
-	p.img.Call("removeAttribute", "src")
+	if p.img.Truthy() {
+		p.img.Call("removeAttribute", "src")
+	}
 	if p.object {
 		js.Global().Get("URL").Call("revokeObjectURL", p.url)
 	}

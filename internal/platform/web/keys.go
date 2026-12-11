@@ -62,7 +62,7 @@ func (s *surface) readKeyboardLayout() {
 		layout.Call("forEach", each)
 		each.Release()
 		s.keyCodeNames = names
-		if s.engine != nil {
+		if !s.closed && s.engine != nil {
 			s.updateEnv()
 		}
 	}()

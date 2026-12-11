@@ -99,10 +99,7 @@ func (s *surface) listenGestures(ls *listeners) {
 	ls.on(s.host, "pointercancel", func(e js.Value) { s.gestureUp(e, true) })
 	active := map[string]any{"passive": false}
 	listen := func(target js.Value, name string, fn func(js.Value)) {
-		target.Call("addEventListener", name, js.FuncOf(func(_ js.Value, args []js.Value) any {
-			fn(args[0])
-			return nil
-		}), active)
+		ls.addOptions(target, name, active, fn)
 	}
 	listen(s.host, "wheel", func(e js.Value) {
 		s.wheelZoom(e)
@@ -124,6 +121,22 @@ func (s *surface) listenGestures(ls *listeners) {
 		}
 		return nil
 	})
+}
+
+func (s *surface) closeGestures() {
+	g := &s.gestures
+	if g.wheel != nil && g.wheel.timer.Truthy() {
+		js.Global().Call("clearTimeout", g.wheel.timer)
+		g.wheel.timer = js.Undefined()
+	}
+	g.wheel = nil
+	g.pointers = nil
+	g.two = nil
+	g.scroll = nil
+	if !g.wheelEnd.IsUndefined() {
+		g.wheelEnd.Release()
+		g.wheelEnd = js.Func{}
+	}
 }
 
 // gestureView returns the nearest view holding el that follows kind.

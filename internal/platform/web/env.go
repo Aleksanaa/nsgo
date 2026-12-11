@@ -19,9 +19,13 @@ type watch struct {
 	ratio                                                       float64
 	// probe is padded by the safe area and as wide as the root font size.
 	probe            js.Value
+	probeObserver    js.Value
 	changed          js.Func
+	listeners        listeners
 	refreshRate      float64
 	measuringDisplay bool
+	displayFrameID   js.Value
+	displayFrameFn   js.Func
 	tzTimer          js.Value
 	tzTick           js.Func
 	// settings are what Intl says of settingsFor's hours and weeks.
@@ -77,54 +81,56 @@ func (s *surface) watchStart(page bool) {
 func (s *surface) watchChanges() {
 	g, w := js.Global(), &s.watch
 	w.changed = js.FuncOf(func(js.Value, []js.Value) any {
+		if s.closed {
+			return nil
+		}
 		s.updateEnv()
 		return nil
 	})
 	for _, q := range []js.Value{w.dark, w.reduce, w.contrast, w.desktop, w.pointerFine, w.pointerCoarse} {
-		q.Call("addEventListener", "change", w.changed)
+		if q.Truthy() && q.Get("addEventListener").Type() == js.TypeFunction {
+			q.Call("addEventListener", "change", w.changed)
+		}
 	}
 	s.watchRatio(g.Get("devicePixelRatio").Float())
-	g.Call("addEventListener", "languagechange", w.changed)
-	g.Call("addEventListener", "hashchange", w.changed)
-	g.Call("addEventListener", "popstate", w.changed)
+	w.listeners.on(g, "languagechange", func(js.Value) { s.updateEnv() })
+	w.listeners.on(g, "hashchange", func(js.Value) { s.updateEnv() })
+	w.listeners.on(g, "popstate", func(js.Value) { s.updateEnv() })
 	if keyboard := g.Get("navigator").Get("keyboard"); keyboard.Truthy() && keyboard.Get("addEventListener").Type() == js.TypeFunction {
-		keyboard.Call("addEventListener", "layoutchange", js.FuncOf(func(js.Value, []js.Value) any {
+		w.listeners.on(keyboard, "layoutchange", func(js.Value) {
 			s.readKeyboardLayout()
-			return nil
-		}))
+		})
 	}
-	g.Call("addEventListener", "blur", w.changed)
+	w.listeners.on(g, "blur", func(js.Value) { s.updateEnv() })
 	// Visibility and focus determine the app's lifecycle and can also
 	// start a fresh display sample.
-	displayChanged := js.FuncOf(func(js.Value, []js.Value) any {
+	displayChanged := func(js.Value) {
 		s.updateEnv()
 		s.measureDisplayRate()
-		return nil
-	})
-	g.Call("addEventListener", "resize", displayChanged)
-	g.Call("addEventListener", "focus", js.FuncOf(func(js.Value, []js.Value) any {
+	}
+	w.listeners.on(g, "resize", displayChanged)
+	w.listeners.on(g, "focus", func(js.Value) {
 		s.updateEnv()
 		s.readKeyboardLayout()
 		s.measureDisplayRate()
-		return nil
-	}))
-	s.doc.Call("addEventListener", "visibilitychange", displayChanged)
+	})
+	w.listeners.on(s.doc, "visibilitychange", displayChanged)
 	if screen := g.Get("screen"); screen.Truthy() {
 		if screen.Get("addEventListener").Type() == js.TypeFunction {
-			screen.Call("addEventListener", "change", displayChanged)
+			w.listeners.on(screen, "change", displayChanged)
 		}
 		if orientation := screen.Get("orientation"); orientation.Truthy() && eventTarget(orientation) {
-			orientation.Call("addEventListener", "change", w.changed)
+			w.listeners.on(orientation, "change", func(js.Value) { s.updateEnv() })
 		}
 	}
-	g.Call("addEventListener", "orientationchange", w.changed)
+	w.listeners.on(g, "orientationchange", func(js.Value) { s.updateEnv() })
 	s.measureDisplayRate()
 	s.watchBattery()
-	g.Call("addEventListener", "pageshow", w.changed)
+	w.listeners.on(g, "pageshow", func(js.Value) { s.updateEnv() })
 	// Browsers fire no time-zone change event; re-check lightly while the page stays visible.
 	if g.Get("setInterval").Type() == js.TypeFunction {
 		w.tzTick = js.FuncOf(func(js.Value, []js.Value) any {
-			if s.doc.Get("visibilityState").String() != "hidden" {
+			if !s.closed && s.doc.Get("visibilityState").String() != "hidden" {
 				refreshTimeZone()
 			}
 			return nil
@@ -132,48 +138,82 @@ func (s *surface) watchChanges() {
 		w.tzTimer = g.Call("setInterval", w.tzTick, timeZoneCheckIntervalMS)
 	}
 	// A page that loses the focus or hides hears no key or mouse button come up, so every held one comes up then.
-	g.Call("addEventListener", "blur", js.FuncOf(func(js.Value, []js.Value) any {
+	w.listeners.on(g, "blur", func(js.Value) {
 		s.releaseKeys(driver.Modifiers{}, true)
 		s.releaseMouseButtons()
-		return nil
-	}))
-	s.doc.Call("addEventListener", "visibilitychange", js.FuncOf(func(js.Value, []js.Value) any {
+	})
+	w.listeners.on(s.doc, "visibilitychange", func(js.Value) {
 		if s.doc.Get("visibilityState").String() == "hidden" {
 			s.releaseKeys(driver.Modifiers{}, true)
 			s.releaseMouseButtons()
 		}
-		return nil
-	}))
-	s.doc.Call("addEventListener", "fullscreenchange", w.changed)
-	s.doc.Call("addEventListener", "webkitfullscreenchange", w.changed)
+	})
+	w.listeners.on(s.doc, "fullscreenchange", func(js.Value) { s.updateEnv() })
+	w.listeners.on(s.doc, "webkitfullscreenchange", func(js.Value) { s.updateEnv() })
 	// A page that hides is the app quitting, unless the browser keeps it
 	// in its back-forward cache to show again, where it may also discard
 	// it unheard: the OnQuit handlers run then too, kept for the next.
-	g.Call("addEventListener", "pagehide", js.FuncOf(func(_ js.Value, args []js.Value) any {
+	w.listeners.on(g, "pagehide", func(e js.Value) {
 		s.releaseKeys(driver.Modifiers{}, true)
 		s.releaseMouseButtons()
 		s.stopHapticPattern()
-		if args[0].Get("persisted").Bool() {
-			s.quit(s.engine.Hide)
-		} else {
-			if w.tzTimer.Truthy() {
-				g.Call("clearInterval", w.tzTimer)
-				w.tzTimer = js.Undefined()
-				w.tzTick.Release()
+		if e.Get("persisted").Bool() {
+			if s.engine != nil {
+				s.quit(s.engine.Hide)
 			}
-			s.stopBattery()
-			s.clearDisplayHolds()
-			s.quit(s.engine.Close)
+		} else {
+			s.unmount()
 		}
-		return nil
-	}))
+	})
 	if vv := g.Get("visualViewport"); vv.Truthy() {
-		vv.Call("addEventListener", "resize", w.changed)
-		vv.Call("addEventListener", "scroll", w.changed)
+		w.listeners.on(vv, "resize", func(js.Value) { s.updateEnv() })
+		w.listeners.on(vv, "scroll", func(js.Value) { s.updateEnv() })
 	}
 	// The probe's box follows the safe area and the root font size.
-	ro := g.Get("ResizeObserver").New(w.changed)
-	ro.Call("observe", w.probe, map[string]any{"box": "border-box"})
+	w.probeObserver = g.Get("ResizeObserver").New(w.changed)
+	w.probeObserver.Call("observe", w.probe, map[string]any{"box": "border-box"})
+}
+
+// watchClose stops all environment watchers, timers, observers and listeners.
+func (s *surface) watchClose() {
+	g, w := js.Global(), &s.watch
+	if w.probeObserver.Truthy() {
+		w.probeObserver.Call("disconnect")
+		w.probeObserver = js.Undefined()
+	}
+	if !w.changed.IsUndefined() {
+		for _, q := range []js.Value{w.dark, w.reduce, w.contrast, w.desktop, w.pointerFine, w.pointerCoarse, w.resolution} {
+			if q.Truthy() && q.Get("removeEventListener").Type() == js.TypeFunction {
+				q.Call("removeEventListener", "change", w.changed)
+			}
+		}
+		w.changed.Release()
+		w.changed = js.Func{}
+	}
+	w.dark = js.Undefined()
+	w.reduce = js.Undefined()
+	w.contrast = js.Undefined()
+	w.desktop = js.Undefined()
+	w.pointerFine = js.Undefined()
+	w.pointerCoarse = js.Undefined()
+	w.resolution = js.Undefined()
+	w.listeners.release()
+	if w.tzTimer.Truthy() {
+		if g.Get("clearInterval").Type() == js.TypeFunction {
+			g.Call("clearInterval", w.tzTimer)
+		}
+		w.tzTimer = js.Undefined()
+	}
+	if !w.tzTick.IsUndefined() {
+		w.tzTick.Release()
+		w.tzTick = js.Func{}
+	}
+	s.stopDisplayRate()
+	s.stopBattery()
+	if w.probe.Truthy() && w.probe.Get("remove").Type() == js.TypeFunction {
+		w.probe.Call("remove")
+	}
+	w.probe = js.Undefined()
 }
 
 // A pagehide callback cannot wait for IndexedDB, including a save started
@@ -190,16 +230,25 @@ func (s *surface) quit(fn func()) {
 // query matches one ratio only.
 func (s *surface) watchRatio(ratio float64) {
 	g, w := js.Global(), &s.watch
-	if w.resolution.Truthy() {
+	if w.resolution.Truthy() && !w.changed.IsUndefined() {
 		w.resolution.Call("removeEventListener", "change", w.changed)
+	}
+	if s.closed || w.changed.IsUndefined() {
+		w.resolution = js.Undefined()
+		return
 	}
 	w.ratio = ratio
 	q := "(resolution: " + strconv.FormatFloat(ratio, 'g', -1, 64) + "dppx)"
 	w.resolution = g.Call("matchMedia", q)
-	w.resolution.Call("addEventListener", "change", w.changed)
+	if w.resolution.Truthy() && w.resolution.Get("addEventListener").Type() == js.TypeFunction {
+		w.resolution.Call("addEventListener", "change", w.changed)
+	}
 }
 
 func (s *surface) updateEnv() {
+	if s.closed {
+		return
+	}
 	refreshTimeZone()
 	if ratio := js.Global().Get("devicePixelRatio").Float(); ratio != s.watch.ratio {
 		s.watchRatio(ratio)
@@ -207,7 +256,9 @@ func (s *surface) updateEnv() {
 	}
 	if env := s.environment(); !env.Equal(s.env) {
 		s.applyEnvChange(env)
-		s.engine.SetEnvironment(env)
+		if s.engine != nil {
+			s.engine.SetEnvironment(env)
+		}
 	}
 }
 

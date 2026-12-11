@@ -41,19 +41,27 @@ type pageHost struct {
 	next   int
 	calls  map[int]*engine.HostCall
 	urls   map[int]func(bool)
+	funcs  []hostFunc
+	closed bool
 }
 
-// connectHost returns the channel and the settings the bridge in global
-// feeds; without one the app runs with no host. apply hears each change
-// of the settings.
-func connectHost(global string, apply func(engine.HostEnvironment)) engine.HostOptions {
+type hostFunc struct {
+	name string
+	fn   js.Func
+}
+
+// connectHost returns the channel, the settings the bridge in global feeds, and
+// a cleanup function releasing the bridge callbacks; without one the app runs
+// with no host. apply hears each change of the settings, and onUnmount hears
+// the page's unmount request.
+func connectHost(global string, apply func(engine.HostEnvironment), onUnmount func()) (engine.HostOptions, func()) {
 	if global == "" {
-		return engine.HostOptions{}
+		return engine.HostOptions{}, nil
 	}
 	bridge := js.Global().Get(global)
 	if bridge.Type() != js.TypeObject {
 		log.Printf("nsgo: the page names a host bridge, %s, it does not have", global)
-		return engine.HostOptions{}
+		return engine.HostOptions{}, nil
 	}
 	h := &pageHost{bridge: bridge, ch: engine.NewHost(), calls: map[int]*engine.HostCall{}, urls: map[int]func(bool){}}
 	if p := bridge.Get("params"); p.Type() == js.TypeString {
@@ -106,6 +114,9 @@ func connectHost(global string, apply func(engine.HostEnvironment)) engine.HostO
 		}
 	})
 	h.set("deliver", func(args []js.Value) { h.deliver(args[0].String(), args[1].String()) })
+	if onUnmount != nil {
+		h.set("unmount", func([]js.Value) { onUnmount() })
+	}
 	// What the page sent before the app ran comes first, in order.
 	if q := bridge.Get("events"); q.Type() == js.TypeObject {
 		for i := range q.Length() {
@@ -114,7 +125,7 @@ func connectHost(global string, apply func(engine.HostEnvironment)) engine.HostO
 		}
 		bridge.Set("events", js.Null())
 	}
-	return engine.HostOptions{Channel: h.ch, Settings: settings}
+	return engine.HostOptions{Channel: h.ch, Settings: settings}, h.close
 }
 
 // hostEnvironment reads the page's settings, JSON text.
@@ -137,12 +148,44 @@ func hostEnvironment(data string) engine.HostEnvironment {
 	return env
 }
 
-// set gives the bridge fn as its method name, for the page's life.
+// set gives the bridge fn as its method name until the host closes.
 func (h *pageHost) set(name string, fn func(args []js.Value)) {
-	h.bridge.Set(name, js.FuncOf(func(_ js.Value, args []js.Value) any {
+	f := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		fn(args)
 		return nil
-	}))
+	})
+	h.funcs = append(h.funcs, hostFunc{name: name, fn: f})
+	h.bridge.Set(name, f)
+}
+
+func (h *pageHost) close() {
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	h.closed = true
+	calls := h.calls
+	h.calls = nil
+	urls := h.urls
+	h.urls = nil
+	funcs := h.funcs
+	h.funcs = nil
+	h.mu.Unlock()
+	for _, c := range calls {
+		c.Reject(errors.New("the host closed"))
+	}
+	for _, answer := range urls {
+		if answer != nil {
+			answer(false)
+		}
+	}
+	for _, f := range funcs {
+		if h.bridge.Truthy() && h.bridge.Get(f.name).Equal(f.fn.Value) {
+			h.bridge.Set(f.name, js.Null())
+		}
+		f.fn.Release()
+	}
 }
 
 func (h *pageHost) deliver(name, data string) {
@@ -163,21 +206,47 @@ func (h *pageHost) call(c *engine.HostCall) {
 		return
 	}
 	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		c.Reject(errors.New("the host closed"))
+		return
+	}
 	h.next++
 	id := h.next
 	if !c.IsPost() {
 		h.calls[id] = c
 	}
 	h.mu.Unlock()
+	if fn := h.bridge.Get("call"); fn.Type() != js.TypeFunction {
+		if !c.IsPost() {
+			h.mu.Lock()
+			delete(h.calls, id)
+			h.mu.Unlock()
+			c.Reject(errors.New("the host closed"))
+		}
+		return
+	}
 	h.bridge.Call("call", id, c.Name, string(data), c.IsPost())
 }
 
 // openURL offers the page's host a URL the app opens.
 func (h *pageHost) openURL(url string, answer func(bool)) {
 	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		answer(false)
+		return
+	}
 	h.next++
 	id := h.next
 	h.urls[id] = answer
 	h.mu.Unlock()
+	if fn := h.bridge.Get("openURL"); fn.Type() != js.TypeFunction {
+		h.mu.Lock()
+		delete(h.urls, id)
+		h.mu.Unlock()
+		answer(false)
+		return
+	}
 	h.bridge.Call("openURL", id, url)
 }

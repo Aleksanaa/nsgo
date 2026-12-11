@@ -9,6 +9,7 @@
 //   });
 //   player.hostEvent("message", { text: "Order filled" });
 //   player.setAppearance("light");
+//   player.unmount();
 //
 // nsgo.json names the app's files relative to itself. The host answers
 // the app's calls: call(name, args) returns the result or a promise of
@@ -110,6 +111,20 @@ export class ChunkVersionMismatchError extends Error {
 export async function mount(element, url, options = {}) {
   let launch = element == null ? document.querySelector("body > .nsgo-launch") : null;
   let progress = null;
+  let cancelLaunch = null;
+  const shown = () => {
+    if (!launch) return;
+    cancelLaunch = hideLaunch(launch);
+  };
+  const stopLaunch = () => {
+    if (cancelLaunch) {
+      cancelLaunch();
+      cancelLaunch = null;
+    } else {
+      launch?.remove();
+    }
+    launch = null;
+  };
   try {
     const base = new URL(url ?? ".", document.baseURI);
     const config = options.config ?? (await (await fetch(base)).json());
@@ -123,9 +138,9 @@ export async function mount(element, url, options = {}) {
       launch = null;
     }
     progress = options.module ? null : loadProgress(element, onProgress, launch);
-    return await runApp(element, at, config, descriptorURL, options, hostModule, progress?.report, () => launch && hideLaunch(launch));
+    return await runApp(element, at, config, descriptorURL, options, hostModule, progress?.report, shown, stopLaunch);
   } catch (e) {
-    launch?.remove();
+    stopLaunch();
     throw e;
   } finally {
     progress?.close();
@@ -134,13 +149,16 @@ export async function mount(element, url, options = {}) {
 
 // hideLaunch fades the page's launch screen out over the app's first frame, at once where the reader asks for reduced motion.
 function hideLaunch(launch) {
-  if (launch.classList.contains("nsgo-launched")) return;
+  if (launch.classList.contains("nsgo-launched")) return null;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     launch.remove();
-    return;
+    return null;
   }
   let timer = 0;
+  let finished = false;
   const done = () => {
+    if (finished) return;
+    finished = true;
     clearTimeout(timer);
     launch.removeEventListener("transitionend", onEnd);
     launch.remove();
@@ -153,9 +171,10 @@ function hideLaunch(launch) {
   // A page without the screen's transition never ends one.
   timer = setTimeout(done, 1000);
   launch.classList.add("nsgo-launched");
+  return done;
 }
 
-async function runApp(element, at, config, descriptorURL, options, hostModule, report, shown) {
+async function runApp(element, at, config, descriptorURL, options, hostModule, report, shown, stopLaunch) {
   const key = `nsgoHost${++apps}`;
   const environment = {
     appearance: options.appearance ?? "system",
@@ -167,7 +186,53 @@ async function runApp(element, at, config, descriptorURL, options, hostModule, r
     environment: JSON.stringify(environment),
     events: [],
   };
+  let unmounted = false;
+  let bridged = false;
+  let mounted = false;
+  let realm = null;
+  let realmKey = "";
+  let wasmKey = "";
+  let wasmObj = null;
+  const unmount = () => {
+    if (unmounted) return;
+    unmounted = true;
+    stopLaunch?.();
+    const stop = bridge.unmount ?? wasmObj?.unmount;
+    bridge.unmount = null;
+    bridge.unmounted = true;
+    if (wasmObj) {
+      wasmObj.unmounted = true;
+      wasmObj.unmount = null;
+      wasmObj.shown = null;
+    }
+    if (Array.isArray(bridge.events)) bridge.events.length = 0;
+    bridge.events = null;
+    bridge.deliver = null;
+    bridge.setEnvironment = null;
+    bridge.reply = null;
+    bridge.opened = null;
+    bridge.call = null;
+    bridge.openURL = null;
+    if (typeof stop === "function") {
+      try {
+        stop();
+      } catch {
+        // Surface teardown must still release loader globals and DOM handles.
+      }
+    }
+    if (bridged && globalThis[key] === bridge) delete globalThis[key];
+    if (wasmKey && globalThis[wasmKey] === wasmObj) delete globalThis[wasmKey];
+    if (realmKey && globalThis[realmKey] === realm) delete globalThis[realmKey];
+    if (realm) {
+      realm.remove();
+      realm = null;
+    }
+    if (element && mounted && element.dataset?.nsgoMount === key) {
+      delete element.dataset.nsgoMount;
+    }
+  };
   const setting = (name) => (value) => {
+    if (unmounted) return;
     environment[name] = value;
     bridge.environment = JSON.stringify(environment);
     bridge.setEnvironment?.(bridge.environment);
@@ -176,10 +241,11 @@ async function runApp(element, at, config, descriptorURL, options, hostModule, r
     // hostEvent sends the app an event; a payload that is not JSON
     // throws here.
     hostEvent(name, payload) {
+      if (unmounted) return;
       const data = JSON.stringify(payload ?? null);
       if (data === undefined) throw new TypeError(`the event ${name}'s payload is not JSON`);
       if (bridge.deliver) bridge.deliver(String(name), data);
-      else bridge.events.push([String(name), data]);
+      else if (Array.isArray(bridge.events)) bridge.events.push([String(name), data]);
     },
     // setAppearance shows the app "light" or "dark", or "system" to
     // follow the system again; an appearance the app forces still wins.
@@ -189,109 +255,150 @@ async function runApp(element, at, config, descriptorURL, options, hostModule, r
     setLocale: setting("locale"),
     // setFontScale sets the text size multiplier, or 0 for the browser's.
     setFontScale: setting("fontScale"),
+    // unmount stops the app, releases its DOM listeners and observers,
+    // removes its realm iframe and deletes its loader globals.
+    unmount,
   };
-  let host = options.host;
-  if (hostModule && (hostModule.createHost || typeof hostModule.onProgress !== "function")) {
-    host = await hostModule.createHost?.(player);
-    if (typeof host?.call !== "function") throw new Error("the app's host could not be loaded");
-  }
-  // An app in an element or with a host has the bridge; one filling the
-  // page alone runs with no host.
-  const bridged = element != null || host != null;
-  if (bridged) globalThis[key] = bridge;
-  if (host != null) {
-    if (typeof host.call !== "function") throw new TypeError("a host has a call function");
-    bridge.call = (id, name, data, post) => {
-      const args = JSON.parse(data);
-      const fn = post && typeof host.post === "function" ? host.post : host.call;
-      const answer = Promise.resolve().then(() => fn.call(host, name, args));
-      if (post) {
-        answer.catch((e) => console.error(`nsgo: the host's post of ${name}:`, e));
-        return;
-      }
-      answer.then(
-        (value) => {
-          let text;
-          try {
-            text = JSON.stringify(value ?? null);
-          } catch (e) {
-            bridge.reply(id, false, `the host's answer is not JSON: ${e.message}`);
-            return;
-          }
-          bridge.reply(id, true, text);
-        },
-        (e) => bridge.reply(id, false, String(e?.message ?? e)),
-      );
-    };
-    if (typeof host.openURL === "function") {
-      bridge.openURL = (id, url) =>
-        Promise.resolve()
-          .then(() => host.openURL(url))
-          .then(
-            (handled) => bridge.opened(id, handled === true),
-            () => bridge.opened(id, false),
-          );
+  try {
+    let host = options.host;
+    if (hostModule && (hostModule.createHost || typeof hostModule.onProgress !== "function")) {
+      host = await hostModule.createHost?.(player);
+      if (unmounted) return player;
+      if (typeof host?.call !== "function") throw new Error("the app's host could not be loaded");
     }
-  }
+    if (unmounted) return player;
+    // An app in an element or with a host has the bridge; one filling the
+    // page alone runs with no host.
+    bridged = element != null || host != null;
+    if (bridged) globalThis[key] = bridge;
+    if (host != null) {
+      if (typeof host.call !== "function") throw new TypeError("a host has a call function");
+      bridge.call = (id, name, data, post) => {
+        if (unmounted) return;
+        const args = JSON.parse(data);
+        const fn = post && typeof host.post === "function" ? host.post : host.call;
+        const answer = Promise.resolve().then(() => fn.call(host, name, args));
+        if (post) {
+          answer.catch((e) => console.error(`nsgo: the host's post of ${name}:`, e));
+          return;
+        }
+        answer.then(
+          (value) => {
+            if (unmounted) return;
+            let text;
+            try {
+              text = JSON.stringify(value ?? null);
+            } catch (e) {
+              bridge.reply?.(id, false, `the host's answer is not JSON: ${e.message}`);
+              return;
+            }
+            bridge.reply?.(id, true, text);
+          },
+          (e) => {
+            if (!unmounted) bridge.reply?.(id, false, String(e?.message ?? e));
+          },
+        );
+      };
+      if (typeof host.openURL === "function") {
+        bridge.openURL = (id, url) => {
+          if (unmounted) return;
+          return Promise.resolve()
+            .then(() => host.openURL(url))
+            .then(
+              (handled) => {
+                if (!unmounted) bridge.opened?.(id, handled === true);
+              },
+              () => {
+                if (!unmounted) bridge.opened?.(id, false);
+              },
+            );
+        };
+      }
+    }
 
-  const go = new Go();
-  // The page's nsgo- parameters are the engine's flags: ?nsgo-fps&nsgo-lang=de.
-  for (const [k, v] of new URLSearchParams(location.search)) {
-    if (k.startsWith("nsgo-")) go.argv.push(v === "" ? `--${k}` : `--${k}=${v}`);
-  }
-  go.env = { NSGO_BASE: at(".") };
-  if (config.storage) go.env.NSGO_WEB_STORAGE = config.storage;
-  if (bridged) go.env.NSGO_HOST = key;
-  if (element) {
-    element.dataset.nsgoMount = key;
-    go.env.NSGO_MOUNT = `[data-nsgo-mount="${key}"]`;
-  }
-  const primaryImports = config.wasmChunks ? primarySplitImports(go.importObject, config.wasmChunks) : go.importObject;
-  const timings = { fetchStart: 0, responseEnd: 0, compileEnd: 0, mainStart: 0 };
-  const [wasm, realm] = await Promise.all([
-    options.module
-      ? Promise.resolve(options.module).then(async (module) => {
-          const instance = await WebAssembly.instantiate(module, primaryImports);
-          timings.compileEnd = markTime("nsgo:wasm-compile-end");
-          return { module, instance };
+    const go = new Go();
+    // The page's nsgo- parameters are the engine's flags: ?nsgo-fps&nsgo-lang=de.
+    for (const [k, v] of new URLSearchParams(location.search)) {
+      if (k.startsWith("nsgo-")) go.argv.push(v === "" ? `--${k}` : `--${k}=${v}`);
+    }
+    go.env = { NSGO_BASE: at(".") };
+    if (config.storage) go.env.NSGO_WEB_STORAGE = config.storage;
+    if (bridged) go.env.NSGO_HOST = key;
+    if (element) {
+      if (!element.dataset) element.dataset = {};
+      element.dataset.nsgoMount = key;
+      mounted = true;
+      go.env.NSGO_MOUNT = `[data-nsgo-mount="${key}"]`;
+    }
+    const primaryImports = config.wasmChunks ? primarySplitImports(go.importObject, config.wasmChunks) : go.importObject;
+    const timings = { fetchStart: 0, responseEnd: 0, compileEnd: 0, mainStart: 0 };
+    const realmPromise = config.scripts?.length
+      ? openRealm(config.scripts.map(at), config.realm && at(config.realm), () => unmounted).then((frame) => {
+          if (!frame) return null;
+          if (unmounted) {
+            frame.remove();
+            return null;
+          }
+          realm = frame;
+          return frame;
         })
-      : instantiateWasm(config, at, primaryImports, report, timings),
-    config.scripts?.length && openRealm(config.scripts.map(at), config.realm && at(config.realm)),
-  ]);
-  // If the build split the module into externalized data chunks, boot chunks or
-  // on-demand lazy chunks, apply data chunks and instantiate boot chunks before
-  // starting Go, and expose loadChunk/chunkReady on the per-app wasm object.
-  let chunkRuntime = null;
-  if (config.wasmChunks) {
-    chunkRuntime = await initSplitChunks(config, at, descriptorURL, go.importObject, wasm.instance);
+      : null;
+    if (realmPromise) realmPromise.catch(() => {});
+    const [wasm] = await Promise.all([
+      options.module
+        ? Promise.resolve(options.module).then(async (module) => {
+            const instance = await WebAssembly.instantiate(module, primaryImports);
+            timings.compileEnd = markTime("nsgo:wasm-compile-end");
+            return { module, instance };
+          })
+        : instantiateWasm(config, at, primaryImports, report, timings),
+      realmPromise,
+    ]);
+    if (unmounted) return player;
+    // If the build split the module into externalized data chunks, boot chunks or
+    // on-demand lazy chunks, apply data chunks and instantiate boot chunks before
+    // starting Go, and expose loadChunk/chunkReady on the per-app wasm object.
+    let chunkRuntime = null;
+    if (config.wasmChunks) {
+      chunkRuntime = await initSplitChunks(config, at, descriptorURL, go.importObject, wasm.instance);
+    }
+    if (unmounted) return player;
+    // The realm's scripts load before instantiation, but the global is set
+    // after, as the app reads it from its first instruction.
+    if (realm) {
+      realmKey = `nsgoRealm${++apps}`;
+      globalThis[realmKey] = realm;
+      go.env.NSGO_REALM = realmKey;
+    }
+    timings.mainStart = markTime("nsgo:main-start");
+    // The app's loader object holds values the environment cannot carry,
+    // as well as config and resource names that can exceed its 8 KiB limit.
+    wasmKey = `nsgoWasm${++apps}`;
+    wasmObj = {
+      module: wasm.module,
+      exec: at(config.exec),
+      worker: config.worker ? at(config.worker) : "",
+      config: config.release ? JSON.stringify(config) : "",
+      resources: config.resources ?? null,
+      timings,
+      ...wasmHelpers,
+      ...(chunkRuntime ?? {}),
+      // shown is called once the app's first frame is in the page.
+      shown: () => {
+        if (!unmounted) shown();
+      },
+    };
+    globalThis[wasmKey] = wasmObj;
+    go.env.NSGO_WASM = wasmKey;
+    // An app that exits before it draws leaves no launch screen over the page.
+    Promise.resolve(go.run(wasm.instance)).finally(() => {
+      if (!unmounted) shown();
+    });
+    return player;
+  } catch (e) {
+    unmount();
+    throw e;
   }
-  // The realm's scripts load before instantiation, but the global is set
-  // after, as the app reads it from its first instruction.
-  if (realm) {
-    const name = `nsgoRealm${++apps}`;
-    globalThis[name] = realm;
-    go.env.NSGO_REALM = name;
-  }
-  timings.mainStart = markTime("nsgo:main-start");
-  // The app's loader object holds values the environment cannot carry,
-  // as well as config and resource names that can exceed its 8 KiB limit.
-  const wasmKey = `nsgoWasm${++apps}`;
-  globalThis[wasmKey] = {
-    module: wasm.module,
-    exec: at(config.exec),
-    worker: config.worker ? at(config.worker) : "",
-    config: config.release ? JSON.stringify(config) : "",
-    resources: config.resources ?? null,
-    timings,
-    ...wasmHelpers,
-    ...(chunkRuntime ?? {}),
-    // shown is called once the app's first frame is in the page.
-    shown,
-  };
-  go.env.NSGO_WASM = wasmKey;
-  // An app that exits before it draws leaves no launch screen over the page.
-  Promise.resolve(go.run(wasm.instance)).finally(shown);
-  return player;
 }
 
 // loadProgress shows the download in report, or in a bar: the launch screen's, which leaves with the screen, or one of its own in element or the page.
@@ -705,13 +812,17 @@ async function loadWasmCandidate(candidate, size, imports, report, timings) {
 // allows where it allows any script.
 //
 // An offline release names page, an empty document of its own for the frame: a service worker serves the scripts of a frame showing it, and not those of an about:blank frame, which Chrome leaves uncontrolled.
-async function openRealm(urls, page) {
+async function openRealm(urls, page, isCancelled) {
   let frame = hiddenFrame();
   if (page) {
     const loaded = new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
     frame.src = page;
     document.documentElement.append(frame);
     await loaded;
+    if (isCancelled?.()) {
+      frame.remove();
+      return null;
+    }
     // A host that refuses to be framed leaves the frame an error page, so the realm makes do with an about:blank one, as a release without web.offline does.
     if (frame.contentDocument?.URL !== page) {
       frame.remove();
@@ -719,8 +830,24 @@ async function openRealm(urls, page) {
       page = null;
     }
   }
+  if (isCancelled?.()) return null;
   if (!page) document.documentElement.append(frame);
-  for (const url of urls) await loadScript(url, frame.contentWindow);
+  try {
+    for (const url of urls) {
+      if (isCancelled?.()) {
+        frame.remove();
+        return null;
+      }
+      await loadScript(url, frame.contentWindow);
+    }
+  } catch (err) {
+    frame.remove();
+    throw err;
+  }
+  if (isCancelled?.()) {
+    frame.remove();
+    return null;
+  }
   return frame;
 }
 

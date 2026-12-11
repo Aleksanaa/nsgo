@@ -137,6 +137,7 @@ type surface struct {
 	// scrollsDue are the scroll views whose moves wait for reportScrolls
 	// (scrollSoon).
 	scrollsDue    []*view
+	scrollTimer   js.Value
 	reportScrolls js.Func
 	// ghosts are the deleted views whose elements fade away, by their
 	// faded root's data-nsgo-ghost, which ghostID numbers (vanish).
@@ -238,8 +239,17 @@ type surface struct {
 	frameID       js.Value
 	ticking       bool
 	// perfOnly is set while the pending animation frame is the performance monitor's alone (perfFrame).
-	perfOnly bool
-	closed   bool
+	perfOnly       bool
+	closed         bool
+	unmounting     bool
+	done           chan struct{}
+	closeOnce      sync.Once
+	listeners      listeners
+	hostObserver   js.Value
+	hostObserverFn js.Func
+	closeHost      func()
+	wasmObj        js.Value
+	unmountFn      js.Func
 	// frameWanted is set while the app waits for a display frame.
 	frameWanted bool
 	// canvasRecoveryPending is set when the browser may have discarded its 2D backing buffers.
@@ -427,11 +437,23 @@ func (ls *listeners) add(target js.Value, name string, capture bool, fn func(e j
 	target.Call("addEventListener", name, f, capture)
 }
 
+func (ls *listeners) addOptions(target js.Value, name string, opts map[string]any, fn func(e js.Value)) {
+	capture, _ := opts["capture"].(bool)
+	f := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		fn(args[0])
+		return nil
+	})
+	*ls = append(*ls, listener{target, name, f, capture})
+	target.Call("addEventListener", name, f, opts)
+}
+
 // release removes the listeners first, so no event queued for them can
 // call a released function.
 func (ls *listeners) release() {
 	for _, l := range *ls {
-		l.target.Call("removeEventListener", l.name, l.fn, l.capture)
+		if l.target.Truthy() && l.target.Get("removeEventListener").Type() == js.TypeFunction {
+			l.target.Call("removeEventListener", l.name, l.fn, l.capture)
+		}
 		l.fn.Release()
 	}
 	*ls = nil
@@ -450,15 +472,27 @@ type press struct {
 // live is the surface Run opened, for nsgo dev -automation's live surface (automation.go).
 var live *surface
 
-// Run fills the page with app. Call it from main; it does not return.
+// Run fills the page with app. Call it from main; it returns once the surface closes.
 func Run(app engine.App, opts Options) {
-	open(app, opts, nil)
-	select {}
+	s := open(app, opts, nil)
+	<-s.done
 }
 
 // open mounts app in the page and starts its engine; test, when set, is
 // what a test host opens it with.
 func open(app engine.App, opts Options, test *testOpen) *surface {
+	if test == nil {
+		if appObj := wasmhost.Object(); appObj.Type() == js.TypeObject && appObj.Get("unmounted").Truthy() {
+			s := &surface{closed: true, done: make(chan struct{})}
+			close(s.done)
+			return s
+		}
+		if wasmhost.Configured() && wasmhost.Object().Type() != js.TypeObject {
+			s := &surface{closed: true, done: make(chan struct{})}
+			close(s.done)
+			return s
+		}
+	}
 	loadResourceNames()
 	registerFonts(opts.Fonts)
 	doc := js.Global().Get("document")
@@ -466,13 +500,18 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 	host := doc.Get("body")
 	if opts.Mount != "" {
 		host = doc.Call("querySelector", opts.Mount)
+		if !host.Truthy() {
+			s := &surface{closed: true, done: make(chan struct{})}
+			close(s.done)
+			return s
+		}
 		setStyle(host, map[string]string{"position": "relative", "overflow": "hidden"})
 	} else {
 		setStyle(doc.Get("documentElement"), map[string]string{"width": "100%", "height": "100%"})
 		setStyle(host, map[string]string{"position": "relative", "overflow": "hidden", "margin": "0", "width": "100%", "height": "100%"})
 	}
 	pageStyle(doc, "nsgo-base", baseCSS)
-	s := &surface{doc: doc, host: host, components: opts.Components, unknown: map[string]bool{}, dom: newDOM(), effects: map[*view]bool{}}
+	s := &surface{doc: doc, host: host, components: opts.Components, unknown: map[string]bool{}, dom: newDOM(), effects: map[*view]bool{}, done: make(chan struct{})}
 	s.animator = driver.NewAnimator(func(e driver.Event) { s.engine.Dispatch(e) })
 	// Inside the host, measured text inherits what drawn text does.
 	s.measure = doc.Call("createElement", "div")
@@ -494,8 +533,7 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 	s.listen()
 	s.whole = opts.Mount == ""
 	s.simulate = opts.OS
-	var ls listeners // for the page's life, as listen's
-	s.listenHistory(&ls, opts.Mount == "" && test == nil)
+	s.listenHistory(&s.listeners, opts.Mount == "" && test == nil)
 	s.watchStart(opts.Mount == "")
 
 	s.env = s.environment()
@@ -520,7 +558,15 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 		eopts.Perf = s.perf
 	}
 	if test == nil {
-		eopts.Host = connectHost(opts.Host, s.setHostEnvironment)
+		eopts.Host, s.closeHost = connectHost(opts.Host, s.setHostEnvironment, s.unmount)
+		if appObj := wasmhost.Object(); appObj.Type() == js.TypeObject {
+			s.wasmObj = appObj
+			s.unmountFn = js.FuncOf(func(js.Value, []js.Value) any {
+				s.unmount()
+				return nil
+			})
+			appObj.Set("unmount", s.unmountFn)
+		}
 	} else {
 		eopts.UseTest(test.options, &test.pin)
 		s.envPin = eopts.Pin
@@ -535,7 +581,10 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 		live = s
 	}
 	// The host can change size without the window doing so.
-	observer := js.Global().Get("ResizeObserver").New(js.FuncOf(func(js.Value, []js.Value) any {
+	s.hostObserverFn = js.FuncOf(func(js.Value, []js.Value) any {
+		if s.closed {
+			return nil
+		}
 		size := s.size()
 		if env := s.environment(); !env.Equal(s.env) {
 			s.applyEnvChange(env)
@@ -545,8 +594,9 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 		}
 		s.requestGlassPaint()
 		return nil
-	}))
-	observer.Call("observe", host)
+	})
+	s.hostObserver = js.Global().Get("ResizeObserver").New(s.hostObserverFn)
+	s.hostObserver.Call("observe", host)
 	s.watchChanges()
 	return s
 }
@@ -1556,6 +1606,9 @@ func (s *surface) MountsAtOnce() {}
 // Mount implements engine.Platform; the page has one thread, so it
 // applies the batch right away.
 func (s *surface) Mount(b *driver.MountBatch) {
+	if s.closed {
+		return
+	}
 	if s.perf != nil && !b.Sent.IsZero() {
 		s.perf.RecordLatency(time.Since(b.Sent))
 	}
@@ -3127,28 +3180,271 @@ func (s *surface) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowClose:
 		js.Global().Call("close")
 	case driver.WindowDestroy:
-		s.closed = true
-		s.stopPerf()
-		s.stopTicking()
-		if !s.frame.IsUndefined() {
-			s.frame.Release()
-			s.frame = js.Func{}
-		}
-		s.closeUpdates()
-		if fn, ok := webAudioClose.Get(); ok {
-			fn(s)
-		}
-		if fn, ok := webNotificationsClose.Get(); ok {
-			fn(s)
-		}
-		if fn, ok := webAwakeClear.Get(); ok {
-			fn(s)
-		}
-		if fn, ok := webPointerLockClose.Get(); ok {
-			fn(s)
-		}
-		s.classes.close(s.doc)
+		s.close()
 	}
+}
+
+// close releases all surface resources, closes IndexedDB if open, releases host
+// callbacks and unblocks Run. It is safe to call from the engine goroutine
+// (driver.WindowDestroy) and idempotent across repeated calls.
+func (s *surface) close() {
+	s.closeResources()
+	s.closeStorage()
+	s.finishClose()
+}
+
+// unmount tears down the surface when triggered from the page (pagehide without
+// bfcache or the loader's player.unmount). It detaches DOM listeners, observers,
+// timers and views immediately, stops the engine so OnQuit handlers can finish,
+// closes IndexedDB, and unblocks Run.
+func (s *surface) unmount() {
+	if s.unmounting {
+		return
+	}
+	s.unmounting = true
+	if !s.closed {
+		s.releaseKeys(driver.Modifiers{}, true)
+		s.releaseMouseButtons()
+		s.stopHapticPattern()
+	}
+	s.closeResources()
+	finish := func() {
+		if s.engine != nil {
+			s.engine.Close()
+		}
+		s.closeStorage()
+		s.finishClose()
+	}
+	if s.engine != nil {
+		s.quit(finish)
+	} else {
+		finish()
+	}
+}
+
+func (s *surface) closeResources() {
+	if s.closed {
+		return
+	}
+	s.closed = true
+	if live == s {
+		live = nil
+	}
+	s.stopPerf()
+	s.stopTicking()
+	if !s.frame.IsUndefined() {
+		s.frame.Release()
+		s.frame = js.Func{}
+	}
+	s.stopLongPress()
+	if !s.longPress.IsUndefined() {
+		s.longPress.Release()
+		s.longPress = js.Func{}
+	}
+	if s.scrollTimer.Truthy() && js.Global().Get("clearTimeout").Type() == js.TypeFunction {
+		js.Global().Call("clearTimeout", s.scrollTimer)
+		s.scrollTimer = js.Undefined()
+	}
+	s.scrollsDue = nil
+	if !s.reportScrolls.IsUndefined() {
+		s.reportScrolls.Release()
+		s.reportScrolls = js.Func{}
+	}
+	s.stopHapticPattern()
+	s.closeGestures()
+	if s.hostObserver.Truthy() {
+		s.hostObserver.Call("disconnect")
+		s.hostObserver = js.Undefined()
+	}
+	if !s.hostObserverFn.IsUndefined() {
+		s.hostObserverFn.Release()
+		s.hostObserverFn = js.Func{}
+	}
+	s.watchClose()
+	s.listeners.release()
+	s.closeUpdates()
+	if fn, ok := webAudioClose.Get(); ok {
+		fn(s)
+	}
+	if fn, ok := webNotificationsClose.Get(); ok {
+		fn(s)
+	}
+	if fn, ok := webAwakeClear.Get(); ok {
+		fn(s)
+	}
+	if fn, ok := webPointerLockClose.Get(); ok {
+		fn(s)
+	}
+	if fn, ok := webSensorsClose.Get(); ok {
+		fn(s)
+	}
+	if fn, ok := webCameraClose.Get(); ok {
+		fn(s)
+	}
+	if fn, ok := webAlertsClose.Get(); ok {
+		fn(s)
+	}
+	s.teardownGlass()
+	for i, v := range s.views {
+		if v == nil {
+			continue
+		}
+		s.views[i] = nil
+		s.releaseView(v)
+	}
+	s.views = nil
+	s.root = nil
+	s.outside = nil
+	s.drag = nil
+	s.shading = nil
+	s.gpuInitDue = nil
+	s.selectedArea = nil
+	s.transitions = nil
+	s.layoutMotions = nil
+	s.slicedCanvases = nil
+	s.stickyBound = nil
+	for _, group := range s.ghosts {
+		for _, v := range group {
+			if v == nil {
+				continue
+			}
+			if v.el.Truthy() && v.el.Get("remove").Type() == js.TypeFunction {
+				v.el.Call("remove")
+			}
+			s.freeClasses(v)
+		}
+	}
+	s.ghosts = nil
+	for _, c := range s.covers {
+		for _, el := range c.inert {
+			if el.Truthy() {
+				el.Set("inert", false)
+			}
+		}
+	}
+	s.covers = nil
+	if s.canvasGL != nil {
+		s.canvasGL.release()
+		s.canvasGL = nil
+	}
+	s.canvasImages.clear()
+	s.svgImages.clear()
+	s.offscreen = nil
+	s.offscreenRendering = nil
+	s.canvasFrames = nil
+	s.canvasFramePixels = 0
+	if s.measure.Truthy() && s.measure.Get("remove").Type() == js.TypeFunction {
+		s.measure.Call("remove")
+	}
+	s.measure = js.Undefined()
+	if s.parked.Truthy() && s.parked.Get("remove").Type() == js.TypeFunction {
+		s.parked.Call("remove")
+	}
+	s.parked = js.Undefined()
+	if s.live.Truthy() && s.live.Get("remove").Type() == js.TypeFunction {
+		s.live.Call("remove")
+	}
+	s.live = js.Undefined()
+	s.classes.close(s.doc)
+}
+
+func (s *surface) releaseView(v *view) {
+	s.removeGlassView(v)
+	if v.sc != nil {
+		v.sc.stopRaster()
+		v.sc.stopZoom()
+		s.dropGlide(v)
+	}
+	if v.bar != nil {
+		v.bar.stop()
+		v.bar = nil
+	}
+	v.stopTransformRaster()
+	delete(s.slicedCanvases, v)
+	delete(s.stickyBound, v)
+	s.dom.forget(v.id)
+	if v.cancelAnim != nil {
+		v.cancelAnim()
+		v.cancelAnim = nil
+	}
+	if v.track.Truthy() && v.track.Get("remove").Type() == js.TypeFunction {
+		v.track.Call("remove")
+		v.track = js.Undefined()
+	}
+	if v.el.Truthy() && v.el.Get("remove").Type() == js.TypeFunction {
+		v.el.Call("remove")
+	}
+	if s.animator != nil {
+		s.animator.Forget(v.id)
+	}
+	delete(s.transitions, v)
+	s.endEffect(v)
+	s.freeClasses(v)
+	if v.component != nil {
+		v.component.Close()
+		v.component = nil
+	}
+	if v.layout != nil {
+		v.layout.Release()
+		v.layout = nil
+	}
+	if v.image != nil {
+		v.image.release()
+		v.image = nil
+	}
+	if v.gl != nil {
+		v.gl.release()
+		v.gl = nil
+	}
+	if v.gpu != nil {
+		if g := gpus.Load(); g != nil {
+			g.release(v.gpu)
+		}
+		v.gpu = nil
+	}
+	if v.web != nil {
+		v.web.close()
+		v.web = nil
+	}
+	if v.video != nil {
+		v.video.release()
+		v.video = nil
+	}
+	if v.layoutMotion != nil {
+		delete(s.layoutMotions, v)
+		v.layoutMotion = nil
+	}
+	v.listeners.release()
+	v.stopKeyframes()
+	if v.input != nil {
+		v.input.listeners.release()
+	}
+}
+
+func (s *surface) closeStorage() {
+	if s.indexedStorage != nil {
+		s.indexedStorage.close()
+	}
+}
+
+func (s *surface) finishClose() {
+	s.closeOnce.Do(func() {
+		if s.closeHost != nil {
+			s.closeHost()
+			s.closeHost = nil
+		}
+		if s.wasmObj.Truthy() && !s.unmountFn.IsUndefined() && s.wasmObj.Get("unmount").Equal(s.unmountFn.Value) {
+			s.wasmObj.Set("unmount", js.Null())
+		}
+		s.wasmObj = js.Undefined()
+		if !s.unmountFn.IsUndefined() {
+			s.unmountFn.Release()
+			s.unmountFn = js.Func{}
+		}
+		if s.done != nil {
+			close(s.done)
+		}
+	})
 }
 
 // canMove reports whether the browser moves an element in one step
@@ -3187,31 +3483,13 @@ func (s *surface) handleAudioGesture(event js.Value) {
 // takes a press, unless a text field holds it first. The document's
 // listeners see presses outside views and Escape anywhere.
 func (s *surface) listen() {
-	var ls listeners
-	s.listenCanvasRecovery(&ls)
+	ls := &s.listeners
+	s.listenCanvasRecovery(ls)
 	for _, name := range []string{"pointerup", "touchend", "click"} {
 		ls.on(s.host, name, func(e js.Value) {
 			s.handleAudioGesture(e)
 		})
 	}
-	ls.on(js.Global(), "pagehide", func(e js.Value) {
-		if !e.Get("persisted").Truthy() {
-			s.closed = true
-			s.stopPerf()
-			s.stopTicking()
-			if !s.frame.IsUndefined() {
-				s.frame.Release()
-				s.frame = js.Func{}
-			}
-			s.closeUpdates()
-			if fn, ok := webAudioClose.Get(); ok {
-				fn(s)
-			}
-			if fn, ok := webNotificationsClose.Get(); ok {
-				fn(s)
-			}
-		}
-	})
 	ls.on(s.host, "pointerdown", s.pointerDown)
 	ls.on(s.host, "pointerup", s.pointerUp)
 	ls.on(s.host, "pointercancel", s.pointerUp)
@@ -3224,14 +3502,13 @@ func (s *surface) listen() {
 	ls.on(s.doc, "fullscreenchange", s.screenChanged)
 	ls.on(s.doc, "webkitfullscreenchange", s.screenChanged)
 	ls.on(s.doc, "webkitfullscreenerror", s.screenFailed)
-	s.listenModifiers(&ls)
-	s.listenGestures(&ls)
-	s.listenTouches(&ls)
-	s.listenFocus(&ls)
-	s.listenFiles(&ls)
+	s.listenModifiers(ls)
+	s.listenGestures(ls)
+	s.listenTouches(ls)
+	s.listenFocus(ls)
+	s.listenFiles(ls)
 	// Captured, so shortcuts come before what has focus.
-	s.doc.Call("addEventListener", "keydown", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		e := args[0]
+	ls.add(s.doc, "keydown", true, func(e js.Value) {
 		if !s.watch.hardwareKeyboard && isHardwareKeyDown(e.Get("key").String(), e.Get("code").String(), e.Get("isComposing").Bool(), s.env.KeyboardHeight) {
 			s.watch.hardwareKeyboard = true
 			s.updateEnv()
@@ -3240,37 +3517,34 @@ func (s *surface) listen() {
 			if lose, ok := webPointerLockLose.Get(); ok && lose(s) {
 				e.Call("preventDefault")
 				e.Call("stopPropagation")
-				return nil
+				return
 			}
 		}
 		if s.owns() {
-			s.handleAudioGesture(args[0])
-			if !modifierKey(args[0].Get("key").String()) {
+			s.handleAudioGesture(e)
+			if !modifierKey(e.Get("key").String()) {
 				s.engine.InputModality(driver.ModalityKeyboard)
 			}
-			if s.focusKeyDown(args[0]) {
+			if s.focusKeyDown(e) {
 				s.keyMatcher.Reset()
 			} else {
-				s.shortcut(args[0])
+				s.shortcut(e)
 			}
 		}
-		return nil
-	}), true)
+	})
 	// Captured too, and heard wherever the focus has gone since a key went down, which owns may no longer see: only the keys this surface recorded going down report.
-	s.doc.Call("addEventListener", "keyup", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		s.focusKeyUp(args[0])
-		return nil
-	}), true)
+	ls.add(s.doc, "keyup", true, func(e js.Value) {
+		s.focusKeyUp(e)
+	})
 	// Captured, so it sees presses that views stop from bubbling.
-	s.doc.Call("addEventListener", "pointerdown", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		s.pressedIn = s.host.Call("contains", args[0].Get("target")).Bool()
+	ls.add(s.doc, "pointerdown", true, func(e js.Value) {
+		s.pressedIn = s.host.Call("contains", e.Get("target")).Bool()
 		if s.pressedIn {
-			s.handleAudioGesture(args[0])
+			s.handleAudioGesture(e)
 			s.engine.InputModality(driver.ModalityPointer)
 		}
-		s.pressOutside(args[0])
-		return nil
-	}), true)
+		s.pressOutside(e)
+	})
 	s.longPress = js.FuncOf(func(js.Value, []js.Value) any {
 		s.timer = js.Undefined()
 		if p := &s.press; p.view != nil && !p.done {

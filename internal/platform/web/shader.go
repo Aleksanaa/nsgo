@@ -374,7 +374,7 @@ func (g *glShader) link(p *driver.ShaderProgram) bool {
 
 // release gives the view's context back to the browser, which keeps few.
 func (g *glShader) release() {
-	if g.gl.IsNull() {
+	if g.gl.IsNull() || g.gl.IsUndefined() {
 		return
 	}
 	for i := range g.pixels {
@@ -384,7 +384,8 @@ func (g *glShader) release() {
 		}
 	}
 	g.textures.clear()
-	if lose := g.gl.Call("getExtension", "WEBGL_lose_context"); !lose.IsNull() {
+	if lose := g.gl.Call("getExtension", "WEBGL_lose_context"); lose.Truthy() {
 		lose.Call("loseContext")
 	}
+	g.gl = js.Null()
 }

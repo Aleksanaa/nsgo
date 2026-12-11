@@ -368,7 +368,7 @@ func (s *surface) scrolled(v *view) {
 // (scrolled), so what shows keeps up; the commit lands a frame later, as
 // a wheel's did from its own events.
 func (s *surface) scrollSoon(v *view) {
-	if v.sc.due {
+	if s.closed || v.sc.due {
 		return
 	}
 	v.sc.due = true
@@ -378,6 +378,11 @@ func (s *surface) scrollSoon(v *view) {
 	}
 	if s.reportScrolls.IsUndefined() {
 		s.reportScrolls = js.FuncOf(func(js.Value, []js.Value) any {
+			s.scrollTimer = js.Undefined()
+			if s.closed {
+				s.scrollsDue = nil
+				return nil
+			}
 			due := s.scrollsDue
 			s.scrollsDue = nil
 			for _, v := range due {
@@ -389,7 +394,7 @@ func (s *surface) scrollSoon(v *view) {
 			return nil
 		})
 	}
-	js.Global().Call("setTimeout", s.reportScrolls, 0)
+	s.scrollTimer = js.Global().Call("setTimeout", s.reportScrolls, 0)
 }
 
 func (s *surface) scrollEnded(v *view) {

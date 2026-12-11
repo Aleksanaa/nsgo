@@ -262,6 +262,15 @@ func (s *surface) endLocation(id uint32, stream *locationStream) {
 	stream.failure.Release()
 }
 
+func (s *surface) closeSensors() {
+	for id, stream := range s.location.streams {
+		s.endLocation(id, stream)
+	}
+	s.location.streams = nil
+	s.motion.streams = nil
+	s.syncMotionListeners()
+}
+
 func (s *surface) motionPermission(ask bool, answer func(driver.SensorAuthorization)) {
 	g := js.Global()
 	class := g.Get("DeviceMotionEvent")

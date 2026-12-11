@@ -313,8 +313,9 @@ func (s *surface) closeScanner(sc *codeScanner, code *driver.ScannedCode, errTex
 		js.Global().Call("clearInterval", sc.intervalID)
 		sc.intervalID = js.Undefined()
 	}
-	if sc.tickFn.Value.Truthy() {
+	if !sc.tickFn.IsUndefined() {
 		sc.tickFn.Release()
+		sc.tickFn = js.Func{}
 	}
 	stopMediaStream(sc.stream)
 	sc.stream = js.Undefined()
@@ -328,11 +329,19 @@ func (s *surface) closeScanner(sc *codeScanner, code *driver.ScannedCode, errTex
 	if r := sc.restore; r.Truthy() && r.Get("isConnected").Bool() {
 		r.Call("focus", map[string]any{"preventScroll": true})
 	}
-	ev := driver.Event{Kind: driver.EventPick, Count: sc.id, Text: errText}
-	if code != nil {
-		ev.Data = code
+	if !s.closed && s.engine != nil {
+		ev := driver.Event{Kind: driver.EventPick, Count: sc.id, Text: errText}
+		if code != nil {
+			ev.Data = code
+		}
+		s.engine.Dispatch(ev)
 	}
-	s.engine.Dispatch(ev)
+}
+
+func (s *surface) closeCamera() {
+	if s.scanner != nil {
+		s.closeScanner(s.scanner, nil, "")
+	}
 }
 
 func stopMediaStream(stream js.Value) {

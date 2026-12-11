@@ -258,6 +258,9 @@ func (s *surface) setAppearance(a driver.Appearance) {
 
 // setHostEnvironment follows the appearance the page's host sets.
 func (s *surface) setHostEnvironment(env engine.HostEnvironment) {
+	if s.closed {
+		return
+	}
 	s.hosted = env.Appearance
 	s.setAppearance(s.forced)
 }

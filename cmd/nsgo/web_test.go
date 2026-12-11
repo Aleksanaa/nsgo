@@ -20,10 +20,11 @@ const hostPage = `<!doctype html>
 <script type="module">
 const config = await (await fetch("nsgo.json")).json();
 const { mount } = await import("./" + config.loader);
+const compiled = WebAssembly.compileStreaming(fetch(config.wasm));
 window.posts = [];
-window.player = await mount(document.getElementById("app"), "nsgo.json", {
+window.mountApp = () => mount(document.getElementById("app"), "nsgo.json", {
   config,
-  module: WebAssembly.compileStreaming(fetch(config.wasm)),
+  module: compiled,
   params: { user: "Ada" },
   appearance: "dark",
   host: {
@@ -35,6 +36,7 @@ window.player = await mount(document.getElementById("app"), "nsgo.json", {
     openURL(url) { return url.startsWith("https://example.com/"); },
   },
 });
+window.player = await window.mountApp();
 </script>
 </body></html>
 `
@@ -186,6 +188,35 @@ func TestWebHostChannel(t *testing.T) {
 	eval(pg, `player.setAppearance("light")`)
 	if got := eval(pg, scheme); got != "light" {
 		t.Fatalf("after setAppearance, the element's color scheme = %v, want light", got)
+	}
+
+	// Unmount and remount repeatedly in the browser, checking zero leaked globals,
+	// iframes, mount attributes, DOM children, or post-unmount side effects.
+	checkClean := func(cycle int) {
+		t.Helper()
+		eval(pg, `player.unmount(); player.unmount();`)
+		if got := eval(pg, `JSON.stringify(Object.keys(globalThis).filter(k => /^nsgo(Host|Wasm|Realm)\d+$/.test(k)))`); got != "[]" {
+			t.Fatalf("cycle %d: leftover nsgo* globals after unmount: %v", cycle, got)
+		}
+		if got := eval(pg, `document.querySelectorAll("iframe").length`); got != float64(0) {
+			t.Fatalf("cycle %d: leftover iframes after unmount: %v", cycle, got)
+		}
+		if got := eval(pg, `document.getElementById("app").dataset.nsgoMount === undefined`); got != true {
+			t.Fatalf("cycle %d: data-nsgo-mount remained after unmount", cycle)
+		}
+		if got := eval(pg, `document.getElementById("app").childElementCount`); got != float64(0) {
+			t.Fatalf("cycle %d: mount element still had %v children after unmount", cycle, got)
+		}
+		eval(pg, `player.hostEvent("message", { text: "after" }); player.setAppearance("dark"); window.dispatchEvent(new Event("resize"));`)
+		if got := eval(pg, `document.getElementById("app").childElementCount`); got != float64(0) {
+			t.Fatalf("cycle %d: post-unmount calls rendered children: %v", cycle, got)
+		}
+	}
+	checkClean(0)
+	for cycle := 1; cycle <= 3; cycle++ {
+		eval(pg, `(async () => { window.player = await window.mountApp(); })()`)
+		waitText(pg, "Hello, Ada")
+		checkClean(cycle)
 	}
 }
 

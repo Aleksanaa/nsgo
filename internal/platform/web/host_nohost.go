@@ -14,29 +14,55 @@ import (
 // using the browser's native JSON.parse in release builds where the app never
 // calls HostParams, OnHostEvent, CallHost or PostHost (nsgo_nohost), leaving
 // Go's reflection-based encoding/json unlinked.
-func connectHost(global string, apply func(engine.HostEnvironment)) engine.HostOptions {
+func connectHost(global string, apply func(engine.HostEnvironment), onUnmount func()) (engine.HostOptions, func()) {
 	if global == "" {
-		return engine.HostOptions{}
+		return engine.HostOptions{}, nil
 	}
 	bridge := js.Global().Get(global)
 	if bridge.Type() != js.TypeObject {
 		log.Printf("nsgo: the page names a host bridge, %s, it does not have", global)
-		return engine.HostOptions{}
+		return engine.HostOptions{}, nil
 	}
 	settings := &engine.HostSettings{}
 	if e := bridge.Get("environment"); e.Type() == js.TypeString {
 		settings.Environment = hostEnvironmentJS(e.String())
 		apply(settings.Environment)
 	}
-	bridge.Set("setEnvironment", js.FuncOf(func(_ js.Value, args []js.Value) any {
+	setEnvFn := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		if len(args) > 0 {
 			env := hostEnvironmentJS(args[0].String())
 			settings.SetEnvironment(env)
 			apply(env)
 		}
 		return nil
-	}))
-	return engine.HostOptions{Settings: settings}
+	})
+	bridge.Set("setEnvironment", setEnvFn)
+	var unmountFn js.Func
+	if onUnmount != nil {
+		unmountFn = js.FuncOf(func(js.Value, []js.Value) any {
+			onUnmount()
+			return nil
+		})
+		bridge.Set("unmount", unmountFn)
+	}
+	closed := false
+	cleanup := func() {
+		if closed {
+			return
+		}
+		closed = true
+		if bridge.Truthy() && bridge.Get("setEnvironment").Equal(setEnvFn.Value) {
+			bridge.Set("setEnvironment", js.Null())
+		}
+		setEnvFn.Release()
+		if !unmountFn.IsUndefined() {
+			if bridge.Truthy() && bridge.Get("unmount").Equal(unmountFn.Value) {
+				bridge.Set("unmount", js.Null())
+			}
+			unmountFn.Release()
+		}
+	}
+	return engine.HostOptions{Settings: settings}, cleanup
 }
 
 func hostEnvironmentJS(data string) engine.HostEnvironment {

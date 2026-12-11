@@ -236,8 +236,13 @@ func (vd *video) release() {
 	vd.pip.released = true
 	vd.pip.invalidate()
 	vd.stopProgress()
-	vd.progress.Release()
-	vd.el.Call("pause")
-	vd.el.Call("removeAttribute", "src")
-	vd.el.Call("load")
+	if !vd.progress.IsUndefined() {
+		vd.progress.Release()
+		vd.progress = js.Func{}
+	}
+	if vd.el.Truthy() {
+		vd.el.Call("pause")
+		vd.el.Call("removeAttribute", "src")
+		vd.el.Call("load")
+	}
 }

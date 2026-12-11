@@ -30,9 +30,11 @@ var (
 	webAudioClose         driver.Service[func(*surface)]
 	webPermissions        driver.Service[func(*surface, uint32, driver.PermissionRequest)]
 	webSensors            driver.Service[func(*surface, *driver.MountItem)]
+	webSensorsClose       driver.Service[func(*surface)]
 	webSpeeches           driver.Service[func(*surface, *driver.MountItem)]
 	webSpeaks             driver.Service[func(*surface, *driver.MountItem)]
 	webCameras            driver.Service[func(*surface, *driver.MountItem)]
+	webCameraClose        driver.Service[func(*surface)]
 	webNotifications      driver.Service[func(*surface, *driver.MountItem)]
 	webNotificationsClose driver.Service[func(*surface)]
 	webCaptures           driver.Service[func(*surface, driver.NodeID, uint32)]
@@ -45,6 +47,7 @@ var (
 	webAwakeRelease       driver.Service[func(*surface, uint32)]
 	webAwakeClear         driver.Service[func(*surface)]
 	webAlerts             driver.Service[func(*surface, *driver.AlertConfig)]
+	webAlertsClose        driver.Service[func(*surface)]
 )
 
 // EnableImages implements driver.ImageEnabler.
@@ -116,7 +119,10 @@ func (*surface) EnableAudio() {
 func (*surface) EnablePermissions() { webPermissions.Enable((*surface).permission) }
 
 // EnableSensors implements driver.SensorEnabler.
-func (*surface) EnableSensors() { webSensors.Enable((*surface).sensor) }
+func (*surface) EnableSensors() {
+	webSensors.Enable((*surface).sensor)
+	webSensorsClose.Enable((*surface).closeSensors)
+}
 
 // EnableSpeech implements driver.SpeechEnabler.
 func (*surface) EnableSpeech() {
@@ -141,6 +147,7 @@ func (*surface) EnableCamera() {
 			s.takePhoto(*it.Pick(), it.Count)
 		}
 	})
+	webCameraClose.Enable((*surface).closeCamera)
 }
 
 // EnableNotifications implements driver.NotificationEnabler.
@@ -190,4 +197,7 @@ func (*surface) EnableAwake() {
 }
 
 // EnableAlerts implements driver.AlertEnabler.
-func (*surface) EnableAlerts() { webAlerts.Enable((*surface).showAlert) }
+func (*surface) EnableAlerts() {
+	webAlerts.Enable((*surface).showAlert)
+	webAlertsClose.Enable((*surface).closeAlerts)
+}

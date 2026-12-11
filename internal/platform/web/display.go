@@ -29,15 +29,20 @@ func (s *surface) displaySnapshot() ([]driver.DisplayInfo, string) {
 // measureDisplayRate samples a short run of visible browser frames. Idle
 // pages need no continuous frame clock to report an estimate.
 func (s *surface) measureDisplayRate() {
-	if s.watch.measuringDisplay || s.doc.Get("visibilityState").String() != "visible" {
+	w := &s.watch
+	if s.closed || w.measuringDisplay || s.doc.Get("visibilityState").String() != "visible" {
 		return
 	}
-	s.watch.measuringDisplay = true
+	w.measuringDisplay = true
 	const intervals = 12
 	samples := make([]float64, 0, intervals)
 	last, frames := 0.0, 0
-	var frame js.Func
-	frame = js.FuncOf(func(_ js.Value, args []js.Value) any {
+	w.displayFrameFn = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		w.displayFrameID = js.Undefined()
+		if s.closed {
+			s.stopDisplayRate()
+			return nil
+		}
 		visible := s.doc.Get("visibilityState").String() == "visible"
 		if visible {
 			now := args[0].Float()
@@ -46,18 +51,30 @@ func (s *surface) measureDisplayRate() {
 			}
 			last, frames = now, frames+1
 			if len(samples) < intervals && frames < intervals*2 {
-				js.Global().Call("requestAnimationFrame", frame)
+				w.displayFrameID = js.Global().Call("requestAnimationFrame", w.displayFrameFn)
 				return nil
 			}
 		}
-		s.watch.measuringDisplay = false
-		frame.Release()
+		s.stopDisplayRate()
 		if visible && len(samples) >= 4 {
 			slices.Sort(samples)
-			s.watch.refreshRate = math.Round(1000 / samples[len(samples)/2])
+			w.refreshRate = math.Round(1000 / samples[len(samples)/2])
 			s.updateEnv()
 		}
 		return nil
 	})
-	js.Global().Call("requestAnimationFrame", frame)
+	w.displayFrameID = js.Global().Call("requestAnimationFrame", w.displayFrameFn)
+}
+
+func (s *surface) stopDisplayRate() {
+	w := &s.watch
+	if w.displayFrameID.Truthy() && js.Global().Get("cancelAnimationFrame").Type() == js.TypeFunction {
+		js.Global().Call("cancelAnimationFrame", w.displayFrameID)
+	}
+	w.displayFrameID = js.Undefined()
+	if !w.displayFrameFn.IsUndefined() {
+		w.displayFrameFn.Release()
+		w.displayFrameFn = js.Func{}
+	}
+	w.measuringDisplay = false
 }

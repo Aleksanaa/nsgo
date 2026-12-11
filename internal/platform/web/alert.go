@@ -176,3 +176,13 @@ func (s *surface) answer(a *alert, index int) {
 	}
 	s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: a.id, Index: index})
 }
+
+func (s *surface) closeAlerts() {
+	for _, a := range s.alerts {
+		a.listeners.release()
+		if a.layer.Truthy() {
+			a.layer.Call("remove")
+		}
+	}
+	s.alerts = nil
+}

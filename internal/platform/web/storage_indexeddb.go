@@ -27,6 +27,7 @@ type indexedStorage struct {
 
 	mu      sync.Mutex
 	pending chan struct{}
+	closed  bool
 }
 
 func newIndexedStorage(id string) *indexedStorage {
@@ -50,6 +51,20 @@ func (b *indexedStorage) endWait() {
 	b.mu.Lock()
 	b.pending = make(chan struct{})
 	b.mu.Unlock()
+}
+
+func (b *indexedStorage) close() {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	b.closed = true
+	db := b.db
+	b.db = js.Undefined()
+	b.mu.Unlock()
+	if db.Truthy() {
+		db.Call("close")
+	}
 }
 
 func (b *indexedStorage) Load() (entries map[string]string, err error) {
@@ -86,8 +101,12 @@ func (b *indexedStorage) Load() (entries map[string]string, err error) {
 	for i := range n {
 		entries[ks.Index(i).String()] = vs.Index(i).String()
 	}
-	b.db = db
-	loaded = true
+	b.mu.Lock()
+	if !b.closed {
+		b.db = db
+		loaded = true
+	}
+	b.mu.Unlock()
 	return entries, nil
 }
 
@@ -127,7 +146,14 @@ func (b *indexedStorage) Write(c driver.StorageChange) {
 
 func (b *indexedStorage) WriteErr(c driver.StorageChange) (err error) {
 	defer webstorage.Catch("IndexedDB write", &err)
-	tx := b.db.Call("transaction", indexedEntries, "readwrite", map[string]any{"durability": "strict"})
+	b.mu.Lock()
+	db := b.db
+	closed := b.closed
+	b.mu.Unlock()
+	if closed || !db.Truthy() {
+		return fmt.Errorf("IndexedDB is closed")
+	}
+	tx := db.Call("transaction", indexedEntries, "readwrite", map[string]any{"durability": "strict"})
 	store := tx.Call("objectStore", indexedEntries)
 	switch c.Op {
 	case driver.StorageSet:
