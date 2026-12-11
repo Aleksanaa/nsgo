@@ -506,12 +506,13 @@ func (p *overlayPopup) placed(surface uintptr) {
 	// negative y offset compensating for shadow margin on bottom pushes a
 	// flipped top popup further upward). Re-apply the placement for the
 	// actual side once so the visible frame stays flush with its anchor.
-	if uint8(side) != p.appliedSide && (p.marginX > 0 || p.marginY > 0) {
-		flipped := uint8(side)
+	if side != p.appliedSide && p.appliedSide == p.side && (p.marginX > 0 || p.marginY > 0) {
+		wantSide := p.side
+		flipped := side
 		p.appliedSide = flipped
 		h := p.handle
 		w.post(func() {
-			if q := overlayPopups[h]; q != nil && q.appliedSide == flipped {
+			if q := overlayPopups[h]; q != nil && q.side == wantSide && q.appliedSide == flipped {
 				ff := flippedPopupFrame(q.request, q.side, flipped, driver.Bounds{Origin: q.want, Size: q.size})
 				q.applyPlacement(q.request, flipped, ff, q.marginX, q.marginY)
 			}

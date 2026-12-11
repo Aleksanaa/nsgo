@@ -62,6 +62,21 @@ func TestPopupLayoutShadowMargins(t *testing.T) {
 		}
 	})
 
+	t.Run("right with shadow margin larger than anchor width", func(t *testing.T) {
+		box := driver.Bounds{Origin: driver.Point{X: 100, Y: 100}, Size: driver.Size{Width: 20, Height: 40}}
+		f := driver.Bounds{Origin: driver.Point{X: 120, Y: 100}, Size: driver.Size{Width: 200, Height: 40}}
+		rect, ox, oy := popupLayout(box, driver.OverlaySideRight, f, mx, my)
+		gotLeft := float32(rect.x+rect.w+ox) + mx
+		gotTop := float32(rect.y+oy) + my
+		if gotLeft != float32(f.Origin.X) || gotTop != float32(f.Origin.Y) {
+			t.Fatalf("right frame (left, top) = (%.0f, %.0f), want (%.0f, %.0f) (rect=%+v ox=%d oy=%d)",
+				gotLeft, gotTop, f.Origin.X, f.Origin.Y, rect, ox, oy)
+		}
+		if rect.x != 100 {
+			t.Fatalf("rect.x = %d, want 100", rect.x)
+		}
+	})
+
 	t.Run("flipped bottom to top keeps frame flush above anchor", func(t *testing.T) {
 		box := driver.Bounds{Origin: driver.Point{X: 150, Y: 440}, Size: driver.Size{Width: 220, Height: 4}}
 		f := driver.Bounds{Origin: driver.Point{X: 150, Y: 444}, Size: driver.Size{Width: 220, Height: 360}}
@@ -71,6 +86,45 @@ func TestPopupLayoutShadowMargins(t *testing.T) {
 		if gotBottom != float32(box.Origin.Y) {
 			t.Fatalf("flipped top frame bottom = %.0f, want %.0f (rect=%+v ox=%d oy=%d)",
 				gotBottom, box.Origin.Y, rect, ox, oy)
+		}
+	})
+
+	t.Run("flipped top to bottom preserves gap below anchor", func(t *testing.T) {
+		box := driver.Bounds{Origin: driver.Point{X: 150, Y: 200}, Size: driver.Size{Width: 220, Height: 30}}
+		f := driver.Bounds{Origin: driver.Point{X: 150, Y: 94}, Size: driver.Size{Width: 220, Height: 100}}
+		ff := flippedPopupFrame(box, driver.OverlaySideTop, driver.OverlaySideBottom, f)
+		rect, ox, oy := popupLayout(box, driver.OverlaySideBottom, ff, mx, my)
+		gotTop := float32(rect.y+rect.h+oy) + my
+		wantTop := float32(box.Origin.Y + box.Size.Height + 6)
+		if gotTop != wantTop {
+			t.Fatalf("flipped bottom frame top = %.0f, want %.0f (rect=%+v ox=%d oy=%d)",
+				gotTop, wantTop, rect, ox, oy)
+		}
+	})
+
+	t.Run("flipped right to left preserves gap left of anchor", func(t *testing.T) {
+		box := driver.Bounds{Origin: driver.Point{X: 300, Y: 100}, Size: driver.Size{Width: 20, Height: 40}}
+		f := driver.Bounds{Origin: driver.Point{X: 326, Y: 100}, Size: driver.Size{Width: 200, Height: 40}}
+		ff := flippedPopupFrame(box, driver.OverlaySideRight, driver.OverlaySideLeft, f)
+		rect, ox, oy := popupLayout(box, driver.OverlaySideLeft, ff, mx, my)
+		gotRight := float32(rect.x+ox) - mx
+		wantRight := float32(box.Origin.X - 6)
+		if gotRight != wantRight {
+			t.Fatalf("flipped left frame right = %.0f, want %.0f (rect=%+v ox=%d oy=%d)",
+				gotRight, wantRight, rect, ox, oy)
+		}
+	})
+
+	t.Run("flipped left to right preserves gap right of anchor", func(t *testing.T) {
+		box := driver.Bounds{Origin: driver.Point{X: 300, Y: 100}, Size: driver.Size{Width: 20, Height: 40}}
+		f := driver.Bounds{Origin: driver.Point{X: 94, Y: 100}, Size: driver.Size{Width: 200, Height: 40}}
+		ff := flippedPopupFrame(box, driver.OverlaySideLeft, driver.OverlaySideRight, f)
+		rect, ox, oy := popupLayout(box, driver.OverlaySideRight, ff, mx, my)
+		gotLeft := float32(rect.x+rect.w+ox) + mx
+		wantLeft := float32(box.Origin.X + box.Size.Width + 6)
+		if gotLeft != wantLeft {
+			t.Fatalf("flipped right frame left = %.0f, want %.0f (rect=%+v ox=%d oy=%d)",
+				gotLeft, wantLeft, rect, ox, oy)
 		}
 	})
 }
