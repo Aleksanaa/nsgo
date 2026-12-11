@@ -73,14 +73,14 @@ func TestEndAwakeWaitsForTheReleases(t *testing.T) {
 	w := &window{}
 	var ended atomic.Bool
 	ready := make(chan struct{})
-	portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		awake.holds = map[awakeKey]bool{{w, 1}: false}
 		awake.groups[0] = awakeGroup{refs: 1, end: func() {
 			time.Sleep(50 * time.Millisecond) // a synchronous Uninhibit on the bus
 			ended.Store(true)
 		}}
 		close(ready)
-	}
+	})
 	<-ready
 	awakeTaken.Store(true)
 	t.Cleanup(func() { awakeTaken.Store(false) })
@@ -92,7 +92,7 @@ func TestEndAwakeWaitsForTheReleases(t *testing.T) {
 	}
 
 	stuck := make(chan struct{})
-	portalQueue() <- func() { <-stuck }
+	portalQueue().enqueue(func() { <-stuck })
 	start := time.Now()
 	if endAwake(100 * time.Millisecond) {
 		t.Fatal("endAwake reported the releases sent behind a call that never returned")

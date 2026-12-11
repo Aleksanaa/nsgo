@@ -101,7 +101,7 @@ func (w *window) keepAwake(id uint32, req driver.KeepAwake) {
 	bindGlobalHotKeys()
 	awakeTaken.Store(true)
 	key, appID, appName := awakeKey{w, id}, w.opts.ID, w.opts.Name
-	portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		if _, ok := awake.holds[key]; ok {
 			return
 		}
@@ -114,23 +114,23 @@ func (w *window) keepAwake(id uint32, req driver.KeepAwake) {
 		if g.refs == 1 {
 			g.end = inhibitAwake(appID, appName, req)
 		}
-	}
+	})
 }
 
 func (w *window) releaseAwake(id uint32) {
 	key := awakeKey{w, id}
-	portalQueue() <- func() { releaseAwakeHold(key) }
+	portalQueue().enqueue(func() { releaseAwakeHold(key) })
 }
 
 // releaseAllAwake releases the window's holds as it closes: its tree's last releases never reach it.
 func (w *window) releaseAllAwake() {
-	portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		for key := range awake.holds {
 			if key.w == w {
 				releaseAwakeHold(key)
 			}
 		}
-	}
+	})
 }
 
 // endAwake releases every hold as the app ends and waits, up to timeout, for the releases to reach the bus: the process exits once the main loop returns, before portalQueue's thread would send releases only queued, and an inhibitor whose release never came lasts as long as the session's connection to the app. It reports whether the releases were sent in time.
@@ -139,22 +139,18 @@ func endAwake(timeout time.Duration) bool {
 		return true
 	}
 	done := make(chan struct{})
-	expired := time.After(timeout)
-	select {
-	case portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		for key := range awake.holds {
 			releaseAwakeHold(key)
 		}
 		close(done)
-	}:
-	case <-expired:
-		log.Print("nsgo: keep awake: the holds were not released before the app quit")
-		return false
-	}
+	})
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	select {
 	case <-done:
 		return true
-	case <-expired:
+	case <-timer.C:
 		log.Print("nsgo: keep awake: the holds were not released before the app quit")
 		return false
 	}

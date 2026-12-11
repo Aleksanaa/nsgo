@@ -41,51 +41,22 @@ var (
 	})
 )
 
-// inputSources takes the requests of setInputSource in order.
+// inputSources takes the requests of setInputSource without blocking the main thread.
 var (
 	inputSourcesOnce sync.Once
-	inputSourcesVal  chan string
+	inputSourcesVal  *inputSourceWorker
 )
 
-func inputSources() chan string {
+func inputSources() *inputSourceWorker {
 	inputSourcesOnce.Do(func() {
-		inputSourcesVal = func() chan string {
-			ch := make(chan string, 16)
-			go func() {
-				var was, set string
-				for id := range ch {
-					im := inputMethods()
-					if im == nil {
-						continue
-					}
-					if id != "" {
-						if current := im.current(); current != id && im.choose(id) {
-							was, set = current, id
-						}
-						continue
-					}
-					if set != "" && im.current() == set {
-						im.choose(was)
-					}
-					was, set = "", ""
-				}
-			}()
-			return ch
-		}()
+		inputSourcesVal = newInputSourceWorker(inputMethods)
 	})
 	return inputSourcesVal
 }
 
 // setInputSource selects the input source id, or with none goes back to
 // the one selected before, unless the user chose another since.
-func setInputSource(id string) { inputSources() <- id }
-
-// inputMethod is a framework's current input source and a way to choose
-// one, which reports whether it took.
-type inputMethod struct {
-	current func() string
-	choose  func(id string) bool
-}
+func setInputSource(id string) { inputSources().request(id) }
 
 // inputMethods finds the framework the session runs, nil for none.
 func inputMethods() *inputMethod {

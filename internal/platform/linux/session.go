@@ -30,7 +30,7 @@ type sessionMonitor struct {
 // it is available. The monitor itself never inhibits logout or shutdown.
 func (w *window) watchSession() {
 	bindSession()
-	portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		bus := portalBus(w.opts.ID)
 		if bus == 0 {
 			return
@@ -53,7 +53,7 @@ func (w *window) watchSession() {
 			sessionCall(bus, globalShortcutPath, inhibitPortal, "CreateMonitor",
 				gVariantNewString(cstr("")), portalCreateOptions(token))
 		})
-	}
+	})
 }
 
 func (w *window) unwatchSession() {

@@ -122,7 +122,7 @@ func noticeScheduler() *linuxNotificationScheduler {
 				return bus != 0 && showNotice(bus, appID, n)
 			},
 			closeShownNotices,
-			func(fn func()) { notifyQueue() <- fn },
+			func(fn func()) { notifyQueue().enqueue(fn) },
 		)
 	}
 	return notices.scheduler
@@ -163,7 +163,7 @@ func closeShownNotices(id string) {
 func (w *window) notificationPermissionGuide(id uint32) {
 	bindNotifications()
 	e := w.engine
-	notifyQueue() <- func() {
+	notifyQueue().enqueue(func() {
 		st := driver.PermissionUnavailable
 		if bus := sessionBus(); bus != 0 {
 			if reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "GetServerInformation"); reply != 0 {
@@ -172,7 +172,7 @@ func (w *window) notificationPermissionGuide(id uint32) {
 			}
 		}
 		e.Dispatch(driver.Event{Kind: driver.EventPermission, Count: id, Index: st})
-	}
+	})
 }
 
 // notify carries out a notification's item: the calls go to the server
@@ -197,28 +197,37 @@ func (w *window) notify(it *driver.MountItem) {
 	}
 	notices.mu.Unlock()
 	item, e, appID := *it, w.engine, w.opts.ID
-	notifyQueue() <- func() {
-		bus := sessionBus()
-		switch item.Kind {
-		case driver.ItemNotificationPermission:
-			p := driver.NotificationsUnavailable
-			if bus != 0 {
-				if reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "GetServerInformation"); reply != 0 {
-					gVariantUnref(reply)
-					p = driver.NotificationsGranted
+	switch item.Kind {
+	case driver.ItemBadge:
+		count := item.Count
+		notifyQueue().enqueueBadge(appID, count, func(id string, c uint32) {
+			setLauncherBadge(sessionBus(), id, c)
+		})
+	case driver.ItemTaskProgress:
+		progress := *item.Progress()
+		notifyQueue().enqueueProgress(appID, progress, func(id string, p driver.TaskProgress) {
+			setLauncherProgress(sessionBus(), id, p)
+		})
+	default:
+		notifyQueue().enqueue(func() {
+			bus := sessionBus()
+			switch item.Kind {
+			case driver.ItemNotificationPermission:
+				p := driver.NotificationsUnavailable
+				if bus != 0 {
+					if reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "GetServerInformation"); reply != 0 {
+						gVariantUnref(reply)
+						p = driver.NotificationsGranted
+					}
 				}
+				e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: item.Count, Index: p})
+			case driver.ItemShowNotification:
+				shown := noticeScheduler().Show(appID, *item.Notification())
+				e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: item.Count, Finished: shown})
+			case driver.ItemCloseNotification:
+				noticeScheduler().Close(item.Value)
 			}
-			e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: item.Count, Index: p})
-		case driver.ItemShowNotification:
-			shown := noticeScheduler().Show(appID, *item.Notification())
-			e.Dispatch(driver.Event{Kind: driver.EventNotification, Count: item.Count, Finished: shown})
-		case driver.ItemCloseNotification:
-			noticeScheduler().Close(item.Value)
-		case driver.ItemBadge:
-			setLauncherBadge(bus, appID, item.Count)
-		case driver.ItemTaskProgress:
-			setLauncherProgress(bus, appID, *item.Progress())
-		}
+		})
 	}
 }
 
@@ -305,20 +314,12 @@ func bindLauncherEntry() {
 // notifyQueue runs the server's calls in order, off the main thread.
 var (
 	notifyQueueOnce sync.Once
-	notifyQueueVal  chan func()
+	notifyQueueVal  *notifyDispatcher
 )
 
-func notifyQueue() chan func() {
+func notifyQueue() *notifyDispatcher {
 	notifyQueueOnce.Do(func() {
-		notifyQueueVal = func() chan func() {
-			ch := make(chan func(), 16)
-			go func() {
-				for fn := range ch {
-					fn()
-				}
-			}()
-			return ch
-		}()
+		notifyQueueVal = newNotifyDispatcher()
 	})
 	return notifyQueueVal
 }

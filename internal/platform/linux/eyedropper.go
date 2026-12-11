@@ -54,7 +54,7 @@ func (w *window) screenColorAvailable() bool {
 func probeScreenColorPortal(appID string) {
 	screenColorProbeOnce.Do(func() {
 		bindScreenColor()
-		portalQueue() <- func() {
+		portalQueue().enqueue(func() {
 			bus := portalBus(appID)
 			if bus == 0 {
 				return
@@ -74,7 +74,7 @@ func probeScreenColorPortal(appID string) {
 				}
 				return true
 			})
-		}
+		})
 	})
 }
 
@@ -152,7 +152,7 @@ func (w *window) pickScreenColor(id uint32) {
 	w.colorPick = pick
 	appID := w.appID
 	w.withPortalParent(func(parent string) {
-		portalQueue() <- func() {
+		portalQueue().enqueue(func() {
 			bus := portalBus(appID)
 			if bus == 0 {
 				w.post(func() { w.finishColorPick(pick, 0, false) })
@@ -175,7 +175,7 @@ func (w *window) pickScreenColor(id uint32) {
 					return
 				}
 				awaited := pick.request
-				portalQueue() <- func() {
+				portalQueue().enqueue(func() {
 					reply := portalCall(bus, globalShortcutPath, screenshotPortalIface, "PickColor",
 						gVariantNewString(cstr(parent)), portalOptions(token))
 					request := ""
@@ -204,9 +204,9 @@ func (w *window) pickScreenColor(id uint32) {
 							w.finishColorPick(pick, 0, false)
 						}
 					})
-				}
+				})
 			})
-		}
+		})
 	})
 }
 
@@ -281,6 +281,6 @@ func (w *window) cancelColorPick() {
 	bus, path := pick.bus, pick.request
 	w.finishColorPick(pick, 0, false)
 	if bus != 0 && path != "" {
-		portalQueue() <- func() { gVariantUnrefNonZero(portalCall(bus, path, globalRequestIface, "Close")) }
+		portalQueue().enqueue(func() { gVariantUnrefNonZero(portalCall(bus, path, globalRequestIface, "Close")) })
 	}
 }

@@ -117,16 +117,16 @@ func (w *window) permission(id uint32, r driver.PermissionRequest) {
 	appID := w.appID
 	if r.Command != driver.PermissionAsk {
 		// PermissionCheck and PermissionGuide (Linux has no settings page to guide to).
-		portalQueue() <- func() {
+		portalQueue().enqueue(func() {
 			status := ctrl.check(name)
 			w.dispatchPermission(id, status)
-		}
+		})
 		return
 	}
 
 	// PermissionAsk: run portal prompt off the GTK main thread, subscribing to
 	// Request::Response on the GTK main thread before invoking the portal call.
-	portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		if name == driver.PermissionMicrophone {
 			if status, skip := ctrl.shouldSkipMicrophonePrompt(); skip {
 				w.dispatchPermission(id, status)
@@ -150,12 +150,12 @@ func (w *window) permission(id uint32, r driver.PermissionRequest) {
 			}
 			pending := registerLinuxPermission(w, id, name, ctrl, bus, expected)
 			if pending == nil {
-				portalQueue() <- func() {
+				portalQueue().enqueue(func() {
 					w.dispatchPermission(id, resolvePermissionAskError(ctrl, name, errors.New("could not subscribe to portal response")))
-				}
+				})
 				return
 			}
-			portalQueue() <- func() {
+			portalQueue().enqueue(func() {
 				var (
 					reply uintptr
 					err   error
@@ -179,9 +179,9 @@ func (w *window) permission(id uint32, r driver.PermissionRequest) {
 				if actual != "" && actual != expected {
 					w.post(func() { rebindLinuxPermission(pending.key, actual) })
 				}
-			}
+			})
 		})
-	}
+	})
 }
 
 func resolvePermissionAskError(ctrl *linuxPermissionController, name string, err error) int {
@@ -216,7 +216,7 @@ func (w *window) closePermissions() {
 		}
 		if req.bus != 0 && req.request != "" {
 			bus, path := req.bus, req.request
-			portalQueue() <- func() { gVariantUnrefNonZero(portalCall(bus, path, portalRequestIface, "Close")) }
+			portalQueue().enqueue(func() { gVariantUnrefNonZero(portalCall(bus, path, portalRequestIface, "Close")) })
 		}
 	}
 }
@@ -253,7 +253,7 @@ func cancelLinuxPermission(key uintptr, closeRemote bool) {
 	}
 	if closeRemote && req.bus != 0 && req.request != "" {
 		bus, path := req.bus, req.request
-		portalQueue() <- func() { gVariantUnrefNonZero(portalCall(bus, path, portalRequestIface, "Close")) }
+		portalQueue().enqueue(func() { gVariantUnrefNonZero(portalCall(bus, path, portalRequestIface, "Close")) })
 	}
 }
 
@@ -291,7 +291,7 @@ func permissionPortalResponse(conn, sender, path, iface, signal, params, data ui
 	if params != 0 && gVariantNChildren(params) >= 1 {
 		code = portalTupleUint32(params, 0)
 	}
-	portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		var status int
 		if req.name == driver.PermissionCamera {
 			status = req.ctrl.resolveCameraAskResponse(code, nil)
@@ -299,7 +299,7 @@ func permissionPortalResponse(conn, sender, path, iface, signal, params, data ui
 			status = req.ctrl.resolveMicrophoneAskResponse(code, nil)
 		}
 		req.w.dispatchPermission(req.id, status)
-	}
+	})
 }
 
 // linuxRealPermissionBackend implements linuxPermissionBackend over GDBus and

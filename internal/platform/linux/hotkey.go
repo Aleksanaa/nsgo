@@ -311,20 +311,12 @@ func (x *x11HotKeys) match(ev unsafe.Pointer) (uint32, bool) {
 // portalQueue runs the portal's calls in order, off the main thread: the bus starts the portal as the first call reaches it, which can take seconds.
 var (
 	portalQueueOnce sync.Once
-	portalQueueVal  chan func()
+	portalQueueVal  *dbusQueue
 )
 
-func portalQueue() chan func() {
+func portalQueue() *dbusQueue {
 	portalQueueOnce.Do(func() {
-		portalQueueVal = func() chan func() {
-			ch := make(chan func(), 16)
-			go func() {
-				for fn := range ch {
-					fn()
-				}
-			}()
-			return ch
-		}()
+		portalQueueVal = newDBusQueue()
 	})
 	return portalQueueVal
 }
@@ -427,7 +419,7 @@ func (w *window) applyHotKeys(keys []driver.KeyBinding) {
 	w.hotKeys = state
 	bindGlobalHotKeys()
 	appID := w.appID
-	portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		bus := portalBus(appID)
 		if bus == 0 {
 			w.post(func() {
@@ -451,7 +443,7 @@ func (w *window) applyHotKeys(keys []driver.KeyBinding) {
 			}
 			w.callHotKeyPortal(state, "CreateSession", func() []uintptr { return []uintptr{portalCreateOptions(token)} })
 		})
-	}
+	})
 }
 
 func (w *window) hotKeyStates(state *globalHotKeys, status driver.HotKeyState) {
@@ -480,7 +472,7 @@ func (w *window) awaitHotKeyResponse(state *globalHotKeys, stage globalHotKeySta
 // callHotKeyPortal calls a GlobalShortcuts method for state on portalQueue's thread, with the arguments args makes there. A call that fails ends state's shortcuts, and a request at a path other than the one awaited is awaited instead.
 func (w *window) callHotKeyPortal(state *globalHotKeys, method string, args func() []uintptr) {
 	bus, awaited := state.bus, state.request
-	portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		reply := portalCall(bus, globalShortcutPath, globalShortcutIface, method, args()...)
 		request := ""
 		if reply != 0 {
@@ -513,7 +505,7 @@ func (w *window) callHotKeyPortal(state *globalHotKeys, method string, args func
 				w.closeHotKeys()
 			}
 		})
-	}
+	})
 }
 
 func subscribeGlobalHotKeyResponse(state *globalHotKeys, w *window) uint32 {
@@ -544,7 +536,7 @@ func (w *window) closeHotKeys() {
 	if bus == 0 || path == "" {
 		return
 	}
-	portalQueue() <- func() { gVariantUnrefNonZero(portalCall(bus, path, iface, "Close")) }
+	portalQueue().enqueue(func() { gVariantUnrefNonZero(portalCall(bus, path, iface, "Close")) })
 }
 
 func globalHotKeyResponse(conn, sender, path, iface, signal, params, data uintptr) {

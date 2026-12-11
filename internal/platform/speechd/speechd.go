@@ -63,13 +63,25 @@ func Available() bool {
 	return err == nil || network == "tcp"
 }
 
+// errDisconnected marks a command failure caused by a broken or closed socket
+// rather than an SSIP refusal from a live daemon.
+var errDisconnected = errors.New("speech-dispatcher connection lost")
+
 // client is the process's connection, made at the first request.
-var client = &conn{jobs: make(chan func(), 64)}
+var client = newConn()
+
+func newConn() *conn {
+	return &conn{jobs: make(chan func(), 64)}
+}
 
 // Handle carries out an ItemSpeak of utterance or request id, reporting EventSpeak through dispatch, on any goroutine.
 func Handle(id uint32, r driver.SpeakRequest, dispatch func(driver.Event)) {
-	client.once.Do(func() { go client.work() })
-	client.jobs <- func() { client.handle(id, r, dispatch) }
+	client.enqueue(id, r, dispatch)
+}
+
+func (c *conn) enqueue(id uint32, r driver.SpeakRequest, dispatch func(driver.Event)) {
+	c.once.Do(func() { go c.work() })
+	c.jobs <- func() { c.handle(id, r, dispatch) }
 }
 
 // conn is a connection to the daemon and the utterances it speaks.
@@ -80,8 +92,12 @@ type conn struct {
 	c       net.Conn
 	w       *bufio.Writer
 	replies chan reply
-	// mu guards what the reader reports to: the utterance speaking, by the daemon's message ID, and the ends of messages it heard before their IDs came back.
+	// mu guards state shared with the reader goroutine: the live connection
+	// (cleared on read error so connect dials again), the utterance speaking
+	// by the daemon's message ID, and ends of messages heard before their IDs
+	// came back.
 	mu       sync.Mutex
+	live     net.Conn
 	speaking *utterance
 	early    map[int]string
 }
@@ -116,20 +132,46 @@ func (c *conn) handle(id uint32, r driver.SpeakRequest, dispatch func(driver.Eve
 		}
 		return
 	}
-	if err := c.connect(); err != nil {
-		log.Printf("nsgo: speak: %v", err)
-		report(driver.SpeakEvent{Error: driver.SpeakUnavailable})
-		return
-	}
 	switch r.Command {
 	case driver.SpeakStart:
 		c.stop()
-		code := c.speak(id, r, dispatch)
+		if err := c.connect(); err != nil {
+			log.Printf("nsgo: speak: %v", err)
+			report(driver.SpeakEvent{Error: driver.SpeakUnavailable})
+			return
+		}
+		code, err := c.speak(id, r, dispatch)
+		if errors.Is(err, errDisconnected) {
+			// The connection dropped before any text was sent; reconnect once and retry.
+			if cerr := c.connect(); cerr != nil {
+				log.Printf("nsgo: speak: %v", cerr)
+				report(driver.SpeakEvent{Error: driver.SpeakUnavailable})
+				return
+			}
+			code, err = c.speak(id, r, dispatch)
+		}
+		if err != nil {
+			log.Printf("nsgo: speak: %v", err)
+			code = driver.SpeakFailed
+		}
 		if code != "" {
 			report(driver.SpeakEvent{Error: code})
 		}
 	case driver.SpeakVoices:
+		if err := c.connect(); err != nil {
+			log.Printf("nsgo: speak: %v", err)
+			report(driver.SpeakEvent{Error: driver.SpeakUnavailable})
+			return
+		}
 		voices, err := c.voices()
+		if errors.Is(err, errDisconnected) {
+			if cerr := c.connect(); cerr != nil {
+				log.Printf("nsgo: speak: %v", cerr)
+				report(driver.SpeakEvent{Error: driver.SpeakUnavailable})
+				return
+			}
+			voices, err = c.voices()
+		}
 		if err != nil {
 			log.Printf("nsgo: speak: %v", err)
 		}
@@ -140,7 +182,13 @@ func (c *conn) handle(id uint32, r driver.SpeakRequest, dispatch func(driver.Eve
 // connect connects to the daemon, starting it where it does not listen, once, and again after the daemon went.
 func (c *conn) connect() error {
 	if c.c != nil {
-		return nil
+		c.mu.Lock()
+		alive := c.live == c.c
+		c.mu.Unlock()
+		if alive {
+			return nil
+		}
+		c.close()
 	}
 	network, addr := address()
 	nc, err := net.Dial(network, addr)
@@ -162,6 +210,10 @@ func (c *conn) connect() error {
 		return fmt.Errorf("cannot reach speech-dispatcher: %w", err)
 	}
 	c.c, c.w, c.replies = nc, bufio.NewWriter(nc), make(chan reply, 1)
+	c.mu.Lock()
+	c.live = nc
+	c.early = nil
+	c.mu.Unlock()
 	go c.read(nc, c.replies)
 	for _, cmd := range []string{"SET self CLIENT_NAME " + clientName(), "SET self NOTIFICATION END on", "SET self NOTIFICATION CANCEL on"} {
 		if r, err := c.command(cmd); err != nil || r.code/100 != 2 {
@@ -189,37 +241,53 @@ func clientName() string {
 
 // close drops the connection, which the next request makes again.
 func (c *conn) close() {
-	if c.c != nil {
-		c.c.Close()
+	nc := c.c
+	c.c, c.w, c.replies = nil, nil, nil
+	var u *utterance
+	if nc != nil {
+		c.mu.Lock()
+		if c.live == nc {
+			c.live = nil
+			u = c.speaking
+			c.speaking = nil
+		}
+		c.mu.Unlock()
+		nc.Close()
 	}
-	c.c, c.w = nil, nil
+	if u != nil {
+		u.dispatch(driver.Event{Kind: driver.EventSpeak, Count: u.id, Data: &driver.SpeakEvent{Error: driver.SpeakFailed}})
+	}
 }
 
 // command sends one command and waits for its reply.
 func (c *conn) command(line string, data ...string) (reply, error) {
 	if c.c == nil {
-		return reply{}, errors.New("not connected")
+		return reply{}, fmt.Errorf("%w: not connected", errDisconnected)
 	}
 	c.w.WriteString(line + "\r\n")
 	if err := c.w.Flush(); err != nil {
 		c.close()
-		return reply{}, err
+		return reply{}, fmt.Errorf("%w: %v", errDisconnected, err)
 	}
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
 	select {
 	case r, ok := <-c.replies:
 		if !ok {
 			c.close()
-			return reply{}, errors.New("speech-dispatcher closed the connection")
+			return reply{}, fmt.Errorf("%w: speech-dispatcher closed the connection", errDisconnected)
 		}
 		return r, nil
-	case <-time.After(5 * time.Second):
+	case <-timer.C:
 		c.close()
-		return reply{}, errors.New("speech-dispatcher did not answer")
+		return reply{}, fmt.Errorf("%w: speech-dispatcher did not answer", errDisconnected)
 	}
 }
 
 // speak has the daemon speak r, reporting its end once the daemon does, or answers why it cannot, a driver Speak error.
-func (c *conn) speak(id uint32, r driver.SpeakRequest, dispatch func(driver.Event)) string {
+// A non-nil error wrapping errDisconnected means the socket dropped before any text was sent, so the caller may reconnect once and retry.
+func (c *conn) speak(id uint32, r driver.SpeakRequest, dispatch func(driver.Event)) (string, error) {
+	nc := c.c
 	settings := []string{
 		// The daemon reads a language as its primary subtag and, from 0.11, a region.
 		"SET self LANGUAGE " + strings.ToLower(driver.LanguageTag(r.Lang)),
@@ -233,18 +301,20 @@ func (c *conn) speak(id uint32, r driver.SpeakRequest, dispatch func(driver.Even
 		rep, err := c.command(cmd)
 		switch {
 		case err != nil:
-			log.Printf("nsgo: speak: %v", err)
-			return driver.SpeakFailed
+			return "", err
 		case rep.code/100 == 2:
 		case strings.HasPrefix(cmd, "SET self SYNTHESIS_VOICE"):
-			return driver.SpeakVoiceUnavailable
+			return driver.SpeakVoiceUnavailable, nil
 		case strings.HasPrefix(cmd, "SET self LANGUAGE"):
-			return driver.SpeakLanguageUnavailable
+			return driver.SpeakLanguageUnavailable, nil
 		}
 	}
 	rep, err := c.command("SPEAK")
-	if err != nil || rep.code != 230 {
-		return driver.SpeakFailed
+	if err != nil {
+		return "", err
+	}
+	if rep.code != 230 {
+		return driver.SpeakFailed, nil
 	}
 	// The text's lines, a line of one dot doubled, then a line of one dot.
 	var b strings.Builder
@@ -257,23 +327,30 @@ func (c *conn) speak(id uint32, r driver.SpeakRequest, dispatch func(driver.Even
 	b.WriteString(".")
 	rep, err = c.command(b.String())
 	if err != nil || rep.code != 225 || len(rep.lines) < 2 {
-		return driver.SpeakFailed
+		return driver.SpeakFailed, nil
 	}
 	msg, err := strconv.Atoi(rep.lines[0])
 	if err != nil {
-		return driver.SpeakFailed
+		return driver.SpeakFailed, nil
 	}
 	u := &utterance{id: id, msg: msg, dispatch: dispatch}
 	c.mu.Lock()
-	c.speaking = u
 	ended, early := c.early[msg]
 	// What came early of the messages before is of no one now.
 	c.early = nil
+	alive := c.live == nc
+	if !early && alive {
+		c.speaking = u
+	}
 	c.mu.Unlock()
 	if early {
-		c.ended(msg, ended)
+		u.dispatch(driver.Event{Kind: driver.EventSpeak, Count: u.id, Data: &driver.SpeakEvent{Stopped: ended == "cancel"}})
+		return "", nil
 	}
-	return ""
+	if !alive {
+		return driver.SpeakFailed, nil
+	}
+	return "", nil
 }
 
 // stop cancels the utterance speaking, which reports itself stopped.
@@ -294,8 +371,11 @@ func (c *conn) stop() {
 // voices lists the output module's voices: a name, a language and a variant to a line.
 func (c *conn) voices() ([]driver.Voice, error) {
 	rep, err := c.command("LIST SYNTHESIS_VOICES")
-	if err != nil || rep.code/100 != 2 {
-		return nil, fmt.Errorf("speech-dispatcher lists no voices: %v %v", rep.lines, err)
+	if err != nil {
+		return nil, err
+	}
+	if rep.code/100 != 2 {
+		return nil, fmt.Errorf("speech-dispatcher lists no voices: %v", rep.lines)
 	}
 	var voices []driver.Voice
 	for _, line := range rep.lines[:len(rep.lines)-1] {
@@ -320,8 +400,12 @@ func (c *conn) read(nc net.Conn, replies chan<- reply) {
 		line, err := r.ReadString('\n')
 		if err != nil {
 			c.mu.Lock()
-			u := c.speaking
-			c.speaking = nil
+			var u *utterance
+			if c.live == nc {
+				c.live = nil
+				u = c.speaking
+				c.speaking = nil
+			}
 			c.mu.Unlock()
 			if u != nil {
 				u.dispatch(driver.Event{Kind: driver.EventSpeak, Count: u.id, Data: &driver.SpeakEvent{Error: driver.SpeakFailed}})
@@ -347,9 +431,9 @@ func (c *conn) read(nc net.Conn, replies chan<- reply) {
 			if msg, err := strconv.Atoi(block[0]); err == nil && len(block) == 3 {
 				switch code {
 				case 702: // END
-					c.ended(msg, "end")
+					c.ended(nc, msg, "end")
 				case 703: // CANCELED
-					c.ended(msg, "cancel")
+					c.ended(nc, msg, "cancel")
 				}
 			}
 			continue
@@ -359,8 +443,12 @@ func (c *conn) read(nc net.Conn, replies chan<- reply) {
 }
 
 // ended reports that message msg ended, as how says: "end" or "cancel".
-func (c *conn) ended(msg int, how string) {
+func (c *conn) ended(nc net.Conn, msg int, how string) {
 	c.mu.Lock()
+	if c.live != nc {
+		c.mu.Unlock()
+		return
+	}
 	u := c.speaking
 	if u == nil || u.msg != msg {
 		if u == nil {

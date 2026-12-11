@@ -104,7 +104,7 @@ func (c *portalLogin) next() {
 		if c.closed.Load() {
 			return
 		}
-		portalQueue() <- func() {
+		portalQueue().enqueue(func() {
 			if c.closed.Load() {
 				return
 			}
@@ -133,7 +133,7 @@ func (c *portalLogin) next() {
 				if c.watch == 0 {
 					c.watch = gDBusConnectionSignalSubscribe(bus, cstr("org.freedesktop.DBus"), cstr("org.freedesktop.DBus"), cstr("NameOwnerChanged"), cstr("/org/freedesktop/DBus"), cstr(portalDesktopName), 0, cbLoginPortalOwner, c.root.handle, 0)
 				}
-				portalQueue() <- func() {
+				portalQueue().enqueue(func() {
 					if c.closed.Load() {
 						return
 					}
@@ -168,9 +168,9 @@ func (c *portalLogin) next() {
 							c.finish(serial, errors.New("could not subscribe to the Background portal"))
 						}
 					})
-				}
+				})
 			})
-		}
+		})
 	}
 	if r.owner == nil || r.owner.closing.Load() {
 		send("")

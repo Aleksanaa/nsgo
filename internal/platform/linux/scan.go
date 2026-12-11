@@ -274,7 +274,7 @@ func (w *window) openCamera(sc *codeScanner) {
 // accessCamera asks the desktop portal for access to the camera for sc, whose Response (scanPortalResponse) opens its stream.
 func (w *window) accessCamera(sc *codeScanner) {
 	appID := w.appID
-	portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		bus := portalBus(appID)
 		if bus == 0 {
 			w.post(func() { w.finishScanner(sc, nil, "the desktop camera portal is unavailable") })
@@ -297,16 +297,16 @@ func (w *window) accessCamera(sc *codeScanner) {
 				w.finishScanner(sc, nil, "the desktop camera portal is unavailable")
 				return
 			}
-			portalQueue() <- func() {
+			portalQueue().enqueue(func() {
 				reply := portalCall(bus, globalShortcutPath, cameraPortalIface, "AccessCamera", portalOptions(token))
 				if reply == 0 {
 					w.post(func() { w.finishScanner(sc, nil, "the desktop camera portal is unavailable") })
 					return
 				}
 				gVariantUnref(reply)
-			}
+			})
 		})
-	}
+	})
 }
 
 // scanPortalResponse handles org.freedesktop.portal.Request.Response for AccessCamera.
@@ -329,7 +329,7 @@ func scanPortalResponse(conn, sender, path, iface, signal, params, data uintptr)
 		return
 	}
 	bus := sc.bus
-	portalQueue() <- func() {
+	portalQueue().enqueue(func() {
 		fd := openPipeWireRemote(bus)
 		if fd < 0 {
 			w.post(func() { w.finishScanner(sc, nil, "failed to open camera stream") })
@@ -344,7 +344,7 @@ func scanPortalResponse(conn, sender, path, iface, signal, params, data uintptr)
 		}) {
 			syscall.Close(int(fd))
 		}
-	}
+	})
 }
 
 // openPipeWireRemote calls org.freedesktop.portal.Camera.OpenPipeWireRemote and returns the PipeWire fd, or -1 on error.
