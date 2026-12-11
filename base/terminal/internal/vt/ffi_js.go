@@ -107,6 +107,8 @@ func call(fn uintptr, args ...uintptr) uintptr {
 	}
 	if name == "ghostty_row_get" {
 		jsArgs[0] = js.Global().Get("BigInt").Invoke(strconv.FormatUint(uint64(values[0]), 10))
+	} else if name == "ghostty_kitty_graphics_animation_tick" {
+		jsArgs[1] = js.Global().Get("BigInt").Invoke(strconv.FormatUint(uint64(values[1]), 10))
 	}
 	result := function.Invoke(jsArgs...)
 	scope.copyBack()
@@ -131,16 +133,12 @@ func registerFunc(pointer any, fn uintptr) {
 		*f = func(t uintptr, value point, out *GridRef) int32 {
 			return int32(call(fn, t, uintptr(unsafe.Pointer(&value)), uintptr(unsafe.Pointer(out))))
 		}
+	case *func(uintptr, cString) int32:
+		*f = func(event uintptr, value cString) int32 {
+			return int32(call(fn, event, uintptr(unsafe.Pointer(&value))))
+		}
 	case *func(uintptr, mousePosition):
 		*f = func(event uintptr, value mousePosition) { call(fn, event, uintptr(unsafe.Pointer(&value))) }
-	case *func(uintptr, uintptr, selectionFormatOptions, *uintptr, *uintptr) int32:
-		*f = func(t, alloc uintptr, value selectionFormatOptions, out, n *uintptr) int32 {
-			return int32(call(fn, t, alloc, uintptr(unsafe.Pointer(&value)), uintptr(unsafe.Pointer(out)), uintptr(unsafe.Pointer(n))))
-		}
-	case *func(uintptr, *uintptr, uintptr, formatterOptions) int32:
-		*f = func(alloc uintptr, out *uintptr, t uintptr, value formatterOptions) int32 {
-			return int32(call(fn, alloc, uintptr(unsafe.Pointer(out)), t, uintptr(unsafe.Pointer(&value))))
-		}
 	default:
 		panic(fmt.Sprintf("vt: no WebAssembly function adapter for %T", pointer))
 	}
@@ -218,5 +216,5 @@ func setupPlatform() {
 		writeForeignBytes(data, bytes)
 		return 1
 	})
-	call(fnSysSet, 3 /* GHOSTTY_SYS_OPT_RANDOM_SECURE */, callback)
+	call(fnSysSet, sysRandomSecure, callback)
 }

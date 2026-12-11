@@ -27,11 +27,11 @@ var (
 	fnRenderStateGet, fnRowIteratorNew, fnRowIteratorFree, fnRowIteratorNext, fnRowGet,
 	fnRowCellsNew, fnRowCellsFree, fnRowCellsSelect, fnRowCellsGet uintptr
 
-	fnKeyEncoderNew, fnKeyEncoderFree, fnKeyEncoderSetopt, fnKeyEncoderSetoptFromTerminal, fnKeyEncoderEncode,
+	fnKeyEncoderNew, fnKeyEncoderFree, fnKeyEncoderSet, fnKeyEncoderSetFromTerminal, fnKeyEncoderEncode,
 	fnKeyEventNew, fnKeyEventFree, fnKeyEventSetAction, fnKeyEventSetKey, fnKeyEventSetMods,
-	fnKeyEventSetConsumedMods, fnKeyEventSetComposing, fnKeyEventSetUTF8, fnKeyEventSetUnshifted uintptr
+	fnKeyEventSetConsumedMods, fnKeyEventSetComposing, fnKeyEventSetUnshifted uintptr
 
-	fnMouseEncoderNew, fnMouseEncoderFree, fnMouseEncoderSetopt, fnMouseEncoderSetoptFromTerminal,
+	fnMouseEncoderNew, fnMouseEncoderFree, fnMouseEncoderSet, fnMouseEncoderSetFromTerminal,
 	fnMouseEncoderReset, fnMouseEncoderEncode, fnMouseEventNew, fnMouseEventFree, fnMouseEventSetAction,
 	fnMouseEventSetButton, fnMouseEventClearButton, fnMouseEventSetMods uintptr
 
@@ -40,15 +40,16 @@ var (
 	fnGestureNew, fnGestureFree, fnGestureReset, fnGestureGet, fnGestureEventNew, fnGestureEventFree,
 	fnGestureEventSet, fnGestureEvent, fnSelectAll uintptr
 
-	fnGridRefHyperlinkURI, fnGridRefGraphemes, fnGridRefCell, fnGridRefRow, fnRowData, fnTypeJSON, fnFormatterFormatAlloc, fnFormatterFree uintptr
+	fnGridRefHyperlinkURI, fnGridRefGraphemes, fnGridRefCell, fnGridRefRow, fnRowData, fnTypeJSON,
+	fnFormatterTerminalNew, fnFormatterSet, fnFormatterFormatAlloc, fnFormatterFree uintptr
 
-	fnSearchNew, fnSearchFree, fnSearchSet, fnSearchGet, fnSearchFeed, fnSearchTick, fnPointFromGridRef uintptr
+	fnSearchNew, fnSearchFree, fnSearchSet, fnSearchGet, fnSearchFeed, fnSearchTick, fnSearchSelectNext, fnSearchSelectPrev, fnPointFromGridRef uintptr
 
-	fnKittyGet, fnKittyImage, fnKittyImageGet, fnPlacementIteratorNew, fnPlacementIteratorFree,
+	fnKittyGet, fnKittyAnimationTick, fnKittyImage, fnKittyImageGet, fnPlacementIteratorNew, fnPlacementIteratorFree,
 	fnPlacementNext, fnPlacementGet, fnPlacementRenderInfo, fnSysSet, fnAlloc uintptr
 
 	// Bound with registerFunc below: they take structs or floats.
-	fnTerminalScrollViewport, fnTerminalGridRef, fnMouseEventSetPosition, fnSelectionFormatAlloc, fnFormatterTerminalNew uintptr
+	fnTerminalScrollViewport, fnTerminalGridRef, fnKeyEventSetUTF8, fnMouseEventSetPosition uintptr
 )
 
 // Functions taking structs or floats by value, which purego passes as the
@@ -56,9 +57,8 @@ var (
 var (
 	terminalScrollViewport func(t uintptr, v scrollViewport)
 	terminalGridRef        func(t uintptr, p point, out *GridRef) int32
+	keyEventSetUTF8        func(ev uintptr, utf8 cString) int32
 	mouseEventSetPosition  func(ev uintptr, pos mousePosition)
-	selectionFormatAlloc   func(t uintptr, alloc uintptr, opts selectionFormatOptions, out *uintptr, n *uintptr) int32
-	formatterTerminalNew   func(alloc uintptr, out *uintptr, t uintptr, opts formatterOptions) int32
 )
 
 var symbols = []struct {
@@ -92,8 +92,8 @@ var symbols = []struct {
 	{"ghostty_render_state_row_cells_get", &fnRowCellsGet},
 	{"ghostty_key_encoder_new", &fnKeyEncoderNew},
 	{"ghostty_key_encoder_free", &fnKeyEncoderFree},
-	{"ghostty_key_encoder_setopt", &fnKeyEncoderSetopt},
-	{"ghostty_key_encoder_setopt_from_terminal", &fnKeyEncoderSetoptFromTerminal},
+	{"ghostty_key_encoder_set", &fnKeyEncoderSet},
+	{"ghostty_key_encoder_set_from_terminal", &fnKeyEncoderSetFromTerminal},
 	{"ghostty_key_encoder_encode", &fnKeyEncoderEncode},
 	{"ghostty_key_event_new", &fnKeyEventNew},
 	{"ghostty_key_event_free", &fnKeyEventFree},
@@ -106,8 +106,8 @@ var symbols = []struct {
 	{"ghostty_key_event_set_unshifted_codepoint", &fnKeyEventSetUnshifted},
 	{"ghostty_mouse_encoder_new", &fnMouseEncoderNew},
 	{"ghostty_mouse_encoder_free", &fnMouseEncoderFree},
-	{"ghostty_mouse_encoder_setopt", &fnMouseEncoderSetopt},
-	{"ghostty_mouse_encoder_setopt_from_terminal", &fnMouseEncoderSetoptFromTerminal},
+	{"ghostty_mouse_encoder_set", &fnMouseEncoderSet},
+	{"ghostty_mouse_encoder_set_from_terminal", &fnMouseEncoderSetFromTerminal},
 	{"ghostty_mouse_encoder_reset", &fnMouseEncoderReset},
 	{"ghostty_mouse_encoder_encode", &fnMouseEncoderEncode},
 	{"ghostty_mouse_event_new", &fnMouseEventNew},
@@ -127,6 +127,7 @@ var symbols = []struct {
 	{"ghostty_selection_gesture_reset", &fnGestureReset},
 	{"ghostty_selection_gesture_get", &fnGestureGet},
 	{"ghostty_kitty_graphics_get", &fnKittyGet},
+	{"ghostty_kitty_graphics_animation_tick", &fnKittyAnimationTick},
 	{"ghostty_kitty_graphics_image", &fnKittyImage},
 	{"ghostty_kitty_graphics_image_get", &fnKittyImageGet},
 	{"ghostty_kitty_graphics_placement_iterator_new", &fnPlacementIteratorNew},
@@ -141,7 +142,6 @@ var symbols = []struct {
 	{"ghostty_selection_gesture_event_set", &fnGestureEventSet},
 	{"ghostty_selection_gesture_event", &fnGestureEvent},
 	{"ghostty_terminal_select_all", &fnSelectAll},
-	{"ghostty_terminal_selection_format_alloc", &fnSelectionFormatAlloc},
 	{"ghostty_grid_ref_hyperlink_uri", &fnGridRefHyperlinkURI},
 	{"ghostty_grid_ref_graphemes", &fnGridRefGraphemes},
 	{"ghostty_grid_ref_cell", &fnGridRefCell},
@@ -149,6 +149,7 @@ var symbols = []struct {
 	{"ghostty_row_get", &fnRowData},
 	{"ghostty_type_json", &fnTypeJSON},
 	{"ghostty_formatter_terminal_new", &fnFormatterTerminalNew},
+	{"ghostty_formatter_set", &fnFormatterSet},
 	{"ghostty_formatter_format_alloc", &fnFormatterFormatAlloc},
 	{"ghostty_formatter_free", &fnFormatterFree},
 	{"ghostty_search_new", &fnSearchNew},
@@ -157,6 +158,8 @@ var symbols = []struct {
 	{"ghostty_search_get", &fnSearchGet},
 	{"ghostty_search_feed", &fnSearchFeed},
 	{"ghostty_search_tick", &fnSearchTick},
+	{"ghostty_search_select_next", &fnSearchSelectNext},
+	{"ghostty_search_select_prev", &fnSearchSelectPrev},
 	{"ghostty_terminal_point_from_grid_ref", &fnPointFromGridRef},
 }
 
@@ -188,9 +191,8 @@ func load(path string) error {
 	}
 	registerFunc(&terminalScrollViewport, fnTerminalScrollViewport)
 	registerFunc(&terminalGridRef, fnTerminalGridRef)
+	registerFunc(&keyEventSetUTF8, fnKeyEventSetUTF8)
 	registerFunc(&mouseEventSetPosition, fnMouseEventSetPosition)
-	registerFunc(&selectionFormatAlloc, fnSelectionFormatAlloc)
-	registerFunc(&formatterTerminalNew, fnFormatterTerminalNew)
 	makeCallbacks()
 	setupPlatform()
 	decodePNG()
@@ -216,6 +218,7 @@ const (
 	IOError     Result = -5
 	Exceeded    Result = -6
 	Rejected    Result = -7
+	Unsupported Result = -8
 )
 
 func (r Result) Error() string {
@@ -234,6 +237,8 @@ func (r Result) Error() string {
 		return "libghostty-vt: limit exceeded"
 	case Rejected:
 		return "libghostty-vt: rejected"
+	case Unsupported:
+		return "libghostty-vt: unsupported"
 	}
 	return fmt.Sprintf("libghostty-vt: error %d", int32(r))
 }
@@ -320,10 +325,12 @@ var enums = []struct {
 	{"GhosttyKeyAction", "REPEAT", int64(KeyRepeat)},
 	{"GhosttyMouseAction", "MOTION", int64(MouseMotion)},
 	{"GhosttyMouseButton", "FIVE", WheelDown},
-	{"GhosttyRenderStateCursorVisualStyle", "BLOCK_HOLLOW", int64(CursorBlockHollow)},
+	{"GhosttyCursorStyle", "BLOCK_HOLLOW", int64(CursorBlockHollow)},
 	{"GhosttyRenderStateDirty", "FULL", int64(Full)},
 	{"GhosttyTerminalData", "KITTY_GRAPHICS", dataKittyGraphics},
+	{"GhosttyTerminalData", "SELECTION", dataSelection},
 	{"GhosttyTerminalData", "CURSOR_AT_PROMPT", dataCursorAtPrompt},
+	{"GhosttyTerminalOption", "SELECTION", optSelection},
 	{"GhosttyTerminalOption", "SEMANTIC_PROMPT", optSemanticPrompt},
 	{"GhosttySemanticPromptKind", "PROMPT_START", int64(SemanticPromptStart)},
 	{"GhosttySemanticPromptKind", "INPUT_START", int64(SemanticInputStart)},
@@ -337,6 +344,9 @@ var enums = []struct {
 	{"GhosttyKeyEncoderOption", "MODIFY_OTHER_KEYS_STATE_2", keyEncoderOptModifyOtherKeysState2},
 	{"GhosttyKeyEncoderOption", "KITTY_FLAGS", keyEncoderOptKittyFlags},
 	{"GhosttyKeyEncoderOption", "MACOS_OPTION_AS_ALT", keyEncoderOptMacOSOptionAsAlt},
+	{"GhosttyMouseEncoderOption", "SIZE", mouseEncoderOptSize},
+	{"GhosttyMouseEncoderOption", "ANY_BUTTON_PRESSED", mouseEncoderOptAnyButtonPressed},
+	{"GhosttyMouseEncoderOption", "TRACK_LAST_CELL", mouseEncoderOptTrackLastCell},
 	{"GhosttyOptionAsAlt", "TRUE", 1},
 	{"GhosttyCellSemanticContent", "INPUT", 1},
 	{"GhosttyTerminalData", "COLOR_FOREGROUND", dataColorFg},
@@ -350,9 +360,11 @@ var enums = []struct {
 	{"GhosttyRowSemanticPrompt", "PROMPT_CONTINUATION", int64(PromptContinuation)},
 	{"GhosttyRenderStateRowData", "RAW", rowDataRaw},
 	{"GhosttyKittyGraphicsPlacementData", "Z", placementZ},
+	{"GhosttyKittyGraphicsImageData", "PIXELS", imagePixels},
 	{"GhosttyKittyGraphicsImageData", "GENERATION", imageGeneration},
 	{"GhosttyKittyImageFormat", "GRAY", int64(ImageGray)},
 	{"GhosttySysOption", "DECODE_PNG", sysDecodePNG},
+	{"GhosttySysOption", "RANDOM_SECURE", sysRandomSecure},
 	{"GhosttyCellWide", "SPACER_HEAD", int64(SpacerHead)},
 	{"GhosttyStyleColorTag", "RGB", colorRGB},
 	{"GhosttySgrUnderline", "DASHED", UnderlineDashed},
@@ -360,19 +372,45 @@ var enums = []struct {
 	{"GhosttyPointTag", "VIEWPORT", 1},
 	{"GhosttyClipboardWriteResult", "UNSUPPORTED", 2},
 	{"GhosttySelectionGestureEventType", "DRAG", gestureDrag},
+	{"GhosttySelectionGestureData", "AUTOSCROLL", gestureDataAutoscroll},
+	{"GhosttySelectionGestureEventOption", "VIEWPORT", gestureOptViewport},
+	{"GhosttyFormatterOption", "EXTRAS", formatterOptExtras},
 	{"GhosttySearchStatus", "COMPLETE", int64(SearchComplete)},
-	{"GhosttySearchOption", "SELECT_PREV", searchOptSelectPrev},
+	{"GhosttySearchOption", "SELECT_SCROLL", searchOptSelectScroll},
 	{"GhosttySearchData", "VIEWPORT_MATCHES", searchDataViewportMatches},
 	{"GhosttySearchScroll", "NONE", searchScrollNone},
 	{"GhosttyPointTag", "SCREEN", pointScreen},
 }
 
 type fieldInfo struct {
-	Offset uintptr `json:"offset"`
-	Size   uintptr `json:"size"`
-	Type   string  `json:"type"`
-	Elem   string  `json:"elem"`
-	Count  uintptr `json:"count"`
+	Offset uintptr   `json:"offset"`
+	Size   uintptr   `json:"size"`
+	Type   string    `json:"type"`
+	Elem   fieldElem `json:"elem"`
+	Count  uintptr   `json:"count"`
+}
+
+// fieldElem decodes a manifest field's elem, which is a type name string or a
+// nested type object (such as a pointer element of an array).
+type fieldElem string
+
+func (e *fieldElem) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '"' {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		*e = fieldElem(s)
+		return nil
+	}
+	var nested struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(data, &nested); err != nil {
+		return err
+	}
+	*e = fieldElem(nested.Type)
+	return nil
 }
 
 type bitInfo struct {

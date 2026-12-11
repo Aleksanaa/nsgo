@@ -5,10 +5,44 @@ import (
 	"image/draw"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base/terminal/internal/vt"
 	"github.com/nsgo-dev/nsgo/core"
 )
+
+// minAnimationInterval bounds the shortest delay between Kitty animation redraws,
+// matching Ghostty's 120 Hz pacing floor so overdue or zero-delay frames cannot spin.
+const minAnimationInterval = 8 * time.Millisecond
+
+// animationNowMS converts now to milliseconds on a terminal-scoped monotonic
+// clock whose epoch stays fixed for the terminal's lifetime. Caller holds t.mu.
+func (t *Terminal) animationNowMS(now time.Time) uint64 {
+	if t.animEpoch.IsZero() {
+		t.animEpoch = now
+		return 0
+	}
+	if d := now.Sub(t.animEpoch); d > 0 {
+		if ms := uint64(d / time.Millisecond); ms > t.animLastMS {
+			t.animLastMS = ms
+		}
+	}
+	return t.animLastMS
+}
+
+// animationDelay returns the wait until nextMS on the same clock as epoch/nowMS,
+// accounting for any sub-millisecond remainder and clamping to minAnimationInterval.
+func animationDelay(now, epoch time.Time, nowMS, nextMS uint64) time.Duration {
+	if nextMS <= nowMS {
+		return minAnimationInterval
+	}
+	const maxDelayMS = uint64(math.MaxInt64 / time.Millisecond)
+	delta := time.Duration(min(nextMS-nowMS, maxDelayMS)) * time.Millisecond
+	if sub := now.Sub(epoch) - time.Duration(nowMS)*time.Millisecond; sub > 0 && sub < time.Millisecond {
+		delta -= sub
+	}
+	return max(delta, minAnimationInterval)
+}
 
 // graphic is a placement snapshot in canvas points, with source coordinates in image pixels. Pixels and placements advance together with the render state.
 type graphic struct {

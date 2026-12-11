@@ -364,3 +364,177 @@ func TestSearchRevealsScrollbackInSameFrame(t *testing.T) {
 		t.Fatal("search highlight used a newer viewport than its text snapshot")
 	}
 }
+
+// kittyAnimatedImage returns Kitty graphics sequences for a looping 2×2 RGBA
+// two-frame animation (frame 1 red for d1 ms, frame 2 green for d2 ms).
+func kittyAnimatedImage(id uint32, d1, d2 int) string {
+	return kittyImage(id, ",c=4,r=2", redImage...) +
+		fmt.Sprintf("\x1b_Ga=f,f=32,s=2,v=2,i=%d,z=%d,q=2;%s\x1b\\", id, d2, base64.StdEncoding.EncodeToString(greenImage)) +
+		fmt.Sprintf("\x1b_Ga=a,i=%d,r=1,z=%d,q=2\x1b\\", id, d1) +
+		fmt.Sprintf("\x1b_Ga=a,i=%d,s=3,q=2\x1b\\", id)
+}
+
+func TestTerminalGraphicsAnimation(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("uses deterministic manual clock")
+	}
+	term, _, app := graphicsView(t, Options{}, nil)
+	term.Feed([]byte(kittyAnimatedImage(21, 40, 60)))
+	app.Settle()
+
+	d, ops := imageOps(t, app)
+	if len(ops) != 1 {
+		t.Fatalf("initial image ops %d, want 1", len(ops))
+	}
+	if got := d.Image(&ops[0]).Pixels.RGBAAt(0, 0); got != (stdcolor.RGBA{255, 0, 0, 255}) {
+		t.Fatalf("initial frame pixel %v, want red", got)
+	}
+	if _, due := app.Clock.NextDue(); !due {
+		t.Fatal("playing animation scheduled no next frame timer")
+	}
+
+	// Halfway through the first frame: still red.
+	app.Advance(20 * time.Millisecond)
+	d, ops = imageOps(t, app)
+	if got := d.Image(&ops[0]).Pixels.RGBAAt(0, 0); got != (stdcolor.RGBA{255, 0, 0, 255}) {
+		t.Fatalf("mid-frame pixel %v, want red", got)
+	}
+
+	// At 40ms: advances to frame 2 (green).
+	app.Advance(20 * time.Millisecond)
+	d, ops = imageOps(t, app)
+	if got := d.Image(&ops[0]).Pixels.RGBAAt(0, 0); got != (stdcolor.RGBA{0, 255, 0, 255}) {
+		t.Fatalf("second frame pixel %v, want green", got)
+	}
+
+	// After 60ms more: loops back to frame 1 (red).
+	app.Advance(60 * time.Millisecond)
+	d, ops = imageOps(t, app)
+	if got := d.Image(&ops[0]).Pixels.RGBAAt(0, 0); got != (stdcolor.RGBA{255, 0, 0, 255}) {
+		t.Fatalf("looped frame pixel %v, want red", got)
+	}
+
+	// Stopping playback clears timer scheduling.
+	term.Feed([]byte("\x1b_Ga=a,i=21,s=1,q=2\x1b\\"))
+	app.Settle()
+	if _, due := app.Clock.NextDue(); due {
+		t.Fatal("stopped animation left a pending timer")
+	}
+}
+
+func TestTerminalGraphicsAnimationStopsWhenHiddenOrUnmounted(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("uses deterministic manual clock")
+	}
+	term := protocolTerminal(t, Options{})
+	ref := &Ref{}
+	var shown, hidden *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		shown = core.NewSignal(cx, true)
+		hidden = core.NewSignal(cx, false)
+		return core.Show{
+			When: shown.Get,
+			Then: func(*core.Scope) core.Node {
+				return core.View{
+					StyleFunc: func() core.Style {
+						s := core.Style{Width: core.Pct(100), Height: core.Pct(100)}
+						if hidden.Get() {
+							s.Display = core.DisplayNone
+						}
+						return s
+					},
+					Children: []core.Node{
+						View{Terminal: term, Ref: ref, TestID: "term", NoKeyBar: true, Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}},
+					},
+				}
+			},
+		}
+	}, nsgotest.Size(480, 240))
+	term.Feed([]byte("\x1b[?25l" + kittyAnimatedImage(22, 40, 60)))
+	app.Settle()
+
+	if _, due := app.Clock.NextDue(); !due {
+		t.Fatal("animation did not schedule a timer while visible")
+	}
+
+	// Hiding with DisplayNone cancels pending timers and stops ticking/redrawing.
+	draws := 0
+	ref.v.paintHook = func() { draws++ }
+	app.Post(func() { hidden.Set(true) })
+	app.Settle()
+	if _, due := app.Clock.NextDue(); due {
+		t.Fatal("hidden view kept an animation timer pending")
+	}
+	term.mu.Lock()
+	genWhileHidden := term.term.ImageGeneration(22)
+	term.mu.Unlock()
+	draws = 0
+	app.Advance(200 * time.Millisecond)
+	if draws != 0 {
+		t.Fatalf("hidden view drew %d times while hidden", draws)
+	}
+	term.mu.Lock()
+	genAfterHiddenAdvance := term.term.ImageGeneration(22)
+	term.mu.Unlock()
+	if genAfterHiddenAdvance != genWhileHidden {
+		t.Fatalf("animation ticked while hidden: gen %d -> %d", genWhileHidden, genAfterHiddenAdvance)
+	}
+
+	// Showing the view again resumes ticking and advances to frame 2 (green).
+	app.Post(func() { hidden.Set(false) })
+	app.Settle()
+	d, ops := imageOps(t, app)
+	if len(ops) != 1 || d.Image(&ops[0]).Pixels.RGBAAt(0, 0) != (stdcolor.RGBA{0, 255, 0, 255}) {
+		t.Fatalf("resumed view did not advance to green frame (ops=%d)", len(ops))
+	}
+	if _, due := app.Clock.NextDue(); !due {
+		t.Fatal("resumed view did not schedule next animation frame")
+	}
+
+	// Unmounting the view cancels pending timers and stops ticking/redrawing.
+	app.Post(func() { shown.Set(false) })
+	app.Settle()
+	if _, due := app.Clock.NextDue(); due {
+		t.Fatal("unmounted view kept an animation timer pending")
+	}
+	term.mu.Lock()
+	genWhileUnmounted := term.term.ImageGeneration(22)
+	term.mu.Unlock()
+	draws = 0
+	app.Advance(200 * time.Millisecond)
+	if draws != 0 {
+		t.Fatalf("unmounted view drew %d times", draws)
+	}
+	term.mu.Lock()
+	genAfterUnmountAdvance := term.term.ImageGeneration(22)
+	term.mu.Unlock()
+	if genAfterUnmountAdvance != genWhileUnmounted {
+		t.Fatalf("animation ticked while unmounted: gen %d -> %d", genWhileUnmounted, genAfterUnmountAdvance)
+	}
+}
+
+func TestTerminalGraphicsAnimationNoTimerWhenIdle(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("uses deterministic manual clock")
+	}
+	term, ref, app := graphicsView(t, Options{}, nil)
+	if _, due := app.Clock.NextDue(); due {
+		t.Fatal("idle terminal without images scheduled a timer")
+	}
+
+	term.Feed([]byte(kittyImage(23, ",c=4,r=2", redImage...)))
+	app.Settle()
+	if _, due := app.Clock.NextDue(); due {
+		t.Fatal("static Kitty image scheduled an animation timer")
+	}
+
+	draws := 0
+	ref.v.paintHook = func() { draws++ }
+	app.Advance(time.Second)
+	if draws != 0 {
+		t.Fatalf("static image redrew %d times without animation", draws)
+	}
+	if _, due := app.Clock.NextDue(); due {
+		t.Fatal("static image left a pending timer after advancing clock")
+	}
+}

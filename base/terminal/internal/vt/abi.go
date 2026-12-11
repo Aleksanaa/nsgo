@@ -40,9 +40,9 @@ func convertABI(dst, src []byte, name string, to, from manifest) {
 			continue
 		}
 		if f.Type == "array" {
-			a, b := abiSize(from, f.Elem), abiSize(to, d.Elem)
+			a, b := abiSize(from, string(f.Elem)), abiSize(to, string(d.Elem))
 			for i := range f.Count {
-				convertABI(out[i*b:(i+1)*b], in[i*a:(i+1)*a], f.Elem, to, from)
+				convertABI(out[i*b:(i+1)*b], in[i*a:(i+1)*a], string(f.Elem), to, from)
 			}
 		} else {
 			convertABI(out, in, f.Type, to, from)

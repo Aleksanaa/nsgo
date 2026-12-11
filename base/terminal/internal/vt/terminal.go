@@ -154,32 +154,33 @@ func terminalOf(id uintptr) *Terminal {
 
 // Terminal options and data (GhosttyTerminalOption, GhosttyTerminalData).
 const (
-	optUserdata            = 0
-	optWritePTY            = 1
-	optBell                = 2
-	optTitleChanged        = 5
-	optSize                = 6
-	optColorScheme         = 7
-	optDeviceAttributes    = 8
-	optColorForeground     = 11
-	optColorBackground     = 12
-	optColorCursor         = 13
-	optColorPalette        = 14
-	optKittyImageLimit     = 15
-	optDefaultCursorStyle  = 22
-	optDefaultCursorBlink  = 23
-	optPwdChanged          = 25
-	optClipboardWrite      = 26
-	optClipboardRead       = 38
-	optScrollbackMaxBytes  = 27
-	optDesktopNotification = 29
-	optProgressReport      = 30
-	optModeDefault         = 33
-	optMode                = 34
-	optTerminfoName        = 37
-	optResizePullBack      = 40
-	optRenderHold          = 41
-	optSemanticPrompt      = 42
+	optUserdata            = 1
+	optWritePTY            = 2
+	optBell                = 3
+	optTitleChanged        = 6
+	optSize                = 7
+	optColorScheme         = 8
+	optDeviceAttributes    = 9
+	optColorForeground     = 12
+	optColorBackground     = 13
+	optColorCursor         = 14
+	optColorPalette        = 15
+	optKittyImageLimit     = 16
+	optSelection           = 22
+	optDefaultCursorStyle  = 23
+	optDefaultCursorBlink  = 24
+	optPwdChanged          = 26
+	optClipboardWrite      = 27
+	optScrollbackMaxBytes  = 28
+	optDesktopNotification = 30
+	optProgressReport      = 31
+	optModeDefault         = 34
+	optMode                = 35
+	optTerminfoName        = 38
+	optClipboardRead       = 39
+	optResizePullBack      = 41
+	optRenderHold          = 42
+	optSemanticPrompt      = 43
 
 	dataCols           = 1
 	dataRows           = 2
@@ -192,10 +193,20 @@ const (
 	dataPwd            = 13
 	dataColorFg        = 18 // then the background, the cursor and the palette
 	dataColorFgDefault = 22 // the same, defaults alone
+	dataSelection      = 31
 	dataViewportActive = 32
 	dataMode           = 37
 	dataCursorAtPrompt = 39
 	dataMouseShape     = 41
+
+	formatterOptEmit      = 1
+	formatterOptUnwrap    = 2
+	formatterOptTrim      = 3
+	formatterOptSelection = 4
+	formatterOptExtras    = 5
+
+	// formatterExtrasVT is GHOSTTY_FORMATTER_EXTRAS_ALL without PALETTE.
+	formatterExtrasVT uint32 = 0xFFE
 )
 
 // NewTerminal makes a terminal of cols columns and rows rows.
@@ -486,7 +497,7 @@ func (t *Terminal) ScrollToRow(row int) {
 
 // CellAt returns the cell at column x of row y of the viewport.
 func (t *Terminal) CellAt(x, y int) (GridRef, bool) {
-	ref := GridRef{size: unsafe.Sizeof(GridRef{})}
+	var ref GridRef
 	p := point{tag: 1, x: uint16(max(0, min(x, 0xFFFF))), y: uint32(max(y, 0))}
 	return ref, terminalGridRef(t.h, p, &ref) == 0
 }
@@ -501,7 +512,7 @@ func (t *Terminal) SetResizePullBack(v bool) {
 // ScreenCellAt is CellAt in the rows of the screen and its scrollback, 0
 // the oldest, as ScreenRow numbers them.
 func (t *Terminal) ScreenCellAt(x, y int) (GridRef, bool) {
-	ref := GridRef{size: unsafe.Sizeof(GridRef{})}
+	var ref GridRef
 	p := point{tag: pointScreen, x: uint16(max(0, min(x, 0xFFFF))), y: uint32(max(y, 0))}
 	return ref, terminalGridRef(t.h, p, &ref) == 0
 }
@@ -632,33 +643,47 @@ func (t *Terminal) Hyperlink(ref GridRef) string {
 
 // SetSelection selects s, or nothing when s is nil.
 func (t *Terminal) SetSelection(s *Selection) {
-	t.set(21, unsafe.Pointer(s))
+	t.set(optSelection, unsafe.Pointer(s))
 }
 
 // ExtendSelection moves the selection's logical end to ref, keeping its
 // original anchor even for a reversed selection. Read a fresh snapshot:
 // grid references cannot be kept across output, scrolling or resizing.
 func (t *Terminal) ExtendSelection(ref GridRef) bool {
-	s := Selection{size: unsafe.Sizeof(Selection{})}
-	if t.get(31, unsafe.Pointer(&s)) != nil {
+	var s Selection
+	if t.get(dataSelection, unsafe.Pointer(&s)) != nil {
 		return false
 	}
 	s.end, s.rectangle = ref, false
-	return t.set(21, unsafe.Pointer(&s)) == nil
+	return t.set(optSelection, unsafe.Pointer(&s)) == nil
 }
 
 // SelectAll returns a selection of everything, scrollback included.
 func (t *Terminal) SelectAll() (Selection, bool) {
-	s := Selection{size: unsafe.Sizeof(Selection{})}
+	var s Selection
 	return s, ok(call(fnSelectAll, t.h, uintptr(unsafe.Pointer(&s))))
 }
 
 // SelectionText returns the text of the selection, with soft-wrapped lines
 // joined and trailing spaces trimmed, as Ghostty copies it.
 func (t *Terminal) SelectionText() (string, bool) {
+	var sel Selection
+	if t.get(dataSelection, unsafe.Pointer(&sel)) != nil {
+		return "", false
+	}
+	var f uintptr
+	if !ok(call(fnFormatterTerminalNew, 0, uintptr(unsafe.Pointer(&f)), t.h)) {
+		return "", false
+	}
+	defer call(fnFormatterFree, f)
+	yes := true
+	call(fnFormatterSet, f, formatterOptUnwrap, uintptr(unsafe.Pointer(&yes)))
+	call(fnFormatterSet, f, formatterOptTrim, uintptr(unsafe.Pointer(&yes)))
+	if !ok(call(fnFormatterSet, f, formatterOptSelection, uintptr(unsafe.Pointer(&sel)))) {
+		return "", false
+	}
 	var p, n uintptr
-	opts := selectionFormatOptions{size: unsafe.Sizeof(selectionFormatOptions{}), unwrap: true, trim: true}
-	if selectionFormatAlloc(t.h, 0, opts, &p, &n) != 0 {
+	if !ok(call(fnFormatterFormatAlloc, f, 0, uintptr(unsafe.Pointer(&p)), uintptr(unsafe.Pointer(&n)))) {
 		return "", false
 	}
 	s := goString(p, n)
@@ -671,14 +696,14 @@ func (t *Terminal) SelectionText() (string, bool) {
 // Text returns the text of the screen and its scrollback, with
 // soft-wrapped lines joined and trailing spaces trimmed.
 func (t *Terminal) Text() string {
-	opts := formatterOptions{size: unsafe.Sizeof(formatterOptions{}), unwrap: true, trim: true}
-	opts.extra.size = unsafe.Sizeof(opts.extra)
-	opts.extra.screen.size = unsafe.Sizeof(opts.extra.screen)
 	var f uintptr
-	if formatterTerminalNew(0, &f, t.h, opts) != 0 {
+	if !ok(call(fnFormatterTerminalNew, 0, uintptr(unsafe.Pointer(&f)), t.h)) {
 		return ""
 	}
 	defer call(fnFormatterFree, f)
+	yes := true
+	call(fnFormatterSet, f, formatterOptUnwrap, uintptr(unsafe.Pointer(&yes)))
+	call(fnFormatterSet, f, formatterOptTrim, uintptr(unsafe.Pointer(&yes)))
 	var p, n uintptr
 	if !ok(call(fnFormatterFormatAlloc, f, 0, uintptr(unsafe.Pointer(&p)), uintptr(unsafe.Pointer(&n)))) {
 		return ""
@@ -700,17 +725,17 @@ const formatVT = 1
 // palette is left out, as the terminal it restores in has colors of its
 // own.
 func (t *Terminal) VT() []byte {
-	opts := formatterOptions{size: unsafe.Sizeof(formatterOptions{}), emit: formatVT}
-	x := &opts.extra
-	x.size = unsafe.Sizeof(opts.extra)
-	x.modes, x.scrollingRegion, x.tabstops, x.pwd, x.keyboard = true, true, true, true, true
-	x.screen.size = unsafe.Sizeof(opts.extra.screen)
-	x.screen.cursor, x.screen.style, x.screen.hyperlink, x.screen.protection, x.screen.kittyKeyboard, x.screen.charsets = true, true, true, true, true, true
 	var f uintptr
-	if formatterTerminalNew(0, &f, t.h, opts) != 0 {
+	if !ok(call(fnFormatterTerminalNew, 0, uintptr(unsafe.Pointer(&f)), t.h)) {
 		return nil
 	}
 	defer call(fnFormatterFree, f)
+	emit := int32(formatVT)
+	trim := false
+	extras := formatterExtrasVT
+	call(fnFormatterSet, f, formatterOptEmit, uintptr(unsafe.Pointer(&emit)))
+	call(fnFormatterSet, f, formatterOptTrim, uintptr(unsafe.Pointer(&trim)))
+	call(fnFormatterSet, f, formatterOptExtras, uintptr(unsafe.Pointer(&extras)))
 	var p, n uintptr
 	if !ok(call(fnFormatterFormatAlloc, f, 0, uintptr(unsafe.Pointer(&p)), uintptr(unsafe.Pointer(&n)))) {
 		return nil

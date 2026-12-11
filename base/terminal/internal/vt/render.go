@@ -353,14 +353,21 @@ func (s Style) SGR() string {
 
 // CellStyle returns the style of cell x of the row RowCells read.
 func (r *RenderState) CellStyle(x int) Style {
-	s := style{size: unsafe.Sizeof(style{})}
+	var s style
 	if ok(call(fnRowCellsSelect, r.cells, uintptr(x))) {
 		call(fnRowCellsGet, r.cells, cellDataStyle, uintptr(unsafe.Pointer(&s)))
 	}
 	return Style{
 		FG: s.fg.color(), BG: s.bg.color(), UnderlineColor: s.underlineColor.color(),
-		Bold: s.bold, Italic: s.italic, Faint: s.faint, Blink: s.blink, Inverse: s.inverse,
-		Invisible: s.invisible, Strikethrough: s.strikethrough, Overline: s.overline, Underline: int(s.underline),
+		Bold:          s.flags&styleFlagBold != 0,
+		Italic:        s.flags&styleFlagItalic != 0,
+		Faint:         s.flags&styleFlagFaint != 0,
+		Blink:         s.flags&styleFlagBlink != 0,
+		Inverse:       s.flags&styleFlagInverse != 0,
+		Invisible:     s.flags&styleFlagInvisible != 0,
+		Strikethrough: s.flags&styleFlagStrikethrough != 0,
+		Overline:      s.flags&styleFlagOverline != 0,
+		Underline:     int((s.flags & styleUnderlineMask) >> styleUnderlineShift),
 	}
 }
 
@@ -370,15 +377,21 @@ func (r *RenderState) CellGraphemes(x int, buf []rune) []rune {
 	if !ok(call(fnRowCellsSelect, r.cells, uintptr(x))) {
 		return buf
 	}
-	var n uint32
-	call(fnRowCellsGet, r.cells, cellDataGraphemesLen, uintptr(unsafe.Pointer(&n)))
-	if n == 0 {
+	var stack [16]uint32
+	cps := stack[:]
+	for {
+		b := codepointBuffer{ptr: &cps[0], cap: uintptr(len(cps))}
+		res := Result(int32(call(fnRowCellsGet, r.cells, cellDataGraphemesBuf, uintptr(unsafe.Pointer(&b)))))
+		if res == OutOfSpace && int(b.len) > len(cps) {
+			cps = make([]uint32, b.len)
+			continue
+		}
+		if res != success || b.len == 0 {
+			return buf
+		}
+		for _, c := range cps[:b.len] {
+			buf = append(buf, rune(c))
+		}
 		return buf
 	}
-	cps := make([]uint32, n)
-	call(fnRowCellsGet, r.cells, cellDataGraphemesBuf, uintptr(unsafe.Pointer(&cps[0])))
-	for _, c := range cps {
-		buf = append(buf, rune(c))
-	}
-	return buf
 }

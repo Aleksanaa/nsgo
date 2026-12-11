@@ -18,8 +18,7 @@ const (
 	imageWidth      = 3
 	imageHeight     = 4
 	imageFormat     = 5
-	imageData       = 7
-	imageDataLen    = 8
+	imagePixels     = 7
 	imageGeneration = 9
 
 	placementImageID = 1
@@ -153,6 +152,24 @@ func (t *Terminal) Placements(fn func(Placement)) {
 	}
 }
 
+// AnimationTick advances playing Kitty graphics animations to nowMS (in
+// milliseconds on a monotonic clock whose epoch stays fixed for the terminal's
+// lifetime) and returns when the next frame is due on the same clock.
+//
+// Call this once per prepared frame before looking up any image handles or
+// pixel data, because advancing a frame mutates image storage and invalidates
+// prior handles.
+func (t *Terminal) AnimationTick(nowMS uint64) (nextMS uint64, playing bool) {
+	g := t.graphics()
+	if g == 0 {
+		return 0, false
+	}
+	if !ok(call(fnKittyAnimationTick, g, uintptr(nowMS), uintptr(unsafe.Pointer(&nextMS)))) {
+		return 0, false
+	}
+	return nextMS, true
+}
+
 // ImageGeneration returns the generation of an image, 0 when there is no
 // such image or its pixels have yet to arrive.
 func (t *Terminal) ImageGeneration(id uint32) uint64 {
@@ -161,8 +178,8 @@ func (t *Terminal) ImageGeneration(id uint32) uint64 {
 		return 0
 	}
 	var gen uint64
-	var p uintptr
-	if !ok(call(fnKittyImageGet, img, imageData, uintptr(unsafe.Pointer(&p)))) || p == 0 {
+	var px cString
+	if !ok(call(fnKittyImageGet, img, imagePixels, uintptr(unsafe.Pointer(&px)))) || px.ptr == 0 {
 		return 0
 	}
 	call(fnKittyImageGet, img, imageGeneration, uintptr(unsafe.Pointer(&gen)))
@@ -186,23 +203,25 @@ func (t *Terminal) Image(id uint32) (Image, bool) {
 	}
 	var w, h uint32
 	var format int32
-	var p, n uintptr
+	var px cString
 	var gen uint64
 	call(fnKittyImageGet, img, imageWidth, uintptr(unsafe.Pointer(&w)))
 	call(fnKittyImageGet, img, imageHeight, uintptr(unsafe.Pointer(&h)))
 	call(fnKittyImageGet, img, imageFormat, uintptr(unsafe.Pointer(&format)))
 	call(fnKittyImageGet, img, imageGeneration, uintptr(unsafe.Pointer(&gen)))
-	if !ok(call(fnKittyImageGet, img, imageData, uintptr(unsafe.Pointer(&p)))) || p == 0 {
+	if !ok(call(fnKittyImageGet, img, imagePixels, uintptr(unsafe.Pointer(&px)))) || px.ptr == 0 {
 		return Image{}, false
 	}
-	call(fnKittyImageGet, img, imageDataLen, uintptr(unsafe.Pointer(&n)))
-	pixels := make([]byte, n)
-	copy(pixels, foreignBytes(p, n))
+	pixels := make([]byte, px.len)
+	copy(pixels, foreignBytes(px.ptr, px.len))
 	return Image{ID: id, Width: int(w), Height: int(h), Format: ImageFormat(format), Pixels: pixels, Generation: gen}, true
 }
 
-// sysDecodePNG is GHOSTTY_SYS_OPT_DECODE_PNG.
-const sysDecodePNG = 1
+// GhosttySysOption values.
+const (
+	sysDecodePNG    = 2
+	sysRandomSecure = 4
+)
 
 // sysImage is a GhosttySysImage: a PNG decoded, its pixels RGBA in memory
 // of the library's allocator.

@@ -166,14 +166,18 @@ func (e *KeyEncoder) Free() {
 
 // Key encoder options (GhosttyKeyEncoderOption).
 const (
-	keyEncoderOptCursorKeyApplication    = 0
-	keyEncoderOptKeypadKeyApplication    = 1
-	keyEncoderOptIgnoreKeypadWithNumlock = 2
-	keyEncoderOptAltEscPrefix            = 3
-	keyEncoderOptModifyOtherKeysState2   = 4
-	keyEncoderOptKittyFlags              = 5
-	keyEncoderOptMacOSOptionAsAlt        = 6
-	keyEncoderOptBackarrowKeyMode        = 7
+	keyEncoderOptCursorKeyApplication    = 1
+	keyEncoderOptKeypadKeyApplication    = 2
+	keyEncoderOptIgnoreKeypadWithNumlock = 3
+	keyEncoderOptAltEscPrefix            = 4
+	keyEncoderOptModifyOtherKeysState2   = 5
+	keyEncoderOptKittyFlags              = 6
+	keyEncoderOptMacOSOptionAsAlt        = 7
+	keyEncoderOptBackarrowKeyMode        = 8
+
+	mouseEncoderOptSize             = 3
+	mouseEncoderOptAnyButtonPressed = 4
+	mouseEncoderOptTrackLastCell    = 5
 )
 
 // KeyEncoderOptions configures a KeyEncoder without a Terminal.
@@ -187,21 +191,21 @@ type KeyEncoderOptions struct {
 
 // Sync takes the terminal's modes, and whether Option is Alt on macOS.
 func (e *KeyEncoder) Sync(t *Terminal, optionAsAlt bool) {
-	call(fnKeyEncoderSetoptFromTerminal, e.h, t.h)
+	call(fnKeyEncoderSetFromTerminal, e.h, t.h)
 	v := int32(b2u(optionAsAlt))
-	call(fnKeyEncoderSetopt, e.h, keyEncoderOptMacOSOptionAsAlt, uintptr(unsafe.Pointer(&v)))
+	call(fnKeyEncoderSet, e.h, keyEncoderOptMacOSOptionAsAlt, uintptr(unsafe.Pointer(&v)))
 }
 
 // SetOptions configures the encoder's terminal modes explicitly.
 func (e *KeyEncoder) SetOptions(o KeyEncoderOptions) {
-	call(fnKeyEncoderSetopt, e.h, keyEncoderOptCursorKeyApplication, uintptr(unsafe.Pointer(&o.CursorKeyApplication)))
-	call(fnKeyEncoderSetopt, e.h, keyEncoderOptKeypadKeyApplication, uintptr(unsafe.Pointer(&o.KeypadKeyApplication)))
+	call(fnKeyEncoderSet, e.h, keyEncoderOptCursorKeyApplication, uintptr(unsafe.Pointer(&o.CursorKeyApplication)))
+	call(fnKeyEncoderSet, e.h, keyEncoderOptKeypadKeyApplication, uintptr(unsafe.Pointer(&o.KeypadKeyApplication)))
 	altEsc := true
-	call(fnKeyEncoderSetopt, e.h, keyEncoderOptAltEscPrefix, uintptr(unsafe.Pointer(&altEsc)))
-	call(fnKeyEncoderSetopt, e.h, keyEncoderOptModifyOtherKeysState2, uintptr(unsafe.Pointer(&o.ModifyOtherKeys)))
-	call(fnKeyEncoderSetopt, e.h, keyEncoderOptKittyFlags, uintptr(unsafe.Pointer(&o.KittyFlags)))
+	call(fnKeyEncoderSet, e.h, keyEncoderOptAltEscPrefix, uintptr(unsafe.Pointer(&altEsc)))
+	call(fnKeyEncoderSet, e.h, keyEncoderOptModifyOtherKeysState2, uintptr(unsafe.Pointer(&o.ModifyOtherKeys)))
+	call(fnKeyEncoderSet, e.h, keyEncoderOptKittyFlags, uintptr(unsafe.Pointer(&o.KittyFlags)))
 	v := int32(b2u(o.OptionAsAlt))
-	call(fnKeyEncoderSetopt, e.h, keyEncoderOptMacOSOptionAsAlt, uintptr(unsafe.Pointer(&v)))
+	call(fnKeyEncoderSet, e.h, keyEncoderOptMacOSOptionAsAlt, uintptr(unsafe.Pointer(&v)))
 }
 
 // Encode returns the bytes the program reads for k, valid until the next
@@ -219,22 +223,22 @@ func (e *KeyEncoder) Encode(k KeyEvent) []byte {
 	text := []byte(k.Text)
 	if len(text) > 0 {
 		pin.Pin(&text[0])
-		call(fnKeyEventSetUTF8, e.ev, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)))
+		keyEventSetUTF8(e.ev, cBytes(text))
 	} else {
-		call(fnKeyEventSetUTF8, e.ev, 0, 0)
+		keyEventSetUTF8(e.ev, cString{})
 	}
 	var n uintptr
 	r := call(fnKeyEncoderEncode, e.h, e.ev, uintptr(unsafe.Pointer(&e.buf[0])), uintptr(len(e.buf)), uintptr(unsafe.Pointer(&n)))
 	if Result(int32(r)) == OutOfSpace && n > 0 {
 		big := make([]byte, n)
 		r = call(fnKeyEncoderEncode, e.h, e.ev, uintptr(unsafe.Pointer(&big[0])), n, uintptr(unsafe.Pointer(&n)))
-		call(fnKeyEventSetUTF8, e.ev, 0, 0)
+		keyEventSetUTF8(e.ev, cString{})
 		if !ok(r) {
 			return nil
 		}
 		return big[:n]
 	}
-	call(fnKeyEventSetUTF8, e.ev, 0, 0)
+	keyEventSetUTF8(e.ev, cString{})
 	if !ok(r) || n == 0 {
 		return nil
 	}
@@ -286,7 +290,7 @@ func NewMouseEncoder() (*MouseEncoder, error) {
 	}
 	// Motion is reported once per cell, as xterm does.
 	v := true
-	call(fnMouseEncoderSetopt, m.h, 4, uintptr(unsafe.Pointer(&v)))
+	call(fnMouseEncoderSet, m.h, mouseEncoderOptTrackLastCell, uintptr(unsafe.Pointer(&v)))
 	return m, nil
 }
 
@@ -305,7 +309,7 @@ func (m *MouseEncoder) Free() {
 // pixels, and whether a button is held.
 func (m *MouseEncoder) Sync(t *Terminal, width, height, cellWidth, cellHeight, padLeft, padTop int, pressed bool) {
 	if t.h != m.terminal || t.modeVersion != m.version {
-		call(fnMouseEncoderSetoptFromTerminal, m.h, t.h)
+		call(fnMouseEncoderSetFromTerminal, m.h, t.h)
 		m.terminal, m.version = t.h, t.modeVersion
 	}
 	s := mouseEncoderSize{
@@ -314,10 +318,10 @@ func (m *MouseEncoder) Sync(t *Terminal, width, height, cellWidth, cellHeight, p
 		paddingTop: uint32(max(padTop, 0)), paddingLeft: uint32(max(padLeft, 0)),
 	}
 	if s != m.size {
-		call(fnMouseEncoderSetopt, m.h, 2, uintptr(unsafe.Pointer(&s)))
+		call(fnMouseEncoderSet, m.h, mouseEncoderOptSize, uintptr(unsafe.Pointer(&s)))
 		m.size = s
 	}
-	call(fnMouseEncoderSetopt, m.h, 3, uintptr(unsafe.Pointer(&pressed)))
+	call(fnMouseEncoderSet, m.h, mouseEncoderOptAnyButtonPressed, uintptr(unsafe.Pointer(&pressed)))
 }
 
 // Encode returns the bytes the program reads for a pointer event at x, y

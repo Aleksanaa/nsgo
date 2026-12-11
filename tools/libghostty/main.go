@@ -34,7 +34,7 @@ import (
 
 // commit is the commit of Ghostty base/terminal binds; change it with the
 // binding (base/terminal/internal/vt) and run the command again.
-const commit = "befcdfd2c3a1cb24d9ec886e93c95b2b5daa7028"
+const commit = "58deb5fb92503433c9da25047f9e7932b0ef1a2c"
 
 // libDir is where the libraries go, by GOOS-GOARCH.
 const libDir = "base/terminal/internal/library/lib"
@@ -108,6 +108,13 @@ func buildLibraries(src, zig string, selected []libraryTarget) {
 			optimize = "ReleaseSmall"
 			var cleanup func()
 			buildSource, cleanup, err = wasmSource(src)
+			if err != nil {
+				log.Fatal(err)
+			}
+			defer cleanup()
+		} else if t.goos == "tvos" || t.goos == "tvossimulator" {
+			var cleanup func()
+			buildSource, cleanup, err = tvosSource(src)
 			if err != nil {
 				log.Fatal(err)
 			}

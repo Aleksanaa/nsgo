@@ -136,7 +136,11 @@ type Terminal struct {
 	// views draw the render state as it was when it started.
 	held      bool
 	heldSince time.Time
-	theme     *Theme
+	// animEpoch is the first clock reading passed to AnimationTick so the
+	// terminal keeps one monotonic millisecond origin for its lifetime.
+	animEpoch  time.Time
+	animLastMS uint64
+	theme      *Theme
 	// mirrors are the terminal's Mirrors, each passing on what programs
 	// copy; asked is the size a view last asked Conn for.
 	mirrors    []*Mirror

@@ -377,7 +377,9 @@ func (v *view) layout(d *core.Drawing, size core.Size) core.TextMetrics {
 func (v *view) draw(d *core.Drawing, size core.Size) {
 	v.rev.Get()
 	cx := v.cx
+	now := cx.Now()
 	dark := cx.Env().Dark()
+	hidden := v.p.Style.Visibility == core.VisibilityHidden || cx.Env().Minimized()
 	v.ratio = max(cx.Env().PixelRatio(), 1)
 	th := v.theme(dark)
 	focused := v.focused.Get()
@@ -414,7 +416,19 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 	sb := t.term.Scrollbar()
 	updated := false
 	var gsnap graphicsSnapshot
+	var animDelay time.Duration
+	animPlaying := false
 	if !held {
+		// Tick Kitty graphics animations once per visible prepared frame before
+		// reading the render state or acquiring any image handle or pixels,
+		// because AnimationTick mutates storage and invalidates prior handles.
+		if !hidden {
+			nowMS := t.animationNowMS(now)
+			if nextMS, playing := t.term.AnimationTick(nowMS); playing {
+				animDelay = animationDelay(now, t.animEpoch, nowMS, nextMS)
+				animPlaying = true
+			}
+		}
 		updated = t.rs.BeginUpdate(t.term) == nil
 		gsnap = v.captureGraphicsLocked()
 		// Output and scrolling move what is under the mouse.
@@ -451,6 +465,13 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 	}
 	if searching {
 		cx.Post(func() { v.rev.Update(func(n int) int { return n + 1 }) })
+	}
+	if animPlaying {
+		// Owned by the canvas draw effect, so re-draws, DisplayNone (zero size),
+		// minimization and unmount automatically cancel the pending timer.
+		cx.AfterFunc(animDelay, func() {
+			v.rev.Update(func(n int) int { return n + 1 })
+		})
 	}
 	cx.Untrack(func() {
 		if fr.cursor != v.cursor.GetUntracked() {

@@ -20,26 +20,29 @@ func wasmParameters(name string, args []uintptr) []wasmParameter {
 		"ghostty_terminal_free", "ghostty_terminal_reset", "ghostty_terminal_resize",
 		"ghostty_render_state_free", "ghostty_render_state_begin_update", "ghostty_render_state_end_update", "ghostty_render_state_clean",
 		"ghostty_render_state_row_iterator_free", "ghostty_render_state_row_iterator_next", "ghostty_render_state_row_cells_free", "ghostty_render_state_row_cells_select",
-		"ghostty_key_encoder_free", "ghostty_key_encoder_setopt_from_terminal", "ghostty_key_event_free",
+		"ghostty_key_encoder_free", "ghostty_key_encoder_set_from_terminal", "ghostty_key_event_free",
 		"ghostty_key_event_set_action", "ghostty_key_event_set_key", "ghostty_key_event_set_mods", "ghostty_key_event_set_consumed_mods", "ghostty_key_event_set_composing", "ghostty_key_event_set_unshifted_codepoint",
-		"ghostty_mouse_encoder_free", "ghostty_mouse_encoder_setopt_from_terminal", "ghostty_mouse_encoder_reset", "ghostty_mouse_event_free", "ghostty_mouse_event_set_action", "ghostty_mouse_event_set_button", "ghostty_mouse_event_clear_button", "ghostty_mouse_event_set_mods",
+		"ghostty_mouse_encoder_free", "ghostty_mouse_encoder_set_from_terminal", "ghostty_mouse_encoder_reset", "ghostty_mouse_event_free", "ghostty_mouse_event_set_action", "ghostty_mouse_event_set_button", "ghostty_mouse_event_clear_button", "ghostty_mouse_event_set_mods",
 		"ghostty_selection_gesture_free", "ghostty_selection_gesture_reset", "ghostty_selection_gesture_event_free",
 		"ghostty_kitty_graphics_image", "ghostty_kitty_graphics_placement_iterator_free", "ghostty_kitty_graphics_placement_next",
-		"ghostty_formatter_free", "ghostty_search_free", "ghostty_search_feed":
+		"ghostty_formatter_free", "ghostty_search_free", "ghostty_search_feed", "ghostty_search_select_next", "ghostty_search_select_prev":
 		return nil
 	case "ghostty_terminal_new", "ghostty_render_state_new", "ghostty_render_state_row_iterator_new", "ghostty_render_state_row_cells_new",
 		"ghostty_key_encoder_new", "ghostty_key_event_new", "ghostty_mouse_encoder_new", "ghostty_mouse_event_new",
-		"ghostty_selection_gesture_new", "ghostty_selection_gesture_event_new", "ghostty_kitty_graphics_placement_iterator_new", "ghostty_search_new":
+		"ghostty_selection_gesture_new", "ghostty_selection_gesture_event_new", "ghostty_kitty_graphics_placement_iterator_new",
+		"ghostty_formatter_terminal_new", "ghostty_search_new":
 		return one(1, "pointer")
-	case "ghostty_terminal_vt_write", "ghostty_key_event_set_utf8":
+	case "ghostty_terminal_vt_write":
 		return []wasmParameter{{1, "u8", args[2]}}
+	case "ghostty_key_event_set_utf8":
+		return one(1, "GhosttyString")
 	case "ghostty_paste_is_safe":
 		return []wasmParameter{{0, "u8", args[1]}}
 	case "ghostty_terminal_set":
 		typ := map[uintptr]string{
 			optColorForeground: "GhosttyColorRgb", optColorBackground: "GhosttyColorRgb", optColorCursor: "GhosttyColorRgb",
 			optKittyImageLimit: "u64", optDefaultCursorStyle: "i32", optDefaultCursorBlink: "bool", optScrollbackMaxBytes: "usize",
-			optMode: "GhosttyTerminalModeConfig", optModeDefault: "GhosttyTerminalModeConfig", optTerminfoName: "GhosttyString", optResizePullBack: "bool", 21: "GhosttySelection",
+			optMode: "GhosttyTerminalModeConfig", optModeDefault: "GhosttyTerminalModeConfig", optTerminfoName: "GhosttyString", optResizePullBack: "bool", optSelection: "GhosttySelection",
 		}[args[1]]
 		if args[1] == optColorPalette {
 			return []wasmParameter{{2, "GhosttyColorRgb", 256}}
@@ -52,11 +55,11 @@ func wasmParameters(name string, args []uintptr) []wasmParameter {
 		}
 	case "ghostty_terminal_get":
 		// CURSOR_AT_PROMPT is another bool output, independent of host size_t.
-		if args[1] == 39 {
+		if args[1] == dataCursorAtPrompt {
 			return one(2, "bool")
 		}
 		typ := map[uintptr]string{
-			dataCols: "u16", dataRows: "u16", dataCursorX: "u16", dataCursorY: "u16", dataActiveScreen: "i32", dataKittyKeyboardFlags: "u8", dataScrollbar: "GhosttyTerminalScrollbar", dataMouseTracking: "bool", dataTitle: "GhosttyString", dataPwd: "GhosttyString", dataScrollbackRows: "usize", dataViewportActive: "bool", dataMode: "GhosttyTerminalModeConfig", dataMouseShape: "i32", dataKittyGraphics: "pointer", 31: "GhosttySelection",
+			dataCols: "u16", dataRows: "u16", dataCursorX: "u16", dataCursorY: "u16", dataActiveScreen: "i32", dataKittyKeyboardFlags: "u8", dataScrollbar: "GhosttyTerminalScrollbar", dataMouseTracking: "bool", dataTitle: "GhosttyString", dataPwd: "GhosttyString", dataScrollbackRows: "usize", dataViewportActive: "bool", dataMode: "GhosttyTerminalModeConfig", dataMouseShape: "i32", dataKittyGraphics: "pointer", dataSelection: "GhosttySelection",
 		}[args[1]]
 		if args[1] >= dataColorFg && args[1] < dataColorFg+3 || args[1] >= dataColorFgDefault && args[1] < dataColorFgDefault+3 {
 			typ = "GhosttyColorRgb"
@@ -93,10 +96,7 @@ func wasmParameters(name string, args []uintptr) []wasmParameter {
 			return one(2, "u32")
 		}
 		if args[1] == cellDataGraphemesBuf {
-			n := wasm.alloc.Invoke(4).Int()
-			defer wasm.free.Invoke(n, 4)
-			wasm.exports.Get(name).Invoke(int(args[0]), cellDataGraphemesLen, n)
-			return []wasmParameter{{2, "u32", uintptr(unsignedABI(foreignBytes(uintptr(n), 4)))}}
+			return one(2, "GhosttyCodepointBuffer")
 		}
 	case "ghostty_row_get":
 		if args[1] == rowDataWrap {
@@ -105,7 +105,7 @@ func wasmParameters(name string, args []uintptr) []wasmParameter {
 		if args[1] == rowDataSemanticPrompt {
 			return one(2, "i32")
 		}
-	case "ghostty_key_encoder_setopt":
+	case "ghostty_key_encoder_set":
 		switch args[1] {
 		case keyEncoderOptCursorKeyApplication, keyEncoderOptKeypadKeyApplication, keyEncoderOptIgnoreKeypadWithNumlock, keyEncoderOptAltEscPrefix, keyEncoderOptModifyOtherKeysState2, keyEncoderOptBackarrowKeyMode:
 			return one(2, "bool")
@@ -114,8 +114,8 @@ func wasmParameters(name string, args []uintptr) []wasmParameter {
 		case keyEncoderOptMacOSOptionAsAlt:
 			return one(2, "i32")
 		}
-	case "ghostty_mouse_encoder_setopt":
-		typ := map[uintptr]string{2: "GhosttyMouseEncoderSize", 3: "bool", 4: "bool"}[args[1]]
+	case "ghostty_mouse_encoder_set":
+		typ := map[uintptr]string{mouseEncoderOptSize: "GhosttyMouseEncoderSize", mouseEncoderOptAnyButtonPressed: "bool", mouseEncoderOptTrackLastCell: "bool"}[args[1]]
 		if typ != "" {
 			return one(2, typ)
 		}
@@ -145,8 +145,6 @@ func wasmParameters(name string, args []uintptr) []wasmParameter {
 		}
 	case "ghostty_terminal_select_all":
 		return one(1, "GhosttySelection")
-	case "ghostty_terminal_selection_format_alloc":
-		return []wasmParameter{{2, "GhosttyTerminalSelectionFormatOptions", 1}, {3, "pointer", 1}, {4, "usize", 1}}
 	case "ghostty_grid_ref_hyperlink_uri":
 		return []wasmParameter{{0, "GhosttyGridRef", 1}, {1, "u8", args[2]}, {3, "usize", 1}}
 	case "ghostty_grid_ref_graphemes":
@@ -155,16 +153,24 @@ func wasmParameters(name string, args []uintptr) []wasmParameter {
 		return two(0, "GhosttyGridRef", 1, "u64")
 	case "ghostty_terminal_point_from_grid_ref":
 		return two(1, "GhosttyGridRef", 3, "GhosttyPointCoordinate")
-	case "ghostty_formatter_terminal_new":
-		return two(1, "pointer", 3, "GhosttyFormatterTerminalOptions")
+	case "ghostty_formatter_set":
+		typ := map[uintptr]string{
+			formatterOptEmit: "i32", formatterOptUnwrap: "bool", formatterOptTrim: "bool",
+			formatterOptSelection: "GhosttySelection", formatterOptExtras: "u32",
+		}[args[1]]
+		if typ != "" {
+			return one(2, typ)
+		}
 	case "ghostty_formatter_format_alloc":
 		return two(2, "pointer", 3, "usize")
 	case "ghostty_kitty_graphics_get":
 		if args[1] == kittyPlacementIterator {
 			return one(2, "pointer")
 		}
+	case "ghostty_kitty_graphics_animation_tick":
+		return one(2, "u64")
 	case "ghostty_kitty_graphics_image_get":
-		typ := map[uintptr]string{imageWidth: "u32", imageHeight: "u32", imageFormat: "i32", imageData: "pointer", imageDataLen: "usize", imageGeneration: "u64"}[args[1]]
+		typ := map[uintptr]string{imageWidth: "u32", imageHeight: "u32", imageFormat: "i32", imagePixels: "GhosttyString", imageGeneration: "u64"}[args[1]]
 		if typ != "" {
 			return one(2, typ)
 		}
@@ -181,9 +187,6 @@ func wasmParameters(name string, args []uintptr) []wasmParameter {
 		}
 		if args[1] == searchOptSelectScroll {
 			return one(2, "i32")
-		}
-		if args[1] == searchOptSelectNext || args[1] == searchOptSelectPrev {
-			return nil
 		}
 	case "ghostty_search_tick":
 		return one(1, "i32")

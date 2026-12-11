@@ -10,9 +10,49 @@ import (
 	"strings"
 )
 
+type sourcePatch struct {
+	path, before, after string
+}
+
 // wasmSource prepares the pinned source in an independent temporary tree. The pinned release disables graphics on freestanding targets. The browser has the C API's PNG/entropy effects, but no files: enable graphics and reject file-based image media. Native builds and the checkout remain unchanged.
 func wasmSource(src string) (string, func(), error) {
-	dir, err := os.MkdirTemp("", "libghostty-wasm-source-")
+	return archiveSource(src, "libghostty-wasm-source-", []sourcePatch{
+		{"src/terminal/build_options.zig", "if (target.os.tag == .freestanding) return false;", "if (target.os.tag == .freestanding and !target.cpu.arch.isWasm()) return false;"},
+		{"src/terminal/kitty/graphics_image.zig", "else => @compileError(\"readFile only supports file and temporary_file\"),\n        }", "else => @compileError(\"readFile only supports file and temporary_file\"),\n        }\n        if (comptime builtin.os.tag == .freestanding) return error.UnsupportedMedium;"},
+	})
+}
+
+// tvosSource prepares an independent temporary tree that links tvOS and tvOS
+// simulator dylibs through Apple's native linker with NSGo's tvOS 17.0
+// deployment floor, avoiding Zig 0.17's Mach-O linker failure on Xcode 27's
+// "Simulator - <ver>" MinimalDisplayName in AppleTVSimulator SDKSettings.json.
+func tvosSource(src string) (string, func(), error) {
+	return archiveSource(src, "libghostty-tvos-source-", []sourcePatch{
+		{
+			"src/build/Config.zig",
+			"if (tag == .ios) return .{ .semver = .{ .major = 13, .minor = 0, .patch = 0 } };",
+			"if (tag == .ios) return .{ .semver = .{ .major = 13, .minor = 0, .patch = 0 } };\n    if (tag == .tvos) return .{ .semver = .{ .major = 17, .minor = 0, .patch = 0 } };",
+		},
+		{
+			"pkg/apple-sdk/native_link.zig",
+			"        .macos, .ios => true,",
+			"        .macos, .ios, .tvos => true,",
+		},
+		{
+			"pkg/apple-sdk/native_link.zig",
+			"        .ios => switch (target.result.abi) {\n            .simulator => \"iphonesimulator\",\n            else => \"iphoneos\",\n        },",
+			"        .ios => switch (target.result.abi) {\n            .simulator => \"iphonesimulator\",\n            else => \"iphoneos\",\n        },\n        .tvos => switch (target.result.abi) {\n            .simulator => \"appletvsimulator\",\n            else => \"appletvos\",\n        },",
+		},
+		{
+			"pkg/apple-sdk/native_link.zig",
+			"        .ios => switch (target.result.abi) {\n            .simulator => b.fmt(\n                \"{s}-apple-ios{f}-simulator\",\n                .{ arch, minimum.semver },\n            ),\n            else => b.fmt(\n                \"{s}-apple-ios{f}\",\n                .{ arch, minimum.semver },\n            ),\n        },",
+			"        .ios => switch (target.result.abi) {\n            .simulator => b.fmt(\n                \"{s}-apple-ios{f}-simulator\",\n                .{ arch, minimum.semver },\n            ),\n            else => b.fmt(\n                \"{s}-apple-ios{f}\",\n                .{ arch, minimum.semver },\n            ),\n        },\n        .tvos => switch (target.result.abi) {\n            .simulator => b.fmt(\n                \"{s}-apple-tvos{f}-simulator\",\n                .{ arch, minimum.semver },\n            ),\n            else => b.fmt(\n                \"{s}-apple-tvos{f}\",\n                .{ arch, minimum.semver },\n            ),\n        },",
+		},
+	})
+}
+
+func archiveSource(src, prefix string, patches []sourcePatch) (string, func(), error) {
+	dir, err := os.MkdirTemp("", prefix)
 	if err != nil {
 		return "", nil, err
 	}
@@ -84,10 +124,6 @@ func wasmSource(src string) (string, func(), error) {
 	if waitErr != nil {
 		return fail(waitErr)
 	}
-	patches := []struct{ path, before, after string }{
-		{"src/terminal/build_options.zig", "if (target.os.tag == .freestanding) return false;", "if (target.os.tag == .freestanding and !target.cpu.arch.isWasm()) return false;"},
-		{"src/terminal/kitty/graphics_image.zig", "else => @compileError(\"readFile only supports file and temporary_file\"),\n        }", "else => @compileError(\"readFile only supports file and temporary_file\"),\n        }\n        if (comptime builtin.os.tag == .freestanding) return error.UnsupportedMedium;"},
-	}
 	for _, patch := range patches {
 		path := filepath.Join(dir, patch.path)
 		data, err := os.ReadFile(path)
@@ -95,7 +131,7 @@ func wasmSource(src string) (string, func(), error) {
 			return fail(err)
 		}
 		if strings.Count(string(data), patch.before) != 1 {
-			return fail(fmt.Errorf("pinned browser patch no longer applies to %s", patch.path))
+			return fail(fmt.Errorf("pinned source patch no longer applies to %s", patch.path))
 		}
 		if err := os.WriteFile(path, []byte(strings.Replace(string(data), patch.before, patch.after, 1)), 0o644); err != nil {
 			return fail(err)

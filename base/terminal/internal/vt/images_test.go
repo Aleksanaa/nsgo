@@ -131,3 +131,76 @@ func TestPNGLimits(t *testing.T) {
 		t.Errorf("refusing it allocated %d MB", n>>20)
 	}
 }
+
+func TestAnimationTick(t *testing.T) {
+	loadLib(t)
+	term, err := NewTerminal(20, 5, Effects{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Free()
+	term.SetImageLimit(1 << 20)
+
+	if _, playing := term.AnimationTick(0); playing {
+		t.Fatal("empty terminal reported playing animation")
+	}
+
+	red := []byte{255, 0, 0, 255}
+	green := []byte{0, 255, 0, 255}
+	// Static image: still no animation playing.
+	term.Write([]byte("\x1b_Ga=T,f=32,i=1,s=1,v=1,c=1,r=1,q=2;" + base64.StdEncoding.EncodeToString(red) + "\x1b\\"))
+	if _, playing := term.AnimationTick(100); playing {
+		t.Fatal("static image reported playing animation")
+	}
+
+	// Add green second frame (40ms), set first frame gap to 30ms, start looping playback (s=3).
+	term.Write([]byte(
+		"\x1b_Ga=f,f=32,i=1,s=1,v=1,z=40,q=2;" + base64.StdEncoding.EncodeToString(green) + "\x1b\\" +
+			"\x1b_Ga=a,i=1,r=1,z=30,q=2\x1b\\" +
+			"\x1b_Ga=a,i=1,s=3,q=2\x1b\\",
+	))
+
+	next, playing := term.AnimationTick(1000)
+	if !playing || next != 1030 {
+		t.Fatalf("first tick = (%d, %v), want (1030, true)", next, playing)
+	}
+	img0, ok := term.Image(1)
+	if !ok || !bytes.Equal(img0.Pixels, red) {
+		t.Fatalf("frame 1 = (%v, %v), want red", img0.Pixels, ok)
+	}
+
+	// Early tick keeps frame 1 and the same due time.
+	next, playing = term.AnimationTick(1015)
+	if !playing || next != 1030 {
+		t.Fatalf("early tick = (%d, %v), want (1030, true)", next, playing)
+	}
+	if gen := term.ImageGeneration(1); gen != img0.Generation {
+		t.Fatalf("early tick changed generation %d -> %d", img0.Generation, gen)
+	}
+
+	// Due tick advances to green with a new generation.
+	next, playing = term.AnimationTick(1030)
+	if !playing || next != 1070 {
+		t.Fatalf("second frame tick = (%d, %v), want (1070, true)", next, playing)
+	}
+	img1, ok := term.Image(1)
+	if !ok || !bytes.Equal(img1.Pixels, green) || img1.Generation <= img0.Generation {
+		t.Fatalf("frame 2 = (%v, gen=%d, ok=%v), want green with gen > %d", img1.Pixels, img1.Generation, ok, img0.Generation)
+	}
+
+	// Looping returns to red.
+	next, playing = term.AnimationTick(1070)
+	if !playing || next != 1100 {
+		t.Fatalf("loop tick = (%d, %v), want (1100, true)", next, playing)
+	}
+	img2, ok := term.Image(1)
+	if !ok || !bytes.Equal(img2.Pixels, red) || img2.Generation <= img1.Generation {
+		t.Fatalf("loop frame = (%v, gen=%d, ok=%v), want red with gen > %d", img2.Pixels, img2.Generation, ok, img1.Generation)
+	}
+
+	// Stopping playback returns playing=false.
+	term.Write([]byte("\x1b_Ga=a,i=1,s=1,q=2\x1b\\"))
+	if _, playing := term.AnimationTick(1100); playing {
+		t.Fatal("stopped animation still reported playing")
+	}
+}

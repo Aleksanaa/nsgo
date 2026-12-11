@@ -2,10 +2,7 @@
 
 package vt
 
-import (
-	"fmt"
-	"unsafe"
-)
+import "unsafe"
 
 type wasmAllocation struct {
 	host, guest  uintptr
@@ -60,10 +57,10 @@ func (s *wasmCall) children(a *wasmAllocation, dst, src []byte, typ string, host
 		switch {
 		case typ == "GhosttyString" && name == "ptr":
 			elem, length = "u8", "len"
+		case typ == "GhosttyCodepointBuffer" && name == "ptr":
+			elem, length = "u32", "cap"
 		case typ == "GhosttySelectionBuffer" && name == "ptr":
 			elem, length = "GhosttySelection", "cap"
-		case (typ == "GhosttyFormatterTerminalOptions" || typ == "GhosttyTerminalSelectionFormatOptions") && name == "selection":
-			elem = "GhosttySelection"
 		case typ == "GhosttyClipboardReadReply" && name == "contents":
 			elem, length = "GhosttyClipboardContent", "contents_len"
 		case typ == "GhosttyClipboardReadReply" && name == "available":
@@ -120,12 +117,11 @@ func (s *wasmCall) retain(event uintptr) {
 		wasm.free.Invoke(int(previous.guest), int(previous.bytes))
 		delete(wasm.retained, event)
 	}
-	if len(s.allocations) > 0 {
-		a := s.allocations[0]
-		if len(s.allocations) != 1 {
-			panic(fmt.Sprintf("vt: unexpected UTF-8 allocations: %d", len(s.allocations)))
+	for _, a := range s.allocations {
+		if a.typ == "u8" {
+			wasm.retained[event] = *a
+			a.guest = 0
+			return
 		}
-		wasm.retained[event] = *a
-		a.guest = 0
 	}
 }
