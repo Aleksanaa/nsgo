@@ -52,6 +52,7 @@ var layers = []struct {
 	// The shortcut stroke splitter the runtime, the nsgo tool and the terminal share is the standard library's alone.
 	{"internal/keystroke", nil},
 	{"internal/logging", nil},
+	{"internal/filelock", nil},
 	{"internal/appstartup", nil},
 	{"internal/processstart", nil},
 	{"internal/webload", nil},
@@ -68,7 +69,7 @@ var layers = []struct {
 	{"internal/shader/wgsl", []string{"internal/shaderir"}},
 	{"core", []string{"internal/crashreport", "internal/devtools", "internal/driver", "internal/layout", "internal/logging", "internal/processstart", "internal/shader", "internal/shader/wgsl", "internal/shaderir"}},
 	{"automation", []string{"core"}},
-	{"internal/engine", []string{"core", "internal/driver", "internal/logging", "internal/testhost"}},
+	{"internal/engine", []string{"core", "internal/driver", "internal/filelock", "internal/logging", "internal/testhost"}},
 	{"internal/testhost", []string{"core", "internal/driver"}},
 	{"internal/platform/android/runtime", nil},
 	{"internal/platform/applelog", nil},
@@ -167,7 +168,7 @@ var layers = []struct {
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"cmd/", "internal/cldr", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "updater/updatekey"}},
+	{"cmd/", []string{"cmd/", "internal/cldr", "project", "targets", "toolplugin", "internal/automation", "internal/appstartup", "internal/filelock", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
 

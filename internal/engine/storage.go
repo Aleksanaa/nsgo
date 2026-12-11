@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/filelock"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
@@ -141,7 +141,6 @@ func OpenFileStorage(dir string) *core.Store {
 		return s
 	}
 	f := &fileStorage{path: path}
-	f.idle = sync.NewCond(&f.mu)
 	s := NewStorage(f)
 	open[path] = s
 	files = append(files, f)
@@ -156,51 +155,52 @@ var (
 
 // SyncStorage waits until every change made so far to the stores
 // OpenFileStorage returned is written. Platforms call it as the process
-// ends, which would otherwise cut the last write short.
+// ends, which would otherwise cut an in-flight write short.
 func SyncStorage() {
 	openMu.Lock()
 	all := slices.Clone(files)
 	openMu.Unlock()
 	for _, f := range all {
 		f.mu.Lock()
-		for f.writing {
-			f.idle.Wait()
-		}
 		f.mu.Unlock()
 	}
 }
 
-// fileStorage keeps the entries as one JSON object, rewritten whole on a
-// goroutine of its own after changes: to a temporary file, then renamed
-// over it, so a crash leaves the old file or the new one.
+// fileStorage keeps the entries as one JSON object, written atomically under a
+// cross-process advisory lock on storage.json.lock. Each write reloads the
+// latest on-disk file under the lock and applies its single change so
+// concurrent processes mutating disjoint keys do not clobber each other.
 type fileStorage struct {
 	path string
+	mu   sync.Mutex
+}
 
-	mu      sync.Mutex
-	entries map[string]string // as changed so far
-	dirty   bool
-	writing bool
-	idle    *sync.Cond // signaled when writing stops
+var _ driver.StorageBackendWithErrors = (*fileStorage)(nil)
+
+func (f *fileStorage) lockPath() string {
+	return f.path + ".lock"
 }
 
 func (f *fileStorage) Load() (map[string]string, error) {
-	entries, err := f.read()
-	if err != nil {
-		return nil, err
-	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.entries = maps.Clone(entries)
-	if f.entries == nil {
-		f.entries = map[string]string{}
+	var entries map[string]string
+	err := filelock.WithLockIfWritable(f.lockPath(), func() error {
+		var rerr error
+		entries, rerr = f.readLocked()
+		return rerr
+	})
+	if err != nil {
+		return nil, err
 	}
 	return entries, nil
 }
 
-// read returns the file's entries. A file that reads but does not parse is
-// set aside as storage.json.corrupt rather than left for the next write to
-// replace. Only a successfully quarantined file can start an empty store.
-func (f *fileStorage) read() (map[string]string, error) {
+// readLocked returns the file's entries while the caller holds any cross-process
+// lock. A file that reads but does not parse is set aside as storage.json.corrupt
+// rather than left for the next write to replace. Only a successfully quarantined
+// file can start an empty store.
+func (f *fileStorage) readLocked() (map[string]string, error) {
 	data, err := os.ReadFile(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -211,9 +211,10 @@ func (f *fileStorage) read() (map[string]string, error) {
 	entries, err := decodeStringMap(data)
 	if err != nil {
 		aside := f.path + ".corrupt"
-		if rerr := os.Rename(f.path, aside); rerr != nil {
+		if rerr := filelock.ReplaceFile(f.path, aside); rerr != nil {
 			return nil, fmt.Errorf("%s: %w; it could not be set aside (%v)", f.path, err, rerr)
 		}
+		_ = filelock.SyncDir(filepath.Dir(f.path))
 		logging.Errorf("nsgo: the app's storage could not be parsed: %v; it was set aside as %s", err, aside)
 		return nil, nil
 	}
@@ -221,65 +222,77 @@ func (f *fileStorage) read() (map[string]string, error) {
 }
 
 func (f *fileStorage) Write(c driver.StorageChange) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	switch c.Op {
-	case driver.StorageSet:
-		f.entries[c.Key] = c.Value
-	case driver.StorageRemove:
-		delete(f.entries, c.Key)
-	case driver.StorageClear:
-		clear(f.entries)
-	}
-	f.dirty = true
-	if !f.writing {
-		f.writing = true
-		go f.flush()
+	if err := f.WriteErr(c); err != nil {
+		logging.Errorf("nsgo: the app's storage could not be written: %v", err)
 	}
 }
 
-// flush writes the entries until no change is left unwritten, so a burst
-// of changes costs one or two writes.
-func (f *fileStorage) flush() {
-	for {
-		f.mu.Lock()
-		if !f.dirty {
-			f.writing = false
-			f.idle.Broadcast()
-			f.mu.Unlock()
-			return
-		}
-		f.dirty = false
-		data := encodeStringMap(f.entries)
-		f.mu.Unlock()
-		err := writeFile(f.path, data)
-		if err != nil {
-			logging.Errorf("nsgo: the app's storage could not be written: %v", err)
-		}
+// WriteErr persists c atomically under a cross-process advisory lock, reloading
+// the latest on-disk entries first so concurrent processes mutating disjoint
+// keys preserve each other's updates.
+func (f *fileStorage) WriteErr(c driver.StorageChange) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	dir := filepath.Dir(f.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
 	}
+	filelock.TightenDir(dir)
+
+	return filelock.WithLock(f.lockPath(), func() error {
+		entries, err := f.readLocked()
+		if err != nil {
+			return err
+		}
+		if entries == nil {
+			entries = map[string]string{}
+		}
+		switch c.Op {
+		case driver.StorageSet:
+			entries[c.Key] = c.Value
+		case driver.StorageRemove:
+			delete(entries, c.Key)
+		case driver.StorageClear:
+			clear(entries)
+		}
+		return writeFile(f.path, encodeStringMap(entries))
+	})
 }
 
 func writeFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	file, err := os.Create(tmp)
+	dir := filepath.Dir(path)
+	file, err := os.CreateTemp(dir, ".storage-*.tmp")
 	if err != nil {
 		return err
 	}
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
-	if cerr := file.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(tmp)
+	tmp := file.Name()
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if err := filelock.ChmodFile(file, 0o600); err != nil {
+		_ = file.Close()
 		return err
 	}
-	return os.Rename(tmp, path)
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := filelock.ReplaceFile(tmp, path); err != nil {
+		return err
+	}
+	keep = true
+	return filelock.SyncDir(dir)
 }
 
 // SetDirs sets the app's directories and keeps its storage in a file in

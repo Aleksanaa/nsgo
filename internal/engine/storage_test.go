@@ -1,9 +1,14 @@
 package engine
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -287,6 +292,9 @@ func TestSetDirsPersistsAcrossEngineRestart(t *testing.T) {
 	if _, err := os.Stat(storagePath + ".tmp"); !os.IsNotExist(err) {
 		t.Fatalf("leftover temp file: %v", err)
 	}
+	if temps, err := filepath.Glob(filepath.Join(dataDir, ".storage-*.tmp")); err != nil || len(temps) != 0 {
+		t.Fatalf("leftover unique temp files = %v, %v", temps, err)
+	}
 
 	// Evict the process's open-store cache so the next engine.Start must reload
 	// storage.json from disk, as a restarted process does.
@@ -318,4 +326,339 @@ func TestSetDirsPersistsAcrossEngineRestart(t *testing.T) {
 	if hasDraft {
 		t.Fatal("removed key draft reappeared after restart")
 	}
+}
+
+func TestFileStorageMultiProcessHelper(t *testing.T) {
+	dir := os.Getenv("NSGO_STORAGE_HELPER_DIR")
+	if dir == "" {
+		return
+	}
+	prefix := os.Getenv("NSGO_STORAGE_HELPER_PREFIX")
+	count, err := strconv.Atoi(os.Getenv("NSGO_STORAGE_HELPER_COUNT"))
+	if err != nil || count <= 0 {
+		t.Fatalf("invalid NSGO_STORAGE_HELPER_COUNT: %v", err)
+	}
+	store := NewStorage(&fileStorage{path: filepath.Join(dir, "storage.json")})
+	s := graphOn(store)
+	scratchKey := prefix + "_scratch"
+	for i := range count {
+		key := fmt.Sprintf("%s_k%02d", prefix, i)
+		val := fmt.Sprintf("val-%s-%02d", prefix, i)
+		if err := s.SetItem(key, val); err != nil {
+			t.Fatalf("SetItem(%q): %v", key, err)
+		}
+		if err := s.SetItem(scratchKey, strconv.Itoa(i)); err != nil {
+			t.Fatalf("SetItem(%q): %v", scratchKey, err)
+		}
+	}
+	s.RemoveItem(scratchKey)
+	if err := s.Err(); err != nil {
+		t.Fatalf("RemoveItem(%q): %v", scratchKey, err)
+	}
+}
+
+func TestFileStorageMultiProcessConcurrency(t *testing.T) {
+	if runtime.GOOS == "js" {
+		t.Skip("js/wasm cannot spawn child processes")
+	}
+	const (
+		procs = 4
+		keys  = 40
+	)
+	dir := filepath.Join(t.TempDir(), "shared")
+	type procResult struct {
+		prefix string
+		out    []byte
+		err    error
+	}
+	results := make([]procResult, procs)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range procs {
+		prefix := fmt.Sprintf("p%d", i)
+		wg.Add(1)
+		go func(idx int, pfx string) {
+			defer wg.Done()
+			cmd := exec.Command(os.Args[0], "-test.run=^TestFileStorageMultiProcessHelper$")
+			cmd.Env = append(os.Environ(),
+				"NSGO_STORAGE_HELPER_DIR="+dir,
+				"NSGO_STORAGE_HELPER_PREFIX="+pfx,
+				"NSGO_STORAGE_HELPER_COUNT="+strconv.Itoa(keys),
+			)
+			<-start
+			out, err := cmd.CombinedOutput()
+			results[idx] = procResult{prefix: pfx, out: out, err: err}
+		}(i, prefix)
+	}
+	close(start)
+	wg.Wait()
+
+	for _, res := range results {
+		if res.err != nil {
+			t.Fatalf("helper %s failed: %v\n%s", res.prefix, res.err, res.out)
+		}
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "storage.json.corrupt")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected corrupt file: %v", err)
+	}
+	if temps, err := filepath.Glob(filepath.Join(dir, ".storage-*.tmp")); err != nil || len(temps) != 0 {
+		t.Fatalf("leftover unique temp files = %v, %v", temps, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "storage.json.tmp")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected legacy temp file: %v", err)
+	}
+
+	loaded := graphOn(NewStorage(&fileStorage{path: filepath.Join(dir, "storage.json")}))
+	if err := loaded.Err(); err != nil {
+		t.Fatalf("reload Err = %v", err)
+	}
+	gotKeys := loaded.Keys()
+	if wantTotal := procs * keys; len(gotKeys) != wantTotal {
+		t.Fatalf("loaded %d keys, want %d", len(gotKeys), wantTotal)
+	}
+	for i := range procs {
+		pfx := fmt.Sprintf("p%d", i)
+		if _, ok := loaded.GetItem(pfx + "_scratch"); ok {
+			t.Fatalf("removed key %s_scratch reappeared", pfx)
+		}
+		for j := range keys {
+			k := fmt.Sprintf("%s_k%02d", pfx, j)
+			want := fmt.Sprintf("val-%s-%02d", pfx, j)
+			if got, ok := loaded.GetItem(k); !ok || got != want {
+				t.Fatalf("key %q = (%q, %v), want (%q, true)", k, got, ok, want)
+			}
+		}
+	}
+}
+
+func TestFileStorageWriteErrorKeepsState(t *testing.T) {
+	t.Run("readonly_dir", func(t *testing.T) {
+		if runtime.GOOS == "windows" || runtime.GOOS == "js" {
+			t.Skip("POSIX directory read-only mode test is Unix-only")
+		}
+		if os.Geteuid() == 0 {
+			t.Skip("root bypasses POSIX directory read-only permissions")
+		}
+		dir := filepath.Join(t.TempDir(), "app")
+		s := graphOn(NewStorage(&fileStorage{path: filepath.Join(dir, "storage.json")}))
+		if err := s.SetItem("a", "old"); err != nil {
+			t.Fatalf("initial SetItem: %v", err)
+		}
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+		err := s.SetItem("a", "new")
+		if err == nil {
+			t.Fatal("SetItem on read-only directory returned nil error")
+		}
+		if got, ok := s.GetItem("a"); !ok || got != "old" {
+			t.Fatalf("in-memory value after failed SetItem = (%q, %v), want (\"old\", true)", got, ok)
+		}
+		if s.Err() == nil {
+			t.Fatal("Storage.Err() is nil after failed SetItem")
+		}
+
+		s.RemoveItem("a")
+		if got, ok := s.GetItem("a"); !ok || got != "old" {
+			t.Fatalf("in-memory value after failed RemoveItem = (%q, %v), want (\"old\", true)", got, ok)
+		}
+		if s.Err() == nil {
+			t.Fatal("Storage.Err() is nil after failed RemoveItem")
+		}
+
+		s.Clear()
+		if got, ok := s.GetItem("a"); !ok || got != "old" {
+			t.Fatalf("in-memory value after failed Clear = (%q, %v), want (\"old\", true)", got, ok)
+		}
+		if s.Err() == nil {
+			t.Fatal("Storage.Err() is nil after failed Clear")
+		}
+
+		raw, rerr := os.ReadFile(filepath.Join(dir, "storage.json"))
+		if rerr != nil || string(raw) != `{"a":"old"}` {
+			t.Fatalf("on-disk storage.json = %q, %v; want {\"a\":\"old\"}", raw, rerr)
+		}
+
+		// Restoring write permissions lets subsequent mutations succeed and clears Err.
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetItem("a", "recovered"); err != nil {
+			t.Fatalf("recovered SetItem: %v", err)
+		}
+		if s.Err() != nil {
+			t.Fatalf("Storage.Err() = %v after successful write, want nil", s.Err())
+		}
+		if got, ok := s.GetItem("a"); !ok || got != "recovered" {
+			t.Fatalf("recovered GetItem = (%q, %v), want (\"recovered\", true)", got, ok)
+		}
+	})
+
+	t.Run("readonly_empty_dir_recovers", func(t *testing.T) {
+		if runtime.GOOS == "windows" || runtime.GOOS == "js" {
+			t.Skip("POSIX directory read-only mode test is Unix-only")
+		}
+		if os.Geteuid() == 0 {
+			t.Skip("root bypasses POSIX directory read-only permissions")
+		}
+		dir := filepath.Join(t.TempDir(), "ro-empty")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+		s := graphOn(NewStorage(&fileStorage{path: filepath.Join(dir, "storage.json")}))
+		if err := s.SetItem("k", "v"); err == nil {
+			t.Fatal("SetItem on read-only empty directory returned nil error")
+		}
+		if _, ok := s.GetItem("k"); ok {
+			t.Fatal("failed SetItem mutated in-memory state")
+		}
+		if s.Err() == nil {
+			t.Fatal("Storage.Err() is nil after failed SetItem")
+		}
+
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetItem("k", "v"); err != nil {
+			t.Fatalf("SetItem after restoring permissions failed: %v", err)
+		}
+		if s.Err() != nil {
+			t.Fatalf("Storage.Err() = %v after recovery, want nil", s.Err())
+		}
+	})
+
+	t.Run("unwritable_parent", func(t *testing.T) {
+		blocker := filepath.Join(t.TempDir(), "not-a-dir")
+		if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s := graphOn(NewStorage(&fileStorage{path: filepath.Join(blocker, "sub", "storage.json")}))
+		if err := s.SetItem("k", "v"); err == nil {
+			t.Fatal("SetItem under file parent returned nil error")
+		}
+		if _, ok := s.GetItem("k"); ok {
+			t.Fatal("failed SetItem mutated in-memory state")
+		}
+		if s.Err() == nil {
+			t.Fatal("Storage.Err() is nil after failed SetItem")
+		}
+	})
+
+	t.Run("blocked_lock_path", func(t *testing.T) {
+		if runtime.GOOS == "js" {
+			t.Skip("js/wasm does not open lock files")
+		}
+		dir := filepath.Join(t.TempDir(), "app")
+		s := graphOn(NewStorage(&fileStorage{path: filepath.Join(dir, "storage.json")}))
+		if err := s.SetItem("a", "old"); err != nil {
+			t.Fatalf("initial SetItem: %v", err)
+		}
+		lockPath := filepath.Join(dir, "storage.json.lock")
+		if err := os.Remove(lockPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(lockPath, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetItem("a", "new"); err == nil {
+			t.Fatal("SetItem with directory at lock path returned nil error")
+		}
+		if got, ok := s.GetItem("a"); !ok || got != "old" {
+			t.Fatalf("in-memory value = (%q, %v), want (\"old\", true)", got, ok)
+		}
+		if s.Err() == nil {
+			t.Fatal("Storage.Err() is nil after failed SetItem")
+		}
+	})
+}
+
+func TestFileStorageUnixPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "js" {
+		t.Skip("POSIX permissions are Unix-only")
+	}
+
+	t.Run("fresh_dir", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "nested", "app")
+		s := graphOn(NewStorage(&fileStorage{path: filepath.Join(dir, "storage.json")}))
+		if err := s.SetItem("secret", "token"); err != nil {
+			t.Fatalf("SetItem: %v", err)
+		}
+		if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+			t.Fatalf("dir mode = %v, %v; want 0700", fiMode(fi), err)
+		}
+		if fi, err := os.Stat(filepath.Join(dir, "storage.json")); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("storage.json mode = %v, %v; want 0600", fiMode(fi), err)
+		}
+		if fi, err := os.Stat(filepath.Join(dir, "storage.json.lock")); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("storage.json.lock mode = %v, %v; want 0600", fiMode(fi), err)
+		}
+	})
+
+	t.Run("tightens_existing_loose_modes", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "legacy")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		storagePath := filepath.Join(dir, "storage.json")
+		if err := os.WriteFile(storagePath, []byte(`{"old":"1"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(storagePath, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		lockPath := storagePath + ".lock"
+		if err := os.WriteFile(lockPath, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(lockPath, 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		s := graphOn(NewStorage(&fileStorage{path: storagePath}))
+		if err := s.SetItem("new", "2"); err != nil {
+			t.Fatalf("SetItem: %v", err)
+		}
+		if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+			t.Fatalf("tightened dir mode = %v, %v; want 0700", fiMode(fi), err)
+		}
+		if fi, err := os.Stat(storagePath); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("replaced storage.json mode = %v, %v; want 0600", fiMode(fi), err)
+		}
+		if fi, err := os.Stat(lockPath); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("tightened storage.json.lock mode = %v, %v; want 0600", fiMode(fi), err)
+		}
+	})
+
+	t.Run("engine_app_dirs", func(t *testing.T) {
+		root := t.TempDir()
+		opts := Options{Size: driver.Size{Width: 100, Height: 100}}
+		opts.SetDirs(filepath.Join(root, "data"), filepath.Join(root, "cache"), filepath.Join(root, "logs"))
+		r := &recorder{mounted: make(chan struct{}, 8)}
+		e := Start(r, func(cx *core.Scope) core.Node { return core.View{} }, opts)
+		<-r.mounted
+		e.Close()
+		for _, d := range []string{opts.DataDir, opts.CacheDir, opts.LogsDir} {
+			if fi, err := os.Stat(d); err != nil || fi.Mode().Perm() != 0o700 {
+				t.Fatalf("%s mode = %v, %v; want 0700", d, fiMode(fi), err)
+			}
+		}
+	})
+}
+
+func fiMode(fi os.FileInfo) string {
+	if fi == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("%#o", fi.Mode().Perm())
 }

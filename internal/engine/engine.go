@@ -591,7 +591,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		if dir == "" {
 			continue
 		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			logging.Errorf("nsgo: the app's directory could not be made: %v", err)
 		}
 	}
