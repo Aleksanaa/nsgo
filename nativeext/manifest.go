@@ -119,18 +119,24 @@ type Manifest struct {
 
 // VerificationInfo is passed to a custom Verifier before any native binary is
 // opened by the OS dynamic loader.
+//
+// Path is the immutable staged file inside the host's private staging directory
+// that the dynamic loader will actually open (eliminating filesystem TOCTOU
+// races). SourcePath is the original resolved binary path before staging.
 type VerificationInfo struct {
-	Manifest  *Manifest
-	Target    string
-	Format    ModuleFormat
-	Path      string
-	SHA256    string
-	Signature string
+	Manifest   *Manifest
+	Target     string
+	Format     ModuleFormat
+	Path       string
+	SourcePath string
+	SHA256     string
+	Signature  string
 }
 
-// Verifier validates a native module's authenticity, trust root, or user
-// consent before the host executes native code. Returning a non-nil error aborts
-// loading before dlopen/LoadLibraryExW.
+// Verifier validates a staged native module's authenticity, code signature,
+// trust root, or user consent before the host executes native code. Returning a
+// non-nil error aborts loading and removes the staged copy before
+// dlopen/LoadLibraryExW.
 type Verifier func(ctx context.Context, info VerificationInfo) error
 
 // LoadManifest reads and strictly validates a YAML native extension manifest.

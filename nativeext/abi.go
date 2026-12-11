@@ -2,17 +2,25 @@
 // and desktop dynamic loader for macOS (.dylib), Windows (.dll), and Linux
 // (.so). Non-desktop targets build cleanly and return ErrUnsupported.
 //
-// Native extensions run in the host application's address space with the host
-// process's OS privileges. Capability declarations govern access through NSGo's
-// host API table only and do not sandbox OS calls. Trust roots, integrity
-// policy, user consent, and application-specific permissions remain the host
-// application's responsibility.
+// Trust model: desktop in-process native extensions execute native machine code
+// in the host application's address space with the host process's full OS
+// privileges (filesystem, network, environment, and memory). Capability flags
+// are API-surface gates on NSGo's host callback table only and are NOT an OS
+// sandbox. Untrusted third-party plugins require out-of-process isolation (a
+// separate plugin process over IPC) or sandboxed NSGo TSX.
+//
+// Verification and staging: by default, Host requires explicit verification
+// (a SHA-256 digest and/or a Verifier callback, unless LoadOptions.AllowUnverified
+// is explicitly enabled for development) and stages every binary into a
+// host-owned private directory (0700) before verifying and opening it,
+// eliminating filesystem TOCTOU races between verification and dynamic loading.
 //
 // Experimental: this package's API may change without a deprecation window
 // while desktop native extension support settles (see api-stability.yaml).
 package nativeext
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -64,9 +72,10 @@ func (v ABIVersion) CompatibleWith(host ABIVersion) bool {
 	return v.Major == host.Major && v.Minor <= host.Minor
 }
 
-// Capability is a bitmask governing which NSGo host API callbacks an extension
-// may call. Capabilities do not restrict direct operating-system calls made by
-// native code.
+// Capability is a bitmask of API-surface gates governing which NSGo host
+// callbacks an extension may invoke. Capability flags are NOT an OS sandbox and
+// do not restrict direct operating-system syscalls, filesystem/network access,
+// or memory reads performed by in-process native code.
 type Capability uint64
 
 const (
@@ -174,6 +183,7 @@ const (
 	StatusUnsupported    Status = 11
 	StatusInternal       Status = 12
 	StatusExtensionError Status = 13
+	StatusTimeout        Status = 14
 )
 
 // String returns the canonical ABI status name.
@@ -207,6 +217,8 @@ func (s Status) String() string {
 		return "internal"
 	case StatusExtensionError:
 		return "extension_error"
+	case StatusTimeout:
+		return "timeout"
 	default:
 		return fmt.Sprintf("status(%d)", int32(s))
 	}
@@ -330,6 +342,10 @@ var (
 	// ErrBusy indicates an operation could not proceed because the resource is
 	// currently busy.
 	ErrBusy = errors.New("nativeext: busy")
+
+	// ErrTimeout indicates a synchronous cross-thread host invocation exceeded
+	// HostOptions.SyncInvokeTimeout (for example due to an engine wait cycle).
+	ErrTimeout = errors.New("nativeext: operation timed out")
 )
 
 // ABIMismatchError describes an ABI version or struct size negotiation failure.
@@ -437,6 +453,8 @@ func (e *StatusError) Unwrap() error {
 		return ErrBusy
 	case StatusUnsupported:
 		return ErrUnsupported
+	case StatusTimeout:
+		return ErrTimeout
 	default:
 		return nil
 	}
@@ -470,6 +488,8 @@ func statusFromError(err error) Status {
 		return StatusBusy
 	case errors.Is(err, ErrUnsupported):
 		return StatusUnsupported
+	case errors.Is(err, ErrTimeout) || errors.Is(err, context.DeadlineExceeded):
+		return StatusTimeout
 	default:
 		return StatusExtensionError
 	}

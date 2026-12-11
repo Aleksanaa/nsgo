@@ -10,9 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -71,76 +73,87 @@ func (s *manualScheduler) Pending() int {
 }
 
 var (
-	fixtureOnce sync.Once
-	fixturePath string
-	fixtureSHA  string
-	fixtureErr  error
+	fixtureOnce    sync.Once
+	fixturePath    string
+	fixtureSHA     string
+	fixtureErr     error
+	altFixtureOnce sync.Once
+	altFixturePath string
+	altFixtureSHA  string
+	altFixtureErr  error
 )
+
+func compileFixtureVariant(alt bool) (path, sha string, err error) {
+	dir, err := os.MkdirTemp("", "nsgo-nativeext-fixture-*")
+	if err != nil {
+		return "", "", err
+	}
+	src, err := filepath.Abs(filepath.Join("testdata", "extfixture.c"))
+	if err != nil {
+		return "", "", err
+	}
+	inc, err := filepath.Abs("include")
+	if err != nil {
+		return "", "", err
+	}
+	_, format, ok := CurrentTarget()
+	if !ok {
+		return "", "", ErrUnsupported
+	}
+	name := "libextfixture." + string(format)
+	if alt {
+		name = "libextfixture_alt." + string(format)
+	}
+	out := filepath.Join(dir, name)
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin", "linux":
+		cc, err := findCompiler("cc", "clang", "gcc")
+		if err != nil {
+			return "", "", err
+		}
+		args := []string{"-shared", "-fPIC", "-Wall", "-Wextra", "-Werror", "-I" + inc}
+		if alt {
+			args = append(args, "-DNSGO_FIXTURE_ALT")
+		}
+		args = append(args, "-o", out, src, "-pthread")
+		cmd = exec.Command(cc, args...)
+	case "windows":
+		if cc, err := findCompiler("clang", "gcc", "cc"); err == nil {
+			args := []string{"-shared", "-I" + inc}
+			if alt {
+				args = append(args, "-DNSGO_FIXTURE_ALT")
+			}
+			args = append(args, "-o", out, src)
+			cmd = exec.Command(cc, args...)
+		} else if cl, err := exec.LookPath("cl"); err == nil {
+			args := []string{"/nologo", "/LD", "/I" + inc}
+			if alt {
+				args = append(args, "/DNSGO_FIXTURE_ALT")
+			}
+			args = append(args, "/Fe:"+out, src)
+			cmd = exec.Command(cl, args...)
+			cmd.Dir = dir
+		} else {
+			return "", "", errors.New("no C compiler found on PATH")
+		}
+	default:
+		return "", "", ErrUnsupported
+	}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return "", "", fmt.Errorf("compile fixture: %v\n%s", err, output)
+	}
+	sum, err := FileSHA256(out)
+	if err != nil {
+		return "", "", err
+	}
+	return out, sum, nil
+}
 
 func buildFixtureLibrary(t *testing.T) (path, sha string) {
 	t.Helper()
 	fixtureOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "nsgo-nativeext-fixture-*")
-		if err != nil {
-			fixtureErr = err
-			return
-		}
-		src, err := filepath.Abs(filepath.Join("testdata", "extfixture.c"))
-		if err != nil {
-			fixtureErr = err
-			return
-		}
-		inc, err := filepath.Abs("include")
-		if err != nil {
-			fixtureErr = err
-			return
-		}
-		_, format, ok := CurrentTarget()
-		if !ok {
-			fixtureErr = ErrUnsupported
-			return
-		}
-		out := filepath.Join(dir, "libextfixture."+string(format))
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "darwin":
-			cc, err := findCompiler("cc", "clang", "gcc")
-			if err != nil {
-				fixtureErr = err
-				return
-			}
-			cmd = exec.Command(cc, "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror", "-I"+inc, "-o", out, src, "-pthread")
-		case "linux":
-			cc, err := findCompiler("cc", "clang", "gcc")
-			if err != nil {
-				fixtureErr = err
-				return
-			}
-			cmd = exec.Command(cc, "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror", "-I"+inc, "-o", out, src, "-pthread")
-		case "windows":
-			if cc, err := findCompiler("clang", "gcc", "cc"); err == nil {
-				cmd = exec.Command(cc, "-shared", "-I"+inc, "-o", out, src)
-			} else if cl, err := exec.LookPath("cl"); err == nil {
-				cmd = exec.Command(cl, "/nologo", "/LD", "/I"+inc, "/Fe:"+out, src)
-				cmd.Dir = dir
-			} else {
-				fixtureErr = errors.New("no C compiler found on PATH")
-				return
-			}
-		default:
-			fixtureErr = ErrUnsupported
-			return
-		}
-		if output, err := cmd.CombinedOutput(); err != nil {
-			fixtureErr = fmt.Errorf("compile fixture: %v\n%s", err, output)
-			return
-		}
-		sum, err := FileSHA256(out)
-		if err != nil {
-			fixtureErr = err
-			return
-		}
-		fixturePath, fixtureSHA = out, sum
+		fixturePath, fixtureSHA, fixtureErr = compileFixtureVariant(false)
 	})
 	if fixtureErr != nil {
 		if strings.Contains(fixtureErr.Error(), "no C compiler") {
@@ -149,6 +162,20 @@ func buildFixtureLibrary(t *testing.T) (path, sha string) {
 		t.Fatalf("buildFixtureLibrary: %v", fixtureErr)
 	}
 	return fixturePath, fixtureSHA
+}
+
+func buildAltFixtureLibrary(t *testing.T) (path, sha string) {
+	t.Helper()
+	altFixtureOnce.Do(func() {
+		altFixturePath, altFixtureSHA, altFixtureErr = compileFixtureVariant(true)
+	})
+	if altFixtureErr != nil {
+		if strings.Contains(altFixtureErr.Error(), "no C compiler") {
+			t.Skip(altFixtureErr.Error())
+		}
+		t.Fatalf("buildAltFixtureLibrary: %v", altFixtureErr)
+	}
+	return altFixturePath, altFixtureSHA
 }
 
 func findCompiler(names ...string) (string, error) {
@@ -901,4 +928,646 @@ func TestScopeDisposalDrainsPendingTasksAndClosesExtension(t *testing.T) {
 	if counts[3] != 1 || counts[6] != 1 {
 		t.Errorf("post-dispose counters: destroy=%d, disposed_tasks=%d, want (1, 1)", counts[3], counts[6])
 	}
+}
+
+func TestDefaultVerificationAndTrustPolicy(t *testing.T) {
+	libPath, sha := buildFixtureLibrary(t)
+	sched := &manualScheduler{}
+
+	t.Run("load_binary_unverified_rejected_by_default", func(t *testing.T) {
+		host := NewHost(nil, HostOptions{Scheduler: sched, AllowUnload: true})
+		defer host.Close()
+		if _, err := host.LoadBinary(context.Background(), libPath, LoadOptions{
+			EntrySymbol: "nsgo_test_entry_safe_unload",
+			AllowUnload: true,
+		}); !errors.Is(err, ErrIntegrityFailed) {
+			t.Fatalf("LoadBinary without sha256/verifier err = %v, want ErrIntegrityFailed", err)
+		}
+	})
+
+	t.Run("load_binary_allow_unverified_opt_in", func(t *testing.T) {
+		host := NewHost(nil, HostOptions{Scheduler: sched, AllowUnload: true})
+		defer host.Close()
+		ext, err := host.LoadBinary(context.Background(), libPath, LoadOptions{
+			EntrySymbol:     "nsgo_test_entry_safe_unload",
+			AllowUnverified: true,
+			AllowUnload:     true,
+		})
+		if err != nil {
+			t.Fatalf("LoadBinary(AllowUnverified) err = %v", err)
+		}
+		if ext.SHA256() != sha {
+			t.Errorf("SHA256 = %q, want %q", ext.SHA256(), sha)
+		}
+		_ = ext.Close()
+	})
+
+	t.Run("host_verifier_applied_by_default", func(t *testing.T) {
+		var sawInfo VerificationInfo
+		host := NewHost(nil, HostOptions{
+			Scheduler:   sched,
+			AllowUnload: true,
+			Verifier: func(_ context.Context, info VerificationInfo) error {
+				sawInfo = info
+				return nil
+			},
+		})
+		defer host.Close()
+		ext, err := host.LoadBinary(context.Background(), libPath, LoadOptions{
+			EntrySymbol: "nsgo_test_entry_safe_unload",
+			AllowUnload: true,
+		})
+		if err != nil {
+			t.Fatalf("LoadBinary with HostOptions.Verifier err = %v", err)
+		}
+		if sawInfo.SHA256 != sha || sawInfo.Path != ext.StagedPath() || sawInfo.SourcePath != ext.BinaryPath() {
+			t.Errorf("VerificationInfo = %+v, want Path=%q SourcePath=%q SHA256=%q", sawInfo, ext.StagedPath(), ext.BinaryPath(), sha)
+		}
+		_ = ext.Close()
+	})
+
+	t.Run("require_verifier_rejects_sha256_only", func(t *testing.T) {
+		host := NewHost(nil, HostOptions{
+			Scheduler:       sched,
+			AllowUnload:     true,
+			RequireVerifier: true,
+		})
+		defer host.Close()
+		if _, err := host.LoadBinary(context.Background(), libPath, LoadOptions{
+			SHA256:      sha,
+			EntrySymbol: "nsgo_test_entry_safe_unload",
+			AllowUnload: true,
+		}); !errors.Is(err, ErrIntegrityFailed) {
+			t.Fatalf("LoadBinary with RequireVerifier and no Verifier err = %v, want ErrIntegrityFailed", err)
+		}
+		mp := writeTestManifest(t, libPath, sha, "nsgo_test_entry_safe_unload", string(UnloadAllow), 1, 0, []string{"log"})
+		if _, err := host.LoadManifest(context.Background(), mp, LoadOptions{AllowUnload: true}); !errors.Is(err, ErrIntegrityFailed) {
+			t.Fatalf("LoadManifest with RequireVerifier and no Verifier err = %v, want ErrIntegrityFailed", err)
+		}
+		ext, err := host.LoadManifest(context.Background(), mp, LoadOptions{
+			AllowUnload: true,
+			Verifier: func(_ context.Context, info VerificationInfo) error {
+				if info.SHA256 != sha {
+					return errors.New("unexpected digest")
+				}
+				return nil
+			},
+		})
+		if err != nil {
+			t.Fatalf("LoadManifest with RequireVerifier + Verifier err = %v", err)
+		}
+		_ = ext.Close()
+	})
+}
+
+func TestStagingIsolationSymlinkRejectionAndConcurrentTOCTOUSwap(t *testing.T) {
+	goodPath, goodSHA := buildFixtureLibrary(t)
+	altPath, altSHA := buildAltFixtureLibrary(t)
+	if goodSHA == altSHA {
+		t.Fatalf("expected distinct fixture digests, both = %s", goodSHA)
+	}
+	sched := &manualScheduler{}
+
+	t.Run("stages_into_private_readonly_dir_and_cleans_up", func(t *testing.T) {
+		stagingDir := filepath.Join(t.TempDir(), "private-stage")
+		var verifiedPath, verifiedSource string
+		host := NewHost(nil, HostOptions{
+			Scheduler:   sched,
+			StagingDir:  stagingDir,
+			AllowUnload: true,
+			Verifier: func(_ context.Context, info VerificationInfo) error {
+				verifiedPath = info.Path
+				verifiedSource = info.SourcePath
+				return nil
+			},
+		})
+		defer host.Close()
+
+		ext, err := host.LoadBinary(context.Background(), goodPath, LoadOptions{
+			SHA256:      goodSHA,
+			EntrySymbol: "nsgo_test_entry_safe_unload",
+			AllowUnload: true,
+		})
+		if err != nil {
+			t.Fatalf("LoadBinary: %v", err)
+		}
+		stagedPath := ext.StagedPath()
+		if stagedPath == "" || stagedPath == ext.BinaryPath() {
+			t.Fatalf("StagedPath = %q, BinaryPath = %q; want distinct staged copy", stagedPath, ext.BinaryPath())
+		}
+		if verifiedPath != stagedPath || verifiedSource != ext.BinaryPath() {
+			t.Errorf("Verifier saw (Path=%q, SourcePath=%q), want (%q, %q)", verifiedPath, verifiedSource, stagedPath, ext.BinaryPath())
+		}
+		rel, err := filepath.Rel(stagingDir, stagedPath)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			t.Errorf("StagedPath %q is not inside StagingDir %q", stagedPath, stagingDir)
+		}
+		if runtime.GOOS != "windows" {
+			rootInfo, err := os.Stat(stagingDir)
+			if err != nil {
+				t.Fatalf("stat stagingDir: %v", err)
+			}
+			if perm := rootInfo.Mode().Perm(); perm&0o077 != 0 {
+				t.Errorf("stagingDir perm = %04o, want private 0700", perm)
+			}
+			fileInfo, err := os.Stat(stagedPath)
+			if err != nil {
+				t.Fatalf("stat stagedPath: %v", err)
+			}
+			if perm := fileInfo.Mode().Perm(); perm != 0o500 {
+				t.Errorf("stagedPath perm = %04o, want 0500", perm)
+			}
+		}
+
+		if err := ext.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		if _, err := os.Stat(stagedPath); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("staged file %q still exists after safe unload Close (err=%v)", stagedPath, err)
+		}
+	})
+
+	t.Run("rejects_symlink_source", func(t *testing.T) {
+		linkDir := t.TempDir()
+		linkPath := filepath.Join(linkDir, "symlinked"+filepath.Ext(goodPath))
+		if err := os.Symlink(goodPath, linkPath); err != nil {
+			t.Skipf("os.Symlink unavailable: %v", err)
+		}
+		host := NewHost(nil, HostOptions{Scheduler: sched, AllowUnload: true})
+		defer host.Close()
+		if _, err := host.LoadBinary(context.Background(), linkPath, LoadOptions{
+			SHA256:      goodSHA,
+			EntrySymbol: "nsgo_test_entry_safe_unload",
+			AllowUnload: true,
+		}); !errors.Is(err, ErrIntegrityFailed) {
+			t.Fatalf("LoadBinary(symlink) err = %v, want ErrIntegrityFailed", err)
+		}
+	})
+
+	if runtime.GOOS != "windows" {
+		t.Run("rejects_world_writable_staging_dir", func(t *testing.T) {
+			badDir := filepath.Join(t.TempDir(), "world-writable")
+			if err := os.Mkdir(badDir, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(badDir, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			host := NewHost(nil, HostOptions{Scheduler: sched, StagingDir: badDir, AllowUnload: true})
+			defer host.Close()
+			if _, err := host.LoadBinary(context.Background(), goodPath, LoadOptions{
+				SHA256:      goodSHA,
+				EntrySymbol: "nsgo_test_entry_safe_unload",
+				AllowUnload: true,
+			}); !errors.Is(err, ErrIntegrityFailed) {
+				t.Fatalf("LoadBinary with world-writable StagingDir err = %v, want ErrIntegrityFailed", err)
+			}
+		})
+	}
+
+	t.Run("pending_cleanup_swept_on_host_restart", func(t *testing.T) {
+		stagingDir := filepath.Join(t.TempDir(), "restart-stage")
+		if err := os.MkdirAll(stagingDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		staleDir := filepath.Join(stagingDir, "mod-99-stale")
+		if err := os.Mkdir(staleDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		staleFile := filepath.Join(staleDir, "old.dll")
+		if err := os.WriteFile(staleFile, []byte("locked-earlier"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chmod(staleFile, 0o500)
+		marker := staleDir + pendingCleanupSuffix
+		if err := os.WriteFile(marker, []byte("pending\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		// Creating a new Host against the same StagingDir sweeps pending markers.
+		host := NewHost(nil, HostOptions{Scheduler: sched, StagingDir: stagingDir})
+		defer host.Close()
+		if _, err := os.Stat(staleDir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("staleDir %q was not swept on host startup (err=%v)", staleDir, err)
+		}
+		if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("cleanup marker %q was not removed on host startup (err=%v)", marker, err)
+		}
+	})
+
+	t.Run("concurrent_source_swap_toctou", func(t *testing.T) {
+		goodBytes, err := os.ReadFile(goodPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		altBytes, err := os.ReadFile(altPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		workDir := t.TempDir()
+		extSuffix := filepath.Ext(goodPath)
+		targetPath := filepath.Join(workDir, "plugin"+extSuffix)
+		if err := os.WriteFile(targetPath, goodBytes, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		host := NewHost(nil, HostOptions{
+			Scheduler:   sched,
+			AllowUnload: true,
+			Verifier: func(_ context.Context, info VerificationInfo) error {
+				// Independently re-hash the staged file to prove it matches goodSHA
+				// and cannot be tampered with by the concurrent source writer.
+				sum, err := FileSHA256(info.Path)
+				if err != nil {
+					return err
+				}
+				if sum != goodSHA {
+					return fmt.Errorf("staged digest mismatch: got %s, want %s", sum, goodSHA)
+				}
+				return nil
+			},
+		})
+		defer host.Close()
+
+		stop := make(chan struct{})
+		var swapWG sync.WaitGroup
+		swapWG.Add(1)
+		go func() {
+			defer swapWG.Done()
+			tmpSwap := filepath.Join(workDir, "swap.tmp")
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				payload := altBytes
+				if i%3 == 0 {
+					payload = goodBytes
+				}
+				if i%2 == 0 {
+					// Atomic rename swap.
+					if os.WriteFile(tmpSwap, payload, 0o755) == nil {
+						_ = os.Rename(tmpSwap, targetPath)
+					}
+				} else {
+					// In-place overwrite swap (can produce torn reads).
+					_ = os.WriteFile(targetPath, payload, 0o755)
+				}
+			}
+		}()
+
+		var successes, rejections int
+		for i := range 24 {
+			ext, err := host.LoadBinary(context.Background(), targetPath, LoadOptions{
+				SHA256:      goodSHA,
+				EntrySymbol: "nsgo_test_entry_safe_unload",
+				AllowUnload: true,
+			})
+			if err != nil {
+				if !errors.Is(err, ErrIntegrityFailed) {
+					close(stop)
+					swapWG.Wait()
+					t.Fatalf("iter %d: unexpected non-integrity error: %v", i, err)
+				}
+				rejections++
+				continue
+			}
+			successes++
+			if gotVer := ext.Descriptor().Version; gotVer != "1.0.0" {
+				_ = ext.Close()
+				close(stop)
+				swapWG.Wait()
+				t.Fatalf("iter %d: TOCTOU breach! loaded version %q, want 1.0.0", i, gotVer)
+			}
+			if err := ext.Initialize(nil); err != nil {
+				_ = ext.Close()
+				close(stop)
+				swapWG.Wait()
+				t.Fatalf("iter %d: Initialize: %v", i, err)
+			}
+			if err := ext.Activate(); err != nil {
+				_ = ext.Close()
+				close(stop)
+				swapWG.Wait()
+				t.Fatalf("iter %d: Activate: %v", i, err)
+			}
+			variant, err := ext.Invoke("variant", nil)
+			_ = ext.Close()
+			if err != nil || string(variant) != "v1" {
+				close(stop)
+				swapWG.Wait()
+				t.Fatalf("iter %d: TOCTOU breach! variant = (%q, %v), want v1", i, variant, err)
+			}
+		}
+
+		close(stop)
+		swapWG.Wait()
+
+		// Ensure at least one clean load also succeeds after restoring goodBytes.
+		if err := os.WriteFile(targetPath, goodBytes, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ext, err := host.LoadBinary(context.Background(), targetPath, LoadOptions{
+			SHA256:      goodSHA,
+			EntrySymbol: "nsgo_test_entry_safe_unload",
+			AllowUnload: true,
+		})
+		if err != nil {
+			t.Fatalf("final clean load failed: %v", err)
+		}
+		if ext.Descriptor().Version != "1.0.0" {
+			t.Errorf("final version = %q, want 1.0.0", ext.Descriptor().Version)
+		}
+		_ = ext.Close()
+		t.Logf("concurrent TOCTOU swap summary: successes=%d, integrity_rejections=%d", successes, rejections)
+	})
+}
+
+func TestSyncInvokeTimeoutPreventsWaitCycleDeadlock(t *testing.T) {
+	libPath, sha := buildFixtureLibrary(t)
+
+	var (
+		host         *Host
+		ext          *Extension
+		loadErr      error
+		echoCalls    atomic.Int32
+		asyncPayload = make(chan string, 1)
+		logMu        sync.Mutex
+		warnLogs     []string
+	)
+
+	root := func(cx *core.Scope) core.Node {
+		host = NewHost(cx, HostOptions{
+			SyncInvokeTimeout: 150 * time.Millisecond,
+			Log: func(extID string, level LogLevel, msg string) {
+				if level == LogWarn {
+					logMu.Lock()
+					warnLogs = append(warnLogs, extID+": "+msg)
+					logMu.Unlock()
+				}
+			},
+		})
+		_ = host.RegisterService("test.engine", "echo", ServiceOptions{}, func(_ *ServiceContext, req ServiceRequest) ([]byte, error) {
+			echoCalls.Add(1)
+			select {
+			case asyncPayload <- string(req.Payload):
+			default:
+			}
+			return []byte("engine:" + string(req.Payload)), nil
+		})
+		ext, loadErr = host.LoadBinary(context.Background(), libPath, LoadOptions{SHA256: sha})
+		if loadErr == nil {
+			loadErr = ext.Initialize(nil)
+		}
+		if loadErr == nil {
+			loadErr = ext.Activate()
+		}
+		return core.Text{TestID: "ok", Content: "ready"}
+	}
+
+	app := nsgotest.Start(t, root)
+	if loadErr != nil {
+		t.Fatalf("load/init/activate: %v", loadErr)
+	}
+
+	// Reproduce engine callback -> extension worker -> synchronous invoke_host.
+	// Must settle with ErrTimeout / StatusTimeout instead of deadlocking.
+	var deadlockErr error
+	start := time.Now()
+	app.PostTest(func() {
+		_, deadlockErr = ext.Invoke("bg_invoke_deadlock", nil)
+	})
+	app.Settle()
+	if !errors.Is(deadlockErr, ErrTimeout) {
+		t.Fatalf("bg_invoke_deadlock err = %v, want ErrTimeout", deadlockErr)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("wait-cycle timeout took %s, expected bounded ~150ms", elapsed)
+	}
+
+	// Pumping the engine must NOT execute the timed-out synchronous handler late.
+	app.Settle()
+	if got := echoCalls.Load(); got != 0 {
+		t.Errorf("timed-out synchronous handler ran %d times after timeout, want 0", got)
+	}
+
+	logMu.Lock()
+	joinedLogs := strings.Join(warnLogs, "\n")
+	logMu.Unlock()
+	if !strings.Contains(joinedLogs, "wait cycle") || !strings.Contains(joinedLogs, "test.engine.echo") {
+		t.Errorf("expected wait-cycle warning diagnostic, got logs: %q", joinedLogs)
+	}
+
+	// NSGO_NATIVEEXT_INVOKE_ASYNC with non-NULL output must fail with StatusInvalidArg.
+	var asyncBadErr error
+	app.PostTest(func() {
+		_, asyncBadErr = ext.Invoke("bg_invoke_async_with_output", nil)
+	})
+	app.Settle()
+	var se *StatusError
+	if !errors.As(asyncBadErr, &se) || se.Status != StatusInvalidArg {
+		t.Errorf("bg_invoke_async_with_output err = %v, want StatusInvalidArg", asyncBadErr)
+	}
+
+	// NSGO_NATIVEEXT_INVOKE_ASYNC from a joined worker inside an engine callback
+	// must return immediately without deadlocking and run on the engine goroutine.
+	var asyncErr error
+	app.PostTest(func() {
+		_, asyncErr = ext.Invoke("bg_invoke_async", nil)
+	})
+	app.Settle()
+	if asyncErr != nil {
+		t.Fatalf("bg_invoke_async err = %v, want nil", asyncErr)
+	}
+	select {
+	case got := <-asyncPayload:
+		if got != "from-bg-async" {
+			t.Errorf("async payload = %q, want from-bg-async", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for NSGO_NATIVEEXT_INVOKE_ASYNC handler")
+	}
+	if got := echoCalls.Load(); got != 1 {
+		t.Errorf("echoCalls after async invoke = %d, want 1", got)
+	}
+
+	// Verify the extension and engine remain healthy after the timeout.
+	var statsOut []byte
+	var statsErr error
+	app.PostTest(func() {
+		statsOut, statsErr = ext.Invoke("stats", nil)
+	})
+	app.Settle()
+	if statsErr != nil || !strings.Contains(string(statsOut), "init=1") {
+		t.Errorf("post-timeout stats = (%q, %v), want healthy stats", statsOut, statsErr)
+	}
+}
+
+func TestResidentMetricsAndUpgradeLifecycle(t *testing.T) {
+	v1Path, v1SHA := buildFixtureLibrary(t)
+	v2Path, v2SHA := buildAltFixtureLibrary(t)
+	v1Bytes, err := os.ReadFile(v1Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2Bytes, err := os.ReadFile(v2Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sched := &manualScheduler{}
+	host := NewHost(nil, HostOptions{Scheduler: sched})
+
+	// Initial empty metrics.
+	m0 := host.ResidentMetrics()
+	if m0.ResidentCount != 0 || m0.TotalResidentLoads != 0 || m0.RestartRequired || len(m0.Libraries) != 0 {
+		t.Fatalf("initial metrics = %+v, want zero", m0)
+	}
+
+	// Install v1 at a mutable disk path, load, activate, allocate resource & task.
+	installDir := t.TempDir()
+	extPath := filepath.Join(installDir, "plugin"+filepath.Ext(v1Path))
+	if err := os.WriteFile(extPath, v1Bytes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ext1, err := host.LoadBinary(context.Background(), extPath, LoadOptions{SHA256: v1SHA})
+	if err != nil {
+		t.Fatalf("load v1: %v", err)
+	}
+	if err := ext1.Initialize(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := ext1.Activate(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ext1.Invoke("create_resource", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ext1.Invoke("post_task", []byte("N")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ext1.Invoke("variant", nil); err != nil || string(got) != "v1" {
+		t.Fatalf("v1 variant = (%q, %v), want v1", got, err)
+	}
+
+	m1 := host.ResidentMetrics()
+	if m1.ResidentCount != 1 || m1.ActiveResidentCount != 1 || m1.ClosedResidentCount != 0 ||
+		m1.TotalResidentLoads != 1 || m1.UnloadedCount != 0 || m1.RestartRequired ||
+		!slices.Equal(m1.UniqueExtensionIDs, []string{"com.nsgo.test.fixture"}) ||
+		!slices.Equal(m1.UniqueBinaryPaths, []string{extPath}) ||
+		len(m1.PendingRestartIDs) != 0 || len(m1.UpgradedIDs) != 0 {
+		t.Fatalf("metrics after v1 load = %+v", m1)
+	}
+
+	// Close v1: logical resources & tasks are deterministically released, mapping stays resident.
+	slot1 := uint64(ext1.instance)
+	lib1 := ext1.lib
+	if err := ext1.Close(); err != nil {
+		t.Fatalf("close v1: %v", err)
+	}
+	countersFn, err := lookupSymbol(lib1, "nsgo_test_counters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var counts [8]int32
+	callNative(countersFn, uintptr(slot1), uintptr(unsafe.Pointer(&counts[0])), uintptr(len(counts)))
+	runtime.KeepAlive(&counts)
+	if counts[3] != 1 || counts[5] != 1 || counts[7] != 1 {
+		t.Errorf("v1 close counters (destroy=%d, cancelled_tasks=%d, releases=%d), want (1, 1, 1)", counts[3], counts[5], counts[7])
+	}
+	if !host.RestartRequired() {
+		t.Error("host.RestartRequired() = false after resident Close, want true")
+	}
+
+	m2 := host.ResidentMetrics()
+	if m2.ResidentCount != 1 || m2.ActiveResidentCount != 0 || m2.ClosedResidentCount != 1 ||
+		m2.TotalResidentLoads != 1 || !m2.RestartRequired ||
+		!slices.Equal(m2.PendingRestartIDs, []string{"com.nsgo.test.fixture"}) ||
+		len(m2.UpgradedIDs) != 0 {
+		t.Fatalf("metrics after v1 close = %+v", m2)
+	}
+
+	// Replace binary on disk in-place with v2 and load v2 (works even on Windows
+	// because default staging does not lock the source path).
+	if err := os.WriteFile(extPath, v2Bytes, 0o755); err != nil {
+		t.Fatalf("replace binary on disk with v2: %v", err)
+	}
+	ext2, err := host.LoadBinary(context.Background(), extPath, LoadOptions{SHA256: v2SHA})
+	if err != nil {
+		t.Fatalf("load v2: %v", err)
+	}
+	if ext2.Descriptor().Version != "2.0.0" {
+		t.Errorf("v2 Descriptor().Version = %q, want 2.0.0", ext2.Descriptor().Version)
+	}
+	if err := ext2.Initialize(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := ext2.Activate(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ext2.Invoke("variant", nil); err != nil || string(got) != "alt" {
+		t.Fatalf("v2 variant = (%q, %v), want alt", got, err)
+	}
+
+	m3 := host.ResidentMetrics()
+	if m3.ResidentCount != 2 || m3.ActiveResidentCount != 1 || m3.ClosedResidentCount != 1 ||
+		m3.TotalResidentLoads != 2 || !m3.RestartRequired ||
+		!slices.Equal(m3.UniqueExtensionIDs, []string{"com.nsgo.test.fixture"}) ||
+		!slices.Equal(m3.UniqueBinaryPaths, []string{extPath}) ||
+		!slices.Equal(m3.PendingRestartIDs, []string{"com.nsgo.test.fixture"}) ||
+		!slices.Equal(m3.UpgradedIDs, []string{"com.nsgo.test.fixture"}) ||
+		len(m3.Libraries) != 2 {
+		t.Fatalf("metrics after upgrade to v2 = %+v", m3)
+	}
+	if m3.Libraries[0].Version != "1.0.0" || !m3.Libraries[0].RestartRequired || m3.Libraries[0].State != StateClosed {
+		t.Errorf("Libraries[0] = %+v, want v1 closed + RestartRequired", m3.Libraries[0])
+	}
+	if m3.Libraries[1].Version != "2.0.0" || m3.Libraries[1].RestartRequired || m3.Libraries[1].State != StateActive {
+		t.Errorf("Libraries[1] = %+v, want v2 active + !RestartRequired", m3.Libraries[1])
+	}
+
+	// Failed handshake on resident host also accounts for the orphaned resident mapping.
+	if _, err := host.LoadBinary(context.Background(), extPath, LoadOptions{
+		SHA256:      v2SHA,
+		EntrySymbol: "nsgo_test_entry_bad_major",
+	}); !errors.Is(err, ErrABIMismatch) {
+		t.Fatalf("failed handshake err = %v, want ErrABIMismatch", err)
+	}
+	m4 := host.ResidentMetrics()
+	if m4.ResidentCount != 3 || m4.ActiveResidentCount != 1 || m4.ClosedResidentCount != 2 ||
+		m4.TotalResidentLoads != 3 || len(m4.Libraries) != 3 || !m4.Libraries[2].LoadFailed {
+		t.Fatalf("metrics after failed resident load = %+v", m4)
+	}
+
+	// Closing the host releases ext2 and leaves all 3 mappings closed-resident.
+	if err := host.Close(); err != nil {
+		t.Fatalf("host.Close: %v", err)
+	}
+	m5 := host.ResidentMetrics()
+	if m5.ResidentCount != 3 || m5.ActiveResidentCount != 0 || m5.ClosedResidentCount != 3 ||
+		len(m5.UpgradedIDs) != 0 || !m5.RestartRequired {
+		t.Fatalf("metrics after host.Close = %+v", m5)
+	}
+
+	// Contrast with explicit safe-unload: UnloadedCount increments, ResidentCount drops to 0.
+	uHost := NewHost(nil, HostOptions{Scheduler: sched, AllowUnload: true})
+	uExt, err := uHost.LoadBinary(context.Background(), v1Path, LoadOptions{
+		SHA256:      v1SHA,
+		EntrySymbol: "nsgo_test_entry_safe_unload",
+		AllowUnload: true,
+	})
+	if err != nil {
+		t.Fatalf("safe-unload load: %v", err)
+	}
+	if err := uExt.Close(); err != nil {
+		t.Fatalf("safe-unload close: %v", err)
+	}
+	um := uHost.ResidentMetrics()
+	if um.ResidentCount != 0 || um.ActiveResidentCount != 0 || um.ClosedResidentCount != 0 ||
+		um.TotalResidentLoads != 1 || um.UnloadedCount != 1 || um.RestartRequired || len(um.Libraries) != 0 {
+		t.Fatalf("safe-unload metrics = %+v", um)
+	}
+	_ = uHost.Close()
 }

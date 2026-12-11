@@ -21,9 +21,10 @@ On iOS, tvOS, watchOS, Android, the web, HarmonyOS, and mini programs, `nativeex
 
 Native extensions run in-process with the **host application's OS privileges**:
 
-- Capability declarations (`log`, `engine_post`, `host_service`, `resources`) govern access to NSGo's host callback table only; they **do not** sandbox OS calls made by native code.
-- Before any native binary is opened, `nativeext` requires a matching SHA-256 digest or a custom `Verifier` callback (unless `AllowUnverified: true` is set explicitly for development).
-- Trust roots, signature verification, user consent, and application-specific permissions remain the host application's responsibility. Use [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx) when you need a sandbox.
+- Capability declarations (`log`, `engine_post`, `host_service`, `resources`) are **API-surface gates** on NSGo's host callback table only; they are **not** an OS sandbox and do not restrict direct syscalls or memory access made by native code. For untrusted third-party plugins, use out-of-process isolation or sandboxed [NSGo TSX](https://github.com/nsgo-dev/nsgo-tsx).
+- Before any native binary is opened, `nativeext` requires a matching SHA-256 digest and/or a custom `Verifier` callback (unless `LoadOptions.AllowUnverified: true` is explicitly set for local development). Set `HostOptions.RequireVerifier: true` when loading third-party manifests so self-declared manifest digests cannot bypass signature verification.
+- By default, `Host` stages each binary (rejecting symlinks) in a single pass into a host-owned private (`0700`) staging directory (`HostOptions.StagingDir`, or an ephemeral temp directory), locks it to `0500`, verifies SHA-256 and `Verifier` against the staged file (`VerificationInfo.Path`), and loads only the immutable staged copy—eliminating filesystem TOCTOU races.
+- Trust roots, signature verification, user consent, and application-specific permissions remain the host application's responsibility.
 
 ## Extension manifest (`nsgo-extension.yaml`)
 
@@ -101,7 +102,7 @@ Extensions progress through `Loaded → Initialized → Active ↔ Deactivated �
 
 - `Deactivate()` invokes the extension's `deactivate` callback, drains pending `post_engine` tasks with `NSGO_NATIVEEXT_ERR_CANCELLED`, and releases all bound handles in LIFO order.
 - `Close()` deactivates if active, invokes `destroy`, and permanently invalidates the extension's opaque `host_handle`.
-- By default, closed modules remain **resident** in process memory until application exit (`ext.Status().Resident == true`, `ext.Status().RestartRequired == true`, `host.RestartRequired() == true`), because `dlclose`/`FreeLibrary` is unsafe for C++, Rust, Objective-C, and Go `-buildmode=c-shared` runtimes. Prompt the user to restart the app (or call `cx.Restart()`) when upgrading or removing a resident module.
+- By default, closed modules remain **resident** in process memory until application exit (`ext.Status().Resident == true`, `ext.Status().RestartRequired == true`, `host.RestartRequired() == true`), because `dlclose`/`FreeLibrary` is unsafe for C++, Rust, Objective-C, and Go `-buildmode=c-shared` runtimes. Inspect `host.ResidentMetrics()` for resident library counts, pending-restart IDs, and upgraded IDs when rendering restart UX (or calling `cx.Restart()`).
 - Explicit unloading occurs only when `HostOptions.AllowUnload`, `LoadOptions.AllowUnload`, manifest `unload_policy: allow_unload`, and the extension's `NSGO_NATIVEEXT_FLAG_SAFE_UNLOAD` flag all opt in.
 
 ## Authoring a native extension
@@ -110,5 +111,5 @@ Include `nativeext/include/nsgo_nativeext.h` (also returned by `nativeext.CHeade
 
 - Extensions can be written in C, C++, Rust (`#[repr(C)]`), Zig, Swift (`@_cdecl`), or Go (`-buildmode=c-shared` with `unload_policy: resident`).
 - Never pass or retain Go pointers or `core.Scope` values; interact with the host solely through `nsgo_nativeext_host_v1` and opaque `uint64_t` handles.
-- Background OS threads may call `host->log`, `host->post_engine`, `host->cancel_task`, `host->invoke_host`, and `host->release_handle`. Do not block the engine thread waiting on a background thread that performs a synchronous engine-bound `host->invoke_host` call; use `host->post_engine` instead.
+- Background OS threads may call `host->log`, `host->post_engine`, `host->cancel_task`, `host->invoke_host`, and `host->release_handle`. Prefer `host->post_engine`, `NSGO_NATIVEEXT_INVOKE_ASYNC`, or `ServiceOptions{ThreadSafe: true}` from worker threads; synchronous cross-thread `invoke_host` waits enforce `HostOptions.SyncInvokeTimeout` (default `5s`) and return `NSGO_NATIVEEXT_ERR_TIMEOUT` instead of deadlocking if the engine thread is blocked waiting on the worker.
 - Go's standard `plugin` package is intentionally not used because it lacks Windows support, requires `CGO_ENABLED=1`, and couples plugins to the host's exact Go toolchain and dependency graph.

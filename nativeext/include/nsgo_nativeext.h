@@ -24,10 +24,15 @@
  *  - host->log, host->post_engine, host->cancel_task, and host->invoke_host
  *    are thread-safe and may be called from background OS threads. Engine-bound
  *    host services invoked from background threads are marshaled onto the
- *    engine goroutine; do not block the engine thread waiting on a background
- *    thread that performs a synchronous engine-bound invoke_host call.
- *  - Native extensions execute with the host process's OS privileges. Capability
- *    flags govern access to NSGo host APIs only and do not sandbox OS calls.
+ *    engine goroutine. Prefer host->post_engine, NSGO_NATIVEEXT_INVOKE_ASYNC,
+ *    or ThreadSafe host services from worker threads; synchronous cross-thread
+ *    invoke_host calls enforce a bounded timeout and return
+ *    NSGO_NATIVEEXT_ERR_TIMEOUT instead of deadlocking if the engine thread is
+ *    blocked waiting on the worker.
+ *  - Native extensions execute in-process with the host process's OS
+ *    privileges. Capability flags are API-surface gates on NSGo's host callback
+ *    table only and are NOT an OS sandbox. Untrusted third-party plugins
+ *    require out-of-process isolation or sandboxed NSGo TSX.
  */
 
 #ifndef NSGO_NATIVEEXT_H
@@ -68,7 +73,8 @@ enum {
     NSGO_NATIVEEXT_ERR_BUSY             = 10,
     NSGO_NATIVEEXT_ERR_UNSUPPORTED      = 11,
     NSGO_NATIVEEXT_ERR_INTERNAL         = 12,
-    NSGO_NATIVEEXT_ERR_EXTENSION        = 13
+    NSGO_NATIVEEXT_ERR_EXTENSION        = 13,
+    NSGO_NATIVEEXT_ERR_TIMEOUT          = 14
 };
 
 /* Opaque handle allocated by either the host handle table or the extension. */
@@ -104,7 +110,11 @@ enum {
 
 /* Flags for nsgo_nativeext_invoke_v1.flags. */
 enum {
-    NSGO_NATIVEEXT_INVOKE_DEFAULT = 0u
+    NSGO_NATIVEEXT_INVOKE_DEFAULT = 0u,
+    /* Schedule an engine-bound service invocation asynchronously on the NSGo
+       engine goroutine and return immediately without waiting for completion.
+       Requires request->output == NULL. */
+    NSGO_NATIVEEXT_INVOKE_ASYNC   = 1u << 0
 };
 
 /* Non-owning view over UTF-8 or binary bytes. Size: 16 bytes. */

@@ -159,6 +159,7 @@ static void on_posted_task(
 typedef struct bg_args {
     nsgo_nativeext_handle_t instance;
     int invoke_engine;
+    int invoke_engine_async;
     int invoke_threadsafe;
     int post_task;
 } bg_args;
@@ -223,6 +224,16 @@ static void *bg_worker(void *arg)
                 st->bg_invoke_reply_len = out.len;
             }
         }
+        if (a->invoke_engine_async) {
+            nsgo_nativeext_invoke_v1 req;
+            memset(&req, 0, sizeof(req));
+            req.struct_size = (uint32_t)sizeof(req);
+            req.flags = NSGO_NATIVEEXT_INVOKE_ASYNC;
+            req.service = bytes_from_cstr("test.engine");
+            req.method = bytes_from_cstr("echo");
+            req.payload = bytes_from_cstr("from-bg-async");
+            st->bg_invoke_status = st->host.invoke_host(st->host.host_handle, &req);
+        }
     }
     free(a);
 #ifdef _WIN32
@@ -236,6 +247,7 @@ static nsgo_nativeext_status_t spawn_bg(
     nsgo_nativeext_handle_t instance,
     int post_task,
     int invoke_engine,
+    int invoke_engine_async,
     int invoke_threadsafe,
     int join_now
 ) {
@@ -246,6 +258,7 @@ static nsgo_nativeext_status_t spawn_bg(
     a->instance = instance;
     a->post_task = post_task;
     a->invoke_engine = invoke_engine;
+    a->invoke_engine_async = invoke_engine_async;
     a->invoke_threadsafe = invoke_threadsafe;
 
 #ifdef _WIN32
@@ -419,14 +432,57 @@ static nsgo_nativeext_status_t fixture_invoke(
         uint64_t tid = strtoull(tmp, NULL, 10);
         return st->host.cancel_task(st->host.host_handle, tid);
     }
+    if (eq_bytes(method, "variant")) {
+#ifdef NSGO_FIXTURE_ALT
+        const char *v = "alt";
+#else
+        const char *v = "v1";
+#endif
+        return write_buf(output, v, (uint64_t)strlen(v));
+    }
     if (eq_bytes(method, "bg_post")) {
         /* Spawn a background OS thread that posts an engine task and logs, then join it.
            Because post_engine and log are non-blocking, joining here cannot deadlock. */
-        return spawn_bg(instance, 1, 0, 1, 1);
+        return spawn_bg(instance, 1, 0, 0, 1, 1);
     }
     if (eq_bytes(method, "bg_invoke_detached")) {
         /* Spawn a detached background OS thread that performs an engine-bound invoke_host. */
-        return spawn_bg(instance, 0, 1, 0, 0);
+        return spawn_bg(instance, 0, 1, 0, 0, 0);
+    }
+    if (eq_bytes(method, "bg_invoke_deadlock")) {
+        /* Spawn a background OS thread that performs a synchronous engine-bound
+           invoke_host while the engine callback joins it, reproducing a wait cycle. */
+        nsgo_nativeext_status_t s = spawn_bg(instance, 0, 1, 0, 0, 1);
+        if (s != NSGO_NATIVEEXT_OK) {
+            return s;
+        }
+        return st->bg_invoke_status;
+    }
+    if (eq_bytes(method, "bg_invoke_async")) {
+        /* Spawn a background OS thread that performs an async engine-bound
+           invoke_host while the engine callback joins it; must return immediately
+           without deadlocking. */
+        nsgo_nativeext_status_t s = spawn_bg(instance, 0, 0, 1, 0, 1);
+        if (s != NSGO_NATIVEEXT_OK) {
+            return s;
+        }
+        return st->bg_invoke_status;
+    }
+    if (eq_bytes(method, "bg_invoke_async_with_output")) {
+        uint8_t out_bytes[16];
+        nsgo_nativeext_buffer_v1 out;
+        out.ptr = out_bytes;
+        out.cap = sizeof(out_bytes);
+        out.len = 0;
+        nsgo_nativeext_invoke_v1 req;
+        memset(&req, 0, sizeof(req));
+        req.struct_size = (uint32_t)sizeof(req);
+        req.flags = NSGO_NATIVEEXT_INVOKE_ASYNC;
+        req.service = bytes_from_cstr("test.engine");
+        req.method = bytes_from_cstr("echo");
+        req.payload = bytes_from_cstr("bad");
+        req.output = &out;
+        return st->host.invoke_host(st->host.host_handle, &req);
     }
     if (eq_bytes(method, "bg_status")) {
         char buf[256];
@@ -488,7 +544,11 @@ static void fill_standard_descriptor(nsgo_nativeext_descriptor_v1 *out, uint32_t
     out->optional_capabilities = opt_caps;
     out->id = bytes_from_cstr("com.nsgo.test.fixture");
     out->name = bytes_from_cstr("Fixture Extension");
+#ifdef NSGO_FIXTURE_ALT
+    out->version = bytes_from_cstr("2.0.0");
+#else
     out->version = bytes_from_cstr("1.0.0");
+#endif
     out->initialize = fixture_init;
     out->activate = fixture_activate;
     out->deactivate = fixture_deactivate;

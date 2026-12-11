@@ -34,6 +34,8 @@ func TestCHeaderEmbedded(t *testing.T) {
 	for _, want := range []string{
 		"NSGO_NATIVEEXT_ABI_MAJOR 1u",
 		"NSGO_NATIVEEXT_DEFAULT_ENTRY",
+		"NSGO_NATIVEEXT_ERR_TIMEOUT",
+		"NSGO_NATIVEEXT_INVOKE_ASYNC",
 		"nsgo_nativeext_entry_v1",
 		"nsgo_nativeext_host_v1",
 		"nsgo_nativeext_descriptor_v1",

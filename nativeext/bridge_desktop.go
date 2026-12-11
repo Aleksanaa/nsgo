@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 )
 
@@ -86,6 +87,9 @@ type cDescriptorV1 struct {
 
 const (
 	flagSafeUnload uint32 = 1 << 0
+
+	invokeFlagDefault uint32 = 0
+	invokeFlagAsync   uint32 = 1 << 0
 )
 
 type nativeExtensionState struct {
@@ -244,6 +248,9 @@ func (h *Host) runOnEngineCall(fn func()) {
 	prev := h.engineTID.Swap(tid)
 	defer h.engineTID.Store(prev)
 
+	h.engineCallDepth.Add(1)
+	defer h.engineCallDepth.Add(-1)
+
 	fn()
 }
 
@@ -253,26 +260,46 @@ func (h *Host) onEngineThread() bool {
 }
 
 func (h *Host) loadNative(ctx context.Context, spec loadSpec) (*Extension, error) {
-	actualSHA, err := h.verifyBeforeLoad(ctx, spec)
+	staged, err := h.stageAndVerify(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
-	lib, err := openLibrary(spec.binaryPath)
+	lib, err := openLibrary(staged.stagedPath)
 	if err != nil {
+		_ = removeStagedDirImmediate(staged.stageDir)
 		return nil, err
 	}
-	cleanupLib := func(safeUnload bool) {
+	h.recordResidentLoad()
+
+	cleanupLib := func(safeUnload bool, extID, version string) {
 		if spec.allowUnload && safeUnload {
-			_ = closeLibrary(lib)
-		} else {
-			// Module stays mapped until process exit.
-			h.restartNeeded.Store(true)
+			if closeLibrary(lib) == nil {
+				h.recordUnloaded()
+				_ = removeStagedDirImmediate(staged.stageDir)
+				return
+			}
 		}
+		if extID == "" && spec.manifest != nil {
+			extID = spec.manifest.ID
+		}
+		if version == "" && spec.manifest != nil {
+			version = spec.manifest.Version
+		}
+		// Module stays mapped until process exit.
+		h.recordOrphanedResident(ResidentLibraryInfo{
+			ExtensionID: extID,
+			Version:     version,
+			BinaryPath:  spec.binaryPath,
+			StagedPath:  staged.stagedPath,
+			SHA256:      staged.sha256,
+			CanUnload:   spec.allowUnload && safeUnload,
+		})
+		cleanupStagedDir(staged.stageDir, true)
 	}
 
 	entryFn, err := lookupSymbol(lib, spec.entrySymbol)
 	if err != nil {
-		cleanupLib(false)
+		cleanupLib(false, "", "")
 		return nil, fmt.Errorf("nativeext: entry symbol %q in %s: %w", spec.entrySymbol, spec.binaryPath, err)
 	}
 
@@ -295,7 +322,7 @@ func (h *Host) loadNative(ctx context.Context, spec loadSpec) (*Extension, error
 
 	safeUnload := rawDesc.flags&flagSafeUnload != 0
 	if status != StatusOK {
-		cleanupLib(safeUnload)
+		cleanupLib(safeUnload, "", "")
 		if status == StatusABIMismatch {
 			return nil, &ABIMismatchError{
 				Host:      HostABIVersion(),
@@ -308,7 +335,7 @@ func (h *Host) loadNative(ctx context.Context, spec loadSpec) (*Extension, error
 
 	minDescSize := uint32(unsafe.Sizeof(cDescriptorV1{}))
 	if rawDesc.structSize < minDescSize {
-		cleanupLib(safeUnload)
+		cleanupLib(safeUnload, "", "")
 		return nil, &ABIMismatchError{
 			Host:      HostABIVersion(),
 			Extension: ABIVersion{Major: rawDesc.abiMajor, Minor: rawDesc.abiMinor},
@@ -318,7 +345,7 @@ func (h *Host) loadNative(ctx context.Context, spec loadSpec) (*Extension, error
 
 	extABI := ABIVersion{Major: rawDesc.abiMajor, Minor: rawDesc.abiMinor}
 	if !extABI.CompatibleWith(HostABIVersion()) {
-		cleanupLib(safeUnload)
+		cleanupLib(safeUnload, "", "")
 		return nil, &ABIMismatchError{
 			Host:      HostABIVersion(),
 			Extension: extABI,
@@ -329,14 +356,14 @@ func (h *Host) loadNative(ctx context.Context, spec loadSpec) (*Extension, error
 	name := copyForeignString(rawDesc.name)
 	version := copyForeignString(rawDesc.version)
 	if id == "" || name == "" || version == "" {
-		cleanupLib(safeUnload)
+		cleanupLib(safeUnload, id, version)
 		return nil, fmt.Errorf("%w: descriptor id, name, and version are required", ErrInvalidDescriptor)
 	}
 
 	reqCaps := Capability(rawDesc.requiredCapabilities)
 	optCaps := Capability(rawDesc.optionalCapabilities)
 	if unknown := reqCaps &^ CapAll; unknown != 0 {
-		cleanupLib(safeUnload)
+		cleanupLib(safeUnload, id, version)
 		return nil, &CapabilityError{
 			Required: reqCaps,
 			Granted:  spec.allowedCaps,
@@ -346,11 +373,11 @@ func (h *Host) loadNative(ctx context.Context, spec loadSpec) (*Extension, error
 
 	if spec.manifest != nil {
 		if id != spec.manifest.ID {
-			cleanupLib(safeUnload)
+			cleanupLib(safeUnload, id, version)
 			return nil, fmt.Errorf("%w: descriptor id %q does not match manifest id %q", ErrInvalidDescriptor, id, spec.manifest.ID)
 		}
 		if extABI != spec.manifest.ABI {
-			cleanupLib(safeUnload)
+			cleanupLib(safeUnload, id, version)
 			return nil, &ABIMismatchError{
 				Host:      spec.manifest.ABI,
 				Extension: extABI,
@@ -359,14 +386,14 @@ func (h *Host) loadNative(ctx context.Context, spec loadSpec) (*Extension, error
 		}
 		manifestReq, _ := spec.manifest.RequiredCapabilities()
 		if extra := reqCaps &^ manifestReq; extra != 0 {
-			cleanupLib(safeUnload)
+			cleanupLib(safeUnload, id, version)
 			return nil, fmt.Errorf("%w: descriptor requires capabilities %s not declared in manifest", ErrInvalidDescriptor, extra)
 		}
 	}
 
 	granted := (reqCaps | optCaps) & spec.allowedCaps
 	if missing := reqCaps &^ granted; missing != 0 {
-		cleanupLib(safeUnload)
+		cleanupLib(safeUnload, id, version)
 		return nil, &CapabilityError{
 			Required: reqCaps,
 			Granted:  granted,
@@ -379,7 +406,9 @@ func (h *Host) loadNative(ctx context.Context, spec loadSpec) (*Extension, error
 		host:       h,
 		manifest:   spec.manifest,
 		binaryPath: spec.binaryPath,
-		sha256:     actualSHA,
+		stagedPath: staged.stagedPath,
+		stageDir:   staged.stageDir,
+		sha256:     staged.sha256,
 		desc: Descriptor{
 			ID:                   id,
 			Name:                 name,
@@ -625,6 +654,7 @@ func (e *Extension) closeWithStatus(drainStatus Status) error {
 		if err := closeLibrary(lib); err != nil {
 			errs = append(errs, fmt.Errorf("nativeext: unload %s: %w", e.binaryPath, err))
 			e.host.restartNeeded.Store(true)
+			e.cleanupStaged(true)
 		} else {
 			e.mu.Lock()
 			e.resident = false
@@ -632,9 +662,12 @@ func (e *Extension) closeWithStatus(drainStatus Status) error {
 			e.lib = 0
 			e.mu.Unlock()
 			e.native.pinner.Unpin()
+			e.host.recordUnloaded()
+			e.cleanupStaged(false)
 		}
 	} else {
 		e.host.restartNeeded.Store(true)
+		e.cleanupStaged(true)
 	}
 
 	return errors.Join(errs...)
@@ -952,6 +985,13 @@ func handleHostInvoke(hostHandle Handle, reqPtr uintptr) Status {
 	if req.structSize < uint32(unsafe.Sizeof(cInvokeV1{})) {
 		return StatusABIMismatch
 	}
+	if req.flags&^invokeFlagAsync != 0 {
+		return StatusInvalidArg
+	}
+	isAsync := req.flags&invokeFlagAsync != 0
+	if isAsync && req.output != 0 {
+		return StatusInvalidArg
+	}
 	if ext.host.isDisposed() {
 		return StatusDisposed
 	}
@@ -983,25 +1023,59 @@ func handleHostInvoke(hostHandle Handle, reqPtr uintptr) Status {
 		HasCallback: req.callback != 0,
 	}
 
-	var boundHandle Handle
-	runHandler := func() ([]byte, error) {
+	cbFn := req.callback
+	relFn := req.release
+	userData := req.userData
+	runHandler := func() ([]byte, Handle, error) {
+		var h Handle
 		sctx := &ServiceContext{
 			ext:       ext,
-			cbFn:      req.callback,
-			relFn:     req.release,
-			userData:  req.userData,
-			outHandle: &boundHandle,
+			cbFn:      cbFn,
+			relFn:     relFn,
+			userData:  userData,
+			outHandle: &h,
 		}
-		return svc.handler(sctx, svcReq)
+		out, callErr := svc.handler(sctx, svcReq)
+		return out, h, callErr
+	}
+
+	if isAsync {
+		posted := ext.host.scheduler.Post(func() {
+			ext.mu.Lock()
+			stillActive := ext.state == StateActive || ext.activating
+			ext.mu.Unlock()
+			if ext.host.isDisposed() || !stillActive {
+				return
+			}
+			_, h, callErr := runHandler()
+			if callErr != nil && h.Valid() {
+				ext.discardUnreturnedHandle(h)
+			}
+		})
+		if !posted {
+			return StatusDisposed
+		}
+		return StatusOK
 	}
 
 	var (
-		out []byte
-		err error
+		out         []byte
+		boundHandle Handle
+		err         error
 	)
 	if svc.opts.ThreadSafe || ext.host.onEngineThread() {
-		out, err = runHandler()
+		out, boundHandle, err = runHandler()
 	} else {
+		timeout := ext.host.effectiveSyncInvokeTimeout()
+		const (
+			callPending int32 = 0
+			callRunning int32 = 1
+			callAborted int32 = 2
+		)
+		var (
+			callState atomic.Int32
+			handedOff atomic.Bool
+		)
 		type invokeRes struct {
 			out    []byte
 			handle Handle
@@ -1009,38 +1083,77 @@ func handleHostInvoke(hostHandle Handle, reqPtr uintptr) Status {
 		}
 		done := make(chan invokeRes, 1)
 		posted := ext.host.scheduler.Post(func() {
+			if !callState.CompareAndSwap(callPending, callRunning) {
+				return
+			}
 			ext.mu.Lock()
 			stillActive := ext.state == StateActive || ext.activating
 			ext.mu.Unlock()
 			if ext.host.isDisposed() {
-				done <- invokeRes{err: ErrDisposed}
+				if handedOff.CompareAndSwap(false, true) {
+					done <- invokeRes{err: ErrDisposed}
+				}
 				return
 			}
 			if !stillActive {
-				done <- invokeRes{err: ErrCancelled}
+				if handedOff.CompareAndSwap(false, true) {
+					done <- invokeRes{err: ErrCancelled}
+				}
 				return
 			}
-			o, callErr := runHandler()
-			done <- invokeRes{out: o, handle: boundHandle, err: callErr}
+			o, h, callErr := runHandler()
+			if handedOff.CompareAndSwap(false, true) {
+				done <- invokeRes{out: o, handle: h, err: callErr}
+			} else if h.Valid() {
+				ext.discardUnreturnedHandle(h)
+			}
 		})
 		if !posted {
 			return StatusDisposed
 		}
+		abortWait := func() {
+			callState.CompareAndSwap(callPending, callAborted)
+			if !handedOff.CompareAndSwap(false, true) {
+				res := <-done
+				if res.handle.Valid() {
+					ext.discardUnreturnedHandle(res.handle)
+				}
+			}
+		}
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
 		select {
 		case res := <-done:
 			out, boundHandle, err = res.out, res.handle, res.err
 		case <-ext.host.disposedCh:
+			abortWait()
 			return StatusDisposed
 		case <-activeDone:
+			abortWait()
 			return StatusCancelled
+		case <-timer.C:
+			abortWait()
+			ext.host.syncInvokeTimeouts.Add(1)
+			if ext.host.opts.Log != nil {
+				if ext.host.engineCallDepth.Load() > 0 {
+					ext.host.opts.Log(ext.desc.ID, LogWarn, fmt.Sprintf(
+						"synchronous invoke_host(%s.%s) from background thread timed out after %s while engine thread was inside a native extension callback (possible wait cycle; prefer post_engine, NSGO_NATIVEEXT_INVOKE_ASYNC, or a ThreadSafe service)",
+						serviceName, methodName, timeout,
+					))
+				} else {
+					ext.host.opts.Log(ext.desc.ID, LogWarn, fmt.Sprintf(
+						"synchronous invoke_host(%s.%s) from background thread timed out after %s waiting for engine goroutine",
+						serviceName, methodName, timeout,
+					))
+				}
+			}
+			return StatusTimeout
 		}
 	}
 
 	if err != nil {
 		if boundHandle.Valid() {
-			ext.mu.Lock()
-			delete(ext.resources, boundHandle)
-			ext.mu.Unlock()
+			ext.discardUnreturnedHandle(boundHandle)
 		}
 		return statusFromError(err)
 	}
@@ -1051,6 +1164,31 @@ func handleHostInvoke(hostHandle Handle, reqPtr uintptr) Status {
 		return writeOutputBuffer(req.output, out)
 	}
 	return StatusOK
+}
+
+func (e *Extension) discardUnreturnedHandle(h Handle) {
+	if !h.Valid() {
+		return
+	}
+	e.mu.Lock()
+	r, ok := e.resources[h]
+	if ok {
+		delete(e.resources, h)
+	}
+	e.mu.Unlock()
+	if !ok || r == nil || !r.released.CompareAndSwap(false, true) {
+		return
+	}
+	if r.onRelease != nil {
+		if e.host.onEngineThread() || e.host.isDisposed() {
+			r.onRelease()
+		} else {
+			fn := r.onRelease
+			if !e.host.scheduler.Post(fn) {
+				fn()
+			}
+		}
+	}
 }
 
 func handleHostCreateResource(hostHandle Handle, kind uint32, releaseFn, userData, outHandle uintptr) Status {

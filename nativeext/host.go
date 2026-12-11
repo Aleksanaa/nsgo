@@ -9,9 +9,15 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
+
+// DefaultSyncInvokeTimeout is the default maximum duration a background OS
+// thread waits for a synchronous cross-thread invoke_host call on a
+// non-ThreadSafe host service before failing with StatusTimeout / ErrTimeout.
+const DefaultSyncInvokeTimeout = 5 * time.Second
 
 // Scheduler schedules work on the NSGo engine goroutine. NewHost wires this to
 // core.Scope.Post and core.Scope.Disposed; tests may supply a custom Scheduler
@@ -46,13 +52,40 @@ type HostOptions struct {
 	// schedules callbacks on cx via core.Scope.Post.
 	Scheduler Scheduler
 
-	// Log receives extension log messages. When nil, log calls succeed and are
-	// discarded.
+	// Log receives extension log messages and host diagnostics (such as
+	// synchronous invoke_host wait-cycle timeouts). When nil, log calls succeed
+	// and are discarded.
 	Log LogHandler
 
-	// Verifier is run on every loaded module before opening the native library,
-	// unless LoadOptions.Verifier overrides it.
+	// Verifier is run on every staged module before opening the native library,
+	// unless LoadOptions.Verifier overrides it. Because in-process native
+	// extensions run with host OS privileges, production hosts loading
+	// third-party packages should configure a Verifier that checks code
+	// signatures and trust roots.
 	Verifier Verifier
+
+	// RequireVerifier rejects any extension load without a Verifier (on
+	// LoadOptions or HostOptions), even if a SHA-256 digest is present, unless
+	// LoadOptions.AllowUnverified is explicitly true. Use this when loading
+	// manifests from untrusted sources where a self-declared sha256 alone does
+	// not establish trust.
+	RequireVerifier bool
+
+	// StagingDir is an optional host-owned private directory used to stage
+	// immutable copies of native binaries before verification and dynamic
+	// loading (eliminating filesystem TOCTOU races). On Unix, StagingDir must
+	// not be a symlink or group/world-writable. When empty, Host creates a
+	// private 0700 temporary directory on demand and removes it on Close.
+	// Providing a persistent app-owned StagingDir also allows Host to sweep
+	// stale locked-DLL copies on startup after a Windows restart.
+	StagingDir string
+
+	// SyncInvokeTimeout bounds how long a background OS thread may block in a
+	// synchronous invoke_host call to a non-ThreadSafe host service waiting for
+	// the engine goroutine. Zero or negative values default to
+	// DefaultSyncInvokeTimeout (5s). Exceeding the timeout cancels the pending
+	// call and returns StatusTimeout / ErrTimeout instead of deadlocking.
+	SyncInvokeTimeout time.Duration
 
 	// AllowUnload permits closing native libraries with dlclose / FreeLibrary
 	// when both LoadOptions.AllowUnload (or manifest unload_policy: allow_unload)
@@ -61,11 +94,13 @@ type HostOptions struct {
 	AllowUnload bool
 }
 
-// LoadOptions configures verification, capability policy, and unload policy for
-// a single extension load.
+// LoadOptions configures verification, API-surface capability policy, and
+// unload policy for a single extension load.
 type LoadOptions struct {
-	// AllowedCapabilities bounds the NSGo host API capabilities the extension
-	// may use. Zero defaults to CapAll unless RestrictCapabilities is true.
+	// AllowedCapabilities bounds the NSGo host callback APIs the extension may
+	// call. Zero defaults to CapAll unless RestrictCapabilities is true.
+	// Capability flags are API-surface gates only and do NOT sandbox direct OS
+	// calls made by in-process native code.
 	AllowedCapabilities Capability
 
 	// RestrictCapabilities treats AllowedCapabilities == 0 as CapNone instead of
@@ -80,13 +115,13 @@ type LoadOptions struct {
 	// manifest.Entry or DefaultEntrySymbol).
 	EntrySymbol string
 
-	// Verifier validates the target module before dlopen / LoadLibraryExW.
+	// Verifier validates the staged module before dlopen / LoadLibraryExW.
 	// When nil, HostOptions.Verifier is used.
 	Verifier Verifier
 
-	// AllowUnverified permits loading a binary without a SHA-256 digest or
-	// Verifier. Leave false in production; intended for local development and
-	// tests.
+	// AllowUnverified explicitly opts out of default verification (SHA-256
+	// digest and/or Verifier). Leave false in production; intended strictly for
+	// local development and tests.
 	AllowUnverified bool
 
 	// AllowUnload permits dlclose / FreeLibrary on Close when the host, manifest
@@ -170,21 +205,98 @@ type serviceKey struct {
 	method  string
 }
 
+// ResidentLibraryInfo describes one native library mapping currently resident
+// in the host process address space.
+type ResidentLibraryInfo struct {
+	ExtensionID     string
+	Version         string
+	BinaryPath      string
+	StagedPath      string
+	SHA256          string
+	State           State
+	CanUnload       bool
+	RestartRequired bool
+	LoadFailed      bool
+}
+
+// ResidentMetrics summarizes resident native library mappings and
+// restart-required lifecycle state for a Host, enabling host applications to
+// render upgrade/restart UX and monitor accumulated in-process mappings.
+type ResidentMetrics struct {
+	// ResidentCount is the number of native library mappings currently resident
+	// in this host (active, deactivated, closed-resident, and failed-load
+	// resident mappings).
+	ResidentCount int
+
+	// ActiveResidentCount is the number of non-closed extensions currently
+	// mapped in memory.
+	ActiveResidentCount int
+
+	// ClosedResidentCount is the number of closed or failed-load native
+	// libraries that remain mapped in memory until application exit.
+	ClosedResidentCount int
+
+	// TotalResidentLoads is the cumulative number of native library mappings
+	// opened by this host (including modules later unloaded).
+	TotalResidentLoads int
+
+	// UnloadedCount is the cumulative number of native libraries cleanly
+	// unloaded via dlclose / FreeLibrary.
+	UnloadedCount int
+
+	// UniqueExtensionIDs is the sorted list of distinct non-empty extension IDs
+	// among currently resident mappings.
+	UniqueExtensionIDs []string
+
+	// UniqueBinaryPaths is the sorted list of distinct source binary paths
+	// among currently resident mappings.
+	UniqueBinaryPaths []string
+
+	// RestartRequired reports whether any closed or failed-load native library
+	// remains resident in memory and requires restarting the host application.
+	RestartRequired bool
+
+	// PendingRestartIDs is the sorted list of distinct non-empty extension IDs
+	// that have at least one closed-resident or failed-load resident mapping
+	// awaiting a host restart.
+	PendingRestartIDs []string
+
+	// UpgradedIDs is the sorted list of distinct extension IDs that currently
+	// have both a closed-resident mapping and a newer non-closed resident
+	// mapping (an in-process upgrade pending host restart to reclaim the older
+	// image).
+	UpgradedIDs []string
+
+	// Libraries lists every currently resident mapping in load order.
+	Libraries []ResidentLibraryInfo
+}
+
 // Host manages loaded desktop native extensions, host-defined extension points,
 // and engine-goroutine callback scheduling for one NSGo application scope.
 type Host struct {
 	scheduler Scheduler
 	opts      HostOptions
 
-	mu            sync.RWMutex
-	services      map[serviceKey]registeredService
-	extensions    []*Extension
-	closed        bool
-	disposed      atomic.Bool
-	disposedCh    chan struct{}
-	disposedOnce  sync.Once
-	restartNeeded atomic.Bool
-	engineTID     atomic.Uint64
+	mu                 sync.RWMutex
+	services           map[serviceKey]registeredService
+	extensions         []*Extension
+	orphanedResident   []ResidentLibraryInfo
+	totalLoads         int
+	unloadedCount      int
+	closed             bool
+	disposed           atomic.Bool
+	disposedCh         chan struct{}
+	disposedOnce       sync.Once
+	restartNeeded      atomic.Bool
+	engineTID          atomic.Uint64
+	engineCallDepth    atomic.Int32
+	syncInvokeTimeouts atomic.Uint64
+
+	stageMu            sync.Mutex
+	stageRoot          string
+	stageRootEphemeral bool
+	stageRootReady     bool
+	stageSeq           atomic.Uint64
 }
 
 // NewHost creates a desktop native extension host bound to cx. Engine-bound
@@ -207,6 +319,7 @@ func NewHost(cx *core.Scope, opts HostOptions) *Host {
 		services:   make(map[serviceKey]registeredService),
 		disposedCh: make(chan struct{}),
 	}
+	h.initStagingDir()
 	if cx != nil {
 		cx.Cleanup(func() {
 			_ = h.dispose()
@@ -273,6 +386,112 @@ func (h *Host) markDisposed() {
 // unloaded and remains resident in the process until application exit.
 func (h *Host) RestartRequired() bool {
 	return h.restartNeeded.Load()
+}
+
+// ResidentMetrics returns a structured point-in-time snapshot of resident
+// native library mappings and restart-required lifecycle state for h.
+func (h *Host) ResidentMetrics() ResidentMetrics {
+	h.mu.RLock()
+	exts := slices.Clone(h.extensions)
+	orphans := slices.Clone(h.orphanedResident)
+	totalLoads := h.totalLoads
+	unloadedCount := h.unloadedCount
+	h.mu.RUnlock()
+
+	metrics := ResidentMetrics{
+		TotalResidentLoads: totalLoads,
+		UnloadedCount:      unloadedCount,
+		RestartRequired:    h.restartNeeded.Load(),
+	}
+
+	idSet := make(map[string]struct{})
+	pathSet := make(map[string]struct{})
+	activeIDs := make(map[string]struct{})
+	closedIDs := make(map[string]struct{})
+
+	addInfo := func(info ResidentLibraryInfo) {
+		metrics.Libraries = append(metrics.Libraries, info)
+		metrics.ResidentCount++
+		if info.State == StateClosed || info.LoadFailed {
+			metrics.ClosedResidentCount++
+			if info.RestartRequired {
+				metrics.RestartRequired = true
+			}
+			if info.ExtensionID != "" {
+				closedIDs[info.ExtensionID] = struct{}{}
+			}
+		} else {
+			metrics.ActiveResidentCount++
+			if info.ExtensionID != "" {
+				activeIDs[info.ExtensionID] = struct{}{}
+			}
+		}
+		if info.ExtensionID != "" {
+			idSet[info.ExtensionID] = struct{}{}
+		}
+		if info.BinaryPath != "" {
+			pathSet[info.BinaryPath] = struct{}{}
+		}
+	}
+
+	for _, ext := range exts {
+		if info, resident := ext.snapshotResidentInfo(); resident {
+			addInfo(info)
+		}
+	}
+	for _, orphan := range orphans {
+		addInfo(orphan)
+	}
+
+	for id := range idSet {
+		metrics.UniqueExtensionIDs = append(metrics.UniqueExtensionIDs, id)
+	}
+	slices.Sort(metrics.UniqueExtensionIDs)
+
+	for p := range pathSet {
+		metrics.UniqueBinaryPaths = append(metrics.UniqueBinaryPaths, p)
+	}
+	slices.Sort(metrics.UniqueBinaryPaths)
+
+	for id := range closedIDs {
+		metrics.PendingRestartIDs = append(metrics.PendingRestartIDs, id)
+		if _, hasActive := activeIDs[id]; hasActive {
+			metrics.UpgradedIDs = append(metrics.UpgradedIDs, id)
+		}
+	}
+	slices.Sort(metrics.PendingRestartIDs)
+	slices.Sort(metrics.UpgradedIDs)
+
+	return metrics
+}
+
+func (h *Host) effectiveSyncInvokeTimeout() time.Duration {
+	if h.opts.SyncInvokeTimeout > 0 {
+		return h.opts.SyncInvokeTimeout
+	}
+	return DefaultSyncInvokeTimeout
+}
+
+func (h *Host) recordResidentLoad() {
+	h.mu.Lock()
+	h.totalLoads++
+	h.mu.Unlock()
+}
+
+func (h *Host) recordUnloaded() {
+	h.mu.Lock()
+	h.unloadedCount++
+	h.mu.Unlock()
+}
+
+func (h *Host) recordOrphanedResident(info ResidentLibraryInfo) {
+	info.State = StateClosed
+	info.RestartRequired = true
+	info.LoadFailed = true
+	h.mu.Lock()
+	h.orphanedResident = append(h.orphanedResident, info)
+	h.mu.Unlock()
+	h.restartNeeded.Store(true)
 }
 
 // Extensions returns a snapshot of currently managed extensions in load order.
@@ -410,54 +629,9 @@ type loadSpec struct {
 	allowUnload bool
 }
 
-func (h *Host) verifyBeforeLoad(ctx context.Context, spec loadSpec) (string, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	verifier := spec.verifier
-	if verifier == nil {
-		verifier = h.opts.Verifier
-	}
-	if spec.sha256 == "" && verifier == nil && !spec.allowUnver {
-		return "", &IntegrityError{
-			Path:  spec.binaryPath,
-			Cause: errors.New("sha256 digest or Verifier is required before loading native code"),
-		}
-	}
-	var actualSHA string
-	var err error
-	if spec.sha256 != "" {
-		actualSHA, err = VerifyFileSHA256(spec.binaryPath, spec.sha256)
-		if err != nil {
-			return "", err
-		}
-	} else {
-		actualSHA, err = FileSHA256(spec.binaryPath)
-		if err != nil {
-			return "", &IntegrityError{Path: spec.binaryPath, Cause: err}
-		}
-	}
-	if verifier != nil {
-		info := VerificationInfo{
-			Manifest:  spec.manifest,
-			Target:    spec.target,
-			Format:    spec.format,
-			Path:      spec.binaryPath,
-			SHA256:    actualSHA,
-			Signature: spec.signature,
-		}
-		if err := verifier(ctx, info); err != nil {
-			return "", &IntegrityError{Path: spec.binaryPath, Actual: actualSHA, Cause: err}
-		}
-	}
-	return actualSHA, nil
-}
-
 // Close deactivates and closes every extension managed by h in reverse load
-// order. Calling Close more than once is safe.
+// order and cleans up any ephemeral staging directory. Calling Close more than
+// once is safe.
 func (h *Host) Close() error {
 	return h.shutdown(StatusCancelled)
 }
@@ -479,6 +653,7 @@ func (h *Host) shutdown(drainStatus Status) error {
 			errs = append(errs, err)
 		}
 	}
+	h.cleanupStagingRoot()
 	return errors.Join(errs...)
 }
 
@@ -532,12 +707,15 @@ func (cb *Callback) Invoke(input []byte) ([]byte, error) {
 
 // Extension represents a single loaded desktop native extension module.
 type Extension struct {
-	host       *Host
-	manifest   *Manifest
-	binaryPath string
-	sha256     string
-	desc       Descriptor
-	hostHandle Handle
+	host         *Host
+	manifest     *Manifest
+	binaryPath   string
+	stagedPath   string
+	stageDir     string
+	stageCleaned atomic.Bool
+	sha256       string
+	desc         Descriptor
+	hostHandle   Handle
 
 	// Native library handle and resolved descriptor function pointers.
 	lib        uintptr
@@ -573,11 +751,41 @@ func (e *Extension) Descriptor() Descriptor { return e.desc }
 // Manifest returns the manifest used to load e, or nil if loaded via LoadBinary.
 func (e *Extension) Manifest() *Manifest { return e.manifest }
 
-// BinaryPath returns the resolved absolute path of the loaded native module.
+// BinaryPath returns the resolved absolute source path of the loaded native
+// module.
 func (e *Extension) BinaryPath() string { return e.binaryPath }
+
+// StagedPath returns the path of the immutable staged copy inside the host's
+// private staging directory that was verified and passed to the dynamic loader.
+func (e *Extension) StagedPath() string { return e.stagedPath }
 
 // SHA256 returns the verified lowercase hex SHA-256 digest of the loaded module.
 func (e *Extension) SHA256() string { return e.sha256 }
+
+func (e *Extension) cleanupStaged(deferOnFailure bool) {
+	if e.stageDir == "" || !e.stageCleaned.CompareAndSwap(false, true) {
+		return
+	}
+	cleanupStagedDir(e.stageDir, deferOnFailure)
+}
+
+func (e *Extension) snapshotResidentInfo() (ResidentLibraryInfo, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.resident {
+		return ResidentLibraryInfo{}, false
+	}
+	return ResidentLibraryInfo{
+		ExtensionID:     e.desc.ID,
+		Version:         e.desc.Version,
+		BinaryPath:      e.binaryPath,
+		StagedPath:      e.stagedPath,
+		SHA256:          e.sha256,
+		State:           e.state,
+		CanUnload:       e.allowUnload && e.desc.SafeUnload,
+		RestartRequired: e.state == StateClosed && e.resident,
+	}, true
+}
 
 // HostHandle returns the opaque handle assigned to e in the host handle table.
 func (e *Extension) HostHandle() Handle { return e.hostHandle }
