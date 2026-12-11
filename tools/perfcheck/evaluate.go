@@ -459,28 +459,31 @@ func formatEvaluationMarkdown(w io.Writer, res *EvaluationResult) {
 func formatComparisonMarkdown(w io.Writer, cmp *ComparisonReport) {
 	names := comparatorNames(cmp)
 	fmt.Fprintf(w, "### Comparison — `%s` / `%s` (%.0f Hz)\n\n", cmp.Profile, cmp.Workload, cmp.RefreshHz)
-	header := "| Metric | NSGo | Budget |"
-	sep := "| --- | ---: | ---: |"
+	var header strings.Builder
+	header.WriteString("| Metric | NSGo | Budget |")
+	var sep strings.Builder
+	sep.WriteString("| --- | ---: | ---: |")
 	for _, n := range names {
-		header += fmt.Sprintf(" %s | Δ vs %s |", n, n)
-		sep += " ---: | ---: |"
+		fmt.Fprintf(&header, " %s | Δ vs %s |", n, n)
+		sep.WriteString(" ---: | ---: |")
 	}
-	fmt.Fprintln(w, header)
-	fmt.Fprintln(w, sep)
+	fmt.Fprintln(w, header.String())
+	fmt.Fprintln(w, sep.String())
 	for _, row := range cmp.Rows {
 		budgetStr := "—"
 		if row.Budget != nil {
 			budgetStr = fmt.Sprintf("%.2f %s", *row.Budget, row.Unit)
 		}
-		line := fmt.Sprintf("| `%s` | %.2f %s | %s |", row.Metric, row.NSGo, row.Unit, budgetStr)
+		var line strings.Builder
+		fmt.Fprintf(&line, "| `%s` | %.2f %s | %s |", row.Metric, row.NSGo, row.Unit, budgetStr)
 		for _, n := range names {
 			if cv, ok := row.Comparators[n]; ok {
-				line += fmt.Sprintf(" %.2f %s | %+.2f %s |", cv, row.Unit, row.Deltas[n], row.Unit)
+				fmt.Fprintf(&line, " %.2f %s | %+.2f %s |", cv, row.Unit, row.Deltas[n], row.Unit)
 			} else {
-				line += " — | — |"
+				line.WriteString(" — | — |")
 			}
 		}
-		fmt.Fprintln(w, line)
+		fmt.Fprintln(w, line.String())
 	}
 }
 
