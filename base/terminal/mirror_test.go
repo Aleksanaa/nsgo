@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base/terminal/internal/vt"
 )
@@ -711,6 +712,67 @@ func TestMirrorMouseOrder(t *testing.T) {
 		m.Close()
 		src.Close()
 		dst.Close()
+	}
+}
+
+func TestMirrorDoesNotMirrorInBandResize(t *testing.T) {
+	loadLib(t)
+	if slices.Contains(mirroredModes, vt.ModeInBandResize) {
+		t.Fatal("mirroredModes must not include ModeInBandResize (2048)")
+	}
+	src, err := New(Options{Conn: newPipe()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dstConn := newRecordingConn()
+	dst, err := New(Options{Conn: dstConn, ResizeByConn: true})
+	if err != nil {
+		src.Close()
+		t.Fatal(err)
+	}
+	m, err := src.NewMirror()
+	if err != nil {
+		src.Close()
+		dst.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close(); src.Close(); dst.Close() })
+
+	src.ResizePixels(20, 10, 8, 16)
+	dst.ResizePixels(20, 10, 8, 16)
+	if f, _ := m.Frame(); len(f) > 0 {
+		dst.Feed(f)
+	}
+
+	// Enable mode 2048 on the source terminal and mirror a frame to dst.
+	src.Feed([]byte("\x1b[?2048hhello"))
+	if !src.Modes().InBandResize {
+		t.Fatal("src.Modes().InBandResize = false, want true")
+	}
+	if f, _ := m.Frame(); len(f) > 0 {
+		dst.Feed(f)
+	}
+	if dst.Modes().InBandResize {
+		t.Fatal("mirrored terminal must not inherit InBandResize (mode 2048)")
+	}
+
+	// Resizing the mirrored terminal must not emit mode 2048 reports over dst's Conn.
+	dst.ResizePixels(5, 3, 10, 20)
+	dst.ResizePixels(5, 3, 12, 24)
+	const marker = "\x00mirror-end\x00"
+	dst.Send([]byte(marker))
+	deadline := time.Now().Add(5 * time.Second)
+	var got string
+	for !strings.Contains(got, marker) && time.Now().Before(deadline) {
+		got += dstConn.take()
+		time.Sleep(5 * time.Millisecond)
+	}
+	before, ok := strings.CutSuffix(got, marker)
+	if !ok {
+		t.Fatalf("timed out waiting for marker, got %q", got)
+	}
+	if before != "" {
+		t.Fatalf("mirrored terminal wrote %q on resize, want empty", before)
 	}
 }
 

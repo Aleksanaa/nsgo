@@ -64,6 +64,10 @@ type Options struct {
 	OnDir   func(dir string)
 	OnExit  func(code int)
 	OnBell  func()
+	// OnNotification runs on a goroutine of the terminal when the program
+	// requests a desktop notification (OSC 9 or OSC 777), outside the
+	// terminal's lock. OSC 9 has an empty title.
+	OnNotification func(title, body string)
 	// OnOutput runs on a goroutine of the terminal with a copy of each chunk
 	// of raw bytes read from the program or Conn (or passed to Feed), after
 	// the emulator processes it and outside the terminal's lock.
@@ -84,6 +88,7 @@ type Modes struct {
 	MouseTracking      bool
 	SynchronizedOutput bool
 	FocusEvents        bool
+	InBandResize       bool
 	ModifyOtherKeys    bool
 	KittyKeyboardFlags int
 }
@@ -161,14 +166,19 @@ type Terminal struct {
 // gridSize is the size of the screen in cells and of a cell in pixels.
 type gridSize struct{ cols, rows, cellW, cellH int }
 
+type notification struct {
+	title, body string
+}
+
 // events are what a program did while the reader wrote its output, for
 // the callbacks, which run once the lock is released.
 type events struct {
-	title     bool
-	dir       bool
-	bells     int
-	clipboard []func()
-	marks     []CommandMark
+	title         bool
+	dir           bool
+	bells         int
+	notifications []notification
+	clipboard     []func()
+	marks         []CommandMark
 }
 
 var load struct {
@@ -205,15 +215,18 @@ func New(opts Options) (*Terminal, error) {
 	t := &Terminal{opts: opts, done: make(chan struct{}), size: gridSize{80, 24, 8, 16}}
 	var err error
 	t.term, err = vt.NewTerminal(80, 24, vt.Effects{
-		WritePTY:       func(p []byte) { t.in.push(append([]byte(nil), p...)) },
-		Bell:           func() { t.events.bells++ },
-		TitleChanged:   func() { t.events.title = true },
-		PwdChanged:     func() { t.events.dir = true },
-		RenderHold:     t.renderHold,
-		Clipboard:      t.writeClipboard,
-		ClipboardRead:  t.requestClipboard,
-		Size:           func() (int, int, int, int) { return t.size.cols, t.size.rows, t.size.cellW, t.size.cellH },
-		Dark:           func() bool { return t.theme == nil || t.theme.dark() },
+		WritePTY:      func(p []byte) { t.in.push(append([]byte(nil), p...)) },
+		Bell:          func() { t.events.bells++ },
+		TitleChanged:  func() { t.events.title = true },
+		PwdChanged:    func() { t.events.dir = true },
+		RenderHold:    t.renderHold,
+		Clipboard:     t.writeClipboard,
+		ClipboardRead: t.requestClipboard,
+		Size:          func() (int, int, int, int) { return t.size.cols, t.size.rows, t.size.cellW, t.size.cellH },
+		Dark:          func() bool { return t.theme == nil || t.theme.dark() },
+		Notify: func(title, body string) {
+			t.events.notifications = append(t.events.notifications, notification{title: title, body: body})
+		},
 		SemanticPrompt: t.handleSemanticPrompt,
 	})
 	if err != nil {
@@ -447,6 +460,11 @@ func (t *Terminal) write(p []byte) {
 			t.opts.OnBell()
 		}
 	}
+	if t.opts.OnNotification != nil {
+		for _, n := range ev.notifications {
+			t.opts.OnNotification(n.title, n.body)
+		}
+	}
 	if t.opts.OnCommandMark != nil {
 		for _, mark := range ev.marks {
 			t.opts.OnCommandMark(mark)
@@ -586,6 +604,7 @@ func (t *Terminal) Modes() Modes {
 		MouseTracking:      t.term.MouseTracking(),
 		SynchronizedOutput: t.term.Mode(vt.ModeSyncOutput),
 		FocusEvents:        t.term.Mode(vt.ModeFocusEvent),
+		InBandResize:       t.term.Mode(vt.ModeInBandResize),
 		ModifyOtherKeys:    t.term.ModifyOtherKeys(),
 		KittyKeyboardFlags: t.term.KittyKeyboardFlags(),
 	}
@@ -863,16 +882,19 @@ func (t *Terminal) resize(s gridSize) {
 		return
 	}
 	t.size = s
-	t.term.Resize(s.cols, s.rows, s.cellW, s.cellH)
-	t.contentGen++
 	switch src := t.src.(type) {
 	case *pty.PTY:
+		// Update the PTY winsize (posting SIGWINCH on Unix) before the
+		// emulator emits any DEC mode 2048 in-band resize report, so a
+		// program reading the report sees the new size from TIOCGWINSZ too.
 		src.Resize(s.cols, s.rows, s.cols*s.cellW, s.rows*s.cellH)
 	case interface{ Resize(cols, rows int) error }:
 		if !t.opts.ResizeByConn { // else the size came from Conn's reader
 			go src.Resize(s.cols, s.rows)
 		}
 	}
+	t.term.Resize(s.cols, s.rows, s.cellW, s.cellH)
+	t.contentGen++
 }
 
 // viewResize gives the screen the size the view fits, s, or with

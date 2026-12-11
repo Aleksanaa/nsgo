@@ -279,6 +279,132 @@ func TestTerminalOnOutputAndOnDir(t *testing.T) {
 	}
 }
 
+func TestTerminalOnNotification(t *testing.T) {
+	type note struct{ title, body, text string }
+	var mu sync.Mutex
+	var got []note
+	var term *Terminal
+
+	term = protocolTerminal(t, Options{
+		Conn: newRecordingConn(),
+		OnNotification: func(title, body string) {
+			// Calling Terminal methods inside OnNotification must not deadlock.
+			text := term.Text()
+			mu.Lock()
+			got = append(got, note{title: title, body: body, text: text})
+			mu.Unlock()
+		},
+	})
+
+	term.Feed([]byte("hello\x1b]9;hi\a\x1b]777;notify;T;B\a"))
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 {
+		t.Fatalf("got %d notifications, want 2: %+v", len(got), got)
+	}
+	if got[0].title != "" || got[0].body != "hi" || got[0].text != "hello" {
+		t.Errorf("notification[0] = %+v, want title=\"\" body=\"hi\" text=\"hello\"", got[0])
+	}
+	if got[1].title != "T" || got[1].body != "B" || got[1].text != "hello" {
+		t.Errorf("notification[1] = %+v, want title=\"T\" body=\"B\" text=\"hello\"", got[1])
+	}
+
+	// Omitting OnNotification silently ignores OSC 9 and OSC 777.
+	silent := protocolTerminal(t, Options{Conn: newRecordingConn()})
+	silent.Feed([]byte("\x1b]9;ignored\a\x1b]777;notify;Title;Body\a"))
+}
+
+func TestTerminalInBandResize(t *testing.T) {
+	conn := newRecordingConn()
+	term := protocolTerminal(t, Options{Conn: conn})
+
+	drain := func(tag string) string {
+		t.Helper()
+		marker := "\x00" + tag + "\x00"
+		term.Send([]byte(marker))
+		deadline := time.Now().Add(5 * time.Second)
+		var out string
+		for !strings.Contains(out, marker) && time.Now().Before(deadline) {
+			out += conn.take()
+			time.Sleep(5 * time.Millisecond)
+		}
+		got, ok := strings.CutSuffix(out, marker)
+		if !ok {
+			t.Fatalf("%s: timed out waiting for marker, got %q", tag, out)
+		}
+		return got
+	}
+
+	if term.Modes().InBandResize {
+		t.Fatal("fresh terminal reported InBandResize=true")
+	}
+
+	// Resizing while mode 2048 is off writes nothing.
+	term.ResizePixels(20, 10, 8, 16)
+	if got := drain("disabled-initial"); got != "" {
+		t.Fatalf("disabled ResizePixels wrote %q, want empty", got)
+	}
+
+	// Enabling DEC mode 2048 updates Modes().InBandResize and reports current size.
+	term.Feed([]byte("\x1b[?2048h"))
+	if !term.Modes().InBandResize {
+		t.Fatal("InBandResize = false after CSI ? 2048 h")
+	}
+	if got, want := drain("enable"), "\x1b[48;10;20;160;160t"; got != want {
+		t.Fatalf("enable wrote %q, want %q", got, want)
+	}
+
+	// Resizing to 5×3 cells of 10×20 pixels emits \x1b[48;3;5;60;50t.
+	term.ResizePixels(5, 3, 10, 20)
+	if got, want := drain("resize-5x3"), "\x1b[48;3;5;60;50t"; got != want {
+		t.Fatalf("ResizePixels(5,3,10,20) wrote %q, want %q", got, want)
+	}
+
+	// Repeating the same size is deduplicated.
+	term.ResizePixels(5, 3, 10, 20)
+	if got := drain("dedup"); got != "" {
+		t.Fatalf("duplicate ResizePixels wrote %q, want empty", got)
+	}
+
+	// Pixel-only ResizePixels reports the new pixel dimensions.
+	term.ResizePixels(5, 3, 12, 24)
+	if got, want := drain("pixels-only"), "\x1b[48;3;5;72;60t"; got != want {
+		t.Fatalf("pixel-only ResizePixels(5,3,12,24) wrote %q, want %q", got, want)
+	}
+
+	// Cell-only Resize keeps the cell pixel dimensions and reports.
+	term.Resize(6, 4)
+	if got, want := drain("cells-only"), "\x1b[48;4;6;96;72t"; got != want {
+		t.Fatalf("Resize(6,4) wrote %q, want %q", got, want)
+	}
+
+	// Disabling mode 2048 stops further reports.
+	term.Feed([]byte("\x1b[?2048l"))
+	if term.Modes().InBandResize {
+		t.Fatal("InBandResize = true after CSI ? 2048 l")
+	}
+	term.ResizePixels(8, 5, 10, 20)
+	if got := drain("disabled-after"); got != "" {
+		t.Fatalf("disabled resize wrote %q, want empty", got)
+	}
+
+	// Reset also clears mode 2048.
+	term.Feed([]byte("\x1b[?2048h"))
+	if !term.Modes().InBandResize {
+		t.Fatal("InBandResize = false after re-enable")
+	}
+	_ = drain("reenable")
+	term.Reset()
+	if term.Modes().InBandResize {
+		t.Fatal("InBandResize = true after Reset")
+	}
+	term.ResizePixels(9, 6, 10, 20)
+	if got := drain("after-reset"); got != "" {
+		t.Fatalf("resize after Reset wrote %q, want empty", got)
+	}
+}
+
 func TestTerminalResetAltScreenVTAndModes(t *testing.T) {
 	conn := newRecordingConn()
 	term := protocolTerminal(t, Options{Conn: conn})

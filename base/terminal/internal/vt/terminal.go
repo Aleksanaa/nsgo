@@ -389,6 +389,9 @@ const (
 	// ModeColorScheme has the terminal tell the program when its colors
 	// go from light to dark or back (CSI ? 997 ; 1 n for dark, 2 light).
 	ModeColorScheme Mode = 2031
+	// ModeInBandResize has the terminal report screen size changes in-band
+	// (CSI 48 ; rows ; cols ; height ; width t).
+	ModeInBandResize Mode = 2048
 )
 
 // Mode reports whether a mode is set.

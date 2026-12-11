@@ -532,7 +532,9 @@ func readLine(term *vt.Terminal, rs *vt.RenderState, y int) line {
 // what it sends, as the keys and the mouse, and how it draws. Those off
 // go first: the mouse's events and format are one setting each, which
 // setting one of their modes picks and resetting any sets back to none or
-// X10's, as Ghostty does.
+// X10's, as Ghostty does. Host-reported modes such as ModeColorScheme (2031)
+// and ModeInBandResize (2048) are intentionally omitted so a mirrored
+// terminal never emits duplicate reports back to the program.
 var mirroredModes = []vt.Mode{
 	vt.ModeCursorKeys, 66, // DECCKM, DECNKM (the keypad's)
 	67, 1035, 1036, 1039, // DECBKM (Backspace's), NumLock's keypad, Alt's ESC

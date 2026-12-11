@@ -752,3 +752,83 @@ func TestSemanticPromptEventsAndOptionAsAlt(t *testing.T) {
 		t.Errorf("kitty optionAsAlt=true alt+b = %q, want %q", got, "\x1b[98;3u")
 	}
 }
+
+func TestInBandResizeMode(t *testing.T) {
+	loadLib(t)
+	var out bytes.Buffer
+	cols, rows, cw, ch := 20, 10, 8, 16
+	term, err := NewTerminal(cols, rows, Effects{
+		WritePTY: func(p []byte) { out.Write(p) },
+		Size:     func() (int, int, int, int) { return cols, rows, cw, ch },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Free()
+
+	if term.Mode(ModeInBandResize) {
+		t.Fatal("ModeInBandResize on in a new terminal")
+	}
+
+	// Resizing while disabled writes nothing.
+	cols, rows, cw, ch = 12, 6, 8, 16
+	if err := term.Resize(cols, rows, cw, ch); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("disabled resize wrote %q, want empty", out.String())
+	}
+
+	// Enabling DEC mode 2048 sets the mode and emits an initial report.
+	term.Write([]byte("\x1b[?2048h"))
+	if !term.Mode(ModeInBandResize) {
+		t.Fatal("ModeInBandResize = false after CSI ? 2048 h")
+	}
+	if got, want := out.String(), "\x1b[48;6;12;96;96t"; got != want {
+		t.Fatalf("initial mode 2048 report = %q, want %q", got, want)
+	}
+	out.Reset()
+
+	// DECRPM reports mode 2048 as set.
+	term.Write([]byte("\x1b[?2048$p"))
+	if got, want := out.String(), "\x1b[?2048;1$y"; got != want {
+		t.Fatalf("DECRPM for 2048 = %q, want %q", got, want)
+	}
+	out.Reset()
+
+	// Resizing to 5×3 cells of 10×20 pixels reports CSI 48;3;5;60;50 t.
+	cols, rows, cw, ch = 5, 3, 10, 20
+	if err := term.Resize(cols, rows, cw, ch); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "\x1b[48;3;5;60;50t"; got != want {
+		t.Fatalf("Resize(5,3,10,20) wrote %q, want %q", got, want)
+	}
+	out.Reset()
+
+	// Pixel-only resize reports the updated pixel dimensions.
+	cw, ch = 12, 24
+	if err := term.Resize(cols, rows, cw, ch); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "\x1b[48;3;5;72;60t"; got != want {
+		t.Fatalf("pixel-only Resize(5,3,12,24) wrote %q, want %q", got, want)
+	}
+	out.Reset()
+
+	// Disabling DEC mode 2048 stops further resize reports.
+	term.Write([]byte("\x1b[?2048l"))
+	if term.Mode(ModeInBandResize) {
+		t.Fatal("ModeInBandResize = true after CSI ? 2048 l")
+	}
+	if out.Len() != 0 {
+		t.Fatalf("CSI ? 2048 l wrote %q, want empty", out.String())
+	}
+	cols, rows, cw, ch = 10, 6, 8, 16
+	if err := term.Resize(cols, rows, cw, ch); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("disabled resize wrote %q, want empty", out.String())
+	}
+}
