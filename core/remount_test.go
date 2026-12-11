@@ -236,3 +236,43 @@ func TestRemountClearsHiddenFocusedInputWithoutBlurBeforeCreate(t *testing.T) {
 		})
 	}
 }
+
+func TestRemountPreservesWebAndVideoOptInFlags(t *testing.T) {
+	h := newHost(t, Size{Width: 320, Height: 240}, func(cx *Scope) Node {
+		return View{Children: []Node{
+			WebView{TestID: "web-opt-in", Source: WebSrc("https://example.com"), PreserveState: true},
+			WebView{TestID: "web-default", Source: WebSrc("https://example.com/private")},
+			Video{TestID: "video-opt-in", Source: "https://cdn.example/a.mp4", PreserveState: true},
+			Video{TestID: "video-default", Source: "https://cdn.example/b.mp4"},
+		}}
+	})
+	defer h.root.Dispose()
+	h.commit()
+	webOptIn := h.find("web-opt-in").id
+	webDefault := h.find("web-default").id
+	videoOptIn := h.find("video-opt-in").id
+	videoDefault := h.find("video-default").id
+
+	h.tree.Remount()
+	b := h.commit()
+	if b == nil {
+		t.Fatal("remount returned nil batch")
+	}
+	var gotWebOptIn, gotWebDefault, gotVideoOptIn, gotVideoDefault bool
+	for _, it := range b.Items {
+		switch {
+		case it.Kind == driver.ItemWeb && it.ID == webOptIn:
+			gotWebOptIn = it.Web().PreserveState
+		case it.Kind == driver.ItemWeb && it.ID == webDefault:
+			gotWebDefault = !it.Web().PreserveState
+		case it.Kind == driver.ItemVideo && it.ID == videoOptIn:
+			gotVideoOptIn = it.Video().PreserveState
+		case it.Kind == driver.ItemVideo && it.ID == videoDefault:
+			gotVideoDefault = !it.Video().PreserveState
+		}
+	}
+	if !gotWebOptIn || !gotWebDefault || !gotVideoOptIn || !gotVideoDefault {
+		t.Fatalf("remount preserve flags: webOptIn=%v webDefault=%v videoOptIn=%v videoDefault=%v",
+			gotWebOptIn, gotWebDefault, gotVideoOptIn, gotVideoDefault)
+	}
+}

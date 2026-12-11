@@ -158,6 +158,8 @@ const (
 	msgAttestReport = 46
 	// msgMemoryPressure reports system memory pressure from ComponentCallbacks2.onTrimMemory / onLowMemory: one MemoryPressure byte.
 	msgMemoryPressure = 47
+	// msgEngineHandshake is Java's startup greeting exchanging protocol version, minimum version, engine ID and feature bitmap (handshake.go).
+	msgEngineHandshake = 48
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -194,6 +196,8 @@ const (
 	extTrimMemory = 19
 	// extAudioObserve starts observing audio route changes, interruptions and other-app music state on a surface (audio.go, Audio.java).
 	extAudioObserve = 20
+	// extEngineHandshake answers msgEngineHandshake with the negotiated protocol version, feature bitmap or rejection reason (handshake.go).
+	extEngineHandshake = 21
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -233,8 +237,18 @@ type surface struct {
 	envMu     sync.Mutex         // guards env, which the battery watcher also reads
 	env       driver.Environment // the last reported, on the reader goroutine
 	// omu guards overlays, the overlays over other apps the app opened, by their surface IDs (overlay.go).
-	omu      sync.Mutex
-	overlays map[uint32]*overlay
+	omu           sync.Mutex
+	overlays      map[uint32]*overlay
+	pendingScenes map[uint32]*overlay
+	// fence tracks each surface's active 64-bit attachment generation and detach boundary so stale events are dropped.
+	fence *surfaceFence
+	// Handshake state negotiated from msgEngineHandshake (or degraded v1).
+	handshakeMu         sync.Mutex
+	engineID            string
+	protocolVer         atomic.Uint32
+	protocolFeatures    atomic.Uint64
+	handshakeDone       atomic.Bool
+	nativeCheckpointCap atomic.Bool
 	// frameWanted is set while the app waits for a display frame, from
 	// its request until the runtime's answer.
 	frameWanted atomic.Bool
@@ -357,12 +371,14 @@ func Run(app engine.App, opts Options) {
 func connect(opts Options) *surface {
 	in, out := runtimeStreams()
 	s := &surface{
-		in:       in,
-		out:      out,
-		started:  make(chan struct{}),
-		env:      driver.Environment{OS: driver.OSAndroid, HasWebView: true, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true},
-		main:     treeView{images: map[driver.NodeID]*imageView{}},
-		overlays: map[uint32]*overlay{},
+		in:            in,
+		out:           out,
+		started:       make(chan struct{}),
+		env:           driver.Environment{OS: driver.OSAndroid, HasWebView: true, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true},
+		main:          treeView{images: map[driver.NodeID]*imageView{}},
+		overlays:      map[uint32]*overlay{},
+		pendingScenes: map[uint32]*overlay{},
+		fence:         newSurfaceFence(),
 
 		components: opts.Components,
 		natives:    map[nativeKey]*nativeView{},
@@ -511,9 +527,48 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		switch kind {
 		case msgGeometryReport:
 			s.receiveGeometry(payload)
+		case msgEngineHandshake:
+			req, herr := readHandshakeRequest(&r)
+			if herr != nil {
+				log.Print("nsgo: ", herr)
+				s.extendedMessages.Store(true)
+				_ = s.sendExtended(extEngineHandshake, func(w *writer) {
+					writeHandshakeReply(w, handshakeReply{
+						Status:              handshakeRejected,
+						ProtocolVersion:     protocolVersion,
+						MinSupportedVersion: protocolMinVersion,
+						Reason:              herr.Error(),
+					})
+				})
+				return
+			}
+			reply, nerr := negotiateHandshake(protocolVersion, protocolMinVersion, supportedProtocolFeatures, req)
+			s.extendedMessages.Store(true)
+			_ = s.sendExtended(extEngineHandshake, func(w *writer) {
+				writeHandshakeReply(w, reply)
+			})
+			if nerr != nil {
+				log.Print("nsgo: ", nerr)
+				return
+			}
+			s.handshakeMu.Lock()
+			s.engineID = reply.EngineID
+			s.handshakeMu.Unlock()
+			s.protocolVer.Store(reply.NegotiatedVersion)
+			s.protocolFeatures.Store(reply.NegotiatedFeatures)
+			s.handshakeDone.Store(true)
+			if reply.NegotiatedFeatures&featBulkTransfer != 0 {
+				s.bulkReady.Store(true)
+			}
+			if reply.NegotiatedFeatures&featNativeCheckpoint != 0 {
+				s.nativeCheckpointCap.Store(true)
+			}
 		case msgStart:
 			size, folds := readSize(&r)
 			g := foldGeometry(size, folds)
+			if s.fence.activeGeneration(0) == 0 {
+				s.fence.attach(0, 0)
+			}
 			if test != nil {
 				test.geometry = g
 				test.size <- size
@@ -552,7 +607,10 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			}
 			s.envMu.Unlock()
 		case msgEvent:
-			from, ev, data := readEvent(&r)
+			from, ev, data, gen := readEventWithGeneration(&r)
+			if !s.fence.permits(from, ev.ID, gen) {
+				break
+			}
 			if ev.Kind == driver.EventNative {
 				if ev.Text == driver.PictureInPictureEventName {
 					if vh := videos.Load(); vh != nil && vh.pipEvent != nil {
@@ -641,6 +699,14 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		case msgTextReply:
 			s.receiveText(&r)
 		case msgEnvironment:
+			if !s.handshakeDone.Load() {
+				ver, lerr := evaluateLegacyPeer(protocolVersion, protocolMinVersion)
+				if lerr != nil {
+					log.Print("nsgo: ", lerr)
+					return
+				}
+				s.protocolVer.Store(ver)
+			}
 			env, third, fourth := readEnvironmentCapabilities(&r)
 			fifth := readFifthCapabilities(&r)
 			env.InterfaceOrientation = readInterfaceOrientation(&r)
@@ -1342,7 +1408,7 @@ func (s *surface) setFrameRate(id uint32, rate driver.FrameRateRange) {
 // Mount implements engine.Platform: the commit and any follow-up shader
 // pixel batches, then the loads of the image sources it changed.
 func (s *surface) Mount(b *driver.MountBatch) {
-	s.openOverlays(b)
+	b = s.openOverlays(b)
 	s.mount(&s.main, b)
 }
 
@@ -1476,7 +1542,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeWith(w, batch, first, s.scrollTargetCap.Load(), requests, nativeItems, shaderItems, canvasesMap)
+			encodeWith(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil || len(pending) == 0 {
 			break
@@ -1989,10 +2055,10 @@ func defaults(sendScrollTarget bool) []byte {
 
 // encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled and the desktop-only ItemMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
 func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
-	encodeWith(w, b, first, false, requests, nativeItems, shaderItems, canvasesMap)
+	encodeWith(w, b, first, false, false, requests, nativeItems, shaderItems, canvasesMap)
 }
 
-func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
@@ -2364,7 +2430,7 @@ func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget bool, r
 			writeHeaderFont(w, c.LargeTitleFont)
 		case driver.ItemWeb:
 			if wh := webViews.Load(); wh != nil {
-				wh.writeWeb(w, it.Web())
+				wh.writeWeb(w, it.Web(), sendCheckpoint)
 			}
 		case driver.ItemVideo:
 			if vh := videos.Load(); vh != nil {

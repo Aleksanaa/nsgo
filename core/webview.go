@@ -68,6 +68,8 @@ type WebView struct {
 	Media WebMedia
 	// Subresources, when set, are the only subresources the pages may load, refused by the platform as they start: scripts, stylesheets, images, fonts, media, fetch and XMLHttpRequest, WebSockets and frames, whatever page the view shows. The top-level page is not one; Access holds where it goes. An empty WebSubresources lets a page load nothing; nil keeps the platform's own behavior. It is read when the native view is first made, as Incognito is. Platforms differ in what they hold to it: Windows and Android always load data: and blob: URLs, which WebView2 and Android WebView raise no request for, and Android WebSockets (docs/architecture/native-views.md#subresources).
 	Subresources *WebSubresources
+	// PreserveState opts into checkpointing and restoring non-sensitive navigation history across native view detach and reattach on Android (such as Activity recreation). Ignored when Incognito is true; form inputs and private page data are never persisted, and a failed restore falls back to loading Source. Defaults to false.
+	PreserveState bool
 	// Class is Tailwind CSS classes, as View's.
 	Class     string
 	Style     Style
@@ -200,7 +202,7 @@ func (t *Tree) mountWebView(cx *Scope, parent *node, w WebView) {
 			SchemeHandlers: webSchemesOf(cx),
 			NoScroll:       w.NoScroll, NoJavaScript: w.NoJavaScript, PinchZoom: w.PinchZoom, BackForwardGestures: w.BackForwardGestures,
 			Mobile: w.Mobile,
-			Media:  w.Media, Muted: w.Muted, Subresources: cloneSubresources(w.Subresources)},
+			Media:  w.Media, Muted: w.Muted, Subresources: cloneSubresources(w.Subresources), PreserveState: w.PreserveState},
 		loadStart: w.OnLoadStart, load: w.OnLoad, navigation: w.OnNavigationStateChange,
 		loadError: w.OnError, openWindow: w.OnOpenWindow, message: w.OnMessage, messageFrom: w.OnMessageFrom, download: w.OnDownload,
 		origins: messageOrigins(w.MessageOrigins),

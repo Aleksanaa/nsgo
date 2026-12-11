@@ -35,7 +35,7 @@ func TestTextCacheKeepsSurfaceDensityAndLegacyLayouts(t *testing.T) {
 		input.u32(uint32(len(request.buf)))
 		input.buf = append(input.buf, request.buf...)
 	}
-	runJavaAlgorithm(t, "pipe", "TextCacheCheck", input.buf, "Protocol", "NsgoEngine", "TextCache")
+	runJavaAlgorithm(t, "pipe", "TextCacheCheck", input.buf, "Protocol", "NsgoEngine", "TextCache", "NativeStateStore", "ViewAttachment")
 }
 
 // writeLegacyPreparedText removes the base style's surface flag and suffix from the supported packet. The JVM fixture feeds it to the current reader.

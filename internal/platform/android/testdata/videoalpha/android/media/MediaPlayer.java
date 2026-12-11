@@ -19,9 +19,24 @@ public class MediaPlayer {
     public interface OnInfoListener { boolean onInfo(MediaPlayer mp, int what, int extra); }
     public interface OnErrorListener { boolean onError(MediaPlayer mp, int what, int extra); }
 
-    private final PlaybackParams params = new PlaybackParams();
+    public static MediaPlayer lastInstance;
+    public static int nextDuration = 120_000;
+    public static boolean nextFailSeek;
 
-    public void setOnPreparedListener(OnPreparedListener l) {}
+    private final PlaybackParams params = new PlaybackParams();
+    private OnPreparedListener preparedListener;
+    public int duration = nextDuration;
+    public int currentPosition;
+    public boolean playing;
+    public boolean failSeek = nextFailSeek;
+    public int seekCalls;
+    public long lastSeekMs = -1;
+
+    public MediaPlayer() {
+        lastInstance = this;
+    }
+
+    public void setOnPreparedListener(OnPreparedListener l) { preparedListener = l; }
     public void setOnVideoSizeChangedListener(OnVideoSizeChangedListener l) {}
     public void setOnCompletionListener(OnCompletionListener l) {}
     public void setOnSeekCompleteListener(OnSeekCompleteListener l) {}
@@ -34,17 +49,30 @@ public class MediaPlayer {
     public void setDataSource(AssetFileDescriptor fd) throws IOException {}
     public void setDataSource(String path) throws IOException {}
     public void prepareAsync() {}
-    public void start() {}
-    public void pause() {}
-    public void release() {}
+    public void triggerPrepared() {
+        if (preparedListener != null) preparedListener.onPrepared(this);
+    }
+    public void start() { playing = true; }
+    public void pause() { playing = false; }
+    public void release() { playing = false; }
     public void setVolume(float left, float right) {}
-    public void seekTo(int msec) {}
-    public void seekTo(long msec, int mode) {}
-    public boolean isPlaying() { return false; }
-    public int getDuration() { return 0; }
-    public int getCurrentPosition() { return 0; }
-    public int getVideoWidth() { return 0; }
-    public int getVideoHeight() { return 0; }
+    public void seekTo(int msec) {
+        seekCalls++;
+        if (failSeek) throw new IllegalStateException("simulated seek failure");
+        lastSeekMs = msec;
+        currentPosition = msec;
+    }
+    public void seekTo(long msec, int mode) {
+        seekCalls++;
+        if (failSeek) throw new IllegalStateException("simulated seek failure");
+        lastSeekMs = msec;
+        currentPosition = (int) msec;
+    }
+    public boolean isPlaying() { return playing; }
+    public int getDuration() { return duration; }
+    public int getCurrentPosition() { return currentPosition; }
+    public int getVideoWidth() { return 640; }
+    public int getVideoHeight() { return 360; }
     public int getAudioSessionId() { return 0; }
     public PlaybackParams getPlaybackParams() { return params; }
     public void setPlaybackParams(PlaybackParams p) {}

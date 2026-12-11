@@ -65,6 +65,8 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
     /** A seek that moved a completed player back has not landed yet: it plays, if paused is false, once it does. */
     private boolean replaying;
     private boolean paused, muted, repeat;
+    private boolean preserveState;
+    private NativeStateStore.VideoCheckpoint pendingCheckpoint;
     private boolean pictureInPicture, automaticPictureInPicture, disposed;
     private long pictureInPictureGeneration;
     /** Whether the player plays or not is the controls' or the system's, not paused, until paused changes: each such play or pause is reported once. resumable is a pause for a transient loss of the audio focus, which plays on when the focus comes back. */
@@ -103,6 +105,11 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
 
     /** Applies an ItemVideo's fields, in the order android.go writes them. */
     void configure(DataInputStream in) throws IOException {
+        configure(in, null, 0, 0);
+    }
+
+    /** Applies an ItemVideo's fields and, when opted in, consumes any saved playback checkpoint for this node. */
+    void configure(DataInputStream in, NativeStateStore store, int surfaceId, int nodeId) throws IOException {
         String source = Protocol.readString(in);
         int flags = in.readUnsignedByte();
         float volume = in.readFloat(), rate = in.readFloat();
@@ -128,6 +135,7 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         boolean controls = Protocol.flag(flags, 3);
         pictureInPicture = Protocol.flag(flags, 4);
         automaticPictureInPicture = Protocol.flag(flags, 5);
+        preserveState = Protocol.flag(flags, 6);
         this.volume = volume;
         this.rate = rate;
         progressInterval = interval;
@@ -155,7 +163,19 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         }
         // Go sends no source as an empty one.
         if (source.isEmpty()) source = null;
+        if (store != null && this.source == null) {
+            NativeStateStore.VideoCheckpoint cp = store.takeVideo(surfaceId, nodeId);
+            if (preserveState && cp != null && source != null && cp.matchesSource(source)) {
+                pendingCheckpoint = cp;
+                if (cp.completed) completed = true;
+            } else {
+                pendingCheckpoint = null;
+            }
+        }
         if (!Objects.equals(source, this.source) || !headers.equals(this.headers) || reopen) {
+            if (this.source != null && !Objects.equals(source, this.source)) {
+                pendingCheckpoint = null;
+            }
             this.source = source;
             this.headers = headers;
             open();
@@ -163,6 +183,20 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
             apply();
         }
         reporter.pictureInPictureChanged(this);
+    }
+
+    /** Captures an in-memory playback checkpoint when opted in, or null if declined/unprepared. */
+    NativeStateStore.VideoCheckpoint checkpoint(boolean storeEnabled) {
+        if (!storeEnabled || !preserveState || disposed || source == null || source.isEmpty()) return null;
+        MediaPlayer p = player;
+        if (p == null || !prepared) return null;
+        try {
+            long pos = Math.max(0L, p.getCurrentPosition());
+            boolean playing = p.isPlaying();
+            return new NativeStateStore.VideoCheckpoint(source, pos, playing, rate, completed);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private void open() {
@@ -174,9 +208,28 @@ final class VideoNode extends TextureView implements TextureView.SurfaceTextureL
         p.setOnPreparedListener(mp -> {
             if (mp != player) return;
             prepared = true;
-            // A paused player draws nothing until it seeks: show the first frame.
-            if (paused) mp.seekTo(0);
-            report(Protocol.EVENT_LOAD, "", 0, mp.getDuration(), mp.getVideoWidth(), mp.getVideoHeight(), false);
+            long initialPos = 0;
+            NativeStateStore.VideoCheckpoint cp = pendingCheckpoint;
+            pendingCheckpoint = null;
+            if (cp != null && cp.matchesSource(this.source)) {
+                int duration = mp.getDuration();
+                if (duration > 0 && cp.positionMs > 0) {
+                    long target = Math.min(cp.positionMs, (long) duration);
+                    try {
+                        mp.seekTo(target, MediaPlayer.SEEK_CLOSEST);
+                        initialPos = target;
+                    } catch (RuntimeException ignored) {
+                        // Fall back cleanly to start when the decoder rejects seeking.
+                        initialPos = 0;
+                    }
+                }
+                if (cp.rate > 0) {
+                    this.rate = cp.rate;
+                }
+            }
+            // A paused player draws nothing until it seeks: show the first frame (or restored position).
+            if (paused && initialPos == 0) mp.seekTo(0);
+            report(Protocol.EVENT_LOAD, "", initialPos, mp.getDuration(), mp.getVideoWidth(), mp.getVideoHeight(), false);
             apply();
         });
         p.setOnVideoSizeChangedListener((mp, w, h) -> {

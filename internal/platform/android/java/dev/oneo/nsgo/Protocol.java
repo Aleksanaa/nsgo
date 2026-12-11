@@ -173,6 +173,8 @@ final class Protocol {
                 return true;
             case EXT_AUDIO_OBSERVE:
                 return true;
+            case EXT_ENGINE_HANDSHAKE:
+                return true;
             default:
                 return false;
         }
@@ -283,6 +285,121 @@ final class Protocol {
     static final int EXT_TRIM_MEMORY = 19;
     /** Starts observing audio route changes, interruptions and other-app music state on a surface (audio.go, Audio.observe). */
     static final int EXT_AUDIO_OBSERVE = 20;
+    /** Answers ENGINE_HANDSHAKE with negotiated protocol version, feature bitmap or rejection reason (handshake.go). */
+    static final int EXT_ENGINE_HANDSHAKE = 21;
+
+    // Engine protocol version handshake constants (kept in sync with handshake.go).
+    static final int PROTOCOL_VERSION = 2;
+    static final int PROTOCOL_MIN_VERSION = 1;
+    static final int HANDSHAKE_ACCEPTED = 0;
+    static final int HANDSHAKE_REJECTED = 1;
+    /** Base surface ID allocated by Java (NsgoEngine) for independent attached NsgoView surfaces. */
+    static final int SURFACE_CLIENT_BASE = 0x40000000;
+    static final long FEAT_EXTENDED_MESSAGES = 1L << 0;
+    static final long FEAT_BULK_TRANSFER = 1L << 1;
+    static final long FEAT_MULTI_SURFACE = 1L << 2;
+    static final long FEAT_GENERATION_FENCING = 1L << 3;
+    static final long FEAT_PROCESS_CHANNEL = 1L << 4;
+    static final long FEAT_NATIVE_CHECKPOINT = 1L << 5;
+    static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
+            | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT;
+
+    /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
+    static final class HandshakeReply {
+        final int status;
+        final int protocolVersion;
+        final int minSupportedVersion;
+        final int negotiatedVersion;
+        final String engineId;
+        final long negotiatedFeatures;
+        final String reason;
+
+        HandshakeReply(int status, int protocolVersion, int minSupportedVersion, int negotiatedVersion,
+                String engineId, long negotiatedFeatures, String reason) {
+            this.status = status;
+            this.protocolVersion = protocolVersion;
+            this.minSupportedVersion = minSupportedVersion;
+            this.negotiatedVersion = negotiatedVersion;
+            this.engineId = engineId;
+            this.negotiatedFeatures = negotiatedFeatures;
+            this.reason = reason;
+        }
+    }
+
+    /** Encodes a Java-to-Go ENGINE_HANDSHAKE request payload. */
+    static byte[] encodeHandshakeRequest(int version, int minVersion, String engineId, long features) {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream(64);
+        DataOutputStream out = new DataOutputStream(bytes);
+        try {
+            out.writeInt(version);
+            out.writeInt(minVersion);
+            writeString(out, engineId == null ? "" : engineId);
+            out.writeLong(features);
+        } catch (IOException impossible) {
+            throw new AssertionError(impossible);
+        }
+        return bytes.toByteArray();
+    }
+
+    /** Decodes an EXT_ENGINE_HANDSHAKE reply payload starting at offset (1 when payload includes EXT_ENGINE_HANDSHAKE). */
+    static HandshakeReply decodeHandshakeReply(byte[] payload, int offset) throws IOException {
+        if (payload == null || payload.length - offset < 29) {
+            throw invalidMessage("truncated engine handshake reply");
+        }
+        DataInputStream in = new DataInputStream(new java.io.ByteArrayInputStream(payload, offset, payload.length - offset));
+        int status = in.readUnsignedByte();
+        if (status != HANDSHAKE_ACCEPTED && status != HANDSHAKE_REJECTED) {
+            throw invalidMessage("unknown engine handshake status " + status);
+        }
+        int version = in.readInt();
+        int minVersion = in.readInt();
+        int negotiated = in.readInt();
+        String engineId = readString(in);
+        long features = in.readLong();
+        String reason = readString(in);
+        return new HandshakeReply(status, version, minVersion, negotiated, engineId, features, reason);
+    }
+
+    /** Returns the target surface ID for a surface-scoped Go-to-Java message, or -1 for process-wide messages. */
+    static int surfaceIdOfMessage(int kind, byte[] payload) {
+        switch (kind) {
+            case BATCH:
+            case IMAGE:
+            case CANVAS_IMAGE:
+            case COOKIES:
+            case SCAN:
+            case DISK_SPACE:
+                return readIntAt(payload, 0);
+            case WANT_FRAME:
+                return payload.length >= 4 ? readIntAt(payload, 0) : 0;
+            case EXTENDED: {
+                if (payload.length < 1) return -1;
+                int ext = payload[0] & 0xff;
+                switch (ext) {
+                    case EXT_SURFACE_RESET:
+                    case EXT_FRAME_RATE:
+                    case EXT_GEOMETRY:
+                    case EXT_KEY_REPLY:
+                    case EXT_PLAY_UPDATE:
+                    case EXT_DISCOVERY:
+                    case EXT_GPU_FRAME:
+                        return readIntAt(payload, 1);
+                    default:
+                        return -1;
+                }
+            }
+            default:
+                return -1;
+        }
+    }
+
+    private static int readIntAt(byte[] payload, int offset) {
+        if (payload == null || payload.length < offset + 4) return -1;
+        return ((payload[offset] & 0xff) << 24)
+                | ((payload[offset + 1] & 0xff) << 16)
+                | ((payload[offset + 2] & 0xff) << 8)
+                | (payload[offset + 3] & 0xff);
+    }
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_NOW_PLAYING and publishes through a MediaSession (capNowPlaying in protocol.go). */
     static final int CAP_NOW_PLAYING = 4;
     /** The environment's fifth capability byte's bit for a runtime that reads EXT_AGE_SIGNALS with Play's Age Signals SDK present (capAgeSignals in protocol.go). */
@@ -417,6 +534,8 @@ final class Protocol {
     static final int ATTEST_REPORT = 46;
     /** System memory pressure from ComponentCallbacks2.onTrimMemory or onLowMemory: one MemoryPressure byte. */
     static final int MEMORY_PRESSURE = 47;
+    /** Startup engine protocol handshake: version, minimum supported version, engine ID and feature bitmap (handshake.go). */
+    static final int ENGINE_HANDSHAKE = 48;
 
     // MemoryPressure levels, matching driver.MemoryPressure.
     static final int MEMORY_PRESSURE_WARNING = 1;
@@ -500,6 +619,8 @@ final class Protocol {
     static final int SURFACE_ENDED = 2;
     static final int SURFACE_DETACH = 3;
     static final int SURFACE_RESYNC = 4;
+    /** Registers or reattaches a surface with its 64-bit generation, size, folds and environment. */
+    static final int SURFACE_ATTACH = 5;
 
     // The ITEM_WINDOW commands an overlay takes, as protocol.go's writeWindow has them.
     static final int WINDOW_NONE = 0;

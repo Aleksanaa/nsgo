@@ -302,6 +302,8 @@ const (
 	surfaceEnded  = 2
 	surfaceDetach = 3
 	surfaceResync = 4
+	// surfaceAttach registers or reattaches a surface with its 64-bit generation, initial size and environment.
+	surfaceAttach = 5
 )
 
 // What writeWindow sends of an overlay's ItemWindow, as Protocol.java's WINDOW_*: the commands an overlay takes, and windowNone for the rest, which it ignores.
@@ -1000,6 +1002,17 @@ func readEvent(r *reader) (uint32, driver.Event, string) {
 	return from, ev, data
 }
 
+// readEventWithGeneration reads a msgEvent like readEvent and, when present,
+// the trailing 64-bit attachment generation written by protocol v2 runtimes.
+func readEventWithGeneration(r *reader) (uint32, driver.Event, string, uint64) {
+	from, ev, data := readEvent(r)
+	var gen uint64
+	if len(r.buf) >= 8 {
+		gen = r.u64()
+	}
+	return from, ev, data, gen
+}
+
 // notificationActionsJSON is a notification's actions as Notifications.show reads and a scheduled one keeps them, "" for none.
 func notificationActionsJSON(actions []driver.NotificationAction) string {
 	if len(actions) == 0 {
@@ -1194,6 +1207,15 @@ func writeWebConfig(w *writer, c *driver.WebConfig) {
 	if p := c.Subresources; p != nil {
 		w.str(strings.Join(p.Hosts, " "))
 		w.str(strings.Join(p.Schemes, " "))
+	}
+}
+
+// writeWebConfigWith encodes an ItemWeb's fields and, when sendCheckpoint is
+// true (protocol feature featNativeCheckpoint), appends the opt-in checkpoint flags.
+func writeWebConfigWith(w *writer, c *driver.WebConfig, sendCheckpoint bool) {
+	writeWebConfig(w, c)
+	if sendCheckpoint {
+		w.flags(c.PreserveState)
 	}
 }
 

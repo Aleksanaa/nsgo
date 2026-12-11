@@ -34,7 +34,7 @@ type videoOps struct {
 type webViewOps struct {
 	withoutCookies func(*surface, uint32, *driver.MountBatch) *driver.MountBatch
 	cookiesSet     func(*surface, *reader)
-	writeWeb       func(*writer, *driver.WebConfig)
+	writeWeb       func(*writer, *driver.WebConfig, bool)
 	writeCommand   func(*writer, *driver.MountItem)
 	readDownload   func(string) *driver.WebDownload
 }
@@ -123,7 +123,7 @@ func (*surface) EnableWebView() {
 	webViews.Store(&webViewOps{
 		withoutCookies: (*surface).withoutWebCookies,
 		cookiesSet:     (*surface).webCookiesSet,
-		writeWeb:       writeWebConfig,
+		writeWeb:       writeWebConfigWith,
 		writeCommand:   writeWebCommand,
 		readDownload:   readWebDownload,
 	})
@@ -177,7 +177,7 @@ func writeWebCommand(w *writer, it *driver.MountItem) {
 
 func writeVideo(w *writer, c *driver.VideoConfig) {
 	w.str(c.Source)
-	w.flags(c.Paused, c.Muted, c.Repeat, c.Controls, c.PictureInPicture, c.AutoPictureInPicture)
+	w.flags(c.Paused, c.Muted, c.Repeat, c.Controls, c.PictureInPicture, c.AutoPictureInPicture, c.PreserveState)
 	w.float(c.Volume)
 	w.float(c.Rate)
 	w.byte(byte(c.ResizeMode - driver.Cover)) // Java's are 0-based

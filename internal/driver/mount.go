@@ -2036,6 +2036,8 @@ type VideoConfig struct {
 	ProgressInterval     time.Duration
 	AudioSource          string
 	AudioSession         AudioSession
+	// PreserveState opts into checkpointing and restoring playback position, rate and play state across native surface detach/reattach on Android.
+	PreserveState bool
 }
 
 // AudioSession is what a video's sound does to the rest of the device's

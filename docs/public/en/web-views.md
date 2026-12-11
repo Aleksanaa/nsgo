@@ -30,6 +30,7 @@ tvOS and mini programs have no web view: `cx.Env().HasWebView()` is false there,
 - **Proxy**: `Proxy` (`core.WebProxy{URL: "socks5://127.0.0.1:1080", Bypass: ...}`) routes traffic through an HTTP, HTTPS or SOCKS5 proxy on macOS 14+, iOS 17+, Windows and Linux; paired with `DataStore`, it applies to views sharing that store, and without one it uses an ephemeral store so default views stay direct.
 - **Sound**: `Muted` silences the page.
 - **Phone layout**: `Mobile` shows a page as a phone would, on desktops.
+- **State preservation on Android**: `PreserveState` opts into checkpointing and restoring non-sensitive navigation history across native view detach and reattach (ignored when `Incognito` is true; form data is never persisted, and failed restores fall back to loading `Source`).
 
 ## Video
 
@@ -43,6 +44,7 @@ core.Video{Source: "https://video.example/clip.mp4", Controls: true}
 - `OnLoad` gives `VideoInfo`, such as whether the rate can change.
 - `Headers` sends HTTP headers, such as `Referer`, on Android and Apple platforms and Linux.
 - `AudioSource` plays sound from a separate file on Apple platforms.
+- `PreserveState` opts into checkpointing and restoring playback position, rate and play state across Android surface detach and reattach (ignored if `Source` changes while detached).
 - Transparent video works with HEVC alpha on Apple platforms, VP9 alpha WebM on Linux and supporting browsers. Where alpha cannot be kept, `OnError` gets a `*core.MediaError` with `core.MediaErrorAlphaUnsupported`.
 
 On Linux, video needs GStreamer's plug-ins, including `scaletempo` for rate changes and `souphttpsrc` for HTTP.

@@ -10,8 +10,8 @@ import android.net.LocalSocket;
 import android.util.Log;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedReader;
 import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -19,24 +19,34 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
- * Owns one NSGo process and its pipe. A host may keep this object in an Application or foreground service, so that the app runs on while the NsgoView showing it is detached from its Activity.
+ * Owns one NSGo process, its pipe, protocol handshake, text caches, opt-in
+ * native state checkpoints, and the registry of attached NsgoView surfaces.
  *
- * The engine answers text requests for each surface. Until it can resync a tree in another view, it keeps its first NsgoView, detached or not, to receive view messages and host overlays. The process starts once. A host makes a new engine after the process ends or is destroyed.
+ * A host may keep this object in an Application or foreground service so the
+ * app runs while no Activity or NsgoView is attached. The engine holds only
+ * the application Context and releases every strong reference to a view when
+ * that view detaches, allowing destroyed Activities to be garbage-collected.
  */
 public final class NsgoEngine {
     private static final String TAG = "nsgo";
     /** Running engines by lifetime token, so embedded apps never receive one another's actions. */
     private static final ConcurrentHashMap<String, NsgoEngine> liveActions = new ConcurrentHashMap<>();
     private final String liveActionToken = UUID.randomUUID().toString();
+    /** Stable engine identifier exchanged in the startup protocol handshake. */
+    private final String engineId = UUID.randomUUID().toString();
 
-    /** Receives view messages from the Go process on the engine reader thread. */
+    /** Receives surface-scoped and fallback messages from the Go process on the engine reader thread. */
     interface Listener {
         void onMessage(int kind, byte[] payload);
 
@@ -55,8 +65,29 @@ public final class NsgoEngine {
         default void onMediaPlaybackEnded() {}
     }
 
+    /**
+     * Handles process-wide Go-to-Java messages using only the application Context
+     * (never retaining an Activity or NsgoView) so process services keep running
+     * while zero surfaces are attached.
+     */
+    interface ProcessHandler {
+        /** Returns true if the message was handled at process scope. */
+        boolean onProcessMessage(int kind, byte[] payload);
+
+        /** Called when the engine ends or is destroyed so process-level resources are released. */
+        default void onEngineClosed() {}
+    }
+
     private final Context application;
     final TextCache text;
+    final NativeStateStore stateStore = new NativeStateStore();
+    private final ConcurrentHashMap<Integer, Listener> surfaces = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, AtomicLong> surfaceGenerations = new ConcurrentHashMap<>();
+    private final AtomicInteger nextClientSurface = new AtomicInteger(Protocol.SURFACE_CLIENT_BASE);
+    private volatile ProcessHandler processHandler;
+    /** Active log sink while a view is attached or draining stderr at process exit; cleared immediately on detach. */
+    private volatile Listener logRecipient;
+
     private Process process;
     private LocalSocket socket;
     /** The development socket's input; a started process's comes from the process. */
@@ -65,7 +96,6 @@ public final class NsgoEngine {
     private volatile boolean bulkReady;
     private final Object bulkTransfer = new Object();
     private final ReentrantReadWriteLock bulkPriority = new ReentrantReadWriteLock(true);
-    private Listener listener;
     private boolean readerStarted;
     private boolean closed;
     /** Tells the process of the device's time zone changes while it runs. */
@@ -77,11 +107,91 @@ public final class NsgoEngine {
     /** Identifies this test even if its TestMain never starts the Go host. */
     private String testRun;
 
+    // Protocol version and feature handshake state.
+    private int protocolVersion = Protocol.PROTOCOL_VERSION;
+    private int minProtocolVersion = Protocol.PROTOCOL_MIN_VERSION;
+    private long supportedFeatures = Protocol.SUPPORTED_FEATURES;
+    private volatile int negotiatedVersion;
+    private volatile long negotiatedFeatures;
+    private volatile boolean handshakeComplete;
+
     /** Creates an engine without retaining an Activity or another UI context. */
     public NsgoEngine(Context context) {
         if (context == null) throw new NullPointerException("context");
         application = context.getApplicationContext();
         text = new TextCache(application.getResources().getDisplayMetrics().density);
+    }
+
+    /** Returns the application context held by this engine (never an Activity). */
+    Context applicationContext() {
+        return application;
+    }
+
+    /** Returns this engine's unique protocol identifier exchanged at startup. */
+    public String engineId() {
+        return engineId;
+    }
+
+    /** Enables or disables opt-in WebView and media player state checkpointing across detach/reattach. */
+    public void setStateCheckpointingEnabled(boolean enabled) {
+        stateStore.setEnabled(enabled);
+    }
+
+    /** Reports whether opt-in native state checkpointing is allowed on this engine. */
+    public boolean isStateCheckpointingEnabled() {
+        return stateStore.isEnabled();
+    }
+
+    /** Overrides protocol bounds for compatibility matrix tests before start. */
+    synchronized void configureProtocolForTest(int version, int minVersion, long features) {
+        this.protocolVersion = version;
+        this.minProtocolVersion = minVersion;
+        this.supportedFeatures = features;
+    }
+
+    /** Returns the negotiated protocol version (0 before handshake or first peer message). */
+    int negotiatedProtocolVersion() {
+        return negotiatedVersion;
+    }
+
+    /** Returns the negotiated protocol feature bitmap. */
+    long negotiatedFeatures() {
+        return negotiatedFeatures;
+    }
+
+    /** Reports whether the negotiated handshake enabled featureBit. */
+    boolean hasFeature(long featureBit) {
+        return (negotiatedFeatures & featureBit) != 0;
+    }
+
+    /** Reports whether an explicit v2+ handshake completed with the Go peer. */
+    boolean isHandshakeComplete() {
+        return handshakeComplete;
+    }
+
+    /** Installs a process-wide message handler (must not retain any Activity or NsgoView). */
+    void setProcessHandler(ProcessHandler handler) {
+        processHandler = handler;
+    }
+
+    /** Allocates a unique surface ID for an independent attached NsgoView. */
+    int allocateSurfaceId() {
+        return nextClientSurface.getAndIncrement();
+    }
+
+    /** Reports whether surfaceId currently has an attached view. */
+    boolean hasSurface(int surfaceId) {
+        return surfaces.containsKey(surfaceId);
+    }
+
+    /** Returns the number of currently attached surfaces. */
+    int attachedSurfaceCount() {
+        return surfaces.size();
+    }
+
+    /** Returns the next strictly monotonic 64-bit generation for surfaceId. */
+    long nextGeneration(int surfaceId) {
+        return surfaceGenerations.computeIfAbsent(surfaceId, k -> new AtomicLong(0)).incrementAndGet();
     }
 
     /**
@@ -95,6 +205,7 @@ public final class NsgoEngine {
         out = new DataOutputStream(new BufferedOutputStream(process.getOutputStream()));
         String dir = builder.environment().get("NSGO_DATA_DIR");
         data = dir == null ? application.getFilesDir() : new File(dir);
+        sendHandshake();
         watchTimeZone();
         watchMemory();
         liveActions.put(liveActionToken, this);
@@ -107,8 +218,14 @@ public final class NsgoEngine {
         input = socket.getInputStream();
         out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
         data = application.getFilesDir();
+        sendHandshake();
         watchTimeZone();
         watchMemory();
+    }
+
+    private void sendHandshake() {
+        write(Protocol.ENGINE_HANDSHAKE, Protocol.encodeHandshakeRequest(
+                protocolVersion, minProtocolVersion, engineId, supportedFeatures));
     }
 
     /**
@@ -181,31 +298,23 @@ public final class NsgoEngine {
         return data == null ? null : new File(data, "recordings");
     }
 
-    /** Tells the view to check whether the ended recording was its last keeper. */
+    /** Tells attached views to check whether the ended recording was their last keeper. */
     void recordingEnded() {
-        Listener current;
-        synchronized (this) {
-            current = listener;
-        }
-        if (current != null) current.onRecordingEnded();
+        for (Listener l : snapshotListeners()) l.onRecordingEnded();
     }
 
-    /** Tells the view to check whether an ended dataSync session was its last keeper. */
+    /** Tells attached views to check whether an ended dataSync session was their last keeper. */
     void dataSyncEnded() {
-        Listener current;
-        synchronized (this) {
-            current = listener;
-        }
-        if (current != null) current.onDataSyncEnded();
+        for (Listener l : snapshotListeners()) l.onDataSyncEnded();
     }
 
-    /** Tells the view to check whether an ended mediaPlayback session was its last keeper. */
+    /** Tells attached views to check whether an ended mediaPlayback session was their last keeper. */
     void mediaPlaybackEnded() {
-        Listener current;
-        synchronized (this) {
-            current = listener;
-        }
-        if (current != null) current.onMediaPlaybackEnded();
+        for (Listener l : snapshotListeners()) l.onMediaPlaybackEnded();
+    }
+
+    private List<Listener> snapshotListeners() {
+        return new ArrayList<>(surfaces.values());
     }
 
     /** Says whether the engine has neither started a process nor been destroyed. */
@@ -213,15 +322,59 @@ public final class NsgoEngine {
         return !closed && process == null && socket == null;
     }
 
+    /** Binds surface 0 to next (convenience wrapper over attachSurface(0, next)). */
+    synchronized long attach(Listener next) {
+        return attachSurface(0, next);
+    }
+
     /**
-     * Binds the view the engine serves and starts the pipe readers once the process runs. The view stays bound until the process ends because the runtime cannot resync a tree in a different view.
+     * Registers next on surfaceId, assigns a strictly increasing 64-bit attachment
+     * generation, and starts the pipe reader/logger threads once the process runs.
+     * Multiple distinct surfaceIds may attach simultaneously; replacing an existing
+     * surface requires detaching the prior view first.
      */
-    synchronized void attach(Listener next) {
+    synchronized long attachSurface(int surfaceId, Listener next) {
+        if (next == null) throw new NullPointerException("listener");
         if (closed) throw new IllegalStateException("engine is destroyed");
-        if (listener != null && listener != next) {
-            throw new IllegalStateException("engine serves another NsgoView: until the surface protocol lands, an engine serves the one view that first attached to it");
+        Listener existing = surfaces.get(surfaceId);
+        if (existing != null && existing != next) {
+            throw new IllegalStateException("surface " + surfaceId + " already has an attached NsgoView; detach it first or attach a new surface ID");
         }
-        listener = next;
+        surfaces.put(surfaceId, next);
+        if (logRecipient == null || surfaceId == 0) logRecipient = next;
+        long generation = nextGeneration(surfaceId);
+        startReadersLocked();
+        return generation;
+    }
+
+    /**
+     * Releases the engine's strong reference to current on surfaceId immediately
+     * (so its Activity and View hierarchy can be garbage-collected) and bumps
+     * the surface's 64-bit generation fence.
+     */
+    synchronized long detachSurface(int surfaceId, Listener current) {
+        if (current != null) {
+            surfaces.remove(surfaceId, current);
+            if (logRecipient == current) {
+                logRecipient = anyListener();
+            }
+        }
+        return nextGeneration(surfaceId);
+    }
+
+    /**
+     * Permanently ends a non-primary surface, releasing its listener, text cache,
+     * and any stored native state checkpoints without affecting other surfaces.
+     */
+    synchronized void endSurface(int surfaceId, Listener current) {
+        detachSurface(surfaceId, current);
+        if (surfaceId != 0) {
+            text.removeSurface(surfaceId);
+        }
+        stateStore.clearSurface(surfaceId);
+    }
+
+    private void startReadersLocked() {
         if (readerStarted || (process == null && socket == null)) return;
         readerStarted = true;
         Process running = process;
@@ -230,9 +383,45 @@ public final class NsgoEngine {
         reader.setDaemon(true);
         reader.start();
         if (running != null) {
-            Thread logger = new Thread(() -> log(running, next), "nsgo-log");
+            // Never capture a Listener/NsgoView here so detached Activities can be collected.
+            Thread logger = new Thread(() -> log(running), "nsgo-log");
             logger.setDaemon(true);
             logger.start();
+        }
+    }
+
+    private Listener anyListener() {
+        Listener primary = surfaces.get(0);
+        if (primary != null) return primary;
+        for (Listener l : surfaces.values()) return l;
+        return null;
+    }
+
+    private Listener surfaceListener(int surfaceId) {
+        Listener exact = surfaces.get(surfaceId);
+        if (exact != null) return exact;
+        // Go-opened WindowManager overlays (1..SURFACE_CLIENT_BASE-1) are hosted by surface 0.
+        if (surfaceId > 0 && surfaceId < Protocol.SURFACE_CLIENT_BASE) {
+            return surfaces.get(0);
+        }
+        // Pre-handshake legacy v1 peers (without FEAT_MULTI_SURFACE) deliver to surface 0.
+        if (!hasFeature(Protocol.FEAT_MULTI_SURFACE)) {
+            return surfaces.get(0);
+        }
+        return null;
+    }
+
+    private void dispatchLog(String line) {
+        Listener sink = logRecipient;
+        if (sink != null) {
+            sink.onLog(line);
+            return;
+        }
+        Listener fallback = anyListener();
+        if (fallback != null) {
+            fallback.onLog(line);
+        } else {
+            Log.i(TAG, line);
         }
     }
 
@@ -304,10 +493,11 @@ public final class NsgoEngine {
     }
 
     /**
-     * Stops the process and releases the pipe; it is safe to call twice. The bound view hears of it through onProcessEnded once the reader has passed it the last message, or at once if no reader runs.
+     * Stops the process and releases the pipe; it is safe to call twice. Attached views hear of it through onProcessEnded once the reader has passed the last message, or at once if no reader runs.
      */
     public void destroy() {
-        Listener idle;
+        List<Listener> idle = null;
+        ProcessHandler handler = null;
         // Its recording's file is finished, for the next process to hear of.
         RecordingService.ownerEnded(this);
         BackgroundDownloadService.ownerEnded(this);
@@ -319,6 +509,7 @@ public final class NsgoEngine {
             liveActions.remove(liveActionToken, this);
             if (socket != null) AndroidHostDev.closeSocket(socket);
             text.close();
+            stateStore.clearAll();
             if (out != null) {
                 try {
                     out.close();
@@ -330,20 +521,63 @@ public final class NsgoEngine {
             if (process != null) process.destroy();
             unwatchTimeZone();
             unwatchMemory();
-            // Without a reader, nothing else tells the view.
-            idle = readerStarted ? null : listener;
-            if (!readerStarted) listener = null;
+            // Without a reader, nothing else tells the views or process handler.
+            if (!readerStarted) {
+                idle = snapshotListeners();
+                surfaces.clear();
+                logRecipient = null;
+                handler = processHandler;
+                processHandler = null;
+            }
         }
-        if (idle != null) idle.onProcessEnded(null);
+        if (handler != null) handler.onEngineClosed();
+        if (idle != null) {
+            for (Listener l : idle) l.onProcessEnded(null);
+        }
+    }
+
+    private void handleHandshakeReply(byte[] payload) throws IOException {
+        Protocol.HandshakeReply reply = Protocol.decodeHandshakeReply(payload, 1);
+        if (reply.status != Protocol.HANDSHAKE_ACCEPTED) {
+            String why = reply.reason == null || reply.reason.isEmpty()
+                    ? "incompatible protocol version (Go v" + reply.minSupportedVersion + "..v" + reply.protocolVersion + ")"
+                    : reply.reason;
+            throw new IOException("NSGo protocol handshake rejected: " + why);
+        }
+        if (reply.negotiatedVersion < minProtocolVersion || reply.negotiatedVersion > protocolVersion) {
+            throw new IOException("NSGo protocol handshake rejected: negotiated version v" + reply.negotiatedVersion
+                    + " is outside Java supported range v" + minProtocolVersion + "..v" + protocolVersion);
+        }
+        negotiatedVersion = reply.negotiatedVersion;
+        negotiatedFeatures = reply.negotiatedFeatures & supportedFeatures;
+        handshakeComplete = true;
+        if ((negotiatedFeatures & Protocol.FEAT_BULK_TRANSFER) != 0) {
+            bulkReady = true;
+        }
     }
 
     private void read(InputStream source) {
         IOException failure = null;
+        ArrayList<byte[]> pendingPixels = new ArrayList<>();
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(source))) {
             Protocol.BulkReader bulk = new Protocol.BulkReader();
             for (Protocol.Message message; (message = Protocol.readMessage(in, bulk)) != null; ) {
+                if (message.kind == Protocol.EXTENDED && message.payload.length >= 1
+                        && (message.payload[0] & 0xff) == Protocol.EXT_ENGINE_HANDSHAKE) {
+                    handleHandshakeReply(message.payload);
+                    continue;
+                }
+                if (!handshakeComplete && negotiatedVersion == 0) {
+                    if (minProtocolVersion > 1) {
+                        throw new IOException("NSGo protocol handshake required: peer sent message kind " + message.kind
+                                + " without handshake (Java requires at least protocol v" + minProtocolVersion + ")");
+                    }
+                    // Pre-handshake legacy Go peer: degrade gracefully to protocol v1.
+                    negotiatedVersion = 1;
+                }
                 // An empty EXT_BULK is Go's hello: the acknowledgement tells it this runtime reads bulk fragments.
-                if (message.kind == Protocol.EXTENDED && message.payload.length == 1 && (message.payload[0] & 0xff) == Protocol.EXT_BULK) {
+                if (message.kind == Protocol.EXTENDED && message.payload.length == 1
+                        && (message.payload[0] & 0xff) == Protocol.EXT_BULK) {
                     write(Protocol.BULK_REPLY, new byte[0]);
                     bulkReady = true;
                     continue;
@@ -356,75 +590,117 @@ public final class NsgoEngine {
                     DataSyncService.message(application, this, Arrays.copyOfRange(message.payload, 1, message.payload.length));
                     continue;
                 }
-                Listener current;
-                synchronized (this) {
-                    current = listener;
-                }
                 if (message.kind == Protocol.TEXT_REQUEST) {
                     write(Protocol.TEXT_REPLY, text.request(message.payload));
-                } else if (message.kind == Protocol.RELEASE) {
+                    continue;
+                }
+                if (message.kind == Protocol.RELEASE) {
                     try {
                         text.release(message.payload);
                     } catch (IOException e) {
                         Log.w(TAG, "invalid text release from app", e);
                     }
-                } else if (current != null) {
-                    current.onMessage(message.kind, message.payload);
+                    continue;
+                }
+                if (message.kind == Protocol.PIXEL_FRAME) {
+                    // Paired with the immediately following BATCH (serialized by Go's mountMu).
+                    pendingPixels.add(message.payload);
+                    continue;
+                }
+                if (message.kind == Protocol.BATCH) {
+                    int targetId = Protocol.surfaceIdOfMessage(Protocol.BATCH, message.payload);
+                    Listener target = targetId >= 0 ? surfaceListener(targetId) : anyListener();
+                    if (target != null) {
+                        for (int i = 0; i < pendingPixels.size(); i++) {
+                            target.onMessage(Protocol.PIXEL_FRAME, pendingPixels.get(i));
+                        }
+                        target.onMessage(message.kind, message.payload);
+                    }
+                    pendingPixels.clear();
+                    continue;
+                }
+                int targetId = Protocol.surfaceIdOfMessage(message.kind, message.payload);
+                if (targetId >= 0) {
+                    Listener target = surfaceListener(targetId);
+                    if (target != null) target.onMessage(message.kind, message.payload);
+                    continue;
+                }
+                ProcessHandler handler = processHandler;
+                if (handler != null && handler.onProcessMessage(message.kind, message.payload)) {
+                    continue;
+                }
+                Listener fallback = anyListener();
+                if (fallback != null) {
+                    fallback.onMessage(message.kind, message.payload);
                 }
             }
             bulk.end();
         } catch (IOException e) {
             failure = e;
         }
-        // A corrupt pipe cannot be resynchronized; do not leave its writer running.
+        // A corrupt pipe or rejected handshake cannot be resynchronized; do not leave its writer running.
         if (failure != null) destroy();
         text.close();
+        stateStore.clearAll();
         RecordingService.ownerEnded(this);
         BackgroundDownloadService.ownerEnded(this);
         DataSyncService.ownerEnded(this);
         MediaPlaybackService.ownerEnded(this);
-        Listener current;
+        List<Listener> attached;
+        ProcessHandler handler;
         synchronized (this) {
             if (socket != null) AndroidHostDev.closeSocket(socket);
-            current = listener;
-            listener = null;
+            attached = snapshotListeners();
+            surfaces.clear();
+            handler = processHandler;
+            processHandler = null;
             out = null;
             liveActions.remove(liveActionToken, this);
             unwatchTimeZone();
             unwatchMemory();
         }
-        if (current != null) {
-            if (failure != null && testRun != null && !testRun.isEmpty()) {
-                current.onLog("nsgo-test-error " + testRun + " " + failure.getMessage());
-            }
-            current.onProcessEnded(failure);
+        if (handler != null) handler.onEngineClosed();
+        if (failure != null && testRun != null && !testRun.isEmpty()) {
+            dispatchLog("nsgo-test-error " + testRun + " " + failure.getMessage());
+        }
+        for (Listener l : attached) {
+            l.onProcessEnded(failure);
         }
     }
 
-    private void log(Process running, Listener recipient) {
+    private void log(Process running) {
         boolean marked = false;
-        try (BufferedReader err = new BufferedReader(new InputStreamReader(running.getErrorStream()))) {
-            for (String line; (line = err.readLine()) != null; ) {
-                if (testRun != null && (line.startsWith("nsgo-test-exit " + testRun + " ") || line.startsWith("nsgo-test-error " + testRun + " "))) {
-                    marked = true;
-                }
-                // stdout may reach EOF before stderr's buffered tail, so this process's recipient keeps hearing its log until it drains, the test host's final result and exit marker included.
-                recipient.onLog(line);
-            }
-        } catch (IOException ignored) {
-            // The process ended.
-        }
-        // Logcat stays open after the child exits. Report an unmarked exit only after draining stderr, so its panic and stack precede it.
-        String reason;
         try {
-            reason = "the test process ended without its exit code (status " + running.waitFor() + ")";
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            reason = "interrupted while waiting for the test process's exit code";
+            try (BufferedReader err = new BufferedReader(new InputStreamReader(running.getErrorStream()))) {
+                for (String line; (line = err.readLine()) != null; ) {
+                    if (testRun != null && (line.startsWith("nsgo-test-exit " + testRun + " ") || line.startsWith("nsgo-test-error " + testRun + " "))) {
+                        marked = true;
+                    }
+                    // stdout may reach EOF before stderr's buffered tail, so stderr drains to the active log recipient before clearing it.
+                    dispatchLog(line);
+                }
+            } catch (IOException ignored) {
+                // The process ended.
+            }
+            // Logcat stays open after the child exits. Report an unmarked exit only after draining stderr, so its panic and stack precede it.
+            String reason;
+            try {
+                reason = "the test process ended without its exit code (status " + running.waitFor() + ")";
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                reason = "interrupted while waiting for the test process's exit code";
+            }
+            boolean report;
+            synchronized (this) {
+                report = !closed && !marked && testRun != null && !testRun.isEmpty();
+            }
+            if (report) {
+                dispatchLog("nsgo-test-error " + testRun + " " + reason);
+            }
+        } finally {
+            synchronized (this) {
+                if (surfaces.isEmpty()) logRecipient = null;
+            }
         }
-        synchronized (this) {
-            if (closed || marked || testRun == null || testRun.isEmpty()) return;
-        }
-        recipient.onLog("nsgo-test-error " + testRun + " " + reason);
     }
 }

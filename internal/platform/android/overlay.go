@@ -4,6 +4,8 @@ package android
 
 import (
 	"log"
+	"math"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -13,29 +15,75 @@ import (
 
 // Overlays over other apps (driver.SurfaceOverlay, mobile.OpenOverlay) show in windows of WindowManager's, each an NsgoView of its own that the activity's view, the first surface, hands its batches, images and events on to by the surface's ID. Go keeps an overlay from the ItemOpenSurface that opens it, attaches its tree as Java first reports the window's size, frame and environment (msgSurface), and ends it as Java reports it refused or removed. The process shares fonts, shader programs and the host channel. The engine measures and lays out text at the overlay surface's density.
 
-// overlay is what Go keeps of an overlay the app opened: the platform its tree attaches to.
+// overlay is what Go keeps of an overlay the app opened or an independent
+// client surface Java attached via surfaceAttach: the platform its tree attaches to.
 type overlay struct {
 	s *surface
-	// engine is the tree's once Java's first report attached it, and ended set once Java reported its end or the tree closed; under s.omu.
+	// engine is the tree's once attached, and ended set once Java reported its end or the tree closed; under s.omu.
 	engine *engine.Engine
 	ended  bool
+	// clientScene is true for an independent NsgoView surface attached via surfaceAttach (SurfaceScene).
+	clientScene bool
+	treeID      uint32
+	initSize    driver.Size
+	initGeom    driver.Geometry
+	initEnv     driver.Environment
 	// view is the tree's, on the engine goroutine.
 	view        treeView
 	frameWanted atomic.Bool
 }
 
-// openOverlays keeps the overlays the first surface's batch b opens, before Java hears of them.
-func (s *surface) openOverlays(b *driver.MountBatch) {
+// openOverlays keeps overlays opened by ItemOpenSurface and binds pending
+// client-attached surfaces (SurfaceScene) to their newly created core trees,
+// stripping SurfaceScene open items from the main batch sent to Java.
+func (s *surface) openOverlays(b *driver.MountBatch) *driver.MountBatch {
+	hasClientScene := false
 	for i := range b.Items {
 		it := &b.Items[i]
-		if it.Kind != driver.ItemOpenSurface || it.Surface().Kind != driver.SurfaceOverlay {
+		if it.Kind != driver.ItemOpenSurface {
 			continue
 		}
-		id := it.Surface().ID
-		s.omu.Lock()
-		s.overlays[id] = &overlay{s: s, view: treeView{id: id, images: map[driver.NodeID]*imageView{}}}
-		s.omu.Unlock()
+		cfg := it.Surface()
+		switch cfg.Kind {
+		case driver.SurfaceOverlay:
+			id := cfg.ID
+			s.omu.Lock()
+			s.overlays[id] = &overlay{s: s, treeID: id, view: treeView{id: id, images: map[driver.NodeID]*imageView{}}}
+			s.omu.Unlock()
+		case driver.SurfaceScene:
+			hasClientScene = true
+			s.omu.Lock()
+			o := s.pendingScenes[cfg.Scene]
+			delete(s.pendingScenes, cfg.Scene)
+			var eng *engine.Engine
+			if o != nil && !o.ended && s.engine != nil {
+				o.treeID = cfg.ID
+				o.engine = s.engine.Attach(cfg.ID, o)
+				eng = o.engine
+			}
+			s.omu.Unlock()
+			if o != nil && eng != nil {
+				gen := s.fence.activeGeneration(o.view.id)
+				eng.Remount(func() {
+					if err := s.sendExtended(extSurfaceReset, func(w *writer) {
+						w.u32(o.view.id)
+						w.u64(gen)
+					}); err != nil {
+						log.Printf("android surface reset: %v", err)
+					}
+				})
+				eng.ResizeWithEnvironment(o.initSize, o.initGeom, o.initEnv)
+			}
+		}
 	}
+	if !hasClientScene {
+		return b
+	}
+	out := *b
+	out.Items = slices.DeleteFunc(slices.Clone(b.Items), func(it driver.MountItem) bool {
+		return it.Kind == driver.ItemOpenSurface && it.Surface().Kind == driver.SurfaceScene
+	})
+	return &out
 }
 
 // Prepare implements engine.Platform with the overlay surface's text.
@@ -100,7 +148,11 @@ func (s *surface) forget(o *overlay) {
 	if s.overlays[o.view.id] == o {
 		delete(s.overlays, o.view.id)
 	}
+	if s.pendingScenes[o.view.id] == o {
+		delete(s.pendingScenes, o.view.id)
+	}
 	s.omu.Unlock()
+	s.fence.end(o.view.id)
 	for id, v := range o.view.images {
 		v.stop()
 		delete(o.view.images, id)
@@ -128,70 +180,197 @@ func (o *overlay) attach() *engine.Engine {
 	s.omu.Lock()
 	defer s.omu.Unlock()
 	if o.engine == nil && s.engine != nil {
-		o.engine = s.engine.Attach(o.view.id, o)
+		treeID := o.treeID
+		if treeID == 0 {
+			treeID = o.view.id
+		}
+		o.engine = s.engine.Attach(treeID, o)
 	}
 	return o.engine
+}
+
+// resetTreeView clears per-surface Go caches so the remounted tree sends a
+// complete fresh batch to the newly attached native view.
+func (s *surface) resetTreeView(v *treeView, id uint32, generation uint64) {
+	for nodeID, img := range v.images {
+		img.stop()
+		delete(v.images, nodeID)
+	}
+	v.canvasPixels, v.shaderPixels = nil, nil
+	v.defaultsSent = false
+	v.detached.Store(false)
+	if id == 0 {
+		s.frameWanted.Store(false)
+	}
+	if err := s.sendExtended(extSurfaceReset, func(w *writer) {
+		w.u32(id)
+		w.u64(generation)
+	}); err != nil {
+		log.Printf("android surface reset: %v", err)
+	}
 }
 
 // surfaceReport takes a msgSurface, on the reader goroutine.
 func (s *surface) surfaceReport(r *reader) {
 	id, op := r.u32(), r.byte()
-	if id == 0 && (op == surfaceDetach || op == surfaceResync) {
+	switch op {
+	case surfaceDetach:
 		generation := r.u64()
-		// The reset that ends a detach is an extended message. A runtime that sends these reads them; should one not, keep mounting as before rather than hold batches for a reset it cannot read.
 		if !s.extendedMessages.Load() {
 			return
 		}
-		if op == surfaceDetach {
+		s.fence.detach(id, generation)
+		if id == 0 {
 			s.main.detached.Store(true)
 			return
 		}
-		if s.engine != nil {
-			s.engine.Remount(func() {
-				for id, image := range s.main.images {
-					image.stop()
-					delete(s.main.images, id)
-				}
-				s.main.canvasPixels, s.main.shaderPixels = nil, nil
-				s.main.defaultsSent = false
-				s.main.detached.Store(false)
-				s.frameWanted.Store(false)
-				if err := s.sendExtended(extSurfaceReset, func(w *writer) {
-					w.u32(id)
-					w.u64(generation)
-				}); err != nil {
-					log.Printf("android surface reset: %v", err)
-				}
+		s.omu.Lock()
+		o := s.overlays[id]
+		s.omu.Unlock()
+		if o != nil {
+			o.view.detached.Store(true)
+		}
+		return
+
+	case surfaceResync:
+		generation := r.u64()
+		if !s.extendedMessages.Load() {
+			return
+		}
+		if !s.fence.attach(id, generation) {
+			return
+		}
+		if id == 0 {
+			if s.engine != nil {
+				s.engine.Remount(func() {
+					s.resetTreeView(&s.main, 0, generation)
+				})
+			}
+			return
+		}
+		s.omu.Lock()
+		o := s.overlays[id]
+		var target *engine.Engine
+		if o != nil && !o.ended {
+			target = o.engine
+		}
+		s.omu.Unlock()
+		if o != nil && target != nil {
+			o.frameWanted.Store(false)
+			target.Remount(func() {
+				s.resetTreeView(&o.view, id, generation)
 			})
 		}
 		return
+
+	case surfaceAttach:
+		generation := r.u64()
+		if !s.extendedMessages.Load() {
+			return
+		}
+		size, folds := readSize(r)
+		g := foldGeometry(size, folds)
+		env := readEnvironment(r)
+		env.Battery = readBattery()
+		fillDeviceHints(&env)
+		if id == 0 {
+			if !s.fence.attach(0, generation) {
+				return
+			}
+			s.envMu.Lock()
+			s.env = env
+			s.ratio.Store(math.Float32bits(env.PixelRatio))
+			eng := s.engine
+			s.envMu.Unlock()
+			if eng != nil {
+				eng.Remount(func() {
+					s.resetTreeView(&s.main, 0, generation)
+				})
+				eng.ResizeWithEnvironment(size, g, env)
+			}
+			return
+		}
+		s.omu.Lock()
+		existing := s.overlays[id]
+		if existing != nil && !existing.ended {
+			target := existing.engine
+			s.omu.Unlock()
+			if !s.fence.attach(id, generation) {
+				return
+			}
+			if target != nil {
+				existing.frameWanted.Store(false)
+				target.Remount(func() {
+					s.resetTreeView(&existing.view, id, generation)
+				})
+				target.ResizeWithEnvironment(size, g, env)
+			} else {
+				s.omu.Lock()
+				existing.initSize, existing.initGeom, existing.initEnv = size, g, env
+				s.omu.Unlock()
+			}
+			return
+		}
+		if !s.fence.attach(id, generation) {
+			s.omu.Unlock()
+			return
+		}
+		o := &overlay{
+			s:           s,
+			clientScene: true,
+			initSize:    size,
+			initGeom:    g,
+			initEnv:     env,
+			view:        treeView{id: id, images: map[driver.NodeID]*imageView{}},
+		}
+		s.overlays[id] = o
+		s.pendingScenes[id] = o
+		eng := s.engine
+		s.omu.Unlock()
+		if eng != nil {
+			eng.Dispatch(driver.Event{Kind: driver.EventOpenScene, Count: id})
+		}
+		return
 	}
+
 	s.omu.Lock()
 	o := s.overlays[id]
 	ended := o == nil || o.ended
+	isClient := o != nil && o.clientScene
 	s.omu.Unlock()
 	if ended {
+		return
+	}
+	if op == surfaceEnded {
+		reason := int(r.byte())
+		s.omu.Lock()
+		o.ended = true
+		delete(s.pendingScenes, id)
+		target := o.engine
+		if target == nil && s.overlays[id] == o {
+			delete(s.overlays, id)
+		}
+		s.omu.Unlock()
+		s.fence.end(id)
+		if target != nil {
+			// The tree closes as a window does, and its platform hears the destroy it then sends.
+			target.Dispatch(driver.Event{Kind: driver.EventWindowEnded, Index: reason})
+		}
 		return
 	}
 	e := o.attach()
 	if e == nil {
 		return
 	}
-	switch op {
-	case surfaceState:
+	if op == surfaceState {
 		size := driver.Size{Width: r.points(), Height: r.points()}
 		frame := driver.WindowFrame{X: r.points(), Y: r.points(), Move: true, Width: size.Width, Height: size.Height}
 		env := readEnvironment(r)
 		fillDeviceHints(&env)
-		// SetWindowFrame places an overlay, kept on the screen (Overlays.java).
-		env.WindowFrame, env.CanPlaceWindows = frame, true
+		if !isClient {
+			// SetWindowFrame places an overlay, kept on the screen (Overlays.java).
+			env.WindowFrame, env.CanPlaceWindows = frame, true
+		}
 		e.ResizeWithEnvironment(size, driver.Geometry{}, env)
-	case surfaceEnded:
-		reason := int(r.byte())
-		s.omu.Lock()
-		o.ended = true
-		s.omu.Unlock()
-		// The tree closes as a window does, and its platform hears the destroy it then sends.
-		e.Dispatch(driver.Event{Kind: driver.EventWindowEnded, Index: reason})
 	}
 }

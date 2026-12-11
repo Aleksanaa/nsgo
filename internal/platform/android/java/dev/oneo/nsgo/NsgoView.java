@@ -159,8 +159,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private Audio audio;
     // The first view owns the app's MediaSession for Now Playing.
     private NowPlaying nowPlaying;
-    /** The surface this view shows, 0 for the first view's, else an overlay's (driver.SurfaceOverlay). */
-    private final int surface;
+    /** The surface this view shows: 0 for the primary surface, 1..SURFACE_CLIENT_BASE-1 for Go overlays, or >= SURFACE_CLIENT_BASE for independent attached surfaces. */
+    private int surface;
     final CanvasImages<CanvasNode.Picture> canvasImages = new CanvasImages<>(this::requestCanvasImage, CanvasNode.Picture::dispose, ui::post);
     /** The first view's overlays over other apps, null on an overlay's view. */
     private final Overlays overlays;
@@ -709,13 +709,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 start();
                 first = true;
             } else if (engine.isAlive()) {
-                attachRunningEngine();
+                attachRunningEngine(true);
             }
         }
         // A RESIZE carries the environment that changed with the size.
-        if (first) environment();
-        foldsPending = false;
-        sendSize(first ? Protocol.START : Protocol.RESIZE);
+        if (first) {
+            environment();
+            foldsPending = false;
+            sendSize(Protocol.START);
+        } else {
+            foldsPending = false;
+            sendSize(Protocol.RESIZE);
+        }
     }
 
     @Override
@@ -943,28 +948,77 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     /**
-     * Shows a host-owned engine's app in this view, starting its process as the view first gets a size, or attaches this view again after detachFromEngine. Call on the UI thread.
-     *
-     * Until the surface protocol lands, an engine serves the one view that first attaches to it and a view shows one engine: this throws IllegalStateException for another view's engine, for a second engine, and for an engine whose process ended or was destroyed, which a host replaces with a new engine and a new view.
+     * Shows a host-owned engine's app in this view, starting its process as the view first gets a size,
+     * attaching a new view to an already-running engine (recreating a detached surface 0, or opening an
+     * additional independent surface when surface 0 is already occupied), or reattaching after detachFromEngine.
+     * Call on the UI thread.
      */
     public void attachToEngine(NsgoEngine next) {
         if (next == null) throw new NullPointerException("engine");
-        if (!next.isAlive() && !next.canStart()) throw new IllegalStateException("the engine's process has ended: make a new engine");
-        attachmentWanted = true;
-        if (engine != next) {
-            if (engine != null) throw new IllegalStateException("this view already shows another engine's app");
-            next.attach(this);
-            engine = next;
-            ownsEngine = false;
+        int targetSurface = surface;
+        if (engine == null && targetSurface == 0 && next.hasSurface(0)) {
+            targetSurface = next.allocateSurfaceId();
         }
-        if (!attached && next.isAlive()) attachRunningEngine();
+        attachToEngine(next, targetSurface);
     }
 
     /**
-     * Releases this view's native children and returns back to the system while its Go graph and process commands continue; the engine keeps answering text requests. Reattaching the same view reconstructs its current graph; queued view deltas from the old attachment are dropped. The engine still retains the view and its context until the process ends. A host-owned view detaches itself as it leaves its window unless background audio or video playback is enabled.
+     * Attaches this view to a specific surfaceId on a host-owned engine (for example, reattaching
+     * a brand-new NsgoView to an existing surface after Activity recreation). Throws
+     * IllegalStateException if another live view is still attached to surfaceId, if this view
+     * belongs to a different engine, or if the engine has ended. Call on the UI thread.
+     */
+    public void attachToEngine(NsgoEngine next, int surfaceId) {
+        if (next == null) throw new NullPointerException("engine");
+        if (!next.isAlive() && !next.canStart()) throw new IllegalStateException("the engine's process has ended: make a new engine");
+        if (engine != null && engine != next) throw new IllegalStateException("this view already shows another engine's app");
+        attachmentWanted = true;
+        boolean needAttach = engine != next || surface != surfaceId;
+        surface = surfaceId;
+        if (needAttach) {
+            engine = next;
+            ownsEngine = false;
+            if (next.canStart()) {
+                next.attachSurface(surface, this);
+            }
+        }
+        if (!attached && next.isAlive()) attachRunningEngine(true);
+    }
+
+    /**
+     * Releases this view's native children, checkpoints any opted-in WebView/Video state into
+     * the engine, drops the engine's strong reference to this view (allowing its Activity to be
+     * garbage-collected), and keeps the Go graph and process services running. Reattaching this
+     * view or a new NsgoView to the same surface reconstructs its live graph with a fresh
+     * 64-bit attachment generation.
      */
     public void detachFromEngine() {
         detach(false);
+    }
+
+    /**
+     * Permanently closes an independent secondary surface attached to a shared engine without
+     * stopping the engine or affecting other attached surfaces.
+     */
+    public void destroySurface() {
+        attachmentWanted = false;
+        if (engine == null) return;
+        int id = surface;
+        if (id == 0) {
+            detachFromEngine();
+            return;
+        }
+        attached = false;
+        long detachGen = engine.detachSurface(id, this);
+        attachment.detach(detachGen);
+        updateGestureRects();
+        pauseAudio();
+        unregisterBack();
+        write(Protocol.SURFACE, java.nio.ByteBuffer.allocate(6).putInt(id)
+                .put((byte) Protocol.SURFACE_ENDED).put((byte) 0).array());
+        clearNativeTree();
+        engine.endSurface(id, this);
+        release();
     }
 
     /** Detaches from the engine, pausing audio unless keepAudio. */
@@ -972,29 +1026,75 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         attachmentWanted = false;
         if (!attached) return;
         attached = false;
-        attachment.detach();
+        checkpointNativeState();
+        long detachGen = engine != null ? engine.detachSurface(surface, this) : attachment.generation() + 1;
+        attachment.detach(detachGen);
         updateGestureRects();
         if (!keepAudio) pauseAudio();
         unregisterBack();
         write(Protocol.SURFACE, java.nio.ByteBuffer.allocate(13).putInt(surface)
-                .put((byte) Protocol.SURFACE_DETACH).putLong(0).array());
+                .put((byte) Protocol.SURFACE_DETACH).putLong(detachGen).array());
         clearNativeTree();
     }
 
+    /** Captures opt-in WebView and Video state checkpoints into the engine before tearing down native views. */
+    private void checkpointNativeState() {
+        if (engine == null || !engine.stateStore.isEnabled()) return;
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.valueAt(i);
+            if (n.web != null) {
+                NativeStateStore.WebCheckpoint cp = n.web.checkpoint(true);
+                if (cp != null) engine.stateStore.putWeb(surface, n.id, cp);
+            }
+            if (n.video != null) {
+                NativeStateStore.VideoCheckpoint cp = n.video.checkpoint(true);
+                if (cp != null) engine.stateStore.putVideo(surface, n.id, cp);
+            }
+        }
+    }
+
     private void attachRunningEngine() {
+        attachRunningEngine(false);
+    }
+
+    private void attachRunningEngine(boolean requireReset) {
         engine.text.registerSurface(surface, density);
-        engine.attach(this);
+        long assigned = engine.attachSurface(surface, this);
         attached = true;
         attachmentWanted = true;
-        long generation = attachment.attach();
+        long generation = attachment.attach(assigned, requireReset);
         updateGestureRects();
         if (Build.VERSION.SDK_INT >= 33 && isAttachedToWindow() && backCallback == null) registerBack();
         host.start();
         if (attachment.waiting()) {
-            sendSize(Protocol.RESIZE);
-            write(Protocol.SURFACE, java.nio.ByteBuffer.allocate(13).putInt(surface)
-                    .put((byte) Protocol.SURFACE_RESYNC).putLong(generation).array());
+            if (surface != 0 || engine.hasFeature(Protocol.FEAT_MULTI_SURFACE)) {
+                sendSurfaceAttach(generation);
+            } else {
+                sendSize(Protocol.RESIZE);
+                write(Protocol.SURFACE, java.nio.ByteBuffer.allocate(13).putInt(surface)
+                        .put((byte) Protocol.SURFACE_RESYNC).putLong(generation).array());
+            }
         }
+    }
+
+    /** Sends SURFACE_ATTACH with surface ID, 64-bit generation, current size/folds, and environment. */
+    private void sendSurfaceAttach(long generation) {
+        byte[] env = environmentPayload();
+        if (env == null) return;
+        environment = env;
+        byte[] sizeAndFolds = encodeSizePayload(null);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(13 + sizeAndFolds.length + env.length);
+        DataOutputStream d = new DataOutputStream(bytes);
+        try {
+            d.writeInt(surface);
+            d.writeByte(Protocol.SURFACE_ATTACH);
+            d.writeLong(generation);
+            d.write(sizeAndFolds);
+            d.write(env);
+        } catch (IOException impossible) {
+            throw new AssertionError(impossible);
+        }
+        write(Protocol.SURFACE, bytes.toByteArray());
     }
 
     /** Releases this surface's widgets while its graph and text service live on. */
@@ -1165,10 +1265,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         } else {
             startProcess();
         }
+        // Install process-wide services on the engine using only application Context (zero View/Activity refs).
+        engine.setProcessHandler(createProcessHandler(engine));
         // The first environment already carries the default network.
         watchNetwork();
         // The host's handlers and tokens come before the app starts.
-        attachRunningEngine();
+        attachRunningEngine(false);
         write(Protocol.LIVE_REPORT, LiveUpdates.state(getContext()));
         if (livePressEarly != null) write(Protocol.LIVE_REPORT, livePressEarly);
         livePressEarly = null;
@@ -1179,6 +1281,103 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     void setHostSocket(LocalSocket socket) {
         hostSocket = socket;
+    }
+
+    /** Creates a process-wide message handler that retains only the application Context and NsgoEngine. */
+    private static NsgoEngine.ProcessHandler createProcessHandler(NsgoEngine engine) {
+        final Context appContext = engine.applicationContext();
+        final Handler main = new Handler(Looper.getMainLooper());
+        final ExecutorService ioPool = Executors.newFixedThreadPool(2, r -> {
+            Thread t = new Thread(r, "nsgo-engine-io");
+            t.setDaemon(true);
+            return t;
+        });
+        return new NsgoEngine.ProcessHandler() {
+            @Override
+            public boolean onProcessMessage(int kind, byte[] payload) {
+                try {
+                    DataInputStream message = new DataInputStream(new ByteArrayInputStream(payload));
+                    switch (kind) {
+                        case Protocol.SECRET:
+                            Secrets.answer(appContext, message, reply -> engine.write(Protocol.SECRET_REPLY, reply));
+                            return true;
+                        case Protocol.SHADER_RELEASE: {
+                            int[] ids = new int[message.readInt()];
+                            for (int i = 0; i < ids.length; i++) ids[i] = message.readInt();
+                            main.post(() -> ShaderNode.release(ids));
+                            return true;
+                        }
+                        case Protocol.EXTENDED: {
+                            int ext = message.readUnsignedByte();
+                            switch (ext) {
+                                case Protocol.EXT_ASSET_READ: {
+                                    long id = message.readLong();
+                                    String path = Protocol.readString(message);
+                                    ioPool.execute(() -> readAssetFromContext(appContext, engine, id, path));
+                                    return true;
+                                }
+                                case Protocol.EXT_AGE_SIGNALS:
+                                    AgeSignals.handle(appContext, Arrays.copyOfRange(payload, 1, payload.length),
+                                            report -> engine.write(Protocol.AGE_SIGNALS_REPLY, report));
+                                    return true;
+                                case Protocol.EXT_ATTEST:
+                                    Attestation.handle(appContext, Arrays.copyOfRange(payload, 1, payload.length),
+                                            report -> engine.write(Protocol.ATTEST_REPORT, report));
+                                    return true;
+                                default:
+                                    return false;
+                            }
+                        }
+                        default:
+                            return false;
+                    }
+                } catch (IOException e) {
+                    Log.w(TAG, "invalid process message from app", e);
+                    return true;
+                }
+            }
+
+            @Override
+            public void onEngineClosed() {
+                ioPool.shutdownNow();
+            }
+        };
+    }
+
+    private static void readAssetFromContext(Context appContext, NsgoEngine engine, long id, String path) {
+        try (java.io.InputStream in = appContext.getAssets().open(path)) {
+            byte[] buf = new byte[64 * 1024];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream(9 + n);
+                DataOutputStream out = new DataOutputStream(bytes);
+                out.writeLong(id);
+                out.writeByte(Protocol.ASSET_CHUNK);
+                out.write(buf, 0, n);
+                engine.write(Protocol.ASSET_REPLY, bytes.toByteArray());
+            }
+            ByteArrayOutputStream done = new ByteArrayOutputStream(9);
+            DataOutputStream out = new DataOutputStream(done);
+            out.writeLong(id);
+            out.writeByte(Protocol.ASSET_DONE);
+            engine.write(Protocol.ASSET_REPLY, done.toByteArray());
+        } catch (java.io.FileNotFoundException e) {
+            writeAssetError(engine, id, Protocol.ASSET_MISSING, e.getMessage());
+        } catch (IOException e) {
+            writeAssetError(engine, id, Protocol.ASSET_FAILED, e.getMessage());
+        }
+    }
+
+    private static void writeAssetError(NsgoEngine engine, long id, int status, String message) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeLong(id);
+            out.writeByte(status);
+            Protocol.writeString(out, message == null ? "" : message);
+            engine.write(Protocol.ASSET_REPLY, bytes.toByteArray());
+        } catch (IOException impossible) {
+            throw new AssertionError(impossible);
+        }
     }
 
     /** Releases the previous engine's view before the Activity shows the new one. */
@@ -1440,7 +1639,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     pendingPixels = null;
                     ui.post(() -> {
                         if (hostStopped) return;
-                        NsgoView view = to == 0 ? this : overlays.view(to);
+                        NsgoView view = to == surface ? this : (overlays != null ? overlays.view(to) : null);
                         if (view != null && (view.primary != null || control || attachment.permits(generation))) view.mount(payload, pixels);
                     });
                     break;
@@ -1460,13 +1659,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 }
                 case Protocol.IMAGE: {
                     int to = message.readInt();
-                    if (to == 0) {
+                    if (to == surface) {
                         image(message);
                         break;
                     }
                     // The overlays are the UI thread's: an overlay's image finds its view there, unless it closed meanwhile.
                     ui.post(() -> {
-                        NsgoView view = overlays.view(to);
+                        NsgoView view = overlays != null ? overlays.view(to) : null;
                         if (view == null) return;
                         try {
                             view.image(message);
@@ -1479,7 +1678,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 case Protocol.CANVAS_IMAGE: {
                     int to = message.readInt();
                     ui.post(() -> {
-                        NsgoView view = to == 0 ? this : overlays.view(to);
+                        NsgoView view = to == surface ? this : (overlays != null ? overlays.view(to) : null);
                         if (view == null) return;
                         try { view.canvasImage(message); }
                         catch (IOException e) { Log.w(TAG, "canvas image: " + e); }
@@ -1537,7 +1736,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 case Protocol.WANT_FRAME: {
                     int id = payload.length == 0 ? 0 : message.readInt();
                     ui.post(() -> {
-                        NsgoView view = id == 0 ? this : overlays.view(id);
+                        NsgoView view = id == surface ? this : (overlays != null ? overlays.view(id) : null);
                         if (view != null) {
                             view.frameWanted = true;
                             view.startTicking();
@@ -1623,7 +1822,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case Protocol.EXT_DISCOVERY: {
                 int to = message.readInt();
                 ui.post(() -> {
-                    if (to == 0 || overlays.view(to) != null) discovery.request(to, message);
+                    if (to == surface || (overlays != null && overlays.view(to) != null)) discovery.request(to, message);
                 });
                 break;
             }
@@ -1644,7 +1843,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 int id = message.readInt();
                 float rate = message.readFloat();
                 ui.post(() -> {
-                    NsgoView view = id == 0 ? this : overlays.view(id);
+                    NsgoView view = id == surface ? this : (overlays != null ? overlays.view(id) : null);
                     if (view != null) view.preferFrameRate(rate);
                 });
                 break;
@@ -1671,7 +1870,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 int to = message.readInt();
                 boolean on = message.readBoolean();
                 ui.post(() -> {
-                    NsgoView view = to == 0 ? this : overlays.view(to);
+                    NsgoView view = to == surface ? this : (overlays != null ? overlays.view(to) : null);
                     if (view != null) view.observeGeometry(on);
                 });
                 break;
@@ -1760,9 +1959,32 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         payload = environmentChange(payload);
         if (payload == null) return;
+        if (surface != 0) {
+            sendClientSurfaceState(payload);
+            return;
+        }
         write(Protocol.ENVIRONMENT, payload);
         // The app's forced appearance and the host's settings reach its overlays.
         overlays.environment();
+    }
+
+    /** Sends size and environment updates for an independent secondary client surface. */
+    private void sendClientSurfaceState(byte[] envPayload) {
+        if (envPayload == null) return;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(21 + envPayload.length);
+        DataOutputStream d = new DataOutputStream(bytes);
+        try {
+            d.writeInt(surface);
+            d.writeByte(Protocol.SURFACE_STATE);
+            d.writeFloat(getWidth() / density);
+            d.writeFloat(getHeight() / density);
+            d.writeFloat(0f);
+            d.writeFloat(0f);
+            d.write(envPayload);
+        } catch (IOException impossible) {
+            throw new AssertionError(impossible);
+        }
+        write(Protocol.SURFACE, bytes.toByteArray());
     }
 
     /** The first view's environment payload if it differs from the one last sent, which it then counts as sent; null if it does not. */
@@ -2795,7 +3017,20 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * Sends START or RESIZE: the view's size in points, then the folds and hinges measured at it (Folds), each a frame in the view's points, the extensions' type and state; none while the window has other bounds than the latest report was measured at. Frames are clipped to the view in pixels, so an edge the view cuts a feature at is the view's own edge in points to the bit, and one outside the view is left out. A RESIZE then carries the environment as ENVIRONMENT does if it changed, as a rotation's safe area does, so the app sees both in one change.
      */
     private void sendSize(int kind) {
+        if (surface != 0) {
+            byte[] env = environmentPayload();
+            if (env != null) {
+                environment = env;
+                sendClientSurfaceState(env);
+            }
+            return;
+        }
         byte[] env = kind == Protocol.RESIZE ? environmentChange(environmentPayload()) : null;
+        write(kind, encodeSizePayload(env));
+        if (env != null) overlays.environment();
+    }
+
+    private byte[] encodeSizePayload(byte[] env) {
         int[] f = folds != null ? folds.current() : new int[0];
         int[] at = new int[2];
         getLocationInWindow(at);
@@ -2812,7 +3047,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             in[n++] = f[i + 4];
             in[n++] = f[i + 5];
         }
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream(12 + n / 6 * 18);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(12 + n / 6 * 18 + (env != null ? env.length : 0));
         DataOutputStream d = new DataOutputStream(bytes);
         try {
             d.writeFloat(w / density);
@@ -2830,8 +3065,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
-        write(kind, bytes.toByteArray());
-        if (env != null) overlays.environment();
+        return bytes.toByteArray();
     }
 
     private void event(int kind, int id, long count, float x, float y, String text, float width, float height,
@@ -2912,6 +3146,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             d.writeFloat(positionY);
             d.writeByte(mods);
             d.writeByte(button);
+            if (engine != null && engine.hasFeature(Protocol.FEAT_GENERATION_FENCING)) {
+                d.writeLong(attachment.generation());
+            }
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -4054,11 +4291,17 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             }
             case Protocol.ITEM_REMOVE:
+                if (!clearingNativeTree && engine != null) {
+                    engine.stateStore.removeNode(surface, n.id);
+                }
                 if (pendingFocusView == n.view) cancelPendingFocus();
                 detach(n.view);
                 if (!backdropNodes.isEmpty()) updateBackdropAncestors();
                 break;
             case Protocol.ITEM_DELETE:
+                if (!clearingNativeTree && engine != null) {
+                    engine.stateStore.removeNode(surface, n.id);
+                }
                 if (pendingFocusView == n.view) cancelPendingFocus();
                 if (n.effect != null) endShaderEffect(n);
                 // Dropping the node drops its views, its text layout and its
@@ -4677,7 +4920,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             }
             case Protocol.ITEM_WEB:
-                n.web.configure(in);
+                n.web.configure(in,
+                        engine != null && engine.hasFeature(Protocol.FEAT_NATIVE_CHECKPOINT),
+                        engine != null ? engine.stateStore : null, surface, n.id);
                 break;
             case Protocol.ITEM_WEB_COMMAND: {
                 int command = in.readUnsignedByte();
@@ -4699,7 +4944,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             }
             case Protocol.ITEM_VIDEO:
-                n.video.configure(in);
+                n.video.configure(in, engine != null ? engine.stateStore : null, surface, n.id);
                 break;
             case Protocol.ITEM_VIDEO_SEEK:
                 n.video.seek(in.readLong());

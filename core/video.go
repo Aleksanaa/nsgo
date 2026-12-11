@@ -58,6 +58,8 @@ type Video struct {
 	// AudioSession is what the sound does to other apps' audio while it plays: by default the app's settings decide, and on iOS the device's silent mode silences it; a video of speech, as an audiobook's, plays in silent mode with AudioSessionPlayback or AudioSessionMixWithOthers. AudioSessionFunc changes it as the video plays: iOS holds the new session before letting the old go, so playback goes on without a gap, and Android opens the source again.
 	AudioSession     AudioSession
 	AudioSessionFunc func() AudioSession
+	// PreserveState opts into checkpointing and restoring playback position, rate and play state across native view detach and reattach on Android (such as Activity recreation). Ignored if Source changes while detached; a failed restore falls back to playing Source from the start. Defaults to false.
+	PreserveState bool
 	// Class is Tailwind CSS classes, as View's.
 	Class     string
 	Style     Style
@@ -159,7 +161,7 @@ func (t *Tree) mountVideo(cx *Scope, parent *node, v Video) {
 		config: driver.VideoConfig{Source: v.Source, Headers: driver.NewVideoHeaders(v.Headers), Paused: v.Paused, Muted: v.Muted, Volume: videoVolume(v.Volume),
 			Rate: videoRate(v.Rate), Repeat: v.Repeat, ResizeMode: v.ResizeMode, Controls: v.Controls, HitTestAlpha: alphaThreshold(v.HitTestAlpha),
 			ProgressInterval: videoInterval(v.ProgressInterval), AudioSource: v.AudioSource, AudioSession: v.AudioSession,
-			PictureInPicture: v.PictureInPicture, AutoPictureInPicture: v.AutoPictureInPicture},
+			PictureInPicture: v.PictureInPicture, AutoPictureInPicture: v.AutoPictureInPicture, PreserveState: v.PreserveState},
 		loadStart: v.OnLoadStart, load: v.OnLoad, progress: v.OnProgress, end: v.OnEnd,
 		buffer: v.OnBuffer, pause: v.OnPause, play: v.OnPlay, loadError: v.OnError,
 	}

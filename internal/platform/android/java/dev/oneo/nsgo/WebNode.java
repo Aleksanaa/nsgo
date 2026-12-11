@@ -4,12 +4,14 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.ContextThemeWrapper;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebBackForwardList;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -123,6 +125,7 @@ final class WebNode {
     private Map<String, String> headers = new HashMap<>();
     private boolean noScroll;
     private boolean incognito;
+    private boolean preserveState;
     private final WebMedia media;
     private String downloadDir = "";
     /** The blob: downloads waiting for their page's bytes, by the token the page answers with. UI thread. */
@@ -536,6 +539,11 @@ final class WebNode {
 
     /** Applies an ItemWeb's fields, in the order android.go writes them. */
     void configure(DataInputStream in) throws IOException {
+        configure(in, false, null, 0, 0);
+    }
+
+    /** Applies an ItemWeb's fields and, when opted in and non-incognito, restores a saved navigation checkpoint. */
+    void configure(DataInputStream in, boolean readCheckpoint, NativeStateStore store, int surfaceId, int nodeId) throws IOException {
         String src = Protocol.readString(in), html = Protocol.readString(in), baseURL = Protocol.readString(in);
         String injected = Protocol.readString(in), injectedBefore = Protocol.readString(in);
         String userAgent = Protocol.readString(in), userAgentSuffix = Protocol.readString(in);
@@ -564,6 +572,7 @@ final class WebNode {
                 subresourceSchemes = subSchemes;
             }
         }
+        boolean preserveState = readCheckpoint && Protocol.flag(in.readUnsignedByte(), 0);
 
         boolean reload = !configured || !src.equals(this.src) || !html.equals(this.html)
                 || !baseURL.equals(this.baseURL) || !injected.equals(this.injected)
@@ -578,13 +587,15 @@ final class WebNode {
         this.headers = headers;
         this.noScroll = noScroll;
         this.incognito = incognito;
+        this.preserveState = preserveState;
 
         view.setVerticalScrollBarEnabled(!noScroll);
         view.setHorizontalScrollBarEnabled(!noScroll);
         WebSettings settings = view.getSettings();
         if (first) {
             settings.setCacheMode(incognito ? WebSettings.LOAD_NO_CACHE : WebSettings.LOAD_DEFAULT);
-            settings.setSaveFormData(!incognito);
+            // Form data is never persisted when incognito or when state checkpointing is active.
+            settings.setSaveFormData(!incognito && !preserveState);
             settings.setDomStorageEnabled(!incognito);
         }
         settings.setJavaScriptEnabled(!noJavaScript);
@@ -599,7 +610,55 @@ final class WebNode {
             this.userAgent = userAgent;
             settings.setUserAgentString(userAgent.isEmpty() ? null : userAgent); // null: the default
         }
+        if (first && store != null) {
+            NativeStateStore.WebCheckpoint cp = store.takeWeb(surfaceId, nodeId);
+            if (preserveState && !incognito && cp != null && cp.matchesSource(sourceKey(src, html, baseURL))) {
+                if (restoreCheckpoint(cp)) {
+                    reload = false;
+                }
+            }
+        }
         if (reload) load(src, html, baseURL);
+    }
+
+    private static String sourceKey(String src, String html, String baseURL) {
+        return src.length() + ":" + src + "|" + html.length() + ":" + html + "|" + baseURL;
+    }
+
+    /**
+     * Captures a non-sensitive navigation history checkpoint for detach/reattach resync.
+     * Returns null when checkpointing is disabled, not opted in, incognito, or empty.
+     * Form data is explicitly cleared so sensitive input values are never persisted.
+     */
+    NativeStateStore.WebCheckpoint checkpoint(boolean storeEnabled) {
+        if (!storeEnabled || !preserveState || incognito || destroyed || !configured) return null;
+        try {
+            view.clearFormData();
+        } catch (RuntimeException ignored) {
+            // Safe fallback on stripped or stubbed WebView implementations.
+        }
+        try {
+            Bundle state = new Bundle();
+            WebBackForwardList list = view.saveState(state);
+            if (list == null || list.getSize() <= 0) return null;
+            return new NativeStateStore.WebCheckpoint(
+                    sourceKey(src, html, baseURL),
+                    Objects.toString(view.getUrl(), ""),
+                    Objects.toString(view.getTitle(), ""),
+                    state);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private boolean restoreCheckpoint(NativeStateStore.WebCheckpoint cp) {
+        if (cp == null || !(cp.savedState instanceof Bundle)) return false;
+        try {
+            WebBackForwardList list = view.restoreState((Bundle) cp.savedState);
+            return list != null && list.getSize() > 0;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** Loads a source, the config's or Ref.Load's, which leaves the config's alone. */

@@ -238,6 +238,8 @@ type WebConfig struct {
 	Media WebMedia
 	// Subresources, when set, are the only subresources the pages may load; the platform refuses the rest as they start. Platforms read it when the native view is first made.
 	Subresources *WebSubresources
+	// PreserveState opts into checkpointing and restoring non-sensitive navigation state across native surface detach/reattach on Android. Ignored when Incognito is true; form state is never persisted.
+	PreserveState bool
 }
 
 // WebProxy routes a web view's network traffic through a proxy server.

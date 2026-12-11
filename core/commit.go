@@ -20,7 +20,7 @@ func sameWebConfig(a, b driver.WebConfig) bool {
 		a.NoScroll == b.NoScroll && a.NoJavaScript == b.NoJavaScript && a.PinchZoom == b.PinchZoom &&
 		a.BackForwardGestures == b.BackForwardGestures && a.Mobile == b.Mobile && a.DownloadDir == b.DownloadDir &&
 		a.Restricted == b.Restricted && a.Hosts == b.Hosts && a.Schemes == b.Schemes && a.Media == b.Media && a.Muted == b.Muted &&
-		a.Subresources.Equal(b.Subresources)
+		a.Subresources.Equal(b.Subresources) && a.PreserveState == b.PreserveState
 }
 
 // maxRounds bounds the commits OnLayout handlers may cause in one batch.

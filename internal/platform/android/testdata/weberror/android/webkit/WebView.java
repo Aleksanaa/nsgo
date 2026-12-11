@@ -1,12 +1,22 @@
 package android.webkit;
 
 import android.content.Context;
+import android.os.Bundle;
 import android.view.ViewGroup;
 import java.util.Map;
 
 public class WebView extends ViewGroup {
     private final WebSettings settings = new WebSettings();
     public WebViewClient client;
+    public String currentUrl = "";
+    public String currentTitle = "";
+    public int historySize;
+    public boolean clearFormDataCalled;
+    public boolean failSaveState;
+    public boolean failRestoreState;
+    public int loadUrlCalls;
+    public int restoreStateCalls;
+    public String lastLoadedUrl = "";
 
     public WebView(Context context) {
         super(context);
@@ -31,24 +41,59 @@ public class WebView extends ViewGroup {
     public void evaluateJavascript(String script, ValueCallback<String> resultCallback) {}
 
     public String getUrl() {
-        return "";
+        return currentUrl;
     }
 
     public String getTitle() {
-        return "";
+        return currentTitle;
     }
 
     public boolean canGoBack() {
-        return false;
+        return historySize > 1;
     }
 
     public boolean canGoForward() {
         return false;
     }
 
-    public void loadDataWithBaseURL(String baseUrl, String data, String mimeType, String encoding, String historyUrl) {}
+    public void clearFormData() {
+        clearFormDataCalled = true;
+    }
 
-    public void loadUrl(String url, Map<String, String> additionalHttpHeaders) {}
+    public WebBackForwardList saveState(Bundle outState) {
+        if (failSaveState) throw new RuntimeException("simulated saveState failure");
+        if (historySize <= 0) return null;
+        outState.values.put("url", currentUrl);
+        outState.values.put("title", currentTitle);
+        outState.values.put("size", historySize);
+        return new WebBackForwardList(historySize);
+    }
+
+    public WebBackForwardList restoreState(Bundle inState) {
+        restoreStateCalls++;
+        if (failRestoreState) throw new RuntimeException("simulated restoreState failure");
+        if (inState == null || !inState.values.containsKey("size")) return null;
+        int sz = (Integer) inState.values.get("size");
+        if (sz <= 0) return null;
+        currentUrl = String.valueOf(inState.values.get("url"));
+        currentTitle = String.valueOf(inState.values.get("title"));
+        historySize = sz;
+        return new WebBackForwardList(sz);
+    }
+
+    public void loadDataWithBaseURL(String baseUrl, String data, String mimeType, String encoding, String historyUrl) {
+        loadUrlCalls++;
+        lastLoadedUrl = baseUrl != null ? baseUrl : "";
+        currentUrl = lastLoadedUrl;
+        historySize = Math.max(historySize, 1);
+    }
+
+    public void loadUrl(String url, Map<String, String> additionalHttpHeaders) {
+        loadUrlCalls++;
+        lastLoadedUrl = url;
+        currentUrl = url;
+        historySize = Math.max(historySize, 1);
+    }
 
     public void reload() {}
 
