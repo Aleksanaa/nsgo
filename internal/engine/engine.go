@@ -278,6 +278,8 @@ type Options struct {
 	Answer func(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool
 	// LogPerf logs Perf's readings once a second while the engine runs.
 	LogPerf bool
+	// Queue configures message queue batching and backpressure observability.
+	Queue QueueOptions
 }
 
 // Host, Tokens and WindowOptions are core's, for backends.
@@ -384,11 +386,11 @@ type runner struct {
 	authoredFontSizes bool
 	raw               driver.Environment // the first surface's last, before pinning
 	host              HostEnvironment
-	queue             []message
-	stopped           bool // protected by mu; stopped engines reject new messages
-	wake              chan struct{}
-	done              chan struct{}
-	exited            chan struct{}
+	messageQueue
+	stopped bool // protected by mu; stopped engines reject new messages
+	wake    chan struct{}
+	done    chan struct{}
+	exited  chan struct{}
 	// quitted is closed once the OnQuit handlers returned.
 	quitted chan struct{}
 	once    sync.Once
@@ -437,6 +439,8 @@ type message struct {
 	remount func()
 	// hidden is closed once the OnQuit handlers ran for a hidden app.
 	hidden chan struct{}
+	// enqueuedAt records when this message entered the queue, for wait-time metrics.
+	enqueuedAt time.Time
 }
 
 // keyDownRequest is a key down a platform waits on (DispatchKeyDown): done hears once whether the view consumed it, false when the engine ends first.
@@ -461,6 +465,12 @@ func Start(p Platform, app App, opts Options) *Engine {
 		event:             opts.Event,
 		pin:               opts.Pin,
 		authoredFontSizes: opts.AuthoredFontSizes,
+		messageQueue: messageQueue{
+			maxBatchMessages: opts.Queue.MaxBatchMessages,
+			maxBatchDuration: opts.Queue.MaxBatchDuration,
+			softLimit:        opts.Queue.SoftLimit,
+			onBackpressure:   opts.Queue.OnBackpressure,
+		},
 	}}
 	var tokens Tokens
 	if hs := opts.Host.Settings; hs != nil {
@@ -534,6 +544,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	var root *core.Scope
 	var pending []chan struct{}
 	var taken []message
+	var carry []message
 	report := func(err error) {
 		logging.Errorf("nsgo: the app failed: %v", err)
 		if opts.Host.OnError != nil {
@@ -552,6 +563,9 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			close(done)
 		}
 		for _, m := range taken {
+			discardMessage(m)
+		}
+		for _, m := range carry {
 			discardMessage(m)
 		}
 		if fault != nil {
@@ -676,12 +690,13 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	// commitOne applies what changed in s and records what it cost when a
 	// monitor measures or a trace hears; start is when the wake-up that
 	// led here began.
-	commitOne := func(s *surface, start time.Time) {
+	commitOne := func(s *surface, start time.Time) bool {
 		if perf == nil && trace == nil {
 			if b := s.commit(); b != nil {
 				mount(s, b)
+				return true
 			}
-			return
+			return false
 		}
 		coreStart := time.Now()
 		b := s.commit()
@@ -696,20 +711,23 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		if perf == nil {
 			if b != nil {
 				mount(s, b)
+				return true
 			}
-			return
+			return false
 		}
 		if b != nil {
 			app := max(time.Since(start)-core, 0)
 			b.Sent = time.Now()
 			perf.RecordCommit(CommitTiming{App: app, Core: core, Items: len(b.Items)})
 			mount(s, b)
+			return true
 		}
+		return false
 	}
 	// commit commits every attached surface, the first first, and ends
 	// the opened ones that closed.
-	commit := func(start time.Time) {
-		commitOne(surfaces[0], start)
+	commit := func(start time.Time) bool {
+		committed := commitOne(surfaces[0], start)
 		for _, t := range slices.Clone(tree.Surfaces()) {
 			s := surfaces[t.ID()]
 			switch {
@@ -720,12 +738,25 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 					s.p.Mount(destroyed())
 				}
 			case s != nil:
-				commitOne(s, start)
+				if commitOne(s, start) {
+					committed = true
+				}
 			}
 		}
 		if perf != nil {
 			perf.RecordBusy(time.Since(start))
 		}
+		return committed
+	}
+	shutdown := func() {
+		if e.shutdown != shutdownTest {
+			if e.shutdown == shutdownForced {
+				tree.Dispatch(driver.Event{Kind: driver.EventQuitRequest, Forced: true})
+			}
+			root.Quitting()
+			close(e.quitted)
+		}
+		root.Dispose()
 	}
 	// start is when a wake-up began, for the app's time before its commit: measured while a monitor or a trace hears it.
 	var start time.Time
@@ -733,40 +764,65 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		start = time.Now()
 	}
 	tree.Mount(app)
-	commit(start)
+	initCommitStart := time.Now()
+	if commit(start) {
+		e.recordCommit(time.Since(initCommitStart))
+	}
 	frames.request(surfaces)
+	var scratch []message
+	var queueMore bool
 	for {
 		select {
-		case <-e.wake:
 		case <-e.done:
-			if e.shutdown != shutdownTest {
-				if e.shutdown == shutdownForced {
-					tree.Dispatch(driver.Event{Kind: driver.EventQuitRequest, Forced: true})
-				}
-				root.Quitting()
-				close(e.quitted)
-			}
-			root.Dispose()
+			shutdown()
 			return
+		default:
 		}
-		// A push between a wake and the take that drained its message
-		// leaves a second wake and nothing to do: no pass for it.
-		taken = e.take()
-		if len(taken) == 0 {
-			continue
-		}
-		if perf != nil || trace != nil {
-			start = time.Now()
-		}
-		// Keep every resize and sync wait until this entire pass commits, including resizes for a surface that closed or has not attached yet. A fault closes them too.
-		for i := range taken {
-			pending = append(pending, taken[i].resized...)
-			taken[i].resized = nil
-			if taken[i].synced != nil {
-				pending = append(pending, taken[i].synced)
+		if len(carry) > 0 {
+			taken = carry
+			carry = nil
+			e.setCarryDepth(0)
+		} else {
+			select {
+			case <-e.wake:
+			case <-e.done:
+				shutdown()
+				return
+			}
+			// A push between a wake and the take that drained its message
+			// leaves a second wake and nothing to do: no pass for it.
+			taken, queueMore = e.takeBatch(scratch)
+			if len(taken) == 0 {
+				scratch = taken[:0]
+				continue
 			}
 		}
-		for i, m := range taken {
+		passStart := time.Now()
+		if perf != nil || trace != nil {
+			start = passStart
+		}
+		executed := 0
+		timeBudget := e.maxBatchDuration
+		timeSplit := false
+		// Keep every executed resize and sync wait until this pass commits, including resizes for a surface that closed or has not attached yet. A fault closes them too.
+		for i := 0; i < len(taken); i++ {
+			if i > 0 && timeBudget > 0 && time.Since(passStart) >= timeBudget {
+				carry = append(carry[:0], taken[i:]...)
+				clear(taken[i:])
+				taken = taken[:i]
+				timeSplit = true
+				break
+			}
+			m := taken[i]
+			if len(m.resized) > 0 {
+				pending = append(pending, m.resized...)
+				taken[i].resized = nil
+			}
+			if m.synced != nil {
+				pending = append(pending, m.synced)
+				taken[i].synced = nil
+			}
+			executed++
 			switch {
 			case m.synced != nil:
 				continue
@@ -859,13 +915,25 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				t.Dispatch(m.event)
 			}
 		}
-		commit(start)
+		commitStart := time.Now()
+		committed := commit(start)
+		commitDur := time.Since(commitStart)
 		frames.request(surfaces)
 		for _, done := range pending {
 			close(done)
 		}
-		pending = nil
+		pending = pending[:0]
+		clear(taken)
+		scratch = taken[:0]
 		taken = nil
+		e.recordPass(executed, committed, commitDur, len(carry), timeSplit)
+		if len(carry) == 0 && queueMore {
+			queueMore = false
+			select {
+			case e.wake <- struct{}{}:
+			default:
+			}
+		}
 	}
 }
 
@@ -883,6 +951,9 @@ func discardMessage(m message) {
 	for _, done := range m.resized {
 		close(done)
 	}
+	if m.synced != nil {
+		close(m.synced)
+	}
 	if m.hidden != nil {
 		close(m.hidden)
 	}
@@ -897,8 +968,16 @@ func discardMessage(m message) {
 func (e *Engine) stop() {
 	e.mu.Lock()
 	e.stopped = true
-	queued := e.queue
+	var queued []message
+	if e.head < len(e.queue) {
+		queued = e.queue[e.head:]
+	}
 	e.queue = nil
+	e.head = 0
+	e.syncCount = 0
+	e.carryDepth = 0
+	e.backpressureActive = false
+	e.coalesceIndex = nil
 	e.mu.Unlock()
 	e.once.Do(func() { close(e.done) })
 	for _, m := range queued {
@@ -917,78 +996,198 @@ func (e *Engine) push(m message) {
 	}
 }
 
-// enqueue queues m for the engine's next pass. A mergeable event replaces one of the same kind for the same view still queued, a resize the last resize of the same surface with the geometry it carries, and a display frame the one still queued from that surface, so bursts cost one update each. A wheel's turns add up into the one queued. A surface's resize and environment still queued become one message, applied in one batch.
+// enqueue queues m for the engine's next pass in O(1) using an indexed coalescing
+// table partitioned by causal segment epochs. Within a barrier-free segment, a
+// mergeable event replaces one of the same kind for the same view, a resize and
+// environment for the same surface merge into one atomic batch (preserving all
+// resize waiters), wheel turns with matching precision and modifiers accumulate
+// deltas, and frame, token and font notifications keep only the latest update.
+// Causal barriers (callbacks, sync fences, lifecycle operations, frameWindow
+// changes, synchronous key downs, hit-tested presses and non-mergeable discrete
+// events) advance the segment epoch so later coalesced updates never move ahead
+// of them.
 func (e *Engine) enqueue(m message) bool {
-	e.mu.Lock()
+	class, key, barrier := classifyMessage(m)
+	now := time.Now()
+	if m.enqueuedAt.IsZero() {
+		m.enqueuedAt = now
+	}
+	contended, waited := e.lockQueue()
+	if contended {
+		e.stats.lockContentions++
+		e.stats.lockWait.record(waited)
+	}
 	if e.stopped {
+		e.stats.dropped++
 		e.mu.Unlock()
 		discardMessage(m)
 		return false
 	}
 	if m.frameWindow != frameWindowUnknown {
 		if m.frameWindow == e.frameWindow {
+			e.stats.enqueued++
+			e.stats.coalesced++
+			e.stats.recordClass(class)
 			e.mu.Unlock()
 			return false
 		}
 		e.frameWindow = m.frameWindow
 	}
+	e.stats.enqueued++
+	e.stats.recordClass(class)
+
 	merged := false
-	for i := range e.queue {
-		q := &e.queue[i]
-		same := q.surface == m.surface
-		switch {
-		case m.resize != nil && q.resize != nil && same:
-			// The commit at the newest size answers the waits for both.
-			m.resized = append(q.resized, m.resized...)
-			if m.env == nil {
-				m.env = q.env
-			}
-			*q = m
+	if barrier {
+		e.segmentEpoch++
+	} else if key.kind != coalesceNone && e.coalesceIndex != nil {
+		if entry, ok := e.coalesceIndex[key]; ok && entry.epoch == e.segmentEpoch && entry.seq >= e.headSeq {
+			idx := e.head + int(entry.seq-e.headSeq)
+			mergeMessage(&e.queue[idx], m, key.kind)
+			e.stats.coalesced++
 			merged = true
-		case m.resize != nil && q.env != nil && same:
-			// A size and the environment queued before it describe one change, as a rotation's safe area and size: the resize takes the environment's slot and carries it, unless it brings a newer one.
-			if m.env == nil {
-				m.env = q.env
-			}
-			*q = m
-			merged = true
-		case m.env != nil && q.resize != nil && same:
-			// The same when the environment comes after the size.
-			q.env = m.env
-			merged = true
-		case same && m.event.Kind == driver.EventWheel && q.event.Kind == driver.EventWheel && q.event.ID == m.event.ID &&
-			m.event.Phase == driver.GestureChanged && q.event.Phase == driver.GestureChanged &&
-			m.event.Precise == q.event.Precise && m.event.Modifiers == q.event.Modifiers:
-			// Turns add up, where other moves replace each other.
-			m.event.Delta.X += q.event.Delta.X
-			m.event.Delta.Y += q.event.Delta.Y
-			*q = m
-			merged = true
-		case same && m.frame && q.frame,
-			m.env != nil && q.env != nil && same,
-			m.tokens != nil && q.tokens != nil,
-			m.fonts && q.fonts,
-			same && m.event.Mergeable() && q.event.Mergeable() && q.event.Kind == m.event.Kind && q.event.ID == m.event.ID:
-			*q = m
-			merged = true
-		}
-		if merged {
-			break
 		}
 	}
 	if !merged {
+		seq := e.headSeq + uint64(len(e.queue)-e.head)
 		e.queue = append(e.queue, m)
+		if m.synced != nil {
+			e.syncCount++
+		}
+		if !barrier && key.kind != coalesceNone {
+			if e.coalesceIndex == nil {
+				e.coalesceIndex = make(map[coalesceKey]coalesceEntry, 16)
+			}
+			e.coalesceIndex[key] = coalesceEntry{seq: seq, epoch: e.segmentEpoch}
+		}
+	}
+
+	depth := e.depthLocked()
+	if depth > e.stats.peakDepth {
+		e.stats.peakDepth = depth
+	}
+	var notify func(QueueStats)
+	var snap QueueStats
+	if limit := e.effectiveSoftLimit(); limit > 0 && depth >= limit && !e.backpressureActive {
+		e.backpressureActive = true
+		e.stats.backpressureEvents++
+		if e.onBackpressure != nil {
+			notify = e.onBackpressure
+			snap = e.snapshotLocked()
+		}
 	}
 	e.mu.Unlock()
+	if notify != nil {
+		notify(snap)
+	}
 	return true
 }
 
 func (e *Engine) take() []message {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	q := e.queue
-	e.queue = nil
-	return q
+	batch, _ := e.takeBatch(nil)
+	return batch
+}
+
+func (e *Engine) takeBatch(dst []message) (batch []message, more bool) {
+	contended, waited := e.lockQueue()
+	if contended {
+		e.stats.lockContentions++
+		e.stats.lockWait.record(waited)
+	}
+	avail := len(e.queue) - e.head
+	if avail == 0 {
+		e.mu.Unlock()
+		return dst[:0], false
+	}
+
+	limit := e.effectiveMaxBatch()
+	n := avail
+	hitCountBudget := false
+	if limit > 0 && n > limit {
+		n = limit
+		hitCountBudget = true
+	}
+
+	// Stop the batch right after a Sync fence so the pass commits strictly what
+	// preceded Sync and subsequent frames or events run in a fresh pass.
+	hitSync := false
+	if e.syncCount > 0 {
+		for i := 0; i < n; i++ {
+			if e.queue[e.head+i].synced != nil {
+				n = i + 1
+				hitSync = true
+				hitCountBudget = false
+				break
+			}
+		}
+	}
+	if hitSync {
+		e.syncCount--
+	}
+
+	now := time.Now()
+	var maxWait time.Duration
+	hasWait := false
+	for i := 0; i < n; i++ {
+		if ts := e.queue[e.head+i].enqueuedAt; !ts.IsZero() {
+			w := max(now.Sub(ts), 0)
+			if !hasWait || w > maxWait {
+				maxWait = w
+				hasWait = true
+			}
+		}
+	}
+	if hasWait {
+		e.stats.waitTime.record(maxWait)
+	}
+
+	if n == avail && e.head == 0 {
+		batch = e.queue
+		if cap(dst) > maxRetainedQueueCap {
+			dst = nil
+		}
+		e.queue = dst[:0]
+		e.head = 0
+		e.headSeq += uint64(n)
+		e.resetIndexLocked()
+	} else {
+		if cap(dst) < n {
+			dst = make([]message, n)
+		} else {
+			dst = dst[:n]
+		}
+		copy(dst, e.queue[e.head:e.head+n])
+		clear(e.queue[e.head : e.head+n])
+		batch = dst
+		e.head += n
+		e.headSeq += uint64(n)
+		if e.head == len(e.queue) {
+			if cap(e.queue) > maxRetainedQueueCap {
+				e.queue = nil
+			} else {
+				e.queue = e.queue[:0]
+			}
+			e.head = 0
+			e.resetIndexLocked()
+		} else if e.head >= 256 && e.head >= len(e.queue)-e.head {
+			rem := copy(e.queue, e.queue[e.head:])
+			clear(e.queue[rem:])
+			e.queue = e.queue[:rem]
+			e.head = 0
+		}
+	}
+
+	more = len(e.queue)-e.head > 0
+	if hitCountBudget && more {
+		e.stats.budgetSplits++
+	}
+	if n > e.stats.peakBatchSize {
+		e.stats.peakBatchSize = n
+	}
+	if limitSoft := e.effectiveSoftLimit(); limitSoft > 0 && e.depthLocked() < limitSoft {
+		e.backpressureActive = false
+	}
+	e.mu.Unlock()
+	return batch, more
 }
 
 // Dispatch reports a platform event.
