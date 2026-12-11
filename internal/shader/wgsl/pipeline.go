@@ -1066,14 +1066,32 @@ func (c *checker) pipelineTextureBuiltin(name string, x *callExpr, out *[]shader
 		}
 		return value{t: tF32, e: builtinCall(fn, tF32, args...)}, true
 	case "textureLoad":
-		if len(x.args) < 3 || len(x.args) > 4 {
-			fail(x.at(), "textureLoad takes 3 or 4 arguments")
+		if len(x.args) < 2 || len(x.args) > 4 {
+			fail(x.at(), "textureLoad takes 2 to 4 arguments")
 		}
 		tex := c.expr(x.args[0], out)
 		if tex.t.k == kTextureCube {
 			fail(x.args[0].at(), "textureLoad does not take texture_cube<f32>")
 		}
 		args := []shaderir.Expr{c.ir(tex)}
+		if tex.t.k == kTextureStorage2D {
+			if len(x.args) != 2 {
+				fail(x.at(), "textureLoad on %s takes 2 arguments (texture, coords)", tex.t)
+			}
+			if tex.t.storageAccess == shaderir.StorageAccessWrite {
+				fail(x.args[0].at(), "textureLoad requires a read or read_write storage texture")
+			}
+			coord := c.concrete(c.expr(x.args[1], out), x.args[1].at())
+			if coord.t.k != kVec || coord.t.n != 2 || !isInt(coord.t.elem) {
+				fail(x.args[1].at(), "textureLoad coordinates must be vec2<i32> or vec2<u32>, not %s", coord.t)
+			}
+			retT := storageTexelVecType(tex.t.storageFmt)
+			args = append(args, c.ir(coord))
+			return value{t: retT, e: builtinCall(shaderir.TextureLoad, retT, args...)}, true
+		}
+		if len(x.args) < 3 {
+			fail(x.at(), "textureLoad takes 3 or 4 arguments")
+		}
 		if tex.t.k == kTexture2DArray {
 			if len(x.args) != 4 {
 				fail(x.at(), "textureLoad on texture_2d_array<f32> takes 4 arguments (texture, coords, layer, level)")
@@ -1107,6 +1125,9 @@ func (c *checker) pipelineTextureBuiltin(name string, x *callExpr, out *[]shader
 			fail(x.at(), "textureDimensions takes 1 or 2 arguments")
 		}
 		tex := c.expr(x.args[0], out)
+		if len(x.args) == 2 && (tex.t.k == kTextureStorage2D || tex.t.k == kTextureMultisampled2D) {
+			fail(x.at(), "textureDimensions on %s takes 1 argument", tex.t)
+		}
 		args := []shaderir.Expr{c.ir(tex)}
 		if len(x.args) == 2 {
 			args = append(args, checkLayer(x.args[1]))
@@ -1131,7 +1152,7 @@ func (c *checker) pipelineTextureBuiltin(name string, x *callExpr, out *[]shader
 		if coord.t.k != kVec || coord.t.n != 2 || !isInt(coord.t.elem) {
 			fail(x.args[1].at(), "textureStore coords must be vec2<i32> or vec2<u32>, not %s", coord.t)
 		}
-		val := c.convert(c.expr(x.args[2], out), vec(kF32, 4), x.args[2].at())
+		val := c.convert(c.expr(x.args[2], out), storageTexelVecType(tex.t.storageFmt), x.args[2].at())
 		return value{t: tNone, e: builtinCall(shaderir.TextureStore, tNone, c.ir(tex), c.ir(coord), c.ir(val))}, true
 	case "arrayLength":
 		if len(x.args) != 1 {
@@ -1301,6 +1322,17 @@ func (c *checker) pipelineAtomicBuiltin(name string, x *callExpr, out *[]shaderi
 		idx := c.newLocal(elemT)
 		*out = append(*out, assign(local(idx, elemT), call))
 		return value{t: elemT, e: local(idx, elemT)}, true
+	}
+}
+
+func storageTexelVecType(f shaderir.StorageTextureFormat) ty {
+	switch f {
+	case shaderir.StorageFormatR32Uint:
+		return vec(kU32, 4)
+	case shaderir.StorageFormatR32Sint:
+		return vec(kI32, 4)
+	default:
+		return vec(kF32, 4)
 	}
 }
 
@@ -1493,6 +1525,8 @@ func parseStageField(name string, t ty, attrs []attr, pos int, fieldIdx int) sta
 // be bound as uniforms without changing their offsets or size.
 func uniformLayoutError(t shaderir.Type, prefix string) (member, reason string, ok bool) {
 	switch t.Main {
+	case shaderir.Mat2, shaderir.Mat3x2, shaderir.Mat4x2:
+		return prefix, fmt.Sprintf("has type mat%dx2<f32>, whose 8-byte columns diverge from 16-byte GLSL std140 and HLSL cbuffer layout; use mat%dx4<f32> or vec4<f32> fields in uniform buffers", t.MatrixCols(), t.MatrixCols()), true
 	case shaderir.Array:
 		if len(t.Sub) == 0 {
 			return "", "", false

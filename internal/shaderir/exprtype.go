@@ -194,6 +194,9 @@ func callType(e *Expr, env TypeEnv) Type {
 	case TextureSampleCompare, TextureSampleCompareLevel:
 		return Type{Main: Float}
 	case TextureDimensions:
+		if len(args) > 0 && TypeOf(&args[0], env).Main == Texture3D {
+			return Type{Main: UVec3}
+		}
 		return Type{Main: UVec2}
 	case ArrayLength:
 		return Type{Main: Uint}

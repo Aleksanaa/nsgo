@@ -152,6 +152,7 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 		hasShadow := false
 		hasArray := false
 		has3D := false
+		hasMS := false
 		for _, sp := range w.samplerPairs {
 			if sp.Comparison {
 				hasShadow = true
@@ -161,6 +162,25 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 			}
 			if sp.TextureType == shaderir.Texture3D {
 				has3D = true
+			}
+			if sp.TextureType == shaderir.TextureMultisampled2D {
+				hasMS = true
+			}
+		}
+		hasImage2D := false
+		hasUImage2D := false
+		hasIImage2D := false
+		for _, b := range p.Bindings {
+			if b.Kind != shaderir.BindingStorageTexture {
+				continue
+			}
+			switch glslImageType(b.StorageFormat) {
+			case "uimage2D":
+				hasUImage2D = true
+			case "iimage2D":
+				hasIImage2D = true
+			default:
+				hasImage2D = true
 			}
 		}
 		switch version {
@@ -179,6 +199,18 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 			}
 			if has3D {
 				lines = append(lines, "precision highp sampler3D;")
+			}
+			if hasMS {
+				lines = append(lines, "precision highp sampler2DMS;")
+			}
+			if hasImage2D {
+				lines = append(lines, "precision highp image2D;")
+			}
+			if hasUImage2D {
+				lines = append(lines, "precision highp uimage2D;")
+			}
+			if hasIImage2D {
+				lines = append(lines, "precision highp iimage2D;")
 			}
 			lines = append(lines, "")
 		case GLSLVersion430:
@@ -229,6 +261,8 @@ func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, 
 				glslType = "samplerCube"
 			case sp.TextureType == shaderir.Texture2DArray:
 				glslType = "sampler2DArray"
+			case sp.TextureType == shaderir.TextureMultisampled2D:
+				glslType = "sampler2DMS"
 			}
 			lines = append(lines, fmt.Sprintf("uniform %s %s;", glslType, sp.Name))
 		}
@@ -432,14 +466,145 @@ func (w *pipeWriter) typeStr(t shaderir.Type) string {
 	return basicTypeString(t.Main)
 }
 
+func (w *pipeWriter) arrayBaseAndDims(t shaderir.Type) (string, string) {
+	var dims strings.Builder
+	cur := t
+	for cur.Main == shaderir.Array {
+		if cur.Length == 0 {
+			dims.WriteString("[]")
+		} else {
+			fmt.Fprintf(&dims, "[%d]", cur.Length)
+		}
+		cur = cur.Sub[0]
+	}
+	return w.typeStr(cur), dims.String()
+}
+
 func (w *pipeWriter) declVar(t shaderir.Type, name string) string {
 	if t.Main == shaderir.Array {
-		if t.Length == 0 {
-			return fmt.Sprintf("%s %s[]", w.typeStr(t.Sub[0]), name)
-		}
-		return fmt.Sprintf("%s %s[%d]", w.typeStr(t.Sub[0]), name, t.Length)
+		base, dims := w.arrayBaseAndDims(t)
+		return fmt.Sprintf("%s %s%s", base, name, dims)
 	}
 	return fmt.Sprintf("%s %s", w.typeStr(t), name)
+}
+
+func (w *pipeWriter) zeroExpr(t shaderir.Type) string {
+	switch t.Main {
+	case shaderir.Bool:
+		return "false"
+	case shaderir.Int:
+		return "0"
+	case shaderir.Uint:
+		return "0u"
+	case shaderir.Float:
+		return "0.0"
+	case shaderir.Vec2:
+		return "vec2(0.0)"
+	case shaderir.Vec3:
+		return "vec3(0.0)"
+	case shaderir.Vec4:
+		return "vec4(0.0)"
+	case shaderir.IVec2:
+		return "ivec2(0)"
+	case shaderir.IVec3:
+		return "ivec3(0)"
+	case shaderir.IVec4:
+		return "ivec4(0)"
+	case shaderir.UVec2:
+		return "uvec2(0u)"
+	case shaderir.UVec3:
+		return "uvec3(0u)"
+	case shaderir.UVec4:
+		return "uvec4(0u)"
+	case shaderir.Mat2, shaderir.Mat3, shaderir.Mat4,
+		shaderir.Mat2x3, shaderir.Mat2x4, shaderir.Mat3x2,
+		shaderir.Mat3x4, shaderir.Mat4x2, shaderir.Mat4x3:
+		return fmt.Sprintf("%s(0.0)", basicTypeString(t.Main))
+	case shaderir.Struct:
+		parts := make([]string, len(t.Sub))
+		for i, f := range t.Sub {
+			parts[i] = w.zeroExpr(f)
+		}
+		return fmt.Sprintf("%s(%s)", w.structName(t), strings.Join(parts, ", "))
+	case shaderir.Array:
+		if len(t.Sub) > 0 && t.Length > 0 {
+			elem := w.zeroExpr(t.Sub[0])
+			parts := make([]string, t.Length)
+			for i := range parts {
+				parts[i] = elem
+			}
+			base, dims := w.arrayBaseAndDims(t)
+			return fmt.Sprintf("%s%s(%s)", base, dims, strings.Join(parts, ", "))
+		}
+	}
+	return "0"
+}
+
+func hasLargeArray(t shaderir.Type) bool {
+	switch t.Main {
+	case shaderir.Array:
+		if t.Length > 16 {
+			return true
+		}
+		if len(t.Sub) > 0 {
+			return hasLargeArray(t.Sub[0])
+		}
+	case shaderir.Struct:
+		for _, f := range t.Sub {
+			if hasLargeArray(f) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (w *pipeWriter) emitInitTarget(indent, target string, t shaderir.Type, depth int) []string {
+	switch t.Main {
+	case shaderir.None:
+		return nil
+	case shaderir.Array:
+		if len(t.Sub) == 0 || t.Length == 0 {
+			return nil
+		}
+		if t.Length > 16 {
+			idxVar := fmt.Sprintf("__i%d", depth)
+			lines := []string{fmt.Sprintf("%sfor (int %s = 0; %s < %d; %s++) {", indent, idxVar, idxVar, t.Length, idxVar)}
+			lines = append(lines, w.emitInitTarget(indent+"\t", fmt.Sprintf("%s[%s]", target, idxVar), t.Sub[0], depth+1)...)
+			lines = append(lines, indent+"}")
+			return lines
+		}
+		var lines []string
+		for i := 0; i < t.Length; i++ {
+			lines = append(lines, w.emitInitTarget(indent, fmt.Sprintf("%s[%d]", target, i), t.Sub[0], depth+1)...)
+		}
+		return lines
+	case shaderir.Struct:
+		if hasLargeArray(t) {
+			var lines []string
+			for i, f := range t.Sub {
+				lines = append(lines, w.emitInitTarget(indent, fmt.Sprintf("%s.M%d", target, i), f, depth)...)
+			}
+			return lines
+		}
+		return []string{fmt.Sprintf("%s%s = %s;", indent, target, w.zeroExpr(t))}
+	default:
+		return []string{fmt.Sprintf("%s%s = %s;", indent, target, w.zeroExpr(t))}
+	}
+}
+
+func (w *pipeWriter) emitInitLocal(indent, name string, t shaderir.Type, decl bool) []string {
+	if t.Main == shaderir.None {
+		return nil
+	}
+	if decl {
+		if t.Main == shaderir.Array || (t.Main == shaderir.Struct && hasLargeArray(t)) {
+			lines := []string{fmt.Sprintf("%s%s;", indent, w.declVar(t, name))}
+			return append(lines, w.emitInitTarget(indent, name, t, 0)...)
+		}
+		return []string{fmt.Sprintf("%s%s = %s;", indent, w.declVar(t, name), w.zeroExpr(t))}
+	}
+	return w.emitInitTarget(indent, name, t, 0)
 }
 
 func (w *pipeWriter) texType(texIdx int) shaderir.BasicType {
@@ -496,14 +661,14 @@ func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 		ret = w.typeStr(f.Return)
 	}
 	lines := []string{fmt.Sprintf("%s F%d(%s) {", ret, f.Index, strings.Join(params, ", "))}
-	lines = append(lines, w.emitBlock(f.Block, f.Block, 1, "helper")...)
+	lines = append(lines, w.emitBlock(f.Block, f.Block, 1, "helper", &f)...)
 	lines = append(lines, "}", "")
 	return lines
 }
 
 func (w *pipeWriter) emitVertex() []string {
 	lines := []string{"void main() {"}
-	lines = append(lines, w.emitBlock(w.p.VertexFunc.Block, w.p.VertexFunc.Block, 1, "vertex")...)
+	lines = append(lines, w.emitBlock(w.p.VertexFunc.Block, w.p.VertexFunc.Block, 1, "vertex", nil)...)
 	lines = append(lines, "\tgl_Position.z = gl_Position.z * 2.0 - gl_Position.w;")
 	lines = append(lines, "}", "")
 	return lines
@@ -511,16 +676,92 @@ func (w *pipeWriter) emitVertex() []string {
 
 func (w *pipeWriter) emitFragment() []string {
 	lines := []string{"void main() {"}
-	lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment")...)
+	lines = append(lines, w.emitBlock(w.p.FragmentFunc.Block, w.p.FragmentFunc.Block, 1, "fragment", nil)...)
 	lines = append(lines, "}", "")
 	return lines
 }
 
 func (w *pipeWriter) emitCompute() []string {
 	lines := []string{"void main() {"}
-	lines = append(lines, w.emitBlock(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, 1, "compute")...)
+	lines = append(lines, w.emitBlock(w.p.ComputeFunc.Block, w.p.ComputeFunc.Block, 1, "compute", nil)...)
 	lines = append(lines, "}", "")
 	return lines
+}
+
+func (w *pipeWriter) localType(top, b *shaderir.Block, idx int, stage string, fn *shaderir.Func) shaderir.Type {
+	switch stage {
+	case "vertex":
+		na := len(w.p.Attributes)
+		nv := len(w.p.Varyings)
+		switch {
+		case idx < na:
+			return w.p.Attributes[idx]
+		case idx == na:
+			return shaderir.Type{Main: shaderir.Vec4}
+		case idx < na+nv+1:
+			return w.p.Varyings[idx-na-1]
+		}
+	case "fragment":
+		nv := len(w.p.Varyings)
+		no := len(w.p.FragmentOutputs)
+		switch {
+		case idx == 0:
+			return shaderir.Type{Main: shaderir.Vec4}
+		case idx < nv+1:
+			return w.p.Varyings[idx-1]
+		case idx < nv+1+no:
+			return w.p.FragmentOutputs[idx-nv-1]
+		}
+	case "helper":
+		if fn != nil {
+			ni := len(fn.InParams)
+			no := len(fn.OutParams)
+			if idx < ni {
+				return fn.InParams[idx]
+			}
+			if idx < ni+no {
+				return fn.OutParams[idx-ni]
+			}
+		}
+	}
+	if t, ok := findBlockLocalType(top, b, idx); ok {
+		return t
+	}
+	return shaderir.Type{}
+}
+
+func findBlockLocalType(cur, target *shaderir.Block, idx int) (shaderir.Type, bool) {
+	if cur == nil || !blockContains(cur, target) {
+		return shaderir.Type{}, false
+	}
+	if rel := idx - cur.LocalVarIndexOffset; rel >= 0 && rel < len(cur.LocalVars) {
+		return cur.LocalVars[rel], true
+	}
+	if cur == target {
+		return shaderir.Type{}, false
+	}
+	for _, s := range cur.Stmts {
+		for _, child := range s.Blocks {
+			if t, ok := findBlockLocalType(child, target, idx); ok {
+				return t, true
+			}
+		}
+	}
+	return shaderir.Type{}, false
+}
+
+func blockContains(cur, target *shaderir.Block) bool {
+	if cur == target {
+		return true
+	}
+	for _, s := range cur.Stmts {
+		for _, child := range s.Blocks {
+			if blockContains(child, target) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (w *pipeWriter) localName(stage string, idx int) string {
@@ -551,7 +792,7 @@ func (w *pipeWriter) localName(stage string, idx int) string {
 	return fmt.Sprintf("l%d", idx)
 }
 
-func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string) []string {
+func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, fn *shaderir.Func) []string {
 	if b == nil {
 		return nil
 	}
@@ -559,7 +800,7 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string) 
 	var lines []string
 	for i, lt := range b.LocalVars {
 		if lt.Main != shaderir.None {
-			lines = append(lines, fmt.Sprintf("%s%s;", indent, w.declVar(lt, fmt.Sprintf("l%d", b.LocalVarIndexOffset+i))))
+			lines = append(lines, w.emitInitLocal(indent, fmt.Sprintf("l%d", b.LocalVarIndexOffset+i), lt, true)...)
 		}
 	}
 	for _, s := range b.Stmts {
@@ -573,7 +814,7 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string) 
 			lines = append(lines, fmt.Sprintf("%s%s;", indent, w.emitExpr(s.Exprs[0], stage)))
 		case shaderir.BlockStmt:
 			lines = append(lines, indent+"{")
-			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage)...)
+			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage, fn)...)
 			lines = append(lines, indent+"}")
 		case shaderir.Assign:
 			if s.Exprs[1].Type == shaderir.Call && len(s.Exprs[1].Exprs) >= 4 && s.Exprs[1].Exprs[0].BuiltinFunc == shaderir.AtomicCompareExchangeWeak {
@@ -596,13 +837,15 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string) 
 			}
 			lines = append(lines, fmt.Sprintf("%s%s = %s;", indent, w.emitExpr(s.Exprs[0], stage), w.emitExpr(s.Exprs[1], stage)))
 		case shaderir.Init:
-			lines = append(lines, fmt.Sprintf("%s// init %s", indent, w.localName(stage, s.InitIndex)))
+			if t := w.localType(top, b, s.InitIndex, stage, fn); t.Main != shaderir.None {
+				lines = append(lines, w.emitInitLocal(indent, w.localName(stage, s.InitIndex), t, false)...)
+			}
 		case shaderir.If:
 			lines = append(lines, fmt.Sprintf("%sif (%s) {", indent, w.emitExpr(s.Exprs[0], stage)))
-			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage)...)
+			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage, fn)...)
 			if len(s.Blocks) > 1 {
 				lines = append(lines, indent+"} else {")
-				lines = append(lines, w.emitBlock(top, s.Blocks[1], level+1, stage)...)
+				lines = append(lines, w.emitBlock(top, s.Blocks[1], level+1, stage, fn)...)
 			}
 			lines = append(lines, indent+"}")
 		case shaderir.For:
@@ -618,7 +861,7 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string) 
 			deltaStr := glslConstLit(s.ForDelta, s.ForVarType.Main == shaderir.Uint)
 			lines = append(lines, fmt.Sprintf("%sfor (%s = %s; %s %s %s; %s += %s) {",
 				indent, w.declVar(s.ForVarType, v), initStr, v, opString(s.ForOp), endStr, v, deltaStr))
-			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage)...)
+			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage, fn)...)
 			lines = append(lines, indent+"}")
 		case shaderir.Continue:
 			lines = append(lines, indent+"continue;")
@@ -779,6 +1022,9 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			return fmt.Sprintf("textureGrad(%s, vec3(%s, %s), vec2(0.0), vec2(0.0))", comb, w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage))
 		case shaderir.TextureLoad:
 			texIdx := e.Exprs[1].Index
+			if texIdx >= 0 && texIdx < len(w.p.Bindings) && w.p.Bindings[texIdx].Kind == shaderir.BindingStorageTexture {
+				return fmt.Sprintf("imageLoad(B%d, ivec2(%s))", texIdx, w.emitExpr(e.Exprs[2], stage))
+			}
 			comb := w.registerSamplerPair(texIdx, -1, false)
 			if w.texType(texIdx) == shaderir.Texture2DArray && len(e.Exprs) >= 5 {
 				return fmt.Sprintf("texelFetch(%s, ivec3(%s, int(%s)), int(%s))", comb, w.emitExpr(e.Exprs[2], stage), w.emitExpr(e.Exprs[3], stage), w.emitExpr(e.Exprs[4], stage))
@@ -792,6 +1038,9 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			return fmt.Sprintf("texelFetch(%s, ivec2(%s), int(%s))", comb, w.emitExpr(e.Exprs[2], stage), w.emitExpr(e.Exprs[3], stage))
 		case shaderir.TextureDimensions:
 			texIdx := e.Exprs[1].Index
+			if texIdx >= 0 && texIdx < len(w.p.Bindings) && w.p.Bindings[texIdx].Kind == shaderir.BindingStorageTexture {
+				return fmt.Sprintf("uvec2(imageSize(B%d))", texIdx)
+			}
 			comb := w.registerSamplerPair(texIdx, -1, false)
 			lod := "0"
 			if len(e.Exprs) >= 3 {
@@ -802,6 +1051,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 				return fmt.Sprintf("uvec3(textureSize(%s, %s))", comb, lod)
 			case shaderir.Texture2DArray:
 				return fmt.Sprintf("uvec2(textureSize(%s, %s).xy)", comb, lod)
+			case shaderir.TextureMultisampled2D:
+				return fmt.Sprintf("uvec2(textureSize(%s))", comb)
 			default:
 				return fmt.Sprintf("uvec2(textureSize(%s, %s))", comb, lod)
 			}

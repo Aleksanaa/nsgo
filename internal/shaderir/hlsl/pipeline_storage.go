@@ -28,7 +28,7 @@ func (r storageRef) address() string {
 	return fmt.Sprintf("(%s + %du)", r.dynamic, r.offset)
 }
 
-func (w *pipeWriter) storageRef(e shaderir.Expr, stage string) (storageRef, bool) {
+func (w *pipeWriter) storageRef(e shaderir.Expr, env *blockEnv) (storageRef, bool) {
 	switch e.Type {
 	case shaderir.BindingVariable:
 		if e.Index >= 0 && e.Index < len(w.p.Bindings) {
@@ -39,14 +39,14 @@ func (w *pipeWriter) storageRef(e shaderir.Expr, stage string) (storageRef, bool
 		}
 	case shaderir.FieldSelector:
 		if m := e.Exprs[1]; m.Type == shaderir.StructMember {
-			if r, ok := w.storageRef(e.Exprs[0], stage); ok {
+			if r, ok := w.storageRef(e.Exprs[0], env); ok {
 				r.offset += r.typ.StorageStructFieldOffset(m.Index)
 				r.typ = r.typ.Sub[m.Index]
 				return r, true
 			}
 		}
 	case shaderir.Index:
-		r, ok := w.storageRef(e.Exprs[0], stage)
+		r, ok := w.storageRef(e.Exprs[0], env)
 		if !ok {
 			break
 		}
@@ -67,7 +67,7 @@ func (w *pipeWriter) storageRef(e shaderir.Expr, stage string) (storageRef, bool
 				return r, true
 			}
 		}
-		term := fmt.Sprintf("uint(%s) * %du", w.emitExpr(idx, stage), stride)
+		term := fmt.Sprintf("uint(%s) * %du", w.emitExpr(idx, env), stride)
 		if r.dynamic == "" {
 			r.dynamic = term
 		} else {

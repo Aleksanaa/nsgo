@@ -338,3 +338,42 @@ fn fs_mrt() -> Out {
 		t.Errorf("MRT HLSL pixel shader discard mismatch:\n%s", mOut.PixelSource)
 	}
 }
+
+func TestHLSLUniformMat3TrailingPadAndDynamicColumnWrite(t *testing.T) {
+	const src = `
+struct U {
+	m33: mat3x3<f32>,
+	s: f32,
+	m43: mat4x3<f32>,
+	t: f32,
+}
+@group(0) @binding(0) var<uniform> u: U;
+@vertex fn vs_main(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+	var m = u.m43;
+	m[idx] = vec3<f32>(u.s, u.t, 1.0);
+	let v = u.m33 * m[0];
+	return vec4<f32>(v, 1.0);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	out, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{
+		"float3x3 M0;\n\tuint __pad0;\n\tfloat M1;",
+		"float3x4 M2;\n\tuint __pad4;\n\tfloat M3;",
+		"uint __ci = uint(",
+		"(l1)[0][__ci] = __col.x;",
+		"(l1)[1][__ci] = __col.y;",
+		"(l1)[2][__ci] = __col.z;",
+		"transpose(l1)[0]",
+	} {
+		if !strings.Contains(out.VertexSource, want) {
+			t.Errorf("HLSL VS missing %q:\n%s", want, out.VertexSource)
+		}
+	}
+}

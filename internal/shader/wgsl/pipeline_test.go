@@ -2041,3 +2041,617 @@ fn cs_main() {
 		t.Fatalf("decoded Workgroups = %d, want 1", len(decoded.Workgroups))
 	}
 }
+
+func TestZeroInitializationAcrossBackends(t *testing.T) {
+	const src = `
+struct S {
+	a: f32,
+	b: vec2<f32>,
+	c: i32,
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	var x: f32;
+	var s: S;
+	var a: array<f32, 3>;
+	var total: f32 = x + s.a + s.b.x + f32(s.c) + a[0] + a[2];
+	for (var i: i32 = 0; i < 4; i = i + 1) {
+		var acc: f32;
+		var inner: S;
+		var arr: array<f32, 3>;
+		acc = acc + 1.0;
+		inner.a = inner.a + 2.0;
+		arr[1] = arr[1] + 3.0;
+		total = total + acc + inner.a + arr[1];
+	}
+	return vec4<f32>(total, 0.0, 0.0, 1.0);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+
+	// GLSL ES 3.00 & 3.30 Core
+	for _, ver := range []glsl.GLSLVersion{glsl.GLSLVersionDefault, glsl.GLSLVersionES300} {
+		out, err := glsl.CompilePipeline(prog.IR, ver)
+		if err != nil {
+			t.Fatalf("glsl.CompilePipeline(%v): %v", ver, err)
+		}
+		fs := out.FragmentSource
+		if strings.Contains(fs, "// init") {
+			t.Errorf("GLSL(%v) emitted no-op // init comment:\n%s", ver, fs)
+		}
+		for _, want := range []string{
+			"float l1 = 0.0;",
+			"S0 l2 = S0(0.0, vec2(0.0), 0);",
+			"float l3[3];",
+			"l3[0] = 0.0;",
+			"l3[2] = 0.0;",
+			"\t\tl6 = 0.0;",
+			"\t\tl7 = S0(0.0, vec2(0.0), 0);",
+			"\t\tl8[0] = 0.0;",
+			"\t\tl8[2] = 0.0;",
+		} {
+			if !strings.Contains(fs, want) {
+				t.Errorf("GLSL(%v) missing executable zero-init %q:\n%s", ver, want, fs)
+			}
+		}
+	}
+
+	// HLSL SM 5.0
+	hlslOut, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	ps := hlslOut.PixelSource
+	if strings.Contains(ps, "// init") {
+		t.Errorf("HLSL emitted no-op // init comment:\n%s", ps)
+	}
+	if strings.Contains(ps, "(A") {
+		t.Errorf("HLSL emitted invalid array cast (A...)0:\n%s", ps)
+	}
+	for _, want := range []string{
+		"float l1 = (float)0;",
+		"S0 l2 = (S0)0;",
+		"l3[0] = (float)0;",
+		"l3[2] = (float)0;",
+		"\t\tl6 = (float)0;",
+		"\t\tl7 = (S0)0;",
+		"\t\tl8[0] = (float)0;",
+		"\t\tl8[2] = (float)0;",
+	} {
+		if !strings.Contains(ps, want) {
+			t.Errorf("HLSL missing executable zero-init %q:\n%s", want, ps)
+		}
+	}
+
+	// WGSL emitter (and round-trip validation through our WGSL compiler)
+	wgslOut, err := irwgsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline: %v", err)
+	}
+	if strings.Contains(wgslOut, "// init") {
+		t.Errorf("WGSL emitted no-op // init comment:\n%s", wgslOut)
+	}
+	for _, want := range []string{
+		"l1 = f32();",
+		"l2 = S0();",
+		"l3 = array<f32, 3>();",
+		"\t\tl6 = f32();",
+		"\t\tl7 = S0();",
+		"\t\tl8 = array<f32, 3>();",
+	} {
+		if !strings.Contains(wgslOut, want) {
+			t.Errorf("WGSL missing executable zero-init %q:\n%s", want, wgslOut)
+		}
+	}
+	if _, err := wgsl.CompilePipeline(wgslOut); err != nil {
+		t.Errorf("emitted WGSL failed round-trip CompilePipeline: %v\n%s", err, wgslOut)
+	}
+
+	// MSL emitter
+	mslOut, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{
+		"\t\tl6 = {};",
+		"\t\tl7 = {};",
+		"\t\tl8 = {};",
+	} {
+		if !strings.Contains(mslOut.Source, want) {
+			t.Errorf("MSL missing loop-body zero-init %q:\n%s", want, mslOut.Source)
+		}
+	}
+}
+
+func TestTextureDimensionsAndStorageTexturesAcrossBackends(t *testing.T) {
+	const renderSrc = `
+@group(0) @binding(0) var t2d: texture_2d<f32>;
+@group(0) @binding(1) var tArr: texture_2d_array<f32>;
+@group(0) @binding(2) var tCube: texture_cube<f32>;
+@group(0) @binding(3) var tDepth: texture_depth_2d;
+@group(0) @binding(4) var t3d: texture_3d<f32>;
+@group(0) @binding(5) var tMS: texture_multisampled_2d<f32>;
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	let d0 = textureDimensions(t2d);
+	let d1 = textureDimensions(t2d, 1);
+	let d2 = textureDimensions(tArr, 0);
+	let d3 = textureDimensions(tCube, 2);
+	let d4 = textureDimensions(tDepth);
+	let d5 = textureDimensions(t3d, 0);
+	let d6 = textureDimensions(tMS);
+	let sum = d0 + d1 + d2 + d3 + d4 + d5.xy + d6;
+	return vec4<f32>(f32(sum.x), f32(sum.y), f32(d5.z), 1.0);
+}
+`
+	rProg, err := wgsl.CompilePipeline(renderSrc)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline render: %v", err)
+	}
+
+	// HLSL: no uint2(0u, 0u) stub, typed helpers for all texture kinds.
+	rHLSL, err := hlsl.CompilePipeline(rProg.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline render: %v", err)
+	}
+	if strings.Contains(rHLSL.PixelSource, "uint2(0u, 0u)") {
+		t.Errorf("HLSL render still emitted uint2(0u, 0u) stub:\n%s", rHLSL.PixelSource)
+	}
+	for _, want := range []string{
+		"uint2 __dim2(Texture2D t, uint lod)",
+		"uint2 __dim2Array(Texture2DArray t, uint lod)",
+		"uint2 __dimCube(TextureCube t, uint lod)",
+		"uint3 __dim3(Texture3D t, uint lod)",
+		"uint2 __dim2MS(Texture2DMS<float4> t)",
+		"__dim2(B0, 0u)",
+		"__dim2(B0, uint(1))",
+		"__dim2Array(B1, uint(0))",
+		"__dimCube(B2, uint(2))",
+		"__dim2(B3, 0u)",
+		"__dim3(B4, uint(0))",
+		"__dim2MS(B5)",
+	} {
+		if !strings.Contains(rHLSL.PixelSource, want) {
+			t.Errorf("HLSL render missing %q:\n%s", want, rHLSL.PixelSource)
+		}
+	}
+
+	// GLSL 4.30 Core
+	rGLSL, err := glsl.CompilePipeline(rProg.IR, glsl.GLSLVersion430)
+	if err != nil {
+		t.Fatalf("glsl.CompilePipeline render: %v", err)
+	}
+	for _, want := range []string{
+		"uniform sampler2D S_t0_raw;",
+		"uniform sampler2DArray S_t1_raw;",
+		"uniform samplerCube S_t2_raw;",
+		"uniform sampler3D S_t4_raw;",
+		"uniform sampler2DMS S_t5_raw;",
+		"uvec2(textureSize(S_t0_raw, 0))",
+		"uvec2(textureSize(S_t1_raw, int(0)).xy)",
+		"uvec3(textureSize(S_t4_raw, int(0)))",
+		"uvec2(textureSize(S_t5_raw))",
+	} {
+		if !strings.Contains(rGLSL.FragmentSource, want) {
+			t.Errorf("GLSL render missing %q:\n%s", want, rGLSL.FragmentSource)
+		}
+	}
+
+	// Compute shader with rgba8unorm, r32uint, r32sint, r32float storage textures + helper.
+	const computeSrc = `
+@group(0) @binding(0) var imgRGBA: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(1) var imgU32: texture_storage_2d<r32uint, write>;
+@group(0) @binding(2) var imgI32: texture_storage_2d<r32sint, write>;
+@group(0) @binding(3) var imgF32: texture_storage_2d<r32float, write>;
+@group(0) @binding(4) var imgReadU32: texture_storage_2d<r32uint, read>;
+
+fn write_all(c: vec2<i32>) {
+	let d0 = textureDimensions(imgRGBA);
+	let d1 = textureDimensions(imgU32);
+	let d2 = textureDimensions(imgI32);
+	let d3 = textureDimensions(imgF32);
+	let prev = textureLoad(imgReadU32, c);
+	textureStore(imgRGBA, c, vec4<f32>(f32(d0.x), f32(d3.y), 0.0, 1.0));
+	textureStore(imgU32, c, vec4<u32>(prev.x + d1.x, 0u, 0u, 1u));
+	textureStore(imgI32, c, vec4<i32>(i32(d2.x), -1, 0, 1));
+	textureStore(imgF32, c, vec4<f32>(1.5, 0.0, 0.0, 1.0));
+}
+
+@compute @workgroup_size(1, 1, 1)
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+	write_all(vec2<i32>(i32(gid.x), i32(gid.y)));
+}
+`
+	cProg, err := wgsl.CompilePipeline(computeSrc)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline compute storage: %v", err)
+	}
+
+	// HLSL compute
+	cHLSL, err := hlsl.CompilePipeline(cProg.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline compute storage: %v", err)
+	}
+	if strings.Contains(cHLSL.ComputeSource, "uint2(0u, 0u)") {
+		t.Errorf("HLSL compute still emitted uint2(0u, 0u) stub:\n%s", cHLSL.ComputeSource)
+	}
+	for _, want := range []string{
+		"RWTexture2D<float4> B0 : register(u0);",
+		"RWTexture2D<uint> B1 : register(u1);",
+		"RWTexture2D<int> B2 : register(u2);",
+		"RWTexture2D<float> B3 : register(u3);",
+		"RWTexture2D<uint> B4 : register(u4);",
+		"uint2 __dimStorage2D_float4(RWTexture2D<float4> t)",
+		"uint2 __dimStorage2D_uint(RWTexture2D<uint> t)",
+		"uint2 __dimStorage2D_int(RWTexture2D<int> t)",
+		"uint2 __dimStorage2D_float(RWTexture2D<float> t)",
+		"__dimStorage2D_float4(B0)",
+		"__dimStorage2D_uint(B1)",
+		"__dimStorage2D_int(B2)",
+		"__dimStorage2D_float(B3)",
+		"uint4(B4[l0], 0u, 0u, 1u)",
+		"B1[l0] = (",
+		").x;",
+	} {
+		if !strings.Contains(cHLSL.ComputeSource, want) {
+			t.Errorf("HLSL compute storage missing %q:\n%s", want, cHLSL.ComputeSource)
+		}
+	}
+
+	// GLSL 4.30 & ES 3.10: must use imageSize(B...), imageLoad(B...), and zero SamplerPairs.
+	for _, ver := range []glsl.GLSLVersion{glsl.GLSLVersion430, glsl.GLSLVersionES310} {
+		cGLSL, err := glsl.CompilePipeline(cProg.IR, ver)
+		if err != nil {
+			t.Fatalf("glsl.CompilePipeline(%v) compute storage: %v", ver, err)
+		}
+		if len(cGLSL.SamplerPairs) != 0 {
+			t.Errorf("GLSL(%v) registered phantom SamplerPairs for storage textures: %+v", ver, cGLSL.SamplerPairs)
+		}
+		if strings.Contains(cGLSL.ComputeSource, "S_t") || strings.Contains(cGLSL.ComputeSource, "textureSize(") {
+			t.Errorf("GLSL(%v) emitted sampler2D/textureSize for storage textures:\n%s", ver, cGLSL.ComputeSource)
+		}
+		for _, want := range []string{
+			"layout(rgba8, binding = 0) writeonly uniform image2D B0;",
+			"layout(r32ui, binding = 1) writeonly uniform uimage2D B1;",
+			"layout(r32i, binding = 2) writeonly uniform iimage2D B2;",
+			"layout(r32f, binding = 3) writeonly uniform image2D B3;",
+			"layout(r32ui, binding = 4) readonly uniform uimage2D B4;",
+			"uvec2(imageSize(B0))",
+			"uvec2(imageSize(B1))",
+			"uvec2(imageSize(B2))",
+			"uvec2(imageSize(B3))",
+			"imageLoad(B4, ivec2(",
+			"imageStore(B1, ivec2(",
+			"imageStore(B2, ivec2(",
+		} {
+			if !strings.Contains(cGLSL.ComputeSource, want) {
+				t.Errorf("GLSL(%v) compute storage missing %q:\n%s", ver, want, cGLSL.ComputeSource)
+			}
+		}
+		if ver == glsl.GLSLVersionES310 {
+			for _, prec := range []string{"precision highp image2D;", "precision highp uimage2D;", "precision highp iimage2D;"} {
+				if !strings.Contains(cGLSL.ComputeSource, prec) {
+					t.Errorf("GLSL ES 3.10 missing %q:\n%s", prec, cGLSL.ComputeSource)
+				}
+			}
+		}
+	}
+
+	// MSL: texture2d<uint, ...> and texture2d<int, ...> in both kernel and helper params.
+	cMSL, err := msl.CompilePipeline(cProg.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline compute storage: %v", err)
+	}
+	for _, want := range []string{
+		"texture2d<float, access::write> B0 [[texture(0)]]",
+		"texture2d<uint, access::write> B1 [[texture(1)]]",
+		"texture2d<int, access::write> B2 [[texture(2)]]",
+		"texture2d<float, access::write> B3 [[texture(3)]]",
+		"texture2d<uint, access::read> B4 [[texture(4)]]",
+		"texture2d<uint, access::write> B1, texture2d<int, access::write> B2",
+		"B4.read(uint2(l0))",
+		"uint2(B0.get_width(), B0.get_height())",
+	} {
+		if !strings.Contains(cMSL.Source, want) {
+			t.Errorf("MSL compute storage missing %q:\n%s", want, cMSL.Source)
+		}
+	}
+
+	// WGSL round-trip
+	cWGSL, err := irwgsl.CompilePipeline(cProg.IR)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline compute storage: %v", err)
+	}
+	if _, err := wgsl.CompilePipeline(cWGSL); err != nil {
+		t.Errorf("emitted WGSL compute storage failed round-trip: %v\n%s", err, cWGSL)
+	}
+}
+
+func TestStorageTextureValidationErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "r32uint rejects vec4<f32>",
+			src: `
+@group(0) @binding(0) var img: texture_storage_2d<r32uint, write>;
+@compute @workgroup_size(1) fn main() {
+	var v: vec4<f32> = vec4<f32>(1.0, 0.0, 0.0, 1.0);
+	textureStore(img, vec2<i32>(0, 0), v);
+}`,
+			want: "cannot use a vec4<f32> as a vec4<u32>",
+		},
+		{
+			name: "r32sint rejects vec4<u32>",
+			src: `
+@group(0) @binding(0) var img: texture_storage_2d<r32sint, write>;
+@compute @workgroup_size(1) fn main() {
+	var v: vec4<u32> = vec4<u32>(1u, 0u, 0u, 1u);
+	textureStore(img, vec2<i32>(0, 0), v);
+}`,
+			want: "cannot use a vec4<u32> as a vec4<i32>",
+		},
+		{
+			name: "rgba8unorm rejects vec4<i32>",
+			src: `
+@group(0) @binding(0) var img: texture_storage_2d<rgba8unorm, write>;
+@compute @workgroup_size(1) fn main() {
+	var v: vec4<i32> = vec4<i32>(1, 0, 0, 1);
+	textureStore(img, vec2<i32>(0, 0), v);
+}`,
+			want: "cannot use a vec4<i32> as a vec4<f32>",
+		},
+		{
+			name: "textureLoad rejects write-only storage texture",
+			src: `
+@group(0) @binding(0) var img: texture_storage_2d<r32uint, write>;
+@compute @workgroup_size(1) fn main() {
+	let v = textureLoad(img, vec2<i32>(0, 0));
+}`,
+			want: "textureLoad requires a read or read_write storage texture",
+		},
+		{
+			name: "textureDimensions rejects mip level on storage texture",
+			src: `
+@group(0) @binding(0) var img: texture_storage_2d<rgba8unorm, write>;
+@compute @workgroup_size(1) fn main() {
+	let d = textureDimensions(img, 0);
+}`,
+			want: "takes 1 argument",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := wgsl.CompilePipeline(tc.src)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("CompilePipeline error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRectangularMatricesAndColumnIndexingAcrossBackends(t *testing.T) {
+	const src = `
+struct Skin {
+	m34: mat3x4<f32>,
+	m43: mat4x3<f32>,
+	m23: mat2x3<f32>,
+	m44: mat4x4<f32>,
+}
+
+@group(0) @binding(0) var<storage, read> skins: array<Skin>;
+
+@vertex
+fn vs_main(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+	let s = skins[idx];
+	let built34 = mat3x4<f32>(
+		vec4<f32>(1.0, 2.0, 3.0, 4.0),
+		vec4<f32>(5.0, 6.0, 7.0, 8.0),
+		vec4<f32>(9.0, 10.0, 11.0, 12.0),
+	);
+	let built43 = mat4x3<f32>(
+		vec3<f32>(1.0, 0.0, 0.0),
+		vec3<f32>(0.0, 1.0, 0.0),
+		vec3<f32>(0.0, 0.0, 1.0),
+		vec3<f32>(2.0, 3.0, 4.0),
+	);
+	var built23 = mat2x3<f32>(
+		vec3<f32>(1.0, 2.0, 3.0),
+		vec3<f32>(4.0, 5.0, 6.0),
+	);
+	built23[1] = vec3<f32>(7.0, 8.0, 9.0);
+	built23[0][2] = 10.0;
+	built23[0].y = 11.0;
+
+	let col34 = built34[2];
+	let col43 = s.m43[3];
+	let col44 = s.m44[3];
+	let dynCol = built43[idx];
+	let prod34 = built34 * vec3<f32>(1.0, 2.0, 3.0);
+	let prod43 = built43 * vec4<f32>(1.0, 2.0, 3.0, 1.0);
+	let prod23 = built23 * vec2<f32>(1.0, 1.0);
+	let v3 = col43 + dynCol + prod43 + prod23;
+	return prod34 + col34 + col44 + vec4<f32>(v3, 1.0);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+
+	// HLSL: floatRxC types, transpose(floatCxR(...)) constructors, matching storage helper return type,
+	// transpose(m)[col] column reads, and row-by-row column/element lvalue writes.
+	hlslOut, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	vs := hlslOut.VertexSource
+	for _, want := range []string{
+		"float4x3 M0;",
+		"float3x4 M1;",
+		"float3x2 M2;",
+		"float4x4 M3;",
+		"float4x3 __load_B0_",
+		"return transpose(float3x4(",
+		"float3x4 __load_B0_",
+		"return transpose(float4x3(",
+		"float3x2 __load_B0_",
+		"return transpose(float2x3(",
+		"transpose(float3x4(float4(1.0, 2.0, 3.0, 4.0)",
+		"transpose(float4x3(float3(1.0, 0.0, 0.0)",
+		"transpose(float2x3(float3(1.0, 2.0, 3.0)",
+		"transpose(l2)[2]",
+		"transpose((l1).M1)[3]",
+		"transpose((l1).M3)[3]",
+		"transpose(l3)[",
+		"mul(l2, float3(1.0, 2.0, 3.0))",
+		"mul(l3, float4(1.0, 2.0, 3.0, 1.0))",
+		"mul(l4, float2(1.0, 1.0))",
+		"float3 __col = float3(7.0, 8.0, 9.0);",
+		"(l4)[0][1] = __col.x;",
+		"(l4)[1][1] = __col.y;",
+		"(l4)[2][1] = __col.z;",
+		"(l4)[2][0] = 10.0;",
+		"(l4)[1][0] = 11.0;",
+	} {
+		if !strings.Contains(vs, want) {
+			t.Errorf("HLSL VS missing %q:\n%s", want, vs)
+		}
+	}
+	if strings.Contains(vs, "transpose(l4)[1] =") {
+		t.Errorf("HLSL VS assigned to rvalue transpose(...):\n%s", vs)
+	}
+
+	// GLSL 4.30 Core
+	glslOut, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersion430)
+	if err != nil {
+		t.Fatalf("glsl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{"mat3x4(", "mat4x3(", "mat2x3(", "(l2)[2]", "((l1).M3)[3]"} {
+		if !strings.Contains(glslOut.VertexSource, want) {
+			t.Errorf("GLSL VS missing %q:\n%s", want, glslOut.VertexSource)
+		}
+	}
+
+	// MSL
+	mslOut, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{"float3x4(", "float4x3(", "float2x3(", "(l2)[2]", "((l1).M3)[3]"} {
+		if !strings.Contains(mslOut.Source, want) {
+			t.Errorf("MSL missing %q:\n%s", want, mslOut.Source)
+		}
+	}
+
+	// WGSL round-trip
+	wgslOut, err := irwgsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{"mat3x4<f32>(", "mat4x3<f32>(", "mat2x3<f32>("} {
+		if !strings.Contains(wgslOut, want) {
+			t.Errorf("WGSL missing %q:\n%s", want, wgslOut)
+		}
+	}
+	if _, err := wgsl.CompilePipeline(wgslOut); err != nil {
+		t.Errorf("emitted WGSL rectangular matrices failed round-trip: %v\n%s", err, wgslOut)
+	}
+}
+
+func TestUniformMatCx2RejectedAndStorageAccepted(t *testing.T) {
+	rejectCases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "struct with mat2x2",
+			src: `
+struct U { m: mat2x2<f32>, v: vec4<f32> }
+@group(0) @binding(0) var<uniform> u: U;
+@fragment fn fs() -> @location(0) vec4<f32> { return u.v + vec4<f32>(u.m * vec2<f32>(1.0, 2.0), 0.0, 1.0); }
+`,
+			want: "mat2x2<f32>",
+		},
+		{
+			name: "struct with mat3x2",
+			src: `
+struct U { m: mat3x2<f32>, v: vec4<f32> }
+@group(0) @binding(0) var<uniform> u: U;
+@fragment fn fs() -> @location(0) vec4<f32> { return u.v + vec4<f32>(u.m * vec3<f32>(1.0, 2.0, 3.0), 0.0, 1.0); }
+`,
+			want: "mat3x2<f32>",
+		},
+		{
+			name: "struct with mat4x2",
+			src: `
+struct U { m: mat4x2<f32>, v: vec4<f32> }
+@group(0) @binding(0) var<uniform> u: U;
+@fragment fn fs() -> @location(0) vec4<f32> { return u.v + vec4<f32>(u.m * vec4<f32>(1.0, 2.0, 3.0, 4.0), 0.0, 1.0); }
+`,
+			want: "mat4x2<f32>",
+		},
+		{
+			name: "top-level uniform mat2x2",
+			src: `
+@group(0) @binding(0) var<uniform> m: mat2x2<f32>;
+@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(m * vec2<f32>(1.0, 2.0), 0.0, 1.0); }
+`,
+			want: "mat2x2<f32>",
+		},
+	}
+	for _, tc := range rejectCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := wgsl.CompilePipeline(tc.src)
+			if err == nil {
+				t.Fatalf("expected uniform matCx2 error containing %q, got nil", tc.want)
+			}
+			for _, sub := range []string{tc.want, "std140", "cbuffer"} {
+				if !strings.Contains(err.Error(), sub) {
+					t.Errorf("error = %q, want substring %q", err.Error(), sub)
+				}
+			}
+		})
+	}
+
+	// mat2x2/mat3x2/mat4x2 remain valid in storage buffers and locals.
+	const storageSrc = `
+struct S {
+	m22: mat2x2<f32>,
+	m32: mat3x2<f32>,
+	m42: mat4x2<f32>,
+	v: vec4<f32>,
+}
+@group(0) @binding(0) var<storage, read> buf: S;
+@vertex fn vs() -> @builtin(position) vec4<f32> {
+	let a = buf.m22 * vec2<f32>(1.0, 2.0);
+	let b = buf.m32 * vec3<f32>(1.0, 2.0, 3.0);
+	let c = buf.m42 * vec4<f32>(1.0, 2.0, 3.0, 4.0);
+	return vec4<f32>(a + b + c, buf.v.zw);
+}
+`
+	prog, err := wgsl.CompilePipeline(storageSrc)
+	if err != nil {
+		t.Fatalf("storage matCx2 should compile: %v", err)
+	}
+	if _, err := hlsl.CompilePipeline(prog.IR); err != nil {
+		t.Fatalf("hlsl.CompilePipeline storage matCx2: %v", err)
+	}
+	if _, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersion430); err != nil {
+		t.Fatalf("glsl.CompilePipeline storage matCx2: %v", err)
+	}
+	if _, err := msl.CompilePipeline(prog.IR); err != nil {
+		t.Fatalf("msl.CompilePipeline storage matCx2: %v", err)
+	}
+	if _, err := irwgsl.CompilePipeline(prog.IR); err != nil {
+		t.Fatalf("irwgsl.CompilePipeline storage matCx2: %v", err)
+	}
+}
