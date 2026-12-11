@@ -144,6 +144,7 @@ type Window struct {
 	// onEnd hears that the platform ended an overlay (OverlayOptions.OnEnd), under endOwner.
 	onEnd    func(OverlayEnd)
 	endOwner *Scope
+	devState devWindowTrack
 }
 
 type closingHandler struct {
@@ -183,6 +184,7 @@ func (cx *Scope) openWindow(opts WindowOptions, content func(cx *Scope) Node, ma
 			return w
 		}
 	}
+	devKey, devSnap := rt.restoreDevWindowState(&opts, main)
 	if opts.Width <= 0 || opts.Height <= 0 {
 		opts.Width, opts.Height = rt.windows.Width, rt.windows.Height
 	}
@@ -209,6 +211,7 @@ func (cx *Scope) openWindow(opts WindowOptions, content func(cx *Scope) Node, ma
 		}
 		rt.keyed[opts.Key] = w
 	}
+	w.attachDevWindowState(devKey, devSnap, opts.Hidden)
 	return w
 }
 

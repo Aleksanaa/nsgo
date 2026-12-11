@@ -1003,3 +1003,127 @@ func TestSoftwareGPUNeedsNoLinkedTranslator(t *testing.T) {
 		t.Fatalf("go run ./testdata/softgpucache: %v\n%s", err, out)
 	}
 }
+
+// TestReleaseBuildsExcludeDevReloadHandoff proves that production builds (without
+// the nsgodev tag) exclude all dev-reload, state-preservation, and handoff source
+// files, linker symbols, and endpoint/environment string literals across targets (#3767).
+func TestReleaseBuildsExcludeDevReloadHandoff(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+
+	// 1. Build-tag file exclusion: without nsgodev, no dev reload/state/handoff
+	// source file may compile on any target.
+	gatedFiles := []struct {
+		pkg       string
+		forbidden []string
+		required  []string
+		goosOnly  string
+	}{
+		{pkg: "internal/dev", forbidden: []string{"state.go", "client.go", "devtools.go"}, required: []string{"none.go"}},
+		{pkg: "internal/devtools", forbidden: []string{"state.go"}},
+		{pkg: "core", forbidden: []string{"devkeep_on.go"}, required: []string{"devkeep_off.go"}},
+		{pkg: "internal/platform/macos", forbidden: []string{"dev_window_frame.go"}, required: []string{"dev_window_frame_off.go"}, goosOnly: "darwin"},
+		{pkg: "internal/platform/windows", forbidden: []string{"dev_window_frame.go"}, required: []string{"dev_window_frame_off.go"}, goosOnly: "windows"},
+		{pkg: "internal/platform/linux", forbidden: []string{"dev_window_frame.go"}, required: []string{"dev_window_frame_off.go"}, goosOnly: "linux"},
+	}
+	for _, target := range linkTargets {
+		goos, goarch := target[0], target[1]
+		ctx := build.Default
+		ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = goos, goarch, false
+		ctx.BuildTags = nil
+		for _, g := range gatedFiles {
+			if g.goosOnly != "" && g.goosOnly != goos {
+				continue
+			}
+			dir := filepath.Join(moduleRoot, filepath.FromSlash(g.pkg))
+			p, err := ctx.ImportDir(dir, 0)
+			if err != nil {
+				t.Fatalf("ImportDir(%s, %s/%s): %v", g.pkg, goos, goarch, err)
+			}
+			for _, f := range g.forbidden {
+				if slices.Contains(p.GoFiles, f) {
+					t.Errorf("release build (%s/%s) compiled %s/%s", goos, goarch, g.pkg, f)
+				}
+			}
+			for _, f := range g.required {
+				if !slices.Contains(p.GoFiles, f) {
+					t.Errorf("release build (%s/%s) did not compile %s/%s", goos, goarch, g.pkg, f)
+				}
+			}
+		}
+	}
+
+	// 2. Linker symbol exclusion across all targets (and positive check under nsgodev
+	// so symbol name drift cannot silently turn this check into a no-op).
+	forbiddenSyms := []string{
+		modulePath + "/internal/dev.startDevState",
+		modulePath + "/internal/dev.startDevReady",
+		modulePath + "/internal/dev.ackHandoff",
+		modulePath + "/internal/dev.(*devStateWriter).flush",
+		modulePath + "/internal/devtools.LoadState",
+		modulePath + "/internal/devtools.WriteState",
+		modulePath + "/internal/devtools.ReadState",
+		modulePath + "/internal/devtools.FlushState",
+		modulePath + "/core.(*Tree).recordDevWindowState",
+		modulePath + "/core.(*runtime).restoreDevWindowState",
+		modulePath + "/internal/platform/macos.(*devWindowFrame).restore",
+		modulePath + "/internal/platform/windows.(*devWindowFrame).restore",
+		modulePath + "/internal/platform/linux.(*devWindowFrame).restore",
+	}
+	devPositiveSyms := []string{
+		modulePath + "/internal/dev.startDevState",
+		modulePath + "/internal/dev.startDevReady",
+	}
+	for _, target := range linkTargets {
+		t.Run("symbols_"+target[0]+"_"+target[1], func(t *testing.T) {
+			t.Parallel()
+			_, relSyms := linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/minimal", target[0], target[1], "")
+			for _, sym := range forbiddenSyms {
+				if relSyms[sym] {
+					t.Errorf("production build (%s/%s) links dev reload/handoff symbol %s", target[0], target[1], sym)
+				}
+			}
+			_, devSyms := linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/minimal", target[0], target[1], "nsgodev")
+			for _, sym := range devPositiveSyms {
+				if !devSyms[sym] {
+					t.Errorf("dev build (%s/%s) does not link %s; check symbol names", target[0], target[1], sym)
+				}
+			}
+		})
+	}
+
+	// 3. Binary payload check: build desktop production binaries and confirm zero
+	// dev-reload/handoff endpoint or environment strings appear in the output.
+	forbiddenStrings := []string{
+		"/_nsgo/state",
+		"/_nsgo/handoff",
+		"/_nsgo/ready",
+		"/_nsgo/metrics",
+		"NSGO_DEV_READY_ID",
+		"NSGO_DEV_WINDOW_FRAME_FILE",
+	}
+	for _, target := range [][2]string{{"darwin", "arm64"}, {"windows", "amd64"}, {"linux", "amd64"}} {
+		t.Run("binary_"+target[0]+"_"+target[1], func(t *testing.T) {
+			t.Parallel()
+			outBin := filepath.Join(t.TempDir(), "minimal")
+			linkedBuildSem <- struct{}{}
+			cmd := exec.Command("go", "build", "-p=2", "-buildvcs=false", "-ldflags=-s -w", "-o", outBin, moduleRoot+"/testdata/minimal")
+			cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=0", "GOFLAGS=")
+			out, err := cmd.CombinedOutput()
+			<-linkedBuildSem
+			if err != nil {
+				t.Fatalf("go build (%s/%s): %v\n%s", target[0], target[1], err, out)
+			}
+			raw, err := os.ReadFile(outBin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range forbiddenStrings {
+				if bytes.Contains(raw, []byte(s)) {
+					t.Errorf("production binary (%s/%s) contains dev reload/handoff string %q", target[0], target[1], s)
+				}
+			}
+		})
+	}
+}

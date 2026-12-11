@@ -15,6 +15,15 @@ var (
 	stateFlush   func()
 )
 
+// WindowStateEnabled reports whether an active dev state writer is installed,
+// meaning window state snapshots should be recorded and restored via /_nsgo/state.
+func WindowStateEnabled() bool {
+	stateMu.Lock()
+	enabled := stateOnWrite != nil
+	stateMu.Unlock()
+	return enabled
+}
+
 // LoadState replaces the in-memory dev state snapshot restored from the dev
 // server on startup. Passing nil or an empty map clears stored values.
 func LoadState(values map[string]json.RawMessage) {

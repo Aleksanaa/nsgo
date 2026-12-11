@@ -156,6 +156,13 @@ type project struct {
 	// rebuilds when no Go imports, embeds or manifests changed.
 	devListedPackages []licensePackage
 	devListedKey      string
+	// devGoFingerprint fingerprints Go sources, module files, catalogs, nsgo.yaml
+	// and //go:embed inputs for the current dev build so asset-only changes can
+	// update runtime resources without recompiling Go.
+	devGoFingerprint string
+	// devBuildMode records how the session built the current dev cycle:
+	// "full", "go-inplace", "go-staged" or "assets-only".
+	devBuildMode string
 }
 
 // openOutput reports whether nsgo build opens its output directory.

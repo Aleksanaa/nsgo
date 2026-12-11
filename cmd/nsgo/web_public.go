@@ -171,12 +171,63 @@ func webPublicFingerprint(p *project) string {
 	return b.String()
 }
 
-// Build each dev site from scratch: a failed rebuild leaves the current
-// site intact, and removing or moving a public file drops its old URL.
+func webDevWatch(p *project) string {
+	return webPublicFingerprint(p) + desktopResourcesInputs(p)
+}
+
+func webPublicFileSet(p *project) map[string]bool {
+	set := map[string]bool{}
+	root, err := p.openWebPublic()
+	if err != nil || root == nil {
+		return set
+	}
+	defer root.Close()
+	_ = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || rel == "." {
+			return nil
+		}
+		set[filepath.ToSlash(rel)] = true
+		return nil
+	})
+	return set
+}
+
+func webGeneratedFiles(dir string, p *project) []string {
+	skip := webPublicFileSet(p)
+	for _, rel := range desktopResourcesList(p) {
+		skip[rel] = true
+	}
+	var out []string
+	_ = filepath.WalkDir(dir, func(fp string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, fp)
+		if err != nil {
+			return nil
+		}
+		slashRel := filepath.ToSlash(rel)
+		if !skip[slashRel] {
+			out = append(out, slashRel)
+		}
+		return nil
+	})
+	return out
+}
+
+// Build each dev site in a fresh directory: a failed rebuild leaves the current
+// site intact, removing or moving a public/resource file drops its old URL, and
+// asset-only edits reuse the compiled Wasm and generated loader without
+// recompiling Go.
 func webDevBuildSession(opts devOptions) session {
-	var current string
+	var (
+		current        string
+		lastGoFP       string
+		lastDevEnv     string
+		generatedFiles []string
+	)
 	return session{
-		watch: webPublicFingerprint,
+		watch: webDevWatch,
 		build: func(ctx context.Context, p *project) error {
 			// The browser uses dev.env's addresses without rewriting them.
 			p.devEnv = devEnvQuery(opts.server.appEnvironment(), "")
@@ -184,10 +235,44 @@ func webDevBuildSession(opts devOptions) session {
 			if err != nil {
 				return err
 			}
+			if current != "" && p.devGoFingerprint != "" && p.devGoFingerprint == lastGoFP && p.devEnv == lastDevEnv && len(generatedFiles) > 0 {
+				stage(ctx, "syncing web assets")
+				copied := true
+				for _, rel := range generatedFiles {
+					if err := copyOrHardlinkFile(filepath.Join(current, filepath.FromSlash(rel)), filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
+						copied = false
+						break
+					}
+				}
+				if copied {
+					if err := copyResources(p, dir); err != nil {
+						os.RemoveAll(dir)
+						return err
+					}
+					if err := copyWebPublic(p, dir); err != nil {
+						os.RemoveAll(dir)
+						return err
+					}
+					opts.server.serve(dir)
+					os.RemoveAll(current)
+					current = dir
+					p.devBuildMode = "assets-only"
+					return nil
+				}
+				os.RemoveAll(dir)
+				dir, err = os.MkdirTemp("", "nsgo-dev-web-")
+				if err != nil {
+					return err
+				}
+			}
 			if err := buildWeb(ctx, p, dir, true); err != nil {
 				os.RemoveAll(dir)
 				return err
 			}
+			generatedFiles = webGeneratedFiles(dir, p)
+			lastGoFP = p.devGoFingerprint
+			lastDevEnv = p.devEnv
+			p.devBuildMode = "full"
 			opts.server.serve(dir)
 			os.RemoveAll(current)
 			current = dir

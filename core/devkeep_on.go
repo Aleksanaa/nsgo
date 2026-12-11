@@ -10,10 +10,110 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/devtools"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 type devKeepState struct {
 	navSeq map[string]int
+	winSeq map[string]int
+}
+
+type devWindowSnapshot struct {
+	Frame      WindowFrame `json:"frame"`
+	Maximized  bool        `json:"maximized,omitempty"`
+	FullScreen bool        `json:"fullScreen,omitempty"`
+}
+
+type devWindowTrack struct {
+	key  string
+	last devWindowSnapshot
+}
+
+const devMainWindowKey = "nsgo:win:main"
+
+// restoreDevWindowState restores a secondary window's last regular frame,
+// maximized and full-screen flags from /_nsgo/state when a dev state writer is
+// active. Main windows keep their platform pre-layout frame file while still
+// recording a primary snapshot under nsgo:win:main.
+func (rt *runtime) restoreDevWindowState(opts *WindowOptions, main bool) (string, devWindowSnapshot) {
+	if !devtools.WindowStateEnabled() {
+		return "", devWindowSnapshot{}
+	}
+	if main {
+		return devMainWindowKey, devWindowSnapshot{}
+	}
+	var key string
+	if opts.Key != "" {
+		key = "nsgo:win:key:" + opts.Key
+	} else {
+		base := "idx"
+		if opts.Title != "" {
+			base = "title:" + opts.Title
+		}
+		if rt.devKeep.winSeq == nil {
+			rt.devKeep.winSeq = map[string]int{}
+		}
+		idx := rt.devKeep.winSeq[base]
+		rt.devKeep.winSeq[base] = idx + 1
+		key = "nsgo:win:" + base + "#" + strconv.Itoa(idx)
+	}
+	raw, ok := devtools.ReadState(key)
+	if !ok {
+		return key, devWindowSnapshot{}
+	}
+	var saved devWindowSnapshot
+	if json.Unmarshal(raw, &saved) != nil || saved.Frame.Width <= 0 || saved.Frame.Height <= 0 {
+		return key, devWindowSnapshot{}
+	}
+	if saved.Frame.Move {
+		opts.Frame = saved.Frame
+	}
+	opts.Width, opts.Height = saved.Frame.Width, saved.Frame.Height
+	if saved.Maximized && !opts.Constraints.NoMaximize {
+		opts.Maximized = true
+	}
+	return key, saved
+}
+
+func (w *Window) attachDevWindowState(key string, saved devWindowSnapshot, hidden bool) {
+	if w == nil || key == "" {
+		return
+	}
+	w.devState.key = key
+	w.devState.last = saved
+	if saved.FullScreen && !hidden && key != devMainWindowKey {
+		w.command(driver.WindowCommand{Action: driver.WindowSetFullScreen, On: true})
+	}
+}
+
+func (t *Tree) recordDevWindowState(env Environment) {
+	if !devtools.WindowStateEnabled() || t == nil || t.window == nil || t.window.kind != driver.SurfaceWindow {
+		return
+	}
+	w := t.window
+	if w.devState.key == "" {
+		if t.id == 0 || w == t.rt.main {
+			w.devState.key = devMainWindowKey
+		} else {
+			return
+		}
+	}
+	if env.Minimized {
+		return
+	}
+	next := w.devState.last
+	next.Maximized = env.Maximized
+	next.FullScreen = env.FullScreen
+	if ((!env.FullScreen && !env.Maximized) || next.Frame.Width <= 0 || next.Frame.Height <= 0) && env.WindowFrame.Width > 0 && env.WindowFrame.Height > 0 {
+		next.Frame = env.WindowFrame
+	}
+	if next.Frame.Width <= 0 || next.Frame.Height <= 0 || next == w.devState.last {
+		return
+	}
+	w.devState.last = next
+	if raw, err := json.Marshal(next); err == nil {
+		devtools.WriteState(w.devState.key, raw)
+	}
 }
 
 var (

@@ -202,3 +202,151 @@ func TestDevReadySignalsOnceOnFirstViewBatch(t *testing.T) {
 		t.Fatalf("chained driver.Applied ran %d times, want 3", n)
 	}
 }
+
+func TestDevMultiWindowStateSnapshotOverHTTP(t *testing.T) {
+	var (
+		mu         sync.Mutex
+		state      = map[string]json.RawMessage{}
+		handoffCh  = make(chan string, 1)
+		handoffAck = make(chan string, 1)
+		stopServer = make(chan struct{})
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-NSGo-Token") != "win-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/_nsgo/state":
+			switch r.Method {
+			case http.MethodGet:
+				mu.Lock()
+				snap := make(map[string]json.RawMessage, len(state))
+				for k, v := range state {
+					snap[k] = append(json.RawMessage(nil), v...)
+				}
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(snap)
+			case http.MethodPost:
+				var incoming map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				mu.Lock()
+				for k, v := range incoming {
+					state[k] = append(json.RawMessage(nil), v...)
+				}
+				mu.Unlock()
+				w.WriteHeader(http.StatusNoContent)
+			}
+		case "/_nsgo/events":
+			w.Header().Set("Content-Type", "text/event-stream")
+			flusher, _ := w.(http.Flusher)
+			fmt.Fprint(w, "data: hello\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+			for {
+				select {
+				case id := <-handoffCh:
+					fmt.Fprintf(w, "data: handoff %s\n\n", id)
+					if flusher != nil {
+						flusher.Flush()
+					}
+				case <-stopServer:
+					return
+				case <-r.Context().Done():
+					return
+				}
+			}
+		case "/_nsgo/handoff":
+			handoffAck <- r.URL.Query().Get("id")
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer func() {
+		close(stopServer)
+		server.Close()
+	}()
+
+	prevToken := devtools.ServerToken
+	devtools.ServerToken = "win-token"
+	devtools.LoadState(nil)
+	handoffMu.Lock()
+	lastHandoff = ""
+	handoffMu.Unlock()
+	t.Cleanup(func() {
+		devtools.ServerToken = prevToken
+		devtools.SetStateWriter(nil, nil)
+		devtools.LoadState(nil)
+		handoffMu.Lock()
+		lastHandoff = ""
+		handoffMu.Unlock()
+	})
+
+	startDevState(server.URL)
+	go listenDev(server.URL, nil)
+
+	mainOpts := core.WindowOptions{Width: 800, Height: 600}
+	root1 := core.NewRoot(core.RootOptions{Post: func(func()) {}, Windows: &mainOpts})
+	tree1 := core.NewTree(root1, core.ApproxTextEngine{})
+	tree1.Mount(core.AppRoot(func(cx *core.Scope) {
+		cx.SetMainView(func(*core.Scope) core.Node { return core.View{} })
+		cx.OpenWindow(core.WindowOptions{Key: "palette", Title: "Palette", Width: 240, Height: 320}, func(*core.Scope) core.Node {
+			return core.View{}
+		})
+	}))
+	_ = tree1.Commit()
+	surfs1 := tree1.Surfaces()
+	if len(surfs1) != 2 {
+		t.Fatalf("run 1 surfaces = %d, want 2", len(surfs1))
+	}
+	wantMain := core.WindowFrame{X: 100, Y: 120, Width: 880, Height: 640, Move: true}
+	wantPalette := core.WindowFrame{X: 1020, Y: 150, Width: 300, Height: 480, Move: true}
+	surfs1[0].SetEnvironment(driver.Environment{WindowFrame: wantMain})
+	surfs1[1].SetEnvironment(driver.Environment{WindowFrame: wantPalette, Maximized: true})
+
+	handoffCh <- "h-win"
+	select {
+	case id := <-handoffAck:
+		if id != "h-win" {
+			t.Fatalf("handoff ack id = %q, want h-win", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for handoff ack")
+	}
+	root1.Dispose()
+
+	// Simulated restart: clear in-memory state and reload from dev server.
+	devtools.SetStateWriter(nil, nil)
+	devtools.LoadState(nil)
+	startDevState(server.URL)
+
+	root2 := core.NewRoot(core.RootOptions{Post: func(func()) {}, Windows: &mainOpts})
+	defer root2.Dispose()
+	tree2 := core.NewTree(root2, core.ApproxTextEngine{})
+	tree2.Mount(core.AppRoot(func(cx *core.Scope) {
+		cx.SetMainView(func(*core.Scope) core.Node { return core.View{} })
+		cx.OpenWindow(core.WindowOptions{Key: "palette", Title: "Palette", Width: 240, Height: 320}, func(*core.Scope) core.Node {
+			return core.View{}
+		})
+	}))
+	batch := tree2.Commit()
+	if batch == nil {
+		t.Fatal("run 2 commit returned nil batch")
+	}
+	var opened []*driver.SurfaceConfig
+	for i := range batch.Items {
+		if batch.Items[i].Kind == driver.ItemOpenSurface {
+			opened = append(opened, batch.Items[i].Surface())
+		}
+	}
+	if len(opened) != 2 {
+		t.Fatalf("run 2 opened surfaces = %d, want 2", len(opened))
+	}
+	if opened[1].Frame != wantPalette || !opened[1].Maximized {
+		t.Fatalf("restored secondary window = %+v, want frame %+v maximized=true", opened[1], wantPalette)
+	}
+}

@@ -11,7 +11,7 @@ import (
 )
 
 // devClientSymbols are functions only the dev client has, which nsgo dev's builds link with the nsgodev tag; small ones the compiler inlines are left out, as they leave no symbol.
-var devClientSymbols = []string{"internal/dev.startDevTools", "internal/dev.runDevCommand", "internal/dev.listenDevTools", "internal/dev.traceTo", "internal/dev.parseDevLayout", "internal/dev.receiveRuntimeProfile", "internal/dev.startDevState", "internal/dev.startDevReady"}
+var devClientSymbols = []string{"internal/dev.startDevTools", "internal/dev.runDevCommand", "internal/dev.listenDevTools", "internal/dev.traceTo", "internal/dev.parseDevLayout", "internal/dev.receiveRuntimeProfile", "internal/dev.startDevState", "internal/dev.startDevReady", "internal/dev.ackHandoff"}
 
 // devOverlaySymbols are functions of DevTools' overlay in core, the layout audit's among them, which only the dev client mounts (core.UpdateHighlights).
 var devOverlaySymbols = []string{"core.(*Tree).mountHighlights", "core.(*Tree).auditBoxes", "core.paintAudit", "core.(*layoutAudit).readout", "(*Tree).keepAudit"}
@@ -27,6 +27,7 @@ func TestReleaseBuildsLinkNoDevClient(t *testing.T) {
 	dir := t.TempDir()
 	type buildResult struct {
 		out string
+		bin []byte
 		err error
 	}
 	buildSymbols := func(tags string) buildResult {
@@ -44,7 +45,11 @@ func TestReleaseBuildsLinkNoDevClient(t *testing.T) {
 		if err != nil {
 			return buildResult{err: fmt.Errorf("go tool nm: %v", err)}
 		}
-		return buildResult{out: string(out)}
+		raw, err := os.ReadFile(bin)
+		if err != nil {
+			return buildResult{err: fmt.Errorf("read built binary: %v", err)}
+		}
+		return buildResult{out: string(out), bin: raw}
 	}
 	relCh := make(chan buildResult, 1)
 	go func() { relCh <- buildSymbols("") }()
@@ -64,6 +69,11 @@ func TestReleaseBuildsLinkNoDevClient(t *testing.T) {
 		}
 		if !strings.Contains(dev, s) {
 			t.Errorf("a dev build lacks %s, so this test reads the wrong names", s)
+		}
+	}
+	for _, token := range []string{"/_nsgo/state", "/_nsgo/handoff", "/_nsgo/ready", "/_nsgo/metrics", "NSGO_DEV_READY_ID", "NSGO_DEV_WINDOW_FRAME_FILE"} {
+		if strings.Contains(string(relRes.bin), token) {
+			t.Errorf("a release build binary contains dev reload/handoff string %q", token)
 		}
 	}
 }

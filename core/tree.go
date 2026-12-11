@@ -1357,6 +1357,7 @@ func (t *Tree) SetEnvironment(env Environment) {
 	if environmentNeedsFullRound(previous, env) {
 		t.markAll()
 	}
+	t.recordDevWindowState(env)
 }
 
 // environmentNeedsFullRound reports whether env changes from previous in a field that resolving or emitting the tree reads directly. The fields below reach only what reads their Env signals (#178).

@@ -15,26 +15,53 @@ import (
 
 // macDevBundle tracks the last full macOS .app bundle built during a dev
 // session so Go-only edits can replace Contents/MacOS/<name> and re-sign in
-// place instead of wiping and rebuilding the whole bundle.
+// place, and asset-only edits can sync Contents/Resources and re-sign without
+// recompiling Go.
 type macDevBundle struct {
 	dir, name, id, arch string
-	bundleInputs        string
+	configInputs        string
+	resourcesInputs     string
 	nativeInputs        string
+	goInputs            string
+	resourceFiles       []string
 }
 
-// build updates the existing .app bundle in place when only Go code changed,
-// falling back to a full buildMacApp rebuild when bundle inputs, native
-// libraries, commands or bundle files changed.
+// build updates the existing .app bundle in place when only Go code or runtime
+// resources changed, falling back to a full buildMacApp rebuild when bundle
+// metadata, icons, catalogs, native libraries, commands or bundle files changed.
 func (b *macDevBundle) build(ctx context.Context, p *project, dir, arch string) (inPlace bool, err error) {
-	bundleInputs := macBundleInputs(p)
+	configInputs := macConfigInputs(p)
+	resourcesInputs := desktopResourcesInputs(p)
 	app := filepath.Join(dir, p.Name+".app")
 	if len(p.Commands) == 0 && len(p.quickLookExtensions()) == 0 &&
 		b.dir == dir && b.name == p.Name && b.id == p.ID && b.arch == arch &&
-		b.bundleInputs == bundleInputs &&
+		b.configInputs == configInputs &&
 		macAppBundleReady(app, p.Name) {
 		nativeInputs, nativeErr := macNativeInputs(ctx, p, arch)
 		if nativeErr != nil || nativeInputs == b.nativeInputs {
-			return true, updateMacAppBinary(ctx, p, app, arch)
+			if p.devGoFingerprint != "" && p.devGoFingerprint == b.goInputs && resourcesInputs != b.resourcesInputs {
+				stage(ctx, "syncing resources")
+				nextFiles, err := syncCopiedResources(p, filepath.Join(app, "Contents", "Resources"), b.resourceFiles)
+				if err != nil {
+					return false, err
+				}
+				stage(ctx, "signing")
+				if err := run(ctx, "codesign", "--force", "--sign", "-", app); err != nil {
+					return false, err
+				}
+				b.resourcesInputs = resourcesInputs
+				b.resourceFiles = nextFiles
+				p.devBuildMode = "assets-only"
+				return true, nil
+			}
+			if resourcesInputs == b.resourcesInputs {
+				if err := updateMacAppBinary(ctx, p, app, arch); err != nil {
+					return true, err
+				}
+				b.goInputs = p.devGoFingerprint
+				p.devBuildMode = "go-inplace"
+				return true, nil
+			}
 		}
 	}
 	os.RemoveAll(dir)
@@ -59,13 +86,17 @@ func (b *macDevBundle) build(ctx context.Context, p *project, dir, arch string) 
 	}
 	nativeInputs, _ := macNativeInputs(ctx, p, arch)
 	*b = macDevBundle{
-		dir:          dir,
-		name:         p.Name,
-		id:           p.ID,
-		arch:         arch,
-		bundleInputs: bundleInputs,
-		nativeInputs: nativeInputs,
+		dir:             dir,
+		name:            p.Name,
+		id:              p.ID,
+		arch:            arch,
+		configInputs:    configInputs,
+		resourcesInputs: resourcesInputs,
+		nativeInputs:    nativeInputs,
+		goInputs:        p.devGoFingerprint,
+		resourceFiles:   desktopResourcesList(p),
 	}
+	p.devBuildMode = "full"
 	return false, nil
 }
 
@@ -119,16 +150,22 @@ func updateMacAppBinary(ctx context.Context, p *project, app, arch string) error
 	return run(ctx, "codesign", "--force", "--sign", "-", app)
 }
 
-// macBundleInputs fingerprints the non-Go inputs that affect a macOS .app
+// macBundleInputs fingerprints all non-Go inputs that affect a macOS .app
 // bundle outside Contents/MacOS/<name>: nsgo.yaml, resources, icons, file-type
 // icons, localization catalogs and project metadata.
 func macBundleInputs(p *project) string {
+	return macConfigInputs(p) + desktopResourcesInputs(p)
+}
+
+// macConfigInputs fingerprints non-Go, non-resources inputs for a macOS .app
+// bundle (nsgo.yaml, icons, file-type icons, localization catalogs and metadata).
+func macConfigInputs(p *project) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "meta %q %q %q %t %t %d\n", p.Name, p.ID, p.Version, p.Release, p.devDebug, len(p.Commands))
 	if data, err := os.ReadFile(filepath.Join(p.Dir, "nsgo.yaml")); err == nil {
 		fmt.Fprintf(&b, "nsgo.yaml %x\n", sha256.Sum256(data))
 	}
-	paths := []string{filepath.Join(p.Dir, resourcesDir)}
+	var paths []string
 	for _, name := range []string{"AppIcon.icon", "AppIcon-dev.icon", "Icon.icns", "Icon-dev.icns", "Icon.png", "Icon-dev.png"} {
 		paths = append(paths, filepath.Join(p.Dir, assetsDir, name))
 	}
