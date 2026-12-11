@@ -386,7 +386,8 @@ const (
 	// ItemGPU configures a KindGPU view's swapchain color/depth formats and sample count (GPU).
 	ItemGPU
 	// ItemSavePreflightAnswer answers EventSavePreflight Count. On permits
-	// the write and Value holds the reason for a refusal.
+	// the write, Value holds the reason for a refusal, and Data carries an
+	// optional uint32 attempt number when non-zero.
 	ItemSavePreflightAnswer
 	// ItemSaveFilePreflight is ItemSaveFile with preflight on Android's pipe.
 	// It keeps the existing save item's wire format unchanged.

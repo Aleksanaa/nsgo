@@ -870,6 +870,9 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	}
 	attach(tree, p)
 	mount := func(s *surface, b *driver.MountBatch) error {
+		if opts.CheckCommits {
+			validateMountBatch(b)
+		}
 		before := s.remount
 		s.remount = nil
 		for _, reset := range before {

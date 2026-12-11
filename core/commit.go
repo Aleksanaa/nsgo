@@ -186,6 +186,9 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.devNative.pending = false
 	}
 	t.layoutAnim = nil
+	if t.rt.checkCommits {
+		validateCommitBatch(b)
+	}
 	if devtools.Available {
 		if f := t.follower; f != nil {
 			f.Batch(b)
