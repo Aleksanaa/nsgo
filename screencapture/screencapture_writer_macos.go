@@ -197,6 +197,12 @@ func (w *macVideoWriter) appendPixelBuffer(pixelBuf uintptr, pts time.Duration) 
 	if w.closed {
 		return nil
 	}
+	if w.writerErr != nil {
+		return w.writerErr
+	}
+	if w.writer == 0 {
+		return nil
+	}
 
 	var rel time.Duration
 	if !w.hasStartPTS {
@@ -230,11 +236,33 @@ func (w *macVideoWriter) appendPixelBuffer(pixelBuf uintptr, pts time.Duration) 
 	return err
 }
 
+func writerStatusError(writer objc.ID, status int, prefix string) error {
+	errObj := writer.Send(sel("error"))
+	if errObj != 0 {
+		return fmt.Errorf("%s: %s", prefix, nsErrorMessage(errObj))
+	}
+	switch status {
+	case avAssetWriterStatusCancelled:
+		return fmt.Errorf("%s: writer cancelled", prefix)
+	case avAssetWriterStatusFailed:
+		return fmt.Errorf("%s: unknown error", prefix)
+	default:
+		return fmt.Errorf("%s: writer status %d", prefix, status)
+	}
+}
+
 // appendLocked starts the writer session on the first frame and appends
 // pixelBuf at rel; w.mu must be held.
 func (w *macVideoWriter) appendLocked(pixelBuf uintptr, rel time.Duration) error {
+	if w.writer == 0 {
+		return nil
+	}
 	var err error
 	withAutoreleasePool(func() {
+		if status := objc.Send[int](w.writer, sel("status")); status != avAssetWriterStatusWriting {
+			err = writerStatusError(w.writer, status, "screencapture: video encode failed")
+			return
+		}
 		if !w.sessionStarted {
 			w.writer.Send(sel("startSessionAtSourceTime:"), cmTimeNs(0))
 			w.sessionStarted = true
@@ -243,6 +271,9 @@ func (w *macVideoWriter) appendLocked(pixelBuf uintptr, rel time.Duration) error
 			// For real-time streams drop the frame when encoder is backpressured;
 			// non-realtime (test) callers spin briefly until ready.
 			if w.keepalive {
+				if status := objc.Send[int](w.writer, sel("status")); status != avAssetWriterStatusWriting {
+					err = writerStatusError(w.writer, status, "screencapture: video encode failed")
+				}
 				return
 			}
 			for range 2000 {
@@ -251,15 +282,22 @@ func (w *macVideoWriter) appendLocked(pixelBuf uintptr, rel time.Duration) error
 				}
 				time.Sleep(time.Millisecond)
 			}
+			if status := objc.Send[int](w.writer, sel("status")); status != avAssetWriterStatusWriting {
+				err = writerStatusError(w.writer, status, "screencapture: video encode failed")
+				return
+			}
 			if !objc.Send[bool](w.input, sel("isReadyForMoreMediaData")) {
 				return
 			}
 		}
+		if status := objc.Send[int](w.writer, sel("status")); status != avAssetWriterStatusWriting {
+			err = writerStatusError(w.writer, status, "screencapture: video encode failed")
+			return
+		}
 		ok := objc.Send[bool](w.adaptor, sel("appendPixelBuffer:withPresentationTime:"), pixelBuf, cmTimeNs(rel))
 		if !ok {
-			if objc.Send[int](w.writer, sel("status")) == avAssetWriterStatusFailed {
-				errObj := w.writer.Send(sel("error"))
-				err = fmt.Errorf("screencapture: video encode failed: %s", nsErrorMessage(errObj))
+			if status := objc.Send[int](w.writer, sel("status")); status != avAssetWriterStatusWriting {
+				err = writerStatusError(w.writer, status, "screencapture: video encode failed")
 			}
 			return
 		}
@@ -282,7 +320,11 @@ func (w *macVideoWriter) runKeepalive() {
 			return
 		case <-ticker.C:
 			w.mu.Lock()
-			if w.closed || !w.sessionStarted || w.lastPixelBuf == 0 {
+			if w.closed || w.writerErr != nil {
+				w.mu.Unlock()
+				return
+			}
+			if !w.sessionStarted || w.lastPixelBuf == 0 {
 				w.mu.Unlock()
 				continue
 			}
@@ -326,10 +368,18 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 
 	w.mu.Lock()
 	w.closed = true
-	if w.keepalive && w.sessionStarted && w.lastPixelBuf != 0 {
+	if w.keepalive && w.sessionStarted && w.lastPixelBuf != 0 && w.writerErr == nil && w.writer != 0 {
 		endRel := time.Since(w.startWall)
 		if endRel > w.lastPTS+2*time.Millisecond {
-			_ = w.appendLocked(w.lastPixelBuf, endRel)
+			var status int
+			withAutoreleasePool(func() {
+				status = objc.Send[int](w.writer, sel("status"))
+			})
+			if status == avAssetWriterStatusWriting {
+				if err := w.appendLocked(w.lastPixelBuf, endRel); err != nil {
+					w.writerErr = err
+				}
+			}
 		}
 	}
 	sessionStarted := w.sessionStarted
@@ -348,7 +398,10 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 	w.mu.Unlock()
 
 	if writer == 0 {
-		return Recording{}, cause
+		if cause != nil {
+			return Recording{}, cause
+		}
+		return Recording{}, writerErr
 	}
 
 	var rec Recording
@@ -364,7 +417,34 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 			writer.Send(selRelease)
 		}()
 
-		if !sessionStarted || frames == 0 {
+		failFinalize := func(status int) {
+			os.Remove(w.tempPath)
+			if writerErr == nil {
+				writerErr = writerStatusError(writer, status, "screencapture: AVAssetWriter failed to finalize")
+				w.mu.Lock()
+				if w.writerErr == nil {
+					w.writerErr = writerErr
+				}
+				w.mu.Unlock()
+			}
+			if cause != nil {
+				finishErr = cause
+			} else {
+				finishErr = writerErr
+			}
+		}
+
+		// AVAssetWriter forbids endSessionAtSourceTime: and
+		// finishWritingWithCompletionHandler: unless status is Writing;
+		// calling them on a Failed/Cancelled/Unknown writer throws an
+		// uncaught NSInternalInconsistencyException across purego.
+		status := objc.Send[int](writer, sel("status"))
+		if status != avAssetWriterStatusWriting {
+			failFinalize(status)
+			return
+		}
+
+		if !sessionStarted || frames == 0 || writerErr != nil {
 			writer.Send(sel("cancelWriting"))
 			os.Remove(w.tempPath)
 			if cause != nil {
@@ -376,7 +456,15 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 		}
 
 		input.Send(sel("markAsFinished"))
+		if status = objc.Send[int](writer, sel("status")); status != avAssetWriterStatusWriting {
+			failFinalize(status)
+			return
+		}
 		writer.Send(sel("endSessionAtSourceTime:"), cmTimeNs(duration))
+		if status = objc.Send[int](writer, sel("status")); status != avAssetWriterStatusWriting {
+			failFinalize(status)
+			return
+		}
 
 		doneCh := make(chan struct{})
 		block := objcblock.New(func(_ objc.Block) {
@@ -386,17 +474,9 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 		block.Release()
 		<-doneCh
 
-		status := objc.Send[int](writer, sel("status"))
+		status = objc.Send[int](writer, sel("status"))
 		if status != avAssetWriterStatusCompleted {
-			errObj := writer.Send(sel("error"))
-			os.Remove(w.tempPath)
-			if cause != nil {
-				finishErr = cause
-			} else if writerErr != nil {
-				finishErr = writerErr
-			} else {
-				finishErr = fmt.Errorf("screencapture: AVAssetWriter failed to finalize: %s", nsErrorMessage(errObj))
-			}
+			failFinalize(status)
 			return
 		}
 
