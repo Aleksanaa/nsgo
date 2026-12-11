@@ -1,7 +1,5 @@
 package cldr
 
-import "strings"
-
 // Regional is how a locale's region reads weeks, times and measures,
 // as CLDR 48's supplemental data has it, Intl's names for its values:
 // FirstDayOfWeek 1 for Monday to 7 for Sunday (ISO 8601), HourCycle
@@ -97,24 +95,19 @@ func cycleOf(letter byte) string {
 
 // hourOf is the hour letter of a -u-hc- value in locale, 0 for none.
 func hourOf(locale string) byte {
-	_, ext, ok := strings.Cut(strings.ToLower(locale), "-u-")
+	t, ok := ParseTag(locale)
 	if !ok {
 		return 0
 	}
-	keys := strings.Split(ext, "-")
-	for i, k := range keys {
-		if k == "hc" && i+1 < len(keys) {
-			switch keys[i+1] {
-			case "h11":
-				return 'K'
-			case "h12":
-				return 'h'
-			case "h23":
-				return 'H'
-			case "h24":
-				return 'k'
-			}
-		}
+	switch t.TypeForKey("hc") {
+	case "h11":
+		return 'K'
+	case "h12":
+		return 'h'
+	case "h23":
+		return 'H'
+	case "h24":
+		return 'k'
 	}
 	return 0
 }

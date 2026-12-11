@@ -77,6 +77,66 @@ func TestPlural(t *testing.T) {
 	}
 }
 
+func TestPluralNonFinite(t *testing.T) {
+	langs := []string{"en", "fr", "es", "it", "pt", "ca", "ru", "pl", "uk", "be", "lv", "fil", "tl", "ka", "cy", "ar", "zh-Hans"}
+	values := []float64{math.NaN(), math.Inf(1), math.Inf(-1)}
+	for _, lang := range langs {
+		for _, n := range values {
+			if got := i18n.Cardinal(lang, n); got != i18n.Other {
+				t.Errorf("Cardinal(%q, %v) = %v, want other", lang, n, got)
+			}
+			if got := i18n.Ordinal(lang, n); got != i18n.Other {
+				t.Errorf("Ordinal(%q, %v) = %v, want other", lang, n, got)
+			}
+		}
+	}
+}
+
+func TestRegional(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		locale   string
+		settings core.LocaleSettings
+		want     i18n.RegionalSettings
+	}{
+		{
+			name:     "preserves script on zh-Hant-TW with US region",
+			locale:   "zh-Hant-TW",
+			settings: core.LocaleSettings{Region: "US"},
+			want:     i18n.RegionalSettings{FirstDayOfWeek: 7, HourCycle: "h12", MeasurementSystem: "us", TemperatureUnit: "fahrenheit"},
+		},
+		{
+			name:     "handles underscore locale en_US with GB region",
+			locale:   "en_US",
+			settings: core.LocaleSettings{Region: "GB"},
+			want:     i18n.RegionalSettings{FirstDayOfWeek: 1, HourCycle: "h23", MeasurementSystem: "uk", TemperatureUnit: "celsius"},
+		},
+		{
+			name:     "preserves unicode extensions when replacing region",
+			locale:   "en-US-u-fw-mon-mu-celsius",
+			settings: core.LocaleSettings{Region: "US"},
+			want:     i18n.RegionalSettings{FirstDayOfWeek: 1, HourCycle: "h12", MeasurementSystem: "us", TemperatureUnit: "celsius"},
+		},
+		{
+			name:     "malformed locale falls back to und with region",
+			locale:   "not a tag!",
+			settings: core.LocaleSettings{Region: "GB"},
+			want:     i18n.RegionalSettings{FirstDayOfWeek: 1, HourCycle: "h23", MeasurementSystem: "uk", TemperatureUnit: "celsius"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var got i18n.RegionalSettings
+			nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				got = i18n.Regional(cx)
+				return core.View{}
+			}, nsgotest.Environment(core.Environment{Locale: c.locale, LocaleSettings: c.settings}))
+			if got != c.want {
+				t.Errorf("Regional(locale=%q, settings=%+v) = %+v, want %+v", c.locale, c.settings, got, c.want)
+			}
+		})
+	}
+}
+
 func TestFormat(t *testing.T) {
 	day := time.Date(2026, 1, 5, 13, 7, 0, 0, time.UTC)
 	for _, c := range []struct{ got, want string }{

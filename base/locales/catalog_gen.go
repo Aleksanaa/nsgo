@@ -5,7 +5,10 @@ package locales
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
+	"maps"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -72,7 +75,9 @@ type Translation struct {
 	ListResults         func(n int) string
 }
 
-var supplied = map[string]Translation{}
+var supplyMu sync.Mutex
+
+var supplied atomic.Pointer[map[string]Translation]
 
 // The indexes of the messages without arguments in the tables.
 const (
@@ -222,7 +227,7 @@ func texts(lang string) *i18n.Texts {
 
 // suppliedTexts are the messages without arguments other packages
 // supply, by language and index.
-var suppliedTexts = map[string]*[numTexts]string{}
+var suppliedTexts atomic.Pointer[map[string]*[numTexts]string]
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
@@ -232,9 +237,12 @@ func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
 	}
+	st := suppliedTexts.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if t := suppliedTexts[lang]; t != nil && t[i] != "" {
-			return t[i]
+		if st != nil {
+			if t := (*st)[lang]; t != nil && t[i] != "" {
+				return t[i]
+			}
 		}
 		if lang == "" {
 			return textsEn.At(i)
@@ -259,19 +267,32 @@ func textFor(cx *core.Scope, i int) string {
 // nsgo writes the calls, in the package that supplies them, which runs
 // them as it initializes.
 func Supply(lang string, t Translation) {
+	supplyMu.Lock()
+	defer supplyMu.Unlock()
 	if len(t.Texts) > 0 {
-		st := suppliedTexts[lang]
-		if st == nil {
-			st = new([numTexts]string)
-			suppliedTexts[lang] = st
+		next := map[string]*[numTexts]string{}
+		if old := suppliedTexts.Load(); old != nil {
+			next = make(map[string]*[numTexts]string, len(*old)+1)
+			maps.Copy(next, *old)
+		}
+		var st [numTexts]string
+		if prev := next[lang]; prev != nil {
+			st = *prev
 		}
 		for i, key := range keyOfText {
 			if s, ok := t.Texts[key]; ok {
 				st[i] = s
 			}
 		}
+		next[lang] = &st
+		suppliedTexts.Store(&next)
 	}
-	s := supplied[lang]
+	next := map[string]Translation{}
+	if old := supplied.Load(); old != nil {
+		next = make(map[string]Translation, len(*old)+1)
+		maps.Copy(next, *old)
+	}
+	s := next[lang]
 	if t.SortBy != nil {
 		s.SortBy = t.SortBy
 	}
@@ -302,7 +323,8 @@ func Supply(lang string, t Translation) {
 	if t.ListResults != nil {
 		s.ListResults = t.ListResults
 	}
-	supplied[lang] = s
+	next[lang] = s
+	supplied.Store(&next)
 	Catalog.Add(lang)
 }
 
@@ -326,9 +348,12 @@ func (msgs Messages) SortBy(column string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SortBy(column))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SortBy; f != nil {
-			return f(column)
+		if s != nil {
+			if f := (*s)[lang].SortBy; f != nil {
+				return f(column)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -350,9 +375,12 @@ func (msgs Messages) DiffUnchangedLines(n int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffUnchangedLines(n))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DiffUnchangedLines; f != nil {
-			return f(n)
+		if s != nil {
+			if f := (*s)[lang].DiffUnchangedLines; f != nil {
+				return f(n)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -661,9 +689,12 @@ func (msgs Messages) CalendarMonth(d time.Time) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CalendarMonth(d))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CalendarMonth; f != nil {
-			return f(msgs.hc, d)
+		if s != nil {
+			if f := (*s)[lang].CalendarMonth; f != nil {
+				return f(msgs.hc, d)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -685,9 +716,12 @@ func (msgs Messages) CalendarMonthName(d time.Time) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CalendarMonthName(d))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CalendarMonthName; f != nil {
-			return f(msgs.hc, d)
+		if s != nil {
+			if f := (*s)[lang].CalendarMonthName; f != nil {
+				return f(msgs.hc, d)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -709,9 +743,12 @@ func (msgs Messages) CalendarWeekday(d time.Time) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CalendarWeekday(d))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CalendarWeekday; f != nil {
-			return f(msgs.hc, d)
+		if s != nil {
+			if f := (*s)[lang].CalendarWeekday; f != nil {
+				return f(msgs.hc, d)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -733,9 +770,12 @@ func (msgs Messages) CalendarWeekdayName(d time.Time) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CalendarWeekdayName(d))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CalendarWeekdayName; f != nil {
-			return f(msgs.hc, d)
+		if s != nil {
+			if f := (*s)[lang].CalendarWeekdayName; f != nil {
+				return f(msgs.hc, d)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -757,9 +797,12 @@ func (msgs Messages) CalendarDay(d time.Time) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CalendarDay(d))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CalendarDay; f != nil {
-			return f(msgs.hc, d)
+		if s != nil {
+			if f := (*s)[lang].CalendarDay; f != nil {
+				return f(msgs.hc, d)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -790,9 +833,12 @@ func (msgs Messages) FlowLabel(nodes int, edges int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FlowLabel(nodes, edges))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].FlowLabel; f != nil {
-			return f(nodes, edges)
+		if s != nil {
+			if f := (*s)[lang].FlowLabel; f != nil {
+				return f(nodes, edges)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -1036,9 +1082,12 @@ func (msgs Messages) RatingValue(value string, max_ int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RatingValue(value, max_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].RatingValue; f != nil {
-			return f(value, max_)
+		if s != nil {
+			if f := (*s)[lang].RatingValue; f != nil {
+				return f(value, max_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -1060,9 +1109,12 @@ func (msgs Messages) ListResults(n int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ListResults(n))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ListResults; f != nil {
-			return f(n)
+		if s != nil {
+			if f := (*s)[lang].ListResults; f != nil {
+				return f(n)
+			}
 		}
 		switch lang {
 		case "", "en":

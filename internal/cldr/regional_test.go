@@ -92,3 +92,49 @@ func TestHourCyclesAcrossLanguages(t *testing.T) {
 		t.Errorf("zh-CN in its own cycle wrote %q, not %q", a, b)
 	}
 }
+
+func TestHourOf(t *testing.T) {
+	for _, c := range []struct {
+		locale string
+		want   byte
+	}{
+		{"en-US-u-ca-gregory-x-hc-h23", 0},
+		{"en-US-x-hc-h23", 0},
+		{"en-US-x-u-hc-h23", 0},
+		{"en-US-u-hc-h23", 'H'},
+		{"en_US_u_hc_h23", 'H'},
+		{"en-US-u-ca-gregory-hc-h12-x-hc-h23", 'h'},
+		{"en-US-u-hc-h11", 'K'},
+		{"en-US-u-hc-h24", 'k'},
+		{"en-US", 0},
+		{"", 0},
+	} {
+		if got := hourOf(c.locale); got != c.want {
+			t.Errorf("hourOf(%q) = %q, want %q", c.locale, got, c.want)
+		}
+	}
+	at := time.Date(2026, 1, 5, 13, 7, 0, 0, time.UTC)
+	if got := FormatDate("en-US-u-ca-gregory-x-hc-h23", at, DateOptions{Time: ShortStyle}); got != "1:07 PM" {
+		t.Errorf("FormatDate with private-use -x-hc-h23 = %q, want %q", got, "1:07 PM")
+	}
+}
+
+func TestTagString(t *testing.T) {
+	for _, c := range []struct {
+		in, region, want string
+	}{
+		{"zh-Hant-TW", "US", "zh-Hant-US"},
+		{"en_US", "GB", "en-GB"},
+		{"en-US-u-fw-mon-mu-celsius", "GB", "en-GB-u-fw-mon-mu-celsius"},
+		{"zh_Hant_TW_u_hc_h23", "US", "zh-Hant-US-u-hc-h23"},
+	} {
+		tag, ok := ParseTag(c.in)
+		if !ok {
+			t.Fatalf("ParseTag(%q) failed", c.in)
+		}
+		tag.Region = c.region
+		if got := tag.String(); got != c.want {
+			t.Errorf("Tag(%q with Region=%q).String() = %q, want %q", c.in, c.region, got, c.want)
+		}
+	}
+}

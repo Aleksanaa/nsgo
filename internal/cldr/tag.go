@@ -77,7 +77,19 @@ func ParseTag(s string) (Tag, bool) {
 				}
 				continue
 			}
-			// Skip other singleton extensions (-x-, -t-, etc.).
+			if ext == "x" {
+				if i >= len(parts) {
+					return Tag{}, false
+				}
+				for i < len(parts) {
+					if parts[i] == "" || len(parts[i]) > 8 || !isASCIIAlnum(parts[i]) {
+						return Tag{}, false
+					}
+					i++
+				}
+				break
+			}
+			// Skip other singleton extensions (-t-, etc.).
 			for i < len(parts) && len(parts[i]) > 1 {
 				if !isASCIIAlnum(parts[i]) {
 					return Tag{}, false
@@ -93,6 +105,41 @@ func ParseTag(s string) (Tag, bool) {
 		i++
 	}
 	return t, true
+}
+
+// String formats t as a canonical BCP 47 tag.
+func (t Tag) String() string {
+	lang := t.Lang
+	if lang == "" {
+		lang = "und"
+	}
+	var b strings.Builder
+	b.WriteString(lang)
+	if t.Script != "" {
+		b.WriteByte('-')
+		b.WriteString(t.Script)
+	}
+	if t.Region != "" {
+		b.WriteByte('-')
+		b.WriteString(t.Region)
+	}
+	if len(t.Ext) > 0 {
+		keys := make([]string, 0, len(t.Ext))
+		for k := range t.Ext {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		b.WriteString("-u")
+		for _, k := range keys {
+			b.WriteByte('-')
+			b.WriteString(k)
+			if v := t.Ext[k]; v != "" {
+				b.WriteByte('-')
+				b.WriteString(v)
+			}
+		}
+	}
+	return b.String()
 }
 
 // TypeForKey returns the value of Unicode extension key k (e.g. "hc", "fw").

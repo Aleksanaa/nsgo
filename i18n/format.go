@@ -212,11 +212,12 @@ func Regional(cx *core.Scope) RegionalSettings {
 	locale, s := env.Locale(), env.LocaleSettings()
 	if s.Region != "" {
 		// The language's, in the region whose formats the user chose.
-		lang, _, _ := strings.Cut(locale, "-")
-		if lang == "" {
-			lang = "und"
+		t, ok := cldr.ParseTag(locale)
+		if !ok {
+			t = cldr.Tag{Lang: "und"}
 		}
-		locale = lang + "-" + s.Region
+		t.Region = strings.ToUpper(s.Region)
+		locale = t.String()
 	}
 	r := cldr.RegionalOf(locale)
 	if s.FirstDayOfWeek >= 1 && s.FirstDayOfWeek <= 7 {

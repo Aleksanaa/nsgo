@@ -245,12 +245,20 @@ func parsePattern(p string) []item {
 				i += 2
 				continue
 			}
-			end := strings.IndexByte(p[i+1:], '\'')
-			if end < 0 {
-				end = len(p) - i - 1
+			i++
+			for i < len(p) {
+				if p[i] == '\'' {
+					if i+1 < len(p) && p[i+1] == '\'' {
+						text.WriteByte('\'')
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
+				text.WriteByte(p[i])
+				i++
 			}
-			text.WriteString(strings.ReplaceAll(p[i+1:i+1+end], "''", "'"))
-			i += end + 2
 		case 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z':
 			flush()
 			n := 1

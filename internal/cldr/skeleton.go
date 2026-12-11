@@ -228,9 +228,9 @@ func fit(pattern string, want, have *fields, localHour bool) string {
 // quote quotes text that holds letters or apostrophes for a pattern.
 func quote(s string) string {
 	if !strings.ContainsFunc(s, func(r rune) bool {
-		return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || r == '\''
+		return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z'
 	}) {
-		return s
+		return strings.ReplaceAll(s, "'", "''")
 	}
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }

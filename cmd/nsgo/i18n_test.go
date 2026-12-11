@@ -243,6 +243,7 @@ github.com/nsgo-dev/nsgo/base/locales:
 		"app_test.go": `package app
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -358,6 +359,45 @@ func TestKeyLabelInGermanApp(t *testing.T) {
 	}, nsgotest.Environment(core.Environment{OS: core.OSWindows, Locale: "de-DE"}))
 	if winSpace != "Leertaste" || winEnter != "Eingabe" {
 		t.Errorf("German Windows Scope.KeyLabel = (%q, %q), want (Leertaste, Eingabe)", winSpace, winEnter)
+	}
+}
+
+func TestSupplyConcurrent(t *testing.T) {
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 100 {
+				locales.Supply("qaa", locales.Translation{
+					Texts: map[string]string{"quoted": "QAA quoted"},
+					Greeting: func(name string) string {
+						return "QAA " + name
+					},
+				})
+			}
+		})
+	}
+	for range 4 {
+		wg.Go(func() {
+			for range 200 {
+				msgs := locales.In("qaa")
+				_ = msgs.Quoted()
+				_ = msgs.Greeting("Ada")
+			}
+		})
+	}
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		for range 50 {
+			_ = locales.For(cx).Quoted()
+			_ = locales.For(cx).Greeting("Ada")
+		}
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{Locale: "qaa"}))
+	wg.Wait()
+	if got := locales.In("qaa").Quoted(); got != "QAA quoted" {
+		t.Errorf("In(qaa).Quoted() = %q", got)
+	}
+	if got := locales.In("qaa").Greeting("Ada"); got != "QAA Ada" {
+		t.Errorf("In(qaa).Greeting(Ada) = %q", got)
 	}
 }
 `,

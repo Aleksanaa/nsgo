@@ -41,6 +41,9 @@ func langBase(lang string) string {
 // cardinalCategory implements Unicode CLDR cardinal plural rules without
 // importing golang.org/x/text/feature/plural.
 func cardinalCategory(lang string, n float64) Category {
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return Other
+	}
 	op := operandsOf(n)
 	i, v, f := op.i, op.v, op.f
 	i10, i100 := i%10, i%100
@@ -293,6 +296,9 @@ func cardinalCategory(lang string, n float64) Category {
 
 // ordinalCategory implements Unicode CLDR ordinal plural rules.
 func ordinalCategory(lang string, n float64) Category {
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return Other
+	}
 	op := operandsOf(n)
 	i := op.i
 	i10, i100 := i%10, i%100

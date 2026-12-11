@@ -22,6 +22,11 @@ func (c *catalog) generate() ([]byte, error) {
 		"github.com/nsgo-dev/nsgo/core": "core",
 		"github.com/nsgo-dev/nsgo/i18n": "i18n",
 	}}
+	if len(c.keys) > 0 {
+		g.imports["maps"] = "maps"
+		g.imports["sync"] = "sync"
+		g.imports["sync/atomic"] = "atomic"
+	}
 	langs := c.languages()
 	src := c.files[c.source]
 
@@ -102,8 +107,14 @@ func (c *catalog) generate() ([]byte, error) {
 			index[key] = "text" + exportName(key)
 		}
 	}
-	g.p("var supplied = map[string]Translation{}")
-	g.p("")
+	if len(c.keys) > 0 {
+		g.p("var supplyMu sync.Mutex")
+		g.p("")
+	}
+	if len(index) < len(c.keys) {
+		g.p("var supplied atomic.Pointer[map[string]Translation]")
+		g.p("")
+	}
 	if len(index) > 0 {
 		g.p("// The indexes of the messages without arguments in the tables.")
 		g.p("const (")
@@ -183,7 +194,7 @@ func (c *catalog) generate() ([]byte, error) {
 		g.p("")
 		g.p("// suppliedTexts are the messages without arguments other packages")
 		g.p("// supply, by language and index.")
-		g.p("var suppliedTexts = map[string]*[numTexts]string{}")
+		g.p("var suppliedTexts atomic.Pointer[map[string]*[numTexts]string]")
 		g.p("")
 		g.p("// text says the message without arguments at i in the language of msgs,")
 		g.p("// else of the languages it falls back to, else of the source.")
@@ -193,9 +204,12 @@ func (c *catalog) generate() ([]byte, error) {
 		g.p("\tif i18n.IsPseudo(msgs.lang) {")
 		g.p("\t\treturn i18n.Pseudo(msgs.lang, %s.At(i))", textsName(c.source))
 		g.p("\t}")
+		g.p("\tst := suppliedTexts.Load()")
 		g.p("\tfor lang := msgs.lang; ; lang = i18n.Parent(lang) {")
-		g.p("\t\tif t := suppliedTexts[lang]; t != nil && t[i] != \"\" {")
-		g.p("\t\t\treturn t[i]")
+		g.p("\t\tif st != nil {")
+		g.p("\t\t\tif t := (*st)[lang]; t != nil && t[i] != \"\" {")
+		g.p("\t\t\t\treturn t[i]")
+		g.p("\t\t\t}")
 		g.p("\t\t}")
 		g.p("\t\tif lang == \"\" {")
 		g.p("\t\t\treturn %s.At(i)", textsName(c.source))
@@ -221,22 +235,37 @@ func (c *catalog) generate() ([]byte, error) {
 	g.p("// nsgo writes the calls, in the package that supplies them, which runs")
 	g.p("// them as it initializes.")
 	g.p("func Supply(lang string, t Translation) {")
+	if len(c.keys) > 0 {
+		g.p("\tsupplyMu.Lock()")
+		g.p("\tdefer supplyMu.Unlock()")
+	}
 	if len(index) > 0 {
 		g.p("\tif len(t.Texts) > 0 {")
-		g.p("\t\tst := suppliedTexts[lang]")
-		g.p("\t\tif st == nil {")
-		g.p("\t\t\tst = new([numTexts]string)")
-		g.p("\t\t\tsuppliedTexts[lang] = st")
+		g.p("\t\tnext := map[string]*[numTexts]string{}")
+		g.p("\t\tif old := suppliedTexts.Load(); old != nil {")
+		g.p("\t\t\tnext = make(map[string]*[numTexts]string, len(*old)+1)")
+		g.p("\t\t\tmaps.Copy(next, *old)")
+		g.p("\t\t}")
+		g.p("\t\tvar st [numTexts]string")
+		g.p("\t\tif prev := next[lang]; prev != nil {")
+		g.p("\t\t\tst = *prev")
 		g.p("\t\t}")
 		g.p("\t\tfor i, key := range keyOfText {")
 		g.p("\t\t\tif s, ok := t.Texts[key]; ok {")
 		g.p("\t\t\t\tst[i] = s")
 		g.p("\t\t\t}")
 		g.p("\t\t}")
+		g.p("\t\tnext[lang] = &st")
+		g.p("\t\tsuppliedTexts.Store(&next)")
 		g.p("\t}")
 	}
 	if len(index) < len(c.keys) {
-		g.p("\ts := supplied[lang]")
+		g.p("\tnext := map[string]Translation{}")
+		g.p("\tif old := supplied.Load(); old != nil {")
+		g.p("\t\tnext = make(map[string]Translation, len(*old)+1)")
+		g.p("\t\tmaps.Copy(next, *old)")
+		g.p("\t}")
+		g.p("\ts := next[lang]")
 		for _, key := range c.keys {
 			if _, ok := index[key]; !ok {
 				name := exportName(key)
@@ -245,7 +274,8 @@ func (c *catalog) generate() ([]byte, error) {
 				g.p("\t}")
 			}
 		}
-		g.p("\tsupplied[lang] = s")
+		g.p("\tnext[lang] = s")
+		g.p("\tsupplied.Store(&next)")
 	}
 	g.p("\tCatalog.Add(lang)")
 	g.p("}")
@@ -290,9 +320,12 @@ func (c *catalog) generate() ([]byte, error) {
 		g.p("\tif i18n.IsPseudo(msgs.lang) {")
 		g.p("\t\treturn i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.%s(%s))", name, arguments(params))
 		g.p("\t}")
+		g.p("\ts := supplied.Load()")
 		g.p("\tfor lang := msgs.lang; ; lang = i18n.Parent(lang) {")
-		g.p("\t\tif f := supplied[lang].%s; f != nil {", name)
-		g.p("\t\t\treturn f(%s)", translationArguments(params))
+		g.p("\t\tif s != nil {")
+		g.p("\t\t\tif f := (*s)[lang].%s; f != nil {", name)
+		g.p("\t\t\t\treturn f(%s)", translationArguments(params))
+		g.p("\t\t\t}")
 		g.p("\t\t}")
 		g.p("\t\tswitch lang {")
 		for _, lang := range langs {
@@ -673,7 +706,8 @@ func findParam(params []param, name string) param {
 // parameters.
 var reservedLocal = map[string]bool{
 	"cx": true, "msgs": true, "lang": true, "b": true, "f": true, "s": true, "t": true,
-	"supplied": true, "hc": true, "core": true, "i18n": true, "strings": true, "fmt": true, "math": true, "time": true,
+	"supplied": true, "suppliedTexts": true, "supplyMu": true, "hc": true, "core": true,
+	"i18n": true, "maps": true, "strings": true, "sync": true, "atomic": true, "fmt": true, "math": true, "time": true,
 }
 
 // predeclared are Go's predeclared identifiers, which a parameter must not
