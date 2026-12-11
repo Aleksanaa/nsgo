@@ -65,6 +65,20 @@ type Options struct {
 
 	// LazyChunks declares named on-demand chunks to carve out of primary/boot.
 	LazyChunks []LazyChunkSpec
+
+	// LoadChunkFuncs lists optional extra Go function names (in addition to
+	// core.LoadChunk and core.Deferred) that act as lazy-chunk load boundaries
+	// during non-lazy reachability analysis.
+	LoadChunkFuncs []string
+}
+
+// UnloadedTrap maps a lazy function's indirect table slot (PC_F) to the lazy
+// chunk name and Go symbol name that owns it, so __nsgo.unloadedTrap(slot) can
+// report which symbol and chunk were missing.
+type UnloadedTrap struct {
+	Slot   int32  `json:"slot"`
+	Chunk  string `json:"chunk"`
+	Symbol string `json:"symbol"`
 }
 
 // WasmChunk is one secondary WebAssembly module sharing primary's memory and table.
@@ -98,12 +112,13 @@ type Stats struct {
 
 // Result holds the split WebAssembly artifacts.
 type Result struct {
-	Mode       Mode
-	Primary    []byte
-	BootChunks []WasmChunk
-	LazyChunks []WasmChunk
-	DataChunks []DataChunk
-	Stats      Stats
+	Mode          Mode
+	Primary       []byte
+	BootChunks    []WasmChunk
+	LazyChunks    []WasmChunk
+	DataChunks    []DataChunk
+	UnloadedTraps []UnloadedTrap
+	Stats         Stats
 }
 
 // Inspect parses src and reports its section size breakdown without splitting.
@@ -197,14 +212,34 @@ func Split(src []byte, opts Options) (*Result, error) {
 		}
 	}
 
-	// Scan direct calls of every defined function once.
+	// Scan linear-memory data segments for Go js/wasm function PCs (itabs,
+	// static funcvals, closures, init tasks) and locate core.Deferred itabs.
+	dataFuncRefs, dataAddrToFunc := scanDataFuncRefs(m.Data, numFuncs)
+	deferredItabAddrs := map[int64]bool{}
+	for addr, defIdx := range dataAddrToFunc {
+		if isDeferredRenderFunc(m.FuncNames[numImports+defIdx]) && addr >= 24 {
+			// On 64-bit wasm, internal/abi.ITab has a 24-byte header
+			// (Inter, Type, Hash, _) before Fun[0].
+			deferredItabAddrs[addr-24] = true
+		}
+	}
+
+	// Scan direct calls and function-value references of every defined function once.
 	callGraph := make([][]uint32, numFuncs)
+	bodyEvents := make([][]bodyEvent, numFuncs)
+	codeAddrTaken := make([]bool, numFuncs)
+	usesDeferred := make([]bool, numFuncs)
 	for i, body := range m.Bodies {
-		calls, err := ScanCalls(body)
+		scan, err := scanBody(body, uint32(i), numFuncs, dataAddrToFunc, deferredItabAddrs)
 		if err != nil {
 			return nil, fmt.Errorf("wasmsplit: scan function %d (%s): %w", i, m.FuncNames[numImports+uint32(i)], err)
 		}
-		callGraph[i] = calls
+		callGraph[i] = scan.calls
+		bodyEvents[i] = scan.events
+		usesDeferred[i] = scan.usesDeferred
+		for _, refDef := range scan.codeAddrTaken {
+			codeAddrTaken[refDef] = true
+		}
 	}
 
 	// Identify must-stay-in-primary functions:
@@ -230,7 +265,18 @@ func Split(src []byte, opts Options) (*Result, error) {
 	//   1..B    -> boot chunks
 	//   B+1..   -> lazy chunks
 	// First carve out lazy chunks (if any), then split remaining boot functions by size.
-	lazyOwner := assignLazyChunks(m, numImports, callGraph, mustPrimary, opts.LazyChunks)
+	lazyOwner := assignLazyChunks(
+		m,
+		numImports,
+		callGraph,
+		bodyEvents,
+		dataFuncRefs,
+		codeAddrTaken,
+		usesDeferred,
+		mustPrimary,
+		opts.LazyChunks,
+		opts.LoadChunkFuncs,
+	)
 
 	// Collect lazy chunk membership in declared order.
 	type chunkPlan struct {
@@ -252,10 +298,12 @@ func Split(src []byte, opts Options) (*Result, error) {
 	for i, lp := range lazyPlans {
 		lazyIdxByName[lp.name] = i
 	}
+	totalLazyFuncs := 0
 	for i := range numFuncs {
 		if name := lazyOwner[i]; name != "" {
 			idx := lazyIdxByName[name]
 			lazyPlans[idx].funcs = append(lazyPlans[idx].funcs, uint32(i))
+			totalLazyFuncs++
 		}
 	}
 	// Drop empty lazy chunks (e.g. if all referenced symbols were pruned or unused).
@@ -273,11 +321,11 @@ func Split(src []byte, opts Options) (*Result, error) {
 	keepDataInPrimary := !opts.ExternalizeData
 
 	if opts.MaxWasmBytes > 0 {
-		// Estimate primary fixed overhead (sections other than code + kept data).
+		// Estimate primary fixed overhead (sections other than code + kept data + lazy trap stubs).
 		fixedOverhead := m.SectionSizes[secType] + m.SectionSizes[secImport] +
 			m.SectionSizes[secTable] + m.SectionSizes[secMemory] +
 			m.SectionSizes[secGlobal] + m.SectionSizes[secExport] +
-			m.SectionSizes[secElement] + 4096
+			m.SectionSizes[secElement] + totalLazyFuncs*12 + 4096
 		if keepDataInPrimary {
 			fixedOverhead += inputDataBytes
 		}
@@ -441,11 +489,12 @@ func Split(src []byte, opts Options) (*Result, error) {
 	res.Stats.HelperImports = len(neededHelpers)
 
 	// --- Build primary.wasm ---
-	primaryMod, crossCalls, err := buildPrimary(m, numImports, primaryFuncs, ownerChunk, neededHelpers, keepDataInPrimary, lowerGlobals)
+	primaryMod, crossCalls, traps, err := buildPrimary(m, numImports, primaryFuncs, ownerChunk, lazyOwner, neededHelpers, keepDataInPrimary, lowerGlobals)
 	if err != nil {
 		return nil, err
 	}
 	res.Primary = primaryMod.Encode(opts.KeepNames)
+	res.UnloadedTraps = traps
 	res.Stats.PrimaryFuncs = len(primaryFuncs)
 	res.Stats.CrossChunkCalls += crossCalls
 
@@ -503,15 +552,27 @@ func cloneModuleHeader(m *Module) *Module {
 	}
 }
 
+func ensureFuncType(types *[]FuncType, want FuncType) uint32 {
+	for i, ft := range *types {
+		if slices.Equal(ft.Params, want.Params) && slices.Equal(ft.Results, want.Results) {
+			return uint32(i)
+		}
+	}
+	idx := uint32(len(*types))
+	*types = append(*types, want)
+	return idx
+}
+
 func buildPrimary(
 	m *Module,
 	numImports uint32,
 	primaryFuncs []uint32,
 	ownerChunk []int,
+	lazyOwner []string,
 	neededHelpers map[uint32]bool,
 	keepData bool,
 	lowerGlobals []byte,
-) (*Module, int, error) {
+) (*Module, int, []UnloadedTrap, error) {
 	pm := cloneModuleHeader(m)
 	pm.Tables = slices.Clone(m.Tables)
 	pm.Memories = slices.Clone(m.Memories)
@@ -522,26 +583,39 @@ func buildPrimary(
 		pm.Data = slices.Clone(m.Data)
 	}
 
+	// Preserve existing imported function names and append the diagnostic trap
+	// import __nsgo.unloadedTrap(slotIdx: i32) -> (). Appending after all
+	// original imports keeps original import indices 0..numImports-1 unchanged
+	// while shifting defined function indices in primary by +1.
+	for i := range numImports {
+		if name, ok := m.FuncNames[i]; ok {
+			pm.FuncNames[i] = name
+		}
+	}
+	trapImportTypeIdx := ensureFuncType(&pm.Types, FuncType{Params: []byte{valI32}})
+	trapImportFuncIdx := numImports
+	pm.Imports = append(pm.Imports, Import{
+		Module:  "__nsgo",
+		Name:    "unloadedTrap",
+		Kind:    kindFunc,
+		TypeIdx: trapImportTypeIdx,
+	})
+	pm.FuncNames[trapImportFuncIdx] = "__nsgo.unloadedTrap"
+	primaryNumImports := numImports + 1
+
 	// Map original defined func index -> new Wasm func index in primary.
 	newFuncIdx := make(map[uint32]uint32, len(primaryFuncs))
 	pm.FuncTypes = make([]uint32, 0, len(primaryFuncs)+1)
 	pm.Bodies = make([][]byte, 0, len(primaryFuncs)+1)
 	for pos, defIdx := range primaryFuncs {
 		origIdx := numImports + defIdx
-		newIdx := numImports + uint32(pos)
+		newIdx := primaryNumImports + uint32(pos)
 		newFuncIdx[defIdx] = newIdx
 		pm.FuncTypes = append(pm.FuncTypes, m.FuncTypes[defIdx])
 		if name, ok := m.FuncNames[origIdx]; ok {
 			pm.FuncNames[newIdx] = name
 		}
 	}
-
-	// Append a 1-instruction trap_unloaded stub (type 0: (i32)->(i32)) used as
-	// the initial table entry for any function moved to a secondary chunk.
-	trapIdx := numImports + uint32(len(primaryFuncs))
-	pm.FuncTypes = append(pm.FuncTypes, 0)
-	pm.FuncNames[trapIdx] = "__nsgo_unloaded_chunk_trap"
-	trapBody := []byte{0x00, 0x00, 0x0b} // 0 locals, unreachable, end
 
 	// Rewrite bodies of all functions kept in primary.
 	crossCalls := 0
@@ -570,11 +644,39 @@ func buildPrimary(
 			},
 		})
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, nil, err
 		}
 		pm.Bodies = append(pm.Bodies, rewritten)
 	}
-	pm.Bodies = append(pm.Bodies, trapBody)
+
+	// Append a shared diagnostic trap stub for boot-chunk slots (instantiated
+	// before Go runs) and per-slot diagnostic trap stubs for every lazy
+	// function so calling an unloaded lazy function reports its exact slot,
+	// symbol, and chunk name via __nsgo.unloadedTrap(slotIdx) before trapping.
+	bootTrapIdx := primaryNumImports + uint32(len(pm.FuncTypes))
+	pm.FuncTypes = append(pm.FuncTypes, 0)
+	pm.FuncNames[bootTrapIdx] = "__nsgo_unloaded_chunk_trap"
+	pm.Bodies = append(pm.Bodies, buildTrapStubBody(-1, trapImportFuncIdx))
+
+	lazyStubIdx := map[uint32]uint32{}
+	var traps []UnloadedTrap
+	for defIdx := range uint32(len(m.Bodies)) {
+		chunkName := lazyOwner[defIdx]
+		if chunkName == "" {
+			continue
+		}
+		slot := int32(funcValueOffset + defIdx)
+		stubIdx := primaryNumImports + uint32(len(pm.FuncTypes))
+		pm.FuncTypes = append(pm.FuncTypes, 0)
+		pm.FuncNames[stubIdx] = fmt.Sprintf("__nsgo_unloaded_chunk_trap_%d", slot)
+		pm.Bodies = append(pm.Bodies, buildTrapStubBody(slot, trapImportFuncIdx))
+		lazyStubIdx[defIdx] = stubIdx
+		traps = append(traps, UnloadedTrap{
+			Slot:   slot,
+			Chunk:  chunkName,
+			Symbol: m.FuncNames[numImports+defIdx],
+		})
+	}
 
 	// Remap original exports and append shared-state exports for secondary chunks.
 	for _, exp := range m.Exports {
@@ -583,7 +685,7 @@ func buildPrimary(
 			defIdx := e.Index - numImports
 			idx, ok := newFuncIdx[defIdx]
 			if !ok {
-				return nil, 0, fmt.Errorf("wasmsplit: exported function %q was moved out of primary", e.Name)
+				return nil, 0, nil, fmt.Errorf("wasmsplit: exported function %q was moved out of primary", e.Name)
 			}
 			e.Index = idx
 		}
@@ -619,7 +721,7 @@ func buildPrimary(
 		defIdx := origIdx - numImports
 		idx, ok := newFuncIdx[defIdx]
 		if !ok {
-			return nil, 0, fmt.Errorf("wasmsplit: helper function %d missing from primary", origIdx)
+			return nil, 0, nil, fmt.Errorf("wasmsplit: helper function %d missing from primary", origIdx)
 		}
 		pm.Exports = append(pm.Exports, Export{
 			Name:  fmt.Sprintf("__nsgo_f%d", origIdx),
@@ -628,13 +730,15 @@ func buildPrimary(
 		})
 	}
 
-	// Populate the table with primary's functions and trapIdx for split slots.
+	// Populate the table with primary's functions and diagnostic trap stubs for split slots.
 	elemFuncs := make([]uint32, len(m.Bodies))
 	for i := range m.Bodies {
 		if ownerChunk[i] == 0 {
 			elemFuncs[i] = newFuncIdx[uint32(i)]
+		} else if stubIdx, ok := lazyStubIdx[uint32(i)]; ok {
+			elemFuncs[i] = stubIdx
 		} else {
-			elemFuncs[i] = trapIdx
+			elemFuncs[i] = bootTrapIdx
 		}
 	}
 	pm.Elements = []ElementSegment{{
@@ -643,7 +747,7 @@ func buildPrimary(
 		Funcs:    elemFuncs,
 	}}
 
-	return pm, crossCalls, nil
+	return pm, crossCalls, traps, nil
 }
 
 func buildSecondary(
@@ -810,15 +914,25 @@ func buildSecondary(
 }
 
 // assignLazyChunks computes a sound lazy-chunk assignment for each defined
-// function. It guarantees that no exported function, non-Go-ABI helper, or
-// init()-reachable function is ever moved into a lazy chunk, and pulls in
-// transitive helper packages exclusively called by one lazy chunk.
+// function. It guarantees that:
+//  1. No exported function, non-Go-ABI helper, init()-reachable function, or
+//     function reachable from main.main / runtime.main before a core.LoadChunk
+//     or core.Deferred boundary is ever moved into a lazy chunk.
+//  2. Transitive package absorption only pulls in pure non-address-taken,
+//     non-method helper packages exclusively called by one lazy chunk, so
+//     shared packages implementing interfaces or closures used via indirect
+//     calls always stay in primary.
 func assignLazyChunks(
 	m *Module,
 	numImports uint32,
 	callGraph [][]uint32,
+	bodyEvents [][]bodyEvent,
+	dataFuncRefs []bool,
+	codeAddrTaken []bool,
+	usesDeferred []bool,
 	mustPrimary []bool,
 	specs []LazyChunkSpec,
+	extraBoundaryFuncs []string,
 ) []string {
 	numFuncs := len(m.Bodies)
 	owner := make([]string, numFuncs)
@@ -826,34 +940,10 @@ func assignLazyChunks(
 		return owner
 	}
 
-	// 1. Mark every function reachable from critical entry points or package
-	// init() functions so startup can never call an unloaded lazy chunk.
-	startupPinned := make([]bool, numFuncs)
-	var queue []uint32
-	for i := range numFuncs {
-		name := m.FuncNames[numImports+uint32(i)]
-		if mustPrimary[i] || isStartupFunc(name) {
-			startupPinned[i] = true
-			queue = append(queue, uint32(i))
-		}
-	}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, target := range callGraph[cur] {
-			if target < numImports {
-				continue
-			}
-			tDef := target - numImports
-			if !startupPinned[tDef] {
-				startupPinned[tDef] = true
-				queue = append(queue, tDef)
-			}
-		}
-	}
-
-	// 2. Normalize package/symbol matchers to match Go's wasm name section
-	// encoding (cmd/link/internal/wasm: nameRegexp replaces [^\w.] with '_').
+	// 0. Normalize package/symbol matchers to match Go's wasm name section
+	// encoding (cmd/link/internal/wasm: nameRegexp replaces [^\w.] with '_'),
+	// and classify direct spec matches up front so reachability knows which
+	// function-value references cross a lazy spec boundary.
 	type normSpec struct {
 		name     string
 		pkgPref  []string
@@ -877,23 +967,19 @@ func assignLazyChunks(
 		normSpecs[i] = ns
 	}
 
-	// Direct matches from specs. If a function matches two different lazy chunks,
-	// keep it in primary/boot so both chunks can call it.
+	directOwner := make([]string, numFuncs)
 	ambiguous := make([]bool, numFuncs)
 	for i := range numFuncs {
-		if startupPinned[i] {
-			continue
-		}
 		name := m.FuncNames[numImports+uint32(i)]
 		if name == "" {
 			continue
 		}
 		for _, ns := range normSpecs {
 			if matchesLazySpec(name, ns.pkgPref, ns.symNames) {
-				if owner[i] == "" {
-					owner[i] = ns.name
-				} else if owner[i] != ns.name {
-					owner[i] = ""
+				if directOwner[i] == "" {
+					directOwner[i] = ns.name
+				} else if directOwner[i] != ns.name {
+					directOwner[i] = ""
 					ambiguous[i] = true
 					break
 				}
@@ -901,19 +987,114 @@ func assignLazyChunks(
 		}
 	}
 
-	// 3. Package-level transitive ownership: if a non-lazy package is called
-	// exclusively by functions owned by a single lazy chunk (and has no
-	// startup-pinned functions and no callers from outside that chunk), pull
-	// the whole transitive dependency package into that lazy chunk too.
+	extraBoundaries := map[string]bool{}
+	for _, fn := range extraBoundaryFuncs {
+		fn = strings.TrimSpace(fn)
+		if fn != "" {
+			extraBoundaries[sanitizeWasmName(fn)] = true
+		}
+	}
+	isBoundary := make([]bool, numFuncs)
+	for i := range numFuncs {
+		isBoundary[i] = isChunkLoadBoundaryFunc(m.FuncNames[numImports+uint32(i)], extraBoundaries)
+	}
+
+	// 1. Compute full non-lazy reachability from mustPrimary, startup init()
+	// functions, and main.main / runtime.main, stopping traversal inside a
+	// function when it invokes core.LoadChunk (or a declared chunk loader) and
+	// not crossing into lazy-matched function values (core.Deferred.Content).
+	primaryPinned := make([]bool, numFuncs)
+	var queue []uint32
+	for i := range numFuncs {
+		name := m.FuncNames[numImports+uint32(i)]
+		if mustPrimary[i] || isStartupFunc(name) || isMainEntryFunc(name) {
+			primaryPinned[i] = true
+			queue = append(queue, uint32(i))
+		}
+	}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		curName := m.FuncNames[numImports+cur]
+		curStartup := isStartupFunc(curName)
+		curDeferred := usesDeferred[cur]
+		for _, ev := range bodyEvents[cur] {
+			switch ev.kind {
+			case eventCall:
+				if ev.target < numImports {
+					continue
+				}
+				tDef := ev.target - numImports
+				if !primaryPinned[tDef] {
+					primaryPinned[tDef] = true
+					queue = append(queue, tDef)
+				}
+				// Stop tracing subsequent calls in this function once it has
+				// invoked a chunk-load boundary (e.g. core.LoadChunk).
+				if isBoundary[tDef] {
+					goto nextFunc
+				}
+			case eventCodeFuncRef, eventDataFuncRef:
+				refDef := ev.target
+				if primaryPinned[refDef] {
+					continue
+				}
+				refName := m.FuncNames[numImports+refDef]
+				if curStartup {
+					primaryPinned[refDef] = true
+					queue = append(queue, refDef)
+					continue
+				}
+				if directOwner[refDef] != "" {
+					// Keep lazy-spec function values (such as core.Deferred.Content)
+					// lazy unless they are sub-closures of an already-pinned function
+					// (e.g. a goroutine or defer inside a pinned helper in a lazy pkg).
+					if !curDeferred && isSubClosureOf(refName, curName) {
+						primaryPinned[refDef] = true
+						queue = append(queue, refDef)
+					}
+					continue
+				}
+				// Follow non-lazy function values (such as nsgo.Run(app.Root) or
+				// boot goroutines), except anonymous sub-closures of a function
+				// constructing core.Deferred which may wrap deferred lazy calls.
+				if curDeferred && isSubClosureOf(refName, curName) {
+					continue
+				}
+				primaryPinned[refDef] = true
+				queue = append(queue, refDef)
+			}
+		}
+	nextFunc:
+	}
+
+	// 2. Direct matches from specs. Functions reachable from non-lazy code or
+	// matching two different lazy chunks stay in primary/boot.
+	for i := range numFuncs {
+		if primaryPinned[i] || ambiguous[i] || directOwner[i] == "" {
+			continue
+		}
+		owner[i] = directOwner[i]
+	}
+
+	// 3. Package-level transitive ownership: pull an undeclared dependency
+	// package into a single lazy chunk ONLY when:
+	//   - it is called exclusively by functions owned by that lazy chunk,
+	//   - none of its functions are primary-pinned, ambiguous, or preferred primary,
+	//   - none of its functions are address-taken (referenced in linear-memory
+	//     data segments like itabs/funcvals/init tasks or via i64.const) or
+	//     methods that could be invoked indirectly through interfaces/reflect.
 	pkgOf := make([]string, numFuncs)
 	pkgFuncs := map[string][]uint32{}
 	pkgPinned := map[string]bool{}
 	for i := range numFuncs {
-		p := packageOfWasmName(m.FuncNames[numImports+uint32(i)])
+		name := m.FuncNames[numImports+uint32(i)]
+		p := packageOfWasmName(name)
 		pkgOf[i] = p
 		if p != "" {
 			pkgFuncs[p] = append(pkgFuncs[p], uint32(i))
-			if startupPinned[i] || ambiguous[i] || isPreferredPrimary(m.FuncNames[numImports+uint32(i)]) {
+			if primaryPinned[i] || ambiguous[i] || isPreferredPrimary(name) ||
+				dataFuncRefs[i] || codeAddrTaken[i] || isMethodWasmName(p, name) {
 				pkgPinned[p] = true
 			}
 		}
@@ -951,7 +1132,7 @@ func assignLazyChunks(
 				continue
 			}
 			for _, defIdx := range pkgFuncs[pkg] {
-				if !startupPinned[defIdx] && !ambiguous[defIdx] && owner[defIdx] == "" {
+				if !primaryPinned[defIdx] && !ambiguous[defIdx] && owner[defIdx] == "" {
 					owner[defIdx] = onlyChunk
 					changed = true
 				}
@@ -1052,6 +1233,96 @@ func isStartupFunc(name string) bool {
 		return true
 	}
 	return false
+}
+
+func isMainEntryFunc(name string) bool {
+	return name == "main.main" || name == "runtime.main"
+}
+
+func isDeferredRenderFunc(name string) bool {
+	return name == "github.com_nsgo_dev_nsgo_core.Deferred.Render" ||
+		name == "github.com_nsgo_dev_nsgo_core.__Deferred_.Render"
+}
+
+func isChunkLoadBoundaryFunc(name string, extra map[string]bool) bool {
+	if name == "" {
+		return false
+	}
+	switch name {
+	case "github.com_nsgo_dev_nsgo_core.LoadChunk",
+		"github.com_nsgo_dev_nsgo_internal_platform_web.wasmChunkLoader.LoadChunk",
+		"github.com_nsgo_dev_nsgo_internal_platform_web.__wasmChunkLoader_.LoadChunk",
+		"github.com_nsgo_dev_nsgo_internal_platform_miniprogram.mpChunkLoader.LoadChunk",
+		"github.com_nsgo_dev_nsgo_internal_platform_miniprogram.__mpChunkLoader_.LoadChunk",
+		"github.com_nsgo_dev_nsgo_internal_platform_harmonyos.harmonyChunkLoader.LoadChunk",
+		"github.com_nsgo_dev_nsgo_internal_platform_harmonyos.__harmonyChunkLoader_.LoadChunk":
+		return true
+	}
+	return extra[name]
+}
+
+// isSubClosureOf reports whether childName is a compiler-generated closure or
+// defer/go wrapper nested inside parentName (e.g. "pkg.Fn.func1", "pkg.Fn.deferwrap1").
+func isSubClosureOf(childName, parentName string) bool {
+	if parentName == "" || !strings.HasPrefix(childName, parentName+".") {
+		return false
+	}
+	return isSyntheticFuncSuffix(childName[len(parentName)+1:])
+}
+
+// isMethodWasmName reports whether a sanitized Go wasm function name denotes a
+// method (or method-value wrapper) on a type in pkg.
+func isMethodWasmName(pkg, name string) bool {
+	if pkg == "" || !strings.HasPrefix(name, pkg+".") {
+		return false
+	}
+	rest := name[len(pkg)+1:]
+	if rest == "" {
+		return false
+	}
+	if strings.HasPrefix(rest, "__") || strings.HasSuffix(rest, "_fm") {
+		return true
+	}
+	before, after, ok := strings.Cut(rest, ".")
+	if !ok {
+		return false
+	}
+	// Generic top-level functions look like "Map_go.shape.int_" (optionally
+	// followed by ".func1"), whereas generic value-receiver methods carry an
+	// extra ".Method" after the closing "_" ("Box_go.shape.int_.Get").
+	if strings.HasSuffix(before, "_go") && strings.HasPrefix(after, "shape.") {
+		_, tail, ok := strings.Cut(after, "_.")
+		if !ok {
+			return false
+		}
+		after = tail
+	}
+	return !isSyntheticFuncSuffix(after)
+}
+
+func isSyntheticFuncSuffix(s string) bool {
+	if s == "" {
+		return true
+	}
+	seg, _, _ := strings.Cut(s, ".")
+	if seg == "" {
+		return true
+	}
+	for _, pref := range []string{"func", "deferwrap", "gowrap", "rangeyield"} {
+		if rest, ok := strings.CutPrefix(seg, pref); ok && isAllDigits(rest) {
+			return true
+		}
+	}
+	return isAllDigits(seg)
+}
+
+func isAllDigits(s string) bool {
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func isPreferredPrimary(name string) bool {

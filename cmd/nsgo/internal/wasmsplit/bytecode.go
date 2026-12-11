@@ -2,7 +2,9 @@ package wasmsplit
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
+	"slices"
 )
 
 const (
@@ -72,6 +74,204 @@ func ScanCalls(body []byte) ([]uint32, error) {
 		}
 	}
 	return out, nil
+}
+
+type bodyEventKind uint8
+
+const (
+	eventCall        bodyEventKind = iota // direct call (0x10), target is original Wasm func index
+	eventCodeFuncRef                      // i64.const (PC_F<<16), target is defined func index
+	eventDataFuncRef                      // i32/i64.const pointing to a data-segment funcval, target is defined func index
+)
+
+type bodyEvent struct {
+	kind   bodyEventKind
+	target uint32
+}
+
+type bodyScanResult struct {
+	calls         []uint32
+	events        []bodyEvent
+	codeAddrTaken []uint32 // defined func indices referenced via i64.const (PC_F<<16)
+	usesDeferred  bool
+}
+
+// scanBody scans a single function body in instruction order, collecting:
+//   - deduplicated direct call targets (in first-encounter order),
+//   - ordered call and function-value reference events (for boundary-aware
+//     reachability analysis),
+//   - defined functions whose PC (PC_F<<16) is taken directly as an i64.const,
+//   - whether the body references a core.Deferred itab.
+func scanBody(
+	body []byte,
+	selfDefIdx uint32,
+	numFuncs int,
+	dataAddrToFunc map[int64]uint32,
+	deferredItabAddrs map[int64]bool,
+) (bodyScanResult, error) {
+	_, start, err := parseLocals(body)
+	if err != nil {
+		return bodyScanResult{}, err
+	}
+	r := &reader{b: body, pos: start}
+	seenCall := map[uint32]struct{}{}
+	seenCodeRef := map[uint32]struct{}{}
+	maxPC := funcValueOffset + uint64(numFuncs)
+	var res bodyScanResult
+	for r.pos < len(r.b) {
+		op, err := r.byte()
+		if err != nil {
+			return bodyScanResult{}, err
+		}
+		switch op {
+		case 0x10: // call
+			target, err := r.u32()
+			if err != nil {
+				return bodyScanResult{}, err
+			}
+			if _, ok := seenCall[target]; !ok {
+				seenCall[target] = struct{}{}
+				res.calls = append(res.calls, target)
+			}
+			res.events = append(res.events, bodyEvent{kind: eventCall, target: target})
+		case 0x41: // i32.const
+			v, err := r.s32()
+			if err != nil {
+				return bodyScanResult{}, err
+			}
+			if v > 0 {
+				addr := int64(uint32(v))
+				if deferredItabAddrs[addr] {
+					res.usesDeferred = true
+				}
+				if defIdx, ok := dataAddrToFunc[addr]; ok {
+					res.events = append(res.events, bodyEvent{kind: eventDataFuncRef, target: defIdx})
+				}
+			}
+		case 0x42: // i64.const
+			v, err := r.s64()
+			if err != nil {
+				return bodyScanResult{}, err
+			}
+			if v > 0 {
+				if deferredItabAddrs[v] {
+					res.usesDeferred = true
+				}
+				if defIdx, ok := dataAddrToFunc[v]; ok {
+					res.events = append(res.events, bodyEvent{kind: eventDataFuncRef, target: defIdx})
+				}
+				uv := uint64(v)
+				if uv&0xffff == 0 {
+					pcF := uv >> 16
+					if pcF >= funcValueOffset && pcF < maxPC {
+						defIdx := uint32(pcF - funcValueOffset)
+						// Every non-leaf Go js/wasm function pushes its own entry PC
+						// ((funcValueOffset+self)<<16) in its morestack prologue;
+						// ignore self-references here (taking a function's own value
+						// goes through go:funcdesc in linear memory).
+						if defIdx != selfDefIdx {
+							if _, ok := seenCodeRef[defIdx]; !ok {
+								seenCodeRef[defIdx] = struct{}{}
+								res.codeAddrTaken = append(res.codeAddrTaken, defIdx)
+							}
+							res.events = append(res.events, bodyEvent{kind: eventCodeFuncRef, target: defIdx})
+						}
+					}
+				}
+			}
+		default:
+			if err := skipImmediates(r, op); err != nil {
+				return bodyScanResult{}, err
+			}
+		}
+	}
+	return res, nil
+}
+
+// scanDataFuncRefs scans linear-memory data segments for 8-byte-aligned Go
+// js/wasm function PCs (uint64((funcValueOffset + defIdx) << 16)), accounting
+// for zero-runs omitted by Go's linker. It returns a boolean table indexed by
+// defined function index and a map from each matching linear-memory address to
+// its defined function index (used to resolve static funcval references).
+func scanDataFuncRefs(data []DataSegment, numFuncs int) ([]bool, map[int64]uint32) {
+	referenced := make([]bool, numFuncs)
+	addrToFunc := make(map[int64]uint32)
+	if len(data) == 0 || numFuncs == 0 {
+		return referenced, addrToFunc
+	}
+	segs := make([]DataSegment, 0, len(data))
+	for _, s := range data {
+		if s.Offset >= 0 && len(s.Data) > 0 {
+			segs = append(segs, s)
+		}
+	}
+	slices.SortFunc(segs, func(a, b DataSegment) int {
+		if a.Offset < b.Offset {
+			return -1
+		}
+		if a.Offset > b.Offset {
+			return 1
+		}
+		return 0
+	})
+
+	maxPC := funcValueOffset + uint64(numFuncs)
+	var lastChecked int64 = -8
+	curIdx := 0
+	for si := range segs {
+		seg := segs[si]
+		segStart := int64(seg.Offset)
+		segEnd := segStart + int64(len(seg.Data))
+		startAddr := segStart &^ 7
+		if startAddr <= lastChecked {
+			startAddr = lastChecked + 8
+		}
+		endAddr := (segEnd - 1) &^ 7
+		for addr := startAddr; addr <= endAddr; addr += 8 {
+			lastChecked = addr
+			for curIdx < len(segs) && int64(segs[curIdx].Offset)+int64(len(segs[curIdx].Data)) <= addr {
+				curIdx++
+			}
+			var word [8]byte
+			for k := curIdx; k < len(segs); k++ {
+				ks := int64(segs[k].Offset)
+				if ks >= addr+8 {
+					break
+				}
+				ke := ks + int64(len(segs[k].Data))
+				lo := max(addr, ks)
+				hi := min(addr+8, ke)
+				if lo < hi {
+					copy(word[lo-addr:hi-addr], segs[k].Data[lo-ks:hi-ks])
+				}
+			}
+			v := binary.LittleEndian.Uint64(word[:])
+			if v&0xffff != 0 {
+				continue
+			}
+			pcF := v >> 16
+			if pcF >= funcValueOffset && pcF < maxPC {
+				defIdx := uint32(pcF - funcValueOffset)
+				referenced[defIdx] = true
+				addrToFunc[addr] = defIdx
+			}
+		}
+	}
+	return referenced, addrToFunc
+}
+
+// buildTrapStubBody emits a Go-ABI (i32)->(i32) stub that invokes the imported
+// diagnostic handler __nsgo.unloadedTrap(slotIdx) before executing unreachable.
+func buildTrapStubBody(slotIdx int32, trapImportFuncIdx uint32) []byte {
+	var b bytes.Buffer
+	b.WriteByte(0x00) // 0 local declarations
+	b.WriteByte(0x41) // i32.const slotIdx
+	writeSleb(&b, int64(slotIdx))
+	b.WriteByte(0x10) // call trapImportFuncIdx
+	writeUleb(&b, uint64(trapImportFuncIdx))
+	b.WriteByte(0x00) // unreachable (guarantees abort and satisfies i32 result)
+	b.WriteByte(0x0b) // end
+	return b.Bytes()
 }
 
 // CallTarget describes how a direct call to an original function index should

@@ -95,7 +95,7 @@ func TestMiniProgramSplitBundleLayoutAndSizes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(featDir, "feat.go"), []byte("package feat\nimport \"fmt\"\n//go:noinline\nfunc Hello(n int) string {\n\tch := make(chan string, 1)\n\tgo func() { ch <- fmt.Sprintf(\"hi-%d\", n) }()\n\treturn <-ch\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(appDir, "main.go"), []byte("package main\nimport (\n\t\"fmt\"\n\t\"example.com/mpsplit/feat\"\n)\nfunc main() { fmt.Println(feat.Hello(3)) }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(appDir, "main.go"), []byte("package main\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"example.com/mpsplit/feat\"\n)\nvar deferredHello = feat.Hello\nfunc main() {\n\tif len(os.Args) > 99 {\n\t\tfmt.Println(deferredHello(3))\n\t}\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	wasmPath := filepath.Join(tmp, "app.wasm")
@@ -213,11 +213,21 @@ func TestMiniProgramSplitBundleLayoutAndSizes(t *testing.T) {
 	if !ok || lazyEntry.Subpackage != "feat_assets" || lazyEntry.Wasm != "/subpackages/feat_assets/chunk-feat.wasm.br" {
 		t.Fatalf("config.js lazy entry = %+v", lazyEntry)
 	}
+	hasTrap := false
+	for _, v := range mpCfg.WasmChunks.Traps {
+		if strings.HasPrefix(v, "feat:") && strings.Contains(v, "feat.Hello") {
+			hasTrap = true
+			break
+		}
+	}
+	if !hasTrap {
+		t.Fatalf("config.js wasmChunks.traps missing feat.Hello: %+v", mpCfg.WasmChunks.Traps)
+	}
 }
 
 func TestMiniProgramRuntimeSplitHelpers(t *testing.T) {
-	// Exercise splitImports, applyDataBlob and initSplitChunks inside runtime.js
-	// using a stand-in host in moejs (same runtime VM used by other runtime tests).
+	// Exercise primarySplitImports, splitImports, applyDataBlob and initSplitChunks
+	// inside runtime.js.
 	src, err := miniprogramRuntime.ReadFile("miniprogram/common/nsgo/runtime.js")
 	if err != nil {
 		t.Fatal(err)
@@ -229,7 +239,8 @@ func TestMiniProgramRuntimeSplitHelpers(t *testing.T) {
 	if !bytes.HasPrefix(blob, []byte("NSGD")) {
 		t.Fatalf("bad NSGD blob")
 	}
-	if !bytes.Contains(src, []byte("function splitImports(")) ||
+	if !bytes.Contains(src, []byte("function primarySplitImports(")) ||
+		!bytes.Contains(src, []byte("function splitImports(")) ||
 		!bytes.Contains(src, []byte("function applyDataBlob(")) ||
 		!bytes.Contains(src, []byte("function initSplitChunks(")) {
 		t.Fatalf("runtime.js missing split chunk helpers")

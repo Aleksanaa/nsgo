@@ -207,6 +207,26 @@ function loader(name) {
   return typeof WebAssembly !== 'undefined' ? WebAssembly : undefined
 }
 
+function primarySplitImports(baseImports, chunks) {
+  const traps = chunks && chunks.traps
+  return Object.assign({}, baseImports, {
+    __nsgo: {
+      unloadedTrap(slot) {
+        const entry = traps && traps[slot]
+        const sep = typeof entry === 'string' ? entry.indexOf(':') : -1
+        const msg =
+          sep > 0
+            ? 'nsgo: called unloaded lazy function ' + entry.slice(sep + 1) + ' from chunk "' + entry.slice(0, sep) + '" (table slot ' + slot + ')'
+            : entry
+              ? 'nsgo: called unloaded lazy function ' + entry + ' (table slot ' + slot + ')'
+              : 'nsgo: called unloaded split function (table slot ' + slot + ')'
+        console.error(msg)
+        throw new Error(msg)
+      },
+    },
+  })
+}
+
 function splitImports(baseImports, primary) {
   const nsgo = { mem: primary.exports.mem, tbl: primary.exports.__nsgo_tbl }
   for (const k of Object.keys(primary.exports)) {
@@ -568,7 +588,7 @@ function start(page, host = mpHost()) {
       bridge.secureRandom = s.secure
     })
     .then(() => Promise.all(preload.map((name) => packages.load(name))))
-    .then(() => host.instantiate(config.wasm, go.importObject))
+    .then(() => host.instantiate(config.wasm, config.wasmChunks ? primarySplitImports(go.importObject, config.wasmChunks) : go.importObject))
     .then((result) => {
       const instance = result.instance || result
       return initSplitChunks(config.wasmChunks, host, packages, go.importObject, instance).then((loader) => {
@@ -622,4 +642,4 @@ function pageShares() {
   return hostAPIs.pageShares(config.platform)
 }
 
-module.exports = { start, pageShares, device, deviceModelOf, networkOf, followNetwork, osOf, instantiate, errorText, resourcePackages, splitImports, applyDataBlob, initSplitChunks, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }
+module.exports = { start, pageShares, device, deviceModelOf, networkOf, followNetwork, osOf, instantiate, errorText, resourcePackages, primarySplitImports, splitImports, applyDataBlob, initSplitChunks, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }

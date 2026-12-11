@@ -9,7 +9,7 @@
 const goExec = require('./wasm_exec.js')
 const config = require('./config.js')
 const { globalOf, apiOf } = require('./api.js')
-const { instantiate, osOf, deviceModelOf, followNetwork, goGlobal, errorText, resourcePackages, initSplitChunks, TextEncoder, TextDecoder } = require('./runtime.js')
+const { instantiate, osOf, deviceModelOf, followNetwork, goGlobal, errorText, resourcePackages, primarySplitImports, initSplitChunks, TextEncoder, TextDecoder } = require('./runtime.js')
 const signin = require('./signin.js')
 const hostAPIs = require('./host.js')
 const { updateManager } = require('./updates.js')
@@ -377,7 +377,7 @@ function start(host = gameHost()) {
         ),
       )
     })
-    .then(() => host.instantiate(config.wasm, go.importObject))
+    .then(() => host.instantiate(config.wasm, config.wasmChunks ? primarySplitImports(go.importObject, config.wasmChunks) : go.importObject))
     .then((result) => {
       const instance = result.instance || result
       return initSplitChunks(config.wasmChunks, host, packages, go.importObject, instance).then((loader) => {

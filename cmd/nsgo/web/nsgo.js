@@ -232,15 +232,16 @@ async function runApp(element, at, config, options, hostModule, report, shown) {
     element.dataset.nsgoMount = key;
     go.env.NSGO_MOUNT = `[data-nsgo-mount="${key}"]`;
   }
+  const primaryImports = config.wasmChunks ? primarySplitImports(go.importObject, config.wasmChunks) : go.importObject;
   const timings = { fetchStart: 0, responseEnd: 0, compileEnd: 0, mainStart: 0 };
   const [wasm, realm] = await Promise.all([
     options.module
       ? Promise.resolve(options.module).then(async (module) => {
-          const instance = await WebAssembly.instantiate(module, go.importObject);
+          const instance = await WebAssembly.instantiate(module, primaryImports);
           timings.compileEnd = markTime("nsgo:wasm-compile-end");
           return { module, instance };
         })
-      : instantiateWasm(config, at, go.importObject, report, timings),
+      : instantiateWasm(config, at, primaryImports, report, timings),
     config.scripts?.length && openRealm(config.scripts.map(at), config.realm && at(config.realm)),
   ]);
   // If the build split the module into externalized data chunks, boot chunks or
@@ -408,6 +409,26 @@ async function peekStream(stream, minBytes, onEnd) {
     },
   });
   return { head, stream: replayed };
+}
+
+function primarySplitImports(baseImports, chunks) {
+  const traps = chunks?.traps;
+  return Object.assign({}, baseImports, {
+    __nsgo: {
+      unloadedTrap(slot) {
+        const entry = traps && traps[slot];
+        const sep = typeof entry === "string" ? entry.indexOf(":") : -1;
+        const msg =
+          sep > 0
+            ? `nsgo: called unloaded lazy function ${entry.slice(sep + 1)} from chunk "${entry.slice(0, sep)}" (table slot ${slot})`
+            : entry
+              ? `nsgo: called unloaded lazy function ${entry} (table slot ${slot})`
+              : `nsgo: called unloaded split function (table slot ${slot})`;
+        console.error(msg);
+        throw new Error(msg);
+      },
+    },
+  });
 }
 
 function splitImports(baseImports, primary) {

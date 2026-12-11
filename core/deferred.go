@@ -13,6 +13,8 @@ import (
 // instantiated before code belonging to it runs. On native targets, or when
 // the build does not emit a lazy chunk with that name, it returns nil
 // immediately.
+//
+//go:noinline
 func LoadChunk(ctx context.Context, name string) error {
 	if !validChunkName(name) {
 		return fmt.Errorf("core: invalid chunk name %q: %w", name, fs.ErrInvalid)

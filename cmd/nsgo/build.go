@@ -2153,7 +2153,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		}
 	}
 	if splitRes != nil && (len(splitRes.BootChunks) > 0 || len(splitRes.LazyChunks) > 0 || len(splitRes.DataChunks) > 0) {
-		chunks := &webWasmChunks{Mode: string(splitRes.Mode)}
+		chunks := &webWasmChunks{Mode: string(splitRes.Mode), Traps: wasmTrapMap(splitRes.UnloadedTraps)}
 		writeChunkWasm := func(baseName string, raw []byte, precache bool) (webWasmChunkFile, error) {
 			name := baseName
 			if !dev {

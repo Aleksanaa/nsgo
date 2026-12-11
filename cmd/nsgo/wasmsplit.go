@@ -28,10 +28,11 @@ const miniProgramChunkBudget = packageLimit - 64<<10
 // miniWasmChunks is written to nsgo/config.js when a mini program or mini game
 // build splits its WebAssembly binary across multiple subpackages.
 type miniWasmChunks struct {
-	Mode string                   `json:"mode,omitempty"`
-	Boot []miniWasmChunk          `json:"boot,omitempty"`
-	Lazy map[string]miniWasmChunk `json:"lazy,omitempty"`
-	Data []miniDataChunk          `json:"data,omitempty"`
+	Mode  string                   `json:"mode,omitempty"`
+	Boot  []miniWasmChunk          `json:"boot,omitempty"`
+	Lazy  map[string]miniWasmChunk `json:"lazy,omitempty"`
+	Data  []miniDataChunk          `json:"data,omitempty"`
+	Traps map[string]string        `json:"traps,omitempty"`
 }
 
 // miniWasmChunk describes one secondary .wasm.br module inside a subpackage.
@@ -63,6 +64,7 @@ type miniSplitBundle struct {
 	Boot       []miniSplitWasm
 	Lazy       []miniSplitLazyWasm
 	Data       []miniSplitData
+	Traps      []wasmsplit.UnloadedTrap
 	Subpackage map[string]string // lazy chunk name -> optional co-located resource subpackage
 }
 
@@ -89,10 +91,22 @@ type miniSplitData struct {
 // webWasmChunks is written to nsgo.json when a web build splits its WebAssembly
 // module into boot/lazy chunks or externalized data chunks.
 type webWasmChunks struct {
-	Mode string                      `json:"mode,omitempty"`
-	Boot []webWasmChunkFile          `json:"boot,omitempty"`
-	Lazy map[string]webWasmChunkFile `json:"lazy,omitempty"`
-	Data []webDataChunkFile          `json:"data,omitempty"`
+	Mode  string                      `json:"mode,omitempty"`
+	Boot  []webWasmChunkFile          `json:"boot,omitempty"`
+	Lazy  map[string]webWasmChunkFile `json:"lazy,omitempty"`
+	Data  []webDataChunkFile          `json:"data,omitempty"`
+	Traps map[string]string           `json:"traps,omitempty"`
+}
+
+func wasmTrapMap(traps []wasmsplit.UnloadedTrap) map[string]string {
+	if len(traps) == 0 {
+		return nil
+	}
+	m := make(map[string]string, len(traps))
+	for _, t := range traps {
+		m[strconv.Itoa(int(t.Slot))] = t.Chunk + ":" + t.Symbol
+	}
+	return m
 }
 
 type webWasmChunkFile struct {
@@ -431,6 +445,7 @@ func splitMiniProgramWasm(
 		}
 		split := &miniSplitBundle{
 			Mode:       res.Mode,
+			Traps:      res.UnloadedTraps,
 			Subpackage: lazySubpackages,
 		}
 		maxWasmBr := len(primaryBr)
@@ -535,7 +550,7 @@ func layoutSplitSubpackages(
 	if split == nil {
 		return nil, nil
 	}
-	chunks := &miniWasmChunks{Mode: string(split.Mode)}
+	chunks := &miniWasmChunks{Mode: string(split.Mode), Traps: wasmTrapMap(split.Traps)}
 	for _, bc := range split.Boot {
 		root := subpackagesDir + "/" + bc.Subpackage + "/"
 		rootDir := filepath.Join(dir, filepath.FromSlash(root))
