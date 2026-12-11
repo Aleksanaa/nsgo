@@ -1,0 +1,63 @@
+//go:build linux && !android
+
+package linux
+
+import (
+	"image"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+func TestPictureCacheSharesDecodesAndEvictsOnlyUnshownOnes(t *testing.T) {
+	saved := pictures
+	pictures = &pictureCache{entries: map[pictureKey]*pictureEntry{}}
+	defer func() { pictures = saved }()
+
+	data := []byte("encoded")
+	r := decodeRequest{view: driver.Size{Width: 10, Height: 10}, ratio: 2}
+	key, ok := pictureCacheKey(driver.ImageSource{Data: data}, r)
+	if !ok {
+		t.Fatal("bytes are not cached")
+	}
+	if _, ok := pictureCacheKey(driver.ImageSource{Pixels: image.NewRGBA(image.Rect(0, 0, 2, 2))}, r); ok {
+		t.Fatal("an app's pixels are cached")
+	}
+	if other, _ := pictureCacheKey(driver.ImageSource{Data: data}, decodeRequest{view: driver.Size{Width: 20, Height: 10}, ratio: 2}); other == key {
+		t.Fatal("decodes for different view sizes share a key")
+	}
+	// The same picture in another slice, as an app reading it again from
+	// its own cache hands over, names the same decode; other bytes do not.
+	if same, _ := pictureCacheKey(driver.ImageSource{Data: []byte("encoded")}, r); same != key {
+		t.Fatal("the same bytes in another slice name another decode")
+	}
+	if other, _ := pictureCacheKey(driver.ImageSource{Data: []byte("encodee")}, r); other == key {
+		t.Fatal("other bytes of the same length name the same decode")
+	}
+
+	native := &nativePixels{}
+	decoded := &picture{width: 20, height: 20, pix: make([]byte, 20*20*4)}
+	decoded.own(native)
+	var a, b imageSlot
+	a.setPicture(pictures.put(key, decoded))
+	b.setPicture(pictures.get(key))
+	if a.pic == b.pic || a.pic.data != b.pic.data || a.pic.data.refs != 2 {
+		t.Fatalf("views share data %v with %d holders; want their own pictures over one decode held twice",
+			a.pic.data == b.pic.data, a.pic.data.refs)
+	}
+
+	// Over its budget, the cache keeps a decode views show.
+	pictures.evict(0)
+	if pictures.get(key) == nil || native.freed.Load() {
+		t.Fatal("eviction dropped a decode views show")
+	}
+	a.reset(driver.ImageSource{})
+	b.reset(driver.ImageSource{})
+	if native.freed.Load() {
+		t.Fatal("a cached decode was freed once no view showed it")
+	}
+	pictures.evict(0)
+	if pictures.get(key) != nil || !native.freed.Load() {
+		t.Fatal("eviction kept, or did not free, a decode no view shows")
+	}
+}
