@@ -1046,28 +1046,18 @@ func publishAppStoreCreate(ctx context.Context, opts appStoreCreateOptions, path
 		return nil, err
 	}
 
-	client := opts.webClient
-	var loadedSession *appleWebAuthSession
-	if client == nil {
-		session, err := loadAppleWebSession(ctx, opts.appleID, opts.webOptions)
-		if err != nil {
-			return nil, formatAppleWebSessionRequiredError(err)
-		}
-		loadedSession = session
-
-		provRaw := strings.TrimSpace(opts.appleProvider)
-		if provRaw == "" {
-			provRaw = strings.TrimSpace(os.Getenv(appleWebProviderEnv))
-		}
-		if sel := parseAppleProviderSelection(provRaw); !sel.empty() {
-			if opts.dryRun {
-				sel.RefuseSwitchUnder = "-dry-run"
-			}
-			if err := appleWebSelectProvider(ctx, session, sel); err != nil {
-				return nil, err
-			}
-		}
-		client = newAppleWebClient(session, opts.webOptions.minRequestInterval)
+	refuseSwitchUnder := ""
+	if opts.dryRun {
+		refuseSwitchUnder = "-dry-run"
+	}
+	client, loadedSession, err := openAppleWebClient(ctx, opts.webClient, appleWebClientRequest{
+		AppleID:           opts.appleID,
+		Provider:          opts.appleProvider,
+		RefuseSwitchUnder: refuseSwitchUnder,
+		Options:           opts.webOptions,
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	existing, err := client.findAppByBundleID(ctx, cfg.Attrs.BundleID)

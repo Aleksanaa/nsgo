@@ -347,6 +347,9 @@ type appleWebSandboxAccountList struct {
 }
 
 func (c *appleWebClient) doSandboxRequest(ctx context.Context, method, path string, body any) ([]byte, error) {
+	if err := c.checkAdapterEnabled(path); err != nil {
+		return nil, err
+	}
 	if err := c.waitRateLimit(ctx); err != nil {
 		return nil, err
 	}
@@ -382,10 +385,13 @@ func (c *appleWebClient) doSandboxRequest(ctx context.Context, method, path stri
 		return nil, err
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, fmt.Errorf("%w: %w", errAppleWebSessionExpired, newAppleWebAPIError(resp, rawResp))
+		return nil, newAppleWebSessionExpiredError(path, resp.StatusCode, "App Store Connect sandbox endpoint rejected session cookies", newAppleWebAPIError(resp, rawResp))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, newAppleWebAPIError(resp, rawResp)
+	}
+	if isAppleWebHTMLResponse(resp, rawResp) {
+		return nil, newAppleWebSchemaDriftError(path, resp.StatusCode, "received HTML page instead of sandbox JSON (possible login wall or endpoint change)", nil)
 	}
 	return rawResp, nil
 }
@@ -1123,23 +1129,11 @@ func publishSandboxDelete(ctx context.Context, args []string, deps sandboxComman
 }
 
 func resolveSandboxWebClient(ctx context.Context, appleID, provider string, deps sandboxCommandDeps) (*appleWebClient, *appleWebAuthSession, error) {
-	if deps.webClient != nil {
-		return deps.webClient, nil, nil
-	}
-	session, err := loadAppleWebSession(ctx, appleID, deps.webOptions)
-	if err != nil {
-		return nil, nil, formatAppleWebSessionRequiredError(err)
-	}
-	provRaw := strings.TrimSpace(provider)
-	if provRaw == "" {
-		provRaw = strings.TrimSpace(os.Getenv(appleWebProviderEnv))
-	}
-	if sel := parseAppleProviderSelection(provRaw); !sel.empty() {
-		if err := appleWebSelectProvider(ctx, session, sel); err != nil {
-			return nil, nil, err
-		}
-	}
-	return newAppleWebClient(session, deps.webOptions.minRequestInterval), session, nil
+	return openAppleWebClient(ctx, deps.webClient, appleWebClientRequest{
+		AppleID:  appleID,
+		Provider: provider,
+		Options:  deps.webOptions,
+	})
 }
 
 func writeSandboxJSON(w io.Writer, v any) error {

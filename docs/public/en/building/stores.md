@@ -561,6 +561,7 @@ nsgo publish -app-privacy                           # apply and publish App Priv
 
 - Pass `-two-factor-code-command` (or `NSGO_APPLE_2FA_CODE_COMMAND`) and `NSGO_APPLE_PASSWORD` for non-interactive sign-in, `-two-factor-mode sms` when no trusted device is available, and `-provider` (or `-apple-provider`) to select a team on multi-team accounts.
 - `nsgo publish apple status` checks the cached session; `nsgo publish apple logout` clears it.
+- Set `NSGO_DISABLE_APPLE_WEB_SESSION=1` to disable all private Apple web-session endpoints (official App Store Connect API publish commands remain completely unaffected, and `nsgo publish apple logout` still clears local session caches).
 - Without `-app-privacy`, API-key listing uploads never read the web session or `app_privacy.yaml` / `app_privacy_details.json`. If `-app-privacy` runs without a valid cached session, API-key uploads complete normally and the privacy step fails with sign-in instructions.
 
 ### Developer Portal App Groups, iCloud containers and Services IDs

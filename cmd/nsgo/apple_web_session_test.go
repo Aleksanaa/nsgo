@@ -475,14 +475,6 @@ func TestAppleWebSessionCachePersistenceLockAndDESQuoting(t *testing.T) {
 		t.Fatalf("unexpected portal state: team=%q csrf=%q ts=%q", teamID, webClient.developerCSRF, webClient.developerCSRFTS)
 	}
 
-	// Expired session is detected cleanly.
-	fake.mu.Lock()
-	fake.sessionCookieValue = "rotated-token"
-	fake.mu.Unlock()
-	if _, err := loadAppleWebSession(t.Context(), "", fake.clientOptions()); !errors.Is(err, errAppleWebSessionExpired) {
-		t.Fatalf("got %v, want errAppleWebSessionExpired", err)
-	}
-
 	// Logout clears cached sessions.
 	removed, err := deleteAppleWebSession(t.Context(), "")
 	if err != nil || !removed {
@@ -490,5 +482,19 @@ func TestAppleWebSessionCachePersistenceLockAndDESQuoting(t *testing.T) {
 	}
 	if _, err := loadAppleWebSession(t.Context(), "", fake.clientOptions()); !errors.Is(err, errAppleWebSessionMissing) {
 		t.Fatalf("after logout got %v, want errAppleWebSessionMissing", err)
+	}
+
+	// Expired session is detected cleanly and evicts stale cached cookies.
+	if err := saveAppleWebAuthSession(t.Context(), reloaded); err != nil {
+		t.Fatalf("re-save session failed: %v", err)
+	}
+	fake.mu.Lock()
+	fake.sessionCookieValue = "rotated-token"
+	fake.mu.Unlock()
+	if _, err := loadAppleWebSession(t.Context(), "", fake.clientOptions()); !errors.Is(err, errAppleWebSessionExpired) {
+		t.Fatalf("got %v, want errAppleWebSessionExpired", err)
+	}
+	if _, statErr := os.Stat(sessionFile); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expired session file should be cleaned up, stat err = %v", statErr)
 	}
 }

@@ -290,6 +290,12 @@ func saveAppleWebSession(path string, session *appleWebSession) error {
 	if strings.TrimSpace(path) == "" || session == nil {
 		return nil
 	}
+	if err := ensureAppleWebPrivateDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to write Apple web session through symlink %s", path)
+	}
 	session.UpdatedAt = time.Now().UTC()
 	if session.Version == 0 {
 		session.Version = 1
@@ -1385,8 +1391,16 @@ func formatPendingAgreementsError(status *appleAgreementsStatus) error {
 // loadOptionalAppleWebAgreementsClient returns a configured web client when a
 // cached Apple web session exists (or was explicitly requested via sessionPath
 // or NSGO_APPLE_WEB_SESSION). It returns (nil, false, nil) when no session is
-// configured or cached.
+// configured or cached, or when private Apple web-session endpoints are
+// disabled and no explicit session path was requested.
 func loadOptionalAppleWebAgreementsClient(sessionPath string) (*appleWebAgreementsClient, bool, error) {
+	explicitRequested := strings.TrimSpace(sessionPath) != "" || strings.TrimSpace(os.Getenv(appleWebSessionEnv)) != ""
+	if isAppleWebSessionDisabled() {
+		if explicitRequested {
+			return nil, true, newAppleWebDisabledError("Apple agreements preflight", appleWebDisableEnv+" is set")
+		}
+		return nil, false, nil
+	}
 	session, resolvedPath, explicit, err := loadCachedAppleWebSession(sessionPath)
 	if err != nil {
 		return nil, explicit, err
@@ -1403,8 +1417,11 @@ func loadOptionalAppleWebAgreementsClient(sessionPath string) (*appleWebAgreemen
 
 // loadRequiredAppleWebAgreementsClient loads a cached Apple web session for
 // explicit `nsgo publish agreements` commands, returning an actionable error if
-// no cached session is present.
+// private web endpoints are disabled or no cached session is present.
 func loadRequiredAppleWebAgreementsClient(sessionPath string) (*appleWebAgreementsClient, error) {
+	if isAppleWebSessionDisabled() {
+		return nil, newAppleWebDisabledError("publish agreements", appleWebDisableEnv+" is set")
+	}
 	session, resolvedPath, _, err := loadCachedAppleWebSession(sessionPath)
 	if err != nil {
 		return nil, err

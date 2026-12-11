@@ -116,13 +116,14 @@ func (e appleWebEndpoints) irisV1URL() string {
 	return e.normalized().appStoreURL + "/iris/v1"
 }
 
-// appleWebClientOptions configures HTTP transport and endpoint overrides for
-// Apple web session operations (used by tests with httptest.NewTLSServer).
+// appleWebClientOptions configures HTTP transport, adapter, and endpoint
+// overrides for Apple web session operations (used by tests with httptest.NewTLSServer).
 type appleWebClientOptions struct {
 	endpoints          appleWebEndpoints
 	transport          http.RoundTripper
 	timeout            time.Duration
 	minRequestInterval *time.Duration
+	adapter            appleWebSessionAdapter
 }
 
 // appleWebProviderInfo describes one App Store Connect team/provider on an account.
@@ -181,6 +182,7 @@ type appleWebAuthSession struct {
 
 	cachedUpdatedAt  time.Time
 	cachedGeneration string
+	adapter          appleWebSessionAdapter
 }
 
 // appleWebLoginCredentials holds Apple ID credentials used only in memory during sign-in.
@@ -560,9 +562,13 @@ var appleWebSRPGroup2048 = sync.OnceValues(func() (*big.Int, *big.Int) {
 })
 
 // appleWebLogin performs Apple ID SRP-6a authentication against Apple's web auth
-// endpoints. When 2FA is required, it returns a partial session alongside an
-// error wrapping *appleWebTwoFactorRequiredError.
+// endpoints through the active opt-in adapter. When 2FA is required, it returns
+// a partial session alongside an error wrapping *appleWebTwoFactorRequiredError.
 func appleWebLogin(ctx context.Context, creds appleWebLoginCredentials, opts appleWebClientOptions) (*appleWebAuthSession, error) {
+	return resolveAppleWebAdapter(opts).Login(ctx, creds, opts)
+}
+
+func appleWebLoginDirect(ctx context.Context, creds appleWebLoginCredentials, opts appleWebClientOptions) (*appleWebAuthSession, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -579,6 +585,7 @@ func appleWebLogin(ctx context.Context, creds appleWebLoginCredentials, opts app
 	}
 	client := newAppleWebHTTPClient(jar, opts)
 	endpoints := opts.endpoints.normalized()
+	adapter := resolveAppleWebAdapter(opts)
 
 	serviceKey, err := discoverAppleAuthServiceKey(ctx, client, endpoints)
 	if err != nil {
@@ -594,6 +601,7 @@ func appleWebLogin(ctx context.Context, creds appleWebLoginCredentials, opts app
 				AppleIDSessionID: tfaErr.AppleIDSessionID,
 				SCNT:             tfaErr.SCNT,
 				UserEmail:        username,
+				adapter:          adapter,
 			}, err
 		}
 		return nil, err
@@ -608,6 +616,7 @@ func appleWebLogin(ctx context.Context, creds appleWebLoginCredentials, opts app
 		Endpoints:  endpoints,
 		ServiceKey: serviceKey,
 		UserEmail:  username,
+		adapter:    adapter,
 	}
 	applyAppleWebSessionInfo(session, info)
 	return session, nil
@@ -639,19 +648,22 @@ func discoverAppleAuthServiceKey(ctx context.Context, client *http.Client, endpo
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("auth config returned HTTP %d", resp.StatusCode)
 	}
+	if isAppleWebHTMLResponse(resp, body) {
+		return "", newAppleWebSchemaDriftError("/olympus/v1/app/config", resp.StatusCode, "received HTML page instead of auth config JSON", nil)
+	}
 	var payload struct {
 		AuthServiceKey string `json:"authServiceKey"`
 		ServiceKey     string `json:"serviceKey"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return "", fmt.Errorf("decode auth config: %w", err)
+		return "", newAppleWebSchemaDriftError("/olympus/v1/app/config", resp.StatusCode, "decode auth config JSON failed", err)
 	}
 	key := strings.TrimSpace(payload.AuthServiceKey)
 	if key == "" {
 		key = strings.TrimSpace(payload.ServiceKey)
 	}
 	if key == "" {
-		return "", errors.New("auth config omitted authServiceKey")
+		return "", newAppleWebSchemaDriftError("/olympus/v1/app/config", resp.StatusCode, "auth config omitted authServiceKey", nil)
 	}
 	return key, nil
 }
@@ -713,11 +725,14 @@ func performAppleSRPLogin(ctx context.Context, client *http.Client, endpoints ap
 		return fmt.Errorf("decode SRP salt: %w", err)
 	}
 	if initResp.Iteration <= 0 {
-		return fmt.Errorf("invalid SRP iteration count %d", initResp.Iteration)
+		return newAppleWebSchemaDriftError("/signin/init", http.StatusOK, fmt.Sprintf("invalid SRP iteration count %d", initResp.Iteration), nil)
+	}
+	if strings.TrimSpace(initResp.Salt) == "" || strings.TrimSpace(initResp.ServerPubB) == "" {
+		return newAppleWebSchemaDriftError("/signin/init", http.StatusOK, "signin/init response omitted salt or server public key", nil)
 	}
 	prepared, err := appleSRPPreparePassword(password, initResp.Protocol)
 	if err != nil {
-		return err
+		return newAppleWebSchemaDriftError("/signin/init", http.StatusOK, err.Error(), err)
 	}
 	derived := pbkdf2.Key(prepared, salt, initResp.Iteration, appleWebSRPDerivedPasswordLen, sha256.New)
 
@@ -931,12 +946,15 @@ func appleWebSRPInit(ctx context.Context, client *http.Client, endpoints appleWe
 	if resp.StatusCode != http.StatusOK {
 		return nil, newAppleWebAPIError(resp, body)
 	}
+	if isAppleWebHTMLResponse(resp, body) {
+		return nil, newAppleWebSchemaDriftError("/signin/init", resp.StatusCode, "received HTML page instead of signin/init JSON", nil)
+	}
 	var out appleWebSRPInitResp
 	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, fmt.Errorf("decode signin/init response: %w", err)
+		return nil, newAppleWebSchemaDriftError("/signin/init", resp.StatusCode, "decode signin/init JSON failed", err)
 	}
 	if len(out.Challenge) == 0 || bytes.Equal(bytes.TrimSpace(out.Challenge), []byte("null")) {
-		return nil, errors.New("signin/init response missing challenge")
+		return nil, newAppleWebSchemaDriftError("/signin/init", resp.StatusCode, "signin/init response omitted challenge field 'c'", nil)
 	}
 	return &out, nil
 }
@@ -1041,9 +1059,26 @@ func appleWebSRPComplete(ctx context.Context, client *http.Client, endpoints app
 		return nil
 	}
 	if resp.StatusCode == http.StatusConflict {
+		if isAppleWebHTMLResponse(resp, body) {
+			return newAppleWebSchemaDriftError("/signin/complete", resp.StatusCode, "received HTML page on 2FA challenge instead of JSON", nil)
+		}
+		var challengeMeta struct {
+			AuthType string `json:"authType"`
+		}
+		if len(bytes.TrimSpace(body)) > 0 {
+			_ = json.Unmarshal(body, &challengeMeta)
+		}
+		if authType := strings.TrimSpace(challengeMeta.AuthType); authType != "" && !isSupportedAppleTwoFactorAuthType(authType) {
+			return newAppleWebTwoFactorDriftError("/signin/complete", resp.StatusCode, fmt.Sprintf("unsupported Apple authType %q", authType), nil)
+		}
+		sessionID := strings.TrimSpace(resp.Header.Get("X-Apple-ID-Session-Id"))
+		scnt := strings.TrimSpace(resp.Header.Get("scnt"))
+		if sessionID == "" || scnt == "" {
+			return newAppleWebHeaderDriftError("/signin/complete", resp.StatusCode, "2FA challenge response omitted required X-Apple-ID-Session-Id or scnt header", nil)
+		}
 		return &appleWebTwoFactorRequiredError{
-			AppleIDSessionID: strings.TrimSpace(resp.Header.Get("X-Apple-ID-Session-Id")),
-			SCNT:             strings.TrimSpace(resp.Header.Get("scnt")),
+			AppleIDSessionID: sessionID,
+			SCNT:             scnt,
 		}
 	}
 	codes := extractAppleServiceErrorCodes(body)
@@ -1065,8 +1100,25 @@ func appleWebAuthSessionHeaders(session *appleWebAuthSession) http.Header {
 	return h
 }
 
+func isSupportedAppleTwoFactorAuthType(authType string) bool {
+	switch strings.ToLower(strings.TrimSpace(authType)) {
+	case "", "hsa2", "hsa", "sa", "two-factor", "non-sa":
+		return true
+	default:
+		return false
+	}
+}
+
+func sessionAdapter(session *appleWebAuthSession) appleWebSessionAdapter {
+	if session != nil && session.adapter != nil {
+		return session.adapter
+	}
+	return resolveAppleWebAdapter(appleWebClientOptions{})
+}
+
 type appleAuthOptionsResponse struct {
-	NoTrustedDevices    bool `json:"noTrustedDevices"`
+	AuthType            string `json:"authType"`
+	NoTrustedDevices    bool   `json:"noTrustedDevices"`
 	TrustedPhoneNumbers []struct {
 		ID                 int    `json:"id"`
 		NumberWithDialCode string `json:"numberWithDialCode"`
@@ -1080,11 +1132,15 @@ type appleAuthOptionsResponse struct {
 // appleWebPrepareTwoFactor inspects the account's 2FA options and, when phone
 // SMS delivery is selected or no trusted devices exist, triggers SMS delivery.
 func appleWebPrepareTwoFactor(ctx context.Context, session *appleWebAuthSession) (*appleWebTwoFactorChallenge, error) {
+	return sessionAdapter(session).PrepareTwoFactor(ctx, session)
+}
+
+func appleWebPrepareTwoFactorDirect(ctx context.Context, session *appleWebAuthSession) (*appleWebTwoFactorChallenge, error) {
 	if session == nil || session.Client == nil {
 		return nil, errors.New("apple web session is required")
 	}
 	if session.ServiceKey == "" || session.AppleIDSessionID == "" || session.SCNT == "" {
-		return nil, errors.New("apple web session is missing 2FA continuation headers")
+		return nil, newAppleWebHeaderDriftError("/appleauth/auth", 0, "apple web session is missing 2FA continuation headers (X-Apple-Widget-Key, X-Apple-ID-Session-Id, or scnt)", nil)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, session.Endpoints.normalized().authURL, nil)
 	if err != nil {
@@ -1100,12 +1156,24 @@ func appleWebPrepareTwoFactor(ctx context.Context, session *appleWebAuthSession)
 	if err != nil {
 		return nil, err
 	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, newAppleWebSessionExpiredError("/appleauth/auth", resp.StatusCode, "2FA session was rejected before challenge inspection", newAppleWebAPIError(resp, body))
+	}
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusGone {
+		return nil, newAppleWebTwoFactorDriftError("/appleauth/auth", resp.StatusCode, "2FA options endpoint returned an unexpected status", newAppleWebAPIError(resp, body))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, newAppleWebAPIError(resp, body)
 	}
+	if isAppleWebHTMLResponse(resp, body) {
+		return nil, newAppleWebSchemaDriftError("/appleauth/auth", resp.StatusCode, "received HTML page instead of 2FA options JSON", nil)
+	}
 	var opts appleAuthOptionsResponse
 	if err := json.Unmarshal(body, &opts); err != nil {
-		return nil, fmt.Errorf("decode 2FA auth options: %w", err)
+		return nil, newAppleWebSchemaDriftError("/appleauth/auth", resp.StatusCode, "decode 2FA auth options JSON failed", err)
+	}
+	if authType := strings.TrimSpace(opts.AuthType); authType != "" && !isSupportedAppleTwoFactorAuthType(authType) {
+		return nil, newAppleWebTwoFactorDriftError("/appleauth/auth", resp.StatusCode, fmt.Sprintf("unsupported Apple 2FA authType %q", authType), nil)
 	}
 	codeLen := opts.SecurityCode.Length
 	if codeLen <= 0 {
@@ -1126,9 +1194,12 @@ func appleWebPrepareTwoFactor(ctx context.Context, session *appleWebAuthSession)
 	}
 
 	if len(opts.TrustedPhoneNumbers) == 0 {
-		return nil, errAppleWebNoTrustedPhones
+		return nil, newAppleWebTwoFactorDriftError("/appleauth/auth", resp.StatusCode, "no trusted phone numbers are available for SMS verification", errAppleWebNoTrustedPhones)
 	}
 	phone := opts.TrustedPhoneNumbers[0]
+	if phone.ID <= 0 {
+		return nil, newAppleWebTwoFactorDriftError("/appleauth/auth", resp.StatusCode, "trusted phone number entry omitted a valid phone id", nil)
+	}
 	mode := strings.TrimSpace(phone.PushMode)
 	if mode == "" {
 		mode = "sms"
@@ -1173,8 +1244,14 @@ func appleWebRequestPhoneCode(ctx context.Context, session *appleWebAuthSession,
 	if err != nil {
 		return err
 	}
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusUnprocessableEntity {
+		return newAppleWebTwoFactorDriftError("/verify/phone", resp.StatusCode, "SMS challenge delivery endpoint rejected request", newAppleWebAPIError(resp, body))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return newAppleWebAPIError(resp, body)
+	}
+	if isAppleWebHTMLResponse(resp, body) {
+		return newAppleWebSchemaDriftError("/verify/phone", resp.StatusCode, "received HTML page instead of JSON when requesting SMS code", nil)
 	}
 	return nil
 }
@@ -1182,6 +1259,10 @@ func appleWebRequestPhoneCode(ctx context.Context, session *appleWebAuthSession,
 // appleWebSubmitTwoFactorCode verifies the 2FA code, trusts the session, and
 // bootstraps App Store Connect Olympus session metadata.
 func appleWebSubmitTwoFactorCode(ctx context.Context, session *appleWebAuthSession, code string) error {
+	return sessionAdapter(session).SubmitTwoFactorCode(ctx, session, code)
+}
+
+func appleWebSubmitTwoFactorCodeDirect(ctx context.Context, session *appleWebAuthSession, code string) error {
 	if session == nil || session.Client == nil {
 		return errors.New("apple web session is required")
 	}
@@ -1190,23 +1271,26 @@ func appleWebSubmitTwoFactorCode(ctx context.Context, session *appleWebAuthSessi
 		return errors.New("two-factor code is required")
 	}
 	if session.twoFactorMethod == "" {
-		if _, err := appleWebPrepareTwoFactor(ctx, session); err != nil {
+		if _, err := appleWebPrepareTwoFactorDirect(ctx, session); err != nil {
 			return err
 		}
 	}
 
 	ep := session.Endpoints.normalized()
 	var verifyURL string
+	var verifyPath string
 	var payloadObj map[string]any
 	if session.twoFactorMethod == "phone" {
-		verifyURL = ep.authURL + "/verify/phone/securitycode"
+		verifyPath = "/verify/phone/securitycode"
+		verifyURL = ep.authURL + verifyPath
 		payloadObj = map[string]any{
 			"securityCode": map[string]string{"code": code},
 			"phoneNumber":  map[string]int{"id": session.twoFactorPhoneID},
 			"mode":         session.twoFactorPhoneMode,
 		}
 	} else {
-		verifyURL = ep.authURL + "/verify/trusteddevice/securitycode"
+		verifyPath = "/verify/trusteddevice/securitycode"
+		verifyURL = ep.authURL + verifyPath
 		payloadObj = map[string]any{
 			"securityCode": map[string]string{"code": code},
 		}
@@ -1233,6 +1317,9 @@ func appleWebSubmitTwoFactorCode(ctx context.Context, session *appleWebAuthSessi
 	if resp.StatusCode == http.StatusBadRequest {
 		return fmt.Errorf("%w: %v", errAppleWebTwoFactorRejected, newAppleWebAPIError(resp, body))
 	}
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusGone {
+		return newAppleWebTwoFactorDriftError(verifyPath, resp.StatusCode, "2FA verification endpoint returned an unexpected status", newAppleWebAPIError(resp, body))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return newAppleWebAPIError(resp, body)
 	}
@@ -1253,7 +1340,7 @@ func appleWebSubmitTwoFactorCode(ctx context.Context, session *appleWebAuthSessi
 		return err
 	}
 	if trustResp.StatusCode < 200 || trustResp.StatusCode >= 300 {
-		return fmt.Errorf("2FA trust step failed: %w", newAppleWebAPIError(trustResp, trustBody))
+		return newAppleWebTwoFactorDriftError("/2sv/trust", trustResp.StatusCode, "2FA trust step failed", newAppleWebAPIError(trustResp, trustBody))
 	}
 
 	info, err := fetchAppleWebSessionInfo(ctx, session.Client, ep)
@@ -1261,6 +1348,14 @@ func appleWebSubmitTwoFactorCode(ctx context.Context, session *appleWebAuthSessi
 		return fmt.Errorf("bootstrap App Store Connect session after 2FA: %w", err)
 	}
 	applyAppleWebSessionInfo(session, info)
+	// Clear transient 2FA continuation material once session bootstrap succeeds.
+	session.AppleIDSessionID = ""
+	session.SCNT = ""
+	session.twoFactorMethod = ""
+	session.twoFactorPhoneID = 0
+	session.twoFactorPhoneMode = ""
+	session.twoFactorDestination = ""
+	session.twoFactorCodeRequested = false
 	return nil
 }
 
@@ -1280,14 +1375,20 @@ func fetchAppleWebSessionInfo(ctx context.Context, client *http.Client, endpoint
 		return nil, err
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, fmt.Errorf("%w (HTTP %d)", errAppleWebSessionExpired, resp.StatusCode)
+		return nil, newAppleWebSessionExpiredError("/olympus/v1/session", resp.StatusCode, "App Store Connect rejected cached session cookies", newAppleWebAPIError(resp, body))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, newAppleWebAPIError(resp, body)
 	}
+	if isAppleWebHTMLResponse(resp, body) {
+		return nil, newAppleWebSchemaDriftError("/olympus/v1/session", resp.StatusCode, "received HTML page instead of session JSON (possible login wall or endpoint change)", nil)
+	}
 	var info appleWebAuthSessionInfo
 	if err := json.Unmarshal(body, &info); err != nil {
-		return nil, fmt.Errorf("decode session info: %w", err)
+		return nil, newAppleWebSchemaDriftError("/olympus/v1/session", resp.StatusCode, "decode session info JSON failed", err)
+	}
+	if info.Provider.ProviderID == 0 && len(info.AvailableProviders) == 0 && strings.TrimSpace(info.User.EmailAddress) == "" {
+		return nil, newAppleWebSchemaDriftError("/olympus/v1/session", resp.StatusCode, "session response omitted expected provider and user fields", nil)
 	}
 	return &info, nil
 }
@@ -1312,6 +1413,10 @@ func applyAppleWebSessionInfo(session *appleWebAuthSession, info *appleWebAuthSe
 // to the requested provider/team. When selection.RefuseSwitchUnder is non-empty,
 // switching away from the active provider is refused without sending a POST.
 func appleWebSelectProvider(ctx context.Context, session *appleWebAuthSession, selection appleWebProviderSelection) error {
+	return sessionAdapter(session).SelectProvider(ctx, session, selection)
+}
+
+func appleWebSelectProviderDirect(ctx context.Context, session *appleWebAuthSession, selection appleWebProviderSelection) error {
 	if selection.empty() {
 		return nil
 	}
@@ -1447,16 +1552,46 @@ func appleWebAuthSessionKey(appleID string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func withAppleWebSessionLock(ctx context.Context, dir string, fn func() error) error {
+func ensureAppleWebPrivateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to use symlink session directory %s", dir)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("session cache path %s is not a directory", dir)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func withAppleWebSessionLock(ctx context.Context, dir string, fn func() error) error {
+	if err := ensureAppleWebPrivateDir(dir); err != nil {
+		return err
+	}
 	lockPath := filepath.Join(dir, "session.lock")
+	if info, err := os.Lstat(lockPath); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to lock symlink %s", lockPath)
+	}
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	if runtime.GOOS != "windows" {
+		if err := f.Chmod(0o600); err != nil {
+			return err
+		}
+	}
 
 	for {
 		locked, err := tryLockFile(f)
@@ -1478,7 +1613,7 @@ func withAppleWebSessionLock(ctx context.Context, dir string, fn func() error) e
 
 func writeAppleWebPrivateFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := ensureAppleWebPrivateDir(dir); err != nil {
 		return err
 	}
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
@@ -1595,6 +1730,10 @@ func saveAppleWebAuthSession(ctx context.Context, session *appleWebAuthSession) 
 // loadAppleWebSession loads a cached Apple web session (for appleID, NSGO_APPLE_ID,
 // or the last signed-in session) and validates it against App Store Connect.
 func loadAppleWebSession(ctx context.Context, appleID string, opts appleWebClientOptions) (*appleWebAuthSession, error) {
+	return resolveAppleWebAdapter(opts).LoadSession(ctx, appleID, opts)
+}
+
+func loadAppleWebSessionDirect(ctx context.Context, appleID string, opts appleWebClientOptions) (*appleWebAuthSession, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -1608,6 +1747,7 @@ func loadAppleWebSession(ctx context.Context, appleID string, opts appleWebClien
 	}
 
 	var rec persistedAppleWebSession
+	var loadedKey string
 	found := false
 	err = withAppleWebSessionLock(ctx, dir, func() error {
 		var key string
@@ -1637,6 +1777,7 @@ func loadAppleWebSession(ctx context.Context, appleID string, opts appleWebClien
 		if err := json.Unmarshal(data, &rec); err != nil {
 			return fmt.Errorf("cached Apple web session is malformed: %w", err)
 		}
+		loadedKey = key
 		found = true
 		return nil
 	})
@@ -1652,16 +1793,21 @@ func loadAppleWebSession(ctx context.Context, appleID string, opts appleWebClien
 		return nil, err
 	}
 	if jar.hydrate(rec.Cookies) == 0 {
-		return nil, errAppleWebSessionExpired
+		_, _ = deleteAppleWebSessionByKey(ctx, dir, loadedKey)
+		return nil, newAppleWebSessionExpiredError("/olympus/v1/session", 0, "all cached Apple web cookies have expired; stale session cache removed", nil)
 	}
 	client := newAppleWebHTTPClient(jar, opts)
 	ep := opts.endpoints.normalized()
 	info, err := fetchAppleWebSessionInfo(ctx, client, ep)
 	if err != nil {
+		if errors.Is(err, errAppleWebSessionExpired) {
+			_, _ = deleteAppleWebSessionByKey(ctx, dir, loadedKey)
+		}
 		return nil, err
 	}
 	if rec.UserEmail != "" && info.User.EmailAddress != "" && !strings.EqualFold(rec.UserEmail, info.User.EmailAddress) {
-		return nil, fmt.Errorf("%w: active Apple session account does not match cached account", errAppleWebSessionExpired)
+		_, _ = deleteAppleWebSessionByKey(ctx, dir, loadedKey)
+		return nil, newAppleWebSessionExpiredError("/olympus/v1/session", http.StatusOK, "active Apple session account does not match cached account; stale session cache removed", nil)
 	}
 	session := &appleWebAuthSession{
 		Client:           client,
@@ -1670,14 +1816,44 @@ func loadAppleWebSession(ctx context.Context, appleID string, opts appleWebClien
 		DeveloperTeamID:  strings.TrimSpace(rec.DeveloperTeamID),
 		cachedUpdatedAt:  rec.UpdatedAt,
 		cachedGeneration: rec.Generation,
+		adapter:          resolveAppleWebAdapter(opts),
 	}
 	applyAppleWebSessionInfo(session, info)
 	return session, nil
 }
 
-// deleteAppleWebSession removes the cached session for appleID, or all cached
-// sessions when appleID is empty.
-func deleteAppleWebSession(ctx context.Context, appleID string) (bool, error) {
+func deleteAppleWebSessionByKey(ctx context.Context, dir, key string) (bool, error) {
+	if strings.TrimSpace(key) == "" {
+		return false, nil
+	}
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	removed := false
+	err := withAppleWebSessionLock(ctx, dir, func() error {
+		path := filepath.Join(dir, "session-"+key+".json")
+		if err := os.Remove(path); err == nil {
+			removed = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if lastData, err := readPrivateFileBounded(filepath.Join(dir, "last.json")); err == nil {
+			var last persistedAppleWebLast
+			if json.Unmarshal(lastData, &last) == nil && last.Key == key {
+				_ = os.Remove(filepath.Join(dir, "last.json"))
+			}
+		}
+		return nil
+	})
+	return removed, err
+}
+
+// clearAppleWebSession atomically removes the cached session for appleID, or
+// all cached sessions and temp artifacts when appleID is empty.
+func clearAppleWebSession(ctx context.Context, appleID string) (bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	dir, err := appleWebAuthSessionCacheDir()
 	if err != nil {
 		return false, err
@@ -1686,32 +1862,20 @@ func deleteAppleWebSession(ctx context.Context, appleID string) (bool, error) {
 		return false, nil
 	}
 	appleID = strings.TrimSpace(appleID)
+	if appleID != "" {
+		return deleteAppleWebSessionByKey(ctx, dir, appleWebAuthSessionKey(appleID))
+	}
 	removed := false
 	err = withAppleWebSessionLock(ctx, dir, func() error {
-		if appleID != "" {
-			key := appleWebAuthSessionKey(appleID)
-			path := filepath.Join(dir, "session-"+key+".json")
-			if err := os.Remove(path); err == nil {
-				removed = true
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			// Clear last.json if it pointed at the deleted key.
-			if lastData, err := readPrivateFileBounded(filepath.Join(dir, "last.json")); err == nil {
-				var last persistedAppleWebLast
-				if json.Unmarshal(lastData, &last) == nil && last.Key == key {
-					_ = os.Remove(filepath.Join(dir, "last.json"))
-				}
-			}
-			return nil
-		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
 		for _, e := range entries {
 			name := e.Name()
-			if name == "last.json" || (strings.HasPrefix(name, "session-") && strings.HasSuffix(name, ".json")) {
+			if name == "last.json" ||
+				(strings.HasPrefix(name, "session-") && strings.HasSuffix(name, ".json")) ||
+				strings.HasPrefix(name, ".tmp-session-") {
 				if err := os.Remove(filepath.Join(dir, name)); err == nil {
 					removed = true
 				}
@@ -1722,10 +1886,17 @@ func deleteAppleWebSession(ctx context.Context, appleID string) (bool, error) {
 	return removed, err
 }
 
+// deleteAppleWebSession removes the cached session for appleID, or all cached
+// sessions when appleID is empty.
+func deleteAppleWebSession(ctx context.Context, appleID string) (bool, error) {
+	return clearAppleWebSession(ctx, appleID)
+}
+
 // --- Shared Iris & Developer Portal client ---
 
 type appleWebClient struct {
 	session            *appleWebAuthSession
+	adapter            appleWebSessionAdapter
 	httpClient         *http.Client
 	irisBaseURL        string
 	appStoreOrigin     string
@@ -1750,6 +1921,7 @@ func newAppleWebClient(session *appleWebAuthSession, minSpacing *time.Duration) 
 	}
 	return &appleWebClient{
 		session:            session,
+		adapter:            session.adapter,
 		httpClient:         session.Client,
 		irisBaseURL:        ep.irisV1URL(),
 		appStoreOrigin:     ep.appStoreURL,
@@ -1786,6 +1958,9 @@ func (c *appleWebClient) waitRateLimit(ctx context.Context) error {
 }
 
 func (c *appleWebClient) doIrisRequest(ctx context.Context, method, path string, body any) ([]byte, error) {
+	if err := c.checkAdapterEnabled(path); err != nil {
+		return nil, err
+	}
 	if err := c.waitRateLimit(ctx); err != nil {
 		return nil, err
 	}
@@ -1821,10 +1996,13 @@ func (c *appleWebClient) doIrisRequest(ctx context.Context, method, path string,
 		return nil, err
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, fmt.Errorf("%w: %v", errAppleWebSessionExpired, newAppleWebAPIError(resp, rawResp))
+		return nil, newAppleWebSessionExpiredError(path, resp.StatusCode, "App Store Connect Iris endpoint rejected session cookies", newAppleWebAPIError(resp, rawResp))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, newAppleWebAPIError(resp, rawResp)
+	}
+	if isAppleWebHTMLResponse(resp, rawResp) {
+		return nil, newAppleWebSchemaDriftError(path, resp.StatusCode, "received HTML page instead of Iris JSON (possible login wall or endpoint change)", nil)
 	}
 	return rawResp, nil
 }
@@ -1867,13 +2045,20 @@ func (c *appleWebClient) listIrisResources(ctx context.Context, path string) ([]
 			return nil, err
 		}
 		var page struct {
-			Data  []irisResource `json:"data"`
-			Links map[string]any `json:"links"`
+			Data  json.RawMessage `json:"data"`
+			Links map[string]any  `json:"links"`
 		}
 		if err := json.Unmarshal(body, &page); err != nil {
-			return nil, fmt.Errorf("decode Apple web response: %w", err)
+			return nil, newAppleWebSchemaDriftError(nextPath, http.StatusOK, "decode Apple web JSON failed", err)
 		}
-		all = append(all, page.Data...)
+		if len(bytes.TrimSpace(page.Data)) == 0 {
+			return nil, newAppleWebSchemaDriftError(nextPath, http.StatusOK, "Iris response omitted expected 'data' field", nil)
+		}
+		var items []irisResource
+		if err := json.Unmarshal(page.Data, &items); err != nil {
+			return nil, newAppleWebSchemaDriftError(nextPath, http.StatusOK, "Iris 'data' field has unexpected shape", err)
+		}
+		all = append(all, items...)
 		rawNext, err := extractIrisNextLink(page.Links)
 		if err != nil {
 			return nil, err
@@ -2022,6 +2207,9 @@ func (c *appleWebClient) ensureDeveloperPortalSession(ctx context.Context) (stri
 }
 
 func (c *appleWebClient) listDeveloperPortalTeams(ctx context.Context) ([]appleDeveloperPortalTeam, error) {
+	if err := c.checkAdapterEnabled(appleWebDeveloperPortalTeamsPath); err != nil {
+		return nil, err
+	}
 	if err := c.waitRateLimit(ctx); err != nil {
 		return nil, err
 	}
@@ -2036,7 +2224,7 @@ func (c *appleWebClient) listDeveloperPortalTeams(ctx context.Context) ([]appleD
 	prevCheck := httpClient.CheckRedirect
 	httpClient.CheckRedirect = func(redirect *http.Request, via []*http.Request) error {
 		if !sameApplePortalOrigin(req.URL, redirect.URL) {
-			return fmt.Errorf("%w: Developer Portal redirected to %s", errAppleWebSessionExpired, redirect.URL.Host)
+			return newAppleWebSessionExpiredError(appleWebDeveloperPortalTeamsPath, http.StatusFound, "Developer Portal redirected to "+redirect.URL.Host, nil)
 		}
 		if prevCheck != nil {
 			return prevCheck(redirect, via)
@@ -2057,10 +2245,22 @@ func (c *appleWebClient) listDeveloperPortalTeams(ctx context.Context) ([]appleD
 	}
 	c.captureDeveloperPortalCSRF(resp.Header)
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, fmt.Errorf("%w: Developer Portal rejected session (HTTP %d)", errAppleWebSessionExpired, resp.StatusCode)
+		return nil, newAppleWebSessionExpiredError(appleWebDeveloperPortalTeamsPath, resp.StatusCode, "Developer Portal rejected session cookies", newAppleWebAPIError(resp, body))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, newAppleWebAPIError(resp, body)
+	}
+	if isAppleWebHTMLResponse(resp, body) {
+		return nil, newAppleWebSchemaDriftError(appleWebDeveloperPortalTeamsPath, resp.StatusCode, "received HTML page instead of Developer Portal teams JSON", nil)
+	}
+	var rawObj map[string]json.RawMessage
+	if err := json.Unmarshal(body, &rawObj); err != nil {
+		return nil, newAppleWebSchemaDriftError(appleWebDeveloperPortalTeamsPath, resp.StatusCode, "decode Developer Portal teams JSON failed", err)
+	}
+	_, hasTeams := rawObj["teams"]
+	_, hasData := rawObj["data"]
+	if !hasTeams && !hasData {
+		return nil, newAppleWebSchemaDriftError(appleWebDeveloperPortalTeamsPath, resp.StatusCode, "Developer Portal response omitted expected 'teams' field", nil)
 	}
 	var payload struct {
 		Teams []appleDeveloperPortalTeam `json:"teams"`
@@ -2069,7 +2269,7 @@ func (c *appleWebClient) listDeveloperPortalTeams(ctx context.Context) ([]appleD
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, fmt.Errorf("decode Developer Portal teams: %w", err)
+		return nil, newAppleWebSchemaDriftError(appleWebDeveloperPortalTeamsPath, resp.StatusCode, "decode Developer Portal teams payload failed", err)
 	}
 	teams := payload.Teams
 	if len(teams) == 0 {
@@ -2171,6 +2371,10 @@ func publishAppleWebLogin(ctx context.Context, args []string, opts appleWebClien
 	if err := parseCommand(fs, args, 0); err != nil {
 		return err
 	}
+	adapter := resolveAppleWebAdapter(opts)
+	if !adapter.Enabled() {
+		return newAppleWebDisabledError("publish apple login", appleWebDisableEnv+" is set")
+	}
 
 	email := strings.TrimSpace(*appleID)
 	if email == "" {
@@ -2216,7 +2420,7 @@ func publishAppleWebLogin(ctx context.Context, args []string, opts appleWebClien
 		codeCmd = strings.TrimSpace(os.Getenv(appleWeb2FACommandEnv))
 	}
 
-	session, err := appleWebLogin(ctx, appleWebLoginCredentials{
+	session, err := adapter.Login(ctx, appleWebLoginCredentials{
 		Username: email,
 		Password: password,
 	}, opts)
@@ -2225,7 +2429,7 @@ func publishAppleWebLogin(ctx context.Context, args []string, opts appleWebClien
 			return err
 		}
 		session.twoFactorModePreference = mode
-		challenge, prepErr := appleWebPrepareTwoFactor(ctx, session)
+		challenge, prepErr := adapter.PrepareTwoFactor(ctx, session)
 		if prepErr != nil {
 			return prepErr
 		}
@@ -2233,7 +2437,7 @@ func publishAppleWebLogin(ctx context.Context, args []string, opts appleWebClien
 		if codeErr != nil {
 			return codeErr
 		}
-		if submitErr := appleWebSubmitTwoFactorCode(ctx, session, code); submitErr != nil {
+		if submitErr := adapter.SubmitTwoFactorCode(ctx, session, code); submitErr != nil {
 			return submitErr
 		}
 	}
@@ -2243,12 +2447,12 @@ func publishAppleWebLogin(ctx context.Context, args []string, opts appleWebClien
 		provRaw = strings.TrimSpace(os.Getenv(appleWebProviderEnv))
 	}
 	if sel := parseAppleProviderSelection(provRaw); !sel.empty() {
-		if err := appleWebSelectProvider(ctx, session, sel); err != nil {
+		if err := adapter.SelectProvider(ctx, session, sel); err != nil {
 			return err
 		}
 	}
 
-	if err := saveAppleWebAuthSession(ctx, session); err != nil {
+	if err := adapter.SaveSession(ctx, session); err != nil {
 		return fmt.Errorf("save Apple web session: %w", err)
 	}
 	if session.ProviderID != 0 {
@@ -2269,7 +2473,11 @@ func publishAppleWebStatus(ctx context.Context, args []string, opts appleWebClie
 	if err := parseCommand(fs, args, 0); err != nil {
 		return err
 	}
-	session, err := loadAppleWebSession(ctx, *appleID, opts)
+	adapter := resolveAppleWebAdapter(opts)
+	if !adapter.Enabled() {
+		return newAppleWebDisabledError("publish apple status", appleWebDisableEnv+" is set")
+	}
+	session, err := adapter.LoadSession(ctx, *appleID, opts)
 	if err != nil {
 		return formatAppleWebSessionRequiredError(err)
 	}
@@ -2292,7 +2500,7 @@ func publishAppleWebLogout(ctx context.Context, args []string) error {
 	if err := parseCommand(fs, args, 0); err != nil {
 		return err
 	}
-	removed, err := deleteAppleWebSession(ctx, *appleID)
+	removed, err := clearAppleWebSession(ctx, *appleID)
 	if err != nil {
 		return err
 	}
@@ -2305,6 +2513,9 @@ func publishAppleWebLogout(ctx context.Context, args []string) error {
 }
 
 func formatAppleWebSessionRequiredError(err error) error {
+	if _, ok := errors.AsType[*appleWebDiagnosticError](err); ok {
+		return err
+	}
 	if errors.Is(err, errAppleWebSessionMissing) {
 		return errors.New("no cached Apple web session found; sign in first with: nsgo publish apple login")
 	}

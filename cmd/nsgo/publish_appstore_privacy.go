@@ -887,28 +887,18 @@ func publishAppStorePrivacy(ctx context.Context, opts appPrivacyPublishOptions) 
 		return errors.New("App Privacy declaration is required")
 	}
 
-	client := opts.webClient
-	var loadedSession *appleWebAuthSession
-	if client == nil {
-		session, err := loadAppleWebSession(ctx, opts.appleID, opts.webOptions)
-		if err != nil {
-			return formatAppleWebSessionRequiredError(err)
-		}
-		loadedSession = session
-
-		provRaw := strings.TrimSpace(opts.appleProvider)
-		if provRaw == "" {
-			provRaw = strings.TrimSpace(os.Getenv(appleWebProviderEnv))
-		}
-		if sel := parseAppleProviderSelection(provRaw); !sel.empty() {
-			if opts.dryRun {
-				sel.RefuseSwitchUnder = "-dry-run"
-			}
-			if err := appleWebSelectProvider(ctx, session, sel); err != nil {
-				return err
-			}
-		}
-		client = newAppleWebClient(session, opts.webOptions.minRequestInterval)
+	refuseSwitchUnder := ""
+	if opts.dryRun {
+		refuseSwitchUnder = "-dry-run"
+	}
+	client, loadedSession, err := openAppleWebClient(ctx, opts.webClient, appleWebClientRequest{
+		AppleID:           opts.appleID,
+		Provider:          opts.appleProvider,
+		RefuseSwitchUnder: refuseSwitchUnder,
+		Options:           opts.webOptions,
+	})
+	if err != nil {
+		return err
 	}
 
 	appID := strings.TrimSpace(opts.appID)

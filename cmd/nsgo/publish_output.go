@@ -271,6 +271,24 @@ func classifyPublishError(err error) (int, *publishErrorOutput) {
 		}
 	}
 
+	if diagErr, ok := errors.AsType[*appleWebDiagnosticError](err); ok {
+		code := publishExitAPI
+		errCode := publishErrCodeAPI
+		switch diagErr.Kind {
+		case appleWebDiagnosticDisabled, appleWebDiagnosticSessionExpired, appleWebDiagnosticTwoFactorDrift:
+			code = publishExitAuth
+			errCode = publishErrCodeAuth
+		}
+		return code, &publishErrorOutput{
+			ExitCode:   code,
+			Code:       errCode,
+			Message:    msg,
+			Store:      storeTargetAppStore,
+			HTTPStatus: diagErr.HTTPStatus,
+			Reason:     string(diagErr.Kind),
+		}
+	}
+
 	if ascErr, ok := errors.AsType[*appStoreError](err); ok {
 		code := publishExitAPI
 		errCode := publishErrCodeAPI

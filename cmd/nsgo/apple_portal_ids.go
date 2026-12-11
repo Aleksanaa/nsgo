@@ -153,6 +153,9 @@ func (c *appleWebClient) doDeveloperPortalHTTP(ctx context.Context, method, requ
 	if c == nil || c.httpClient == nil {
 		return nil, errors.New("Apple web client is not configured for Developer Portal")
 	}
+	if err := c.checkAdapterEnabled(requestURL); err != nil {
+		return nil, err
+	}
 	if err := c.waitRateLimit(ctx); err != nil {
 		return nil, err
 	}
@@ -203,13 +206,16 @@ func (c *appleWebClient) doDeveloperPortalHTTP(ctx context.Context, method, requ
 	}
 	c.captureDeveloperPortalCSRF(resp.Header)
 	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, fmt.Errorf("%w: Developer Portal rejected session (HTTP %d)", errAppleWebSessionExpired, resp.StatusCode)
+		return nil, newAppleWebSessionExpiredError(requestURL, resp.StatusCode, "Developer Portal rejected session cookies", newAppleWebAPIError(resp, raw))
 	}
 	if resp.StatusCode == http.StatusForbidden {
 		return nil, fmt.Errorf("Apple Developer Portal denied the request (%v); check account permissions or sign in again with: nsgo publish apple login", newAppleWebAPIError(resp, raw))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, newAppleWebAPIError(resp, raw)
+	}
+	if isAppleWebHTMLResponse(resp, raw) {
+		return nil, newAppleWebSchemaDriftError(requestURL, resp.StatusCode, "received HTML page instead of Developer Portal JSON (possible login wall or endpoint change)", nil)
 	}
 	return raw, nil
 }
@@ -1989,28 +1995,18 @@ func syncApplePortalIDs(ctx context.Context, p *project, opts applePortalIDsOpti
 		return &applePortalSyncResult{DryRun: opts.dryRun, NothingDeclaredInYAML: true}, nil
 	}
 
-	client := opts.webClient
-	var loadedSession *appleWebAuthSession
-	if client == nil {
-		session, err := loadAppleWebSession(ctx, opts.appleID, opts.webOptions)
-		if err != nil {
-			return nil, formatAppleWebSessionRequiredError(err)
-		}
-		loadedSession = session
-
-		provRaw := strings.TrimSpace(opts.appleProvider)
-		if provRaw == "" {
-			provRaw = strings.TrimSpace(os.Getenv(appleWebProviderEnv))
-		}
-		if sel := parseAppleProviderSelection(provRaw); !sel.empty() {
-			if opts.dryRun {
-				sel.RefuseSwitchUnder = "-dry-run"
-			}
-			if err := appleWebSelectProvider(ctx, session, sel); err != nil {
-				return nil, err
-			}
-		}
-		client = newAppleWebClient(session, opts.webOptions.minRequestInterval)
+	refuseSwitchUnder := ""
+	if opts.dryRun {
+		refuseSwitchUnder = "-dry-run"
+	}
+	client, loadedSession, err := openAppleWebClient(ctx, opts.webClient, appleWebClientRequest{
+		AppleID:           opts.appleID,
+		Provider:          opts.appleProvider,
+		RefuseSwitchUnder: refuseSwitchUnder,
+		Options:           opts.webOptions,
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	teamSel := strings.TrimSpace(opts.developerTeam)

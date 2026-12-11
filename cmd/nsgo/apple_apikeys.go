@@ -179,6 +179,9 @@ func (c *appleWebClient) doAppleWebRequest(ctx context.Context, baseURL, method,
 	if c == nil || c.httpClient == nil {
 		return nil, errors.New("Apple web client is not initialized")
 	}
+	if err := c.checkAdapterEnabled(path); err != nil {
+		return nil, err
+	}
 	if err := c.waitRateLimit(ctx); err != nil {
 		return nil, err
 	}
@@ -213,10 +216,13 @@ func (c *appleWebClient) doAppleWebRequest(ctx context.Context, baseURL, method,
 		return nil, err
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, fmt.Errorf("%w: %v", errAppleWebSessionExpired, newAppleWebAPIError(resp, rawResp))
+		return nil, newAppleWebSessionExpiredError(path, resp.StatusCode, "App Store Connect web endpoint rejected session cookies", newAppleWebAPIError(resp, rawResp))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, newAppleWebAPIError(resp, rawResp)
+	}
+	if isAppleWebHTMLResponse(resp, rawResp) {
+		return nil, newAppleWebSchemaDriftError(path, resp.StatusCode, "received HTML page instead of JSON (possible login wall or endpoint change)", nil)
 	}
 	return rawResp, nil
 }
@@ -1444,24 +1450,12 @@ type appleAPIKeyRoleCheckOptions struct {
 }
 
 func resolveAppleWebClientForCommand(ctx context.Context, appleID, appleProvider, refuseSwitchUnder string, injected *appleWebClient, opts appleWebClientOptions) (*appleWebClient, *appleWebAuthSession, error) {
-	if injected != nil {
-		return injected, nil, nil
-	}
-	session, err := loadAppleWebSession(ctx, appleID, opts)
-	if err != nil {
-		return nil, nil, formatAppleWebSessionRequiredError(err)
-	}
-	provRaw := strings.TrimSpace(appleProvider)
-	if provRaw == "" {
-		provRaw = strings.TrimSpace(os.Getenv(appleWebProviderEnv))
-	}
-	if sel := parseAppleProviderSelection(provRaw); !sel.empty() {
-		sel.RefuseSwitchUnder = refuseSwitchUnder
-		if err := appleWebSelectProvider(ctx, session, sel); err != nil {
-			return nil, nil, err
-		}
-	}
-	return newAppleWebClient(session, opts.minRequestInterval), session, nil
+	return openAppleWebClient(ctx, injected, appleWebClientRequest{
+		AppleID:           appleID,
+		Provider:          appleProvider,
+		RefuseSwitchUnder: refuseSwitchUnder,
+		Options:           opts,
+	})
 }
 
 // verifyConfiguredAppleAPIKeyRole looks up the configured API key's exact role
