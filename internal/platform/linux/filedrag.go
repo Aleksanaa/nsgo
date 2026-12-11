@@ -3,8 +3,6 @@
 package linux
 
 import (
-	"unsafe"
-
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -47,10 +45,10 @@ func (w *window) prepareFileDrag(source uintptr, at driver.Point) uintptr {
 		}
 	}()
 	var value gValue
-	gValueInit(uintptr(unsafe.Pointer(&value)), gdkFileListGetType())
-	gValueTakeBoxed(uintptr(unsafe.Pointer(&value)), gdkFileListNewFromArray(&files[0], uintptr(len(files))))
-	content := gdkContentProviderNewForValue(uintptr(unsafe.Pointer(&value)))
-	gValueUnset(uintptr(unsafe.Pointer(&value)))
+	gValueInit(&value, gdkFileListGetType())
+	gValueTakeBoxed(&value, gdkFileListNewFromArray(&files[0], uintptr(len(files))))
+	content := gdkContentProviderNewForValue(&value)
+	gValueUnset(&value)
 	actions := uint32(gdkActionCopy | gdkActionLink)
 	if v.props.DragFilesMove {
 		actions |= gdkActionMove
@@ -122,7 +120,7 @@ var (
 	gtkDragSourceNew                                   func() uintptr
 	gtkDragSourceSetActions                            func(uintptr, uint32)
 	gdkDragGetSelectedAction                           func(uintptr) uint32
-	gdkContentProviderNewForValue                      func(uintptr) uintptr
+	gdkContentProviderNewForValue                      func(*gValue) uintptr
 	cbFileDragPrepare, cbFileDragCancel, cbFileDragEnd uintptr
 )
 
@@ -132,7 +130,7 @@ func bindFileDrag() {
 	gtk(&gtkDragSourceNew, "gtk_drag_source_new")
 	gtk(&gtkDragSourceSetActions, "gtk_drag_source_set_actions")
 	gtk(&gdkDragGetSelectedAction, "gdk_drag_get_selected_action")
-	gtk(&gdkContentProviderNewForValue, "gdk_content_provider_new_for_value")
+	bindSyscall(&gdkContentProviderNewForValue, gtkLib, "gdk_content_provider_new_for_value")
 	cbFileDragPrepare = newCallback(fileDragPrepareCallback)
 	cbFileDragCancel = newCallback(fileDragCancelCallback)
 	cbFileDragEnd = newCallback(fileDragEndCallback)

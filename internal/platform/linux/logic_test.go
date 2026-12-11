@@ -1654,11 +1654,10 @@ func TestAccessibilityLevelAndSpinButton(t *testing.T) {
 		"state":    {"disabled": -1, "selected": -1, "checked": -1, "pressed": -1, "expanded": -1, "hidden": -1, "busy": -1, "invalid": -1},
 	}
 	var lastType uintptr
-	gValueInit = func(p, typ uintptr) uintptr {
+	gValueInit = func(_ *gValue, typ uintptr) {
 		lastType = typ
-		return p
 	}
-	gValueUnset = func(uintptr) {}
+	gValueUnset = func(*gValue) {}
 	gValueSetInt = func(v *gValue, n int32) { v.data[0] = uint64(uint32(n)) }
 	gValueSetBoolean = func(v *gValue, n int32) { v.data[0] = uint64(uint32(n)) }
 	gValueSetString = func(*gValue, *byte) {}

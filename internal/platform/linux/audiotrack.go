@@ -11,7 +11,6 @@ import (
 	"math"
 	"strings"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -117,10 +116,10 @@ func (m *soundMixer) removeTrack(v *trackVoice) {
 
 func (v *trackVoice) setVolume(volume float32) {
 	var value gValue
-	gValueInit(uintptr(unsafe.Pointer(&value)), gTypeDouble)
+	gValueInit(&value, gTypeDouble)
 	gValueSetDouble(&value, float64(volume))
 	gObjectSetProperty(v.volume, cstr("volume"), &value)
-	gValueUnset(uintptr(unsafe.Pointer(&value)))
+	gValueUnset(&value)
 }
 
 // trackTime is the time of n frames at the mixer's rate.

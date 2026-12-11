@@ -48,8 +48,8 @@ var (
 	webkitURISchemeRequestFinishWithResponse       func(uintptr, uintptr)
 	webkitWebContextGetSecurityManager             func(uintptr) uintptr
 	webkitSecurityManagerRegisterCORSScheme        func(uintptr, *byte)
-	soupMessageHeadersIterInit                     func(uintptr, uintptr)
-	soupMessageHeadersIterNext                     func(uintptr, uintptr, uintptr) int32
+	soupMessageHeadersIterInit                     func(*[4]uintptr, uintptr)
+	soupMessageHeadersIterNext                     func(*[4]uintptr, *uintptr, *uintptr) int32
 	gErrorNewLiteral                               func(uint32, int32, *byte) uintptr
 	gQuarkToString                                 func(uint32) uintptr
 	gMemoryInputStreamNewFromBytes                 func(uintptr) uintptr
@@ -766,9 +766,9 @@ func webSchemeHeaders(headers uintptr) map[string]string {
 	}
 	var iter [4]uintptr // SoupMessageHeadersIter is four pointers
 	var name, value uintptr
-	soupMessageHeadersIterInit(uintptr(unsafe.Pointer(&iter)), headers)
+	soupMessageHeadersIterInit(&iter, headers)
 	var out map[string]string
-	for soupMessageHeadersIterNext(uintptr(unsafe.Pointer(&iter)), uintptr(unsafe.Pointer(&name)), uintptr(unsafe.Pointer(&value))) != 0 {
+	for soupMessageHeadersIterNext(&iter, &name, &value) != 0 {
 		if out == nil {
 			out = map[string]string{}
 		}

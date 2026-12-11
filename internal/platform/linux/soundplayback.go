@@ -5,17 +5,16 @@ package linux
 import (
 	"slices"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func setSoundVolume(pad uintptr, volume float32) {
 	var value gValue
-	gValueInit(uintptr(unsafe.Pointer(&value)), gTypeDouble)
+	gValueInit(&value, gTypeDouble)
 	gValueSetDouble(&value, float64(volume))
 	gObjectSetProperty(pad, cstr("volume"), &value)
-	gValueUnset(uintptr(unsafe.Pointer(&value)))
+	gValueUnset(&value)
 }
 
 func (m *soundMixer) endPlayback(play soundPlayback) {

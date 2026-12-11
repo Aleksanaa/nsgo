@@ -6,10 +6,10 @@ import (
 	"context"
 	"log"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -160,10 +160,10 @@ func (p *linuxPlayer) command(req *driver.AudioRequest) {
 
 func (p *linuxPlayer) setStreamVolume() {
 	var value gValue
-	gValueInit(uintptr(unsafe.Pointer(&value)), gTypeDouble)
+	gValueInit(&value, gTypeDouble)
 	gValueSetDouble(&value, float64(p.volume))
 	gObjectSetProperty(p.stream, cstr("volume"), &value)
-	gValueUnset(uintptr(unsafe.Pointer(&value)))
+	gValueUnset(&value)
 }
 
 // setStreamLoop is a no-op for playbin because playbin loops by seeking in tick
@@ -263,10 +263,10 @@ func (p *linuxPlayer) openFile(source string) {
 		return
 	}
 	var value gValue
-	gValueInit(uintptr(unsafe.Pointer(&value)), gTypeString)
+	gValueInit(&value, gTypeString)
 	gValueSetString(&value, cstr(trackURI(source)))
 	gObjectSetProperty(pipeline, cstr("uri"), &value)
-	gValueUnset(uintptr(unsafe.Pointer(&value)))
+	gValueUnset(&value)
 
 	var gerr uintptr
 	filterDesc := "audioconvert ! capsfilter name=mono caps=\"" + monoCapsString(p.audio.mono) + "\" ! audioconvert"
@@ -360,7 +360,9 @@ func (p *linuxPlayer) tick(now time.Time) bool {
 		switch {
 		case asyncDone:
 			var nAudio int32
-			gObjectGet(p.stream, uintptr(unsafe.Pointer(cstr("n-audio"))), uintptr(unsafe.Pointer(&nAudio)), 0)
+			key := cstr("n-audio")
+			gObjectGet(p.stream, key, &nAudio, uintptr(0))
+			runtime.KeepAlive(key)
 			if nAudio <= 0 {
 				p.fail(driver.AudioDecode, "the audio source has no audio stream")
 				return false

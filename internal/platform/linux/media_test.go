@@ -72,7 +72,7 @@ func firstX(p pixels, y int, rgb uint32) int {
 
 // fileListValue returns a GValue holding a GdkFileList of paths, as a
 // drop of files from another app hands the drop target, and frees it.
-func fileListValue(paths []string) (*[3]uint64, func()) {
+func fileListValue(paths []string) (*gValue, func()) {
 	files := make([]uintptr, len(paths))
 	for i, p := range paths {
 		files[i] = gFileNewForPath(cstr(p))
@@ -81,10 +81,10 @@ func fileListValue(paths []string) (*[3]uint64, func()) {
 	for _, f := range files {
 		gObjectUnref(f)
 	}
-	value := new([3]uint64) // GValue: a GType and two words
-	gValueInit(uintptr(unsafe.Pointer(value)), gdkFileListGetType())
-	gValueTakeBoxed(uintptr(unsafe.Pointer(value)), list)
-	return value, func() { gValueUnset(uintptr(unsafe.Pointer(value))) }
+	value := new(gValue)
+	gValueInit(value, gdkFileListGetType())
+	gValueTakeBoxed(value, list)
+	return value, func() { gValueUnset(value) }
 }
 
 // TestFileDropFindsTheDestinationUnderThePointer drags files over nested,

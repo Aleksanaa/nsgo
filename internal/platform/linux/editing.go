@@ -5,6 +5,7 @@ package linux
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
@@ -673,7 +674,10 @@ func (w *window) selection(v *view) (start, end int) {
 	if v.buffer != 0 {
 		var s, e textIter
 		gtkTextBufferGetSelectionBound(v.buffer, &s, &e)
-		return int(gtkTextIterGetOffset(uintptr(unsafe.Pointer(&s)))), int(gtkTextIterGetOffset(uintptr(unsafe.Pointer(&e))))
+		so, eo := int(gtkTextIterGetOffset(uintptr(unsafe.Pointer(&s)))), int(gtkTextIterGetOffset(uintptr(unsafe.Pointer(&e))))
+		runtime.KeepAlive(&s)
+		runtime.KeepAlive(&e)
+		return so, eo
 	}
 	var s, e int32
 	gtkEditableGetSelectionBounds(v.entry, &s, &e)

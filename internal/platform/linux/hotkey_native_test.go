@@ -5,6 +5,7 @@ package linux
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -78,7 +79,9 @@ func TestGlobalShortcutsReachTheBackend(t *testing.T) {
 			return
 		}
 		defer gVariantUnref(params)
-		globalHotKeyActivated(0, 0, uintptr(unsafe.Pointer(cstr(globalShortcutPath))), 0, 0, params, w.handle)
+		shortcutPath := cstr(globalShortcutPath)
+		globalHotKeyActivated(0, 0, uintptr(unsafe.Pointer(shortcutPath)), 0, 0, params, w.handle)
+		runtime.KeepAlive(shortcutPath)
 	}
 	w.onLoop(t, func() {
 		bindGlobalHotKeys()

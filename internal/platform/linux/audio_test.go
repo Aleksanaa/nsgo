@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -512,7 +513,9 @@ func TestLinuxAudioPlayer(t *testing.T) {
 			player = pl
 		}
 		var volume float64
-		gObjectGet(player.stream, uintptr(unsafe.Pointer(cstr("volume"))), uintptr(unsafe.Pointer(&volume)), 0)
+		key := cstr("volume")
+		gObjectGet(player.stream, key, &volume, uintptr(0))
+		runtime.KeepAlive(key)
 		before = player.timestamp()
 		if volume != 0 || !player.streamPlaying {
 			t.Error("muting the player did not preserve silent playback")
@@ -539,7 +542,9 @@ func TestLinuxAudioPlayer(t *testing.T) {
 	w.engine.Sync()
 	w.onLoop(t, func() {
 		var volume float64
-		gObjectGet(player.stream, uintptr(unsafe.Pointer(cstr("volume"))), uintptr(unsafe.Pointer(&volume)), 0)
+		key := cstr("volume")
+		gObjectGet(player.stream, key, &volume, uintptr(0))
+		runtime.KeepAlive(key)
 		// pulsesink quantizes linear volume through 16-bit cubic pa_volume_t (~1e-5 step).
 		if math.Abs(volume-0.4) > 1e-3 || !player.streamPlaying {
 			t.Errorf("unmuting did not restore the playing volume: volume=%v playing=%v", volume, player.streamPlaying)

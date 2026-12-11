@@ -20,6 +20,24 @@ func bindSyscall(fn any, lib uintptr, name string) {
 	if err != nil {
 		panic(err)
 	}
+	bindSyscallSym(fn, sym, name)
+}
+
+// tryBindSyscall resolves name in lib and assigns a zero-reflection wrapper to
+// fn, returning false if lib is unloaded or name is absent.
+func tryBindSyscall(fn any, lib uintptr, name string) bool {
+	if lib == 0 {
+		return false
+	}
+	sym, err := purego.Dlsym(lib, name)
+	if err != nil {
+		return false
+	}
+	bindSyscallSym(fn, sym, name)
+	return true
+}
+
+func bindSyscallSym(fn any, sym uintptr, name string) {
 	switch dst := fn.(type) {
 	case *func() uintptr:
 		*dst = func() uintptr {
@@ -92,10 +110,28 @@ func bindSyscall(fn any, lib uintptr, name string) {
 			runtime.KeepAlive(a)
 			return r
 		}
+	case *func(uintptr, *byte) uintptr:
+		*dst = func(a uintptr, b *byte) uintptr {
+			r, _, _ := purego.SyscallN(sym, a, uintptr(unsafe.Pointer(b)))
+			runtime.KeepAlive(b)
+			return r
+		}
+	case *func(uintptr, *byte) int32:
+		*dst = func(a uintptr, b *byte) int32 {
+			r, _, _ := purego.SyscallN(sym, a, uintptr(unsafe.Pointer(b)))
+			runtime.KeepAlive(b)
+			return int32(r)
+		}
 	case *func(uintptr, *byte, int32):
 		*dst = func(a uintptr, b *byte, c int32) {
 			purego.SyscallN(sym, a, uintptr(unsafe.Pointer(b)), uintptr(c))
 			runtime.KeepAlive(b)
+		}
+	case *func(uintptr, *byte, int32) uintptr:
+		*dst = func(a uintptr, b *byte, c int32) uintptr {
+			r, _, _ := purego.SyscallN(sym, a, uintptr(unsafe.Pointer(b)), uintptr(c))
+			runtime.KeepAlive(b)
+			return r
 		}
 	case *func(uintptr, uintptr, int32):
 		*dst = func(a, b uintptr, c int32) {
@@ -184,6 +220,22 @@ func bindSyscall(fn any, lib uintptr, name string) {
 			purego.SyscallN(sym, a, uintptr(b), uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(d)))
 			runtime.KeepAlive(c)
 			runtime.KeepAlive(d)
+		}
+	case *func(*gValue):
+		*dst = func(a *gValue) {
+			purego.SyscallN(sym, uintptr(unsafe.Pointer(a)))
+			runtime.KeepAlive(a)
+		}
+	case *func(*gValue) uintptr:
+		*dst = func(a *gValue) uintptr {
+			r, _, _ := purego.SyscallN(sym, uintptr(unsafe.Pointer(a)))
+			runtime.KeepAlive(a)
+			return r
+		}
+	case *func(*gValue, uintptr):
+		*dst = func(a *gValue, b uintptr) {
+			purego.SyscallN(sym, uintptr(unsafe.Pointer(a)), b)
+			runtime.KeepAlive(a)
 		}
 	case *func(*gValue, *byte):
 		*dst = func(a *gValue, b *byte) {

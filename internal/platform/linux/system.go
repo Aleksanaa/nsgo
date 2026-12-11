@@ -255,13 +255,13 @@ func setClipboardFiles(paths []string) error {
 		copied = append(append(copied, '\n'), fileURL(path)...)
 	}
 	var value gValue
-	gValueInit(uintptr(unsafe.Pointer(&value)), gdkFileListGetType())
-	gValueTakeBoxed(uintptr(unsafe.Pointer(&value)), gdkFileListNewFromArray(&files[0], uintptr(len(files))))
+	gValueInit(&value, gdkFileListGetType())
+	gValueTakeBoxed(&value, gdkFileListNewFromArray(&files[0], uintptr(len(files))))
 	for _, f := range files {
 		gObjectUnref(f)
 	}
-	list := gdkContentProviderNewForValue(uintptr(unsafe.Pointer(&value)))
-	gValueUnset(uintptr(unsafe.Pointer(&value)))
+	list := gdkContentProviderNewForValue(&value)
+	gValueUnset(&value)
 	b := gBytesNew(unsafe.Pointer(&copied[0]), uintptr(len(copied)))
 	gnome := gdkContentProviderNewForBytes(cstr("x-special/gnome-copied-files"), b)
 	gBytesUnref(b)

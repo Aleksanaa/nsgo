@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"runtime"
 	"testing"
 	"unsafe"
 
@@ -21,6 +22,7 @@ func TestWaylandExportAnswersWaitersOnce(t *testing.T) {
 	const surface = 0x1234
 	handle := cstr("abc-123")
 	waylandExportedCallback(surface, uintptr(unsafe.Pointer(handle)), w.handle)
+	runtime.KeepAlive(handle)
 	w.finishWaylandParent("")
 	if len(got) != 2 || got[0] != "wayland:abc-123" || got[1] != "wayland:abc-123" {
 		t.Fatalf("waiters got %q, want the exported handle twice", got)
@@ -38,7 +40,9 @@ func TestWaylandExportIgnoresGoneWindows(t *testing.T) {
 	w.wlParentWaiters = []func(string){func(string) { called = true }}
 	waylandExportedCallback(1, 0, w.handle)
 	windowHandles.Delete(w.handle)
-	waylandExportedCallback(1, uintptr(unsafe.Pointer(cstr("late"))), w.handle)
+	late := cstr("late")
+	waylandExportedCallback(1, uintptr(unsafe.Pointer(late)), w.handle)
+	runtime.KeepAlive(late)
 	if called || w.wlParent != "" {
 		t.Fatalf("called %v, cached %q", called, w.wlParent)
 	}
@@ -51,14 +55,18 @@ func TestWaylandExportClearsOnUnmapAndIgnoresEmptyOrClosing(t *testing.T) {
 	defer windowHandles.Delete(w.handle)
 
 	// An empty C string handle does not cache a malformed "wayland:" prefix.
-	waylandExportedCallback(0x1234, uintptr(unsafe.Pointer(cstr(""))), w.handle)
+	empty := cstr("")
+	waylandExportedCallback(0x1234, uintptr(unsafe.Pointer(empty)), w.handle)
+	runtime.KeepAlive(empty)
 	if w.wlParent != "" || w.wlParentSurface != 0 || w.wlParentExporting != 0 {
 		t.Fatalf("empty handle cached %q surface %#x exporting %#x", w.wlParent, w.wlParentSurface, w.wlParentExporting)
 	}
 
 	// A valid handle caches and clears wlParentExporting.
 	w.wlParentExporting = 0x1234
-	waylandExportedCallback(0x1234, uintptr(unsafe.Pointer(cstr("handle-1"))), w.handle)
+	valid := cstr("handle-1")
+	waylandExportedCallback(0x1234, uintptr(unsafe.Pointer(valid)), w.handle)
+	runtime.KeepAlive(valid)
 	if w.wlParent != "wayland:handle-1" || w.wlParentSurface != 0x1234 || w.wlParentExporting != 0 {
 		t.Fatalf("cached %q surface %#x exporting %#x", w.wlParent, w.wlParentSurface, w.wlParentExporting)
 	}
@@ -77,7 +85,9 @@ func TestWaylandExportClearsOnUnmapAndIgnoresEmptyOrClosing(t *testing.T) {
 
 	// A late callback for a closing window is ignored.
 	w.closing = true
-	waylandExportedCallback(0x1234, uintptr(unsafe.Pointer(cstr("late-closing"))), w.handle)
+	lateClosing := cstr("late-closing")
+	waylandExportedCallback(0x1234, uintptr(unsafe.Pointer(lateClosing)), w.handle)
+	runtime.KeepAlive(lateClosing)
 	if w.wlParent != "" || w.wlParentSurface != 0 {
 		t.Fatalf("closing window cached %q surface %#x", w.wlParent, w.wlParentSurface)
 	}

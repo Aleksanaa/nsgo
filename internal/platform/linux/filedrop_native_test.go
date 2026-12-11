@@ -606,10 +606,10 @@ func TestFileURIsReadsSingleGFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	gfile := gFileNewForPath(cstr(path))
-	value := new([3]uint64)
-	gValueInit(uintptr(unsafe.Pointer(value)), gFileGetType())
-	gValueTakeObject(uintptr(unsafe.Pointer(value)), gfile)
-	defer gValueUnset(uintptr(unsafe.Pointer(value)))
+	value := new(gValue)
+	gValueInit(value, gFileGetType())
+	gValueTakeObject(value, gfile)
+	defer gValueUnset(value)
 
 	got := fileURIs(uintptr(unsafe.Pointer(value)))
 	want := []string{fileURL(path)}

@@ -10,9 +10,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"unsafe"
-
-	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/speechd"
@@ -734,14 +731,18 @@ func (w *window) reportFrameWindow(env driver.Environment) {
 // settingBool reads a gboolean property of settings.
 func settingBool(settings uintptr, name string) bool {
 	var v int32
-	gObjectGet(settings, uintptr(unsafe.Pointer(cstr(name))), uintptr(unsafe.Pointer(&v)), 0)
+	key := cstr(name)
+	gObjectGet(settings, key, &v, uintptr(0))
+	runtime.KeepAlive(key)
 	return v != 0
 }
 
 // settingInt reads an int property of settings.
 func settingInt(settings uintptr, name string) int32 {
 	var v int32
-	gObjectGet(settings, uintptr(unsafe.Pointer(cstr(name))), uintptr(unsafe.Pointer(&v)), 0)
+	key := cstr(name)
+	gObjectGet(settings, key, &v, uintptr(0))
+	runtime.KeepAlive(key)
 	return v
 }
 
@@ -749,7 +750,9 @@ func settingInt(settings uintptr, name string) int32 {
 // is freed.
 func settingString(settings uintptr, name string) string {
 	var p uintptr
-	gObjectGet(settings, uintptr(unsafe.Pointer(cstr(name))), uintptr(unsafe.Pointer(&p)), 0)
+	key := cstr(name)
+	gObjectGet(settings, key, &p, uintptr(0))
+	runtime.KeepAlive(key)
 	s := goString(p)
 	if p != 0 {
 		gFree(p)
@@ -863,36 +866,71 @@ func localeSettings() driver.LocaleSettings {
 	return s
 }
 
+var (
+	gSettingsMu                     sync.Mutex
+	gSettingsSchemaSourceGetDefault func() uintptr
+	gSettingsSchemaSourceLookup     func(uintptr, *byte, int32) uintptr
+	gSettingsSchemaUnref            func(uintptr)
+	gSettingsNew                    func(*byte) uintptr
+	gSettingsGetString              func(uintptr, *byte) uintptr
+	gSettingsGetBoolean             func(uintptr, *byte) int32
+	gnomeSettingsReady              bool
+	gnomeSettings                   uintptr
+	gnomeA11yReady                  bool
+	gnomeA11ySettings               uintptr
+)
+
+// bindGSettings resolves GLib's optional GSettings functions once GIO is open.
+func bindGSettings() {
+	gSettingsMu.Lock()
+	defer gSettingsMu.Unlock()
+	if gioLib == 0 || gSettingsSchemaSourceGetDefault != nil {
+		return
+	}
+	tryBindSyscall(&gSettingsSchemaSourceGetDefault, gioLib, "g_settings_schema_source_get_default")
+	tryBindSyscall(&gSettingsSchemaSourceLookup, gioLib, "g_settings_schema_source_lookup")
+	tryBindSyscall(&gSettingsSchemaUnref, gioLib, "g_settings_schema_unref")
+	tryBindSyscall(&gSettingsNew, gioLib, "g_settings_new")
+	tryBindSyscall(&gSettingsGetString, gioLib, "g_settings_get_string")
+	tryBindSyscall(&gSettingsGetBoolean, gioLib, "g_settings_get_boolean")
+}
+
+// openGSettingsLocked opens schema when installed in GLib's default schema
+// source, releasing the looked-up GSettingsSchema reference. Caller holds gSettingsMu.
+func openGSettingsLocked(schema string) uintptr {
+	if gSettingsSchemaSourceGetDefault == nil || gSettingsSchemaSourceLookup == nil || gSettingsNew == nil {
+		return 0
+	}
+	src := gSettingsSchemaSourceGetDefault()
+	if src == 0 {
+		return 0
+	}
+	found := gSettingsSchemaSourceLookup(src, cstr(schema), 1)
+	if found == 0 {
+		return 0
+	}
+	if gSettingsSchemaUnref != nil {
+		gSettingsSchemaUnref(found)
+	}
+	return gSettingsNew(cstr(schema))
+}
+
 // gnomeClockFormat is GNOME's clock-format setting, "" where its schema
 // is not installed.
 func gnomeClockFormat() string {
-	const schema = "org.gnome.desktop.interface"
-	gnomeSettingsOnce.Do(func() {
-		var lookup, source, settingsNew uintptr
-		var err error
-		if source, err = purego.Dlsym(gioLib, "g_settings_schema_source_get_default"); err != nil {
-			return
-		}
-		if lookup, err = purego.Dlsym(gioLib, "g_settings_schema_source_lookup"); err != nil {
-			return
-		}
-		if settingsNew, err = purego.Dlsym(gioLib, "g_settings_new"); err != nil {
-			return
-		}
-		src, _, _ := purego.SyscallN(source)
-		if src == 0 {
-			return
-		}
-		if found, _, _ := purego.SyscallN(lookup, src, uintptr(unsafe.Pointer(cstr(schema))), 1); found == 0 {
-			return
-		}
-		gnomeSettings, _, _ = purego.SyscallN(settingsNew, uintptr(unsafe.Pointer(cstr(schema))))
-		gnomeGetString, _ = purego.Dlsym(gioLib, "g_settings_get_string")
-	})
-	if gnomeSettings == 0 || gnomeGetString == 0 {
+	bindGSettings()
+	gSettingsMu.Lock()
+	if !gnomeSettingsReady && gSettingsSchemaSourceGetDefault != nil {
+		gnomeSettingsReady = true
+		gnomeSettings = openGSettingsLocked("org.gnome.desktop.interface")
+	}
+	settings := gnomeSettings
+	getString := gSettingsGetString
+	gSettingsMu.Unlock()
+	if settings == 0 || getString == nil {
 		return ""
 	}
-	p, _, _ := purego.SyscallN(gnomeGetString, gnomeSettings, uintptr(unsafe.Pointer(cstr("clock-format"))))
+	p := getString(settings, cstr("clock-format"))
 	s := goString(p)
 	if p != 0 {
 		gFree(p)
@@ -900,50 +938,29 @@ func gnomeClockFormat() string {
 	return s
 }
 
-var (
-	gnomeSettingsOnce             sync.Once
-	gnomeSettings, gnomeGetString uintptr
-)
-
-var (
-	gnomeA11yOnce                      sync.Once
-	gnomeA11ySettings, gnomeGetBoolean uintptr
-)
-
 // gnomeHighContrast reads GNOME's optional accessibility setting without linking to GSettings at build time. Other GTK desktops use their theme name, handled by environment.
 func gnomeHighContrast() bool {
-	gnomeA11yOnce.Do(func() {
-		var lookup, source, settingsNew uintptr
-		var err error
-		if source, err = purego.Dlsym(gioLib, "g_settings_schema_source_get_default"); err != nil {
-			return
-		}
-		if lookup, err = purego.Dlsym(gioLib, "g_settings_schema_source_lookup"); err != nil {
-			return
-		}
-		if settingsNew, err = purego.Dlsym(gioLib, "g_settings_new"); err != nil {
-			return
-		}
-		src, _, _ := purego.SyscallN(source)
-		if src == 0 {
-			return
-		}
-		if found, _, _ := purego.SyscallN(lookup, src, uintptr(unsafe.Pointer(cstr("org.gnome.desktop.a11y.interface"))), 1); found == 0 {
-			return
-		}
-		gnomeA11ySettings, _, _ = purego.SyscallN(settingsNew, uintptr(unsafe.Pointer(cstr("org.gnome.desktop.a11y.interface"))))
-		gnomeGetBoolean, _ = purego.Dlsym(gioLib, "g_settings_get_boolean")
-	})
-	if gnomeA11ySettings == 0 || gnomeGetBoolean == 0 {
+	bindGSettings()
+	gSettingsMu.Lock()
+	if !gnomeA11yReady && gSettingsSchemaSourceGetDefault != nil {
+		gnomeA11yReady = true
+		gnomeA11ySettings = openGSettingsLocked("org.gnome.desktop.a11y.interface")
+	}
+	settings := gnomeA11ySettings
+	getBool := gSettingsGetBoolean
+	gSettingsMu.Unlock()
+	if settings == 0 || getBool == nil {
 		return false
 	}
-	v, _, _ := purego.SyscallN(gnomeGetBoolean, gnomeA11ySettings, uintptr(unsafe.Pointer(cstr("high-contrast"))))
-	return v != 0
+	return getBool(settings, cstr("high-contrast")) != 0
 }
 
 func gnomeA11ySettingsForWatch() uintptr {
 	gnomeHighContrast()
-	return gnomeA11ySettings
+	gSettingsMu.Lock()
+	settings := gnomeA11ySettings
+	gSettingsMu.Unlock()
+	return settings
 }
 
 // rightToLeft reports whether locale's language reads right to left.

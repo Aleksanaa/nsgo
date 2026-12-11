@@ -5,6 +5,7 @@ package linux
 import (
 	"fmt"
 	"reflect"
+	"runtime"
 	"testing"
 	"unsafe"
 
@@ -61,7 +62,9 @@ func TestPortalBindingResponse(t *testing.T) {
 				t.Fatal("the response did not parse")
 			}
 			defer gVariantUnref(params)
-			globalHotKeyResponse(0, 0, uintptr(unsafe.Pointer(cstr(state.request))), 0, 0, params, w.handle)
+			req := cstr(state.request)
+			globalHotKeyResponse(0, 0, uintptr(unsafe.Pointer(req)), 0, 0, params, w.handle)
+			runtime.KeepAlive(req)
 			want := []driver.Event{
 				{Kind: driver.EventHotKeyState, Count: 11, Index: int(tt.first)},
 				{Kind: driver.EventHotKeyState, Count: 22, Index: int(tt.second)},

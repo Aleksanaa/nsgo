@@ -398,10 +398,10 @@ func (w *window) updateAccess(v *view) bool {
 		if prop := accEnums.propLevel; prop >= 0 {
 			if n.level > 0 {
 				var val gValue
-				gValueInit(uintptr(unsafe.Pointer(&val)), gTypeInt)
+				gValueInit(&val, gTypeInt)
 				gValueSetInt(&val, int32(n.level))
 				gtkAccessibleUpdatePropertyValue(acc, 1, &prop, &val)
-				gValueUnset(uintptr(unsafe.Pointer(&val)))
+				gValueUnset(&val)
 			} else {
 				gtkAccessibleResetProperty(acc, prop)
 			}
@@ -415,10 +415,10 @@ func (w *window) updateAccess(v *view) bool {
 		if prop := accEnums.propMultiSel; prop >= 0 {
 			if n.multiSelectable {
 				var val gValue
-				gValueInit(uintptr(unsafe.Pointer(&val)), gTypeBoolean)
+				gValueInit(&val, gTypeBoolean)
 				gValueSetBoolean(&val, 1)
 				gtkAccessibleUpdatePropertyValue(acc, 1, &prop, &val)
-				gValueUnset(uintptr(unsafe.Pointer(&val)))
+				gValueUnset(&val)
 			} else {
 				gtkAccessibleResetProperty(acc, prop)
 			}
@@ -436,10 +436,10 @@ func (w *window) updateAccess(v *view) bool {
 				continue
 			}
 			var val gValue
-			gValueInit(uintptr(unsafe.Pointer(&val)), gTypeDouble)
+			gValueInit(&val, gTypeDouble)
 			gValueSetDouble(&val, float64(vals[i]))
 			gtkAccessibleUpdatePropertyValue(acc, 1, &prop, &val)
-			gValueUnset(uintptr(unsafe.Pointer(&val)))
+			gValueUnset(&val)
 		}
 	}
 	prevStates := old.states
@@ -462,17 +462,17 @@ func (w *window) updateAccess(v *view) bool {
 		var val gValue
 		switch i {
 		case 2, 3: // checked, pressed: GTK reads a tristate as an int.
-			gValueInit(uintptr(unsafe.Pointer(&val)), gTypeInt)
+			gValueInit(&val, gTypeInt)
 			gValueSetInt(&val, accEnums.tristate[s])
 		case 1, 4, 7: // selected, expanded, invalid: GTK collects with g_value_get_int.
-			gValueInit(uintptr(unsafe.Pointer(&val)), gTypeInt)
+			gValueInit(&val, gTypeInt)
 			gValueSetInt(&val, int32(s))
 		default:
-			gValueInit(uintptr(unsafe.Pointer(&val)), gTypeBoolean)
+			gValueInit(&val, gTypeBoolean)
 			gValueSetBoolean(&val, int32(s))
 		}
 		gtkAccessibleUpdateStateValue(acc, 1, &state, &val)
-		gValueUnset(uintptr(unsafe.Pointer(&val)))
+		gValueUnset(&val)
 	}
 	if n.testID != old.testID {
 		if n.testID == "" {
@@ -494,10 +494,10 @@ func setAccessiblePropString(acc uintptr, prop int32, s string) {
 		return
 	}
 	var val gValue
-	gValueInit(uintptr(unsafe.Pointer(&val)), gTypeString)
+	gValueInit(&val, gTypeString)
 	gValueSetString(&val, cstr(s))
 	gtkAccessibleUpdatePropertyValue(acc, 1, &prop, &val)
-	gValueUnset(uintptr(unsafe.Pointer(&val)))
+	gValueUnset(&val)
 }
 
 // setAccessibleString sets string accessible property nick on acc, or resets it when s is empty.
@@ -542,10 +542,10 @@ func setPosition(acc uintptr, at, was driver.AccessibilityPosition) {
 			continue
 		}
 		var val gValue
-		gValueInit(uintptr(unsafe.Pointer(&val)), gTypeInt)
+		gValueInit(&val, gTypeInt)
 		gValueSetInt(&val, int32(now[i]))
 		gtkAccessibleUpdateRelationValue(acc, 1, &relation, &val)
-		gValueUnset(uintptr(unsafe.Pointer(&val)))
+		gValueUnset(&val)
 	}
 }
 
@@ -568,10 +568,10 @@ func (w *window) updateLabelRelation(v *view) {
 		return
 	}
 	var value gValue
-	gValueInit(uintptr(unsafe.Pointer(&value)), gtkAccessibleListGetType())
-	gValueTakeBoxed(uintptr(unsafe.Pointer(&value)), gtkAccessibleListNewFromList(list))
+	gValueInit(&value, gtkAccessibleListGetType())
+	gValueTakeBoxed(&value, gtkAccessibleListNewFromList(list))
 	gtkAccessibleUpdateRelationValue(v.widget, 1, &relation, &value)
-	gValueUnset(uintptr(unsafe.Pointer(&value)))
+	gValueUnset(&value)
 	gListFree(list)
 }
 

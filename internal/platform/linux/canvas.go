@@ -7,6 +7,7 @@ import (
 	"image"
 	"log"
 	"math"
+	"runtime"
 	"slices"
 	"sync"
 	"unsafe"
@@ -576,6 +577,7 @@ func (p *canvasPlayer) shadowed(draw func(cr uintptr)) {
 	cairoMaskSurface(p.cr, surf, 0, 0)
 	cairoRestore(p.cr)
 	cairoSurfaceDestroy(surf)
+	runtime.KeepAlive(buf)
 	draw(p.cr)
 }
 

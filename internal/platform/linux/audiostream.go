@@ -79,10 +79,10 @@ func openTrackDecoder(uri string) (*trackDecoder, string) {
 		return nil, "GStreamer did not make the track's decoder"
 	}
 	var value gValue
-	gValueInit(uintptr(unsafe.Pointer(&value)), gTypeString)
+	gValueInit(&value, gTypeString)
 	gValueSetString(&value, cstr(uri))
 	gObjectSetProperty(source, cstr("uri"), &value)
-	gValueUnset(uintptr(unsafe.Pointer(&value)))
+	gValueUnset(&value)
 	gstObjectUnref(source)
 	var state int32
 	if gstElementSetState(pipeline, gstStatePlaying) == gstStateChangeFail ||
