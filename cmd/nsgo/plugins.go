@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/nsgo-dev/nsgo/internal/filelock"
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 	"github.com/nsgo-dev/nsgo/toolplugin"
 	"go.yaml.in/yaml/v3"
@@ -148,11 +149,31 @@ func (pl *plugin) executable(ctx context.Context, dir string) (string, error) {
 		return "", fmt.Errorf("building plugin %s: go tool -n %s named no executable", pl.name, pl.tool)
 	}
 	if info, err := os.Stat(exe); err != nil || !info.Mode().IsRegular() {
-		exe = filepath.Join(cmp.Or(root, dir), ".nsgo", "plugins", pl.name)
+		pluginsDir := filepath.Join(cmp.Or(root, dir), ".nsgo", "plugins")
+		exe = filepath.Join(pluginsDir, pl.name)
 		if runtime.GOOS == "windows" {
 			exe += ".exe"
 		}
-		if _, err := execute(ctx, processCommand{name: "go", args: []string{"build", "-o", exe, pl.tool}, dir: dir}); err != nil {
+		if err := withFileLock(ctx, exe+".lock", func() error {
+			tmpPattern := "." + pl.name + "-*"
+			if runtime.GOOS == "windows" {
+				tmpPattern += ".exe"
+			}
+			tmp, err := os.CreateTemp(pluginsDir, tmpPattern)
+			if err != nil {
+				return err
+			}
+			tmpPath := tmp.Name()
+			if err := tmp.Close(); err != nil {
+				_ = os.Remove(tmpPath)
+				return err
+			}
+			defer os.Remove(tmpPath)
+			if _, err := execute(ctx, processCommand{name: "go", args: []string{"build", "-o", tmpPath, pl.tool}, dir: dir}); err != nil {
+				return err
+			}
+			return filelock.ReplaceFile(tmpPath, exe)
+		}); err != nil {
 			return "", failed(err)
 		}
 	}

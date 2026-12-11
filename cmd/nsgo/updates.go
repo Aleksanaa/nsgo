@@ -16,7 +16,6 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yuin/goldmark"
@@ -281,48 +280,47 @@ func (p *project) sparklePlist(target string) string {
 
 // The updaters nsgo bundles: Sparkle in macOS packages and WinSparkle in Windows ones, under their MIT licenses. Moving WinSparkle to another release means checking its translations against internal/platform/updates' WinSparkleLanguage.
 var (
-	sparkleRelease = pinned{"Sparkle-2.10.1.tar.xz",
-		"https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz",
-		"1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27"}
-	winSparkleRelease = pinned{"WinSparkle-0.9.4.zip",
-		"https://github.com/vslavik/winsparkle/releases/download/v0.9.4/WinSparkle-0.9.4.zip",
-		"6037df37fc263bd1650a1c4949681a9d40ffe991d01f35892a406cb5d103c976"}
+	sparkleRelease = pinned{
+		name:     "Sparkle-2.10.1.tar.xz",
+		url:      "https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz",
+		sha256:   "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27",
+		maxBytes: 64 << 20,
+	}
+	winSparkleRelease = pinned{
+		name:     "WinSparkle-0.9.4.zip",
+		url:      "https://github.com/vslavik/winsparkle/releases/download/v0.9.4/WinSparkle-0.9.4.zip",
+		sha256:   "6037df37fc263bd1650a1c4949681a9d40ffe991d01f35892a406cb5d103c976",
+		maxBytes: 64 << 20,
+	}
 )
-
-// Targets can build at once, so only one unpacks Sparkle into the cache.
-var unpacking sync.Mutex
 
 // sparkleFramework returns Sparkle.framework, unpacked once from its
 // release in the user's cache. Unpacking takes macOS's tar, as the
 // framework's links and signatures must stay whole.
 func sparkleFramework(ctx context.Context) (string, error) {
+	downloadsDir, err := pinnedDownloadsDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(downloadsDir, "Sparkle-"+sparkleRelease.shortDigest())
+	framework := filepath.Join(dir, "Sparkle.framework")
+	required := filepath.Join("Sparkle.framework", "Sparkle")
+	if isUnpackedCacheReady(dir, sparkleRelease.sha256, required) {
+		return framework, nil
+	}
 	archive, err := sparkleRelease.fetch(ctx)
 	if err != nil {
 		return "", err
 	}
-	unpacking.Lock()
-	defer unpacking.Unlock()
-	dir := strings.TrimSuffix(archive, ".tar.xz")
-	framework := filepath.Join(dir, "Sparkle.framework")
-	if _, err := os.Stat(filepath.Join(framework, "Sparkle")); err == nil {
-		return framework, nil
-	}
-	tmp, err := os.MkdirTemp(filepath.Dir(archive), "sparkle-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(tmp)
-	if err := run(ctx, "tar", "-xJf", archive, "-C", tmp, "./Sparkle.framework"); err != nil {
-		return "", err
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, dir); err != nil {
-		// Another nsgo unpacked it meanwhile.
-		if _, statErr := os.Stat(filepath.Join(framework, "Sparkle")); statErr == nil {
-			return framework, nil
+	if err := ensureUnpackedDir(ctx, dir, sparkleRelease.sha256, required, "sparkle-unpack-*", func(tmp string) error {
+		if err := run(ctx, "tar", "-xJf", archive, "-C", tmp, "./Sparkle.framework"); err != nil {
+			return err
 		}
+		if fi, err := os.Stat(filepath.Join(tmp, required)); err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("unpacked %s lacks %s", sparkleRelease.name, required)
+		}
+		return nil
+	}); err != nil {
 		return "", err
 	}
 	return framework, nil

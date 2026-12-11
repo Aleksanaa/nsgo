@@ -20,12 +20,18 @@ import (
 // appImageRuntimes are AppImage's runtime for each architecture, Go's,
 // under its MIT license.
 var appImageRuntimes = map[string]pinned{
-	"amd64": {"appimage-runtime-20251108-x86_64",
-		"https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
-		"2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"},
-	"arm64": {"appimage-runtime-20251108-aarch64",
-		"https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64",
-		"00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"},
+	"amd64": {
+		name:     "appimage-runtime-20251108-x86_64",
+		url:      "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
+		sha256:   "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+		maxBytes: 16 << 20,
+	},
+	"arm64": {
+		name:     "appimage-runtime-20251108-aarch64",
+		url:      "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64",
+		sha256:   "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444",
+		maxBytes: 16 << 20,
+	},
 }
 
 // linuxPackageSuffixes name the packages written beside the Linux

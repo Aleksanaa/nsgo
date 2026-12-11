@@ -67,19 +67,22 @@ type steamPublishPlan struct {
 
 var steamCMDPins = map[string]pinned{
 	"darwin": {
-		name:   "steamcmd_osx.tar.gz",
-		url:    "https://client-update.steamstatic.com/installer/steamcmd_osx.tar.gz",
-		sha256: "8ecc17c8988e5acadcc78e631c48490f76150f2dfaa6cf8d7b4b67b097bd753b",
+		name:     "steamcmd_osx.tar.gz",
+		url:      "https://client-update.steamstatic.com/installer/steamcmd_osx.tar.gz",
+		sha256:   "8ecc17c8988e5acadcc78e631c48490f76150f2dfaa6cf8d7b4b67b097bd753b",
+		maxBytes: 64 << 20,
 	},
 	"linux": {
-		name:   "steamcmd_linux.tar.gz",
-		url:    "https://client-update.steamstatic.com/installer/steamcmd_linux.tar.gz",
-		sha256: "cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c",
+		name:     "steamcmd_linux.tar.gz",
+		url:      "https://client-update.steamstatic.com/installer/steamcmd_linux.tar.gz",
+		sha256:   "cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c",
+		maxBytes: 64 << 20,
 	},
 	"windows": {
-		name:   "steamcmd.zip",
-		url:    "https://client-update.steamstatic.com/installer/steamcmd.zip",
-		sha256: "7669b170dee42db8ee2273775ed7dfb2d173bdba1b849f70d2c7b379290bce13",
+		name:     "steamcmd.zip",
+		url:      "https://client-update.steamstatic.com/installer/steamcmd.zip",
+		sha256:   "7669b170dee42db8ee2273775ed7dfb2d173bdba1b849f70d2c7b379290bce13",
+		maxBytes: 64 << 20,
 	},
 }
 
@@ -657,7 +660,7 @@ func fetchSteamCMDFor(ctx context.Context, goos, goarch string) (string, error) 
 	if !ok || (goos == "linux" && goarch != "amd64" && goarch != "386") {
 		return "", fmt.Errorf("publish steam: no bundled steamcmd download for %s/%s; install steamcmd on PATH", goos, goarch)
 	}
-	installDir, err := steamCMDInstallDir(goos)
+	installDir, err := steamCMDInstallDir(goos, pin.shortDigest())
 	if err != nil {
 		return "", err
 	}
@@ -666,50 +669,46 @@ func fetchSteamCMDFor(ctx context.Context, goos, goarch string) (string, error) 
 		exeName = "steamcmd.exe"
 	}
 	exePath := filepath.Join(installDir, exeName)
-	if fi, err := os.Stat(exePath); err == nil && fi.Mode().IsRegular() {
+	if isUnpackedCacheReady(installDir, pin.sha256, exeName) {
 		return exePath, nil
 	}
 	archive, err := pin.fetch(ctx)
 	if err != nil {
 		return "", fmt.Errorf("publish steam: download steamcmd: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(installDir), 0o755); err != nil {
-		return "", err
-	}
-	tmpDir, err := os.MkdirTemp(filepath.Dir(installDir), "steamcmd-unpack-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(tmpDir)
-	if strings.HasSuffix(pin.name, ".zip") {
-		err = unpackSteamCMDZip(archive, tmpDir)
-	} else {
-		err = unpackSteamCMDTarGz(archive, tmpDir)
-	}
-	if err != nil {
-		return "", fmt.Errorf("publish steam: unpack %s: %w", pin.name, err)
-	}
-	if fi, err := os.Stat(filepath.Join(tmpDir, exeName)); err != nil || !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("publish steam: unpacked %s lacks %s", pin.name, exeName)
-	}
-	if err := os.Rename(tmpDir, installDir); err != nil {
-		if fi, statErr := os.Stat(exePath); statErr == nil && fi.Mode().IsRegular() {
-			return exePath, nil
+	if err := ensureUnpackedDir(ctx, installDir, pin.sha256, exeName, "steamcmd-unpack-*", func(tmpDir string) error {
+		var unpackErr error
+		if strings.HasSuffix(pin.name, ".zip") {
+			unpackErr = unpackSteamCMDZip(archive, tmpDir)
+		} else {
+			unpackErr = unpackSteamCMDTarGz(archive, tmpDir)
+		}
+		if unpackErr != nil {
+			return fmt.Errorf("publish steam: unpack %s: %w", pin.name, unpackErr)
+		}
+		if fi, err := os.Stat(filepath.Join(tmpDir, exeName)); err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("publish steam: unpacked %s lacks %s", pin.name, exeName)
+		}
+		return nil
+	}); err != nil {
+		if strings.HasPrefix(err.Error(), "publish steam:") {
+			return "", err
 		}
 		return "", fmt.Errorf("publish steam: install steamcmd: %w", err)
 	}
 	return exePath, nil
 }
 
-func steamCMDInstallDir(goos string) (string, error) {
+func steamCMDInstallDir(goos, digest string) (string, error) {
+	key := goos + "-" + digest
 	if dir := os.Getenv(downloadsDirEnv); dir != "" {
-		return filepath.Join(dir, "steamcmd", goos), nil
+		return filepath.Join(dir, "steamcmd", key), nil
 	}
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(cache, "nsgo", "steamcmd", goos), nil
+	return filepath.Join(cache, "nsgo", "steamcmd", key), nil
 }
 
 func unpackSteamCMDZip(archive, dst string) error {

@@ -13,12 +13,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // vdfNode represents a parsed KeyValues VDF entry (either a string value or child entries).
@@ -898,5 +901,193 @@ func TestPublishWithContextSteamRoutingAndFlagGuards(t *testing.T) {
 		store: "appstore,steam",
 	}, dir); err == nil || !strings.Contains(err.Error(), "separately") {
 		t.Fatalf("error = %v, want separate -store steam error", err)
+	}
+}
+
+func makeSteamCMDTarGz(t *testing.T, script string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{
+		Name: "steamcmd.sh",
+		Mode: 0o755,
+		Size: int64(len(script)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte(script)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestFetchSteamCMDForVersionBumpAndCorruptRecovery(t *testing.T) {
+	v1Tgz := makeSteamCMDTarGz(t, "#!/bin/sh\necho v1\n")
+	v2Tgz := makeSteamCMDTarGz(t, "#!/bin/sh\necho v2\n")
+	v3Tgz := makeSteamCMDTarGz(t, "#!/bin/sh\necho v3\n")
+	v1SHA := fmt.Sprintf("%x", sha256.Sum256(v1Tgz))
+	v2SHA := fmt.Sprintf("%x", sha256.Sum256(v2Tgz))
+	v3SHA := fmt.Sprintf("%x", sha256.Sum256(v3Tgz))
+
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		switch r.URL.Path {
+		case "/v1":
+			_, _ = w.Write(v1Tgz)
+		case "/v2":
+			_, _ = w.Write(v2Tgz)
+		case "/v3":
+			_, _ = w.Write(v3Tgz)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	origDarwin := steamCMDPins["darwin"]
+	t.Cleanup(func() { steamCMDPins["darwin"] = origDarwin })
+
+	cacheDir := t.TempDir()
+	t.Setenv(downloadsDirEnv, cacheDir)
+
+	// Fetch v1.
+	steamCMDPins["darwin"] = pinned{name: "steamcmd_osx.tar.gz", url: srv.URL + "/v1", sha256: v1SHA, maxBytes: 1 << 20}
+	p1, err := fetchSteamCMDFor(t.Context(), "darwin", "arm64")
+	if err != nil {
+		t.Fatalf("fetchSteamCMDFor v1: %v", err)
+	}
+	if !strings.Contains(p1, "darwin-"+v1SHA[:16]) {
+		t.Errorf("p1 = %q; want digest-keyed dir darwin-%s", p1, v1SHA[:16])
+	}
+	if data, err := os.ReadFile(p1); err != nil || !strings.Contains(string(data), "echo v1") {
+		t.Fatalf("v1 steamcmd.sh = %q, %v", data, err)
+	}
+
+	// Bump SHA-256 with the same archive name: must resolve to a new cache directory automatically.
+	steamCMDPins["darwin"] = pinned{name: "steamcmd_osx.tar.gz", url: srv.URL + "/v2", sha256: v2SHA, maxBytes: 1 << 20}
+	p2, err := fetchSteamCMDFor(t.Context(), "darwin", "arm64")
+	if err != nil {
+		t.Fatalf("fetchSteamCMDFor v2: %v", err)
+	}
+	if p2 == p1 || !strings.Contains(p2, "darwin-"+v2SHA[:16]) {
+		t.Fatalf("p2 = %q (p1=%q); want new dir darwin-%s", p2, p1, v2SHA[:16])
+	}
+	if data, err := os.ReadFile(p2); err != nil || !strings.Contains(string(data), "echo v2") {
+		t.Fatalf("v2 steamcmd.sh = %q, %v", data, err)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Errorf("HTTP calls after v1+v2 = %d; want 2", got)
+	}
+
+	// Partial/corrupt cache recovery: pre-seed directory with stale steamcmd.sh but missing/bad marker.
+	steamCMDPins["darwin"] = pinned{name: "steamcmd_osx.tar.gz", url: srv.URL + "/v3", sha256: v3SHA, maxBytes: 1 << 20}
+	corruptDir := filepath.Join(cacheDir, "steamcmd", "darwin-"+v3SHA[:16])
+	if err := os.MkdirAll(corruptDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(corruptDir, "steamcmd.sh"), []byte("corrupt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p3, err := fetchSteamCMDFor(t.Context(), "darwin", "arm64")
+	if err != nil {
+		t.Fatalf("fetchSteamCMDFor v3 recovery: %v", err)
+	}
+	if data, err := os.ReadFile(p3); err != nil || !strings.Contains(string(data), "echo v3") {
+		t.Fatalf("recovered steamcmd.sh = %q, %v", data, err)
+	}
+}
+
+func TestHelperSteamCMDFetch(t *testing.T) {
+	if os.Getenv("NSGO_TEST_HELPER_STEAMCMD") != "1" {
+		return
+	}
+	orig := steamCMDPins["darwin"]
+	steamCMDPins["darwin"] = pinned{
+		name:     "steamcmd_osx.tar.gz",
+		url:      os.Getenv("NSGO_TEST_STEAM_URL"),
+		sha256:   os.Getenv("NSGO_TEST_STEAM_SHA"),
+		maxBytes: 1 << 20,
+	}
+	defer func() { steamCMDPins["darwin"] = orig }()
+
+	exePath, err := fetchSteamCMDFor(t.Context(), "darwin", "arm64")
+	if err != nil {
+		t.Fatalf("helper fetchSteamCMDFor: %v", err)
+	}
+	data, err := os.ReadFile(exePath)
+	if err != nil || !strings.Contains(string(data), "echo concurrent") {
+		t.Fatalf("helper steamcmd.sh = %q, %v", data, err)
+	}
+	fmt.Printf("STEAMCMD_PATH=%s\n", exePath)
+}
+
+func TestFetchSteamCMDForMultiProcessConcurrency(t *testing.T) {
+	tgz := makeSteamCMDTarGz(t, "#!/bin/sh\necho concurrent\n")
+	sum := fmt.Sprintf("%x", sha256.Sum256(tgz))
+	cacheDir := t.TempDir()
+
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		time.Sleep(60 * time.Millisecond)
+		_, _ = w.Write(tgz)
+	}))
+	defer srv.Close()
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const workers = 4
+	var wg sync.WaitGroup
+	errs := make([]error, workers)
+	outs := make([]string, workers)
+	for i := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestHelperSteamCMDFetch$", "-test.v")
+			cmd.Env = append(os.Environ(),
+				"NSGO_TEST_HELPER_STEAMCMD=1",
+				downloadsDirEnv+"="+cacheDir,
+				"NSGO_TEST_STEAM_URL="+srv.URL,
+				"NSGO_TEST_STEAM_SHA="+sum,
+			)
+			out, err := cmd.CombinedOutput()
+			outs[idx] = string(out)
+			errs[idx] = err
+		}(i)
+	}
+	wg.Wait()
+
+	wantPath := filepath.Join(cacheDir, "steamcmd", "darwin-"+sum[:16], "steamcmd.sh")
+	for i := range workers {
+		if errs[i] != nil {
+			t.Fatalf("worker %d failed: %v\n%s", i, errs[i], outs[i])
+		}
+		if !strings.Contains(outs[i], "STEAMCMD_PATH="+wantPath) {
+			t.Fatalf("worker %d missing %q:\n%s", i, wantPath, outs[i])
+		}
+	}
+	if got := calls.Load(); got != 1 {
+		t.Errorf("HTTP calls = %d; want 1", got)
+	}
+	entries, err := os.ReadDir(filepath.Join(cacheDir, "steamcmd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() != "darwin-"+sum[:16] && e.Name() != "darwin-"+sum[:16]+".lock" {
+			t.Errorf("leftover temp/unexpected steamcmd entry %q", e.Name())
+		}
 	}
 }

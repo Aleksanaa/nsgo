@@ -145,9 +145,10 @@ func itchButler(ctx context.Context) (path string, cleanup func(), err error) {
 		return "", nil, fmt.Errorf("publish itch: no bundled butler download for %s; install butler on PATH", channel)
 	}
 	release := pinned{
-		name:   "butler-" + butlerVersion + "-" + channel + ".zip",
-		url:    "https://broth.itch.zone/butler/" + channel + "/" + butlerVersion + "/archive/default",
-		sha256: checksum,
+		name:     "butler-" + butlerVersion + "-" + channel + ".zip",
+		url:      "https://broth.itch.zone/butler/" + channel + "/" + butlerVersion + "/archive/default",
+		sha256:   checksum,
+		maxBytes: 128 << 20,
 	}
 	archive, err := release.fetch(ctx)
 	if err != nil {

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -10,10 +12,12 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/toolplugin"
 )
@@ -303,31 +307,211 @@ func TestCheckRunsThePluginsChecks(t *testing.T) {
 }
 
 // The site's files a plugin names by content keep the names a release gives its own.
-// A plugin go tool -n names but did not keep, as a tool Go's cache does not hold, is built into the module's .nsgo once a run.
+// A plugin go tool -n names but did not keep, as a tool Go's cache does not hold, is built atomically into the module's .nsgo once a run.
 func TestPluginBuiltWhenGoKeepsNone(t *testing.T) {
 	dir := pluginApp(t, "", nil)
-	var built []string
+	var builtOut []string
+	var builtArgs []string
 	ctx := withProcessRunner(t, func(ctx context.Context, c processCommand) ([]byte, error) {
 		switch {
 		case c.name == "go" && c.args[0] == "tool":
 			return []byte(filepath.Join(t.TempDir(), "go-build1", "b001", "exe", "nsgo-fake") + "\n"), nil
 		case c.name == "go" && c.args[0] == "build":
-			built = append(built, strings.Join(c.args, " "))
+			builtArgs = append(builtArgs, strings.Join(c.args, " "))
+			outPath := c.args[2]
+			builtOut = append(builtOut, outPath)
+			if err := os.WriteFile(outPath, []byte("built-plugin-binary"), 0o755); err != nil {
+				return nil, err
+			}
 			return nil, nil
 		}
 		return execute(context.WithValue(ctx, processRunnerKey{}, nil), c)
 	})
 	pl := &plugin{name: "fake", tool: fakeTool}
 	want := filepath.Join(realPath(dir), ".nsgo", "plugins", "fake")
+	if runtime.GOOS == "windows" {
+		want += ".exe"
+	}
 	for range 2 {
 		exe, err := pl.executable(ctx, dir)
-		if err != nil || !strings.HasPrefix(exe, want) {
+		if err != nil || exe != want {
 			t.Fatalf("executable = %q, %v; want %s", exe, err, want)
 		}
 	}
-	if len(built) != 1 || !strings.Contains(built[0], "-o "+want) || !strings.HasSuffix(built[0], fakeTool) {
-		t.Errorf("go %q", built)
+	if len(builtArgs) != 1 || !strings.HasSuffix(builtArgs[0], fakeTool) {
+		t.Fatalf("go %q", builtArgs)
 	}
+	if builtOut[0] == want || filepath.Dir(builtOut[0]) != filepath.Dir(want) {
+		t.Errorf("go build wrote to %q; want sibling temp file in %q", builtOut[0], filepath.Dir(want))
+	}
+	if _, err := os.Stat(builtOut[0]); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("temp build file %q was not renamed/cleaned: %v", builtOut[0], err)
+	}
+	if data, err := os.ReadFile(want); err != nil || string(data) != "built-plugin-binary" {
+		t.Fatalf("published plugin binary = %q, %v", data, err)
+	}
+}
+
+func TestHelperPluginBuild(t *testing.T) {
+	if os.Getenv("NSGO_TEST_HELPER_PLUGIN") != "1" {
+		return
+	}
+	dir := os.Getenv("NSGO_TEST_PLUGIN_DIR")
+	payload := os.Getenv("NSGO_TEST_PLUGIN_PAYLOAD")
+	ctx := withProcessRunner(t, func(ctx context.Context, c processCommand) ([]byte, error) {
+		switch {
+		case c.name == "go" && c.args[0] == "tool":
+			return []byte(filepath.Join(t.TempDir(), "missing", "nsgo-fake") + "\n"), nil
+		case c.name == "go" && c.args[0] == "build":
+			time.Sleep(40 * time.Millisecond)
+			return nil, os.WriteFile(c.args[2], []byte(payload), 0o755)
+		}
+		return execute(context.WithValue(ctx, processRunnerKey{}, nil), c)
+	})
+	pl := &plugin{name: "fake", tool: fakeTool}
+	exe, err := pl.executable(ctx, dir)
+	if err != nil {
+		t.Fatalf("helper plugin.executable: %v", err)
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil || len(data) == 0 {
+		t.Fatalf("helper read published plugin %q: len=%d err=%v", exe, len(data), err)
+	}
+	fmt.Printf("PLUGIN_EXE=%s\n", exe)
+}
+
+func TestPluginBuildLockAtomicReplaceAndMultiProcess(t *testing.T) {
+	t.Run("failed build preserves existing binary and leaves no temp file", func(t *testing.T) {
+		dir := pluginApp(t, "", nil)
+		pluginsDir := filepath.Join(realPath(dir), ".nsgo", "plugins")
+		if err := os.MkdirAll(pluginsDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		exe := filepath.Join(pluginsDir, "fake")
+		if runtime.GOOS == "windows" {
+			exe += ".exe"
+		}
+		if err := os.WriteFile(exe, []byte("previous-good-binary"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		ctx := withProcessRunner(t, func(ctx context.Context, c processCommand) ([]byte, error) {
+			switch {
+			case c.name == "go" && c.args[0] == "tool":
+				return []byte(filepath.Join(t.TempDir(), "missing", "nsgo-fake") + "\n"), nil
+			case c.name == "go" && c.args[0] == "build":
+				_ = os.WriteFile(c.args[2], []byte("partial"), 0o755)
+				return nil, &exec.ExitError{Stderr: []byte("compile error")}
+			}
+			return execute(context.WithValue(ctx, processRunnerKey{}, nil), c)
+		})
+		pl := &plugin{name: "fake", tool: fakeTool}
+		if _, err := pl.executable(ctx, dir); err == nil || !strings.Contains(err.Error(), "compile error") {
+			t.Fatalf("failed plugin build = %v; want compile error", err)
+		}
+		if data, err := os.ReadFile(exe); err != nil || string(data) != "previous-good-binary" {
+			t.Fatalf("existing plugin binary damaged = %q, %v", data, err)
+		}
+		entries, err := os.ReadDir(pluginsDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.Name() != filepath.Base(exe) && e.Name() != filepath.Base(exe)+".lock" {
+				t.Errorf("leftover temp file %q", e.Name())
+			}
+		}
+	})
+
+	t.Run("honors lock contention and context cancellation", func(t *testing.T) {
+		dir := pluginApp(t, "", nil)
+		pluginsDir := filepath.Join(realPath(dir), ".nsgo", "plugins")
+		if err := os.MkdirAll(pluginsDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		exe := filepath.Join(pluginsDir, "fake")
+		if runtime.GOOS == "windows" {
+			exe += ".exe"
+		}
+		lock, err := os.OpenFile(exe+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+		if held, err := tryLockFile(lock); err != nil || !held {
+			t.Fatalf("tryLockFile = (%v, %v)", held, err)
+		}
+		defer unlockFile(lock)
+
+		baseCtx := withProcessRunner(t, func(ctx context.Context, c processCommand) ([]byte, error) {
+			if c.name == "go" && c.args[0] == "tool" {
+				return []byte(filepath.Join(t.TempDir(), "missing", "nsgo-fake") + "\n"), nil
+			}
+			return nil, errors.New("should not build while lock is held")
+		})
+		waitCtx, cancel := context.WithTimeout(baseCtx, 40*time.Millisecond)
+		defer cancel()
+		pl := &plugin{name: "fake", tool: fakeTool}
+		if _, err := pl.executable(waitCtx, dir); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("contended plugin build = %v; want context.DeadlineExceeded", err)
+		}
+	})
+
+	t.Run("multi-process concurrent builds never tear binary", func(t *testing.T) {
+		dir := pluginApp(t, "", nil)
+		exePath, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantExe := filepath.Join(realPath(dir), ".nsgo", "plugins", "fake")
+		if runtime.GOOS == "windows" {
+			wantExe += ".exe"
+		}
+
+		const workers = 4
+		var wg sync.WaitGroup
+		errs := make([]error, workers)
+		outs := make([]string, workers)
+		for i := range workers {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				payload := fmt.Sprintf("complete-plugin-binary-%02d", idx)
+				cmd := exec.CommandContext(t.Context(), exePath, "-test.run=^TestHelperPluginBuild$", "-test.v")
+				cmd.Env = append(os.Environ(),
+					"NSGO_TEST_HELPER_PLUGIN=1",
+					"NSGO_TEST_PLUGIN_DIR="+dir,
+					"NSGO_TEST_PLUGIN_PAYLOAD="+payload,
+				)
+				out, err := cmd.CombinedOutput()
+				outs[idx] = string(out)
+				errs[idx] = err
+			}(i)
+		}
+		wg.Wait()
+
+		for i := range workers {
+			if errs[i] != nil {
+				t.Fatalf("worker %d failed: %v\n%s", i, errs[i], outs[i])
+			}
+			if !strings.Contains(outs[i], "PLUGIN_EXE="+wantExe) {
+				t.Fatalf("worker %d missing %q:\n%s", i, wantExe, outs[i])
+			}
+		}
+		data, err := os.ReadFile(wantExe)
+		if err != nil || !strings.HasPrefix(string(data), "complete-plugin-binary-") || len(data) != len("complete-plugin-binary-00") {
+			t.Fatalf("final plugin binary = %q, %v", data, err)
+		}
+		entries, err := os.ReadDir(filepath.Dir(wantExe))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.Name() != filepath.Base(wantExe) && e.Name() != filepath.Base(wantExe)+".lock" {
+				t.Errorf("leftover temp file %q", e.Name())
+			}
+		}
+	})
 }
 
 func TestPluginHashedNamesAreTheSites(t *testing.T) {
