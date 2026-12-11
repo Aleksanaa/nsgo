@@ -80,9 +80,7 @@ var kindPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 // kind is one of nsgo.yaml's widgets. Without entries, the widgets show
 // their placeholder: the kind's name and description.
 //
-// On Apple platforms a foreground app can update as often as it likes,
-// and a background app a few dozen times a day. Android publishes file
-// changes at once and may defer future entries through its inexact alarms.
+// On Apple platforms a foreground app can update as often as it likes, and a background app a few dozen times a day. Android publishes file changes at once and may defer future entries through its inexact alarms. A HarmonyOS card draws only the text of the entry current when Update runs and does not advance to later ones, and it takes any kind, as its host does not know nsgo.yaml's.
 func Update(kind string, entries ...Entry) error {
 	if !kindPattern.MatchString(kind) {
 		return fmt.Errorf("widget: %q is not a kind of widget: letters, digits, '.', '_' and '-', up to 64", kind)

@@ -285,3 +285,32 @@ func TestUpdate(t *testing.T) {
 		}
 	}
 }
+
+// TestCurrentEntry checks the entry a HarmonyOS card shows: the last whose date passed, with zero dates as now, or the earliest when every one is still to come.
+func TestCurrentEntry(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	text := func(s string) View { return Text{Content: s} }
+	cases := []struct {
+		name    string
+		entries []Entry
+		want    string
+	}{
+		{"future first", []Entry{{Date: now.Add(time.Hour), View: text("kickoff")}, {View: text("live")}}, "live"},
+		{"several past", []Entry{{Date: now.Add(-5 * time.Minute), View: text("current")}, {Date: now.Add(-time.Hour), View: text("old")}}, "current"},
+		{"zero dates", []Entry{{View: text("first")}, {View: text("second")}, {Date: now.Add(-time.Minute), View: text("earlier")}}, "second"},
+		{"all future", []Entry{{Date: now.Add(2 * time.Hour), View: text("later")}, {Date: now.Add(time.Hour), View: text("sooner")}}, "sooner"},
+	}
+	for _, c := range cases {
+		got, ok := currentEntry(c.entries, now)
+		if !ok {
+			t.Errorf("%s: no entry", c.name)
+			continue
+		}
+		if s := got.View.(Text).Content; s != c.want {
+			t.Errorf("%s: current entry %q, want %q", c.name, s, c.want)
+		}
+	}
+	if _, ok := currentEntry(nil, now); ok {
+		t.Error("no entries gave a current entry")
+	}
+}

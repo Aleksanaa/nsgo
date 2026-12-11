@@ -329,17 +329,40 @@ func lockDir(dir string) func() {
 	}
 }
 
-// writeTimeline writes the timeline of entries into dir, with its images,
-// and removes the images of the timeline it replaces. Zero dates are now.
+// timelineOrder returns entries in the order a timeline shows them: zero dates stamped now, then by date, earliest first, keeping the order of equal dates.
+func timelineOrder(entries []Entry, now time.Time) []Entry {
+	out := slices.Clone(entries)
+	for i := range out {
+		if out[i].Date.IsZero() {
+			out[i].Date = now
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Entry) int { return a.Date.Compare(b.Date) })
+	return out
+}
+
+// currentEntry is the entry a timeline shows at now, in timelineOrder: the last whose date has passed, or the earliest when none has. ok is false without entries.
+func currentEntry(entries []Entry, now time.Time) (cur Entry, ok bool) {
+	ordered := timelineOrder(entries, now)
+	if len(ordered) == 0 {
+		return Entry{}, false
+	}
+	cur = ordered[0]
+	for _, e := range ordered[1:] {
+		if e.Date.After(now) {
+			break
+		}
+		cur = e
+	}
+	return cur, true
+}
+
+// writeTimeline writes the timeline of entries into dir, in timelineOrder, with its images, and removes the images of the timeline it replaces.
 func writeTimeline(dir string, entries []Entry, now time.Time) error {
 	e := &encoder{images: map[string][]byte{}}
 	tl := timeline{V: timelineVersion, Entries: []entry{}}
-	for _, en := range entries {
-		date := en.Date
-		if date.IsZero() {
-			date = now
-		}
-		out := entry{Date: float64(date.UnixNano()) / 1e9, URL: en.URL}
+	for _, en := range timelineOrder(entries, now) {
+		out := entry{Date: float64(en.Date.UnixNano()) / 1e9, URL: en.URL}
 		var err error
 		if out.View, err = e.node(en.View, nil); err != nil {
 			return err
@@ -361,15 +384,6 @@ func writeTimeline(dir string, entries []Entry, now time.Time) error {
 		}
 		tl.Entries = append(tl.Entries, out)
 	}
-	slices.SortStableFunc(tl.Entries, func(a, b entry) int {
-		switch {
-		case a.Date < b.Date:
-			return -1
-		case a.Date > b.Date:
-			return 1
-		}
-		return 0
-	})
 	data, err := json.Marshal(tl)
 	if err != nil {
 		return err
