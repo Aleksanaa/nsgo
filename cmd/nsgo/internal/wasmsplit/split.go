@@ -1253,9 +1253,7 @@ func isChunkLoadBoundaryFunc(name string, extra map[string]bool) bool {
 		"github.com_nsgo_dev_nsgo_internal_platform_web.wasmChunkLoader.LoadChunk",
 		"github.com_nsgo_dev_nsgo_internal_platform_web.__wasmChunkLoader_.LoadChunk",
 		"github.com_nsgo_dev_nsgo_internal_platform_miniprogram.mpChunkLoader.LoadChunk",
-		"github.com_nsgo_dev_nsgo_internal_platform_miniprogram.__mpChunkLoader_.LoadChunk",
-		"github.com_nsgo_dev_nsgo_internal_platform_harmonyos.harmonyChunkLoader.LoadChunk",
-		"github.com_nsgo_dev_nsgo_internal_platform_harmonyos.__harmonyChunkLoader_.LoadChunk":
+		"github.com_nsgo_dev_nsgo_internal_platform_miniprogram.__mpChunkLoader_.LoadChunk":
 		return true
 	}
 	return extra[name]

@@ -14,20 +14,10 @@ import (
 // draws (docs/architecture/harmonyos.md measures them identical).
 type textEngine struct {
 	bridge js.Value
-	// cache keeps what the host measured: a round trip costs milliseconds,
-	// and a commit that lays out a list again measures the same rows.
-	cache map[measureKey]driver.Size
-}
-
-// measureKey is what tells one measurement from another: the text, the
-// font fields the host measures with, and the width it wraps at.
-type measureKey struct {
-	text   string
-	size   driver.Points
-	weight driver.FontWeight
-	italic bool
-	family string
-	width  driver.Points
+	// cache keeps what the host measured in a bounded LRU: a round trip costs
+	// milliseconds, and a commit that lays out a list again measures the same
+	// rows without wiping the whole cache on overflow.
+	cache measureCache
 }
 
 // prepare shapes text once, as the engine asks; measuring is the host's.
@@ -59,30 +49,29 @@ func (l *layout) Release() {}
 
 // measure asks the host for the size of text in style, wrapped at maxWidth.
 func (e *textEngine) measure(text string, style driver.TextStyle, maxWidth driver.Points) driver.Size {
-	f := style.Font
-	if f.Size == 0 {
-		f.Size = 16
-	}
-	w := float64(0)
-	if maxWidth > 0 {
-		w = float64(maxWidth)
-	}
-	key := measureKey{text: text, size: f.Size, weight: f.Weight, italic: f.Italic, family: f.Family, width: driver.Points(w)}
-	if size, ok := e.cache[key]; ok {
+	f := normalizeMeasureFont(style.Font)
+	w := measureWidthKey(maxWidth)
+	key := measureKey{text: text, size: f.Size, weight: f.Weight, italic: f.Italic, family: f.Family, width: w}
+	if size, ok := e.cache.get(key); ok {
 		return size
 	}
-	out := e.bridge.Call("measure", text, float64(f.Size), float64(f.Weight), f.Italic, f.Family, w).String()
+	if w > 0 {
+		unwrapped := key
+		unwrapped.width = 0
+		if size, ok := e.cache.peek(unwrapped); ok && size.Width+1 <= maxWidth {
+			e.cache.get(unwrapped)
+			return size
+		}
+	}
+	out := e.bridge.Call("measure", text, float64(f.Size), float64(f.Weight), f.Italic, f.Family, float64(w)).String()
 	var size [2]float64
 	if err := json.Unmarshal([]byte(out), &size); err != nil {
-		return driver.Size{Width: maxWidth, Height: f.Size * 1.2}
+		return driver.Size{Width: w, Height: f.Size * 1.2}
 	}
 	size2 := driver.Size{Width: driver.Points(size[0]), Height: driver.Points(size[1])}
 	if maxWidth > 0 && size2.Width > maxWidth {
 		size2.Width = maxWidth
 	}
-	if e.cache == nil || len(e.cache) >= 4096 {
-		e.cache = make(map[measureKey]driver.Size, 256)
-	}
-	e.cache[key] = size2
+	e.cache.put(key, size2)
 	return size2
 }
