@@ -28,6 +28,7 @@ type Item struct {
 // the graph of the commits that leaves shown. The app makes it with
 // NewHistory and lists its rows with At.
 type History struct {
+	cx        *core.Scope
 	commits   func() []Commit
 	selection *base.Selection
 	collapsed *core.Signal[map[string]bool]
@@ -44,7 +45,7 @@ type shown struct {
 // with every merge expanded. With a selection, one a collapsing merge hides
 // moves to the merge.
 func NewHistory(cx *core.Scope, commits func() []Commit, selection *base.Selection) *History {
-	h := &History{commits: commits, selection: selection, collapsed: core.NewSignalFunc(cx, map[string]bool(nil), func(a, b map[string]bool) bool { return false })}
+	h := &History{cx: cx, commits: commits, selection: selection, collapsed: core.NewSignalFunc(cx, map[string]bool(nil), func(a, b map[string]bool) bool { return false })}
 	h.shown = core.NewMemoFunc(cx, h.lay, func(a, b shown) bool { return false })
 	return h
 }
@@ -59,14 +60,23 @@ func (h *History) lay() shown {
 		if folded[commit.Hash] != "" {
 			continue
 		}
-		if len(folded) > 0 {
-			parents := commit.Parents[:0:0]
+		if len(folded) > 0 && len(commit.Parents) > 0 {
+			allShown := true
 			for _, parent := range commit.Parents {
-				if folded[parent] == "" {
-					parents = append(parents, parent)
+				if folded[parent] != "" {
+					allShown = false
+					break
 				}
 			}
-			commit.Parents = parents
+			if !allShown {
+				parents := make([]string, 0, len(commit.Parents)-1)
+				for _, parent := range commit.Parents {
+					if folded[parent] == "" {
+						parents = append(parents, parent)
+					}
+				}
+				commit.Parents = parents
+			}
 		}
 		indexes = append(indexes, i)
 		list = append(list, commit)
@@ -98,13 +108,19 @@ func (h *History) At(i int) Item {
 // in.
 func (h *History) Collapsed(hash string) bool { return h.collapsed.Get()[hash] }
 
-// Toggle collapses or expands the merge of hash.
+// Toggle collapses or expands the merge of hash, pruning stale hashes from
+// earlier commit lists.
 func (h *History) Toggle(hash string) {
-	next := map[string]bool{}
-	for merge := range h.collapsed.GetUntracked() {
-		next[merge] = true
+	prev := h.collapsed.GetUntracked()
+	next := make(map[string]bool, len(prev)+1)
+	if len(prev) > 0 {
+		for _, commit := range core.Untracked(h.cx, h.commits) {
+			if prev[commit.Hash] {
+				next[commit.Hash] = true
+			}
+		}
 	}
-	if next[hash] {
+	if prev[hash] {
 		delete(next, hash)
 	} else {
 		next[hash] = true

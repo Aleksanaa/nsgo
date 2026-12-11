@@ -3,6 +3,8 @@
 // has no look: the app gives Graph its colors and builds the rows around it.
 package commitgraph
 
+import "math/bits"
+
 // Commit is what the graph knows of a commit. A history lists its commits
 // newest first with each after its children, as `git log --date-order` does.
 type Commit struct {
@@ -31,6 +33,9 @@ type Row struct {
 // branches cannot widen it without limit.
 const MaxLines = 64
 
+// A uint64 bitmask tracks active lane IDs in [0, MaxLines).
+const _ uint64 = 1 << (MaxLines - 1)
+
 // openLine waits for the commit it reaches next, descending from a child to
 // its parent.
 type openLine struct {
@@ -39,9 +44,9 @@ type openLine struct {
 }
 
 // Layout lays out the revision graph of commits and returns a row per
-// commit. It keeps a line open for each parent still to come and numbers a
-// new line by the column it opens in, so a branch takes that column's color
-// and keeps it while open, and a merge folds it back into its first parent.
+// commit. It keeps a line open for each parent still to come and gives each
+// new line the lowest unused ID, so a branch keeps a distinct color while
+// open even as lanes compact, and a merge folds it back into its first parent.
 func Layout(commits []Commit) []Row {
 	rows := make([]Row, len(commits))
 	var previous, current []openLine
@@ -52,6 +57,7 @@ func Layout(commits []Commit) []Row {
 			first = commit.Parents[0]
 		}
 		column, id, found := -1, -1, false
+		var used uint64
 		var lines []Line
 		for j, line := range previous {
 			switch {
@@ -59,6 +65,7 @@ func Layout(commits []Commit) []Row {
 				// The line passes this commit: carry it down, compacted.
 				lines = append(lines, Line{line.id, j, len(current), len(current)})
 				current = append(current, line)
+				used |= 1 << line.id
 			case !found:
 				// The commit's own line continues into its first parent, or
 				// ends at a root commit.
@@ -68,21 +75,24 @@ func Layout(commits []Commit) []Row {
 					continue
 				}
 				current = append(current, openLine{first, line.id})
+				used |= 1 << line.id
 				lines = append(lines, Line{line.id, j, column, column})
 			default:
 				// Another child's line to this commit ends at it.
 				lines = append(lines, Line{line.id, j, column, -1})
 			}
 		}
-		if len(current) < MaxLines {
-			if !found {
-				// A branch tip opens a line in the next column.
-				column, id = len(current), len(current)
-				if first != "" {
-					current = append(current, openLine{first, id})
-					lines = append(lines, Line{id, -1, column, column})
-				}
+		if !found && len(current) < MaxLines {
+			// A branch tip opens a line in the next column with the lowest
+			// unused ID so it never collides with compacted open lanes.
+			column, id = len(current), bits.TrailingZeros64(^used)
+			if first != "" {
+				used |= 1 << id
+				current = append(current, openLine{first, id})
+				lines = append(lines, Line{id, -1, column, column})
 			}
+		}
+		if column >= 0 {
 			// A merge's later parents connect to the commit, joining the
 			// line already waiting for that parent when there is one.
 			for _, parent := range commit.Parents[min(1, len(commit.Parents)):] {
@@ -94,9 +104,11 @@ func Layout(commits []Commit) []Row {
 						break
 					}
 				}
-				if !joined {
-					lines = append(lines, Line{len(current), -1, column, len(current)})
-					current = append(current, openLine{parent, len(current)})
+				if !joined && len(current) < MaxLines {
+					lineID := bits.TrailingZeros64(^used)
+					used |= 1 << lineID
+					lines = append(lines, Line{lineID, -1, column, len(current)})
+					current = append(current, openLine{parent, lineID})
 				}
 			}
 		}
@@ -118,66 +130,69 @@ func Fold(commits []Commit, collapsed map[string]bool) map[string]string {
 	if len(collapsed) == 0 {
 		return nil
 	}
+	hasCollapsedMerge := false
+	for _, commit := range commits {
+		if collapsed[commit.Hash] && len(commit.Parents) >= 2 {
+			hasCollapsedMerge = true
+			break
+		}
+	}
+	if !hasCollapsedMerge {
+		return map[string]string{}
+	}
 	index := make(map[string]int, len(commits))
-	children := make([][]int, len(commits))
 	for i, commit := range commits {
 		index[commit.Hash] = i
 	}
-	for i, commit := range commits {
+	// shownChildren counts each commit's unhidden incoming parent edges.
+	// When collapsing a merge, only its later-parent edges are temporarily
+	// subtracted; its first-parent edge stays counted, so the first parent
+	// and all of its ancestors remain shown. A reachable commit can be hidden
+	// once its remaining count reaches zero, giving O(N + E) total work across
+	// all collapsed merges with no per-merge allocations.
+	shownChildren := make([]int, len(commits))
+	for _, commit := range commits {
 		for _, parent := range commit.Parents {
 			if j, ok := index[parent]; ok {
-				children[j] = append(children[j], i)
+				shownChildren[j]++
 			}
 		}
 	}
 	hidden := map[string]string{}
-	const (
-		first = 1 << iota
-		side
-	)
+	isHidden := make([]bool, len(commits))
+	var queue []int
 	for m, merge := range commits {
-		if !collapsed[merge.Hash] || len(merge.Parents) < 2 || hidden[merge.Hash] != "" {
+		if !collapsed[merge.Hash] || len(merge.Parents) < 2 || isHidden[m] {
 			continue
 		}
-		// Children come first, so a commit's marks are complete once the walk
-		// reaches it; the walk stops when no side commit is left to reach.
-		marks, pending := map[int]int{}, 0
-		mark := func(hash string, bit int) {
-			if j, ok := index[hash]; ok && j > m {
-				if bit == side && marks[j]&side == 0 {
-					pending++
-				}
-				marks[j] |= bit
-			}
-		}
-		mark(merge.Parents[0], first)
+		queue = queue[:0]
 		for _, parent := range merge.Parents[1:] {
-			mark(parent, side)
-		}
-		for i := m + 1; i < len(commits) && pending > 0; i++ {
-			bits := marks[i]
-			if bits&side != 0 {
-				pending--
-			}
-			switch {
-			case bits&first != 0:
-				for _, parent := range commits[i].Parents {
-					mark(parent, first)
+			if j, ok := index[parent]; ok && j > m {
+				shownChildren[j]--
+				if shownChildren[j] == 0 && !isHidden[j] {
+					queue = append(queue, j)
 				}
-			case bits&side != 0:
-				shown := false
-				for _, child := range children[i] {
-					if child != m && hidden[commits[child].Hash] == "" {
-						shown = true
-						break
+			}
+		}
+		for head := 0; head < len(queue); head++ {
+			i := queue[head]
+			if isHidden[i] {
+				continue
+			}
+			isHidden[i] = true
+			hidden[commits[i].Hash] = merge.Hash
+			for _, parent := range commits[i].Parents {
+				if j, ok := index[parent]; ok && j > m {
+					shownChildren[j]--
+					if shownChildren[j] == 0 && !isHidden[j] {
+						queue = append(queue, j)
 					}
 				}
-				if !shown {
-					hidden[commits[i].Hash] = merge.Hash
-				}
-				for _, parent := range commits[i].Parents {
-					mark(parent, side)
-				}
+			}
+		}
+		for _, parent := range merge.Parents[1:] {
+			if j, ok := index[parent]; ok && j > m {
+				shownChildren[j]++
 			}
 		}
 	}
