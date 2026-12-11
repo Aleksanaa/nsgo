@@ -172,3 +172,5 @@ With `-target web`, libraries that do not link the backend run headless inside t
 `NSGO_BROWSER` names the browser `-target web` runs. macOS discovery prefers an installed Chrome for Testing. Startup waits up to 30 seconds and reports the browser's error output on failure; the dedicated browser stops even if the test runner is killed.
 
 Use `app.Surface("id:palette").WindowState()` on macOS, Windows or Linux to assert the real window’s `Frame`, `Visible` and `Focused`. Check `Frame.Move` before asserting position. This step skips headless tests and unsupported targets; compare both windows’ states to verify a `NoActivate` panel kept native focus in the original window.
+
+Use `nsgotest.RunBackendContract` (or its per-domain `nsgotest.ContractLifecycleAndDisposal`, `nsgotest.ContractClippingAndHitTesting`, `nsgotest.ContractFocusAndUnmount`, `nsgotest.ContractGesturesAndInput`, `nsgotest.ContractAccessibilityParity`, and `nsgotest.ContractDeterministicFallbacks` helpers for single-app target runs) to run the shared cross-backend contract suite against any `nsgotest` host.

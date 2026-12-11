@@ -115,6 +115,7 @@ Targets: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simul
 - `-env KEY=VALUE` passes a variable to the tests, even on a phone.
 - `nsgotest.Measure()` runs on the real clock, to measure speed; `app.Mark` labels readings and `nsgotest.ProcessMemory()` reads memory.
 - Inside a web view, `page.SendInput(core.WebClick(...))` sends real clicks and keys; `Env.CanSendWebInput` says what the platform supports.
+- `nsgotest.RunBackendContract` runs the shared cross-backend contract suite (lifecycle/disposal, clipping/hit-testing, focus/unmount, gestures/input, accessibility parity, and deterministic fallbacks); single-app targets can invoke each `Contract*` helper in its own test function.
 
 Put NSGo's flags before the directory: `nsgo test -target web ./app`.
 
