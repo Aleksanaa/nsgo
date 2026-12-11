@@ -3,9 +3,11 @@
 package linux
 
 import (
+	"bytes"
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -82,5 +84,72 @@ func TestAFontRegisteredLaterReplacesItsFallback(t *testing.T) {
 	goMediumRegistered.Store(true)
 	if after := width(); math.Abs(float64(after-before)) < float64(before)*0.03 {
 		t.Fatalf("Go Medium measures %v after it registered, %v before: still the fallback", after, before)
+	}
+}
+
+func TestWriteFontCacheFileReplacesTruncatedFile(t *testing.T) {
+	if err := loadFontconfig(); err != nil {
+		t.Skip(err)
+	}
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	dir := filepath.Join(cache, "nsgo", "fonts")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := fontCachePath(dir, gomedium.TTF)
+	if err := os.WriteFile(target, gomedium.TTF[:64], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file, err := writeFontCacheFile(gomedium.TTF)
+	if err != nil {
+		t.Fatalf("writeFontCacheFile: %v", err)
+	}
+	if file != target {
+		t.Fatalf("file = %q, want %q", file, target)
+	}
+	got, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, gomedium.TTF) {
+		t.Fatalf("cached font len = %d, want %d", len(got), len(gomedium.TTF))
+	}
+}
+
+func TestWriteFontCacheFileConcurrent(t *testing.T) {
+	if err := loadFontconfig(); err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	const workers = 8
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			file, err := writeFontCacheFile(gomedium.TTF)
+			if err != nil {
+				errs <- err
+				return
+			}
+			got, err := os.ReadFile(file)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if !bytes.Equal(got, gomedium.TTF) {
+				errs <- os.ErrInvalid
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent writeFontCacheFile: %v", err)
 	}
 }

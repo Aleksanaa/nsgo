@@ -35,18 +35,6 @@ const (
 	wmXButtonUp    = 0x020C
 	wmMouseLeave   = 0x02A3
 	htClientArea   = 1
-	idcArrow       = 32512
-	idcWait        = 32514
-	idcCross       = 32515
-	idcSizeNWSE    = 32642
-	idcSizeNESW    = 32643
-	idcSizeWE      = 32644
-	idcSizeNS      = 32645
-	idcSizeAll     = 32646
-	idcNo          = 32648
-	idcHand        = 32649
-	idcAppStarting = 32650
-	idcHelp        = 32651
 	xButtonForward = 2
 )
 
@@ -415,64 +403,35 @@ func (w *window) refreshCursor() {
 
 // systemCursor loads and keeps the Windows cursor of c; 0 hides the
 // pointer.
-var cursors [driver.CursorNone + 1]uintptr
+var cursors systemCursorCache
 
-func systemCursor(c driver.Cursor) uintptr {
-	if c == driver.CursorNone {
-		return 0
-	}
-	id := uintptr(idcArrow)
-	switch c {
-	case driver.CursorPointer, driver.CursorGrab, driver.CursorGrabbing:
-		id = idcHand
-	case driver.CursorText:
-		id = idcIBeam
-	case driver.CursorWait:
-		id = idcWait
-	case driver.CursorProgress:
-		id = idcAppStarting
-	case driver.CursorHelp:
-		id = idcHelp
-	case driver.CursorCrosshair:
-		id = idcCross
-	case driver.CursorMove:
-		id = idcSizeAll
-	case driver.CursorNotAllowed:
-		id = idcNo
-	case driver.CursorColResize:
-		id = idcSizeWE
-	case driver.CursorRowResize:
-		id = idcSizeNS
-	case driver.CursorNwseResize:
-		id = idcSizeNWSE
-	case driver.CursorNeswResize:
-		id = idcSizeNESW
-	}
-	if cursors[c] == 0 {
-		h, _, _ := loadCursorW.Call(0, id)
-		cursors[c] = h
-	}
-	return cursors[c]
+func loadSystemCursor(id uintptr) uintptr {
+	h, _, _ := loadCursorW.Call(0, id)
+	return h
 }
 
-// hostedCursor sets the cursor over the client area: the page's, or a
-// hand over a control bar's button. It reports whether it set one.
+func systemCursor(c driver.Cursor) uintptr {
+	return cursors.get(c, loadSystemCursor)
+}
+
+// hostedCursor sets the cursor of a hosted web view under the pointer.
+// It reports whether it set one.
 func (w *window) hostedCursor() bool {
-	wh := webViews.Load()
-	vh := videos.Load()
-	if wh == nil && vh == nil {
+	if webViews.Load() == nil {
 		return false
 	}
 	var at point
 	getCursorPos.Call(uintptr(unsafe.Pointer(&at)))
 	screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
-	if wh != nil && wh.cursor(w, at.X, at.Y) {
-		return true
+	return w.hostedCursorAt(at.X, at.Y)
+}
+
+func (w *window) hostedCursorAt(x, y int32) bool {
+	wh := webViews.Load()
+	if wh == nil {
+		return false
 	}
-	if vh != nil && vh.cursor(w, at.X, at.Y) {
-		return true
-	}
-	return false
+	return wh.cursor(w, x, y)
 }
 
 // forget drops what the window's pointer holds of wv, which closes.

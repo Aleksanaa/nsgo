@@ -917,7 +917,7 @@ func initUtilityFamilies() {
 		}},
 		// Interactivity and SVG.
 		{"cursor-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
-			for c := CursorAuto; c <= CursorNeswResize; c++ {
+			for c := CursorAuto; c < cursorCount; c++ {
 				if c.Name() == v {
 					return set1(func(s *Style) { s.Cursor = c }), false
 				}

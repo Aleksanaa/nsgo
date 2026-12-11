@@ -147,3 +147,26 @@ func TestCustomCursorEqualAndLogicalSize(t *testing.T) {
 		t.Error("CustomCursors with different pixel Versions must not be Equal")
 	}
 }
+
+func TestCursorCountAndNames(t *testing.T) {
+	seen := make(map[string]Cursor, CursorCount)
+	for c := CursorAuto; c < CursorCount; c++ {
+		name := c.Name()
+		if name == "" {
+			t.Errorf("Cursor(%d).Name() is empty", c)
+		}
+		if prev, dup := seen[name]; dup {
+			t.Errorf("Cursor(%d) and Cursor(%d) share name %q", prev, c, name)
+		}
+		seen[name] = c
+	}
+	if got := CursorNwseResize.Name(); got != "nwse-resize" {
+		t.Errorf("CursorNwseResize.Name() = %q, want nwse-resize", got)
+	}
+	if got := CursorNeswResize.Name(); got != "nesw-resize" {
+		t.Errorf("CursorNeswResize.Name() = %q, want nesw-resize", got)
+	}
+	if got := CursorCount.Name(); got != "auto" {
+		t.Errorf("out-of-range CursorCount.Name() = %q, want auto", got)
+	}
+}

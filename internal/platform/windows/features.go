@@ -33,7 +33,6 @@ type videoOps struct {
 	draw        func(*painter, *view, float32, float32)
 	close       func(*view)
 	barAt       func(*window, int32, int32) bool
-	cursor      func(*window, int32, int32) bool
 	heldButton  func(*window, int, bool) bool
 	pressAt     func(*window, int32, int32) bool
 	drag        func(*window, int32, int32) bool
@@ -183,14 +182,6 @@ func (*window) EnableVideo() {
 		barAt: func(w *window, x, y int32) bool {
 			vd, _, _ := w.barAt(x, y)
 			return vd != nil
-		},
-		cursor: func(w *window, x, y int32) bool {
-			if vd, lx, _ := w.barAt(x, y); vd != nil && lx < videoButton {
-				hand, _, _ := loadCursorW.Call(0, idcHand)
-				setCursor.Call(hand)
-				return true
-			}
-			return false
 		},
 		heldButton: func(w *window, button int, down bool) bool {
 			vd := w.barVideo

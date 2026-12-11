@@ -294,9 +294,11 @@ const (
 	// top left to bottom right, and top right to bottom left.
 	CursorNwseResize
 	CursorNeswResize
+	// CursorCount is the number of Cursor values; keep it last.
+	CursorCount
 )
 
-var cursorNames = [...]string{
+var cursorNames = [CursorCount]string{
 	"auto", "default", "pointer", "text", "wait", "progress", "help", "crosshair",
 	"move", "grab", "grabbing", "not-allowed", "zoom-in", "zoom-out",
 	"col-resize", "row-resize", "none", "nwse-resize", "nesw-resize",

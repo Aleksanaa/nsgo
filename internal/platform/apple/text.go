@@ -589,8 +589,9 @@ func isLineBreak(r rune) bool {
 }
 
 // utf16Offsets returns text as CoreText lays it out, with emptyLinePad
-// opening each empty line, and maps text's UTF-8 byte offsets to that
-// string's UTF-16 offsets and back: toUTF16 has an entry per byte and one
+// opening each empty line and invalid UTF-8 bytes replaced by U+FFFD so
+// CFStringCreateWithBytes never fails, and maps text's UTF-8 byte offsets to
+// that string's UTF-16 offsets and back: toUTF16 has an entry per byte and one
 // past the end, toUTF8 one per UTF-16 unit and one past the end, a pad's
 // the byte offset of the break after it. pads holds the pads' UTF-16
 // offsets, in order.
@@ -598,28 +599,32 @@ func utf16Offsets(text string) (laid string, toUTF16, toUTF8, pads []int) {
 	toUTF16 = make([]int, len(text)+1)
 	n := 0
 	var b strings.Builder
+	rewriting := false
+	startRewrite := func(i int) {
+		if !rewriting {
+			b.Grow(len(text) + 3)
+			b.WriteString(text[:i])
+			rewriting = true
+		}
+	}
 	prev := rune(-1)
-	for i, r := range text {
+	for i := 0; i < len(text); {
+		r, w := utf8.DecodeRuneInString(text[i:])
 		if isLineBreak(r) && isLineBreak(prev) && (prev != '\r' || r != '\n') {
-			if pads == nil {
-				b.Grow(len(text) + 3)
-				b.WriteString(text[:i])
-			}
+			startRewrite(i)
 			b.WriteRune(emptyLinePad)
 			toUTF8 = append(toUTF8, i)
 			pads = append(pads, n)
 			n++
 		}
-		if pads != nil {
-			_, w := utf8.DecodeRuneInString(text[i:])
+		if r == utf8.RuneError && w == 1 {
+			startRewrite(i)
+			b.WriteRune(utf8.RuneError)
+		} else if rewriting {
 			b.WriteString(text[i : i+w])
 		}
 		prev = r
-		size := utf8.RuneLen(r)
-		if size < 0 {
-			size = 1
-		}
-		for j := range size {
+		for j := range w {
 			toUTF16[i+j] = n
 		}
 		units := 1
@@ -630,10 +635,11 @@ func utf16Offsets(text string) (laid string, toUTF16, toUTF8, pads []int) {
 			toUTF8 = append(toUTF8, i)
 		}
 		n += units
+		i += w
 	}
 	toUTF16[len(text)] = n
 	toUTF8 = append(toUTF8, len(text))
-	if pads == nil {
+	if !rewriting {
 		return text, toUTF16, toUTF8, nil
 	}
 	return b.String(), toUTF16, toUTF8, pads

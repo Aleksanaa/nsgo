@@ -7,10 +7,12 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"unicode/utf16"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -871,6 +873,162 @@ func TestDrawDirectMatchesDrawTopDown(t *testing.T) {
 					t.Fatalf("pixel byte %d = %d, want %d", i, got[i], want[i])
 				}
 			}
+		})
+	}
+}
+
+func TestUTF16OffsetsValidAndInvalidUTF8(t *testing.T) {
+	cases := []struct {
+		name        string
+		text        string
+		wantLaid    string
+		wantToUTF16 []int
+		wantToUTF8  []int
+		wantPads    []int
+	}{
+		{
+			name:        "empty",
+			text:        "",
+			wantLaid:    "",
+			wantToUTF16: []int{0},
+			wantToUTF8:  []int{0},
+		},
+		{
+			name:        "ascii",
+			text:        "abc",
+			wantLaid:    "abc",
+			wantToUTF16: []int{0, 1, 2, 3},
+			wantToUTF8:  []int{0, 1, 2, 3},
+		},
+		{
+			name:        "cjk",
+			text:        "测试",
+			wantLaid:    "测试",
+			wantToUTF16: []int{0, 0, 0, 1, 1, 1, 2},
+			wantToUTF8:  []int{0, 3, 6},
+		},
+		{
+			name:        "surrogate pair emoji",
+			text:        "a😀b",
+			wantLaid:    "a😀b",
+			wantToUTF16: []int{0, 1, 1, 1, 1, 3, 4},
+			wantToUTF8:  []int{0, 1, 1, 5, 6},
+		},
+		{
+			name:        "valid replacement rune",
+			text:        "\xef\xbf\xbd",
+			wantLaid:    "\uFFFD",
+			wantToUTF16: []int{0, 0, 0, 1},
+			wantToUTF8:  []int{0, 3},
+		},
+		{
+			name:        "empty line",
+			text:        "a\n\nb",
+			wantLaid:    "a\n\u200b\nb",
+			wantToUTF16: []int{0, 1, 3, 4, 5},
+			wantToUTF8:  []int{0, 1, 2, 2, 3, 4},
+			wantPads:    []int{2},
+		},
+		{
+			name:        "single trailing invalid byte",
+			text:        "\xe4",
+			wantLaid:    "\uFFFD",
+			wantToUTF16: []int{0, 1},
+			wantToUTF8:  []int{0, 1},
+		},
+		{
+			name:        "two trailing invalid bytes",
+			text:        "\xe4\xb8",
+			wantLaid:    "\uFFFD\uFFFD",
+			wantToUTF16: []int{0, 1, 2},
+			wantToUTF8:  []int{0, 1, 2},
+		},
+		{
+			name:        "truncated cjk",
+			text:        "测试"[:4],
+			wantLaid:    "测\uFFFD",
+			wantToUTF16: []int{0, 0, 0, 1, 2},
+			wantToUTF8:  []int{0, 3, 4},
+		},
+		{
+			name:        "truncated 4-byte emoji",
+			text:        "😀"[:3],
+			wantLaid:    "\uFFFD\uFFFD\uFFFD",
+			wantToUTF16: []int{0, 1, 2, 3},
+			wantToUTF8:  []int{0, 1, 2, 3},
+		},
+		{
+			name:        "lone continuation byte in middle",
+			text:        "a\x80b",
+			wantLaid:    "a\uFFFDb",
+			wantToUTF16: []int{0, 1, 2, 3},
+			wantToUTF8:  []int{0, 1, 2, 3},
+		},
+		{
+			name:        "overlong encoding",
+			text:        "\xc0\xaf",
+			wantLaid:    "\uFFFD\uFFFD",
+			wantToUTF16: []int{0, 1, 2},
+			wantToUTF8:  []int{0, 1, 2},
+		},
+		{
+			name:        "surrogate half in utf8",
+			text:        "\xed\xa0\x80",
+			wantLaid:    "\uFFFD\uFFFD\uFFFD",
+			wantToUTF16: []int{0, 1, 2, 3},
+			wantToUTF8:  []int{0, 1, 2, 3},
+		},
+		{
+			name:        "empty line before trailing invalid byte",
+			text:        "\n\n\xe4",
+			wantLaid:    "\n\u200b\n\uFFFD",
+			wantToUTF16: []int{0, 2, 3, 4},
+			wantToUTF8:  []int{0, 1, 1, 2, 3},
+			wantPads:    []int{1},
+		},
+		{
+			name:        "invalid byte before empty line",
+			text:        "\xe4\n\n",
+			wantLaid:    "\uFFFD\n\u200b\n",
+			wantToUTF16: []int{0, 1, 3, 4},
+			wantToUTF8:  []int{0, 1, 2, 2, 3},
+			wantPads:    []int{2},
+		},
+	}
+
+	style := driver.TextStyle{Font: driver.Font{Size: 14}, Color: driver.RGB(0)}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			laid, toUTF16, toUTF8, pads := utf16Offsets(tc.text)
+			if !utf8.ValidString(laid) {
+				t.Fatalf("laid %q is not valid UTF-8", laid)
+			}
+			if laid != tc.wantLaid {
+				t.Errorf("laid = %q, want %q", laid, tc.wantLaid)
+			}
+			if !slices.Equal(toUTF16, tc.wantToUTF16) {
+				t.Errorf("toUTF16 = %v, want %v", toUTF16, tc.wantToUTF16)
+			}
+			if !slices.Equal(toUTF8, tc.wantToUTF8) {
+				t.Errorf("toUTF8 = %v, want %v", toUTF8, tc.wantToUTF8)
+			}
+			if !slices.Equal(pads, tc.wantPads) {
+				t.Errorf("pads = %v, want %v", pads, tc.wantPads)
+			}
+			wantUnits := len(utf16.Encode([]rune(laid)))
+			if got := toUTF16[len(tc.text)]; got != wantUnits {
+				t.Errorf("toUTF16[end] = %d, want %d UTF-16 units", got, wantUnits)
+			}
+			if len(toUTF8) != wantUnits+1 || toUTF8[wantUnits] != len(tc.text) {
+				t.Errorf("toUTF8 = %v (len %d), want len %d ending at %d", toUTF8, len(toUTF8), wantUnits+1, len(tc.text))
+			}
+
+			// Verify Prepare/Measure/Layout succeeds end-to-end through CoreText.
+			p := TextEngine{}.Prepare(&driver.AttributedText{Text: tc.text, Style: style})
+			defer p.Release()
+			sz := p.Measure(driver.Auto)
+			l := p.Layout(sz).(*Layout)
+			defer l.Release()
 		})
 	}
 }

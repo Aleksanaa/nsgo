@@ -3,7 +3,6 @@
 package linux
 
 import (
-	"encoding/hex"
 	"errors"
 	"log"
 	"os"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/ebitengine/purego"
 
-	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -85,18 +83,7 @@ func writeFontCacheFile(data []byte) (string, error) {
 	if err != nil {
 		cache = os.TempDir()
 	}
-	dir := filepath.Join(cache, "nsgo", "fonts")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	sum := driver.Sum256(data)
-	file := filepath.Join(dir, hex.EncodeToString(sum[:12])+".font")
-	if _, err := os.Stat(file); err != nil {
-		if err := os.WriteFile(file, data, 0o644); err != nil {
-			return "", err
-		}
-	}
-	return file, nil
+	return writeFontCacheFileIn(filepath.Join(cache, "nsgo", "fonts"), data)
 }
 
 // registerFontFileLocked adds file to fontconfig's application fonts and

@@ -89,7 +89,6 @@ const (
 	vkInsert  = 0x2D
 	vkDelete  = 0x2E
 	mkShift   = 0x0004
-	idcIBeam  = 32513
 	smCxClick = 36 // SM_CXDOUBLECLK
 	smCyClick = 37 // SM_CYDOUBLECLK
 
