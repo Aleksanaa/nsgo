@@ -131,7 +131,7 @@ cloud:
     - iCloud.com.example.myapp
 ```
 
-Without a backend, as on Windows, Linux and the web, calls return `cloud.ErrUnavailable`. On Steam, Auto-Cloud syncs `cx.DataDir()` with no code.
+Without a backend, as on Windows, Linux and the web, calls return `cloud.ErrUnavailable`. On Apple platforms, `cloud.ListFiles` includes files that exist in iCloud even when evicted locally, and `cloud.ReadFile` starts downloading them and returns `cloud.ErrDownloading` rather than `cloud.ErrNotFound`; retry later (or after `cloud.WatchChanges`) instead of treating the file as missing and overwriting it. On Steam, Auto-Cloud syncs `cx.DataDir()` with no code.
 
 ## Secrets
 

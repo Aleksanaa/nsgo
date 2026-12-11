@@ -14,6 +14,8 @@ var (
 	ErrCloudNotFound = errors.New("cloud: not found")
 	// ErrCloudConflict reports that a cloud file or key has conflicting local and remote versions that must be resolved.
 	ErrCloudConflict = errors.New("cloud: conflict")
+	// ErrCloudDownloading reports that a cloud file exists in the cloud container but has not been downloaded to this device yet; a download has been started and the caller should retry later rather than treat the file as missing.
+	ErrCloudDownloading = errors.New("cloud: downloading")
 )
 
 // CloudConflictError describes a conflict between local and remote versions of a cloud key or file. It unwraps to ErrCloudConflict.

@@ -67,7 +67,7 @@ stop := microphone.WatchDevices(func() {
 cx.Cleanup(stop)
 ```
 
-Only macOS lists inputs so far; elsewhere the default records.
+Only macOS lists inputs so far; elsewhere the default records. `microphone.RecordWAV` buffers several seconds of audio on desktop and iOS to absorb brief disk stalls; if a longer stall forces audio to be dropped, it writes silence of the same length to preserve timing and reports the lost duration through `Recording.Dropped()`.
 
 ## Now Playing
 

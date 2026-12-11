@@ -22,11 +22,72 @@ import (
 )
 
 const (
-	hasLocalRecorder = true
-	partSuffix       = ".part"
-	journalName      = ".earlier"
-	diskSpaceReserve = 8 << 20 // 8 MiB, matching Android's RecordingService.RESERVE
+	hasLocalRecorder      = true
+	partSuffix            = ".part"
+	journalName           = ".earlier"
+	diskSpaceReserve      = 8 << 20 // 8 MiB, matching Android's RecordingService.RESERVE
+	defaultBufferDuration = 4 * time.Second
 )
+
+// sampleChunk is either a slice of captured PCM samples or (when samples == nil)
+// a gap marker recording how many samples were dropped because the buffer filled.
+type sampleChunk struct {
+	samples        []int16
+	droppedSamples int64
+}
+
+type sampleQueue struct {
+	items []sampleChunk
+	head  int
+}
+
+func (q *sampleQueue) len() int {
+	return len(q.items) - q.head
+}
+
+func (q *sampleQueue) push(c sampleChunk) {
+	q.items = append(q.items, c)
+}
+
+func (q *sampleQueue) tail() *sampleChunk {
+	return &q.items[len(q.items)-1]
+}
+
+func (q *sampleQueue) pop() (sampleChunk, bool) {
+	if q.head >= len(q.items) {
+		return sampleChunk{}, false
+	}
+	c := q.items[q.head]
+	q.items[q.head] = sampleChunk{}
+	q.head++
+	if q.head == len(q.items) {
+		q.items = q.items[:0]
+		q.head = 0
+	} else if q.head >= 64 && q.head*2 >= len(q.items) {
+		n := copy(q.items, q.items[q.head:])
+		clear(q.items[n:])
+		q.items = q.items[:n]
+		q.head = 0
+	}
+	return c, true
+}
+
+func bufferSamples(rate, channels int, d time.Duration) int {
+	if rate <= 0 {
+		rate = 48000
+	}
+	if channels < 1 {
+		channels = 1
+	}
+	if d <= 0 {
+		d = defaultBufferDuration
+	}
+	frames := int64(rate) * int64(d) / int64(time.Second)
+	if frames < 1 {
+		frames = 1
+	}
+	return int(frames) * channels
+}
 
 // captureSession is a live platform PCM input opened for RecordWAV.
 type captureSession struct {
@@ -37,22 +98,25 @@ type captureSession struct {
 }
 
 type localRecorderHooks struct {
-	hasDevice func(id string) bool
-	authorize func() error
-	open      func(device string, rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error)
-	freeSpace func(dir string) int64
-	maxData   uint64
-	reserve   int64
+	hasDevice      func(id string) bool
+	authorize      func() error
+	open           func(device string, rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error)
+	freeSpace      func(dir string) int64
+	writeAt        func(f *os.File, b []byte, off int64) (int, error)
+	bufferDuration time.Duration
+	maxData        uint64
+	reserve        int64
 }
 
 func defaultLocalHooks() localRecorderHooks {
 	return localRecorderHooks{
-		hasDevice: hasDevice,
-		authorize: authorizeSystem,
-		open:      openWAVCapture,
-		freeSpace: availableDiskSpace,
-		maxData:   uint64(driver.MaxWAVDataBytes),
-		reserve:   diskSpaceReserve,
+		hasDevice:      hasDevice,
+		authorize:      authorizeSystem,
+		open:           openWAVCapture,
+		freeSpace:      availableDiskSpace,
+		bufferDuration: defaultBufferDuration,
+		maxData:        uint64(driver.MaxWAVDataBytes),
+		reserve:        diskSpaceReserve,
 	}
 }
 
@@ -87,14 +151,22 @@ type localRecording struct {
 	maxData     uint64
 	reserve     int64
 	freeSpace   func(string) int64
+	writeAt     func(f *os.File, b []byte, off int64) (int, error)
 
 	sessMu        sync.Mutex
 	sess          *captureSession
 	sessStopped   bool
 	pendingResume bool
 
-	bufCh  chan []int16
-	stopCh chan struct{}
+	queueMu       sync.Mutex
+	queue         sampleQueue
+	queuedSamples int
+	maxSamples    int
+	queueChannels int
+	channelsKnown bool
+
+	readyCh chan struct{}
+	stopCh  chan struct{}
 
 	closing         atomic.Bool
 	silenced        atomic.Bool
@@ -105,12 +177,13 @@ type localRecording struct {
 	cause     error
 
 	// Writer-goroutine-owned state.
-	dataBytes uint64
-	checked   uint64
-	heard     int64
-	peak      int
-	squares   float64
-	pcmBuf    []byte
+	dataBytes  uint64
+	checked    uint64
+	heard      int64
+	peak       int
+	squares    float64
+	pcmBuf     []byte
+	silenceBuf []byte
 }
 
 func startLocalWAV(name string, o RecordOptions) (*Recording, error) {
@@ -128,14 +201,27 @@ func startLocalWAV(name string, o RecordOptions) (*Recording, error) {
 		return nil, err
 	}
 
+	bufDur := hooks.bufferDuration
+	if bufDur <= 0 {
+		bufDur = defaultBufferDuration
+	}
+	initRate := o.Rate
+	if initRate <= 0 {
+		initRate = 48000
+	}
+	initCh := max(o.Channels, 1)
+
 	lr := &localRecording{
-		dir:       dir,
-		pause:     o.PauseOnInterruption,
-		maxData:   hooks.maxData,
-		reserve:   hooks.reserve,
-		freeSpace: hooks.freeSpace,
-		bufCh:     make(chan []int16, 64),
-		stopCh:    make(chan struct{}),
+		dir:           dir,
+		pause:         o.PauseOnInterruption,
+		maxData:       hooks.maxData,
+		reserve:       hooks.reserve,
+		freeSpace:     hooks.freeSpace,
+		writeAt:       hooks.writeAt,
+		maxSamples:    bufferSamples(initRate, initCh, bufDur),
+		queueChannels: initCh,
+		readyCh:       make(chan struct{}, 1),
+		stopCh:        make(chan struct{}),
 	}
 
 	localRec.mu.Lock()
@@ -205,10 +291,7 @@ func startLocalWAV(name string, o RecordOptions) (*Recording, error) {
 		if lr.pause && lr.silenced.Load() {
 			return
 		}
-		select {
-		case lr.bufCh <- samples:
-		default:
-		}
+		lr.enqueueSamples(samples)
 	}
 	onInterrupt := func(silenced bool) {
 		if lr.closing.Load() {
@@ -262,6 +345,11 @@ func startLocalWAV(name string, o RecordOptions) (*Recording, error) {
 	lr.rate = sess.rate
 	lr.channels = sess.channels
 	lr.frameBytes = sess.channels * 2
+	lr.queueMu.Lock()
+	lr.queueChannels = sess.channels
+	lr.channelsKnown = true
+	lr.maxSamples = bufferSamples(sess.rate, sess.channels, bufDur)
+	lr.queueMu.Unlock()
 	lr.setSession(sess)
 
 	if o.Level != nil {
@@ -350,24 +438,92 @@ func (lr *localRecording) finish(cause error) {
 	lr.stopCapture()
 }
 
+func (lr *localRecording) enqueueSamples(samples []int16) {
+	lr.queueMu.Lock()
+	if lr.closing.Load() {
+		lr.queueMu.Unlock()
+		return
+	}
+	align := 1
+	if lr.channelsKnown && lr.queueChannels > 1 {
+		align = lr.queueChannels
+	}
+	usable := len(samples) / align * align
+	if usable == 0 {
+		lr.queueMu.Unlock()
+		return
+	}
+	samples = samples[:usable]
+	space := lr.maxSamples - lr.queuedSamples
+	if space > 0 {
+		space = space / align * align
+	}
+	if space >= len(samples) {
+		lr.queue.push(sampleChunk{samples: samples})
+		lr.queuedSamples += len(samples)
+	} else {
+		if space > 0 {
+			kept := samples[:space]
+			lr.queue.push(sampleChunk{samples: kept})
+			lr.queuedSamples += len(kept)
+		}
+		dropped := int64(len(samples) - max(space, 0))
+		if lr.queue.len() > 0 && lr.queue.tail().samples == nil {
+			lr.queue.tail().droppedSamples += dropped
+		} else {
+			lr.queue.push(sampleChunk{droppedSamples: dropped})
+		}
+	}
+	lr.queueMu.Unlock()
+	select {
+	case lr.readyCh <- struct{}{}:
+	default:
+	}
+}
+
+func (lr *localRecording) popChunk() (sampleChunk, bool) {
+	lr.queueMu.Lock()
+	defer lr.queueMu.Unlock()
+	c, ok := lr.queue.pop()
+	if !ok {
+		return sampleChunk{}, false
+	}
+	if c.samples != nil {
+		lr.queuedSamples -= len(c.samples)
+	}
+	return c, true
+}
+
+func (lr *localRecording) writeFileAt(b []byte, off int64) (int, error) {
+	if lr.writeAt != nil {
+		return lr.writeAt(lr.file, b, off)
+	}
+	return lr.file.WriteAt(b, off)
+}
+
 func (lr *localRecording) writeLoop(releaseActive func()) {
 	for {
-		select {
-		case s := <-lr.bufCh:
-			if err := lr.writeSamples(s); err != nil {
+		if lr.closing.Load() && lr.reason() != nil {
+			goto finalize
+		}
+		if c, ok := lr.popChunk(); ok {
+			if err := lr.writeChunk(c); err != nil {
 				lr.setReason(err)
 				goto finalize
 			}
+			continue
+		}
+		select {
+		case <-lr.readyCh:
 		case <-lr.stopCh:
 			if lr.reason() == nil {
 				for {
-					select {
-					case s := <-lr.bufCh:
-						if err := lr.writeSamples(s); err != nil {
-							lr.setReason(err)
-							goto finalize
-						}
-					default:
+					c, ok := lr.popChunk()
+					if !ok {
+						break
+					}
+					if err := lr.writeChunk(c); err != nil {
+						lr.setReason(err)
 						goto finalize
 					}
 				}
@@ -381,7 +537,7 @@ finalize:
 
 	var finalErr error
 	hdr := driver.WAVHeader(lr.rate, lr.channels, uint32(lr.dataBytes))
-	if _, err := lr.file.WriteAt(hdr[:], 0); err != nil {
+	if _, err := lr.writeFileAt(hdr[:], 0); err != nil {
 		finalErr = err
 	} else if err := lr.file.Sync(); err != nil {
 		finalErr = err
@@ -415,6 +571,13 @@ finalize:
 	close(lr.rec.ended)
 }
 
+func (lr *localRecording) writeChunk(c sampleChunk) error {
+	if c.samples != nil {
+		return lr.writeSamples(c.samples)
+	}
+	return lr.writeSilence(c.droppedSamples)
+}
+
 func (lr *localRecording) writeSamples(samples []int16) error {
 	usable := len(samples) / lr.channels * lr.channels
 	if usable == 0 {
@@ -433,7 +596,42 @@ func (lr *localRecording) writeSamples(samples []int16) error {
 	for i, s := range samples {
 		binary.LittleEndian.PutUint16(b[2*i:], uint16(s))
 	}
-	if _, err := lr.file.WriteAt(b, int64(driver.WAVHeaderSize)+int64(lr.dataBytes)); err != nil {
+	return lr.writePCMData(b, samples, int64(usable/lr.channels))
+}
+
+func (lr *localRecording) writeSilence(samples int64) error {
+	usable := samples / int64(lr.channels) * int64(lr.channels)
+	if usable <= 0 {
+		return nil
+	}
+	remaining := uint64(usable) * 2
+	if lr.dataBytes+remaining > lr.maxData {
+		return ErrFull
+	}
+	const maxSilenceChunk = 32 << 10 // 32 KiB
+	chunkBytes := maxSilenceChunk / lr.frameBytes * lr.frameBytes
+	if chunkBytes < lr.frameBytes {
+		chunkBytes = lr.frameBytes
+	}
+	if len(lr.silenceBuf) < chunkBytes {
+		lr.silenceBuf = make([]byte, chunkBytes)
+	}
+	for remaining > 0 {
+		n := min(remaining, uint64(chunkBytes))
+		frames := int64(n) / int64(lr.frameBytes)
+		if err := lr.writePCMData(lr.silenceBuf[:n], nil, frames); err != nil {
+			return err
+		}
+		lr.rec.mu.Lock()
+		lr.rec.droppedFrames += frames
+		lr.rec.mu.Unlock()
+		remaining -= n
+	}
+	return nil
+}
+
+func (lr *localRecording) writePCMData(b []byte, samples []int16, frames int64) error {
+	if _, err := lr.writeFileAt(b, int64(driver.WAVHeaderSize)+int64(lr.dataBytes)); err != nil {
 		if isNoSpaceError(err) {
 			return ErrNoSpace
 		}
@@ -442,7 +640,7 @@ func (lr *localRecording) writeSamples(samples []int16) error {
 		}
 		return fmt.Errorf("microphone: %w", err)
 	}
-	lr.dataBytes += n
+	lr.dataBytes += uint64(len(b))
 	totalFrames := int64(lr.dataBytes) / int64(lr.frameBytes)
 
 	if lr.levelFrames > 0 {
@@ -456,7 +654,7 @@ func (lr *localRecording) writeSamples(samples []int16) error {
 			}
 			lr.squares += float64(s) * float64(s)
 		}
-		lr.heard += int64(usable / lr.channels)
+		lr.heard += frames
 		if lr.heard >= lr.levelFrames {
 			lvl := Level{
 				Peak: float32(min(1.0, float64(lr.peak)/32768.0)),
@@ -483,7 +681,7 @@ func (lr *localRecording) writeSamples(samples []int16) error {
 	if lr.dataBytes-lr.checked >= uint64(lr.rate*lr.frameBytes) {
 		lr.checked = lr.dataBytes
 		hdr := driver.WAVHeader(lr.rate, lr.channels, uint32(lr.dataBytes))
-		if _, err := lr.file.WriteAt(hdr[:], 0); err != nil {
+		if _, err := lr.writeFileAt(hdr[:], 0); err != nil {
 			if isNoSpaceError(err) {
 				return ErrNoSpace
 			}

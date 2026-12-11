@@ -25,6 +25,8 @@ var (
 	ErrNotFound = core.ErrCloudNotFound
 	// ErrConflict reports that a cloud file or key has conflicting local and remote versions that must be resolved.
 	ErrConflict = core.ErrCloudConflict
+	// ErrDownloading reports that a cloud file exists in the cloud but has not been downloaded to this device yet; a download has been requested and the caller should retry later rather than overwrite it as missing.
+	ErrDownloading = core.ErrCloudDownloading
 )
 
 // ConflictError describes a conflict between local and remote versions of a cloud key or file. It unwraps to ErrConflict.
@@ -255,7 +257,7 @@ func Keys(cx *core.Scope, done func(keys []string, err error)) {
 	}()
 }
 
-// ReadFile reads the cloud file or snapshot named name and delivers its bytes to done on the engine goroutine. It returns ErrNotFound if missing, *ConflictError (unwrapping to ErrConflict) if unresolved conflicts exist, or ErrUnavailable if cloud storage is unavailable.
+// ReadFile reads the cloud file or snapshot named name and delivers its bytes to done on the engine goroutine. It returns ErrNotFound if missing, ErrDownloading if the file exists in the cloud but is not yet downloaded to this device (a download has been requested; retry later rather than treating it as missing), *ConflictError (unwrapping to ErrConflict) if unresolved conflicts exist, or ErrUnavailable if cloud storage is unavailable.
 func ReadFile(cx *core.Scope, name string, done func(data []byte, err error)) {
 	requireScope(cx)
 	if cx.Disposed() {

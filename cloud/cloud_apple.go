@@ -429,9 +429,115 @@ func writeAtomicFile(fullPath string, data []byte) error {
 	return nil
 }
 
+const icloudPlaceholderSuffix = ".icloud"
+
+// appleUbiquityDir and appleStartDownload are overridden only by tests in package cloud.
+var (
+	appleUbiquityDir   = ubiquityDocumentsDir
+	appleStartDownload = startAppleDownload
+)
+
+// icloudPlaceholderName extracts the real file name from an Apple iCloud
+// ubiquity placeholder (".<name>.icloud"). It returns ("", false) for
+// ordinary files, NSGo temp files, and other dotfiles.
+func icloudPlaceholderName(base string) (string, bool) {
+	if len(base) <= 1+len(icloudPlaceholderSuffix) || !strings.HasPrefix(base, ".") || !strings.HasSuffix(base, icloudPlaceholderSuffix) {
+		return "", false
+	}
+	name := base[1 : len(base)-len(icloudPlaceholderSuffix)]
+	if name == "." || name == ".." || strings.HasPrefix(name, ".") {
+		return "", false
+	}
+	return name, true
+}
+
+// icloudPlaceholderPath returns the iCloud placeholder path corresponding to
+// fullPath (for example, "/dir/save.json" -> "/dir/.save.json.icloud").
+func icloudPlaceholderPath(fullPath string) string {
+	dir, base := filepath.Dir(fullPath), filepath.Base(fullPath)
+	return filepath.Join(dir, "."+base+icloudPlaceholderSuffix)
+}
+
+func startAppleDownload(placeholder, full string) {
+	fmCls := objc.GetClass("NSFileManager")
+	if fmCls == 0 {
+		return
+	}
+	fm := objc.ID(fmCls).Send(sel("defaultManager"))
+	if fm == 0 {
+		return
+	}
+	if url := fileURLForPath(placeholder); url != 0 {
+		var nsErr objc.ID
+		if objc.Send[bool](fm, sel("startDownloadingUbiquitousItemAtURL:error:"), url, unsafe.Pointer(&nsErr)) {
+			return
+		}
+	}
+	if url := fileURLForPath(full); url != 0 {
+		var nsErr objc.ID
+		fm.Send(sel("startDownloadingUbiquitousItemAtURL:error:"), url, unsafe.Pointer(&nsErr))
+	}
+}
+
+func readUbiquityFile(docsPath, name string, startDownload func(placeholder, full string)) ([]byte, error) {
+	full := filepath.Join(docsPath, filepath.FromSlash(name))
+	b, rerr := os.ReadFile(full)
+	if rerr == nil {
+		return b, nil
+	}
+	if !errors.Is(rerr, os.ErrNotExist) {
+		return nil, rerr
+	}
+	placeholder := icloudPlaceholderPath(full)
+	if info, serr := os.Stat(placeholder); serr == nil && !info.IsDir() {
+		if startDownload != nil {
+			startDownload(placeholder, full)
+		}
+		return nil, ErrDownloading
+	}
+	return nil, ErrNotFound
+}
+
+func listUbiquityDir(docsPath string) ([]string, error) {
+	var out []string
+	seen := map[string]struct{}{}
+	err := filepath.WalkDir(docsPath, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		base := d.Name()
+		target := p
+		if strings.HasPrefix(base, ".") {
+			realName, ok := icloudPlaceholderName(base)
+			if !ok {
+				return nil
+			}
+			target = filepath.Join(filepath.Dir(p), realName)
+		}
+		rel, rerr := filepath.Rel(docsPath, target)
+		if rerr != nil {
+			return rerr
+		}
+		slash := filepath.ToSlash(rel)
+		if _, dup := seen[slash]; !dup {
+			seen[slash] = struct{}{}
+			out = append(out, slash)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
 func platformReadFile(name string) (data []byte, err error) {
 	withAutoreleasePool(func() {
-		docsPath, e := ubiquityDocumentsDir()
+		docsPath, e := appleUbiquityDir()
 		if e != nil {
 			err = e
 			return
@@ -441,18 +547,7 @@ func platformReadFile(name string) (data []byte, err error) {
 			err = ce
 			return
 		}
-		b, rerr := os.ReadFile(full)
-		if errors.Is(rerr, os.ErrNotExist) {
-			// Request download if the file is an evicted iCloud placeholder.
-			fm := objc.ID(objc.GetClass("NSFileManager")).Send(sel("defaultManager"))
-			if url := fileURLForPath(full); fm != 0 && url != 0 {
-				var nsErr objc.ID
-				fm.Send(sel("startDownloadingUbiquitousItemAtURL:error:"), url, unsafe.Pointer(&nsErr))
-			}
-			err = ErrNotFound
-			return
-		}
-		data, err = b, rerr
+		data, err = readUbiquityFile(docsPath, name, appleStartDownload)
 	})
 	return data, err
 }
@@ -488,36 +583,12 @@ func platformDeleteFile(name string) (err error) {
 
 func platformListFiles() (names []string, err error) {
 	withAutoreleasePool(func() {
-		docsPath, e := ubiquityDocumentsDir()
+		docsPath, e := appleUbiquityDir()
 		if e != nil {
 			err = e
 			return
 		}
-		var out []string
-		werr := filepath.WalkDir(docsPath, func(p string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if d.IsDir() {
-				return nil
-			}
-			base := d.Name()
-			if strings.HasPrefix(base, ".") {
-				return nil
-			}
-			rel, rerr := filepath.Rel(docsPath, p)
-			if rerr != nil {
-				return rerr
-			}
-			out = append(out, filepath.ToSlash(rel))
-			return nil
-		})
-		if werr != nil {
-			err = werr
-			return
-		}
-		slices.Sort(out)
-		names = out
+		names, err = listUbiquityDir(docsPath)
 	})
 	return names, err
 }

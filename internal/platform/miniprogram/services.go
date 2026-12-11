@@ -4,8 +4,10 @@ package miniprogram
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"path"
+	"strings"
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -446,17 +448,62 @@ type storage struct {
 	prefix string
 }
 
+var _ driver.StorageBackendWithErrors = (*storage)(nil)
+
+func jsStorageErrorString(e js.Error) string {
+	v := e.Value
+	if v.Type() == js.TypeObject && !v.IsNull() {
+		if msg := v.Get("errMsg"); msg.Type() == js.TypeString && msg.String() != "" {
+			return msg.String()
+		}
+		if msg := v.Get("message"); msg.Type() == js.TypeString && msg.String() != "" {
+			return msg.String()
+		}
+		if ts := v.Get("toString"); ts.Type() == js.TypeFunction {
+			if s := v.Call("toString").String(); s != "" && s != "[object Object]" {
+				return s
+			}
+		}
+	}
+	if v.Type() == js.TypeString {
+		return v.String()
+	}
+	return e.Error()
+}
+
+func storagePanicError(op string, r any) error {
+	switch e := r.(type) {
+	case js.Error:
+		return fmt.Errorf("miniprogram storage %s: %s", op, jsStorageErrorString(e))
+	case *js.ValueError:
+		return fmt.Errorf("miniprogram storage %s: %w", op, e)
+	default:
+		panic(r)
+	}
+}
+
 func (st *storage) Load() (entries map[string]string, err error) {
-	entries = map[string]string{}
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("nsgo: the app's storage could not be read: %v", r)
+			err = storagePanicError("load", r)
+			entries = nil
 		}
 	}()
-	keys := st.api.Call("getStorageInfoSync").Get("keys")
+	if !st.api.Truthy() {
+		return nil, errors.New("miniprogram storage load: host API unavailable")
+	}
+	info := st.api.Call("getStorageInfoSync")
+	if !info.Truthy() {
+		return nil, errors.New("miniprogram storage load: getStorageInfoSync returned empty")
+	}
+	keys := info.Get("keys")
+	entries = map[string]string{}
+	if !keys.Truthy() {
+		return entries, nil
+	}
 	for i := range keys.Length() {
 		k := keys.Index(i).String()
-		if len(k) >= len(st.prefix) && k[:len(st.prefix)] == st.prefix {
+		if strings.HasPrefix(k, st.prefix) {
 			if v := st.api.Call("getStorageSync", k); v.Type() == js.TypeString {
 				entries[k[len(st.prefix):]] = v.String()
 			}
@@ -466,23 +513,39 @@ func (st *storage) Load() (entries map[string]string, err error) {
 }
 
 func (st *storage) Write(c driver.StorageChange) {
+	if err := st.WriteErr(c); err != nil {
+		log.Printf("nsgo: the app's storage could not be written: %v", err)
+	}
+}
+
+func (st *storage) WriteErr(c driver.StorageChange) (err error) {
 	defer func() {
-		// Past the mini program's 10 MB the entries stay in memory.
 		if r := recover(); r != nil {
-			log.Printf("nsgo: the app's storage could not be written: %v", r)
+			err = storagePanicError("write", r)
 		}
 	}()
+	if !st.api.Truthy() {
+		return errors.New("miniprogram storage write: host API unavailable")
+	}
 	switch c.Op {
 	case driver.StorageSet:
 		st.api.Call("setStorageSync", st.prefix+c.Key, c.Value)
 	case driver.StorageRemove:
 		st.api.Call("removeStorageSync", st.prefix+c.Key)
 	case driver.StorageClear:
-		keys := st.api.Call("getStorageInfoSync").Get("keys")
+		info := st.api.Call("getStorageInfoSync")
+		if !info.Truthy() {
+			return errors.New("miniprogram storage write: getStorageInfoSync returned empty")
+		}
+		keys := info.Get("keys")
+		if !keys.Truthy() {
+			return nil
+		}
 		for i := range keys.Length() {
-			if k := keys.Index(i).String(); len(k) >= len(st.prefix) && k[:len(st.prefix)] == st.prefix {
+			if k := keys.Index(i).String(); strings.HasPrefix(k, st.prefix) {
 				st.api.Call("removeStorageSync", k)
 			}
 		}
 	}
+	return nil
 }

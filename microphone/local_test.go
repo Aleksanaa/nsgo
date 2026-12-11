@@ -639,3 +639,262 @@ func TestLocalRecordWAVFatalErrorEndsPausedRecording(t *testing.T) {
 	}
 	r2.Stop()
 }
+
+func makeConstSamples(n int, val int16) []int16 {
+	out := make([]int16, n)
+	for i := range out {
+		out[i] = val
+	}
+	return out
+}
+
+func readWAVSamples(t *testing.T, path string) (rate, ch int, samples []int16) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, c, dataLen, ok := driver.ParseWAVHeader(raw)
+	if !ok {
+		t.Fatalf("invalid WAV header in %s", path)
+	}
+	if len(raw) != driver.WAVHeaderSize+int(dataLen) {
+		t.Fatalf("WAV file size = %d, header dataLen = %d (want %d)", len(raw), dataLen, driver.WAVHeaderSize+int(dataLen))
+	}
+	samples = make([]int16, dataLen/2)
+	for i := range samples {
+		samples[i] = int16(binary.LittleEndian.Uint16(raw[driver.WAVHeaderSize+2*i:]))
+	}
+	return r, c, samples
+}
+
+func TestLocalRecordWAVShortWriteStallLosesNoAudio(t *testing.T) {
+	// Rate 16 kHz mono: 100 slices of 10 ms (160 samples each) = 1.0 s total.
+	// The old 64-slice channel would drop 36 slices (360 ms); the duration-based
+	// buffer (default 4 s) must absorb the entire stall without losing a sample.
+	fc := &fakeLocalCapture{rate: 16000, channels: 1}
+	inWrite := make(chan struct{}, 1)
+	releaseWrite := make(chan struct{})
+	var blockedOnce atomic.Bool
+
+	withLocalRecorder(t, localRecorderHooks{
+		open: fakeOpener(fc),
+		writeAt: func(f *os.File, b []byte, off int64) (int, error) {
+			if off >= driver.WAVHeaderSize && blockedOnce.CompareAndSwap(false, true) {
+				inWrite <- struct{}{}
+				<-releaseWrite
+			}
+			return f.WriteAt(b, off)
+		},
+	})
+
+	r, err := RecordWAV("short-stall.wav", RecordOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Emit first slice so the writer blocks inside writeAt.
+	fc.emit(makeConstSamples(160, 100))
+	select {
+	case <-inWrite:
+	case <-time.After(5 * time.Second):
+		t.Fatal("writer did not enter writeAt")
+	}
+
+	// Emit 100 more 10 ms slices (1.0 s < 4 s buffer) while writes are stalled.
+	for i := 1; i <= 100; i++ {
+		fc.emit(makeConstSamples(160, int16(100+i)))
+	}
+
+	close(releaseWrite)
+	r.Stop()
+
+	if err := r.Err(); err != nil {
+		t.Fatalf("Err = %v, want nil", err)
+	}
+	if d := r.Dropped(); d != 0 {
+		t.Fatalf("Dropped = %v, want 0", d)
+	}
+	wantFrames := 101 * 160
+	wantDur := time.Duration(wantFrames) * time.Second / 16000
+	if d := r.File().Duration; d != wantDur {
+		t.Fatalf("Duration = %v, want %v", d, wantDur)
+	}
+
+	rate, ch, samples := readWAVSamples(t, r.File().Path)
+	if rate != 16000 || ch != 1 || len(samples) != wantFrames {
+		t.Fatalf("WAV = (%d Hz, %d ch, %d samples), want (16000, 1, %d)", rate, ch, len(samples), wantFrames)
+	}
+	for sliceIdx := range 101 {
+		want := int16(100 + sliceIdx)
+		for j := range 160 {
+			if got := samples[sliceIdx*160+j]; got != want {
+				t.Fatalf("sample[%d] (slice %d) = %d, want %d", sliceIdx*160+j, sliceIdx, got, want)
+			}
+		}
+	}
+}
+
+func TestLocalRecordWAVLongWriteStallWritesSilenceAndReportsDropped(t *testing.T) {
+	// Rate 8 kHz mono, 200 ms buffer (1600 samples).
+	// Block writes on the first 400-sample chunk, emit 1600 samples (fills buffer)
+	// plus 1200 overflow samples (150 ms), unblock, emit a final 400-sample chunk.
+	// Expected WAV: 400 (pre) + 1600 (buffered) + 1200 (silence) + 400 (post) = 3600 frames.
+	fc := &fakeLocalCapture{rate: 8000, channels: 1}
+	inWrite := make(chan struct{}, 1)
+	releaseWrite := make(chan struct{})
+	var blockedOnce atomic.Bool
+
+	withLocalRecorder(t, localRecorderHooks{
+		open:           fakeOpener(fc),
+		bufferDuration: 200 * time.Millisecond,
+		writeAt: func(f *os.File, b []byte, off int64) (int, error) {
+			if off >= driver.WAVHeaderSize && blockedOnce.CompareAndSwap(false, true) {
+				inWrite <- struct{}{}
+				<-releaseWrite
+			}
+			return f.WriteAt(b, off)
+		},
+	})
+
+	r, err := RecordWAV("long-stall.wav", RecordOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Trigger stalled write on chunk 0 (400 samples = 50 ms).
+	fc.emit(makeConstSamples(400, 1111))
+	select {
+	case <-inWrite:
+	case <-time.After(5 * time.Second):
+		t.Fatal("writer did not enter writeAt")
+	}
+
+	// 2. Fill the 200 ms (1600-sample) buffer completely.
+	for range 4 {
+		fc.emit(makeConstSamples(400, 2222))
+	}
+
+	// 3. Overflow by 1200 samples (150 ms).
+	for range 3 {
+		fc.emit(makeConstSamples(400, 3333))
+	}
+
+	// 4. Unblock writes and let the recorder drain, then emit post-stall audio.
+	close(releaseWrite)
+	deadline := time.Now().Add(5 * time.Second)
+	for r.Dropped() < 150*time.Millisecond {
+		if time.Now().After(deadline) {
+			t.Fatalf("Dropped did not reach 150ms after unblocking: got %v", r.Dropped())
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	fc.emit(makeConstSamples(400, 4444))
+	r.Stop()
+
+	if err := r.Err(); err != nil {
+		t.Fatalf("Err = %v, want nil", err)
+	}
+	if d := r.Dropped(); d != 150*time.Millisecond {
+		t.Fatalf("Dropped = %v, want 150ms", d)
+	}
+	if d := r.File().Duration; d != 450*time.Millisecond {
+		t.Fatalf("Duration = %v, want 450ms (timing preserved)", d)
+	}
+
+	rate, ch, samples := readWAVSamples(t, r.File().Path)
+	if rate != 8000 || ch != 1 || len(samples) != 3600 {
+		t.Fatalf("WAV = (%d Hz, %d ch, %d samples), want (8000, 1, 3600)", rate, ch, len(samples))
+	}
+	checkRange := func(label string, start, end int, want int16) {
+		t.Helper()
+		for i := start; i < end; i++ {
+			if samples[i] != want {
+				t.Fatalf("%s: sample[%d] = %d, want %d", label, i, samples[i], want)
+			}
+		}
+	}
+	checkRange("pre-stall", 0, 400, 1111)
+	checkRange("buffered", 400, 2000, 2222)
+	checkRange("silence-gap", 2000, 3200, 0)
+	checkRange("post-stall", 3200, 3600, 4444)
+}
+
+func TestLocalRecordWAVLongWriteStallStereoPartialFit(t *testing.T) {
+	// Rate 8 kHz stereo (2 ch), 100 ms buffer = 800 frames = 1600 samples.
+	fc := &fakeLocalCapture{rate: 8000, channels: 2}
+	inWrite := make(chan struct{}, 1)
+	releaseWrite := make(chan struct{})
+	var blockedOnce atomic.Bool
+
+	withLocalRecorder(t, localRecorderHooks{
+		open:           fakeOpener(fc),
+		bufferDuration: 100 * time.Millisecond,
+		writeAt: func(f *os.File, b []byte, off int64) (int, error) {
+			if off >= driver.WAVHeaderSize && blockedOnce.CompareAndSwap(false, true) {
+				inWrite <- struct{}{}
+				<-releaseWrite
+			}
+			return f.WriteAt(b, off)
+		},
+	})
+
+	r, err := RecordWAV("stereo-stall.wav", RecordOptions{Channels: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	makeStereo := func(frames int, left, right int16) []int16 {
+		out := make([]int16, frames*2)
+		for i := range frames {
+			out[2*i] = left
+			out[2*i+1] = right
+		}
+		return out
+	}
+
+	// Block on initial 200 stereo frames (25 ms).
+	fc.emit(makeStereo(200, 100, -100))
+	select {
+	case <-inWrite:
+	case <-time.After(5 * time.Second):
+		t.Fatal("writer did not enter writeAt")
+	}
+
+	// Queue 500 frames (fits), then 600 frames (300 fit -> 800 buffered, 300 dropped).
+	fc.emit(makeStereo(500, 200, -200))
+	fc.emit(makeStereo(600, 300, -300))
+
+	close(releaseWrite)
+	r.Stop()
+
+	if err := r.Err(); err != nil {
+		t.Fatalf("Err = %v, want nil", err)
+	}
+	wantDropped := 300 * time.Second / 8000
+	if d := r.Dropped(); d != wantDropped {
+		t.Fatalf("Dropped = %v, want %v", d, wantDropped)
+	}
+	wantTotalFrames := 200 + 500 + 600
+	if d := r.File().Duration; d != time.Duration(wantTotalFrames)*time.Second/8000 {
+		t.Fatalf("Duration = %v, want %v", d, time.Duration(wantTotalFrames)*time.Second/8000)
+	}
+
+	rate, ch, samples := readWAVSamples(t, r.File().Path)
+	if rate != 8000 || ch != 2 || len(samples) != wantTotalFrames*2 {
+		t.Fatalf("WAV = (%d Hz, %d ch, %d samples), want (8000, 2, %d)", rate, ch, len(samples), wantTotalFrames*2)
+	}
+	checkStereo := func(label string, startFrame, endFrame int, left, right int16) {
+		t.Helper()
+		for f := startFrame; f < endFrame; f++ {
+			if samples[2*f] != left || samples[2*f+1] != right {
+				t.Fatalf("%s frame %d = (%d, %d), want (%d, %d)", label, f, samples[2*f], samples[2*f+1], left, right)
+			}
+		}
+	}
+	checkStereo("pre-stall", 0, 200, 100, -100)
+	checkStereo("buffered-1", 200, 700, 200, -200)
+	checkStereo("buffered-2-prefix", 700, 1000, 300, -300)
+	checkStereo("silence-gap", 1000, 1300, 0, 0)
+}
