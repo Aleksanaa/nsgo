@@ -4674,11 +4674,15 @@ func (vm *irVM) evalBinary(op shaderir.Op, a, b irVal) irVal {
 			case shaderir.ComponentWiseMul:
 				out.i[k] = iv * jv
 			case shaderir.Div:
-				if jv != 0 {
+				// WGSL defines signed division by 0 and MinInt32 / -1 to yield the dividend.
+				if jv == 0 || (iv == math.MinInt32 && jv == -1) {
+					out.i[k] = iv
+				} else {
 					out.i[k] = iv / jv
 				}
 			case shaderir.ModOp:
-				if jv != 0 {
+				// WGSL defines signed remainder by 0 and MinInt32 % -1 to yield 0.
+				if jv != 0 && !(iv == math.MinInt32 && jv == -1) {
 					out.i[k] = iv % jv
 				}
 			case shaderir.And:
@@ -4705,7 +4709,10 @@ func (vm *irVM) evalBinary(op shaderir.Op, a, b irVal) irVal {
 			case shaderir.ComponentWiseMul:
 				out.u[k] = uv * wv
 			case shaderir.Div:
-				if wv != 0 {
+				// WGSL defines unsigned division by 0 to yield the dividend.
+				if wv == 0 {
+					out.u[k] = uv
+				} else {
 					out.u[k] = uv / wv
 				}
 			case shaderir.ModOp:
@@ -4734,9 +4741,8 @@ func (vm *irVM) evalBinary(op shaderir.Op, a, b irVal) irVal {
 		case shaderir.ComponentWiseMul:
 			out.f[k] = af * bf
 		case shaderir.Div:
-			if bf != 0 {
-				out.f[k] = af / bf
-			}
+			// IEEE 754 float division yields ±Inf / NaN on a zero divisor, matching hardware backends.
+			out.f[k] = af / bf
 		}
 	}
 	return out

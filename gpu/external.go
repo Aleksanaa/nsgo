@@ -157,6 +157,7 @@ func (d *Device) ImportTexture(cx *core.Scope, desc ExternalTextureDesc) (*Textu
 		external:    true,
 	}
 	tex.cleanup = d.bindCleanup(cx, tex)
+	d.trackEphemeral(tex)
 	return tex, nil
 }
 

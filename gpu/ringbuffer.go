@@ -125,6 +125,7 @@ type RingBuffer struct {
 	backing        []byte
 	slotUsed       []uint64
 	slotDirty      []bool
+	retained       bool
 	cleanup        func()
 	closed         bool
 }
@@ -186,7 +187,17 @@ func (d *Device) CreateRingBuffer(cx *core.Scope, desc RingBufferDesc) (*RingBuf
 		dd.Shared = backing
 	}
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateBuffer, ID: id, Buffer: &dd})
-	buf := &Buffer{dev: d, id: id, epoch: d.generation, label: desc.Label, size: totalSize, usage: usage}
+	retained := desc.Retained || d.retainResources
+	buf := &Buffer{
+		dev:         d,
+		id:          id,
+		epoch:       d.generation,
+		label:       desc.Label,
+		size:        totalSize,
+		usage:       usage,
+		retained:    retained,
+		retainedIdx: -1,
+	}
 
 	rb := &RingBuffer{
 		dev:            d,
@@ -200,9 +211,15 @@ func (d *Device) CreateRingBuffer(cx *core.Scope, desc RingBufferDesc) (*RingBuf
 		backing:        backing,
 		slotUsed:       make([]uint64, slots),
 		slotDirty:      make([]bool, slots),
+		retained:       retained,
+	}
+	rb.cleanup = d.bindCleanup(cx, rb)
+	d.retainedMu.Lock()
+	if d.ringBuffers == nil {
+		d.ringBuffers = map[*RingBuffer]struct{}{}
 	}
 	d.ringBuffers[rb] = struct{}{}
-	rb.cleanup = d.bindCleanup(cx, rb)
+	d.retainedMu.Unlock()
 	return rb, nil
 }
 
@@ -355,6 +372,21 @@ func (r *RingBuffer) flushSlot(slot int) {
 	})
 }
 
+func (r *RingBuffer) detachOnLost() {
+	if r == nil || r.closed {
+		return
+	}
+	r.closed = true
+	r.backing = nil
+	r.slotUsed = nil
+	r.slotDirty = nil
+	r.dev = nil
+	unbind(&r.cleanup)
+	if r.buf != nil {
+		r.buf.detachOnLost()
+	}
+}
+
 // Close releases the ring buffer and its underlying GPU Buffer. Safe to call
 // more than once.
 func (r *RingBuffer) Close() error {
@@ -362,9 +394,16 @@ func (r *RingBuffer) Close() error {
 		return nil
 	}
 	r.closed = true
+	r.backing = nil
+	r.slotUsed = nil
+	r.slotDirty = nil
 	unbind(&r.cleanup)
-	if r.dev != nil {
-		delete(r.dev.ringBuffers, r)
+	dev := r.dev
+	r.dev = nil
+	if dev != nil {
+		dev.retainedMu.Lock()
+		delete(dev.ringBuffers, r)
+		dev.retainedMu.Unlock()
 	}
 	if r.buf != nil {
 		return r.buf.Close()

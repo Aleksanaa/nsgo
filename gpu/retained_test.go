@@ -2,11 +2,17 @@ package gpu
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
+	"math"
+	"runtime"
 	"sync/atomic"
 	"testing"
+	"time"
+	"weak"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -1140,4 +1146,414 @@ func TestRetainedTextureFromSourceAsyncNativeDecodePreservesOverlays(t *testing.
 	if !bytes.Equal(got[0:4], []byte{78, 100, 200, 255}) || !bytes.Equal(got[4:8], []byte{79, 100, 200, 255}) {
 		t.Fatalf("promoted overlay pixels (0,0)=%v (1,0)=%v, want [78 100 200 255] [79 100 200 255]", got[0:4], got[4:8])
 	}
+}
+
+func packRetainedFloat32s(vals ...float32) []byte {
+	out := make([]byte, len(vals)*4)
+	for i, v := range vals {
+		binary.LittleEndian.PutUint32(out[i*4:], math.Float32bits(v))
+	}
+	return out
+}
+
+// With ViewProps.RetainResources (or RingBufferDesc.Retained), a RingBuffer and
+// dynamic-offset BindGroups referencing it survive device loss and restore,
+// BeginFrame resets the restored ring buffer's slots, and Alloc + Draw keep
+// working seamlessly (#3962).
+func TestRetainedRingBufferAndDynamicBindGroupRestore(t *testing.T) {
+	const ringColorWGSL = `
+struct ColorUniform {
+	color: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> u: ColorUniform;
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	var pos = array<vec2<f32>, 3>(
+		vec2<f32>(-1.0, -1.0),
+		vec2<f32>(3.0, -1.0),
+		vec2<f32>(-1.0, 3.0),
+	);
+	return vec4<f32>(pos[vid], 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return u.color;
+}
+`
+	mod, err := CompileShader(ShaderDesc{Source: ringColorWGSL})
+	if err != nil {
+		t.Fatalf("CompileShader: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name           string
+		viewRetain     bool
+		ringDescRetain bool
+		pipeDescRetain bool
+		testID         string
+	}{
+		{name: "ViewRetainResources", viewRetain: true, testID: "ring-view-retain"},
+		{name: "PerDescriptorRetained", viewRetain: false, ringDescRetain: true, pipeDescRetain: true, testID: "ring-desc-retain"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var (
+				curDev          *Device
+				rb              *RingBuffer
+				bgl             *BindGroupLayout
+				bg              *BindGroup
+				pipe            *Pipeline
+				drawColor       = [4]float32{1, 0, 0, 1}
+				usedBeforeWrite uint64
+				frameAllocErr   error
+				gpuErrors       []Error
+			)
+
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				return View(cx, ViewProps{
+					TestID:          tc.testID,
+					RetainResources: tc.viewRetain,
+					FramesInFlight:  2,
+					Style:           core.Style{Width: core.Pt(16), Height: core.Pt(16)},
+					OnReady: func(d *Device) {
+						curDev = d
+						if d.Epoch() > 1 {
+							return
+						}
+						var err error
+						rb, err = d.CreateRingBuffer(cx, RingBufferDesc{
+							Label:    "frame-uniforms",
+							SlotSize: 1024,
+							Usage:    UsageUniform,
+							Retained: tc.ringDescRetain,
+						})
+						if err != nil {
+							t.Fatalf("CreateRingBuffer: %v", err)
+						}
+						bgl, err = d.CreateBindGroupLayout(cx, []BindGroupLayoutEntry{
+							{Binding: 0, Visibility: StageFragment, Type: BindingUniform, HasDynamicOffset: true},
+						})
+						if err != nil {
+							t.Fatalf("CreateBindGroupLayout: %v", err)
+						}
+						bg, err = d.CreateBindGroup(cx, bgl, []BindGroupEntry{
+							{Binding: 0, Buffer: rb.Buffer(), Size: 16},
+						})
+						if err != nil {
+							t.Fatalf("CreateBindGroup: %v", err)
+						}
+						pipe, err = d.CreatePipeline(cx, PipelineDesc{
+							Label:    "ring-color",
+							Vertex:   ShaderStage{Module: mod, EntryPoint: "vs_main"},
+							Fragment: ShaderStage{Module: mod, EntryPoint: "fs_main"},
+							Layouts:  []*BindGroupLayout{bgl},
+							Targets:  []ColorTargetState{{Format: d.SurfaceFormat()}},
+							Retained: tc.pipeDescRetain,
+						})
+						if err != nil {
+							t.Fatalf("CreatePipeline: %v", err)
+						}
+					},
+					OnFrame: func(frame *Frame) {
+						usedBeforeWrite = rb.Used()
+						_, dynOff, err := rb.Write(packRetainedFloat32s(drawColor[:]...))
+						if err != nil {
+							frameAllocErr = err
+							return
+						}
+						pass := frame.BeginRenderPass(RenderPassDesc{})
+						pass.SetPipeline(pipe)
+						pass.SetBindGroup(0, bg, dynOff)
+						pass.Draw(3, 0)
+						pass.End()
+						frame.Submit()
+					},
+					OnError: func(err Error) {
+						gpuErrors = append(gpuErrors, err)
+					},
+				})
+			}, nsgotest.Size(16, 16), nsgotest.ManualFrames())
+
+			// Frame 1 before loss: draws red.
+			app.Advance(16 * time.Millisecond)
+			if frameAllocErr != nil {
+				t.Fatalf("frame 1 rb.Write failed: %v", frameAllocErr)
+			}
+			img1, err := app.GPUReadPixels("id:" + tc.testID)
+			if err != nil {
+				t.Fatalf("GPUReadPixels frame 1: %v", err)
+			}
+			if c := img1.RGBAAt(8, 8); c.R < 250 || c.G > 5 || c.B > 5 {
+				t.Fatalf("frame 1 pixel = %+v, want red", c)
+			}
+
+			// Trigger device loss: RingBuffer is lost so Alloc fails with ErrDeviceLost.
+			app.TriggerGPUDeviceLostWithReason("id:"+tc.testID, nsgotest.GPULostReset, "reset")
+			if rb.Buffer().Valid() || bg.Valid() {
+				t.Fatalf("expected RingBuffer and BindGroup invalid while device is lost")
+			}
+			if _, _, err := rb.Alloc(16); !errors.Is(err, ErrDeviceLost) {
+				t.Fatalf("Alloc while lost = %v, want ErrDeviceLost", err)
+			}
+
+			// Restore device: RingBuffer, its dynamic BindGroup, and Pipeline must all be restored.
+			app.RestoreGPUDevice("id:" + tc.testID)
+			if curDev.Epoch() != 2 {
+				t.Fatalf("restored device epoch = %d, want 2", curDev.Epoch())
+			}
+			if !rb.Buffer().Valid() || rb.Buffer().Epoch() != 2 {
+				t.Fatalf("restored RingBuffer buffer invalid: valid=%v epoch=%d", rb.Buffer().Valid(), rb.Buffer().Epoch())
+			}
+			if !bg.Valid() || bg.Epoch() != 2 {
+				t.Fatalf("restored dynamic BindGroup invalid: valid=%v epoch=%d", bg.Valid(), bg.Epoch())
+			}
+			if !bgl.Valid() || bgl.Epoch() != 2 {
+				t.Fatalf("restored BindGroupLayout invalid: valid=%v epoch=%d", bgl.Valid(), bgl.Epoch())
+			}
+			if rb.Used() != 0 {
+				t.Fatalf("restored RingBuffer Used() = %d, want 0", rb.Used())
+			}
+
+			// Draw green on restored device through the restored RingBuffer + BindGroup.
+			drawColor = [4]float32{0, 1, 0, 1}
+			app.Advance(16 * time.Millisecond)
+			if frameAllocErr != nil {
+				t.Fatalf("post-restore frame 1 rb.Write failed: %v", frameAllocErr)
+			}
+			if usedBeforeWrite != 0 {
+				t.Fatalf("post-restore frame 1 usedBeforeWrite = %d, want 0", usedBeforeWrite)
+			}
+			img2, err := app.GPUReadPixels("id:" + tc.testID)
+			if err != nil {
+				t.Fatalf("GPUReadPixels post-restore frame 1: %v", err)
+			}
+			if c := img2.RGBAAt(8, 8); c.G < 250 || c.R > 5 || c.B > 5 {
+				t.Fatalf("post-restore frame 1 pixel = %+v, want green", c)
+			}
+
+			// Advance across enough frames to wrap all FramesInFlight slots and verify
+			// BeginFrame resets the restored RingBuffer's slots every frame.
+			drawColor = [4]float32{0, 0, 1, 1}
+			for range 3 {
+				app.Advance(16 * time.Millisecond)
+				if frameAllocErr != nil {
+					t.Fatalf("post-restore wrapped frame rb.Write failed: %v", frameAllocErr)
+				}
+				if usedBeforeWrite != 0 {
+					t.Fatalf("BeginFrame did not reset restored RingBuffer slot: usedBeforeWrite = %d, want 0", usedBeforeWrite)
+				}
+			}
+			img3, err := app.GPUReadPixels("id:" + tc.testID)
+			if err != nil {
+				t.Fatalf("GPUReadPixels post-restore frame 4: %v", err)
+			}
+			if c := img3.RGBAAt(8, 8); c.B < 250 || c.R > 5 || c.G > 5 {
+				t.Fatalf("post-restore frame 4 pixel = %+v, want blue", c)
+			}
+			if len(gpuErrors) != 0 {
+				t.Fatalf("unexpected GPU errors: %+v", gpuErrors)
+			}
+		})
+	}
+}
+
+// Rebuilding non-retained resources (buffers, a RingBuffer, textures, samplers,
+// bind groups, timestamp queries and pipelines) in OnReady under the view scope
+// across many device-loss cycles must detach lost handles immediately so the
+// scope's cleanup count stays constant and dead RingBuffer backings are reclaimed
+// by GC (#4024).
+func TestDeviceLossDetachesNonRetainedResourcesAndReclaimsRingBufferBacking(t *testing.T) {
+	const simpleWGSL = `
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+`
+	mod, err := CompileShader(ShaderDesc{Source: simpleWGSL})
+	if err != nil {
+		t.Fatalf("CompileShader: %v", err)
+	}
+
+	live := liveScopeCleanups(t)
+
+	var (
+		firstBuf     *Buffer
+		firstRing    *RingBuffer
+		firstTex     *Texture
+		firstSamp    *Sampler
+		firstLayout  *BindGroupLayout
+		firstBG      *BindGroup
+		firstPipe    *Pipeline
+		keptBuf      *Buffer
+		keptRing     *RingBuffer
+		liveRing     *RingBuffer
+		backingWeaks []weak.Pointer[byte]
+		readyCount   int
+	)
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return View(cx, ViewProps{
+			TestID:         "detach-lost",
+			FramesInFlight: 2,
+			Style:          core.Style{Width: core.Pt(16), Height: core.Pt(16)},
+			OnReady: func(d *Device) {
+				readyCount++
+				if d.Epoch() == 1 {
+					var err error
+					keptBuf, err = d.CreateBuffer(cx, BufferDesc{Size: 64, Usage: UsageVertex, Retained: true})
+					if err != nil {
+						t.Fatalf("CreateBuffer retained: %v", err)
+					}
+					keptRing, err = d.CreateRingBuffer(cx, RingBufferDesc{SlotSize: 1024, Usage: UsageUniform, Retained: true})
+					if err != nil {
+						t.Fatalf("CreateRingBuffer retained: %v", err)
+					}
+				}
+				buf, err := d.CreateBuffer(cx, BufferDesc{Size: 128, Usage: UsageUniform})
+				if err != nil {
+					t.Fatalf("CreateBuffer: %v", err)
+				}
+				rb, err := d.CreateRingBuffer(cx, RingBufferDesc{SlotSize: 64 * 1024, Usage: UsageUniform})
+				if err != nil {
+					t.Fatalf("CreateRingBuffer: %v", err)
+				}
+				tex, err := d.CreateTexture(cx, TextureDesc{Width: 4, Height: 4, Format: FormatRGBA8Unorm, Usage: TextureSampled})
+				if err != nil {
+					t.Fatalf("CreateTexture: %v", err)
+				}
+				samp, err := d.CreateSampler(cx, SamplerDesc{})
+				if err != nil {
+					t.Fatalf("CreateSampler: %v", err)
+				}
+				bgl, err := d.CreateBindGroupLayout(cx, []BindGroupLayoutEntry{
+					{Binding: 0, Visibility: StageFragment, Type: BindingUniform},
+					{Binding: 1, Visibility: StageFragment, Type: BindingTexture},
+					{Binding: 2, Visibility: StageFragment, Type: BindingSampler},
+				})
+				if err != nil {
+					t.Fatalf("CreateBindGroupLayout: %v", err)
+				}
+				bg, err := d.CreateBindGroup(cx, bgl, []BindGroupEntry{
+					{Binding: 0, Buffer: buf},
+					{Binding: 1, Texture: tex},
+					{Binding: 2, Sampler: samp},
+				})
+				if err != nil {
+					t.Fatalf("CreateBindGroup: %v", err)
+				}
+				pipe, err := d.CreatePipeline(cx, PipelineDesc{
+					Vertex:   ShaderStage{Module: mod, EntryPoint: "vs_main"},
+					Fragment: ShaderStage{Module: mod, EntryPoint: "fs_main"},
+					Layouts:  []*BindGroupLayout{bgl},
+					Targets:  []ColorTargetState{{Format: d.SurfaceFormat()}},
+				})
+				if err != nil {
+					t.Fatalf("CreatePipeline: %v", err)
+				}
+				if d.Features().TimestampQueries {
+					if _, err := d.CreateTimestampQuery(cx, "frame"); err != nil {
+						t.Fatalf("CreateTimestampQuery: %v", err)
+					}
+				}
+
+				backingWeaks = append(backingWeaks, weak.Make(&rb.backing[0]))
+				liveRing = rb
+				if readyCount == 1 {
+					firstBuf = buf
+					firstRing = rb
+					firstTex = tex
+					firstSamp = samp
+					firstLayout = bgl
+					firstBG = bg
+					firstPipe = pipe
+				}
+			},
+		})
+	}, nsgotest.Size(16, 16))
+
+	baseCleanups := live.Load()
+	if baseCleanups == 0 {
+		t.Fatalf("expected positive initial cleanup count, got 0")
+	}
+
+	const cycles = 20
+	for i := range cycles {
+		app.TriggerGPUDeviceLostWithReason("id:detach-lost", nsgotest.GPULostReset, "reset")
+		if i == 0 {
+			// Immediately after loss, only the two retained handles keep cleanups on the view scope.
+			if got := live.Load(); got != 2 {
+				t.Fatalf("after first loss (before restore), live cleanups = %d, want 2 (only retained handles)", got)
+			}
+			// Non-retained handles report closed/invalid, drop Device and backing references,
+			// and their Close is a no-op.
+			if !firstBuf.closed || firstBuf.dev != nil || firstBuf.Valid() {
+				t.Fatalf("lost buffer not detached: closed=%v dev=%v valid=%v", firstBuf.closed, firstBuf.dev, firstBuf.Valid())
+			}
+			if !firstRing.closed || firstRing.dev != nil || firstRing.backing != nil || firstRing.Buffer().Valid() {
+				t.Fatalf("lost ring buffer not detached: closed=%v dev=%v backing=%v", firstRing.closed, firstRing.dev, len(firstRing.backing))
+			}
+			if !firstTex.closed || firstTex.dev != nil || firstTex.Valid() {
+				t.Fatalf("lost texture not detached: closed=%v dev=%v valid=%v", firstTex.closed, firstTex.dev, firstTex.Valid())
+			}
+			if !firstSamp.closed || firstSamp.dev != nil || firstSamp.Valid() {
+				t.Fatalf("lost sampler not detached: closed=%v dev=%v valid=%v", firstSamp.closed, firstSamp.dev, firstSamp.Valid())
+			}
+			if !firstLayout.closed || firstLayout.dev != nil || firstLayout.Valid() {
+				t.Fatalf("lost layout not detached: closed=%v dev=%v valid=%v", firstLayout.closed, firstLayout.dev, firstLayout.Valid())
+			}
+			if !firstBG.closed || firstBG.dev != nil || firstBG.Valid() {
+				t.Fatalf("lost bind group not detached: closed=%v dev=%v valid=%v", firstBG.closed, firstBG.dev, firstBG.Valid())
+			}
+			if !firstPipe.closed.Load() || firstPipe.dev.Load() != nil || firstPipe.Valid() {
+				t.Fatalf("lost pipeline not detached: closed=%v dev=%v valid=%v", firstPipe.closed.Load(), firstPipe.dev.Load(), firstPipe.Valid())
+			}
+			// Closing already-detached handles is a no-op and must not alter live cleanup counts.
+			for _, closer := range []interface{ Close() error }{firstBuf, firstRing, firstTex, firstSamp, firstLayout, firstBG, firstPipe} {
+				if err := closer.Close(); err != nil {
+					t.Fatalf("Close on detached handle returned %v", err)
+				}
+			}
+			if got := live.Load(); got != 2 {
+				t.Fatalf("Close on detached handles changed live cleanups to %d, want 2", got)
+			}
+		}
+
+		app.RestoreGPUDevice("id:detach-lost")
+		if got := live.Load(); got != baseCleanups {
+			t.Fatalf("cycle %d: live scope cleanups = %d, want constant %d", i+1, got, baseCleanups)
+		}
+	}
+
+	if !keptBuf.Valid() || !keptRing.Buffer().Valid() {
+		t.Fatalf("retained resources failed to survive %d cycles: buf=%v ring=%v", cycles, keptBuf.Valid(), keptRing.Buffer().Valid())
+	}
+
+	// Verify dead RingBuffer backings from prior cycles are garbage-collectable
+	// while the live cycle's backing remains reachable.
+	var deadAlive int
+	for range 10 {
+		runtime.GC()
+		deadAlive = 0
+		for _, wp := range backingWeaks[:len(backingWeaks)-1] {
+			if wp.Value() != nil {
+				deadAlive++
+			}
+		}
+		if deadAlive == 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if deadAlive != 0 {
+		t.Fatalf("%d of %d dead RingBuffer backings remained reachable after GC", deadAlive, len(backingWeaks)-1)
+	}
+	if backingWeaks[len(backingWeaks)-1].Value() == nil {
+		t.Fatal("live RingBuffer backing was unexpectedly collected")
+	}
+	runtime.KeepAlive(liveRing)
 }

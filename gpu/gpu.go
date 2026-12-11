@@ -68,6 +68,9 @@ type RingBufferDesc struct {
 	// ring buffers align to Device.Limits().MinUniformBufferAlignment (256 bytes)
 	// and non-uniform ring buffers align to 16 bytes.
 	Alignment uint64
+	// Retained opts the ring buffer into automatic recreation after device loss,
+	// matching BufferDesc.Retained. ViewProps.RetainResources also enables it.
+	Retained bool
 }
 
 // BufferSlice describes one aligned sub-allocation within a RingBuffer's active

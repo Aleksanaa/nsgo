@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -17,7 +18,50 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
-const pipelineCacheFormatVersion = 1
+const (
+	pipelineCacheFormatVersion = 1
+	// pipelineCacheTranslatorVersion is bumped whenever a shader translator changes
+	// its emitted backend source or metadata so persisted caches never serve stale
+	// pre-fix artifacts across upgrades.
+	pipelineCacheTranslatorVersion = 2
+)
+
+var (
+	defaultTranslatorVersion        = computeDefaultTranslatorVersion()
+	pipelineTranslatorVersionSource func() string // optional test hook
+)
+
+func currentTranslatorVersion() string {
+	if pipelineTranslatorVersionSource != nil {
+		return pipelineTranslatorVersionSource()
+	}
+	return defaultTranslatorVersion
+}
+
+func computeDefaultTranslatorVersion() string {
+	modVer := ""
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		const nsgoModulePath = "github.com/nsgo-dev/nsgo"
+		if bi.Main.Path == nsgoModulePath {
+			modVer = bi.Main.Version
+		} else {
+			for _, dep := range bi.Deps {
+				if dep.Path == nsgoModulePath {
+					if dep.Replace != nil && dep.Replace.Version != "" {
+						modVer = dep.Replace.Version
+					} else {
+						modVer = dep.Version
+					}
+					break
+				}
+			}
+		}
+	}
+	if modVer == "" {
+		modVer = "unknown"
+	}
+	return fmt.Sprintf("%d:%s", pipelineCacheTranslatorVersion, modVer)
+}
 
 // PipelineCacheStats reports cache hit, miss, store, and compilation counts for a PipelineCache.
 type PipelineCacheStats struct {
@@ -29,10 +73,11 @@ type PipelineCacheStats struct {
 }
 
 type pipelineCacheRecord struct {
-	Version   int                          `json:"version"`
-	Key       string                       `json:"key"`
-	Label     string                       `json:"label,omitempty"`
-	Artifacts *driver.GPUPipelineArtifacts `json:"artifacts"`
+	Version           int                          `json:"version"`
+	TranslatorVersion string                       `json:"translator_version,omitempty"`
+	Key               string                       `json:"key"`
+	Label             string                       `json:"label,omitempty"`
+	Artifacts         *driver.GPUPipelineArtifacts `json:"artifacts"`
 }
 
 // PipelineCache persists compiled GPU pipeline target artifacts (MSL, HLSL, GLSL 3.30, GLSL ES 3.00, WGSL, and optional backend PSO/binary archive blobs) across launches so subsequent runs reuse cached pipelines without shader recompilation or first-draw hitches.
@@ -244,7 +289,7 @@ func (c *PipelineCache) loadFromDir() error {
 			// Skip corrupt or incompatible entries gracefully.
 			continue
 		}
-		if rec.Version != pipelineCacheFormatVersion || rec.Key == "" || rec.Artifacts == nil {
+		if rec.Version != pipelineCacheFormatVersion || rec.TranslatorVersion != currentTranslatorVersion() || rec.Key == "" || rec.Artifacts == nil {
 			continue
 		}
 		wantName := rec.Key + ".json"
@@ -284,10 +329,11 @@ func (c *PipelineCache) store(key, label string, art *driver.GPUPipelineArtifact
 		return
 	}
 	rec := pipelineCacheRecord{
-		Version:   pipelineCacheFormatVersion,
-		Key:       key,
-		Label:     label,
-		Artifacts: art,
+		Version:           pipelineCacheFormatVersion,
+		TranslatorVersion: currentTranslatorVersion(),
+		Key:               key,
+		Label:             label,
+		Artifacts:         art,
 	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
@@ -320,7 +366,7 @@ func writeFileAtomic(dst string, data []byte) error {
 	return nil
 }
 
-// computePipelineCacheKey derives a deterministic SHA-256 hex digest from the shader source, entry points, bind group layout schemas, vertex layouts, primitive state, depth/stencil state, color targets, and sample count. Runtime handle IDs and pointer addresses are never hashed so keys stay identical across app launches.
+// computePipelineCacheKey derives a deterministic SHA-256 hex digest from the cache and translator version, each stage's shader IR and entry point, bind group layout schemas, vertex layouts, primitive state, depth/stencil state, color targets, and sample count. Runtime handle IDs and pointer addresses are never hashed so keys stay identical across app launches.
 func computePipelineCacheKey(desc PipelineDesc, dd driver.GPUPipelineDesc) string {
 	h := sha256.New()
 	var buf [8]byte
@@ -347,43 +393,47 @@ func computePipelineCacheKey(desc PipelineDesc, dd driver.GPUPipelineDesc) strin
 		writeU32(uint32(len(s)))
 		_, _ = h.Write([]byte(s))
 	}
+	var cachedIR *shaderir.Program
+	var cachedIRRaw []byte
+	var cachedIRErr error
+	writeStageIR := func(ir *shaderir.Program, mod *ShaderModule) {
+		var fallbackSource string
+		if mod != nil {
+			fallbackSource = mod.source
+		}
+		if ir == nil {
+			writeU8(0)
+			writeStr(fallbackSource)
+			return
+		}
+		var raw []byte
+		var err error
+		if ir == cachedIR {
+			raw, err = cachedIRRaw, cachedIRErr
+		} else {
+			raw, err = shaderir.MarshalProgram(ir)
+			cachedIR, cachedIRRaw, cachedIRErr = ir, raw, err
+		}
+		if err == nil {
+			writeU8(1)
+			writeU32(uint32(len(raw)))
+			_, _ = h.Write(raw)
+			return
+		}
+		writeU8(2)
+		_, _ = h.Write(ir.SourceID[:])
+		writeStr(ir.VertexEntry)
+		writeStr(ir.FragmentEntry)
+		writeStr(ir.ComputeEntry)
+		writeStr(fallbackSource)
+	}
 
 	writeU32(pipelineCacheFormatVersion)
-	if desc.Vertex.Module != nil {
-		writeStr(desc.Vertex.Module.source)
-	} else {
-		writeStr("")
-	}
+	writeStr(currentTranslatorVersion())
+	writeStageIR(dd.Vertex.IR, desc.Vertex.Module)
 	writeStr(desc.Vertex.EntryPoint)
-	if desc.Fragment.Module != nil {
-		writeStr(desc.Fragment.Module.source)
-	} else {
-		writeStr("")
-	}
+	writeStageIR(dd.Fragment.IR, desc.Fragment.Module)
 	writeStr(desc.Fragment.EntryPoint)
-	if dd.Vertex.IR != desc.Vertex.Module.ir || desc.Fragment.Module != nil && dd.Fragment.IR != desc.Fragment.Module.ir {
-		// Older caches keyed alternate names separately but stored the first
-		// stages' artifacts there. Keep default-stage keys unchanged.
-		writeStr("selected WGSL entries")
-	}
-	if desc.Vertex.Module != nil && desc.Fragment.Module != nil {
-		separateStages := false
-		if desc.Vertex.Module.source != "" || desc.Fragment.Module.source != "" {
-			separateStages = desc.Vertex.Module.source != desc.Fragment.Module.source
-		} else if dd.Vertex.IR != nil && dd.Fragment.IR != nil {
-			separateStages = dd.Vertex.IR.SourceID != dd.Fragment.IR.SourceID
-		}
-		if separateStages {
-			// Older caches shallow-merged separate VS/FS modules and discarded
-			// fragment resources. Keep single-module keys unchanged.
-			writeStr("separate VS/FS stages")
-		}
-	}
-	if programUsesArrayLength(dd.Vertex.IR) || programUsesArrayLength(dd.Fragment.IR) {
-		// Older caches emitted sizeof(...) for Metal arrayLength instead of
-		// __nsgo_buffer_sizes metadata. Keep non-arrayLength keys unchanged.
-		writeStr("msl arrayLength buffer sizes")
-	}
 
 	// Bind group layout schemas (not runtime GPUIDs).
 	writeU32(uint32(len(desc.Layouts)))
@@ -463,49 +513,6 @@ func computePipelineCacheKey(desc PipelineDesc, dd driver.GPUPipelineDesc) strin
 
 	writeU32(uint32(dd.SampleCount))
 	return hex.EncodeToString(h.Sum(nil))
-}
-
-func programUsesArrayLength(p *shaderir.Program) bool {
-	if p == nil {
-		return false
-	}
-	var walkExpr func(e shaderir.Expr) bool
-	walkExpr = func(e shaderir.Expr) bool {
-		if e.Type == shaderir.Call && len(e.Exprs) > 0 && e.Exprs[0].Type == shaderir.BuiltinFuncExpr && e.Exprs[0].BuiltinFunc == shaderir.ArrayLength {
-			return true
-		}
-		for _, sub := range e.Exprs {
-			if walkExpr(sub) {
-				return true
-			}
-		}
-		return false
-	}
-	var walkBlock func(b *shaderir.Block) bool
-	walkBlock = func(b *shaderir.Block) bool {
-		if b == nil {
-			return false
-		}
-		for _, s := range b.Stmts {
-			for _, e := range s.Exprs {
-				if walkExpr(e) {
-					return true
-				}
-			}
-			for _, sub := range s.Blocks {
-				if walkBlock(sub) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	for _, f := range p.Funcs {
-		if walkBlock(f.Block) {
-			return true
-		}
-	}
-	return walkBlock(p.VertexFunc.Block) || walkBlock(p.FragmentFunc.Block) || walkBlock(p.ComputeFunc.Block)
 }
 
 // compilePipelineArtifactsHook optionally intercepts compilePipelineArtifacts in package-internal tests.

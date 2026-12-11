@@ -74,7 +74,7 @@ type Device struct {
 	lastPassTimings  []PassTiming
 	timestampQueries map[driver.GPUID]*TimestampQuery
 
-	// Retained resource lists for opt-in automatic recreation after device loss. retainedMu guards every retained list so a frame that creates and closes resources cannot race a restore walking them.
+	// Retained resource lists for opt-in automatic recreation after device loss. retainedMu guards every retained list, ringBuffers, and ephemeralResources so a frame that creates and closes resources cannot race a restore or invalidation walking them.
 	retainedMu               sync.Mutex
 	retainedBuffers          []*Buffer
 	retainedTextures         []*Texture
@@ -83,6 +83,7 @@ type Device struct {
 	retainedBindGroups       []*BindGroup
 	retainedPipelines        []*Pipeline
 	retainedComputePipelines []*ComputePipeline
+	ephemeralResources       map[lostDetacher]struct{}
 
 	// asyncPipelines tracks in-flight CreatePipelineAsync handles so Device.invalidate always unblocks their Done() channels and callbacks promptly.
 	asyncMu        sync.Mutex
@@ -146,25 +147,26 @@ func newDevice(surf *core.GPUSurface, scope *core.Scope, gen uint32, w, h int, f
 	}
 	n := driver.NormalizeFramesInFlight(framesInFlight)
 	return &Device{
-		framesInFlight:    n,
-		slotFences:        make([]*FrameFence, n),
-		fences:            map[uint64]*FrameFence{},
-		ringBuffers:       map[*RingBuffer]struct{}{},
-		surf:              surf,
-		scope:             scope,
-		generation:        gen,
-		limits:            lim,
-		features:          feat,
-		adapter:           adapter,
-		compressedFormats: compressed,
-		surfaceFormat:     fmt,
-		surfaceColorSpace: colorSpace,
-		width:             w,
-		height:            h,
-		readbacks:         map[uint64]func([]byte, error){},
-		textureSources:    map[uint64]pendingTextureSource{},
-		timestampQueries:  map[driver.GPUID]*TimestampQuery{},
-		asyncPipelines:    map[*Pipeline]struct{}{},
+		framesInFlight:     n,
+		slotFences:         make([]*FrameFence, n),
+		fences:             map[uint64]*FrameFence{},
+		ringBuffers:        map[*RingBuffer]struct{}{},
+		ephemeralResources: map[lostDetacher]struct{}{},
+		surf:               surf,
+		scope:              scope,
+		generation:         gen,
+		limits:             lim,
+		features:           feat,
+		adapter:            adapter,
+		compressedFormats:  compressed,
+		surfaceFormat:      fmt,
+		surfaceColorSpace:  colorSpace,
+		width:              w,
+		height:             h,
+		readbacks:          map[uint64]func([]byte, error){},
+		textureSources:     map[uint64]pendingTextureSource{},
+		timestampQueries:   map[driver.GPUID]*TimestampQuery{},
+		asyncPipelines:     map[*Pipeline]struct{}{},
 	}
 }
 
@@ -230,16 +232,15 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 	d.opMu.Lock()
 	d.pendingOps = nil
 	d.lastPassTimings = nil
-	for id, q := range d.timestampQueries {
-		delete(d.timestampQueries, id)
-		q.closed = true
-	}
+	tqs := d.timestampQueries
+	d.timestampQueries = nil
 	rbs := d.readbacks
-	d.readbacks = map[uint64]func([]byte, error){}
+	d.readbacks = nil
 	tss := d.textureSources
-	d.textureSources = map[uint64]pendingTextureSource{}
+	d.textureSources = nil
 	d.opMu.Unlock()
 
+	d.reportedMismatches = nil
 	d.inFrame = false
 	d.signalAllFences(true)
 	d.fenceMu.Lock()
@@ -256,6 +257,154 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 	for _, p := range pendingAsync {
 		p.finishAsync(nil, err)
 	}
+	for _, q := range tqs {
+		q.detachOnLost()
+	}
+
+	// Detach every non-retained / non-restorable handle from the lost device and
+	// remove its cleanup from its creating scope so dead devices and backing
+	// buffers do not accumulate across device-loss cycles (#4024).
+	d.retainedMu.Lock()
+	ephemeral := d.ephemeralResources
+	d.ephemeralResources = nil
+
+	var deadRingBuffers []*RingBuffer
+	for rb := range d.ringBuffers {
+		if rb == nil || rb.closed || !rb.retained {
+			delete(d.ringBuffers, rb)
+			if rb != nil && !rb.closed {
+				deadRingBuffers = append(deadRingBuffers, rb)
+			}
+		}
+	}
+
+	var deadPipelines []*Pipeline
+	keptPipes := d.retainedPipelines[:0]
+	for _, p := range d.retainedPipelines {
+		if p == nil || p.closed.Load() || !p.retained || !p.ready.Load() {
+			if p != nil {
+				p.retainedIdx = -1
+				if !p.closed.Load() {
+					deadPipelines = append(deadPipelines, p)
+				}
+			}
+			continue
+		}
+		p.retainedIdx = len(keptPipes)
+		keptPipes = append(keptPipes, p)
+	}
+	clear(d.retainedPipelines[len(keptPipes):])
+	d.retainedPipelines = keptPipes
+
+	neededLayouts := map[*BindGroupLayout]bool{}
+	for _, p := range d.retainedPipelines {
+		for _, l := range p.desc.Layouts {
+			if l != nil && !l.closed {
+				neededLayouts[l] = true
+			}
+		}
+	}
+	for _, cp := range d.retainedComputePipelines {
+		if cp == nil || cp.closed || !cp.retained {
+			continue
+		}
+		for _, l := range cp.desc.Layouts {
+			if l != nil && !l.closed {
+				neededLayouts[l] = true
+			}
+		}
+	}
+
+	canKeepBG := func(bg *BindGroup) bool {
+		if bg == nil || bg.closed {
+			return false
+		}
+		if bg.layout != nil && bg.layout.closed {
+			return false
+		}
+		if len(bg.entries) == 0 {
+			return bg.retained
+		}
+		hasBound := false
+		for _, e := range bg.entries {
+			if e.Buffer != nil {
+				hasBound = true
+				if e.Buffer.closed || !e.Buffer.retained {
+					return false
+				}
+			}
+			if e.Texture != nil {
+				hasBound = true
+				if e.Texture.closed || !e.Texture.retained {
+					return false
+				}
+			}
+			if e.Sampler != nil {
+				hasBound = true
+				if e.Sampler.closed || !e.Sampler.retained {
+					return false
+				}
+			}
+		}
+		return hasBound || bg.retained
+	}
+
+	var deadBindGroups []*BindGroup
+	keptBGs := d.retainedBindGroups[:0]
+	for _, bg := range d.retainedBindGroups {
+		if !canKeepBG(bg) {
+			if bg != nil {
+				bg.retainedIdx = -1
+				if !bg.closed {
+					deadBindGroups = append(deadBindGroups, bg)
+				}
+			}
+			continue
+		}
+		if bg.layout != nil && !bg.layout.closed {
+			neededLayouts[bg.layout] = true
+		}
+		bg.retainedIdx = len(keptBGs)
+		keptBGs = append(keptBGs, bg)
+	}
+	clear(d.retainedBindGroups[len(keptBGs):])
+	d.retainedBindGroups = keptBGs
+
+	var deadLayouts []*BindGroupLayout
+	keptLayouts := d.retainedLayouts[:0]
+	for _, l := range d.retainedLayouts {
+		if l == nil || l.closed || (!l.retained && !neededLayouts[l]) {
+			if l != nil {
+				l.retainedIdx = -1
+				if !l.closed {
+					deadLayouts = append(deadLayouts, l)
+				}
+			}
+			continue
+		}
+		l.retainedIdx = len(keptLayouts)
+		keptLayouts = append(keptLayouts, l)
+	}
+	clear(d.retainedLayouts[len(keptLayouts):])
+	d.retainedLayouts = keptLayouts
+	d.retainedMu.Unlock()
+
+	for res := range ephemeral {
+		res.detachOnLost()
+	}
+	for _, rb := range deadRingBuffers {
+		rb.detachOnLost()
+	}
+	for _, p := range deadPipelines {
+		p.detachOnLost()
+	}
+	for _, bg := range deadBindGroups {
+		bg.detachOnLost()
+	}
+	for _, l := range deadLayouts {
+		l.detachOnLost()
+	}
+
 	for _, fn := range rbs {
 		if fn != nil {
 			fn(nil, err)
@@ -306,7 +455,10 @@ func (d *Device) completePassTimings(raw []driver.GPUPassTiming) []PassTiming {
 		}
 		out[i] = pt
 		if rt.QueryID != 0 {
-			if q := d.timestampQueries[rt.QueryID]; q != nil && !q.closed {
+			d.opMu.Lock()
+			q := d.timestampQueries[rt.QueryID]
+			d.opMu.Unlock()
+			if q != nil && !q.closed {
 				q.timings = append(q.timings, pt)
 			}
 		}
@@ -351,7 +503,22 @@ func (d *Device) completeFence(id uint64) {
 	}
 }
 
+func (d *Device) snapshotRingBuffers() []*RingBuffer {
+	d.retainedMu.Lock()
+	defer d.retainedMu.Unlock()
+	if len(d.ringBuffers) == 0 {
+		return nil
+	}
+	out := make([]*RingBuffer, 0, len(d.ringBuffers))
+	for rb := range d.ringBuffers {
+		out = append(out, rb)
+	}
+	return out
+}
+
 func (d *Device) hasDirtyRingBuffers(slot int) bool {
+	d.retainedMu.Lock()
+	defer d.retainedMu.Unlock()
 	for rb := range d.ringBuffers {
 		if rb.isDirty(slot) {
 			return true
@@ -361,7 +528,7 @@ func (d *Device) hasDirtyRingBuffers(slot int) bool {
 }
 
 func (d *Device) flushRingBuffers(slot int) {
-	for rb := range d.ringBuffers {
+	for _, rb := range d.snapshotRingBuffers() {
 		rb.flushSlot(slot)
 	}
 }
@@ -485,10 +652,12 @@ func (d *Device) completeTextureSource(ev *driver.GPUEvent) {
 		retainedIdx: -1,
 		source:      retainedSrc,
 	}
+	tex.cleanup = d.bindCleanup(req.cx, tex)
 	if retained {
 		keepRetained(&d.retainedMu, &d.retainedTextures, tex)
+	} else {
+		d.trackEphemeral(tex)
 	}
-	tex.cleanup = d.bindCleanup(req.cx, tex)
 	if req.done != nil {
 		req.done(tex, nil)
 	}
@@ -571,6 +740,36 @@ func unbind(remove *func()) {
 		*remove = nil
 		f()
 	}
+}
+
+type lostDetacher interface {
+	detachOnLost()
+}
+
+func (d *Device) trackEphemeral(res lostDetacher) {
+	if d == nil || res == nil {
+		return
+	}
+	d.retainedMu.Lock()
+	if d.lost.Load() {
+		d.retainedMu.Unlock()
+		res.detachOnLost()
+		return
+	}
+	if d.ephemeralResources == nil {
+		d.ephemeralResources = map[lostDetacher]struct{}{}
+	}
+	d.ephemeralResources[res] = struct{}{}
+	d.retainedMu.Unlock()
+}
+
+func (d *Device) untrackEphemeral(res lostDetacher) {
+	if d == nil || res == nil {
+		return
+	}
+	d.retainedMu.Lock()
+	delete(d.ephemeralResources, res)
+	d.retainedMu.Unlock()
 }
 
 type retainedItem interface {
@@ -836,6 +1035,16 @@ func (b *Buffer) Size() uint64 { return b.size }
 // Usage returns the buffer's usage flags.
 func (b *Buffer) Usage() BufferUsage { return b.usage }
 
+func (b *Buffer) detachOnLost() {
+	if b == nil || b.closed {
+		return
+	}
+	b.closed = true
+	b.shadow = nil
+	b.dev = nil
+	unbind(&b.cleanup)
+}
+
 // Close releases the buffer immediately. Safe to call more than once.
 func (b *Buffer) Close() error {
 	if b == nil || b.closed {
@@ -844,11 +1053,17 @@ func (b *Buffer) Close() error {
 	b.closed = true
 	b.shadow = nil
 	unbind(&b.cleanup)
-	if b.dev != nil {
-		forgetRetained(&b.dev.retainedMu, &b.dev.retainedBuffers, b)
-	}
-	if b.dev != nil && b.dev.alive() && b.epoch == b.dev.generation {
-		b.dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBuffer, ID: b.id})
+	dev := b.dev
+	b.dev = nil
+	if dev != nil {
+		if b.retained {
+			forgetRetained(&dev.retainedMu, &dev.retainedBuffers, b)
+		} else {
+			dev.untrackEphemeral(b)
+		}
+		if dev.alive() && b.epoch == dev.generation {
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBuffer, ID: b.id})
+		}
 	}
 	return nil
 }
@@ -1347,6 +1562,18 @@ func (t *Texture) Valid() bool {
 // Desc returns the texture's descriptor.
 func (t *Texture) Desc() TextureDesc { return t.desc }
 
+func (t *Texture) detachOnLost() {
+	if t == nil || t.closed {
+		return
+	}
+	t.closed = true
+	t.shadow = nil
+	t.source = nil
+	t.restorePending = false
+	t.dev = nil
+	unbind(&t.cleanup)
+}
+
 // Close releases the texture immediately.
 func (t *Texture) Close() error {
 	if t == nil || t.closed {
@@ -1357,11 +1584,17 @@ func (t *Texture) Close() error {
 	t.source = nil
 	t.restorePending = false
 	unbind(&t.cleanup)
-	if t.dev != nil {
-		forgetRetained(&t.dev.retainedMu, &t.dev.retainedTextures, t)
-	}
-	if t.dev != nil && t.dev.alive() && t.epoch == t.dev.generation {
-		t.dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyTexture, ID: t.id})
+	dev := t.dev
+	t.dev = nil
+	if dev != nil {
+		if t.retained {
+			forgetRetained(&dev.retainedMu, &dev.retainedTextures, t)
+		} else {
+			dev.untrackEphemeral(t)
+		}
+		if dev.alive() && t.epoch == dev.generation {
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyTexture, ID: t.id})
+		}
 	}
 	return nil
 }
@@ -1465,6 +1698,15 @@ func (s *Sampler) Valid() bool {
 	return s != nil && !s.closed && s.dev != nil && s.dev.alive() && s.epoch == s.dev.generation
 }
 
+func (s *Sampler) detachOnLost() {
+	if s == nil || s.closed {
+		return
+	}
+	s.closed = true
+	s.dev = nil
+	unbind(&s.cleanup)
+}
+
 // Close releases the sampler immediately.
 func (s *Sampler) Close() error {
 	if s == nil || s.closed {
@@ -1472,11 +1714,17 @@ func (s *Sampler) Close() error {
 	}
 	s.closed = true
 	unbind(&s.cleanup)
-	if s.dev != nil {
-		forgetRetained(&s.dev.retainedMu, &s.dev.retainedSamplers, s)
-	}
-	if s.dev != nil && s.dev.alive() && s.epoch == s.dev.generation {
-		s.dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroySampler, ID: s.id})
+	dev := s.dev
+	s.dev = nil
+	if dev != nil {
+		if s.retained {
+			forgetRetained(&dev.retainedMu, &dev.retainedSamplers, s)
+		} else {
+			dev.untrackEphemeral(s)
+		}
+		if dev.alive() && s.epoch == dev.generation {
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroySampler, ID: s.id})
+		}
 	}
 	return nil
 }
@@ -1513,18 +1761,31 @@ func (l *BindGroupLayout) Valid() bool {
 	return l != nil && !l.closed && l.dev != nil && l.dev.alive() && l.epoch == l.dev.generation
 }
 
+func (l *BindGroupLayout) detachOnLost() {
+	if l == nil || l.closed {
+		return
+	}
+	l.closed = true
+	l.entries = nil
+	l.dev = nil
+	unbind(&l.cleanup)
+}
+
 // Close releases the bind group layout immediately.
 func (l *BindGroupLayout) Close() error {
 	if l == nil || l.closed {
 		return nil
 	}
 	l.closed = true
+	l.entries = nil
 	unbind(&l.cleanup)
-	if l.dev != nil {
-		forgetRetained(&l.dev.retainedMu, &l.dev.retainedLayouts, l)
-	}
-	if l.dev != nil && l.dev.alive() && l.epoch == l.dev.generation {
-		l.dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBindGroupLayout, ID: l.id})
+	dev := l.dev
+	l.dev = nil
+	if dev != nil {
+		forgetRetained(&dev.retainedMu, &dev.retainedLayouts, l)
+		if dev.alive() && l.epoch == dev.generation {
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBindGroupLayout, ID: l.id})
+		}
 	}
 	return nil
 }
@@ -1560,25 +1821,40 @@ func (g *BindGroup) Valid() bool {
 	return g != nil && !g.closed && g.dev != nil && g.dev.alive() && g.epoch == g.dev.generation
 }
 
+func (g *BindGroup) detachOnLost() {
+	if g == nil || g.closed {
+		return
+	}
+	g.closed = true
+	g.layout = nil
+	g.entries = nil
+	g.dev = nil
+	unbind(&g.cleanup)
+}
+
 // Close releases the bind group immediately.
 func (g *BindGroup) Close() error {
 	if g == nil || g.closed {
 		return nil
 	}
 	g.closed = true
+	g.layout = nil
+	g.entries = nil
 	unbind(&g.cleanup)
-	if g.dev != nil {
-		forgetRetained(&g.dev.retainedMu, &g.dev.retainedBindGroups, g)
-	}
-	if g.dev != nil && g.dev.alive() && g.epoch == g.dev.generation {
-		g.dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBindGroup, ID: g.id})
+	dev := g.dev
+	g.dev = nil
+	if dev != nil {
+		forgetRetained(&dev.retainedMu, &dev.retainedBindGroups, g)
+		if dev.alive() && g.epoch == dev.generation {
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBindGroup, ID: g.id})
+		}
 	}
 	return nil
 }
 
 // Pipeline is an immutable vertex+fragment GPU render pipeline.
 type Pipeline struct {
-	dev          *Device
+	dev          atomic.Pointer[Device]
 	id           driver.GPUID
 	epoch        uint32
 	desc         PipelineDesc
@@ -1605,8 +1881,8 @@ func (p *Pipeline) finishAsync(readyPipe *Pipeline, err error) bool {
 	p.compileErr = err
 	cb := p.onReady
 	p.onReady = nil
-	if p.dev != nil {
-		p.dev.untrackAsyncPipeline(p)
+	if dev := p.dev.Load(); dev != nil {
+		dev.untrackAsyncPipeline(p)
 	}
 	if readyPipe != nil {
 		p.ready.Store(true)
@@ -1631,7 +1907,11 @@ func (p *Pipeline) Epoch() uint32 {
 
 // Valid reports whether p is open and bound to a live device at its current epoch.
 func (p *Pipeline) Valid() bool {
-	return p != nil && !p.closed.Load() && p.dev != nil && p.dev.alive() && p.epoch == p.dev.generation
+	if p == nil || p.closed.Load() {
+		return false
+	}
+	dev := p.dev.Load()
+	return dev != nil && dev.alive() && p.epoch == dev.generation
 }
 
 // Ready reports whether p has finished compiling (for asynchronous precompilation) and is valid for binding in a RenderPass.
@@ -1670,18 +1950,36 @@ func (p *Pipeline) Done() <-chan struct{} {
 	return p.done
 }
 
+func (p *Pipeline) detachOnLost() {
+	if p == nil || p.closed.Swap(true) {
+		return
+	}
+	p.ready.Store(false)
+	p.desc = PipelineDesc{}
+	p.dev.Store(nil)
+	unbind(&p.cleanup)
+	p.finishAsync(nil, Error{Code: ErrDeviceLost, Message: "device was lost or pipeline closed during compilation"})
+}
+
 // Close releases the pipeline immediately.
 func (p *Pipeline) Close() error {
 	if p == nil || p.closed.Swap(true) {
 		return nil
 	}
 	wasReady := p.ready.Swap(false)
+	p.desc = PipelineDesc{}
 	unbind(&p.cleanup)
-	if p.dev != nil {
-		forgetRetained(&p.dev.retainedMu, &p.dev.retainedPipelines, p)
-	}
-	if wasReady && p.dev != nil && p.dev.alive() && p.epoch == p.dev.generation {
-		p.dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyPipeline, ID: p.id})
+	dev := p.dev.Swap(nil)
+	if dev != nil {
+		if p.retained {
+			forgetRetained(&dev.retainedMu, &dev.retainedPipelines, p)
+		} else {
+			dev.untrackEphemeral(p)
+		}
+		if wasReady && dev.alive() && p.epoch == dev.generation {
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyPipeline, ID: p.id})
+		}
+		dev.untrackAsyncPipeline(p)
 	}
 	p.finishAsync(nil, Error{Code: ErrDeviceLost, Message: "device was lost or pipeline closed during compilation"})
 	return nil
@@ -1726,15 +2024,30 @@ func (q *TimestampQuery) Reset() {
 	}
 }
 
+func (q *TimestampQuery) detachOnLost() {
+	if q == nil || q.closed {
+		return
+	}
+	q.closed = true
+	q.timings = nil
+	q.dev = nil
+	unbind(&q.cleanup)
+}
+
 // Close releases the timestamp query. Safe to call more than once.
 func (q *TimestampQuery) Close() error {
 	if q == nil || q.closed {
 		return nil
 	}
 	q.closed = true
+	q.timings = nil
 	unbind(&q.cleanup)
-	if q.dev != nil {
-		delete(q.dev.timestampQueries, q.id)
+	dev := q.dev
+	q.dev = nil
+	if dev != nil {
+		dev.opMu.Lock()
+		delete(dev.timestampQueries, q.id)
+		dev.opMu.Unlock()
 	}
 	return nil
 }
@@ -1749,8 +2062,18 @@ func (d *Device) CreateTimestampQuery(cx *core.Scope, label string) (*TimestampQ
 	}
 	id := d.nextID()
 	q := &TimestampQuery{dev: d, id: id, label: label}
-	d.timestampQueries[id] = q
 	q.cleanup = d.bindCleanup(cx, q)
+	d.opMu.Lock()
+	if d.lost.Load() {
+		d.opMu.Unlock()
+		q.detachOnLost()
+		return nil, Error{Code: ErrDeviceLost, Message: "device is lost or disposed"}
+	}
+	if d.timestampQueries == nil {
+		d.timestampQueries = map[driver.GPUID]*TimestampQuery{}
+	}
+	d.timestampQueries[id] = q
+	d.opMu.Unlock()
 	return q, nil
 }
 
@@ -1784,18 +2107,35 @@ func (p *ComputePipeline) Valid() bool {
 	return p != nil && !p.closed && p.dev != nil && p.dev.alive() && p.epoch == p.dev.generation
 }
 
+func (p *ComputePipeline) detachOnLost() {
+	if p == nil || p.closed {
+		return
+	}
+	p.closed = true
+	p.desc = ComputePipelineDesc{}
+	p.dev = nil
+	unbind(&p.cleanup)
+}
+
 // Close releases the compute pipeline immediately. Safe to call more than once.
 func (p *ComputePipeline) Close() error {
 	if p == nil || p.closed {
 		return nil
 	}
 	p.closed = true
+	p.desc = ComputePipelineDesc{}
 	unbind(&p.cleanup)
-	if p.dev != nil {
-		forgetRetained(&p.dev.retainedMu, &p.dev.retainedComputePipelines, p)
-	}
-	if p.dev != nil && p.dev.alive() && p.epoch == p.dev.generation {
-		p.dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyComputePipeline, ID: p.id})
+	dev := p.dev
+	p.dev = nil
+	if dev != nil {
+		if p.retained {
+			forgetRetained(&dev.retainedMu, &dev.retainedComputePipelines, p)
+		} else {
+			dev.untrackEphemeral(p)
+		}
+		if dev.alive() && p.epoch == dev.generation {
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyComputePipeline, ID: p.id})
+		}
 	}
 	return nil
 }
@@ -1852,10 +2192,12 @@ func (d *Device) CreateBuffer(cx *core.Scope, desc BufferDesc) (*Buffer, error) 
 		retainedIdx: -1,
 		shadow:      shadow,
 	}
+	buf.cleanup = d.bindCleanup(cx, buf)
 	if retained {
 		keepRetained(&d.retainedMu, &d.retainedBuffers, buf)
+	} else {
+		d.trackEphemeral(buf)
 	}
-	buf.cleanup = d.bindCleanup(cx, buf)
 	return buf, nil
 }
 
@@ -1996,10 +2338,12 @@ func (d *Device) CreateTexture(cx *core.Scope, desc TextureDesc) (*Texture, erro
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateTexture, ID: id, Texture: &dd})
 	retained := desc.Retained || d.retainResources
 	tex := &Texture{dev: d, id: id, epoch: d.generation, desc: desc, retained: retained, retainedIdx: -1}
+	tex.cleanup = d.bindCleanup(cx, tex)
 	if retained {
 		keepRetained(&d.retainedMu, &d.retainedTextures, tex)
+	} else {
+		d.trackEphemeral(tex)
 	}
-	tex.cleanup = d.bindCleanup(cx, tex)
 	return tex, nil
 }
 
@@ -2391,10 +2735,12 @@ func (d *Device) CreateSampler(cx *core.Scope, desc SamplerDesc) (*Sampler, erro
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateSampler, ID: id, Sampler: &dd})
 	retained := desc.Retained || d.retainResources
 	s := &Sampler{dev: d, id: id, epoch: d.generation, desc: desc, retained: retained, retainedIdx: -1}
+	s.cleanup = d.bindCleanup(cx, s)
 	if retained {
 		keepRetained(&d.retainedMu, &d.retainedSamplers, s)
+	} else {
+		d.trackEphemeral(s)
 	}
-	s.cleanup = d.bindCleanup(cx, s)
 	return s, nil
 }
 
@@ -2454,8 +2800,8 @@ func (d *Device) CreateBindGroupLayoutDesc(cx *core.Scope, desc BindGroupLayoutD
 		retained:    desc.Retained || d.retainResources,
 		retainedIdx: -1,
 	}
-	keepRetained(&d.retainedMu, &d.retainedLayouts, l)
 	l.cleanup = d.bindCleanup(cx, l)
+	keepRetained(&d.retainedMu, &d.retainedLayouts, l)
 	return l, nil
 }
 
@@ -2596,8 +2942,8 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 		retained:    d.retainResources,
 		retainedIdx: -1,
 	}
-	keepRetained(&d.retainedMu, &d.retainedBindGroups, bg)
 	bg.cleanup = d.bindCleanup(cx, bg)
+	keepRetained(&d.retainedMu, &d.retainedBindGroups, bg)
 	return bg, nil
 }
 
@@ -2874,7 +3220,6 @@ func (d *Device) CreatePipeline(cx *core.Scope, desc PipelineDesc) (*Pipeline, e
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreatePipeline, ID: id, Pipeline: &dd})
 	retained := desc.Retained || d.retainResources
 	p := &Pipeline{
-		dev:         d,
 		id:          id,
 		epoch:       d.generation,
 		desc:        desc,
@@ -2883,13 +3228,16 @@ func (d *Device) CreatePipeline(cx *core.Scope, desc PipelineDesc) (*Pipeline, e
 		retainedIdx: -1,
 		done:        make(chan struct{}),
 	}
+	p.dev.Store(d)
 	p.asyncClaimed.Store(true)
 	p.doneOnce.Do(func() { close(p.done) })
 	p.ready.Store(true)
+	p.cleanup = d.bindCleanup(cx, p)
 	if retained {
 		keepRetained(&d.retainedMu, &d.retainedPipelines, p)
+	} else {
+		d.trackEphemeral(p)
 	}
-	p.cleanup = d.bindCleanup(cx, p)
 	return p, nil
 }
 
@@ -2932,7 +3280,6 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 	id := d.nextID()
 	retained := desc.Retained || d.retainResources
 	p := &Pipeline{
-		dev:         d,
 		id:          id,
 		epoch:       d.generation,
 		desc:        desc,
@@ -2942,6 +3289,7 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 		done:        make(chan struct{}),
 		onReady:     onReady,
 	}
+	p.dev.Store(d)
 	if postScope != nil && postScope.Disposed() {
 		p.closed.Store(true)
 		p.finishAsync(nil, Error{Code: ErrDeviceLost, Message: "device was lost or pipeline closed during compilation"})
@@ -2953,10 +3301,12 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 		p.finishAsync(nil, Error{Code: ErrDeviceLost, Message: "device is lost or disposed"})
 		return p
 	}
+	p.cleanup = d.bindCleanup(cx, p)
 	if retained {
 		keepRetained(&d.retainedMu, &d.retainedPipelines, p)
+	} else {
+		d.trackEphemeral(p)
 	}
-	p.cleanup = d.bindCleanup(cx, p)
 
 	cache := d.cache
 	gen := d.generation
@@ -3037,24 +3387,43 @@ func (d *Device) PrecompilePipelines(cx *core.Scope, descs []PipelineDesc, onDon
 	return pipes
 }
 
-// restoreRetainedFrom recreates all open retained resources from a previous lost Device onto d in dependency order (buffers -> textures -> samplers -> bind group layouts -> bind groups -> render & compute pipelines) so apps opting into retention continue rendering seamlessly after device or surface restoration.
+// restoreRetainedFrom recreates all open retained resources from a previous lost Device onto d in dependency order (buffers & ring buffers -> textures -> samplers -> bind group layouts -> bind groups -> render & compute pipelines) so apps opting into retention continue rendering seamlessly after device or surface restoration.
 func (d *Device) restoreRetainedFrom(prev *Device) {
 	if d == nil || prev == nil || !d.alive() {
 		return
 	}
+	prevLost := prev.lost.Load()
 	prev.retainedMu.Lock()
 	prevBuffers := slices.Clone(prev.retainedBuffers)
+	prevRingBuffers := make([]*RingBuffer, 0, len(prev.ringBuffers))
+	for rb := range prev.ringBuffers {
+		prevRingBuffers = append(prevRingBuffers, rb)
+	}
 	prevTextures := slices.Clone(prev.retainedTextures)
 	prevSamplers := slices.Clone(prev.retainedSamplers)
 	prevLayouts := slices.Clone(prev.retainedLayouts)
 	prevBindGroups := slices.Clone(prev.retainedBindGroups)
 	prevPipelines := slices.Clone(prev.retainedPipelines)
 	prevComputePipelines := slices.Clone(prev.retainedComputePipelines)
+	if prevLost {
+		prev.retainedBuffers = nil
+		prev.ringBuffers = nil
+		prev.retainedTextures = nil
+		prev.retainedSamplers = nil
+		prev.retainedLayouts = nil
+		prev.retainedBindGroups = nil
+		prev.retainedPipelines = nil
+		prev.retainedComputePipelines = nil
+		prev.ephemeralResources = nil
+	}
 	prev.retainedMu.Unlock()
 
 	restoredBufs := map[*Buffer]bool{}
 	for _, b := range prevBuffers {
 		if b == nil || b.closed || !b.retained {
+			if prevLost && b != nil && !b.closed {
+				b.detachOnLost()
+			}
 			continue
 		}
 		id := d.nextID()
@@ -3065,6 +3434,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			Data:  slices.Clone(b.shadow),
 		}
 		d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateBuffer, ID: id, Buffer: &dd})
+		if !prevLost {
+			forgetRetained(&prev.retainedMu, &prev.retainedBuffers, b)
+		}
 		b.dev = d
 		b.id = id
 		b.epoch = d.generation
@@ -3072,9 +3444,60 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		restoredBufs[b] = true
 	}
 
+	for _, rb := range prevRingBuffers {
+		if rb == nil || rb.closed || !rb.retained || rb.buf == nil || rb.buf.closed {
+			if prevLost && rb != nil && !rb.closed {
+				rb.detachOnLost()
+			}
+			continue
+		}
+		slots := d.framesInFlight
+		totalSize := rb.slotSize * uint64(slots)
+		if slots != rb.framesInFlight || uint64(len(rb.backing)) != totalSize {
+			rb.framesInFlight = slots
+			rb.totalSize = totalSize
+			rb.backing = make([]byte, totalSize)
+			rb.slotUsed = make([]uint64, slots)
+			rb.slotDirty = make([]bool, slots)
+			rb.buf.size = totalSize
+		} else {
+			clear(rb.slotUsed)
+			clear(rb.slotDirty)
+		}
+		id := d.nextID()
+		dd := driver.GPUBufferDesc{
+			Label: rb.label,
+			Size:  rb.totalSize,
+			Usage: driver.GPUBufferUsage(rb.usage),
+		}
+		if d.directMapped {
+			dd.Shared = rb.backing
+		}
+		d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateBuffer, ID: id, Buffer: &dd})
+		if !prevLost {
+			prev.retainedMu.Lock()
+			delete(prev.ringBuffers, rb)
+			prev.retainedMu.Unlock()
+		}
+		rb.dev = d
+		rb.buf.dev = d
+		rb.buf.id = id
+		rb.buf.epoch = d.generation
+		d.retainedMu.Lock()
+		if d.ringBuffers == nil {
+			d.ringBuffers = map[*RingBuffer]struct{}{}
+		}
+		d.ringBuffers[rb] = struct{}{}
+		d.retainedMu.Unlock()
+		restoredBufs[rb.buf] = true
+	}
+
 	restoredTexs := map[*Texture]bool{}
 	for _, t := range prevTextures {
 		if t == nil || t.closed || !t.retained {
+			if prevLost && t != nil && !t.closed {
+				t.detachOnLost()
+			}
 			continue
 		}
 		id := d.nextID()
@@ -3123,6 +3546,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateTexture, ID: id, Texture: &dd})
 			d.enqueueTextureShadowOps(t, id)
 		}
+		if !prevLost {
+			forgetRetained(&prev.retainedMu, &prev.retainedTextures, t)
+		}
 		t.dev = d
 		t.id = id
 		t.epoch = d.generation
@@ -3133,6 +3559,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 	restoredSamps := map[*Sampler]bool{}
 	for _, s := range prevSamplers {
 		if s == nil || s.closed || !s.retained {
+			if prevLost && s != nil && !s.closed {
+				s.detachOnLost()
+			}
 			continue
 		}
 		id := d.nextID()
@@ -3149,6 +3578,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			MaxLOD:        s.desc.MaxLOD,
 		}
 		d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateSampler, ID: id, Sampler: &dd})
+		if !prevLost {
+			forgetRetained(&prev.retainedMu, &prev.retainedSamplers, s)
+		}
 		s.dev = d
 		s.id = id
 		s.epoch = d.generation
@@ -3159,7 +3591,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 	// Determine which BindGroupLayouts are needed by retained bind groups or pipelines.
 	neededLayouts := map[*BindGroupLayout]bool{}
 	for _, p := range prevPipelines {
-		if p == nil || p.closed.Load() || !p.retained {
+		if p == nil || p.closed.Load() || !p.retained || !p.ready.Load() {
 			continue
 		}
 		for _, l := range p.desc.Layouts {
@@ -3217,6 +3649,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 	restoredLayouts := map[*BindGroupLayout]bool{}
 	for _, l := range prevLayouts {
 		if l == nil || l.closed || (!l.retained && !d.retainResources && !neededLayouts[l]) {
+			if prevLost && l != nil && !l.closed {
+				l.detachOnLost()
+			}
 			continue
 		}
 		dEntries := make([]driver.GPUBindGroupLayoutEntry, len(l.entries))
@@ -3235,6 +3670,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		id := d.nextID()
 		dd := driver.GPUBindGroupLayoutDesc{Label: debugLabel(l.label), Entries: dEntries}
 		d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateBindGroupLayout, ID: id, BindGroupLayout: &dd})
+		if !prevLost {
+			forgetRetained(&prev.retainedMu, &prev.retainedLayouts, l)
+		}
 		l.dev = d
 		l.id = id
 		l.epoch = d.generation
@@ -3243,11 +3681,18 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 	}
 
 	for _, bg := range prevBindGroups {
-		if !canRestoreBG(bg) {
+		if !canRestoreBG(bg) || (bg.layout != nil && !restoredLayouts[bg.layout]) {
+			if prevLost && bg != nil && !bg.closed {
+				bg.detachOnLost()
+			}
 			continue
 		}
-		if bg.layout != nil && !restoredLayouts[bg.layout] {
-			continue
+		var layoutMap map[uint32]BindGroupLayoutEntry
+		if bg.layout != nil {
+			layoutMap = make(map[uint32]BindGroupLayoutEntry, len(bg.layout.entries))
+			for _, le := range bg.layout.entries {
+				layoutMap[le.Binding] = le
+			}
 		}
 		dEntries := make([]driver.GPUBindGroupEntry, len(bg.entries))
 		for i, e := range bg.entries {
@@ -3256,6 +3701,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 				de.Buffer = e.Buffer.id
 				if de.Size == 0 {
 					de.Size = e.Buffer.size - e.Offset
+					if le, ok := layoutMap[e.Binding]; ok && le.Type == BindingUniform && le.HasDynamicOffset && d.limits.MaxUniformBufferSize > 0 && de.Size > d.limits.MaxUniformBufferSize {
+						de.Size = d.limits.MaxUniformBufferSize
+					}
 				}
 			}
 			if e.Texture != nil {
@@ -3273,6 +3721,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		id := d.nextID()
 		dd := driver.GPUBindGroupDesc{Layout: layoutID, Entries: dEntries}
 		d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateBindGroup, ID: id, BindGroup: &dd})
+		if !prevLost {
+			forgetRetained(&prev.retainedMu, &prev.retainedBindGroups, bg)
+		}
 		bg.dev = d
 		bg.id = id
 		bg.epoch = d.generation
@@ -3281,10 +3732,16 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 
 	for _, p := range prevPipelines {
 		if p == nil || p.closed.Load() || !p.retained || !p.ready.Load() {
+			if prevLost && p != nil && !p.closed.Load() {
+				p.detachOnLost()
+			}
 			continue
 		}
 		dd, key, err := d.preparePipelineDesc(p.desc)
 		if err != nil {
+			if prevLost {
+				p.detachOnLost()
+			}
 			continue
 		}
 		if d.cache != nil {
@@ -3294,7 +3751,10 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		}
 		id := d.nextID()
 		d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreatePipeline, ID: id, Pipeline: &dd})
-		p.dev = d
+		if !prevLost {
+			forgetRetained(&prev.retainedMu, &prev.retainedPipelines, p)
+		}
+		p.dev.Store(d)
 		p.id = id
 		p.epoch = d.generation
 		p.cacheKey = key
@@ -3304,14 +3764,23 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 
 	for _, cp := range prevComputePipelines {
 		if cp == nil || cp.closed || !cp.retained {
+			if prevLost && cp != nil && !cp.closed {
+				cp.detachOnLost()
+			}
 			continue
 		}
 		dd, err := d.prepareComputePipelineDesc(cp.desc)
 		if err != nil {
+			if prevLost {
+				cp.detachOnLost()
+			}
 			continue
 		}
 		id := d.nextID()
 		d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateComputePipeline, ID: id, ComputePipeline: &dd})
+		if !prevLost {
+			forgetRetained(&prev.retainedMu, &prev.retainedComputePipelines, cp)
+		}
 		cp.dev = d
 		cp.id = id
 		cp.epoch = d.generation
@@ -3389,10 +3858,12 @@ func (d *Device) CreateComputePipeline(cx *core.Scope, desc ComputePipelineDesc)
 		retained:    retained,
 		retainedIdx: -1,
 	}
+	cp.cleanup = d.bindCleanup(cx, cp)
 	if retained {
 		keepRetained(&d.retainedMu, &d.retainedComputePipelines, cp)
+	} else {
+		d.trackEphemeral(cp)
 	}
-	cp.cleanup = d.bindCleanup(cx, cp)
 	return cp, nil
 }
 
@@ -4095,7 +4566,7 @@ func (p *RenderPass) SetPipeline(pipe *Pipeline) {
 	if p.ended || p.invalid {
 		return
 	}
-	if pipe == nil || !pipe.Ready() || p.enc == nil || pipe.dev != p.enc.dev || pipe.epoch != p.enc.epoch {
+	if pipe == nil || !pipe.Ready() || p.enc == nil || pipe.dev.Load() != p.enc.dev || pipe.epoch != p.enc.epoch {
 		p.pipeValid = false
 		p.pipe = nil
 		return
@@ -4582,7 +5053,7 @@ func (d *Device) BeginFrame(at time.Time) *Frame {
 	if prev := d.SlotFence(slot); prev != nil {
 		prev.Wait()
 	}
-	for rb := range d.ringBuffers {
+	for _, rb := range d.snapshotRingBuffers() {
 		rb.resetSlot(slot)
 	}
 	fence := newFrameFence(fenceIDGen.Add(1), idx, slot)

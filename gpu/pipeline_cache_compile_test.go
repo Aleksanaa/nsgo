@@ -400,3 +400,225 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
 		t.Errorf("reloaded WGSL fragment source mismatch")
 	}
 }
+
+// Two pipelines built from distinct gpu.LoadShaderIR modules with identical entry
+// names, layouts and targets must get distinct cache keys, distinct cached artifacts,
+// and each draw its own shader when a PipelineCache is attached (#3961).
+func TestPipelineCacheDistinctPrecompiledShaderIRKeysAndDraw(t *testing.T) {
+	const redWGSL = `
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	var pos = array<vec2<f32>, 3>(
+		vec2<f32>(-1.0, -1.0),
+		vec2<f32>(3.0, -1.0),
+		vec2<f32>(-1.0, 3.0),
+	);
+	return vec4<f32>(pos[vid], 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+`
+	const blueWGSL = `
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	var pos = array<vec2<f32>, 3>(
+		vec2<f32>(-1.0, -1.0),
+		vec2<f32>(3.0, -1.0),
+		vec2<f32>(-1.0, 3.0),
+	);
+	return vec4<f32>(pos[vid], 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(0.0, 0.0, 1.0, 1.0);
+}
+`
+	precompile := func(src string) *ShaderModule {
+		t.Helper()
+		compiled := MustCompileWGSL(src)
+		raw, err := shaderir.MarshalShader(&shaderir.CompiledShader{
+			Kind:            shaderir.KindPipeline,
+			Program:         compiled.ir,
+			VertexEntries:   []string{"vs_main"},
+			FragmentEntries: []string{"fs_main"},
+		})
+		if err != nil {
+			t.Fatalf("MarshalShader: %v", err)
+		}
+		loaded, err := LoadShaderIR(raw)
+		if err != nil {
+			t.Fatalf("LoadShaderIR: %v", err)
+		}
+		if loaded.source != "" {
+			t.Fatalf("expected LoadShaderIR module to have empty source, got %q", loaded.source)
+		}
+		return loaded
+	}
+
+	redMod := precompile(redWGSL)
+	blueMod := precompile(blueWGSL)
+
+	cacheDir := t.TempDir()
+	cache, err := NewPipelineCache(cacheDir)
+	if err != nil {
+		t.Fatalf("NewPipelineCache: %v", err)
+	}
+	sr := NewSoftwareRenderer(16, 16, FormatUndefined)
+	dev := sr.Device()
+	dev.SetPipelineCache(cache)
+
+	redPipe, err := dev.CreatePipeline(nil, PipelineDesc{
+		Vertex:   ShaderStage{Module: redMod, EntryPoint: "vs_main"},
+		Fragment: ShaderStage{Module: redMod, EntryPoint: "fs_main"},
+		Targets:  []ColorTargetState{{Format: dev.SurfaceFormat()}},
+	})
+	if err != nil {
+		t.Fatalf("CreatePipeline red: %v", err)
+	}
+	bluePipe, err := dev.CreatePipeline(nil, PipelineDesc{
+		Vertex:   ShaderStage{Module: blueMod, EntryPoint: "vs_main"},
+		Fragment: ShaderStage{Module: blueMod, EntryPoint: "fs_main"},
+		Targets:  []ColorTargetState{{Format: dev.SurfaceFormat()}},
+	})
+	if err != nil {
+		t.Fatalf("CreatePipeline blue: %v", err)
+	}
+
+	if redPipe.CacheKey() == "" || bluePipe.CacheKey() == "" {
+		t.Fatalf("expected non-empty cache keys, got red=%q blue=%q", redPipe.CacheKey(), bluePipe.CacheKey())
+	}
+	if redPipe.CacheKey() == bluePipe.CacheKey() {
+		t.Fatalf("distinct precompiled LoadShaderIR modules collided on cache key %q", redPipe.CacheKey())
+	}
+	st := cache.CacheStats()
+	if st.Misses != 2 || st.Stores != 2 || st.Entries != 2 || st.Compilations != 2 {
+		t.Fatalf("cache stats = %+v, want Misses=2 Stores=2 Entries=2 Compilations=2", st)
+	}
+
+	// Verify cached artifacts themselves differ (not aliased).
+	redArt, okRed := cache.lookup(redPipe.CacheKey())
+	blueArt, okBlue := cache.lookup(bluePipe.CacheKey())
+	if !okRed || !okBlue {
+		t.Fatalf("expected both precompiled pipelines in cache: red=%v blue=%v", okRed, okBlue)
+	}
+	if pipelineMSLEnabled && redArt.MSLSource == blueArt.MSLSource {
+		t.Fatalf("red and blue precompiled pipelines produced identical MSL artifacts")
+	}
+	if pipelineWGSLEnabled && redArt.WGSLSource == blueArt.WGSLSource {
+		t.Fatalf("red and blue precompiled pipelines produced identical WGSL artifacts")
+	}
+	if pipelineGLSLEnabled && redArt.GLSLFragmentSource == blueArt.GLSLFragmentSource {
+		t.Fatalf("red and blue precompiled pipelines produced identical GLSL artifacts")
+	}
+
+	// Render with each pipeline and verify pixels match each shader.
+	drawAndSample := func(p *Pipeline) (r, g, b byte) {
+		t.Helper()
+		enc := dev.BeginEncoder()
+		pass := enc.BeginRenderPass(RenderPassDesc{})
+		pass.SetPipeline(p)
+		pass.Draw(3, 0)
+		pass.End()
+		dev.Submit(enc.Finish())
+		img := sr.Image()
+		c := img.RGBAAt(8, 8)
+		return c.R, c.G, c.B
+	}
+	if r, g, b := drawAndSample(redPipe); r < 250 || g > 5 || b > 5 {
+		t.Fatalf("red precompiled pipeline drew (%d,%d,%d), want red", r, g, b)
+	}
+	if r, g, b := drawAndSample(bluePipe); b < 250 || r > 5 || g > 5 {
+		t.Fatalf("blue precompiled pipeline drew (%d,%d,%d), want blue", r, g, b)
+	}
+}
+
+// Changing the translator version invalidates on-disk PipelineCache entries so
+// translator fixes never serve stale cached artifacts across upgrades (#3961).
+func TestPipelineCacheTranslatorVersionInvalidatesDiskEntry(t *testing.T) {
+	origHook := pipelineTranslatorVersionSource
+	t.Cleanup(func() { pipelineTranslatorVersionSource = origHook })
+
+	ver := "test-translator-v1"
+	pipelineTranslatorVersionSource = func() string { return ver }
+
+	const wgsl = `
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(0.25, 0.5, 0.75, 1.0);
+}
+`
+	mod := MustCompileWGSL(wgsl)
+	cacheDir := t.TempDir()
+
+	// Write cache entry under v1.
+	cache1, err := NewPipelineCache(cacheDir)
+	if err != nil {
+		t.Fatalf("NewPipelineCache v1: %v", err)
+	}
+	sr1 := NewSoftwareRenderer(8, 8, FormatUndefined)
+	dev1 := sr1.Device()
+	dev1.SetPipelineCache(cache1)
+	desc := PipelineDesc{
+		Label:    "versioned",
+		Vertex:   ShaderStage{Module: mod, EntryPoint: "vs_main"},
+		Fragment: ShaderStage{Module: mod, EntryPoint: "fs_main"},
+		Targets:  []ColorTargetState{{Format: dev1.SurfaceFormat()}},
+	}
+	p1, err := dev1.CreatePipeline(nil, desc)
+	if err != nil {
+		t.Fatalf("CreatePipeline v1: %v", err)
+	}
+	if st := cache1.CacheStats(); st.Misses != 1 || st.Compilations != 1 || st.Entries != 1 {
+		t.Fatalf("v1 stats = %+v, want Misses=1 Compilations=1 Entries=1", st)
+	}
+
+	// Reopening under the same translator version hits the disk cache.
+	cache1b, err := NewPipelineCache(cacheDir)
+	if err != nil {
+		t.Fatalf("NewPipelineCache v1 reload: %v", err)
+	}
+	sr1b := NewSoftwareRenderer(8, 8, FormatUndefined)
+	dev1b := sr1b.Device()
+	dev1b.SetPipelineCache(cache1b)
+	p1b, err := dev1b.CreatePipeline(nil, desc)
+	if err != nil {
+		t.Fatalf("CreatePipeline v1 reload: %v", err)
+	}
+	if p1b.CacheKey() != p1.CacheKey() {
+		t.Fatalf("same-version cache key changed: %q vs %q", p1b.CacheKey(), p1.CacheKey())
+	}
+	if st := cache1b.CacheStats(); st.Hits != 1 || st.Misses != 0 || st.Compilations != 0 {
+		t.Fatalf("v1 reload stats = %+v, want Hits=1 Misses=0 Compilations=0", st)
+	}
+
+	// Bump the translator version: old on-disk records are ignored and a new key is compiled.
+	ver = "test-translator-v2"
+	cache2, err := NewPipelineCache(cacheDir)
+	if err != nil {
+		t.Fatalf("NewPipelineCache v2: %v", err)
+	}
+	if st := cache2.CacheStats(); st.Entries != 0 {
+		t.Fatalf("v2 pre-load entries = %d, want 0 (stale v1 disk entries must be rejected)", st.Entries)
+	}
+	sr2 := NewSoftwareRenderer(8, 8, FormatUndefined)
+	dev2 := sr2.Device()
+	dev2.SetPipelineCache(cache2)
+	p2, err := dev2.CreatePipeline(nil, desc)
+	if err != nil {
+		t.Fatalf("CreatePipeline v2: %v", err)
+	}
+	if p2.CacheKey() == p1.CacheKey() {
+		t.Fatalf("translator version change kept identical cache key %q", p2.CacheKey())
+	}
+	if st := cache2.CacheStats(); st.Hits != 0 || st.Misses != 1 || st.Compilations != 1 {
+		t.Fatalf("v2 stats = %+v, want Hits=0 Misses=1 Compilations=1", st)
+	}
+}
