@@ -654,6 +654,9 @@ func (a *App) apply(b *driver.MountBatch) {
 				if a.EditMenu != nil && a.EditMenu.Input == v {
 					a.EditMenu = nil
 				}
+				if a.AccessibilityFocus != nil && (a.AccessibilityFocus == v || a.AccessibilityFocus.Parent == v) {
+					a.AccessibilityFocus = nil
+				}
 			}
 			a.anim.Forget(it.ID)
 			a.deleteGPUView(it.ID)

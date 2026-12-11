@@ -105,3 +105,10 @@ On desktops, the web and Apple TV, views that take presses are Tab stops. Return
 Text follows the user's text size unless `NoFontScaling` is set.
 
 On iPhone, NSGo maps its 13-point body size to the system's 17-point body size. Pass `nsgo.UseAuthoredFontSizes()` to `nsgo.Run` to use the app's own font sizes as the baseline for Dynamic Type.
+
+## Canvas accessibility
+
+Custom-drawn `core.Canvas` controls expose semantic children to screen readers and `nsgotest` through `Drawing.Node(core.CanvasNode{...})`. Each node carries an `ID`, `Bounds`, `Role`, `Label`, `Hint`, numeric range (`Value`, `Min`, `Max`, `Step`) and `ValueText`, states (`Selected`, `Disabled`, `Expanded`, tri-state `Checked`, `Busy`), `Live` region, and `Actions`. Handle screen-reader actions on `core.Canvas.OnAccessibilityAction` and move focus programmatically with `Ref.SetAccessibilityFocusNode(id)`.
+
+- **Supported targets**: macOS, iOS, tvOS, Android, Linux, and the web expose full `CanvasNode` trees, actions, live regions, and focus. Windows exposes UI Automation child providers for roles, states, ranges, `Invoke`, `Toggle`, `ExpandCollapse`, `SelectionItem`, live regions, and focus (`CanvasActionScroll` and `CanvasActionDismiss` degrade to keyboard shortcuts or pointer interaction).
+- **Unsupported targets**: watchOS, HarmonyOS, mini programs, mini games, and TUI do not expose virtual `CanvasNode` children; on those targets, `Drawing.Nodes` and `Ref.SetAccessibilityFocusNode` act as safe no-ops while view-level canvas labels and visual drawing continue normally.

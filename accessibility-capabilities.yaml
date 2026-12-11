@@ -1,0 +1,557 @@
+# Machine-checked accessibility capability matrix for github.com/nsgo-dev/nsgo.
+# Single source of truth for standard-view semantics, CanvasNode accessibility
+# support, explicit degraded behavior on unsupported targets, and real
+# screen-reader verification status across all 12 targets.
+#
+# Verified automatically by internal/moduletest/a11y_capabilities_test.go:
+# - Must declare all 12 canonical targets matching platform-capabilities.yaml.
+# - Must list every driver.CanvasAction constant from internal/driver/accessibility.go,
+#   every CanvasNode field from internal/driver/canvas.go, and accessibility
+#   driver.ItemKind constants from internal/driver/mount.go.
+# - Every partial cell must explain its boundary in notes.
+# - Every fallback and unsupported cell must declare both notes and deterministic
+#   degraded/fallback behavior.
+# - Every path in verification.automated_tests must exist in the repository.
+# - real_screen_reader.status == "verified" requires a non-empty verified_on record.
+#
+# See docs/architecture/accessibility.md for the human-readable matrix, shared
+# CanvasNode semantic-tree contract, and release-gate screen-reader checklist.
+version: 1
+
+contract:
+  standard_items:
+    - ItemAnnounce
+    - ItemAccessibilityLabel
+    - ItemAccessibilityFocus
+  canvas_actions:
+    - CanvasActionActivate
+    - CanvasActionIncrement
+    - CanvasActionDecrement
+    - CanvasActionScroll
+    - CanvasActionDismiss
+  canvas_node_fields:
+    - ID
+    - Bounds
+    - Role
+    - Label
+    - Hint
+    - TestID
+    - Value
+    - Min
+    - Max
+    - Step
+    - ValueText
+    - Selected
+    - Disabled
+    - Expanded
+    - Checked
+    - Busy
+    - Live
+    - Actions
+
+targets:
+  macos:
+    assistive_technology: VoiceOver (AppKit NSAccessibility)
+    standard_views:
+      roles_labels_hints:
+        status: supported
+        notes: Maps roles/subroles, dynamic spokenLabel, accessibilityHelp (HelpText), LabelFor/LabelledBy title relations, and AccessibilityLevel (AXValue on AXHeading, AXDisclosureLevel on nested items); per-item set position remains partial (docs/roadmap.md).
+      values_and_states:
+        status: supported
+        notes: Exposes numeric/range/text values, AXValueDescription, Disabled, Selected, Expanded, tri-state Checked, Busy, and AXInvalid with AXInvalidStatusChanged notifications.
+      focus_and_traversal:
+        status: supported
+        notes: Integrates with AppKit key-view loop, modal focus restoration, and ItemAccessibilityFocus.
+      actions:
+        status: supported
+        notes: Maps AXPress, AXIncrement, AXDecrement, AXCancel, and custom NSAccessibilityCustomAction items.
+      live_regions_and_announcements:
+        status: supported
+        notes: Posts NSAccessibilityAnnouncementRequestedNotification for ItemAnnounce and polite/assertive live-region updates.
+    canvas_node:
+      overall: supported
+      focus_traversal: supported
+      name_value_role_state: supported
+      actions: supported
+      live_regions: supported
+      geometry_updates: supported
+      notes: >
+        Exposes NsgoCanvasNode (NSAccessibilityElement) children at
+        setAccessibilityFrameInParentSpace: with role/subrole, label, help,
+        identifier, min/max/value/valueDescription, tri-state checked, enabled,
+        selected, expanded, AXElementBusy, press/increment/decrement/cancel plus
+        NSAccessibilityCustomAction for scroll, live announcements via
+        driver.CanvasLiveChanges, and VoiceOver focus via focusAccessibilityNode.
+    verification:
+      automated_tests:
+        - internal/platform/macos/canvasnode_test.go
+        - internal/platform/macos/access_test.go
+        - internal/platform/macos/accessibility_env_test.go
+        - core/canvas_node_accessibility_test.go
+        - nsgotest/canvas_node_test.go
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: VoiceOver (macOS)
+        status: pending
+        notes: Automated NSAccessibilityElement and contract tests pass; manual VoiceOver hardware acceptance against the release-gate checklist remains open (#3821).
+
+  ios:
+    assistive_technology: VoiceOver (UIKit UIAccessibility)
+    standard_views:
+      roles_labels_hints:
+        status: supported
+        notes: Maps UIAccessibility traits, accessibilityLabel, accessibilityHint (HelpText), accessibilityAttributedLabel heading levels, and LabelFor/LabelledBy resolved names.
+      values_and_states:
+        status: supported
+        notes: Maps spoken range/text values, selected/disabled/busy traits, and spoken checkable, expandable, level, and invalid states; row/set position metadata is not exposed (docs/roadmap.md).
+      focus_and_traversal:
+        status: supported
+        notes: Supports VoiceOver element order and programmatic ItemAccessibilityFocus via UIAccessibilityLayoutChangedNotification.
+      actions:
+        status: supported
+        notes: Maps accessibilityActivate, accessibilityIncrement, accessibilityDecrement, accessibilityPerformEscape, accessibilityPerformMagicTap, and UIAccessibilityCustomAction.
+      live_regions_and_announcements:
+        status: supported
+        notes: Posts UIAccessibilityAnnouncementNotification for ItemAnnounce and live-region label/text changes.
+    canvas_node:
+      overall: supported
+      focus_traversal: supported
+      name_value_role_state: supported
+      actions: supported
+      live_regions: supported
+      geometry_updates: supported
+      notes: >
+        Exposes NsgoCanvasNode (UIAccessibilityElement) container elements at
+        setAccessibilityFrameInContainerSpace: with traits, label, hint,
+        identifier, spoken values/states via CanvasNodeViewProps, activate (with
+        center-tap fallback), increment, decrement, scroll, and escape actions,
+        live announcements via driver.CanvasLiveChanges, and VoiceOver focus via
+        focusAccessibilityNode.
+    verification:
+      automated_tests:
+        - internal/platform/ios/canvasnode_test.go
+        - internal/platform/ios/access_logic_test.go
+        - internal/platform/ios/access_hint_test.go
+        - internal/platform/ios/access_native_test.go
+        - core/canvas_node_accessibility_test.go
+        - nsgotest/canvas_node_test.go
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: VoiceOver (iOS)
+        status: pending
+        notes: Automated UIAccessibility logic/native tests and contract tests pass; manual VoiceOver on iOS device acceptance against the release-gate checklist remains open (#3821).
+
+  tvos:
+    assistive_technology: VoiceOver (tvOS UIKit UIAccessibility + Focus Engine)
+    standard_views:
+      roles_labels_hints:
+        status: supported
+        notes: Shares internal/platform/ios UIAccessibility element traits, labels, hints, and heading levels.
+      values_and_states:
+        status: supported
+        notes: Shares iOS spoken range/text values and state traits; row/set position metadata is absent.
+      focus_and_traversal:
+        status: supported
+        notes: UIKit Focus Engine drives Siri Remote directional focus alongside VoiceOver UIAccessibilityLayoutChangedNotification.
+      actions:
+        status: supported
+        notes: Shares iOS UIAccessibility standard and custom actions.
+      live_regions_and_announcements:
+        status: supported
+        notes: Shares iOS UIAccessibilityAnnouncementNotification delivery for ItemAnnounce and live regions.
+    canvas_node:
+      overall: supported
+      focus_traversal: supported
+      name_value_role_state: supported
+      actions: supported
+      live_regions: supported
+      geometry_updates: supported
+      notes: Shares internal/platform/ios/canvasnode.go UIAccessibilityElement container elements, spoken values/states, actions, live announcements, and programmatic VoiceOver focus.
+    verification:
+      automated_tests:
+        - internal/platform/ios/canvasnode_test.go
+        - internal/platform/ios/access_logic_test.go
+        - core/canvas_node_accessibility_test.go
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: VoiceOver (tvOS)
+        status: pending
+        notes: Shares the iOS UIAccessibility implementation; manual VoiceOver on Apple TV acceptance against the release-gate checklist remains open (#3821).
+
+  watchos:
+    assistive_technology: VoiceOver (watchOS SwiftUI accessibility modifiers)
+    standard_views:
+      roles_labels_hints:
+        status: partial
+        notes: Maps accessibilityElement, label, hint (HelpText), hidden/modal flags, and core SwiftUI traits (button, link, header, image, staticText, selected, searchField, updatesFrequently, tabBar); table/set positions and full container roles are absent.
+      values_and_states:
+        status: partial
+        notes: Speaks range percentages, ValueText, disabled flag, and spoken checkable/expandable/invalid states via watchSpokenValue; Busy maps only to UpdatesFrequently trait.
+      focus_and_traversal:
+        status: partial
+        notes: VoiceOver traverses SwiftUI elements and TextField accepts @FocusState; ItemAccessibilityFocus is not wired in internal/platform/watchos/watchos.go.
+        fallback: ItemAccessibilityFocus is ignored cleanly without affecting sibling semantics or crashing.
+      actions:
+        status: partial
+        notes: Digital Crown dispatches ActionIncrement/ActionDecrement for RoleAdjustable and RoleSpinButton views (crown.go); custom AccessibilityActions are not exposed to SwiftUI.
+        fallback: Custom accessibility action definitions are ignored cleanly while tap/Digital Crown interaction remains functional.
+      live_regions_and_announcements:
+        status: unsupported
+        notes: Neither ItemAnnounce nor ViewProps.LiveRegion is wired in internal/platform/watchos/watchos.go or cmd/nsgo/watch/Host.swift.
+        fallback: ItemAnnounce and LiveRegion updates act as safe no-ops; updated labels/values still refresh on the SwiftUI node.
+    canvas_node:
+      overall: unsupported
+      focus_traversal: unsupported
+      name_value_role_state: unsupported
+      actions: unsupported
+      live_regions: unsupported
+      geometry_updates: unsupported
+      notes: internal/platform/watchos/watchos.go plays Core Graphics drawings for KindCanvas without reading Drawing.Nodes or exposing canvas sub-elements to SwiftUI.
+      degraded_behavior: Canvas renders visually via Core Graphics and preserves view-level Canvas label/hint props; Drawing.Nodes metadata and Ref.SetAccessibilityFocusNode act as deterministic no-ops without panicking.
+    verification:
+      automated_tests:
+        - internal/platform/watchos/access_test.go
+        - internal/platform/watchos/crown_test.go
+        - internal/platform/watchos/env_test.go
+      real_screen_reader:
+        screen_reader: VoiceOver (watchOS)
+        status: not_applicable
+        notes: CanvasNode is explicitly unsupported on watchOS; standard-view SwiftUI modifiers are covered by watchos/access_test.go.
+
+  android:
+    assistive_technology: TalkBack (Android AccessibilityNodeInfo / AccessibilityNodeProvider)
+    standard_views:
+      roles_labels_hints:
+        status: supported
+        notes: Maps Accessibility.describe classes/localized role descriptions, contentDescription, hintText (API 26+), heading/level metadata, and LabelFor/LabelledBy refs; row/set position metadata is not yet wired (docs/roadmap.md).
+      values_and_states:
+        status: supported
+        notes: Maps RangeInfo, checkable/checked/mixed, selected, disabled, expanded, busy, invalid (setContentInvalid), and localized stateDescription (API 30+).
+      focus_and_traversal:
+        status: supported
+        notes: Supports importantForAccessibility, explore-by-touch, and ItemAccessibilityFocus.
+      actions:
+        status: supported
+        notes: Maps click, long-click, scroll forward/backward, expand, collapse, set-progress, and stable-ID custom AccessibilityAction entries (no escape/magicTap on Android).
+      live_regions_and_announcements:
+        status: supported
+        notes: Maps native ACCESSIBILITY_LIVE_REGION_POLITE / ASSERTIVE and ItemAnnounce.
+    canvas_node:
+      overall: supported
+      focus_traversal: supported
+      name_value_role_state: supported
+      actions: supported
+      live_regions: supported
+      geometry_updates: supported
+      notes: >
+        Exposes virtual views via CanvasNode.getAccessibilityNodeProvider() in
+        CanvasNode.java with explore-by-touch hover routing, Accessibility.describe
+        roles/states, RangeInfo, boundsInParent/boundsInScreen, ACTION_CLICK (with
+        center-press fallback), ACTION_SCROLL_FORWARD/BACKWARD (increment/decrement/scroll),
+        ACTION_SET_PROGRESS (API 24+), ACTION_DISMISS, ACTION_ACCESSIBILITY_FOCUS/CLEAR,
+        live-region updates (TYPE_WINDOW_CONTENT_CHANGED + announceForAccessibility),
+        and programmatic focusPart. Included in prebuilt classes.dex since 0.6.0.
+    verification:
+      automated_tests:
+        - internal/platform/android/canvasnode_protocol_test.go
+        - core/canvas_node_accessibility_test.go
+        - nsgotest/canvas_node_test.go
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: TalkBack (Android)
+        status: pending
+        notes: Wire encoding/action decoding and shared contract tests pass, and prebuilt classes.dex contains CanvasNode accessibility; manual TalkBack verification on Android hardware/emulator remains open (#3821).
+
+  windows:
+    assistive_technology: Narrator / NVDA / JAWS (Win32 UI Automation)
+    standard_views:
+      roles_labels_hints:
+        status: supported
+        notes: Maps UIA control types, Name, HelpText, FullDescription, AutomationId, LabeledBy, HeadingLevel/Level, and PositionInSet/SizeOfSet (GridItem row pattern remains partial per docs/roadmap.md).
+      values_and_states:
+        status: supported
+        notes: Maps Value, RangeValue, Toggle (tri-state), ExpandCollapse, SelectionItem, IsEnabled, IsDataValidForForm, Busy, and property-changed notifications.
+      focus_and_traversal:
+        status: supported
+        notes: Integrates native keyboard Tab focus and UIA SetFocus / FocusChanged events.
+      actions:
+        status: partial
+        notes: Supports standard UIA patterns (Invoke, Toggle, ExpandCollapse, RangeValue, SelectionItem); UI Automation has no arbitrary custom-action menu.
+        fallback: Non-standard custom action names remain inspectable in nsgotest without failing UIA queries.
+      live_regions_and_announcements:
+        status: supported
+        notes: Sets UIA LiveSetting and raises LiveRegionChanged events; ItemAnnounce raises UIA notification events.
+    canvas_node:
+      overall: partial
+      focus_traversal: supported
+      name_value_role_state: supported
+      actions: partial
+      live_regions: supported
+      geometry_updates: supported
+      notes: >
+        Exposes child UIA providers (uia.go) with control types, Name, HelpText,
+        AutomationId, BoundingRectangle, IsEnabled, Busy, LiveSetting/LiveRegionChanged
+        (canvasLiveChanged), Invoke (with center-press fallback), Toggle,
+        ExpandCollapse, SelectionItem, RangeValue (increment/decrement with Value),
+        and focusCanvasNode. Dedicated UIA patterns for CanvasActionScroll and
+        CanvasActionDismiss are not yet exposed on canvas child providers.
+      degraded_behavior: Activate, increment/decrement (RangeValue), toggle, expand/collapse, selection, live regions, bounds, and focus work natively in UIA; CanvasActionScroll and CanvasActionDismiss fall back to app keyboard shortcuts or pointer interaction without panicking.
+    verification:
+      automated_tests:
+        - internal/platform/windows/logic_test.go
+        - internal/platform/windows/com_pinning_test.go
+        - core/canvas_node_accessibility_test.go
+        - nsgotest/canvas_node_test.go
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: Narrator / NVDA (Windows)
+        status: pending
+        notes: Automated UIA provider spec, COM pinning, and contract tests pass; manual Narrator/NVDA verification on Windows remains open (#3821).
+
+  linux:
+    assistive_technology: Orca (GTK 4 GtkAccessible / GtkAccessibleRange via AT-SPI)
+    standard_views:
+      roles_labels_hints:
+        status: partial
+        notes: Maps GTK 4 roles at widget creation, label, description (HelpText), TestID name, labelled-by, level, and row/set relations; GTK 4 has no Accessible grouping API (access.go).
+      values_and_states:
+        status: supported
+        notes: Maps GtkAccessible properties/states (disabled, selected, checked/mixed, expanded, busy, invalid, multiselectable) and GtkAccessibleRange numeric values.
+      focus_and_traversal:
+        status: supported
+        notes: Keeps active Tab stops focusable in GTK/AT-SPI with modal focus restoration and ItemAccessibilityFocus.
+      actions:
+        status: partial
+        notes: Supports GtkAccessibleRange.set_current_value and keyboard activation/standard key actions; GTK 4 has no custom accessibility actions API (access.go).
+        fallback: Custom accessibility action menus are omitted cleanly while standard keyboard and range actions work.
+      live_regions_and_announcements:
+        status: supported
+        notes: Delivers ItemAnnounce and polite/assertive live-region updates via gtk_accessible_announce.
+    canvas_node:
+      overall: supported
+      focus_traversal: supported
+      name_value_role_state: supported
+      actions: supported
+      live_regions: supported
+      geometry_updates: supported
+      notes: >
+        Exposes NsgoView child accessible widgets implementing GtkAccessibleRange
+        at node bounds (setCanvasParts), propagating CanvasNodeViewProps states
+        and ranges, AT-SPI range updates (rangeSetCurrentValueCallback), keyboard
+        action routing on focused parts (Arrow increment/decrement, Return/Space
+        activate with center-press fallback, Escape dismiss, PageUp/PageDown
+        scroll), live announcements via gtk_accessible_announce, and programmatic
+        focus via focusCanvasPart (preserved across redraws).
+    verification:
+      automated_tests:
+        - core/canvas_node_accessibility_test.go
+        - nsgotest/canvas_node_test.go
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: Orca (Linux)
+        status: pending
+        notes: Core/contract tests pass and Linux target vets cleanly; manual Orca + AT-SPI verification on a Linux desktop session remains open (#3821).
+
+  web:
+    assistive_technology: Browser screen readers (VoiceOver + Safari, NVDA/JAWS + Chrome/Firefox via WAI-ARIA DOM)
+    standard_views:
+      roles_labels_hints:
+        status: supported
+        notes: Maps WAI-ARIA roles, h1-h6 headings, aria-label, aria-labelledby, aria-description, and aria-rowindex/colindex/posinset/setsize.
+      values_and_states:
+        status: supported
+        notes: Maps aria-valuemin/max/now/valuetext, aria-disabled, aria-selected, aria-multiselectable, aria-checked (tri-state), aria-pressed, aria-busy, aria-invalid, aria-expanded, and aria-modal.
+      focus_and_traversal:
+        status: supported
+        notes: Uses tabindex="0"/"-1", inert modal backgrounds, focus restoration, and focusAccessibility; browsers do not expose screen-reader presence so Env.ScreenReader() remains false.
+      actions:
+        status: partial
+        notes: Maps standard keyboard actions (Enter/Space/Arrow/Escape via actionKeys); WAI-ARIA has no native custom-action rotor menu.
+        fallback: Non-standard custom action names remain inspectable in nsgotest without breaking DOM semantics.
+      live_regions_and_announcements:
+        status: supported
+        notes: Maps aria-live="polite"/"assertive" and a hidden live announcer for ItemAnnounce.
+    canvas_node:
+      overall: supported
+      focus_traversal: supported
+      name_value_role_state: supported
+      actions: supported
+      live_regions: supported
+      geometry_updates: supported
+      notes: >
+        Reconciles ARIA <div> children inside <canvas> (describeNodes /
+        applyCanvasNodeAttrs) positioned at node bounds with role, aria-label,
+        aria-description, data-testid, data-canvas-node-id, aria-selected,
+        aria-disabled, aria-expanded, aria-checked (tri-state), aria-busy,
+        aria-valuemin/max/now/valuetext, aria-live, tabindex="0" for interactive
+        nodes, click/Enter/Space activation (with center-press fallback),
+        Arrow/Escape/PageUp/PageDown action dispatch (canvasNodeKeyDown), and
+        programmatic focus (focusAccessibilityNode).
+    verification:
+      automated_tests:
+        - internal/platform/web/labels_test.go
+        - core/canvas_node_accessibility_test.go
+        - nsgotest/canvas_node_test.go
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: VoiceOver (Safari) / NVDA (Chrome, Firefox)
+        status: pending
+        notes: Automated DOM label/contract tests pass and web target vets cleanly; manual browser screen-reader verification remains open (#3821).
+
+  tui:
+    assistive_technology: Terminal emulator screen-reader output (no native OS accessibility tree)
+    standard_views:
+      roles_labels_hints:
+        status: fallback
+        notes: Terminal cell grids have no native OS accessibility tree API; ViewProps and ItemAccessibilityLabel are stored in the TUI view model.
+        fallback: Semantic props remain preserved in the model and nsgotest while terminal screen readers read rendered text cells.
+      values_and_states:
+        status: fallback
+        notes: State and value metadata are kept on the TUI view struct without a native AT bridge.
+        fallback: Controls communicate state visually in cell text and remain queryable in nsgotest.
+      focus_and_traversal:
+        status: supported
+        notes: Full keyboard Tab/Shift+Tab focus traversal runs across inputs and pressable/Focusable views inside the terminal grid; ItemAccessibilityFocus is a no-op.
+      actions:
+        status: fallback
+        notes: No native screen-reader action bridge exists in terminals.
+        fallback: Keyboard activation (Return/Space/shortcuts) drives controls; custom accessibility action requests are safe no-ops.
+      live_regions_and_announcements:
+        status: fallback
+        notes: Terminal backend does not wire ItemAnnounce or live-region notifications to a host AT daemon.
+        fallback: ItemAnnounce and LiveRegion updates act as safe no-ops while text updates render directly to the terminal grid.
+    canvas_node:
+      overall: unsupported
+      focus_traversal: unsupported
+      name_value_role_state: unsupported
+      actions: unsupported
+      live_regions: unsupported
+      geometry_updates: unsupported
+      notes: KindCanvas is unsupported on terminal cell grids and mounts as an empty cell box without rasterizing drawings or exposing CanvasNode children.
+      degraded_behavior: KindCanvas renders as an empty cell box; Drawing.Nodes and Ref.SetAccessibilityFocusNode are safe no-ops while remaining inspectable in headless nsgotest.
+    verification:
+      automated_tests:
+        - nsgotest/contract_test.go
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: none (terminal emulator output)
+        status: not_applicable
+        notes: Terminal target does not expose a native accessibility tree or CanvasNode elements.
+
+  miniprogram:
+    assistive_technology: Host mini-program ARIA attributes (WeChat / QQ / Alipay / Douyin)
+    standard_views:
+      roles_labels_hints:
+        status: partial
+        notes: Emits ARIA-like attributes (role, label, help/hint, heading level, hidden/presentation) via accessJSON on ItemViewProps and ItemAccessibilityLabel.
+      values_and_states:
+        status: partial
+        notes: Emits disabled, invalid, checked/mixed, selected, pressed, busy, and expanded attributes; numeric AccessibilityValue ranges are not yet encoded in accessJSON.
+      focus_and_traversal:
+        status: unsupported
+        notes: Mini-program runtimes do not expose programmatic ItemAccessibilityFocus to logic-layer Wasm.
+        fallback: ItemAccessibilityFocus is dropped cleanly as a no-op without affecting text-input focus.
+      actions:
+        status: unsupported
+        notes: Mini-program host markup does not expose custom screen-reader action callbacks.
+        fallback: AccessibilityActions metadata is ignored cleanly while standard touch tap handlers remain active.
+      live_regions_and_announcements:
+        status: partial
+        notes: Encodes aria-live (polite/assertive) on views in accessJSON; ItemAnnounce is not wired in mount.go.
+        fallback: ItemAnnounce acts as a safe no-op while live-region attributes remain emitted on mounted views.
+    canvas_node:
+      overall: unsupported
+      focus_traversal: unsupported
+      name_value_role_state: unsupported
+      actions: unsupported
+      live_regions: unsupported
+      geometry_updates: unsupported
+      notes: Mini-program <canvas> host nodes do not expose virtual child accessibility elements from logic-layer WebAssembly.
+      degraded_behavior: Canvas renders via canvas2d on the host canvas node and retains view-level ARIA attributes; Drawing.Nodes and Ref.SetAccessibilityFocusNode are safe no-ops without host errors.
+    verification:
+      automated_tests:
+        - internal/platform/miniprogram/access_test.go
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: Host OS screen reader via mini-program container
+        status: not_applicable
+        notes: CanvasNode is explicitly unsupported in mini programs; standard-view ARIA serialization is verified by miniprogram/access_test.go.
+
+  minigame:
+    assistive_technology: None (canvas-only mini-game runtime)
+    standard_views:
+      roles_labels_hints:
+        status: fallback
+        notes: Mini-game hosts render the entire view tree onto a single screen canvas with no native OS accessibility tree.
+        fallback: Accessibility props remain valid in core and nsgotest while runtime rendering ignores host AT metadata.
+      values_and_states:
+        status: fallback
+        notes: No host accessibility tree exists to receive view values or states.
+        fallback: Values and states stay intact in the engine and nsgotest without runtime errors.
+      focus_and_traversal:
+        status: fallback
+        notes: No native accessibility focus tree exists on mini-game canvas runtimes.
+        fallback: ItemAccessibilityFocus acts as a safe no-op; software keyboard input focus works separately.
+      actions:
+        status: fallback
+        notes: No screen-reader action channel exists in mini-game hosts.
+        fallback: AccessibilityActions act as safe no-ops while touch and desktop key input continue normally.
+      live_regions_and_announcements:
+        status: fallback
+        notes: No host screen-reader announcement API exists in mini-game runtimes.
+        fallback: ItemAnnounce and LiveRegion updates act as safe no-ops without panicking.
+    canvas_node:
+      overall: unsupported
+      focus_traversal: unsupported
+      name_value_role_state: unsupported
+      actions: unsupported
+      live_regions: unsupported
+      geometry_updates: unsupported
+      notes: Canvas-only mini-game runtimes expose no native node-level accessibility tree to the host OS.
+      degraded_behavior: Drawings paint directly onto the game screen canvas; Drawing.Nodes and Ref.SetAccessibilityFocusNode act as deterministic no-ops while remaining inspectable in headless nsgotest.
+    verification:
+      automated_tests:
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: none
+        status: not_applicable
+        notes: Canvas-only mini-game runtimes expose no native accessibility tree.
+
+  harmonyos:
+    assistive_technology: HarmonyOS Screen Reader (ArkUI accessibility attributes)
+    standard_views:
+      roles_labels_hints:
+        status: partial
+        notes: Maps label (accessibilityText), help/invalid (accessibilityDescription), hidden/accessible/grouping (accessibilityLevel, accessibilityGroup), and ItemAccessibilityLabel via harmonyAccessOf; semantic roles and heading levels are not yet wired.
+      values_and_states:
+        status: partial
+        notes: Maps Disabled (enabled) and Invalid (appended to accessibilityDescription); numeric ranges, checked, selected, expanded, and busy states are not yet wired.
+      focus_and_traversal:
+        status: unsupported
+        notes: ItemAccessibilityFocus is not yet wired in internal/platform/harmonyos/mount.go or the ArkTS host.
+        fallback: ItemAccessibilityFocus is dropped cleanly as a no-op without breaking the mount batch.
+      actions:
+        status: unsupported
+        notes: Custom and standard accessibility action callbacks are not yet wired across the ArkWeb/ArkTS bridge.
+        fallback: AccessibilityActions metadata is dropped cleanly while touch presses remain active.
+      live_regions_and_announcements:
+        status: partial
+        notes: ItemAnnounce forwards to bridge.Call("announce", text); declarative ViewProps.LiveRegion diffing is not yet wired.
+        fallback: LiveRegion attributes are ignored cleanly while explicit cx.Announce calls reach the ArkTS bridge.
+    canvas_node:
+      overall: unsupported
+      focus_traversal: unsupported
+      name_value_role_state: unsupported
+      actions: unsupported
+      live_regions: unsupported
+      geometry_updates: unsupported
+      notes: ArkUI CanvasRenderingContext2D host does not yet expose virtual child accessibility nodes for Drawing.Nodes.
+      degraded_behavior: Canvas renders via ArkUI 2D context and retains view-level accessibilityText/accessibilityDescription; Drawing.Nodes and Ref.SetAccessibilityFocusNode are dropped cleanly as no-ops.
+    verification:
+      automated_tests:
+        - internal/platform/harmonyos/access_wasm_test.go
+        - nsgotest/a11y_contract_test.go
+      real_screen_reader:
+        screen_reader: HarmonyOS Screen Reader
+        status: not_applicable
+        notes: CanvasNode is explicitly unsupported on HarmonyOS; standard-view op encoding is verified by harmonyos/access_wasm_test.go.

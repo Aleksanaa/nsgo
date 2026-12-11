@@ -38,7 +38,8 @@ func (a *App) AccessibilityAction(selector, name string) {
 			})
 		case name == driver.ActionActivate && canvas != nil && canvas.Events.Has(driver.EventPress):
 			at, page := v.center()
-			a.dispatch(driver.Event{Kind: driver.EventPress, ID: canvas.ID, Point: at, Page: page, Count: 1})
+			canvasAt := driver.Point{X: v.Frame.Origin.X + at.X, Y: v.Frame.Origin.Y + at.Y}
+			a.dispatch(driver.Event{Kind: driver.EventPress, ID: canvas.ID, Point: canvasAt, Page: page, Count: 1})
 		default:
 			a.t.Fatalf("nsgotest: %q offers no %q action", selector, name)
 		}

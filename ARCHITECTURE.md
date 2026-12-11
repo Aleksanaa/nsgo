@@ -154,6 +154,7 @@ Record a design question here, and confirm the answer with the user before choos
 | [Package layers](docs/architecture/layers.md) | A package's imports, or where new code belongs |
 | [API stability](docs/architecture/api-stability.md) | Public package tiers (`api-stability.yaml`), deprecation rules or breaking API changes |
 | [Platform capabilities](docs/architecture/platform-capabilities.md) | The 12-target capability matrix (`platform-capabilities.yaml`), fallback contracts or shared backend contract tests |
+| [Accessibility](docs/architecture/accessibility.md) | The 12-target accessibility capability matrix (`accessibility-capabilities.yaml`), `CanvasNode` semantic-tree contract or screen-reader verification checklist |
 | [Core](docs/architecture/core.md) | The graph, elements, regions, layers, commit, storage or the mount protocol |
 | [Styles](docs/architecture/styles.md) | `Style` or how a backend draws a view |
 | [Themes](docs/architecture/themes.md) | Themes, theme files or the gallery's look |

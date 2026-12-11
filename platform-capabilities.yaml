@@ -448,8 +448,8 @@ domains:
         notes: UIAccessibility tree shared with the iOS backend for VoiceOver on Apple TV.
       watchos:
         status: partial
-        notes: SwiftUI accessibility labels, roles, states, and announcements are exposed; CanvasNode sub-elements and table row/set positions are not exposed.
-        fallback: CanvasNode accessibility items and unsupported position metadata are ignored cleanly without affecting sibling semantics.
+        notes: SwiftUI accessibility labels, roles, hints, spoken values/states, and Digital Crown adjustable actions are exposed; ItemAnnounce, ItemAccessibilityFocus, LiveRegion, custom actions, CanvasNode sub-elements, and table row/set positions are not exposed (see accessibility-capabilities.yaml).
+        fallback: ItemAnnounce, ItemAccessibilityFocus, LiveRegion, CanvasNode accessibility items, and unsupported position metadata are ignored cleanly without affecting sibling semantics.
       android:
         status: supported
         notes: Android AccessibilityNodeInfo roles, labels, states, custom actions, CanvasNode virtual nodes, announcements, and accessibility focus.
