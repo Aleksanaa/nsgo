@@ -906,6 +906,9 @@ func (s *devServer) servePluginFile(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, content)
 }
 
+// devStateLimit is the most one /_nsgo/state POST may carry, as the app's devStateLimit (internal/dev/state.go), which posts larger state in several.
+const devStateLimit = 4 << 20
+
 // serveState keeps dev-only serializable values (core.DevKeep and base.NewNav)
 // in memory for the life of this nsgo dev session.
 func (s *devServer) serveState(w http.ResponseWriter, r *http.Request) {
@@ -923,7 +926,11 @@ func (s *devServer) serveState(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(snap)
 	case http.MethodPost:
 		var incoming map[string]json.RawMessage
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&incoming); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, devStateLimit)).Decode(&incoming); err != nil {
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+				http.Error(w, fmt.Sprintf("state over %d bytes", devStateLimit), http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "invalid state JSON", http.StatusBadRequest)
 			return
 		}

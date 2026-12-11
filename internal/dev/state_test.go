@@ -3,12 +3,17 @@
 package dev
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -434,5 +439,238 @@ func TestDevStateDeletePropagatesToServer(t *testing.T) {
 	mu.Unlock()
 	if after != 0 {
 		t.Fatalf("server keys after nav disposal = %d (%v), want 0", after, state)
+	}
+}
+
+// stateServer is a /_nsgo/state endpoint that stores and deletes what it takes and answers each POST or DELETE with what fail returns for it: 0 to take the body, a status to refuse it, or -1 to close the connection unanswered.
+func stateServer(t *testing.T, fail func(n int, body []byte) int) (url string, stored func() map[string]json.RawMessage, posts *atomic.Int32) {
+	t.Helper()
+	var (
+		mu    sync.Mutex
+		state = map[string]json.RawMessage{}
+		count atomic.Int32
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_nsgo/state" || r.Method != http.MethodPost && r.Method != http.MethodDelete {
+			http.NotFound(w, r)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read body: %v", err)
+			return
+		}
+		if len(body) > devStateLimit {
+			t.Errorf("posted %d bytes, over devStateLimit", len(body))
+		}
+		switch code := fail(int(count.Add(1)), body); code {
+		case 0:
+		case -1:
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				t.Errorf("hijack: %v", err)
+				return
+			}
+			conn.Close()
+			return
+		default:
+			http.Error(w, "refused", code)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			var keys []string
+			if err := json.Unmarshal(body, &keys); err != nil {
+				t.Errorf("invalid DELETE JSON: %v", err)
+			}
+			mu.Lock()
+			for _, k := range keys {
+				delete(state, k)
+			}
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		var incoming map[string]json.RawMessage
+		if err := json.Unmarshal(body, &incoming); err != nil {
+			t.Errorf("invalid state JSON: %v", err)
+			http.Error(w, "invalid state JSON", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		maps.Copy(state, incoming)
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL, func() map[string]json.RawMessage {
+		mu.Lock()
+		defer mu.Unlock()
+		return maps.Clone(state)
+	}, &count
+}
+
+// captureLog collects what the package logs until the test ends.
+func captureLog(t *testing.T) func() string {
+	var (
+		mu  sync.Mutex
+		buf bytes.Buffer
+	)
+	prevOut, prevFlags := log.Writer(), log.Flags()
+	log.SetOutput(writerFunc(func(p []byte) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return buf.Write(p)
+	}))
+	log.SetFlags(0)
+	t.Cleanup(func() {
+		log.SetOutput(prevOut)
+		log.SetFlags(prevFlags)
+	})
+	return func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return buf.String()
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestDevStateWriterResendsABatchTheServerDidNotTake(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fail int
+	}{
+		{"status 500", http.StatusInternalServerError},
+		{"closed connection", -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logged := captureLog(t)
+			url, stored, _ := stateServer(t, func(n int, _ []byte) int {
+				if n == 1 {
+					return tc.fail
+				}
+				return 0
+			})
+			w := &devStateWriter{server: url, wake: make(chan struct{}, 1)}
+			w.write("tab", json.RawMessage(`"billing"`))
+			w.write("nsgo:nav:string#0", json.RawMessage(`["root","invoices"]`))
+			if w.flush() {
+				t.Fatal("flush reported success for a refused POST")
+			}
+			// A write made after the failed POST wins over the requeued value.
+			w.write("tab", json.RawMessage(`"settings"`))
+			if !w.flush() {
+				t.Fatal("second flush failed")
+			}
+			want := map[string]json.RawMessage{"tab": json.RawMessage(`"settings"`), "nsgo:nav:string#0": json.RawMessage(`["root","invoices"]`)}
+			if got := stored(); !maps.EqualFunc(got, want, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+				t.Fatalf("stored = %s, want %s", got, want)
+			}
+			if n := strings.Count(logged(), "saving state for the next restart failed"); n != 1 {
+				t.Fatalf("logged the failure %d times, want 1:\n%s", n, logged())
+			}
+		})
+	}
+}
+
+func TestDevStateWriterRetriesInTheBackground(t *testing.T) {
+	captureLog(t)
+	url, stored, posts := stateServer(t, func(n int, _ []byte) int {
+		if n <= 2 {
+			return http.StatusServiceUnavailable
+		}
+		return 0
+	})
+	w := &devStateWriter{server: url, wake: make(chan struct{}, 1)}
+	go w.run()
+	w.write("tab", json.RawMessage(`"billing"`))
+	deadline := time.Now().Add(5 * time.Second)
+	for string(stored()["tab"]) != `"billing"` {
+		if time.Now().After(deadline) {
+			t.Fatalf("state never reached the server after %d POSTs", posts.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestDevStateWriterKeepsKeysBesideAnOversizedOne(t *testing.T) {
+	logged := captureLog(t)
+	url, stored, _ := stateServer(t, func(int, []byte) int { return 0 })
+	w := &devStateWriter{server: url, wake: make(chan struct{}, 1)}
+	huge, _ := json.Marshal(strings.Repeat("x", devStateLimit))
+	half, _ := json.Marshal(strings.Repeat("y", devStateLimit/2))
+	w.write("document", huge)
+	w.write("half1", half)
+	w.write("half2", half)
+	w.write("tab", json.RawMessage(`"billing"`))
+	w.write("nsgo:win:main", json.RawMessage(`{"frame":{"Width":800}}`))
+	if !w.flush() {
+		t.Fatal("flush failed")
+	}
+	got := stored()
+	if _, ok := got["document"]; ok {
+		t.Fatal("the oversized key was posted")
+	}
+	for _, k := range []string{"half1", "half2", "tab", "nsgo:win:main"} {
+		if _, ok := got[k]; !ok {
+			t.Fatalf("key %q beside the oversized one was not stored; stored %d keys", k, len(got))
+		}
+	}
+	if !strings.Contains(logged(), `not keeping state "document" across restarts`) {
+		t.Fatalf("the oversized key was not reported by name:\n%s", logged())
+	}
+	// Writing it again does not log it again.
+	w.write("document", append(huge[:len(huge)-1:len(huge)-1], 'z', '"'))
+	w.flush()
+	if n := strings.Count(logged(), `"document"`); n != 1 {
+		t.Fatalf("reported the oversized key %d times, want 1", n)
+	}
+}
+
+func TestDevStateHandoffFlushRetriesBeforeAcknowledging(t *testing.T) {
+	captureLog(t)
+	url, stored, _ := stateServer(t, func(n int, _ []byte) int {
+		if n == 1 {
+			return http.StatusBadGateway
+		}
+		return 0
+	})
+	w := &devStateWriter{server: url, wake: make(chan struct{}, 1)}
+	w.write("tab", json.RawMessage(`"billing"`))
+	w.flushForHandoff()
+	if got := string(stored()["tab"]); got != `"billing"` {
+		t.Fatalf("stored tab = %q after the handoff flush, want \"billing\"", got)
+	}
+}
+
+func TestDevStateWriterResendsADeletionTheServerDidNotTake(t *testing.T) {
+	captureLog(t)
+	url, stored, _ := stateServer(t, func(n int, _ []byte) int {
+		if n == 2 {
+			return http.StatusInternalServerError
+		}
+		return 0
+	})
+	w := &devStateWriter{server: url, wake: make(chan struct{}, 1)}
+	w.write("nsgo:win:a#0", json.RawMessage(`{"frame":{"Width":800}}`))
+	w.write("nsgo:win:b#0", json.RawMessage(`{"frame":{"Width":600}}`))
+	if !w.flush() {
+		t.Fatal("first flush failed")
+	}
+	w.write("nsgo:win:a#0", nil)
+	w.write("nsgo:win:b#0", nil)
+	if w.flush() {
+		t.Fatal("flush reported success for a refused DELETE")
+	}
+	// A write made after the failed DELETE wins over the requeued deletion.
+	w.write("nsgo:win:b#0", json.RawMessage(`{"frame":{"Width":700}}`))
+	if !w.flush() {
+		t.Fatal("third flush failed")
+	}
+	want := map[string]json.RawMessage{"nsgo:win:b#0": json.RawMessage(`{"frame":{"Width":700}}`)}
+	if got := stored(); !maps.EqualFunc(got, want, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+		t.Fatalf("stored = %s, want %s", got, want)
 	}
 }

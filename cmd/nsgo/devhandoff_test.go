@@ -657,3 +657,32 @@ func TestWebDevAssetOnlyFastPath(t *testing.T) {
 		t.Fatalf("updated resource file = %q, err = %v; want res-v2", got, err)
 	}
 }
+
+func TestDevStateRefusesAnOversizedBodyWith413(t *testing.T) {
+	srv, err := startDevServer("127.0.0.1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.close()
+	post := func(body string) int {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, srv.url()+"/_nsgo/state", strings.NewReader(body))
+		req.Header.Set(tokenHeader, srv.token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post(`{"doc":"` + strings.Repeat("x", devStateLimit) + `"}`); code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("POST of an oversized body = %d, want 413", code)
+	}
+	if code := post(`{"doc":`); code != http.StatusBadRequest {
+		t.Fatalf("POST of invalid JSON = %d, want 400", code)
+	}
+	if code := post(`{"doc":"` + strings.Repeat("x", devStateLimit-16) + `"}`); code != http.StatusNoContent {
+		t.Fatalf("POST of a body at the limit = %d, want 204", code)
+	}
+}
