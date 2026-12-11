@@ -401,6 +401,7 @@ func (t *Tree) commitRound() {
 		t.updateClassKids()
 		t.resolve(t.view, textFields{Language: lang}, false)
 		if t.updateLabels() {
+			t.tooltipsDirty = true
 			t.resolve(t.view, textFields{Language: lang}, false)
 		}
 		t.timeLayout()
@@ -886,7 +887,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		// resolves as a view's children do.
 		for _, c := range n.children {
 			if c.attach == nil && (kids || c.unresolved || c.resolveKids) {
-				t.resolve(c, inherited, kids)
+				t.resolveNode(c, inherited, inheritedPS, kids)
 			}
 		}
 		return

@@ -3600,26 +3600,33 @@ func (sp *spanNode) followsMouse() bool {
 // which come with the offset of the span, and the mouse on it, which n
 // follows itself (hoverSpan), with the tooltip host its tooltip needs.
 func (t *Tree) listenForSpan(cx *Scope, n *node, sp *spanNode) {
+	changed := false
 	if sp.press != nil && n.h.press == nil {
 		n.ownHandlers().press = func(PressEvent) {}
+		changed = true
 	}
 	if sp.long != nil && n.h.longPress == nil {
 		n.ownHandlers().longPress = func(PressEvent) {}
+		changed = true
 	}
-	if !sp.followsMouse() {
-		return
+	if sp.followsMouse() {
+		if n.h.mouseMove == nil {
+			h := n.ownHandlers()
+			h.mouseMove, h.mouseLeave = func(MouseEvent) {}, func(MouseEvent) {}
+			changed = true
+		}
+		m := n.text.mouse
+		if m == nil {
+			m = &spanMouse{}
+			n.text.mouse = m
+		}
+		if sp.tip != nil && m.tip == nil {
+			m.tip = t.mountSpanTooltip(cx, n)
+			changed = true
+		}
 	}
-	if n.h.mouseMove == nil {
-		h := n.ownHandlers()
-		h.mouseMove, h.mouseLeave = func(MouseEvent) {}, func(MouseEvent) {}
-	}
-	m := n.text.mouse
-	if m == nil {
-		m = &spanMouse{}
-		n.text.mouse = m
-	}
-	if sp.tip != nil && m.tip == nil {
-		m.tip = t.mountSpanTooltip(cx, n)
+	if changed && n.created {
+		t.mark(n)
 	}
 }
 
@@ -3654,7 +3661,7 @@ func (t *Tree) hoverSpan(n *node, ev driver.Event, off bool) {
 	if leave != nil {
 		t.within(n.owner, func() { leave(e) })
 	}
-	if k < 0 {
+	if k < 0 || k >= len(tn.spans) {
 		return
 	}
 	sp := &tn.spans[k]

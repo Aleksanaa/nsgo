@@ -149,3 +149,35 @@ func TestSpanTooltipShowsAboveTheLineAfterADelay(t *testing.T) {
 		t.Fatal("the tooltip shows off the span")
 	}
 }
+
+// Adding hover handlers to a span after initial mount must mark the text's
+// parts dirty so ItemEvents is sent to the backend.
+func TestSpansFuncAddingHoverEmitsMouseEvents(t *testing.T) {
+	var interactive *Signal[bool]
+	var entered int
+	h := newHost(t, Size{Width: 300, Height: 100}, func(cx *Scope) Node {
+		interactive = NewSignal(cx, false)
+		return Text{TestID: "text", Style: hoverText, SpansFunc: func() []Span {
+			sp := Span{Content: "docs", Style: Style{Color: RGB(0x0000ff)}}
+			if interactive.Get() {
+				sp.Style.Hover = &Style{Color: RGB(0xff0000)}
+				sp.OnMouseEnter = func(MouseEvent) { entered++ }
+			}
+			return []Span{{Content: "see "}, sp}
+		}}
+	})
+	h.commit()
+	n := h.find("text")
+	if n.sent.events.Has(driver.EventMouseMove) {
+		t.Fatal("plain text unexpectedly subscribed to mouse move")
+	}
+	interactive.Set(true)
+	h.commit()
+	if !n.sent.events.Has(driver.EventMouseMove) || !n.sent.events.Has(driver.EventMouseLeave) {
+		t.Fatalf("sent events = %v, want EventMouseMove and EventMouseLeave after SpansFunc adds hover", n.sent.events)
+	}
+	moveMouse(h, n, 30, 10)
+	if entered != 1 || n.text.text.Spans[1].Style.Color != RGB(0xff0000) {
+		t.Fatalf("after adding hover: entered=%d color=%08x", entered, uint32(n.text.text.Spans[1].Style.Color))
+	}
+}
