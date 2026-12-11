@@ -99,7 +99,10 @@ func ioSurfacePlaneFormat(pixel uint32, plane uint32) driver.GPUTextureFormat {
 }
 
 // importTexture makes a texture of the plane of the IOSurface ext names. The texture holds the surface, and the command buffers that sample it hold the texture, so the surface outlives the frames already committed when GPUOpDestroyTexture releases it.
-func importTexture(ext *driver.GPUExternalTextureDesc) (objc.ID, error) {
+func importTexture(dev objc.ID, ext *driver.GPUExternalTextureDesc) (objc.ID, error) {
+	if dev == 0 {
+		return 0, fmt.Errorf("metal: no active Metal device")
+	}
 	if ext.Kind != driver.GPUExternalIOSurface {
 		return 0, fmt.Errorf("metal: only IOSurfaces can be imported, not textures of kind %d", ext.Kind)
 	}
@@ -141,7 +144,7 @@ func importTexture(ext *driver.GPUExternalTextureDesc) (objc.ID, error) {
 	d.Send(sel("setHeight:"), uint(h))
 	d.Send(sel("setUsage:"), uint(mtlTextureUsageShaderRead))
 	// The descriptor keeps its default storage mode, managed on macOS and shared on iOS, which IOSurface textures need.
-	t := mtlDevice.Send(sel("newTextureWithDescriptor:iosurface:plane:"), d, surface, uint(ext.Plane))
+	t := dev.Send(sel("newTextureWithDescriptor:iosurface:plane:"), d, surface, uint(ext.Plane))
 	if t == 0 {
 		return 0, fmt.Errorf("metal: no texture could be made of plane %d of the imported IOSurface", ext.Plane)
 	}

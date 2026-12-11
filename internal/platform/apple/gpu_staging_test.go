@@ -54,7 +54,7 @@ func TestMetalGPUStagingPoolReusesBuffersZeroSteadyStateAllocs(t *testing.T) {
 	// Create the destination buffer.
 	initDone := make(chan struct{})
 	layer.Submit(driver.GPUFrame{
-		Generation: r.generation,
+		Generation: r.generation.Load(),
 		Ops: []driver.GPUResourceOp{{
 			Kind:   driver.GPUOpCreateBuffer,
 			ID:     bufID,
@@ -81,7 +81,7 @@ func TestMetalGPUStagingPoolReusesBuffersZeroSteadyStateAllocs(t *testing.T) {
 		}
 		done := make(chan struct{})
 		layer.Submit(driver.GPUFrame{
-			Generation: r.generation,
+			Generation: r.generation.Load(),
 			Ops:        ops,
 			OnComplete: func() { close(done) },
 		})
@@ -145,7 +145,7 @@ func TestMetalGPUStagingPoolReusesBuffersZeroSteadyStateAllocs(t *testing.T) {
 	oversizedPayload[oversizedLen-1] = 0x99
 	bigDone := make(chan struct{})
 	layer.Submit(driver.GPUFrame{
-		Generation: r.generation,
+		Generation: r.generation.Load(),
 		Ops: []driver.GPUResourceOp{
 			{
 				Kind:   driver.GPUOpCreateBuffer,

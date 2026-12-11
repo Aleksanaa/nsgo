@@ -41,57 +41,108 @@ type gpuTimedPass struct {
 }
 
 var (
-	metalTimestampOnce       sync.Once
+	metalTimestampMu         sync.Mutex
+	metalTimestampDev        objc.ID
+	metalTimestampGen        uint64
+	metalTimestampProbed     bool
 	metalTimestampCounterObj objc.ID
 )
 
-// metalTimestampCounterSet probes mtlDevice once for stage-boundary timestamp counter sampling and returns the retained MTLCounterSet, or 0 if unsupported.
-func metalTimestampCounterSet() objc.ID {
-	metalTimestampOnce.Do(func() {
-		if mtlDevice == 0 {
-			return
-		}
-		WithPool(func() {
-			if !objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("supportsCounterSampling:")) ||
-				!objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("counterSets")) ||
-				!objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("newCounterSampleBufferWithDescriptor:error:")) ||
-				!objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("sampleTimestamps:gpuTimestamp:")) {
-				return
-			}
-			if !objc.Send[bool](mtlDevice, sel("supportsCounterSampling:"), uint(mtlCounterSamplingPointAtStageBoundary)) {
-				return
-			}
-			sets := mtlDevice.Send(sel("counterSets"))
-			if sets == 0 {
-				return
-			}
-			var found objc.ID
-			n := uint(sets.Send(sel("count")))
-			for i := range n {
-				cs := sets.Send(sel("objectAtIndex:"), i)
-				if cs != 0 && GoString(cs.Send(sel("name"))) == "timestamp" {
-					found = cs
-					break
-				}
-			}
-			if found == 0 {
-				return
-			}
-			// Verify the device can actually allocate a shared sample buffer; some virtualized or simulator GPUs advertise the counter set but fail allocation.
-			probe := newMetalTimestampBuffer(found, mtlTimestampSamplesPerPass)
-			if probe == 0 {
-				return
-			}
-			probe.Send(selRelease)
-			found.Send(sel("retain"))
-			metalTimestampCounterObj = found
-		})
-	})
-	return metalTimestampCounterObj
+func resetMetalTimestampCache() {
+	metalTimestampMu.Lock()
+	old := metalTimestampCounterObj
+	metalTimestampCounterObj = 0
+	metalTimestampDev = 0
+	metalTimestampGen = 0
+	metalTimestampProbed = false
+	metalTimestampMu.Unlock()
+	if old != 0 {
+		old.Send(selRelease)
+	}
 }
 
-func newMetalTimestampBuffer(counterSet objc.ID, count int) objc.ID {
-	if counterSet == 0 || count <= 0 {
+// metalTimestampCounterSetFor probes dev for stage-boundary timestamp counter sampling and returns a retained MTLCounterSet, or 0 if unsupported.
+func metalTimestampCounterSetFor(dev objc.ID, devGen uint64) objc.ID {
+	if dev == 0 {
+		return 0
+	}
+	metalTimestampMu.Lock()
+	if metalTimestampProbed && metalTimestampDev == dev && metalTimestampGen == devGen {
+		cs := metalTimestampCounterObj
+		if cs != 0 {
+			cs.Send(selRetain)
+		}
+		metalTimestampMu.Unlock()
+		return cs
+	}
+	metalTimestampMu.Unlock()
+
+	var probed objc.ID
+	WithPool(func() {
+		if !objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsCounterSampling:")) ||
+			!objc.Send[bool](dev, sel("respondsToSelector:"), sel("counterSets")) ||
+			!objc.Send[bool](dev, sel("respondsToSelector:"), sel("newCounterSampleBufferWithDescriptor:error:")) ||
+			!objc.Send[bool](dev, sel("respondsToSelector:"), sel("sampleTimestamps:gpuTimestamp:")) {
+			return
+		}
+		if !objc.Send[bool](dev, sel("supportsCounterSampling:"), uint(mtlCounterSamplingPointAtStageBoundary)) {
+			return
+		}
+		sets := dev.Send(sel("counterSets"))
+		if sets == 0 {
+			return
+		}
+		var found objc.ID
+		n := uint(sets.Send(sel("count")))
+		for i := range n {
+			cs := sets.Send(sel("objectAtIndex:"), i)
+			if cs != 0 && GoString(cs.Send(sel("name"))) == "timestamp" {
+				found = cs
+				break
+			}
+		}
+		if found == 0 {
+			return
+		}
+		// Verify the device can actually allocate a shared sample buffer; some virtualized or simulator GPUs advertise the counter set but fail allocation.
+		probe := newMetalTimestampBufferFor(dev, found, mtlTimestampSamplesPerPass)
+		if probe == 0 {
+			return
+		}
+		probe.Send(selRelease)
+		found.Send(selRetain)
+		probed = found
+	})
+
+	metalTimestampMu.Lock()
+	if metalTimestampProbed && metalTimestampDev == dev && metalTimestampGen == devGen {
+		cs := metalTimestampCounterObj
+		if cs != 0 {
+			cs.Send(selRetain)
+		}
+		metalTimestampMu.Unlock()
+		if probed != 0 {
+			probed.Send(selRelease)
+		}
+		return cs
+	}
+	old := metalTimestampCounterObj
+	metalTimestampCounterObj = probed
+	metalTimestampDev = dev
+	metalTimestampGen = devGen
+	metalTimestampProbed = true
+	if probed != 0 {
+		probed.Send(selRetain)
+	}
+	metalTimestampMu.Unlock()
+	if old != 0 {
+		old.Send(selRelease)
+	}
+	return probed
+}
+
+func newMetalTimestampBufferFor(dev, counterSet objc.ID, count int) objc.ID {
+	if dev == 0 || counterSet == 0 || count <= 0 {
 		return 0
 	}
 	d := objc.ID(Class("MTLCounterSampleBufferDescriptor")).Send(selNew)
@@ -100,14 +151,23 @@ func newMetalTimestampBuffer(counterSet objc.ID, count int) objc.ID {
 	d.Send(sel("setStorageMode:"), uint(mtlStorageModeShared))
 	d.Send(sel("setSampleCount:"), uint(count))
 	var errObj objc.ID
-	return mtlDevice.Send(sel("newCounterSampleBufferWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
+	return dev.Send(sel("newCounterSampleBufferWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
 }
 
 func sampleMetalTimestamps() (cpuNS, gpuTicks uint64) {
-	if mtlDevice == 0 {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
 		return 0, 0
 	}
-	mtlDevice.Send(sel("sampleTimestamps:gpuTimestamp:"), unsafe.Pointer(&cpuNS), unsafe.Pointer(&gpuTicks))
+	defer dev.Send(selRelease)
+	return sampleMetalTimestampsFor(dev)
+}
+
+func sampleMetalTimestampsFor(dev objc.ID) (cpuNS, gpuTicks uint64) {
+	if dev == 0 {
+		return 0, 0
+	}
+	dev.Send(sel("sampleTimestamps:gpuTimestamp:"), unsafe.Pointer(&cpuNS), unsafe.Pointer(&gpuTicks))
 	return cpuNS, gpuTicks
 }
 
@@ -136,7 +196,7 @@ func (r *gpuRender) acquireSampleBuffer(needed int) metalSampleBuf {
 	if rem := capCount % 16; rem != 0 {
 		capCount += 16 - rem
 	}
-	buf := newMetalTimestampBuffer(r.timestampCounterSet, capCount)
+	buf := newMetalTimestampBufferFor(r.device, r.timestampCounterSet, capCount)
 	if buf == 0 {
 		return metalSampleBuf{}
 	}
@@ -155,6 +215,16 @@ func (r *gpuRender) releaseSampleBuffer(sb metalSampleBuf) {
 	}
 	r.samplePool = append(r.samplePool, sb)
 	r.samplePoolMu.Unlock()
+}
+
+func (r *gpuRender) drainSamplePool() {
+	r.samplePoolMu.Lock()
+	pool := r.samplePool
+	r.samplePool = nil
+	r.samplePoolMu.Unlock()
+	for _, sb := range pool {
+		sb.buf.Send(selRelease)
+	}
 }
 
 func (r *gpuRender) closeSamplePool() {

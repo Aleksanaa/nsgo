@@ -32,6 +32,14 @@ final class ShaderPicture {
 
     // The shader thread owns the copy program and each picture's textures.
     private static int copyProgram = -1, transformUniform, sizeUniform, vao;
+
+    /** Resets cached static GL handles when ShaderNode recreates its shared EGL context (GL thread only). */
+    static void resetGL() {
+        copyProgram = -1;
+        transformUniform = 0;
+        sizeUniform = 0;
+        vao = 0;
+    }
     private int framebuffer;
     private boolean attached;
     private final float[] transform = new float[16];

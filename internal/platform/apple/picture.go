@@ -25,9 +25,14 @@ type Picture struct {
 // draws. It reports whether it drew.
 func (p *Picture) Take(layer objc.ID, x, y, w, h, scale float64, hide objc.ID) bool {
 	pw, ph := int(math.Ceil(w*scale)), int(math.Ceil(h*scale))
-	if pw <= 0 || ph <= 0 || layer == 0 || !loadMetal() {
+	dev, _ := retainMetalDevice()
+	if pw <= 0 || ph <= 0 || layer == 0 || dev == 0 {
+		if dev != 0 {
+			dev.Send(selRelease)
+		}
 		return false
 	}
+	defer dev.Send(selRelease)
 	pw, ph = min(pw, maxPictureSide), min(ph, maxPictureSide)
 	if pw != p.w || ph != p.h || p.ctx == 0 {
 		p.Release()
@@ -39,7 +44,7 @@ func (p *Picture) Take(layer objc.ID, x, y, w, h, scale float64, hide objc.ID) b
 		}
 		desc := objc.ID(Class("MTLTextureDescriptor")).Send(
 			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(pw), uint(ph), false)
-		p.tex = mtlDevice.Send(sel("newTextureWithDescriptor:"), desc)
+		p.tex = dev.Send(sel("newTextureWithDescriptor:"), desc)
 		p.w, p.h = pw, ph
 	}
 	ctx := p.ctx

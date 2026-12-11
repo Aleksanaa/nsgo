@@ -11,12 +11,14 @@ import (
 	"strings"
 	"structs"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
 )
@@ -121,10 +123,18 @@ const (
 )
 
 var (
-	metalMu    sync.Mutex
-	metalTried bool
-	mtlDevice  objc.ID
-	mtlQueue   objc.ID
+	metalMu       sync.Mutex
+	metalTried    bool
+	metalLibTried bool
+	metalLib      uintptr
+	metalCreateFn func() objc.ID
+	mtlDevice     objc.ID
+	mtlQueue      objc.ID
+	mtlDeviceGen  atomic.Uint64
+	// metalObsOnce registers process-wide Metal device-removal observers once Metal loads.
+	metalObsOnce        sync.Once
+	metalDeviceObserver objc.ID
+	metalNotifToken     objc.ID
 	// pipelines are the programs compiled so far, by the program, which
 	// apps keep for their lives.
 	pipelines = map[*driver.ShaderProgram]*metalPipeline{}
@@ -134,37 +144,211 @@ var (
 	selObjectAtIndexedSubscript = sel("objectAtIndexedSubscript:")
 )
 
-// loadMetal loads Metal and makes the device and queue every shader view
-// shares, once; it reports whether the machine has a Metal device.
-func loadMetal() bool {
-	metalMu.Lock()
-	defer metalMu.Unlock()
-	if metalTried {
-		return mtlDevice != 0
+const metalDeviceWasRemovedName = "MTLDeviceWasRemovedNotification"
+
+func ensureMetalFrameworkLocked() bool {
+	if metalLibTried {
+		return metalCreateFn != nil
 	}
-	metalTried = true
+	metalLibTried = true
 	lib, err := loadOptional("/System/Library/Frameworks/Metal.framework/Metal")
 	if err != nil {
 		return false
 	}
+	metalLib = lib
 	var create func() objc.ID
 	purego.RegisterLibFunc(&create, lib, "MTLCreateSystemDefaultDevice")
-	mtlDevice = create()
-	if mtlDevice == 0 {
+	metalCreateFn = create
+	return true
+}
+
+// loadMetal loads Metal and makes the device and queue every shader view
+// shares, once; it reports whether the machine has a Metal device.
+func loadMetal() bool {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
 		return false
 	}
-	mtlQueue = mtlDevice.Send(sel("newCommandQueue"))
+	dev.Send(selRelease)
 	return true
+}
+
+// retainMetalDevice returns a retained reference to the active Metal device
+// and its monotonically increasing device generation, initializing Metal if needed.
+func retainMetalDevice() (objc.ID, uint64) {
+	metalMu.Lock()
+	if !metalTried {
+		metalTried = true
+		if ensureMetalFrameworkLocked() {
+			if dev := metalCreateFn(); dev != 0 {
+				mtlDevice = dev
+				mtlQueue = dev.Send(sel("newCommandQueue"))
+				mtlDeviceGen.Add(1)
+			}
+		}
+	}
+	dev := mtlDevice
+	gen := mtlDeviceGen.Load()
+	if dev != 0 {
+		dev.Send(selRetain)
+	}
+	hasLib := metalLib != 0
+	metalMu.Unlock()
+	if hasLib {
+		installMetalDeviceObservers()
+	}
+	return dev, gen
+}
+
+// retainMetalDeviceAndQueue returns retained references to the active Metal
+// device and shared command queue along with the device generation.
+func retainMetalDeviceAndQueue() (objc.ID, objc.ID, uint64) {
+	metalMu.Lock()
+	if !metalTried {
+		metalTried = true
+		if ensureMetalFrameworkLocked() {
+			if dev := metalCreateFn(); dev != 0 {
+				mtlDevice = dev
+				mtlQueue = dev.Send(sel("newCommandQueue"))
+				mtlDeviceGen.Add(1)
+			}
+		}
+	}
+	dev, queue := mtlDevice, mtlQueue
+	gen := mtlDeviceGen.Load()
+	if dev != 0 {
+		dev.Send(selRetain)
+	}
+	if queue != 0 {
+		queue.Send(selRetain)
+	}
+	hasLib := metalLib != 0
+	metalMu.Unlock()
+	if hasLib {
+		installMetalDeviceObservers()
+	}
+	return dev, queue, gen
+}
+
+// snapshotMetalDevice returns the current device pointer and generation without initializing Metal.
+func snapshotMetalDevice() (objc.ID, uint64) {
+	metalMu.Lock()
+	dev := mtlDevice
+	gen := mtlDeviceGen.Load()
+	metalMu.Unlock()
+	return dev, gen
+}
+
+// acquireOrRecreateMetalDevice rotates the shared Metal device when the current
+// generation still matches failedGen (or when no device is active), clearing
+// device-bound caches before publishing the new generation, and returns a
+// retained reference to the new device and generation.
+func acquireOrRecreateMetalDevice(failedGen uint64) (objc.ID, uint64) {
+	var oldDev, oldQueue objc.ID
+	metalMu.Lock()
+	curGen := mtlDeviceGen.Load()
+	if mtlDevice == 0 || (failedGen != 0 && curGen == failedGen) {
+		oldDev, oldQueue = mtlDevice, mtlQueue
+		mtlDevice, mtlQueue = 0, 0
+		clearMetalLibCache()
+		resetMetalTimestampCache()
+		resetMetalBlank()
+		resetCompressedCanvasPipeline()
+		if ensureMetalFrameworkLocked() {
+			if dev := metalCreateFn(); dev != 0 {
+				mtlDevice = dev
+				mtlQueue = dev.Send(sel("newCommandQueue"))
+			}
+		}
+		curGen = mtlDeviceGen.Add(1)
+	}
+	dev := mtlDevice
+	if dev != 0 {
+		dev.Send(selRetain)
+	}
+	hasLib := metalLib != 0
+	metalMu.Unlock()
+	if oldQueue != 0 {
+		oldQueue.Send(selRelease)
+	}
+	if oldDev != 0 {
+		oldDev.Send(selRelease)
+	}
+	if hasLib {
+		installMetalDeviceObservers()
+	}
+	return dev, curGen
+}
+
+// installMetalDeviceObservers observes Metal device removal both via macOS's
+// MTLCopyAllDevicesWithObserver (when available) and NSNotificationCenter's
+// MTLDeviceWasRemovedNotification.
+func installMetalDeviceObservers() {
+	metalObsOnce.Do(func() {
+		withPool(func() {
+			metalMu.Lock()
+			lib := metalLib
+			metalMu.Unlock()
+			if lib != 0 {
+				if _, err := purego.Dlsym(lib, "MTLCopyAllDevicesWithObserver"); err == nil {
+					var copyAll func(observer *objc.ID, handler objc.Block) objc.ID
+					purego.RegisterLibFunc(&copyAll, lib, "MTLCopyAllDevicesWithObserver")
+					handler := objcblock.New(func(_ objc.Block, dev, notifyName objc.ID) {
+						if notifyName != 0 && GoString(notifyName) == metalDeviceWasRemovedName {
+							onMetalDeviceWasRemoved(dev)
+						}
+					})
+					var obs objc.ID
+					devices := copyAll(&obs, handler)
+					metalDeviceObserver = obs
+					if devices != 0 {
+						devices.Send(selRelease)
+					}
+					handler.Release()
+				}
+			}
+			center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+			if center != 0 {
+				name := Global("/System/Library/Frameworks/Metal.framework/Metal", metalDeviceWasRemovedName)
+				if name == 0 {
+					name = NSString(metalDeviceWasRemovedName)
+				}
+				block := objcblock.New(func(_ objc.Block, note objc.ID) {
+					var removed objc.ID
+					if note != 0 {
+						removed = note.Send(sel("object"))
+					}
+					onMetalDeviceWasRemoved(removed)
+				})
+				// Use a nil queue so delivery is synchronous on the posting thread, working with or without a running main RunLoop.
+				metalNotifToken = center.Send(selAddObserver, name, objc.ID(0), objc.ID(0), block).Send(selRetain)
+				block.Release()
+			}
+		})
+	})
+}
+
+func onMetalDeviceWasRemoved(removedDev objc.ID) {
+	curDev, curGen := snapshotMetalDevice()
+	if curGen == 0 {
+		return
+	}
+	if removedDev != 0 && curDev != 0 && removedDev != curDev {
+		return
+	}
+	notifyMetalDeviceLost(curGen, driver.GPULostDeviceRemoved, metalDeviceWasRemovedName)
 }
 
 // NewShaderLayer returns a shader view's layer at scale pixels a point,
 // or nil where the machine has no Metal device: the view stays empty.
 func NewShaderLayer(scale float64) *ShaderLayer {
-	if !loadMetal() {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
 		return nil
 	}
+	defer dev.Send(selRelease)
 	layer := objc.ID(Class("CAMetalLayer")).Send(selNew)
-	layer.Send(sel("setDevice:"), mtlDevice)
+	layer.Send(sel("setDevice:"), dev)
 	layer.Send(sel("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
 	layer.Send(sel("setFramebufferOnly:"), true)
 	layer.Send(sel("setOpaque:"), false)
@@ -223,17 +407,20 @@ func (l *ShaderLayer) Draw(animated func(lanes []float64)) {
 	l.lanes[0], l.lanes[1], l.lanes[2] = l.w, l.h, l.scale
 	textures := make([]objc.ID, p.textures)
 	for i := range p.textures {
-		textures[i] = blankTexture()
 		if slot := l.shader.PictureSlot(i); slot >= 0 {
 			if pic := l.pictures[slot]; pic != nil && pic.tex != 0 {
 				textures[i] = pic.tex
+				textures[i].Send(selRetain)
 				l.lanes[3+2*i], l.lanes[4+2*i] = float64(pic.w), float64(pic.h)
+				continue
 			}
 		} else if i < len(l.textures) && l.textures[i] != 0 {
 			textures[i] = l.textures[i]
+			textures[i].Send(selRetain)
 			l.lanes[3+2*i], l.lanes[4+2*i] = l.sizes[i][0], l.sizes[i][1]
+			continue
 		}
-		textures[i].Send(sel("retain"))
+		textures[i] = retainBlankTexture()
 	}
 	if cap(l.buf) < p.size {
 		l.buf = make([]byte, p.size)
@@ -295,11 +482,13 @@ func (r *shaderRender) loop() {
 		}
 		if drawable != 0 && fresh {
 			cb := encodeShader(drawable, state, buf, textures)
-			cb.Send(sel("retain"))
-			if last != 0 {
-				last.Send(selRelease)
+			if cb != 0 {
+				cb.Send(selRetain)
+				if last != 0 {
+					last.Send(selRelease)
+				}
+				last = cb
 			}
-			last = cb
 		}
 		for _, t := range textures {
 			t.Send(selRelease)
@@ -311,20 +500,32 @@ func (r *shaderRender) loop() {
 // encodeShader draws state with the uniforms in buf into drawable,
 // presents it and returns the command buffer it committed.
 func encodeShader(drawable, state objc.ID, buf []byte, textures []objc.ID) objc.ID {
+	dev, queue, _ := retainMetalDeviceAndQueue()
+	if dev == 0 || queue == 0 {
+		if queue != 0 {
+			queue.Send(selRelease)
+		}
+		if dev != 0 {
+			dev.Send(selRelease)
+		}
+		return 0
+	}
+	defer dev.Send(selRelease)
+	defer queue.Send(selRelease)
 	pass := objc.ID(Class("MTLRenderPassDescriptor")).Send(sel("renderPassDescriptor"))
 	att := pass.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(0))
 	att.Send(sel("setTexture:"), drawable.Send(sel("texture")))
 	att.Send(sel("setLoadAction:"), uint(mtlLoadActionClear))
 	att.Send(sel("setStoreAction:"), uint(mtlStoreActionStore))
 	att.Send(sel("setClearColor:"), mtlClearColor{})
-	cb := mtlQueue.Send(sel("commandBuffer"))
+	cb := queue.Send(sel("commandBuffer"))
 	enc := cb.Send(sel("renderCommandEncoderWithDescriptor:"), pass)
 	enc.Send(sel("setRenderPipelineState:"), state)
 	var buffer objc.ID
 	if len(buf) <= mtlMaxBytes {
 		enc.Send(sel("setFragmentBytes:length:atIndex:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
 	} else {
-		buffer = mtlDevice.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
+		buffer = dev.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
 		enc.Send(sel("setFragmentBuffer:offset:atIndex:"), buffer, uint(0), uint(0))
 	}
 	for i, t := range textures {
@@ -403,9 +604,14 @@ func writePixels(t objc.ID, px *image.RGBA) {
 
 // pixelTexture returns a Metal texture of premultiplied RGBA, w by h, for the core's copies of an image's pixels, or 0.
 func pixelTexture(w, h int) objc.ID {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return 0
+	}
+	defer dev.Send(selRelease)
 	desc := objc.ID(Class("MTLTextureDescriptor")).Send(
 		sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatRGBA8Unorm), uint(w), uint(h), false)
-	return mtlDevice.Send(sel("newTextureWithDescriptor:"), desc)
+	return dev.Send(sel("newTextureWithDescriptor:"), desc)
 }
 
 // loadImage makes image i's texture once it loads.
@@ -446,6 +652,7 @@ var (
 	cgBitmapContextCreate  func(data uintptr, w, h, bits, row uintptr, space uintptr, info uint32) uintptr
 	cgBitmapContextGetData func(ctx uintptr) uintptr
 	bitmapsLoaded          sync.Once
+	blankMu                sync.Mutex
 	blank                  objc.ID
 )
 
@@ -475,9 +682,14 @@ func textureOf(image uintptr, w, h int) objc.ID {
 	}
 	defer Release(ctx)
 	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), image)
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return 0
+	}
+	defer dev.Send(selRelease)
 	desc := objc.ID(Class("MTLTextureDescriptor")).Send(
 		sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
-	t := mtlDevice.Send(sel("newTextureWithDescriptor:"), desc)
+	t := dev.Send(sel("newTextureWithDescriptor:"), desc)
 	if t == 0 {
 		return 0
 	}
@@ -486,17 +698,61 @@ func textureOf(image uintptr, w, h int) objc.ID {
 	return t
 }
 
-// blankTexture is a transparent pixel, which an image not loaded reads.
+// blankTexture is a transparent 1x1 pixel texture for unloaded images.
 func blankTexture() objc.ID {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return 0
+	}
+	defer dev.Send(selRelease)
+	blankMu.Lock()
+	defer blankMu.Unlock()
 	if blank == 0 {
 		desc := objc.ID(Class("MTLTextureDescriptor")).Send(
 			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(1), uint(1), false)
-		blank = mtlDevice.Send(sel("newTextureWithDescriptor:"), desc)
-		var px [4]byte
-		blank.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 1, H: 1, D: 1}, uint(0),
-			unsafe.Pointer(&px[0]), uint(4))
+		blank = dev.Send(sel("newTextureWithDescriptor:"), desc)
+		if blank != 0 {
+			var px [4]byte
+			blank.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 1, H: 1, D: 1}, uint(0),
+				unsafe.Pointer(&px[0]), uint(4))
+		}
 	}
 	return blank
+}
+
+// retainBlankTexture returns a retained transparent 1x1 texture for unloaded images.
+func retainBlankTexture() objc.ID {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return 0
+	}
+	defer dev.Send(selRelease)
+	blankMu.Lock()
+	defer blankMu.Unlock()
+	if blank == 0 {
+		desc := objc.ID(Class("MTLTextureDescriptor")).Send(
+			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(1), uint(1), false)
+		blank = dev.Send(sel("newTextureWithDescriptor:"), desc)
+		if blank != 0 {
+			var px [4]byte
+			blank.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 1, H: 1, D: 1}, uint(0),
+				unsafe.Pointer(&px[0]), uint(4))
+		}
+	}
+	if blank != 0 {
+		blank.Send(selRetain)
+	}
+	return blank
+}
+
+func resetMetalBlank() {
+	blankMu.Lock()
+	old := blank
+	blank = 0
+	blankMu.Unlock()
+	if old != 0 {
+		old.Send(selRelease)
+	}
 }
 
 func (l *ShaderLayer) unwait() {
@@ -573,8 +829,13 @@ func compileMetal(prog *driver.ShaderProgram) *metalPipeline {
 // metalPipelineState compiles src into a pipeline state, or returns
 // Metal's error.
 func metalPipelineState(src string) (objc.ID, string) {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return 0, "no Metal device"
+	}
+	defer dev.Send(selRelease)
 	var errObj objc.ID
-	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(src), objc.ID(0), unsafe.Pointer(&errObj))
+	lib := dev.Send(sel("newLibraryWithSource:options:error:"), NSString(src), objc.ID(0), unsafe.Pointer(&errObj))
 	if lib == 0 {
 		return 0, errorText(errObj)
 	}
@@ -589,7 +850,7 @@ func metalPipelineState(src string) (objc.ID, string) {
 	desc.Send(sel("setFragmentFunction:"), fragment)
 	desc.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(0)).Send(sel("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
 	errObj = 0
-	state := mtlDevice.Send(sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+	state := dev.Send(sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
 	if state == 0 {
 		return 0, errorText(errObj)
 	}

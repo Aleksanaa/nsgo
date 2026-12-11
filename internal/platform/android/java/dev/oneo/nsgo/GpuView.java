@@ -251,6 +251,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     /** Active GpuViews indexed by (surfaceId, viewId) so EXT_GPU_FRAME bypasses the UI thread. */
     private static final ConcurrentHashMap<Long, GpuView> activeViews = new ConcurrentHashMap<>();
 
+    static java.util.List<GpuView> snapshotActiveViews() {
+        return new java.util.ArrayList<>(activeViews.values());
+    }
+
     private static long viewKey(int surfaceId, int viewId) {
         return (((long) surfaceId) << 32) | (viewId & 0xffffffffL);
     }
@@ -458,6 +462,9 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     // GL-thread-only state.
     private SurfaceTexture activeSurfaceTexture;
     private EGLSurface eglSurface;
+    private int eglContextGen;
+    private boolean lostWasReady;
+    private int lostGeneration;
     private int width, height;
     private int generation;
     private boolean ready;
@@ -524,6 +531,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
 
     private void initSurface(SurfaceTexture texture, int w, int h, boolean retryOnLost) {
         if (destroyed || texture == null) return;
+        width = Math.max(w, 1);
+        height = Math.max(h, 1);
         if (ShaderNode.glFailed()) {
             emitError(generation, ERR_UNSUPPORTED, "OpenGL ES 3.0 context unavailable");
             return;
@@ -544,10 +553,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             int err = EGL14.eglGetError();
             EGL14.eglDestroySurface(display, s);
             if (err == EGL14.EGL_CONTEXT_LOST) {
-                ShaderNode.recreateContext();
-                emitDeviceLost(generation, LOST_RESET, "EGL_CONTEXT_LOST");
-                if (retryOnLost && !ShaderNode.glFailed()) {
-                    initSurface(texture, w, h, false);
+                if (retryOnLost) {
+                    ShaderNode.recreateContext(this);
+                } else {
+                    emitDeviceLost(generation, LOST_RESET, "EGL_CONTEXT_LOST");
                 }
             } else {
                 emitError(generation, ERR_FAILED, "eglMakeCurrent failed: 0x" + Integer.toHexString(err));
@@ -555,8 +564,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             return;
         }
         eglSurface = s;
-        width = Math.max(w, 1);
-        height = Math.max(h, 1);
+        eglContextGen = ShaderNode.eglGeneration();
         generation++;
         ready = true;
 
@@ -702,9 +710,14 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         EGLDisplay display = ShaderNode.eglDisplay();
         EGLContext context = ShaderNode.eglContext();
         if (display == null || context == null || context == EGL14.EGL_NO_CONTEXT) return;
+        if (eglContextGen != ShaderNode.eglGeneration()) {
+            handleContextLost();
+            return;
+        }
 
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
         int maxUnitUsed = 0;
+        boolean contextLost = false;
         try {
             in.readInt(); // surfaceId
             in.readInt(); // viewId
@@ -714,6 +727,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
 
             if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)) {
                 if (EGL14.eglGetError() == EGL14.EGL_CONTEXT_LOST) {
+                    contextLost = true;
                     handleContextLost();
                 }
                 return;
@@ -750,6 +764,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             if (present && eglSurface != null) {
                 if (!EGL14.eglSwapBuffers(display, eglSurface)) {
                     if (EGL14.eglGetError() == EGL14.EGL_CONTEXT_LOST) {
+                        contextLost = true;
                         handleContextLost();
                     }
                 }
@@ -758,7 +773,9 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             Log.w(TAG, "gpu: invalid frame payload", e);
             emitError(generation, ERR_FAILED, "invalid GPU frame: " + e.getMessage());
         } finally {
-            restoreSharedContextState(maxUnitUsed);
+            if (!contextLost) {
+                restoreSharedContextState(maxUnitUsed);
+            }
         }
     }
 
@@ -785,16 +802,39 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
     }
 
-    private void handleContextLost() {
-        int lostGen = generation;
-        ready = false;
+    /** Destroys this view's EGLSurface and clears retained GL object maps before eglTerminate (GL thread only). */
+    void onSharedContextLostBeforeTerminate(EGLDisplay display) {
+        lostWasReady = ready;
+        lostGeneration = generation;
+        EGLSurface s = eglSurface;
         eglSurface = null;
+        eglContextGen = 0;
+        ready = false;
         clearObjectMaps();
-        ShaderNode.recreateContext();
-        emitDeviceLost(lostGen, LOST_RESET, "EGL_CONTEXT_LOST");
+        if (s != null && display != null && display != EGL14.EGL_NO_DISPLAY) {
+            EGL14.eglDestroySurface(display, s);
+        }
+    }
+
+    /** Reports GPUEventDeviceLost if this view was ready before the shared context reset or triggered it (GL thread only). */
+    void emitSharedContextLost(boolean forceNotify) {
+        boolean notify = lostWasReady || forceNotify;
+        int lostGen = lostGeneration;
+        lostWasReady = false;
+        if (notify) {
+            emitDeviceLost(lostGen, LOST_RESET, "EGL_CONTEXT_LOST");
+        }
+    }
+
+    /** Recreates this view's EGLSurface on the new shared EGLContext and emits GPUEventDeviceReady (GL thread only). */
+    void onSharedContextRecreated() {
         if (!destroyed && activeSurfaceTexture != null && !ShaderNode.glFailed()) {
             initSurface(activeSurfaceTexture, Math.max(width, 1), Math.max(height, 1), false);
         }
+    }
+
+    private void handleContextLost() {
+        ShaderNode.recreateContext(this);
     }
 
     private void execResourceOp(DataInputStream in) throws IOException {

@@ -83,7 +83,10 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
     private static EGLConfig config;
     private static EGLSurface pictureSurface;
     private static int emptyPicture;
+    private static int contextGeneration;
     private static boolean failed;
+    /** Live ShaderNodes with an active SurfaceTexture, accessed only on the shared GL thread. */
+    private static final java.util.Set<ShaderNode> activeNodes = new java.util.LinkedHashSet<>();
 
     private Program program;
     private double[] lanes = new double[0], values;
@@ -135,6 +138,7 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
     int[] boundNodes = new int[0];
 
     // Shared with the GL thread under the node's lock.
+    private SurfaceTexture activeTexture;
     private EGLSurface surface;
     private int width, height;
     private ByteBuffer frame;
@@ -340,7 +344,7 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
         // Without the GL thread, none was linked.
         if (gone.isEmpty() || gl == null) return;
         gl.post(() -> {
-            if (failed) return;
+            if (failed || context == null) return;
             released.addAll(gone);
             // Without a surface, in the context alone where EGL allows it; else at the next draw.
             if (context.equals(EGL14.eglGetCurrentContext())
@@ -379,12 +383,16 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
 
     /** Makes the shared context current for texture uploads without a view surface. */
     static boolean pictureContext() {
-        if (failed) return false;
+        if (failed || display == null || context == null || context == EGL14.EGL_NO_CONTEXT) return false;
         // Uploads and blits can use a window's current context between draws.
         if (context.equals(EGL14.eglGetCurrentContext())) return true;
         if (pictureSurface == null) {
             pictureSurface = EGL14.eglCreatePbufferSurface(display, config,
                     new int[] {EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE}, 0);
+            if (pictureSurface == null || pictureSurface == EGL14.EGL_NO_SURFACE) {
+                pictureSurface = null;
+                return false;
+            }
         }
         return EGL14.eglMakeCurrent(display, pictureSurface, pictureSurface, context);
     }
@@ -404,24 +412,85 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
     /** Returns the shared EGL config with RGBA8 and depth buffer (GL thread only). */
     static EGLConfig eglConfig() { return config; }
 
+    /** Returns the monotonically increasing shared EGL context generation (GL thread only). */
+    static int eglGeneration() { return contextGeneration; }
+
     /** Reports whether initializing the shared OpenGL ES 3.0 context failed (GL thread only). */
     static boolean glFailed() { return failed; }
 
     /** Recreates the shared EGL context after EGL_CONTEXT_LOST (GL thread only). */
     static void recreateContext() {
-        if (display != null && display != EGL14.EGL_NO_DISPLAY) {
-            EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
-            if (context != null && context != EGL14.EGL_NO_CONTEXT) {
-                EGL14.eglDestroyContext(display, context);
+        recreateContext(null);
+    }
+
+    /**
+     * Recreates the shared EGL context after EGL_CONTEXT_LOST, tearing down every live
+     * GpuView and ShaderNode EGLSurface before eglTerminate, resetting all shared GL
+     * caches/programs, emitting GPUEventDeviceLost to all affected views, creating a
+     * fresh EGLContext with a bumped generation, and recreating surfaces for all live views.
+     */
+    static void recreateContext(GpuView triggerView) {
+        EGLDisplay oldDisplay = display;
+        EGLContext oldContext = context;
+        List<GpuView> views = GpuView.snapshotActiveViews();
+        List<ShaderNode> nodes = new ArrayList<>(activeNodes);
+
+        if (oldDisplay != null && oldDisplay != EGL14.EGL_NO_DISPLAY) {
+            EGL14.eglMakeCurrent(oldDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+        }
+
+        // Destroy every EGLSurface on oldDisplay BEFORE eglTerminate so no sibling retains a dead surface.
+        for (GpuView v : views) {
+            v.onSharedContextLostBeforeTerminate(oldDisplay);
+        }
+        for (ShaderNode n : nodes) {
+            n.onSharedContextLostBeforeTerminate(oldDisplay);
+        }
+        if (pictureSurface != null) {
+            if (oldDisplay != null && oldDisplay != EGL14.EGL_NO_DISPLAY) {
+                EGL14.eglDestroySurface(oldDisplay, pictureSurface);
             }
-            EGL14.eglTerminate(display);
+            pictureSurface = null;
+        }
+        emptyPicture = 0;
+
+        // Reset all cached GL program/UBO/VAO handles so shaders relink cleanly on the new context.
+        for (Program p : programs.values()) {
+            p.id = -1;
+            p.height = -1;
+            p.ubo = 0;
+            p.vao = 0;
+        }
+        released.clear();
+        CompressedCanvasBlitter.resetGL();
+        ShaderPicture.resetGL();
+
+        if (oldDisplay != null && oldDisplay != EGL14.EGL_NO_DISPLAY) {
+            if (oldContext != null && oldContext != EGL14.EGL_NO_CONTEXT) {
+                EGL14.eglDestroyContext(oldDisplay, oldContext);
+            }
+            EGL14.eglTerminate(oldDisplay);
         }
         display = null;
         context = null;
         config = null;
         failed = false;
-        CompressedCanvasBlitter.resetGL();
+
+        for (GpuView v : views) {
+            v.emitSharedContextLost(v == triggerView);
+        }
+
         makeContext();
+        if (failed) {
+            return;
+        }
+
+        for (ShaderNode n : nodes) {
+            n.onSharedContextRecreated();
+        }
+        for (GpuView v : views) {
+            v.onSharedContextRecreated();
+        }
     }
 
     private static void makeContext() {
@@ -461,16 +530,51 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
         }
         context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT,
                 new int[] {EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE}, 0);
-        failed = context == EGL14.EGL_NO_CONTEXT;
-        if (failed) Log.w(TAG, "shader: no OpenGL ES 3.0 context");
+        failed = context == null || context == EGL14.EGL_NO_CONTEXT;
+        if (failed) {
+            Log.w(TAG, "shader: no OpenGL ES 3.0 context");
+        } else {
+            contextGeneration++;
+        }
+    }
+
+    private void onSharedContextLostBeforeTerminate(EGLDisplay oldDisplay) {
+        EGLSurface s;
+        synchronized (this) {
+            s = surface;
+            surface = null;
+        }
+        shownGeneration = -1;
+        textures.clear();
+        for (int i = 0; i < pixelTextures.length; i++) {
+            pixelTextures[i] = 0;
+            uploaded[i] = null;
+        }
+        if (s != null && oldDisplay != null && oldDisplay != EGL14.EGL_NO_DISPLAY) {
+            EGL14.eglDestroySurface(oldDisplay, s);
+        }
+    }
+
+    private void onSharedContextRecreated() {
+        SurfaceTexture tex = activeTexture;
+        if (failed || tex == null || display == null || config == null) return;
+        EGLSurface s = EGL14.eglCreateWindowSurface(display, config, tex, new int[] {EGL14.EGL_NONE}, 0);
+        if (s == null || s == EGL14.EGL_NO_SURFACE) return;
+        synchronized (this) {
+            surface = s;
+        }
+        render();
     }
 
     @Override
     public void onSurfaceTextureAvailable(SurfaceTexture texture, int w, int h) {
         start();
         gl.post(() -> {
+            activeTexture = texture;
+            activeNodes.add(this);
             if (failed) return;
             EGLSurface s = EGL14.eglCreateWindowSurface(display, config, texture, new int[] {EGL14.EGL_NONE}, 0);
+            if (s == null || s == EGL14.EGL_NO_SURFACE) return;
             synchronized (this) {
                 surface = s;
             }
@@ -490,6 +594,8 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
         shownGeneration = -1;
         // The surface goes on the GL thread, then the texture with it.
         gl.post(() -> {
+            activeNodes.remove(this);
+            if (activeTexture == texture) activeTexture = null;
             EGLSurface s;
             synchronized (this) {
                 s = surface;
@@ -504,7 +610,8 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
                 // The textures go with it; images come back when it does.
                 boolean pixelTexture = false;
                 for (int t : pixelTextures) pixelTexture |= t != 0;
-                if ((!textures.isEmpty() || pixelTexture) && EGL14.eglMakeCurrent(display, s, s, context)) {
+                if ((!textures.isEmpty() || pixelTexture) && display != null && context != null
+                        && EGL14.eglMakeCurrent(display, s, s, context)) {
                     int[] ids = new int[textures.size()];
                     int i = 0;
                     for (int id : textures.values()) ids[i++] = id;
@@ -518,8 +625,10 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
                     pixelTextures[i] = 0;
                     uploaded[i] = null;
                 }
-                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
-                EGL14.eglDestroySurface(display, s);
+                if (display != null && display != EGL14.EGL_NO_DISPLAY) {
+                    EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                    EGL14.eglDestroySurface(display, s);
+                }
             }
             texture.release();
         });
@@ -578,7 +687,12 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
                     if ((required & (1 << i)) != 0 && (inputs[i] == null || inputs[i].texture == 0)) return;
                 }
             }
-            if (!EGL14.eglMakeCurrent(display, s, s, context)) return;
+            if (!EGL14.eglMakeCurrent(display, s, s, context)) {
+                if (EGL14.eglGetError() == EGL14.EGL_CONTEXT_LOST) {
+                    recreateContext();
+                }
+                return;
+            }
             deleteReleased();
             if (p.id == -1 && !link(p)) p.id = 0;
             GLES30.glViewport(0, 0, w, h);
@@ -625,7 +739,11 @@ final class ShaderNode extends TextureView implements TextureView.SurfaceTexture
                 GLES30.glBindVertexArray(p.vao);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
             }
-            if (EGL14.eglSwapBuffers(display, s) && inputs != null && p.id > 0 && shownGeneration != generation) {
+            if (!EGL14.eglSwapBuffers(display, s)) {
+                if (EGL14.eglGetError() == EGL14.EGL_CONTEXT_LOST) {
+                    recreateContext();
+                }
+            } else if (inputs != null && p.id > 0 && shownGeneration != generation) {
                 shownGeneration = generation;
                 post(() -> {
                     if (effectReady() && pictureShown != null) pictureShown.run();

@@ -59,7 +59,10 @@ func (r *gpuRender) acquireStagingChunk(needed uint) (metalStagingChunk, bool) {
 	r.stagingPoolMu.Unlock()
 
 	allocSize := max(alignUpUint(needed, 4096), uint(mtlStagingChunkSize))
-	buf := mtlDevice.Send(sel("newBufferWithLength:options:"), allocSize, uint(0))
+	if r.device == 0 {
+		return metalStagingChunk{}, false
+	}
+	buf := r.device.Send(sel("newBufferWithLength:options:"), allocSize, uint(0))
 	if buf == 0 {
 		return metalStagingChunk{}, false
 	}
@@ -92,6 +95,19 @@ func (r *gpuRender) releaseStagingChunks(chunks []metalStagingChunk) {
 	r.stagingPoolMu.Unlock()
 	for _, buf := range drop {
 		buf.Send(selRelease)
+	}
+}
+
+func (r *gpuRender) drainStagingPool() {
+	r.stagingPoolMu.Lock()
+	pool := r.stagingPool
+	r.stagingPool = nil
+	r.stagingPoolBytes = 0
+	r.stagingPoolMu.Unlock()
+	for _, ch := range pool {
+		if ch.buf != 0 {
+			ch.buf.Send(selRelease)
+		}
 	}
 }
 

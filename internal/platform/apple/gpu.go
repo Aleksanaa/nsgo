@@ -59,7 +59,11 @@ const maxFastBindGroups = 8
 func GPUSupported() bool { return loadMetal() }
 
 // gpuGenerations numbers the devices of every GPU layer, so a frame recorded for a released layer's device never runs on a later one's.
-var gpuGenerations atomic.Uint32
+var (
+	gpuGenerations atomic.Uint32
+	gpuRendersMu   sync.Mutex
+	gpuRenders     = map[*gpuRender]struct{}{}
+)
 
 // GPULayer is a gpu.View's Metal surface.
 type GPULayer struct {
@@ -71,17 +75,23 @@ type GPULayer struct {
 
 type gpuRender struct {
 	layer, queue objc.ID
+	device       objc.ID // retained MTLDevice for the current deviceGen
+	deviceGen    uint64  // shared Metal device generation this render is bound to
 	cfg          driver.GPUViewConfig
 	format       driver.GPUTextureFormat // the surface's color format
 	colorSpace   driver.GPUColorSpace    // the surface's negotiated color space
-	generation   uint32
+	generation   atomic.Uint32
 	emit         func(*driver.GPUEvent)
 	wake         chan struct{}
 	done         chan struct{}
 
-	mu      sync.Mutex
-	pending []gpuWork
-	closed  bool
+	mu          sync.Mutex
+	pending     []gpuWork
+	closed      bool
+	lossPending bool
+	lossDevGen  uint64
+	lossReason  driver.GPUDeviceLostReason
+	lossMsg     string
 	// inflight counts the command buffers committed whose completion handlers have not run.
 	inflight      sync.WaitGroup
 	width, height int // the surface's pixel size, which the main thread sets
@@ -221,6 +231,7 @@ func (r *gpuRender) newBindGroup(desc *driver.GPUBindGroupDesc) *gpuBindGroup {
 }
 
 type gpuPipeline struct {
+	device           objc.ID
 	desc             *driver.GPUPipelineDesc
 	vertex, fragment objc.ID // MTLFunctions
 	slots            []gpuBindingSlot
@@ -263,11 +274,13 @@ func (p *gpuPipeline) release() {
 
 // NewGPULayer makes a GPU view's layer on the main thread, or returns nil where the machine has no Metal device. emit reports the view's events from any goroutine.
 func NewGPULayer(cfg driver.GPUViewConfig, emit func(*driver.GPUEvent)) *GPULayer {
-	if !GPUSupported() {
+	dev, devGen := retainMetalDevice()
+	if dev == 0 {
 		return nil
 	}
-	queue := mtlDevice.Send(sel("newCommandQueue"))
+	queue := dev.Send(sel("newCommandQueue"))
 	if queue == 0 {
+		dev.Send(selRelease)
 		return nil
 	}
 	format, colorSpace, cgSpace, edr := resolveAppleGPUSurface(cfg)
@@ -275,7 +288,7 @@ func NewGPULayer(cfg driver.GPUViewConfig, emit func(*driver.GPUEvent)) *GPULaye
 		cfg.SampleCount = 1
 	}
 	layer := objc.ID(Class("CAMetalLayer")).Send(selNew)
-	layer.Send(sel("setDevice:"), mtlDevice)
+	layer.Send(sel("setDevice:"), dev)
 	layer.Send(sel("setPixelFormat:"), gpuPixelFormat(format))
 	// A presenting frame copies the surface into the drawable.
 	layer.Send(sel("setFramebufferOnly:"), false)
@@ -284,21 +297,22 @@ func NewGPULayer(cfg driver.GPUViewConfig, emit func(*driver.GPUEvent)) *GPULaye
 	if edr && objc.Send[bool](layer, sel("respondsToSelector:"), sel("setWantsExtendedDynamicRangeContent:")) {
 		layer.Send(sel("setWantsExtendedDynamicRangeContent:"), true)
 	}
-	r := newGPURender(layer, queue, cfg, format, colorSpace, emit)
+	r := newGPURender(dev, devGen, layer, queue, cfg, format, colorSpace, emit)
 	go r.loop()
 	return &GPULayer{Layer: layer, render: r}
 }
 
-// newGPURender makes the render of a device drawing on queue, which it owns, and presenting to layer, or to nothing when layer is 0.
-func newGPURender(layer, queue objc.ID, cfg driver.GPUViewConfig, format driver.GPUTextureFormat, colorSpace driver.GPUColorSpace, emit func(*driver.GPUEvent)) *gpuRender {
-	cs := metalTimestampCounterSet()
+// newGPURender makes the render of a device drawing on queue, which it owns (along with the retained dev), and presenting to layer, or to nothing when layer is 0.
+func newGPURender(dev objc.ID, devGen uint64, layer, queue objc.ID, cfg driver.GPUViewConfig, format driver.GPUTextureFormat, colorSpace driver.GPUColorSpace, emit func(*driver.GPUEvent)) *gpuRender {
+	cs := metalTimestampCounterSetFor(dev, devGen)
 	var calCPU, calGPU uint64
 	if cs != 0 {
-		calCPU, calGPU = sampleMetalTimestamps()
+		calCPU, calGPU = sampleMetalTimestampsFor(dev)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &gpuRender{
-		layer: layer, queue: queue, cfg: cfg, format: format, colorSpace: colorSpace, generation: gpuGenerations.Add(1), emit: emit,
+	r := &gpuRender{
+		layer: layer, queue: queue, device: dev, deviceGen: devGen,
+		cfg: cfg, format: format, colorSpace: colorSpace, emit: emit,
 		wake: make(chan struct{}, 1), done: make(chan struct{}),
 		sourceCtx: ctx, sourceCancel: cancel,
 		buffers: map[driver.GPUID]objc.ID{}, textures: map[driver.GPUID]*gpuTexture{}, samplers: map[driver.GPUID]objc.ID{},
@@ -306,6 +320,21 @@ func newGPURender(layer, queue objc.ID, cfg driver.GPUViewConfig, format driver.
 		pipelines:           map[driver.GPUID]*gpuPipeline{},
 		timestampCounterSet: cs, calCPU: calCPU, calGPU: calGPU,
 	}
+	r.generation.Store(gpuGenerations.Add(1))
+	registerGPURender(r)
+	return r
+}
+
+func registerGPURender(r *gpuRender) {
+	gpuRendersMu.Lock()
+	gpuRenders[r] = struct{}{}
+	gpuRendersMu.Unlock()
+}
+
+func unregisterGPURender(r *gpuRender) {
+	gpuRendersMu.Lock()
+	delete(gpuRenders, r)
+	gpuRendersMu.Unlock()
 }
 
 func resolveAppleGPUSurface(cfg driver.GPUViewConfig) (driver.GPUTextureFormat, driver.GPUColorSpace, uintptr, bool) {
@@ -362,7 +391,7 @@ func (l *GPULayer) Resize(w, h, scale float64) {
 	r.mu.Lock()
 	r.width, r.height = width, height
 	r.mu.Unlock()
-	ev := &driver.GPUEvent{Kind: driver.GPUEventResize, Generation: r.generation, Width: width, Height: height}
+	ev := &driver.GPUEvent{Kind: driver.GPUEventResize, Generation: r.generation.Load(), Width: width, Height: height}
 	if !l.ready {
 		l.ready = true
 		ev = r.readyEvent(width, height)
@@ -370,19 +399,19 @@ func (l *GPULayer) Resize(w, h, scale float64) {
 	r.emit(ev)
 }
 
-// metalCompressionFeatures queries the Metal device's block-compressed texture support.
-func metalCompressionFeatures() (bc, etc2, astc bool) {
-	if mtlDevice == 0 {
+// metalCompressionFeaturesFor queries dev's block-compressed texture support.
+func metalCompressionFeaturesFor(dev objc.ID) (bc, etc2, astc bool) {
+	if dev == 0 {
 		return false, false, false
 	}
-	if objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("supportsBCTextureCompression")) {
-		bc = objc.Send[bool](mtlDevice, sel("supportsBCTextureCompression"))
-	} else if objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("supportsFamily:")) {
-		bc = objc.Send[bool](mtlDevice, sel("supportsFamily:"), int(mtlGPUFamilyMac2))
+	if objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsBCTextureCompression")) {
+		bc = objc.Send[bool](dev, sel("supportsBCTextureCompression"))
+	} else if objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsFamily:")) {
+		bc = objc.Send[bool](dev, sel("supportsFamily:"), int(mtlGPUFamilyMac2))
 	}
-	if objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("supportsFamily:")) {
+	if objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsFamily:")) {
 		// MTLGPUFamilyApple2 (1002) and later guarantee ETC2 and ASTC LDR support (iOS, tvOS, Apple Silicon).
-		apple2 := objc.Send[bool](mtlDevice, sel("supportsFamily:"), int(mtlGPUFamilyApple2))
+		apple2 := objc.Send[bool](dev, sel("supportsFamily:"), int(mtlGPUFamilyApple2))
 		etc2 = apple2
 		astc = apple2
 	}
@@ -391,10 +420,15 @@ func metalCompressionFeatures() (bc, etc2, astc bool) {
 
 // appleSupportsCompressedFormat reports whether the system Metal device can sample f natively.
 func appleSupportsCompressedFormat(f driver.GPUTextureFormat) bool {
-	if !f.IsCompressed() || !loadMetal() {
+	if !f.IsCompressed() {
 		return false
 	}
-	bc, etc2, astc := metalCompressionFeatures()
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return false
+	}
+	defer dev.Send(selRelease)
+	bc, etc2, astc := metalCompressionFeaturesFor(dev)
 	return (driver.GPUFeatures{
 		TextureCompressionBC:   bc,
 		TextureCompressionETC2: etc2,
@@ -404,37 +438,48 @@ func appleSupportsCompressedFormat(f driver.GPUTextureFormat) bool {
 
 // readyEvent is the device's GPUEventDeviceReady for a surface of width by height pixels.
 func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
-	ev := &driver.GPUEvent{Kind: driver.GPUEventDeviceReady, Generation: r.generation, Width: width, Height: height, SurfaceFormat: r.format, SurfaceColorSpace: r.colorSpace}
+	r.mu.Lock()
+	dev := r.device
+	if dev != 0 {
+		dev.Send(selRetain)
+	}
+	hasTimestamps := r.timestampCounterSet != 0
+	gen := r.generation.Load()
+	r.mu.Unlock()
+	if dev != 0 {
+		defer dev.Send(selRelease)
+	}
+	ev := &driver.GPUEvent{Kind: driver.GPUEventDeviceReady, Generation: gen, Width: width, Height: height, SurfaceFormat: r.format, SurfaceColorSpace: r.colorSpace}
 	ev.Limits = driver.DefaultGPULimits()
 	ev.Limits.MaxTextureDimension2D = 8192
 	ev.Limits.MaxTextureDimension3D = 2048
-	bc, etc2, astc := metalCompressionFeatures()
+	bc, etc2, astc := metalCompressionFeaturesFor(dev)
 	ev.Features = driver.GPUFeatures{
 		StorageBuffers:         true,
 		MSAA4x:                 true,
 		Depth32Float:           true,
 		Anisotropy:             true,
-		TimestampQueries:       r.timestampCounterSet != 0,
+		TimestampQueries:       hasTimestamps,
 		Texture3D:              true,
 		ImportIOSurface:        true,
 		TextureCompressionBC:   bc,
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,
 	}
-	ev.Adapter = metalAdapter()
+	ev.Adapter = metalAdapterFor(dev)
 	ev.Adapter.API = driver.GPUAPIMetal
 	return ev
 }
 
-func metalAdapter() driver.GPUAdapterInfo {
-	if mtlDevice == 0 {
+func metalAdapterFor(dev objc.ID) driver.GPUAdapterInfo {
+	if dev == 0 {
 		return driver.GPUAdapterInfo{}
 	}
-	name := GoString(mtlDevice.Send(sel("name")))
+	name := GoString(dev.Send(sel("name")))
 	arch := ""
 	selArch := sel("architecture")
-	if MsgBool(mtlDevice, sel("respondsToSelector:"), uintptr(selArch)) {
-		if a := mtlDevice.Send(selArch); a != 0 {
+	if MsgBool(dev, sel("respondsToSelector:"), uintptr(selArch)) {
+		if a := dev.Send(selArch); a != 0 {
 			arch = GoString(a.Send(sel("name")))
 		}
 	}
@@ -475,7 +520,7 @@ func (r *gpuRender) submit(frame driver.GPUFrame) {
 		completeFrame(frame)
 		return
 	}
-	if frame.Generation != 0 && frame.Generation != r.generation {
+	if frame.Generation != 0 && frame.Generation != r.generation.Load() {
 		completeFrame(frame)
 		return
 	}
@@ -507,11 +552,14 @@ func (l *GPULayer) Release() {
 
 // close stops the render goroutine, which then lets every Metal resource go; frames not run yet are dropped as done.
 func (r *gpuRender) close() {
+	unregisterGPURender(r)
 	r.mu.Lock()
 	var dropped []gpuWork
 	if !r.closed {
 		r.closed = true
-		r.sourceCancel()
+		if r.sourceCancel != nil {
+			r.sourceCancel()
+		}
 		dropped, r.pending = r.pending, nil
 		close(r.wake)
 	}
@@ -535,59 +583,105 @@ func completeFrame(frame driver.GPUFrame) {
 }
 
 func (r *gpuRender) fail(code driver.GPUErrorCode, format string, args ...any) {
-	r.emit(&driver.GPUEvent{Kind: driver.GPUEventError, Generation: r.generation, ErrorCode: code, Message: fmt.Sprintf(format, args...)})
+	if r.emit == nil {
+		return
+	}
+	r.emit(&driver.GPUEvent{Kind: driver.GPUEventError, Generation: r.generation.Load(), ErrorCode: code, Message: fmt.Sprintf(format, args...)})
 }
 
-func (r *gpuRender) loop() {
-	defer close(r.done)
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	for range r.wake {
-		r.mu.Lock()
-		work := r.pending
-		r.pending = nil
+// notifyMetalDeviceLost fans out Metal device loss for failedDevGen to every live gpuRender,
+// and rotates the shared device immediately when no live render exists.
+func notifyMetalDeviceLost(failedDevGen uint64, reason driver.GPUDeviceLostReason, msg string) {
+	gpuRendersMu.Lock()
+	renders := make([]*gpuRender, 0, len(gpuRenders))
+	for r := range gpuRenders {
+		renders = append(renders, r)
+	}
+	gpuRendersMu.Unlock()
+	if len(renders) == 0 {
+		dev, _ := acquireOrRecreateMetalDevice(failedDevGen)
+		if dev != 0 {
+			dev.Send(selRelease)
+		}
+		return
+	}
+	for _, r := range renders {
+		r.notifyDeviceLost(failedDevGen, reason, msg)
+	}
+}
+
+// notifyDeviceLost marks r for device-loss teardown and recovery on its render goroutine,
+// draining any queued stale frames immediately so their OnComplete fences never stall.
+func (r *gpuRender) notifyDeviceLost(failedDevGen uint64, reason driver.GPUDeviceLostReason, msg string) {
+	if r == nil {
+		return
+	}
+	var dropped []gpuWork
+	r.mu.Lock()
+	if r.closed || (failedDevGen != 0 && r.deviceGen > failedDevGen) {
 		r.mu.Unlock()
-		for i, w := range work {
-			r.mu.Lock()
-			closed := r.closed
-			r.mu.Unlock()
-			if closed {
-				// close found these frames taken already, so they are released here.
-				for _, rest := range work[i:] {
-					if rest.done != nil {
-						close(rest.done)
-					} else if rest.fn != nil {
-						rest.fn(false)
-					} else {
-						completeFrame(rest.frame)
-					}
-				}
-				break
-			}
+		return
+	}
+	if !r.lossPending || failedDevGen > r.lossDevGen {
+		r.lossPending = true
+		r.lossDevGen = failedDevGen
+		r.lossReason = reason
+		r.lossMsg = msg
+	}
+	// Drain queued frames and async upload callbacks while keeping barrier waiters intact.
+	if len(r.pending) > 0 {
+		kept := r.pending[:0]
+		for _, w := range r.pending {
 			if w.done != nil {
-				r.inflight.Wait()
-				close(w.done)
-				continue
-			}
-			pool := poolPush()
-			if w.fn != nil {
-				w.fn(true)
+				kept = append(kept, w)
 			} else {
-				r.run(w.frame)
+				dropped = append(dropped, w)
 			}
-			poolPop(pool)
+		}
+		r.pending = kept
+	}
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+	r.mu.Unlock()
+	for _, w := range dropped {
+		if w.fn != nil {
+			w.fn(false)
+		} else {
+			completeFrame(w.frame)
 		}
 	}
-	pool := poolPush()
-	defer poolPop(pool)
-	r.sourceWG.Wait()
-	if r.last != 0 {
-		r.last.Send(sel("waitUntilCompleted"))
-		r.last.Send(selRelease)
+}
+
+func (r *gpuRender) takePendingLoss() (bool, uint64, driver.GPUDeviceLostReason, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.lossPending || r.closed {
+		return false, 0, 0, ""
 	}
-	r.inflight.Wait()
-	r.closeSamplePool()
-	r.closeStagingPool()
+	r.lossPending = false
+	return true, r.lossDevGen, r.lossReason, r.lossMsg
+}
+
+func (r *gpuRender) isClosed() bool {
+	r.mu.Lock()
+	closed := r.closed
+	r.mu.Unlock()
+	return closed
+}
+
+// releaseResources releases all Metal objects owned by r. When closing is true,
+// staging and sample pools are closed permanently; during device-loss recovery
+// they are drained and kept open for the recreated device.
+func (r *gpuRender) releaseResources(closing bool) {
+	if closing {
+		r.closeSamplePool()
+		r.closeStagingPool()
+	} else {
+		r.drainSamplePool()
+		r.drainStagingPool()
+	}
 	for _, b := range r.buffers {
 		b.Send(selRelease)
 	}
@@ -612,10 +706,226 @@ func (r *gpuRender) loop() {
 		}
 	}
 	r.surface, r.msaa, r.depth = nil, nil, nil
+	r.freshColor, r.freshDepth = true, true
+	if r.queue != 0 {
+		r.queue.Send(selRelease)
+		r.queue = 0
+	}
+	r.mu.Lock()
+	oldDev := r.device
+	oldCS := r.timestampCounterSet
+	r.device = 0
+	r.timestampCounterSet = 0
+	r.calCPU, r.calGPU = 0, 0
+	r.mu.Unlock()
+	if oldCS != 0 {
+		oldCS.Send(selRelease)
+	}
+	if oldDev != 0 {
+		oldDev.Send(selRelease)
+	}
+}
+
+// recoverDevice runs on r's render goroutine to tear down stale Metal resources,
+// emit GPUEventDeviceLost, recreate the shared device / queue / layer binding,
+// bump the view's generation, and emit GPUEventDeviceReady.
+func (r *gpuRender) recoverDevice(failedDevGen uint64, reason driver.GPUDeviceLostReason, msg string) {
+	r.mu.Lock()
+	if r.closed || (failedDevGen != 0 && r.deviceGen > failedDevGen) {
+		r.mu.Unlock()
+		return
+	}
+	oldCancel := r.sourceCancel
+	r.mu.Unlock()
+
+	if oldCancel != nil {
+		oldCancel()
+	}
+	r.sourceWG.Wait()
+	if r.last != 0 {
+		r.last.Send(sel("waitUntilCompleted"))
+		r.last.Send(selRelease)
+		r.last = 0
+	}
+	r.inflight.Wait()
+
+	// Drain any frames queued while waiting for in-flight work to finish.
+	var dropped []gpuWork
+	r.mu.Lock()
+	if len(r.pending) > 0 {
+		kept := r.pending[:0]
+		for _, w := range r.pending {
+			if w.done != nil {
+				kept = append(kept, w)
+			} else {
+				dropped = append(dropped, w)
+			}
+		}
+		r.pending = kept
+	}
+	r.mu.Unlock()
+	for _, w := range dropped {
+		if w.fn != nil {
+			w.fn(false)
+		} else {
+			completeFrame(w.frame)
+		}
+	}
+
+	lostGen := r.generation.Load()
+	r.releaseResources(false)
+
+	if r.isClosed() {
+		return
+	}
+	if r.emit != nil {
+		r.emit(&driver.GPUEvent{
+			Kind:       driver.GPUEventDeviceLost,
+			Generation: lostGen,
+			LostReason: reason,
+			Message:    msg,
+		})
+	}
+	if r.isClosed() {
+		return
+	}
+
+	newDev, newDevGen := acquireOrRecreateMetalDevice(failedDevGen)
+	if newDev == 0 {
+		r.mu.Lock()
+		r.deviceGen = newDevGen
+		r.mu.Unlock()
+		return
+	}
+	newQueue := newDev.Send(sel("newCommandQueue"))
+	if newQueue == 0 {
+		newDev.Send(selRelease)
+		r.mu.Lock()
+		r.deviceGen = newDevGen
+		r.mu.Unlock()
+		return
+	}
+	if r.layer != 0 {
+		WithoutAnimation(func() {
+			r.layer.Send(sel("setDevice:"), newDev)
+		})
+	}
+	cs := metalTimestampCounterSetFor(newDev, newDevGen)
+	var calCPU, calGPU uint64
+	if cs != 0 {
+		calCPU, calGPU = sampleMetalTimestampsFor(newDev)
+	}
+	newCtx, newCancel := context.WithCancel(context.Background())
+	newGen := gpuGenerations.Add(1)
+
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		newCancel()
+		if cs != 0 {
+			cs.Send(selRelease)
+		}
+		newQueue.Send(selRelease)
+		newDev.Send(selRelease)
+		return
+	}
+	r.device = newDev
+	r.deviceGen = newDevGen
+	r.queue = newQueue
+	r.timestampCounterSet = cs
+	r.calCPU, r.calGPU = calCPU, calGPU
+	r.sourceCtx, r.sourceCancel = newCtx, newCancel
+	r.generation.Store(newGen)
+	width, height := r.width, r.height
+	r.mu.Unlock()
+
+	if width > 0 && height > 0 && r.emit != nil {
+		r.emit(r.readyEvent(width, height))
+	}
+}
+
+func (r *gpuRender) loop() {
+	defer func() {
+		unregisterGPURender(r)
+		close(r.done)
+	}()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	for range r.wake {
+		if ok, failedDevGen, reason, msg := r.takePendingLoss(); ok {
+			pool := poolPush()
+			r.recoverDevice(failedDevGen, reason, msg)
+			poolPop(pool)
+		}
+		r.mu.Lock()
+		work := r.pending
+		r.pending = nil
+		r.mu.Unlock()
+		for i, w := range work {
+			r.mu.Lock()
+			closed := r.closed
+			r.mu.Unlock()
+			if closed {
+				// close found these frames taken already, so they are released here.
+				for _, rest := range work[i:] {
+					if rest.done != nil {
+						close(rest.done)
+					} else if rest.fn != nil {
+						rest.fn(false)
+					} else {
+						completeFrame(rest.frame)
+					}
+				}
+				break
+			}
+			if ok, failedDevGen, reason, msg := r.takePendingLoss(); ok {
+				// Complete stale frames in this batch before tearing down, then unblock barriers after recovery.
+				var barriers []chan struct{}
+				for _, rest := range work[i:] {
+					if rest.done != nil {
+						barriers = append(barriers, rest.done)
+					} else if rest.fn != nil {
+						rest.fn(false)
+					} else {
+						completeFrame(rest.frame)
+					}
+				}
+				pool := poolPush()
+				r.recoverDevice(failedDevGen, reason, msg)
+				poolPop(pool)
+				for _, ch := range barriers {
+					close(ch)
+				}
+				break
+			}
+			if w.done != nil {
+				r.inflight.Wait()
+				close(w.done)
+				continue
+			}
+			pool := poolPush()
+			if w.fn != nil {
+				w.fn(true)
+			} else {
+				r.run(w.frame)
+			}
+			poolPop(pool)
+		}
+	}
+	pool := poolPush()
+	defer poolPop(pool)
+	r.sourceWG.Wait()
+	if r.last != 0 {
+		r.last.Send(sel("waitUntilCompleted"))
+		r.last.Send(selRelease)
+		r.last = 0
+	}
+	r.inflight.Wait()
+	r.releaseResources(true)
 	if r.layer != 0 {
 		r.layer.Send(selRelease)
+		r.layer = 0
 	}
-	r.queue.Send(selRelease)
 }
 
 // Metal's enumerations, as MTLPixelFormat, MTLTextureType and the others name them.
@@ -654,17 +964,20 @@ const (
 	mtlTextureUsageRenderTarget = 4
 	mtlStorageModePrivate       = 2
 
-	mtlLoadActionLoad                = 1
-	mtlStoreActionDontCare           = 0
-	mtlStoreActionMultisampleResolve = 2
-	mtlStoreActionStoreAndResolve    = 3
-	mtlCommandBufferStatusCompleted  = 4
-	mtlCommandBufferStatusError      = 5
-	mtlCommandBufferErrorOutOfMemory = 8
-	mtlVertexStepFunctionPerVertex   = 1
-	mtlVertexStepFunctionPerInstance = 2
-	mtlSamplerMipFilterNearest       = 1 // MTLSamplerMipFilter has NotMipmapped first
-	mtlReadbackAlignment             = 256
+	mtlLoadActionLoad                  = 1
+	mtlStoreActionDontCare             = 0
+	mtlStoreActionMultisampleResolve   = 2
+	mtlStoreActionStoreAndResolve      = 3
+	mtlCommandBufferStatusCompleted    = 4
+	mtlCommandBufferStatusError        = 5
+	mtlCommandBufferErrorTimeout       = 2
+	mtlCommandBufferErrorBlacklisted   = 4
+	mtlCommandBufferErrorOutOfMemory   = 8
+	mtlCommandBufferErrorDeviceRemoved = 11
+	mtlVertexStepFunctionPerVertex     = 1
+	mtlVertexStepFunctionPerInstance   = 2
+	mtlSamplerMipFilterNearest         = 1 // MTLSamplerMipFilter has NotMipmapped first
+	mtlReadbackAlignment               = 256
 )
 
 func gpuPixelFormat(f driver.GPUTextureFormat) uint {
@@ -731,7 +1044,10 @@ func gpuCompare(c driver.GPUCompareFunc, undefined uint) uint {
 	return uint(c) - 1
 }
 
-func gpuNewTexture(desc driver.GPUTextureDesc) objc.ID {
+func gpuNewTexture(dev objc.ID, desc driver.GPUTextureDesc) objc.ID {
+	if dev == 0 {
+		return 0
+	}
 	d := objc.ID(Class("MTLTextureDescriptor")).Send(selNew)
 	defer d.Send(selRelease)
 	kind, layers := uint(mtlTextureType2D), uint(1)
@@ -765,10 +1081,13 @@ func gpuNewTexture(desc driver.GPUTextureDesc) objc.ID {
 	d.Send(sel("setUsage:"), usage)
 	// Uploads and readbacks blit through buffers, so no texture needs the CPU.
 	d.Send(sel("setStorageMode:"), uint(mtlStorageModePrivate))
-	return mtlDevice.Send(sel("newTextureWithDescriptor:"), d)
+	return dev.Send(sel("newTextureWithDescriptor:"), d)
 }
 
-func gpuNewSampler(s *driver.GPUSamplerDesc) objc.ID {
+func gpuNewSampler(dev objc.ID, s *driver.GPUSamplerDesc) objc.ID {
+	if dev == 0 {
+		return 0
+	}
 	d := objc.ID(Class("MTLSamplerDescriptor")).Send(selNew)
 	defer d.Send(selRelease)
 	d.Send(sel("setMinFilter:"), uint(s.MinFilter))
@@ -786,7 +1105,7 @@ func gpuNewSampler(s *driver.GPUSamplerDesc) objc.ID {
 	if s.MaxAnisotropy > 1 {
 		d.Send(sel("setMaxAnisotropy:"), uint(min(s.MaxAnisotropy, 16)))
 	}
-	return mtlDevice.Send(sel("newSamplerStateWithDescriptor:"), d)
+	return dev.Send(sel("newSamplerStateWithDescriptor:"), d)
 }
 
 type compiledMetalPipeline struct {
@@ -937,10 +1256,11 @@ func compileMetalPipeline(p *driver.GPUPipelineDesc) (compiledMetalPipeline, err
 	}, nil
 }
 
-// mtlLibCache caches compiled MTLLibrary handles process-wide on the singleton mtlDevice by SHA-256 of MSL source so repeated pipelines and devices avoid invoking Metal's source compiler again.
+// mtlLibCache caches compiled MTLLibrary handles process-wide on the active Metal device and generation by SHA-256 of MSL source so repeated pipelines and devices avoid invoking Metal's source compiler again.
 var (
 	mtlLibCacheMu    sync.Mutex
 	mtlLibCacheDev   objc.ID
+	mtlLibCacheGen   uint64
 	mtlLibCache      = map[[32]byte]objc.ID{}
 	mtlLibCacheOrder [][32]byte
 	selRetain        = sel("retain")
@@ -948,16 +1268,38 @@ var (
 
 const mtlLibCacheMaxEntries = 256
 
-func gpuGetMetalLibrary(source string) (objc.ID, error) {
+func clearMetalLibCache() {
+	mtlLibCacheMu.Lock()
+	var old []objc.ID
+	for k, lib := range mtlLibCache {
+		if lib != 0 {
+			old = append(old, lib)
+		}
+		delete(mtlLibCache, k)
+	}
+	mtlLibCacheOrder = nil
+	mtlLibCacheDev = 0
+	mtlLibCacheGen = 0
+	mtlLibCacheMu.Unlock()
+	for _, lib := range old {
+		lib.Send(selRelease)
+	}
+}
+
+func gpuGetMetalLibrary(dev objc.ID, devGen uint64, source string) (objc.ID, error) {
+	if dev == 0 {
+		return 0, fmt.Errorf("no active Metal device")
+	}
 	key := sha256.Sum256([]byte(source))
 	mtlLibCacheMu.Lock()
-	if mtlLibCacheDev != mtlDevice {
+	if mtlLibCacheDev != dev || mtlLibCacheGen != devGen {
 		for k, lib := range mtlLibCache {
 			lib.Send(selRelease)
 			delete(mtlLibCache, k)
 		}
 		mtlLibCacheOrder = nil
-		mtlLibCacheDev = mtlDevice
+		mtlLibCacheDev = dev
+		mtlLibCacheGen = devGen
 	}
 	if cached, ok := mtlLibCache[key]; ok && cached != 0 {
 		cached.Send(selRetain)
@@ -967,13 +1309,13 @@ func gpuGetMetalLibrary(source string) (objc.ID, error) {
 	mtlLibCacheMu.Unlock()
 
 	var errObj objc.ID
-	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(source), objc.ID(0), unsafe.Pointer(&errObj))
+	lib := dev.Send(sel("newLibraryWithSource:options:error:"), NSString(source), objc.ID(0), unsafe.Pointer(&errObj))
 	if lib == 0 {
 		return 0, fmt.Errorf("%s", errorText(errObj))
 	}
 
 	mtlLibCacheMu.Lock()
-	if mtlLibCacheDev == mtlDevice {
+	if mtlLibCacheDev == dev && mtlLibCacheGen == devGen {
 		if _, exists := mtlLibCache[key]; !exists {
 			if len(mtlLibCacheOrder) >= mtlLibCacheMaxEntries {
 				evict := mtlLibCacheOrder[0]
@@ -992,12 +1334,12 @@ func gpuGetMetalLibrary(source string) (objc.ID, error) {
 	return lib, nil
 }
 
-func gpuLoadMetalBinaryArchive(data []byte) objc.ID {
-	if len(data) == 0 || mtlDevice == 0 {
+func gpuLoadMetalBinaryArchive(dev objc.ID, data []byte) objc.ID {
+	if len(data) == 0 || dev == 0 {
 		return 0
 	}
 	cls := Class("MTLBinaryArchiveDescriptor")
-	if cls == 0 || !objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("newBinaryArchiveWithDescriptor:error:")) {
+	if cls == 0 || !objc.Send[bool](dev, sel("respondsToSelector:"), sel("newBinaryArchiveWithDescriptor:error:")) {
 		return 0
 	}
 	tmp, err := os.CreateTemp("", "nsgo-mtl-archive-*.metallib")
@@ -1021,15 +1363,15 @@ func gpuLoadMetalBinaryArchive(data []byte) objc.ID {
 	url := objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(tmpPath))
 	desc.Send(sel("setUrl:"), url)
 	var errObj objc.ID
-	return mtlDevice.Send(sel("newBinaryArchiveWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+	return dev.Send(sel("newBinaryArchiveWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
 }
 
-func gpuSaveMetalBinaryArchive(pipeDesc objc.ID) []byte {
-	if pipeDesc == 0 || mtlDevice == 0 {
+func gpuSaveMetalBinaryArchive(dev objc.ID, pipeDesc objc.ID) []byte {
+	if pipeDesc == 0 || dev == 0 {
 		return nil
 	}
 	cls := Class("MTLBinaryArchiveDescriptor")
-	if cls == 0 || !objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("newBinaryArchiveWithDescriptor:error:")) {
+	if cls == 0 || !objc.Send[bool](dev, sel("respondsToSelector:"), sel("newBinaryArchiveWithDescriptor:error:")) {
 		return nil
 	}
 	desc := objc.ID(cls).Send(selNew)
@@ -1038,7 +1380,7 @@ func gpuSaveMetalBinaryArchive(pipeDesc objc.ID) []byte {
 	}
 	defer desc.Send(selRelease)
 	var errObj objc.ID
-	archive := mtlDevice.Send(sel("newBinaryArchiveWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+	archive := dev.Send(sel("newBinaryArchiveWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
 	if archive == 0 {
 		return nil
 	}
@@ -1066,18 +1408,21 @@ func gpuSaveMetalBinaryArchive(pipeDesc objc.ID) []byte {
 	return data
 }
 
-func gpuNewPipeline(p *driver.GPUPipelineDesc) (*gpuPipeline, error) {
+func gpuNewPipeline(dev objc.ID, devGen uint64, p *driver.GPUPipelineDesc) (*gpuPipeline, error) {
+	if dev == 0 {
+		return nil, fmt.Errorf("no active Metal device")
+	}
 	compiled, err := compileMetalPipeline(p)
 	if err != nil {
 		return nil, err
 	}
-	vsLib, err := gpuGetMetalLibrary(compiled.vertexSource)
+	vsLib, err := gpuGetMetalLibrary(dev, devGen, compiled.vertexSource)
 	if err != nil {
 		return nil, err
 	}
 	defer vsLib.Send(selRelease)
 
-	gp := &gpuPipeline{desc: p, slots: compiled.slots, states: map[uint]objc.ID{}}
+	gp := &gpuPipeline{device: dev, desc: p, slots: compiled.slots, states: map[uint]objc.ID{}}
 	gp.indexSlots()
 	gp.vertex = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.vertexEntry))
 	hasFrag := compiled.fragmentEntry != ""
@@ -1085,7 +1430,7 @@ func gpuNewPipeline(p *driver.GPUPipelineDesc) (*gpuPipeline, error) {
 		if compiled.sharedSource {
 			gp.fragment = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
 		} else {
-			fsLib, err := gpuGetMetalLibrary(compiled.fragmentSource)
+			fsLib, err := gpuGetMetalLibrary(dev, devGen, compiled.fragmentSource)
 			if err != nil {
 				gp.release()
 				return nil, err
@@ -1104,7 +1449,7 @@ func gpuNewPipeline(p *driver.GPUPipelineDesc) (*gpuPipeline, error) {
 		d.Send(sel("setDepthCompareFunction:"), gpuCompare(ds.DepthCompare, 1))
 		d.Send(sel("setDepthWriteEnabled:"), ds.DepthWrite)
 	}
-	gp.depthState = mtlDevice.Send(sel("newDepthStencilStateWithDescriptor:"), d)
+	gp.depthState = dev.Send(sel("newDepthStencilStateWithDescriptor:"), d)
 	d.Send(selRelease)
 	return gp, nil
 }
@@ -1175,7 +1520,7 @@ func (p *gpuPipeline) state(depth uint) (objc.ID, error) {
 	if p.desc != nil && p.desc.BlobCache != nil && p.desc.CacheKey != "" {
 		blobKey = fmt.Sprintf("%s_d%d", p.desc.CacheKey, depth)
 		if data, ok := p.desc.BlobCache.GetBackendBlob(blobKey, "metal"); ok && len(data) > 0 {
-			if archive = gpuLoadMetalBinaryArchive(data); archive != 0 {
+			if archive = gpuLoadMetalBinaryArchive(p.device, data); archive != 0 {
 				defer archive.Send(selRelease)
 				arr := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), archive)
 				d.Send(sel("setBinaryArchives:"), arr)
@@ -1183,19 +1528,19 @@ func (p *gpuPipeline) state(depth uint) (objc.ID, error) {
 		}
 	}
 	var errObj objc.ID
-	s := mtlDevice.Send(sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
+	s := p.device.Send(sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
 	if s == 0 && archive != 0 {
 		// Stale or incompatible binary archive: retry cleanly without it.
 		d.Send(sel("setBinaryArchives:"), objc.ID(0))
 		errObj = 0
-		s = mtlDevice.Send(sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
+		s = p.device.Send(sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
 		archive = 0
 	}
 	if s == 0 {
 		return 0, fmt.Errorf("%s", errorText(errObj))
 	}
 	if archive == 0 && blobKey != "" && p.desc != nil && p.desc.BlobCache != nil {
-		if data := gpuSaveMetalBinaryArchive(d); len(data) > 0 {
+		if data := gpuSaveMetalBinaryArchive(p.device, d); len(data) > 0 {
 			_ = p.desc.BlobCache.PutBackendBlob(blobKey, "metal", data)
 		}
 	}
@@ -1312,6 +1657,10 @@ func (f *frameRun) staging(data []byte, align uint) (objc.ID, uint) {
 
 // run executes one frame: its resource operations, then its copies and passes in recorded encoder order, then presents the surface.
 func (r *gpuRender) run(frame driver.GPUFrame) {
+	if r.device == 0 || r.queue == 0 || (frame.Generation != 0 && frame.Generation != r.generation.Load()) {
+		completeFrame(frame)
+		return
+	}
 	r.mu.Lock()
 	width, height := r.width, r.height
 	r.mu.Unlock()
@@ -1360,7 +1709,7 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 		completeFrame(frame)
 	}
 	for _, rb := range f.readbacks {
-		ev := &driver.GPUEvent{Kind: driver.GPUEventReadback, Generation: r.generation, ReadbackID: rb.id, Message: rb.failure}
+		ev := &driver.GPUEvent{Kind: driver.GPUEventReadback, Generation: r.generation.Load(), ReadbackID: rb.id, Message: rb.failure}
 		switch {
 		case rb.failure != "":
 		case !ok:
@@ -1397,7 +1746,7 @@ func (r *gpuRender) sizeSurface(width, height int) {
 	r.surface, r.msaa, r.depth = nil, nil, nil
 	alloc := func(desc driver.GPUTextureDesc) *gpuTexture {
 		desc.Width, desc.Height, desc.Layers, desc.MipLevels = uint32(width), uint32(height), 1, 1
-		if o := gpuNewTexture(desc); o != 0 {
+		if o := gpuNewTexture(r.device, desc); o != 0 {
 			return &gpuTexture{object: o, desc: desc}
 		}
 		r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate the %dx%d surface", width, height)
@@ -1421,7 +1770,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 			return
 		}
 		size := max(op.Buffer.Size, uint64(len(op.Buffer.Data)), 4)
-		b := mtlDevice.Send(sel("newBufferWithLength:options:"), uint(size), uint(0))
+		b := r.device.Send(sel("newBufferWithLength:options:"), uint(size), uint(0))
 		if b == 0 {
 			r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate a %d-byte buffer", size)
 			return
@@ -1449,7 +1798,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		if op.Texture == nil {
 			return
 		}
-		o := gpuNewTexture(*op.Texture)
+		o := gpuNewTexture(r.device, *op.Texture)
 		if o == 0 {
 			r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate a %dx%d texture", op.Texture.Width, op.Texture.Height)
 			return
@@ -1462,7 +1811,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		if op.External == nil {
 			return
 		}
-		o, err := importTexture(op.External)
+		o, err := importTexture(r.device, op.External)
 		if err != nil {
 			r.fail(driver.GPUErrorInvalidDescriptor, "%v", err)
 			return
@@ -1491,7 +1840,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		if op.Sampler == nil {
 			return
 		}
-		r.replace(r.samplers, op.ID, gpuNewSampler(op.Sampler))
+		r.replace(r.samplers, op.ID, gpuNewSampler(r.device, op.Sampler))
 	case driver.GPUOpDestroySampler:
 		r.samplers[op.ID].Send(selRelease)
 		delete(r.samplers, op.ID)
@@ -1515,7 +1864,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		if op.Pipeline == nil {
 			return
 		}
-		p, err := gpuNewPipeline(op.Pipeline)
+		p, err := gpuNewPipeline(r.device, r.deviceGen, op.Pipeline)
 		if err != nil {
 			r.fail(driver.GPUErrorShaderCompile, "Metal could not compile pipeline %q: %v", op.Pipeline.Label, err)
 			return
@@ -1716,7 +2065,7 @@ func (r *gpuRender) readTexture(f *frameRun, op *driver.GPUResourceOp) {
 	}
 	rb.row, rb.rows = uint(reg.Width)*uint(t.desc.Format.BytesPerPixel()), uint(reg.Height)
 	rb.stride = (rb.row + mtlReadbackAlignment - 1) &^ (mtlReadbackAlignment - 1)
-	rb.buffer = mtlDevice.Send(sel("newBufferWithLength:options:"), rb.stride*rb.rows, uint(0))
+	rb.buffer = r.device.Send(sel("newBufferWithLength:options:"), rb.stride*rb.rows, uint(0))
 	if rb.buffer == 0 {
 		rb.failure = "Metal could not allocate the readback buffer"
 		return
@@ -2265,6 +2614,38 @@ func (r *gpuRender) present(f *frameRun) {
 	f.cb.Send(sel("presentDrawable:"), drawable)
 }
 
+// metalCommandBufferLostReason maps fatal Metal command buffer errors to a GPUDeviceLostReason.
+func metalCommandBufferLostReason(errCode uintptr) (driver.GPUDeviceLostReason, bool) {
+	switch errCode {
+	case mtlCommandBufferErrorDeviceRemoved:
+		return driver.GPULostDeviceRemoved, true
+	case mtlCommandBufferErrorBlacklisted, mtlCommandBufferErrorTimeout:
+		return driver.GPULostReset, true
+	default:
+		return driver.GPULostUnknown, false
+	}
+}
+
+// handleCommandBufferError classifies a failed Metal command buffer error code,
+// triggering device-loss teardown and recovery for fatal device/hang errors or
+// emitting a non-fatal GPUEventError otherwise.
+func (r *gpuRender) handleCommandBufferError(gen uint32, devGen uint64, errCode uintptr, msg string) {
+	if reason, lost := metalCommandBufferLostReason(errCode); lost {
+		notifyMetalDeviceLost(devGen, reason, msg)
+		// Ensure standalone/unregistered test renders also recover idempotently.
+		r.notifyDeviceLost(devGen, reason, msg)
+		return
+	}
+	if r.emit == nil {
+		return
+	}
+	code := driver.GPUErrorFailed
+	if errCode == mtlCommandBufferErrorOutOfMemory {
+		code = driver.GPUErrorOutOfMemory
+	}
+	r.emit(&driver.GPUEvent{Kind: driver.GPUEventError, Generation: gen, ErrorCode: code, Message: msg})
+}
+
 // commit commits cb, reporting any GPU failure or pass timings once the GPU finishes it, and runs done, when set, afterwards.
 func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, timedPasses []gpuTimedPass, stagingChunks []metalStagingChunk) {
 	if len(timedPasses) == 0 && sampleBuf.buf != 0 {
@@ -2283,13 +2664,20 @@ func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, ti
 		}
 		return
 	}
-	cb.Send(sel("retain"))
-	gen, emit := r.generation, r.emit
+	cb.Send(selRetain)
+	gen, devGen, emit := r.generation.Load(), r.deviceGen, r.emit
+	dev := r.device
+	if dev != 0 {
+		dev.Send(selRetain)
+	}
 	baseCPU, baseGPU := r.calCPU, r.calGPU
 	r.inflight.Add(1)
 	var finishOnce sync.Once
 	finish := func() {
 		finishOnce.Do(func() {
+			if dev != 0 {
+				dev.Send(selRelease)
+			}
 			if sampleBuf.buf != 0 {
 				r.releaseSampleBuffer(sampleBuf)
 			}
@@ -2307,20 +2695,20 @@ func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, ti
 		status := buffer.Send(sel("status"))
 		if status == mtlCommandBufferStatusError {
 			err := buffer.Send(sel("error"))
-			code := driver.GPUErrorFailed
-			if err.Send(sel("code")) == mtlCommandBufferErrorOutOfMemory {
-				code = driver.GPUErrorOutOfMemory
+			var errCode uintptr
+			if err != 0 {
+				errCode = uintptr(err.Send(sel("code")))
 			}
-			emit(&driver.GPUEvent{Kind: driver.GPUEventError, Generation: gen, ErrorCode: code, Message: errorText(err)})
+			r.handleCommandBufferError(gen, devGen, errCode, errorText(err))
 			return
 		}
 		if status == mtlCommandBufferStatusCompleted && sampleBuf.buf != 0 && len(timedPasses) > 0 {
 			var timings []driver.GPUPassTiming
 			WithPool(func() {
-				nowCPU, nowGPU := sampleMetalTimestamps()
+				nowCPU, nowGPU := sampleMetalTimestampsFor(dev)
 				timings = resolveMetalPassTimings(sampleBuf, timedPasses, baseCPU, baseGPU, nowCPU, nowGPU)
 			})
-			if len(timings) > 0 {
+			if len(timings) > 0 && emit != nil {
 				emit(&driver.GPUEvent{Kind: driver.GPUEventPassTimings, Generation: gen, PassTimings: timings})
 			}
 		}

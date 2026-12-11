@@ -3,6 +3,7 @@
 package apple
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
@@ -75,24 +77,39 @@ func ensureVImage() bool {
 }
 
 func (r *gpuRender) startTextureSource(texID driver.GPUID, ts driver.GPUTextureSourceDesc) {
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return
+	}
+	srcCtx := r.sourceCtx
+	dev := r.device
+	if dev != 0 {
+		dev.Send(selRetain)
+	}
+	gen := r.generation.Load()
 	r.sourceWG.Add(1)
-	go r.loadTextureSource(texID, ts)
+	r.mu.Unlock()
+	go r.loadTextureSource(srcCtx, dev, gen, texID, ts)
 }
 
-func (r *gpuRender) loadTextureSource(texID driver.GPUID, ts driver.GPUTextureSourceDesc) {
+func (r *gpuRender) loadTextureSource(srcCtx context.Context, dev objc.ID, gen uint32, texID driver.GPUID, ts driver.GPUTextureSourceDesc) {
 	defer r.sourceWG.Done()
+	if dev != 0 {
+		defer dev.Send(selRelease)
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	pool := poolPush()
 	defer poolPop(pool)
 
 	emitErr := func(code driver.GPUErrorCode, imgErr, msg string) {
-		if r.sourceCtx.Err() != nil || ts.RequestID == 0 {
+		if srcCtx.Err() != nil || ts.RequestID == 0 {
 			return
 		}
 		r.emit(&driver.GPUEvent{
 			Kind:       driver.GPUEventTextureSource,
-			Generation: r.generation,
+			Generation: gen,
 			RequestID:  ts.RequestID,
 			TextureID:  texID,
 			ErrorCode:  code,
@@ -101,9 +118,9 @@ func (r *gpuRender) loadTextureSource(texID driver.GPUID, ts driver.GPUTextureSo
 		})
 	}
 
-	data, err := imageload.Load(r.sourceCtx, ts.Source, nil)
+	data, err := imageload.Load(srcCtx, ts.Source, nil)
 	if err != nil {
-		if r.sourceCtx.Err() != nil {
+		if srcCtx.Err() != nil {
 			return
 		}
 		errKind := driver.ImageNetwork
@@ -122,9 +139,9 @@ func (r *gpuRender) loadTextureSource(texID driver.GPUID, ts driver.GPUTextureSo
 			return
 		}
 	} else {
-		d, err := decode(r.sourceCtx, data, request{scale: 1, ratio: 1, still: true})
+		d, err := decode(srcCtx, data, request{scale: 1, ratio: 1, still: true})
 		if err != nil {
-			if r.sourceCtx.Err() != nil {
+			if srcCtx.Err() != nil {
 				return
 			}
 			emitErr(driver.GPUErrorFailed, driver.ImageDecode, err.Error())
@@ -168,7 +185,11 @@ func (r *gpuRender) loadTextureSource(texID driver.GPUID, ts driver.GPUTextureSo
 
 	rowBytes := uint(w * 4)
 	totalBytes := rowBytes * uint(h)
-	staging := mtlDevice.Send(sel("newBufferWithLength:options:"), totalBytes, uint(0))
+	if dev == 0 {
+		emitErr(driver.GPUErrorFailed, "", "apple: Metal device unavailable")
+		return
+	}
+	staging := dev.Send(sel("newBufferWithLength:options:"), totalBytes, uint(0))
 	if staging == 0 {
 		emitErr(driver.GPUErrorOutOfMemory, "", fmt.Sprintf("apple: Metal could not allocate %d-byte staging buffer", totalBytes))
 		return
@@ -201,10 +222,10 @@ func (r *gpuRender) loadTextureSource(texID driver.GPUID, ts driver.GPUTextureSo
 
 	enqueued := r.enqueue(gpuWork{fn: func(run bool) {
 		defer staging.Send(selRelease)
-		if !run {
+		if !run || srcCtx.Err() != nil || r.device != dev || r.queue == 0 || r.generation.Load() != gen {
 			return
 		}
-		o := gpuNewTexture(texDesc)
+		o := gpuNewTexture(r.device, texDesc)
 		if o == 0 {
 			emitErr(driver.GPUErrorOutOfMemory, "", fmt.Sprintf("Metal could not allocate a %dx%d texture", w, h))
 			return
@@ -227,7 +248,7 @@ func (r *gpuRender) loadTextureSource(texID driver.GPUID, ts driver.GPUTextureSo
 		if r.last != 0 {
 			r.last.Send(selRelease)
 		}
-		r.last = cmd.Send(sel("retain"))
+		r.last = cmd.Send(selRetain)
 
 		if old := r.textures[texID]; old != nil {
 			old.object.Send(selRelease)
@@ -237,7 +258,7 @@ func (r *gpuRender) loadTextureSource(texID driver.GPUID, ts driver.GPUTextureSo
 		if ts.RequestID != 0 {
 			r.emit(&driver.GPUEvent{
 				Kind:       driver.GPUEventTextureSource,
-				Generation: r.generation,
+				Generation: gen,
 				RequestID:  ts.RequestID,
 				TextureID:  texID,
 				Width:      w,

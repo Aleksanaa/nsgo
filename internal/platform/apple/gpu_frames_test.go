@@ -188,12 +188,12 @@ func TestGPURenderCloseAndDroppedFramesAlwaysComplete(t *testing.T) {
 	t.Run("close_drains_pending_and_rejects_new_and_mismatch", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		r := &gpuRender{
-			generation:   7,
 			wake:         make(chan struct{}, 1),
 			done:         make(chan struct{}),
 			sourceCtx:    ctx,
 			sourceCancel: cancel,
 		}
+		r.generation.Store(7)
 		var counts [5]atomic.Int32
 		// Mismatched generation completes immediately.
 		r.submit(driver.GPUFrame{Generation: 99, OnComplete: func() { counts[0].Add(1) }})
@@ -227,12 +227,12 @@ func TestGPURenderCloseAndDroppedFramesAlwaysComplete(t *testing.T) {
 	t.Run("close_while_loop_holds_batch", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		r := &gpuRender{
-			generation:   11,
 			wake:         make(chan struct{}, 1),
 			done:         make(chan struct{}),
 			sourceCtx:    ctx,
 			sourceCancel: cancel,
 		}
+		r.generation.Store(11)
 		entered := make(chan struct{})
 		release := make(chan struct{})
 		var counts [4]atomic.Int32

@@ -238,18 +238,30 @@ func renderCanvasPass(state objc.ID, w, h int, vertices []float32, count int, un
 }
 
 func encodeCanvasPass(state objc.ID, w, h int, vertices []float32, count int, uniforms []byte, textures []objc.ID) uintptr {
+	dev, queue, _ := retainMetalDeviceAndQueue()
+	if dev == 0 || queue == 0 {
+		if queue != 0 {
+			queue.Send(selRelease)
+		}
+		if dev != 0 {
+			dev.Send(selRelease)
+		}
+		return 0
+	}
+	defer dev.Send(selRelease)
+	defer queue.Send(selRelease)
 	desc := objc.ID(Class("MTLTextureDescriptor")).Send(
 		sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
 	const usageShaderRead, usageRenderTarget, storagePrivate = 1, 4, 2
 	desc.Send(sel("setUsage:"), uint(usageShaderRead|usageRenderTarget))
 	desc.Send(sel("setStorageMode:"), uint(storagePrivate))
-	target := mtlDevice.Send(sel("newTextureWithDescriptor:"), desc)
+	target := dev.Send(sel("newTextureWithDescriptor:"), desc)
 	if target == 0 {
 		return 0
 	}
 	defer target.Send(selRelease)
 	row := w * 4
-	out := mtlDevice.Send(sel("newBufferWithLength:options:"), uint(row*h), uint(0))
+	out := dev.Send(sel("newBufferWithLength:options:"), uint(row*h), uint(0))
 	if out == 0 {
 		return 0
 	}
@@ -260,7 +272,7 @@ func encodeCanvasPass(state objc.ID, w, h int, vertices []float32, count int, un
 	att.Send(sel("setLoadAction:"), uint(mtlLoadActionClear))
 	att.Send(sel("setStoreAction:"), uint(mtlStoreActionStore))
 	att.Send(sel("setClearColor:"), mtlClearColor{})
-	cb := mtlQueue.Send(sel("commandBuffer"))
+	cb := queue.Send(sel("commandBuffer"))
 	enc := cb.Send(sel("renderCommandEncoderWithDescriptor:"), pass)
 	enc.Send(sel("setRenderPipelineState:"), state)
 	vbytes := len(vertices) * 4
@@ -268,14 +280,14 @@ func encodeCanvasPass(state objc.ID, w, h int, vertices []float32, count int, un
 	if vbytes <= mtlMaxBytes {
 		enc.Send(sel("setVertexBytes:length:atIndex:"), unsafe.Pointer(&vertices[0]), uint(vbytes), uint(1))
 	} else {
-		vbuf = mtlDevice.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&vertices[0]), uint(vbytes), uint(0))
+		vbuf = dev.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&vertices[0]), uint(vbytes), uint(0))
 		enc.Send(sel("setVertexBuffer:offset:atIndex:"), vbuf, uint(0), uint(1))
 		defer vbuf.Send(selRelease)
 	}
 	if len(uniforms) <= mtlMaxBytes {
 		enc.Send(sel("setFragmentBytes:length:atIndex:"), unsafe.Pointer(&uniforms[0]), uint(len(uniforms)), uint(0))
 	} else {
-		ubuf = mtlDevice.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&uniforms[0]), uint(len(uniforms)), uint(0))
+		ubuf = dev.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&uniforms[0]), uint(len(uniforms)), uint(0))
 		enc.Send(sel("setFragmentBuffer:offset:atIndex:"), ubuf, uint(0), uint(0))
 		defer ubuf.Send(selRelease)
 	}
@@ -378,8 +390,13 @@ func compileCanvasMetal(prog *driver.ShaderProgram) *canvasPipeline {
 // canvasPipelineState compiles src into a pipeline state that blends
 // premultiplied colors source over, or returns Metal's error.
 func canvasPipelineState(src string) (objc.ID, string) {
+	dev, _ := retainMetalDevice()
+	if dev == 0 {
+		return 0, "no Metal device"
+	}
+	defer dev.Send(selRelease)
 	var errObj objc.ID
-	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(src), objc.ID(0), unsafe.Pointer(&errObj))
+	lib := dev.Send(sel("newLibraryWithSource:options:error:"), NSString(src), objc.ID(0), unsafe.Pointer(&errObj))
 	if lib == 0 {
 		return 0, errorText(errObj)
 	}
@@ -401,7 +418,7 @@ func canvasPipelineState(src string) (objc.ID, string) {
 	att.Send(sel("setDestinationRGBBlendFactor:"), uint(oneMinusSourceAlpha))
 	att.Send(sel("setDestinationAlphaBlendFactor:"), uint(oneMinusSourceAlpha))
 	errObj = 0
-	state := mtlDevice.Send(sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+	state := dev.Send(sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
 	if state == 0 {
 		return 0, errorText(errObj)
 	}

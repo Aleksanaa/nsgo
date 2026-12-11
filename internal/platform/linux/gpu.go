@@ -4,6 +4,7 @@ package linux
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"math"
 	"runtime"
@@ -31,6 +32,7 @@ type glGPUView struct {
 	surfaceFormat     driver.GPUTextureFormat
 	surfaceColorSpace driver.GPUColorSpace
 	colorCleanup      func()
+	resetStatus       func() uint32
 	hdrFBO            uint32
 	hdrTex            uint32
 	hdrW, hdrH        int
@@ -100,6 +102,10 @@ var (
 	glGetIntegerv                     func(pname uint32, data *int32)
 	glGetString                       func(name uint32) uintptr
 	glGetError                        func() uint32
+	glGetGraphicsResetStatus          func() uint32
+	glGetGraphicsResetStatusARB       func() uint32
+	glGetGraphicsResetStatusEXT       func() uint32
+	glGetGraphicsResetStatusKHR       func() uint32
 	glGenQueries                      func(n int32, ids *uint32)
 	glDeleteQueries                   func(n int32, ids *uint32)
 	glBeginQuery                      func(target, id uint32)
@@ -249,6 +255,10 @@ func loadGPUFuncs() bool {
 			opt(&glProgramParameteri, "glProgramParameteri")
 			opt(&glGetProgramBinary, "glGetProgramBinary")
 			opt(&glProgramBinary, "glProgramBinary")
+			opt(&glGetGraphicsResetStatus, "glGetGraphicsResetStatus")
+			opt(&glGetGraphicsResetStatusARB, "glGetGraphicsResetStatusARB")
+			opt(&glGetGraphicsResetStatusEXT, "glGetGraphicsResetStatusEXT")
+			opt(&glGetGraphicsResetStatusKHR, "glGetGraphicsResetStatusKHR")
 
 			if !ok {
 				log.Printf("nsgo: gpu: libepoxy lacks required OpenGL 3.3 / ES 3.0 functions")
@@ -903,19 +913,19 @@ func glAreaErrorString(area uintptr) string {
 	return goString((*gError)(cPointer(e)).message)
 }
 
-func (w *window) dispatchGPUError(id driver.NodeID, gen uint32, code driver.GPUErrorCode, msg string) {
-	if w.engine == nil || w.closing.Load() {
-		return
+// linuxDispatchGPUEvent sends a GPU event to w's engine; overridden in unit tests.
+var linuxDispatchGPUEvent = func(w *window, id driver.NodeID, ev *driver.GPUEvent) {
+	if w.engine != nil && !w.closing.Load() {
+		w.engine.Dispatch(driver.Event{Kind: driver.EventGPU, ID: id, Data: ev})
 	}
-	w.engine.Dispatch(driver.Event{
-		Kind: driver.EventGPU,
-		ID:   id,
-		Data: &driver.GPUEvent{
-			Kind:       driver.GPUEventError,
-			Generation: gen,
-			ErrorCode:  code,
-			Message:    msg,
-		},
+}
+
+func (w *window) dispatchGPUError(id driver.NodeID, gen uint32, code driver.GPUErrorCode, msg string) {
+	linuxDispatchGPUEvent(w, id, &driver.GPUEvent{
+		Kind:       driver.GPUEventError,
+		Generation: gen,
+		ErrorCode:  code,
+		Message:    msg,
 	})
 }
 
@@ -985,6 +995,7 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	g.surfaceFormat = surfFmt
 	g.surfaceColorSpace = surfCS
 	g.colorCleanup = colorCleanup
+	g.resetStatus = probeGLGraphicsResetStatus(api, es)
 
 	g.realized = true
 	g.hasRendered = false
@@ -1019,7 +1030,52 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 const (
 	gpuGLVendor   = 0x1F00
 	gpuGLRenderer = 0x1F01
+
+	gpuGLGuiltyContextReset   = 0x8253
+	gpuGLInnocentContextReset = 0x8254
+	gpuGLUnknownContextReset  = 0x8255
 )
+
+// probeGLGraphicsResetStatus resolves the context-supported glGetGraphicsResetStatus
+// entry point (OpenGL 4.5 / GLES 3.2 core, GL_KHR_robustness, GL_ARB_robustness, or
+// GL_EXT_robustness), returning nil when robustness reset queries are unsupported.
+func probeGLGraphicsResetStatus(api epoxyGL, es bool) func() uint32 {
+	major := api.GetIntegerv(gpuGLMajorVersion)
+	minor := api.GetIntegerv(gpuGLMinorVersion)
+	if glGetGraphicsResetStatus != nil {
+		if (!es && (major > 4 || (major == 4 && minor >= 5))) || (es && (major > 3 || (major == 3 && minor >= 2))) {
+			return glGetGraphicsResetStatus
+		}
+	}
+	if api.hasExtension("GL_KHR_robustness") {
+		if glGetGraphicsResetStatusKHR != nil {
+			return glGetGraphicsResetStatusKHR
+		}
+		if glGetGraphicsResetStatus != nil {
+			return glGetGraphicsResetStatus
+		}
+	}
+	if !es && glGetGraphicsResetStatusARB != nil && api.hasExtension("GL_ARB_robustness") {
+		return glGetGraphicsResetStatusARB
+	}
+	if es && glGetGraphicsResetStatusEXT != nil && api.hasExtension("GL_EXT_robustness") {
+		return glGetGraphicsResetStatusEXT
+	}
+	return nil
+}
+
+func glResetStatusMessage(status uint32) string {
+	switch status {
+	case gpuGLGuiltyContextReset:
+		return "GL graphics reset: guilty context reset (0x8253)"
+	case gpuGLInnocentContextReset:
+		return "GL graphics reset: innocent context reset (0x8254)"
+	case gpuGLUnknownContextReset:
+		return "GL graphics reset: unknown context reset (0x8255)"
+	default:
+		return fmt.Sprintf("GL graphics reset (0x%x)", status)
+	}
+}
 
 // glAPIName is the graphics API of a context that runs OpenGL ES when es is set.
 func glAPIName(es bool) string {
@@ -1134,6 +1190,48 @@ func gpuResizeCallback(area uintptr, width, height int32, data uintptr) {
 	}
 }
 
+// handleGPURenderError drains queued GPU frames, runs Wayland color-management
+// cleanup, clears dead GL state, and emits GPUEventDeviceLost (when realized)
+// or GPUEventError (before first realization).
+func (w *window) handleGPURenderError(v *view, g *glGPUView, msg string) {
+	frames := g.frames
+	g.frames = nil
+	completeGPUFrames(frames)
+	if g.colorCleanup != nil {
+		g.colorCleanup()
+		g.colorCleanup = nil
+	}
+	g.hasRendered = false
+	g.hdrFBO, g.hdrTex, g.hdrW, g.hdrH = 0, 0, 0, 0
+	g.resetStatus = nil
+	if g.realized {
+		g.realized = false
+		g.ctx = nil
+		linuxDispatchGPUEvent(w, v.id, &driver.GPUEvent{
+			Kind:       driver.GPUEventDeviceLost,
+			Generation: g.generation,
+			LostReason: driver.GPULostReset,
+			Message:    msg,
+		})
+	} else {
+		w.dispatchGPUError(v.id, g.generation, driver.GPUErrorUnsupported, msg)
+	}
+}
+
+// checkGPUGraphicsReset polls glGetGraphicsResetStatus (when supported by the
+// active context) and transitions the view to device-lost on a non-zero status.
+func (w *window) checkGPUGraphicsReset(v *view, g *glGPUView) bool {
+	if g.resetStatus == nil {
+		return false
+	}
+	status := g.resetStatus()
+	if status == 0 {
+		return false
+	}
+	w.handleGPURenderError(v, g, glResetStatusMessage(status))
+	return true
+}
+
 func gpuRenderCallback(area, context, data uintptr) uintptr {
 	w, v := nativeOf(data, area)
 	if v == nil || v.gpu == nil || v.gpu.area != area {
@@ -1141,29 +1239,7 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 	}
 	g := v.gpu
 	if msg := glAreaErrorString(area); msg != "" {
-		frames := g.frames
-		g.frames = nil
-		completeGPUFrames(frames)
-		if g.realized {
-			g.realized = false
-			if g.ctx != nil {
-				g.ctx = nil
-			}
-			if w.engine != nil && !w.closing.Load() {
-				w.engine.Dispatch(driver.Event{
-					Kind: driver.EventGPU,
-					ID:   v.id,
-					Data: &driver.GPUEvent{
-						Kind:       driver.GPUEventDeviceLost,
-						Generation: g.generation,
-						LostReason: driver.GPULostReset,
-						Message:    msg,
-					},
-				})
-			}
-		} else {
-			w.dispatchGPUError(v.id, g.generation, driver.GPUErrorUnsupported, msg)
-		}
+		w.handleGPURenderError(v, g, msg)
 		return 0
 	}
 	if !g.realized || g.ctx == nil {
@@ -1260,6 +1336,9 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 		g.ctx.gl.ClearColor(0, 0, 0, 0)
 		g.ctx.gl.Clear(gpuGLColorBufferBit)
 	}
+	if w.checkGPUGraphicsReset(v, g) {
+		return 0
+	}
 	return 1
 }
 
@@ -1279,6 +1358,7 @@ func gpuUnrealizeCallback(area, data uintptr) {
 		g.colorCleanup = nil
 	}
 	g.ctx = nil
+	g.resetStatus = nil
 	wasRealized := g.realized
 	g.realized = false
 	g.hasRendered = false
