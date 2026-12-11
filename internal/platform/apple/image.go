@@ -755,8 +755,11 @@ type ImageView struct {
 
 	image   uintptr // the CGImage shown, retained
 	shown   decoded // what image was decoded from
+	shownID uint64  // monotonic generation bumped each time shown changes
 	source  bool    // whether image is the source rather than the placeholder
 	reduced bool    // whether image is smaller than the source
+
+	frameAnim frameAnimState
 
 	load    int // numbers loads; an older load's results are dropped
 	cancel  context.CancelFunc
@@ -1038,6 +1041,7 @@ func (iv *ImageView) show(img decoded, source bool, fade time.Duration) {
 		img.alpha = nil
 	}
 	iv.image, iv.shown, iv.source = img.image, img, source && img.image != 0
+	iv.shownID++
 	iv.reduced = img.image != 0 && float64(cgImageGetWidth(img.image)) < img.width
 	iv.render(fade)
 }
@@ -1101,9 +1105,14 @@ func (iv *ImageView) render(fade time.Duration) {
 		target.Send(sel("setMinificationFilter:"), NSString(filter))
 		target.Send(sel("setMagnificationFilter:"), NSString(filter))
 		target.Send(selSetContents, iv.image)
-		target.Send(selRemoveAnimationForKey, NSString("nsgoFrames"))
-		if len(iv.shown.frames) > 1 && iv.tint == 0 {
-			target.Send(selAddAnimation, frameAnimation(&iv.shown), NSString("nsgoFrames"))
+		if removeFrom, add := iv.frameAnim.sync(target, iv.shownID, len(iv.shown.frames) > 1 && iv.tint == 0); removeFrom != 0 || add {
+			key := NSString(frameAnimationKey)
+			if removeFrom != 0 {
+				removeFrom.Send(selRemoveAnimationForKey, key)
+			}
+			if add {
+				target.Send(selAddAnimation, frameAnimation(&iv.shown), key)
+			}
 		}
 		target.Send(selSetContentsGravity, NSString("resize"))
 		scale := iv.shown.scale
@@ -1166,15 +1175,48 @@ func (iv *ImageView) Close() {
 	}
 	iv.load++
 	iv.closed = true
+	if removeFrom, _ := iv.frameAnim.sync(0, 0, false); removeFrom != 0 {
+		removeFrom.Send(selRemoveAnimationForKey, NSString(frameAnimationKey))
+	}
 	iv.shown.release()
 	iv.image, iv.shown = 0, decoded{}
+	iv.shownID++
 	if iv.mask != 0 {
 		iv.mask.Send(selRelease)
 		iv.mask = 0
 	}
 }
 
+const frameAnimationKey = "nsgoFrames"
+
 var selRemoveAnimationForKey = sel("removeAnimationForKey:")
+
+// frameAnimState tracks which layer currently holds the frameAnimationKey
+// CAKeyframeAnimation and which decoded image generation it plays.
+type frameAnimState struct {
+	layer   objc.ID
+	shownID uint64
+}
+
+// sync updates s for the desired animation attachment on target and reports
+// which layer (if any) must have frameAnimationKey removed and whether a new
+// animation must be added to target.
+func (s *frameAnimState) sync(target objc.ID, shownID uint64, animate bool) (removeFrom objc.ID, add bool) {
+	if !animate || target == 0 {
+		if s.layer != 0 {
+			removeFrom = s.layer
+			*s = frameAnimState{}
+		}
+		return removeFrom, false
+	}
+	if s.layer == target && s.shownID == shownID {
+		return 0, false
+	}
+	removeFrom = s.layer
+	s.layer = target
+	s.shownID = shownID
+	return removeFrom, true
+}
 
 // frameAnimation plays an animated image's frames on its layer's contents,
 // each for its delay: a discrete keyframe animation, which Core Animation

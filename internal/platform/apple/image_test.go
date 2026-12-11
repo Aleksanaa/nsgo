@@ -16,6 +16,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
+	"runtime"
 	"testing"
 	"time"
 
@@ -885,4 +886,241 @@ func BenchmarkImageViewRecycleHotReload(b *testing.B) {
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(blankFlashes)/float64(b.N), "blank-flashes/op")
+}
+
+func TestFrameAnimStateSync(t *testing.T) {
+	const (
+		layerA objc.ID = 0x1001
+		layerB objc.ID = 0x1002
+		layerC objc.ID = 0x1003
+	)
+	var s frameAnimState
+
+	// Idle with animate=false is a no-op.
+	if rem, add := s.sync(layerA, 0, false); rem != 0 || add {
+		t.Fatalf("idle sync(false) = (%#x, %v), want (0, false)", rem, add)
+	}
+	// Zero target with animate=true is a no-op.
+	if rem, add := s.sync(0, 1, true); rem != 0 || add {
+		t.Fatalf("zero target sync(true) = (%#x, %v), want (0, false)", rem, add)
+	}
+	// First animated attachment adds without removing.
+	if rem, add := s.sync(layerA, 1, true); rem != 0 || !add {
+		t.Fatalf("first attach = (%#x, %v), want (0, true)", rem, add)
+	}
+	// Repeated sync for same layer and generation does nothing (Layout/SetStyle/Configure fast path).
+	if rem, add := s.sync(layerA, 1, true); rem != 0 || add {
+		t.Fatalf("steady-state sync = (%#x, %v), want (0, false)", rem, add)
+	}
+	// New generation on same layer removes old and adds new.
+	if rem, add := s.sync(layerA, 2, true); rem != layerA || !add {
+		t.Fatalf("new generation = (%#x, %v), want (%#x, true)", rem, add, layerA)
+	}
+	// Target layer switch removes from previous layer and adds to new layer.
+	if rem, add := s.sync(layerB, 2, true); rem != layerA || !add {
+		t.Fatalf("layer switch = (%#x, %v), want (%#x, true)", rem, add, layerA)
+	}
+	// Disabling animation (e.g. non-zero tint switching target to mask layerC)
+	// removes from previously animated layerB, not layerC.
+	if rem, add := s.sync(layerC, 2, false); rem != layerB || add {
+		t.Fatalf("disable after layerB = (%#x, %v), want (%#x, false)", rem, add, layerB)
+	}
+	// Subsequent disabled syncs are no-ops.
+	if rem, add := s.sync(layerC, 2, false); rem != 0 || add {
+		t.Fatalf("repeated disable = (%#x, %v), want (0, false)", rem, add)
+	}
+	// Re-enabling attaches again without removing.
+	if rem, add := s.sync(layerA, 2, true); rem != 0 || !add {
+		t.Fatalf("re-enable = (%#x, %v), want (0, true)", rem, add)
+	}
+	// Teardown removes from the active layer and resets state.
+	if rem, add := s.sync(0, 0, false); rem != layerA || add {
+		t.Fatalf("teardown = (%#x, %v), want (%#x, false)", rem, add, layerA)
+	}
+	if rem, add := s.sync(0, 0, false); rem != 0 || add {
+		t.Fatalf("second teardown = (%#x, %v), want (0, false)", rem, add)
+	}
+}
+
+func TestImageViewFrameAnimationStability(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer host.Send(selRelease)
+	iv := NewImageView(host)
+	defer iv.Close()
+
+	loaded := false
+	iv.Dispatch = func(ev driver.Event) {
+		if ev.Kind == driver.EventLoadEnd {
+			loaded = true
+		}
+	}
+	waitLoad := func() {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for !loaded {
+			runMain()
+			if !loaded {
+				if time.Now().After(deadline) {
+					t.Fatal("timed out waiting for animated image load")
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+	animOn := func(layer objc.ID) objc.ID {
+		if layer == 0 {
+			return 0
+		}
+		return layer.Send(sel("animationForKey:"), NSString(frameAnimationKey))
+	}
+	frameCount := func(anim objc.ID) int {
+		if anim == 0 {
+			return 0
+		}
+		return objc.Send[int](anim.Send(sel("values")), sel("count"))
+	}
+
+	gif4 := makeAnimatedGIF(t, 32, 32, 4)
+	src1 := driver.ImageSource{Data: gif4}
+	loaded = false
+	iv.Configure(&driver.ImageConfig{Source: src1, ResizeMode: driver.Contain})
+	iv.Layout(CGSize{Width: 64, Height: 64})
+	iv.Start(1)
+	waitLoad()
+
+	anim1 := animOn(iv.picture)
+	if anim1 == 0 {
+		t.Fatal("expected nsgoFrames animation on picture layer after loading animated GIF")
+	}
+	if got := frameCount(anim1); got != 4 {
+		t.Fatalf("initial animation frame count = %d, want 4", got)
+	}
+
+	// Layout changes must not remove or re-add nsgoFrames.
+	iv.Layout(CGSize{Width: 120, Height: 80})
+	iv.Layout(CGSize{Width: 64, Height: 64})
+	if after := animOn(iv.picture); after != anim1 {
+		t.Fatalf("Layout restarted nsgoFrames animation: got %#x, want %#x", after, anim1)
+	}
+
+	// SetStyle without toggling tint across zero/non-zero must not restart nsgoFrames.
+	iv.SetStyle(&driver.ViewStyle{CornerRadius: 12, ContinuousCorners: true})
+	iv.SetStyle(&driver.ViewStyle{CornerRadius: 0})
+	if after := animOn(iv.picture); after != anim1 {
+		t.Fatalf("SetStyle (tint == 0) restarted nsgoFrames animation: got %#x, want %#x", after, anim1)
+	}
+
+	// Configure with the same source must not remove or re-add nsgoFrames.
+	iv.Configure(&driver.ImageConfig{Source: src1, ResizeMode: driver.Cover})
+	iv.Configure(&driver.ImageConfig{Source: src1, ResizeMode: driver.Contain, Position: driver.ObjectPosition{X: driver.PositionAxis{FromEnd: true}}})
+	iv.Start(1)
+	if after := animOn(iv.picture); after != anim1 {
+		t.Fatalf("Configure (same source) restarted nsgoFrames animation: got %#x, want %#x", after, anim1)
+	}
+
+	// Applying a non-zero tint must remove nsgoFrames from picture and not attach it to mask.
+	iv.SetStyle(&driver.ViewStyle{TintColor: driver.RGBA(0xff0000, 1)})
+	if got := animOn(iv.picture); got != 0 {
+		t.Fatalf("non-zero tint left nsgoFrames attached to picture: %#x", got)
+	}
+	if iv.mask == 0 {
+		t.Fatal("expected mask layer when non-zero tint is active")
+	}
+	if got := animOn(iv.mask); got != 0 {
+		t.Fatalf("non-zero tint attached nsgoFrames to mask: %#x", got)
+	}
+
+	// Changing between non-zero tints and laying out keeps nsgoFrames absent.
+	iv.SetStyle(&driver.ViewStyle{TintColor: driver.RGBA(0x0000ff, 1)})
+	iv.Layout(CGSize{Width: 80, Height: 80})
+	if animOn(iv.picture) != 0 || animOn(iv.mask) != 0 {
+		t.Fatal("non-zero tint update unexpectedly attached nsgoFrames")
+	}
+
+	// Clearing tint back to 0 re-attaches nsgoFrames, and subsequent Layout keeps it stable.
+	iv.SetStyle(&driver.ViewStyle{TintColor: 0})
+	animRestored := animOn(iv.picture)
+	if animRestored == 0 {
+		t.Fatal("clearing tint did not restore nsgoFrames animation")
+	}
+	if got := frameCount(animRestored); got != 4 {
+		t.Fatalf("restored animation frame count = %d, want 4", got)
+	}
+	iv.Layout(CGSize{Width: 96, Height: 96})
+	if after := animOn(iv.picture); after != animRestored {
+		t.Fatalf("Layout after restoring tint restarted nsgoFrames: got %#x, want %#x", after, animRestored)
+	}
+
+	// Replacing with a new animated source replaces nsgoFrames with the new animation.
+	gif6 := makeAnimatedGIF(t, 32, 32, 6)
+	src2 := driver.ImageSource{Data: gif6}
+	loaded = false
+	iv.Configure(&driver.ImageConfig{Source: src2, ResizeMode: driver.Contain})
+	iv.Start(1)
+	waitLoad()
+	anim2 := animOn(iv.picture)
+	if anim2 == 0 || anim2 == animRestored {
+		t.Fatalf("new animated source did not replace nsgoFrames: got %#x (prev %#x)", anim2, animRestored)
+	}
+	if got := frameCount(anim2); got != 6 {
+		t.Fatalf("new animated source frame count = %d, want 6", got)
+	}
+
+	// Direct swap between two decoded animated images (e.g. quiet redecode) replaces nsgoFrames.
+	gif3 := makeAnimatedGIF(t, 32, 32, 3)
+	d3, err := decode(context.Background(), gif3, request{scale: 1, ratio: 1})
+	if err != nil {
+		t.Fatalf("decode(gif3): %v", err)
+	}
+	iv.show(d3, true, 0)
+	anim3 := animOn(iv.picture)
+	if anim3 == 0 || anim3 == anim2 {
+		t.Fatalf("direct animated swap did not replace nsgoFrames: got %#x (prev %#x)", anim3, anim2)
+	}
+	if got := frameCount(anim3); got != 3 {
+		t.Fatalf("direct swap frame count = %d, want 3", got)
+	}
+
+	// Replacing with a still image removes nsgoFrames.
+	still := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	iv.Configure(&driver.ImageConfig{Source: driver.ImageSource{Pixels: still}, ResizeMode: driver.Contain})
+	iv.Start(1)
+	if got := animOn(iv.picture); got != 0 {
+		t.Fatalf("still image left nsgoFrames attached: %#x", got)
+	}
+
+	// Clearing the image removes nsgoFrames.
+	d4, err := decode(context.Background(), gif4, request{scale: 1, ratio: 1})
+	if err != nil {
+		t.Fatalf("decode(gif4): %v", err)
+	}
+	iv.show(d4, true, 0)
+	if animOn(iv.picture) == 0 {
+		t.Fatal("expected nsgoFrames before clear")
+	}
+	iv.Configure(&driver.ImageConfig{})
+	iv.Start(1)
+	if got := animOn(iv.picture); got != 0 {
+		t.Fatalf("clearing image left nsgoFrames attached: %#x", got)
+	}
+
+	// Close removes nsgoFrames on teardown.
+	host2 := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer host2.Send(selRelease)
+	iv2 := NewImageView(host2)
+	dClose, err := decode(context.Background(), gif4, request{scale: 1, ratio: 1})
+	if err != nil {
+		t.Fatalf("decode(gif4) for Close: %v", err)
+	}
+	iv2.show(dClose, true, 0)
+	if animOn(iv2.picture) == 0 {
+		t.Fatal("expected nsgoFrames before Close")
+	}
+	iv2.Close()
+	if got := animOn(iv2.picture); got != 0 {
+		t.Fatalf("Close left nsgoFrames attached: %#x", got)
+	}
 }
