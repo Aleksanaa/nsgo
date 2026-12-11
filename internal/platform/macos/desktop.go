@@ -4,6 +4,8 @@ package macos
 
 import (
 	"math"
+	"strings"
+	"unicode"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -1181,11 +1183,20 @@ func (s *surface) validateRoleMenuItem(item objc.ID, role driver.MenuRole) bool 
 	return true
 }
 
+// panelMenuKeyEvent holds the keyDown event currently being validated and
+// dispatched by performPanelMenuKeyEquivalent, so validateMenu's keyField and
+// roleWindow see it even when panel sendEvent: is invoked outside NSApp's run
+// loop. Only the main thread accesses it.
+var panelMenuKeyEvent objc.ID
+
 // keyField returns the window a key press looking for a menu item's key equivalent went to when a field or a web view in it has the keyboard focus, and 0 otherwise. The menu bar is the app's whichever surface set it, so the window is the key's own, any of the app's or AppKit's: the event's, else the key window, the main window, and the menu's own window while no window has the keyboard.
 func (s *surface) keyField() objc.ID {
 	const keyDown = 10 // NSEventTypeKeyDown
 	app := nsApp()
-	e := app.Send(sel("currentEvent"))
+	e := panelMenuKeyEvent
+	if e == 0 {
+		e = app.Send(sel("currentEvent"))
+	}
 	if e == 0 || objc.Send[uint](e, sel("type")) != keyDown {
 		return 0
 	}
@@ -1278,6 +1289,9 @@ func menuRoleChosen(self objc.ID, _ objc.SEL, item objc.ID) {
 func (s *surface) roleWindow() objc.ID {
 	app := nsApp()
 	w := app.Send(sel("keyWindow"))
+	if w == 0 && panelMenuKeyEvent != 0 {
+		w = panelMenuKeyEvent.Send(selWindow)
+	}
 	if w == 0 {
 		w = app.Send(sel("mainWindow"))
 	}
@@ -1305,4 +1319,207 @@ func dockMenuChosen(self objc.ID, _ objc.SEL, item objc.ID) {
 	if id := objc.Send[int](item, sel("tag")); id > 0 && s != nil && s.engine != nil && !s.closed {
 		s.engine.Dispatch(driver.Event{Kind: driver.EventDockMenu, Count: uint32(id)})
 	}
+}
+
+// panelMenuKeyState captures the inputs that decide whether an unhandled
+// keyDown reaching NsgoPanel.sendEvent: should fall back to NSApp.mainMenu.
+type panelMenuKeyState struct {
+	isPanel    bool
+	noActivate bool
+	closed     bool
+	eventType  uint
+	modifiers  uint
+	isRepeat   bool
+	composing  bool
+	appOwnsBar bool
+}
+
+// shouldFallbackPanelMenuKey reports whether an unhandled keyDown reaching a
+// non-activating key panel's sendEvent: should be matched against NSApp.mainMenu.
+// Only non-activating key panels need this fallback while another app owns the
+// system menu bar: active apps already route through AppKit's own menu bar, and
+// surface.filterEvent already gave OnKeyDown and app key bindings first refusal.
+func shouldFallbackPanelMenuKey(st panelMenuKeyState) bool {
+	return st.isPanel && !st.noActivate && !st.closed &&
+		st.eventType == evKeyDown &&
+		st.modifiers&flagCommand != 0 &&
+		!st.isRepeat &&
+		!st.composing &&
+		!st.appOwnsBar
+}
+
+// matchMenuItemKey reports whether a menu item with key equivalent itemKey and
+// modifier mask itemMask matches a keyDown event with eventKey and eventFlags.
+// AppKit implies Shift for uppercase single-letter key equivalents (such as
+// defaultMenu's Redo "Z") even when keyEquivalentModifierMask omits flagShift.
+func matchMenuItemKey(itemKey string, itemMask uint, eventKey string, eventFlags uint) bool {
+	if itemKey == "" || eventKey == "" {
+		return false
+	}
+	const modMask = flagCommand | flagControl | flagOption | flagShift
+	wantMods := itemMask & modMask
+	if runes := []rune(itemKey); len(runes) == 1 && unicode.IsUpper(runes[0]) {
+		wantMods |= flagShift
+	}
+	return strings.EqualFold(itemKey, eventKey) && wantMods == (eventFlags&modMask)
+}
+
+// macAppOwnsMenuBar reports whether this process is both active in AppKit and
+// macOS's frontmost application owning the system menu bar. While a
+// non-activating key panel takes focus and another app remains active,
+// NSRunningApplication (or NSApp) reports inactive and AppKit's menu-bar
+// shortcut routing can fail to dispatch mainMenu items such as Quit (Cmd+Q).
+func macAppOwnsMenuBar() bool {
+	if !objc.Send[bool](nsApp(), sel("isActive")) {
+		return false
+	}
+	cur := objc.ID(apple.Class("NSRunningApplication")).Send(sel("currentApplication"))
+	return cur != 0 && objc.Send[bool](cur, sel("isActive"))
+}
+
+// panelSendEvent forwards unhandled Command key equivalents on a non-activating
+// key panel to NSApp.mainMenu while another app owns the menu bar (#3791).
+// surface.filterEvent and NSApplication's routeKeyEquivalent run before window
+// sendEvent:, so app key bindings (including custom mod+q), OnKeyDown, subview
+// key equivalents and menu items AppKit already dispatched are never intercepted
+// or run twice.
+func panelSendEvent(self objc.ID, cmd objc.SEL, event objc.ID) {
+	if !inputAllowed(event) {
+		return
+	}
+	if s := windowSurface(self); s != nil && s.performPanelMenuKeyEquivalent(event) {
+		return
+	}
+	apple.Super(self, cmd, event)
+}
+
+// performPanelMenuKeyEquivalent dispatches an unhandled Command keyDown on a
+// non-activating key panel to the matching enabled item in NSApp.mainMenu while
+// another app owns the menu bar, returning whether an item handled it.
+func (s *surface) performPanelMenuKeyEquivalent(event objc.ID) bool {
+	if s == nil || s.closed || event == 0 || s.window == 0 || s.kind != driver.SurfacePanel || s.noActivate {
+		return false
+	}
+	kind := objc.Send[uint](event, sel("type"))
+	if kind != evKeyDown {
+		return false
+	}
+	mods := objc.Send[uint](event, sel("modifierFlags"))
+	state := panelMenuKeyState{
+		isPanel:    s.kind == driver.SurfacePanel,
+		noActivate: s.noActivate,
+		closed:     s.closed,
+		eventType:  kind,
+		modifiers:  mods,
+		isRepeat:   objc.Send[bool](event, sel("isARepeat")),
+		composing:  s.composing(),
+		appOwnsBar: macAppOwnsMenuBar(),
+	}
+	if !shouldFallbackPanelMenuKey(state) {
+		return false
+	}
+	item := findPanelMenuItem(nsApp().Send(sel("mainMenu")), eventKeyEquivalent(event), mods)
+	if item == 0 {
+		return false
+	}
+	return s.dispatchPanelMenuItem(item, event)
+}
+
+func eventKeyEquivalent(event objc.ID) string {
+	if s := apple.GoString(event.Send(sel("charactersIgnoringModifiers"))); s != "" {
+		return s
+	}
+	return apple.GoString(event.Send(sel("charactersByApplyingModifiers:"), uint(0)))
+}
+
+// findPanelMenuItem searches menu and its visible enabled submenus for the first
+// item matching key and flags.
+func findPanelMenuItem(menu objc.ID, key string, flags uint) objc.ID {
+	if menu == 0 || key == "" {
+		return 0
+	}
+	autoEnable := objc.Send[bool](menu, sel("autoenablesItems"))
+	for i := range objc.Send[int](menu, sel("numberOfItems")) {
+		it := menu.Send(selItemAtIndex, i)
+		if it == 0 || objc.Send[bool](it, sel("isSeparatorItem")) || objc.Send[bool](it, sel("isHidden")) {
+			continue
+		}
+		if sub := it.Send(sel("submenu")); sub != 0 {
+			if objc.Send[objc.SEL](it, sel("action")) == selMenuDisabled || (!autoEnable && !objc.Send[bool](it, sel("isEnabled"))) {
+				continue
+			}
+			if found := findPanelMenuItem(sub, key, flags); found != 0 {
+				return found
+			}
+			continue
+		}
+		if matchMenuItemKey(apple.GoString(it.Send(sel("keyEquivalent"))), objc.Send[uint](it, sel("keyEquivalentModifierMask")), key, flags) {
+			return it
+		}
+	}
+	return 0
+}
+
+func (s *surface) dispatchPanelMenuItem(item, event objc.ID) bool {
+	action := objc.Send[objc.SEL](item, sel("action"))
+	if action == 0 || action == selMenuDisabled {
+		return false
+	}
+	if menu := item.Send(sel("menu")); menu != 0 && !objc.Send[bool](menu, sel("autoenablesItems")) && !objc.Send[bool](item, sel("isEnabled")) {
+		return false
+	}
+	prev := panelMenuKeyEvent
+	panelMenuKeyEvent = event
+	defer func() { panelMenuKeyEvent = prev }()
+	target := resolveMenuItemTarget(s.window, item, action)
+	if target == 0 || !validateMenuItemTarget(target, item) {
+		return false
+	}
+	return objc.Send[bool](nsApp(), sel("sendAction:to:from:"), action, target, item)
+}
+
+func resolveMenuItemTarget(window, item objc.ID, action objc.SEL) objc.ID {
+	app := nsApp()
+	if explicit := item.Send(sel("target")); explicit != 0 {
+		if objc.Send[bool](explicit, sel("respondsToSelector:"), action) {
+			return explicit
+		}
+		return 0
+	}
+	if t := app.Send(sel("targetForAction:to:from:"), action, objc.ID(0), item); t != 0 {
+		return t
+	}
+	if window != 0 {
+		for r := window.Send(sel("firstResponder")); r != 0; r = r.Send(sel("nextResponder")) {
+			if objc.Send[bool](r, sel("respondsToSelector:"), action) {
+				return r
+			}
+		}
+		if objc.Send[bool](window, sel("respondsToSelector:"), action) {
+			return window
+		}
+		if d := window.Send(sel("delegate")); d != 0 && objc.Send[bool](d, sel("respondsToSelector:"), action) {
+			return d
+		}
+	}
+	if objc.Send[bool](app, sel("respondsToSelector:"), action) {
+		return app
+	}
+	if d := app.Send(sel("delegate")); d != 0 && objc.Send[bool](d, sel("respondsToSelector:"), action) {
+		return d
+	}
+	return 0
+}
+
+func validateMenuItemTarget(target, item objc.ID) bool {
+	if target == 0 || item == 0 {
+		return false
+	}
+	if objc.Send[bool](target, sel("respondsToSelector:"), sel("validateMenuItem:")) {
+		return objc.Send[bool](target, sel("validateMenuItem:"), item)
+	}
+	if objc.Send[bool](target, sel("respondsToSelector:"), sel("validateUserInterfaceItem:")) {
+		return objc.Send[bool](target, sel("validateUserInterfaceItem:"), item)
+	}
+	return true
 }

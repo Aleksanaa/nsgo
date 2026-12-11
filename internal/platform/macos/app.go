@@ -217,6 +217,7 @@ func newPanel(cfg driver.SurfaceConfig, backgroundTest bool) objc.ID {
 		panelSuper := apple.Class("NSPanel")
 		classPanel = register("NsgoPanel", panelSuper, nil, []objc.MethodDef{
 			{Cmd: sel("canBecomeKeyWindow"), Fn: yes},
+			{Cmd: sel("sendEvent:"), Fn: panelSendEvent},
 			{Cmd: sel("forwardInvocation:"), Fn: unconstrainedFrameForward},
 		})
 		installUnconstrainedFrame(classPanel, panelSuper)

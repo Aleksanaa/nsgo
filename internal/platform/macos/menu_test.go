@@ -403,3 +403,67 @@ func TestDefaultMenu(t *testing.T) {
 		}
 	})
 }
+
+func TestShouldFallbackPanelMenuKey(t *testing.T) {
+	base := panelMenuKeyState{
+		isPanel:    true,
+		noActivate: false,
+		closed:     false,
+		eventType:  evKeyDown,
+		modifiers:  flagCommand,
+		isRepeat:   false,
+		composing:  false,
+		appOwnsBar: false,
+	}
+	cases := []struct {
+		name string
+		mod  func(*panelMenuKeyState)
+		want bool
+	}{
+		{"inactive non-activating key panel Cmd keyDown", func(*panelMenuKeyState) {}, true},
+		{"Cmd+Shift still eligible for menu lookup", func(s *panelMenuKeyState) { s.modifiers = flagCommand | flagShift }, true},
+		{"regular window skipped", func(s *panelMenuKeyState) { s.isPanel = false }, false},
+		{"NoActivate panel skipped", func(s *panelMenuKeyState) { s.noActivate = true }, false},
+		{"closed surface skipped", func(s *panelMenuKeyState) { s.closed = true }, false},
+		{"keyUp skipped", func(s *panelMenuKeyState) { s.eventType = evKeyUp }, false},
+		{"no Command modifier skipped", func(s *panelMenuKeyState) { s.modifiers = flagControl }, false},
+		{"auto-repeat skipped", func(s *panelMenuKeyState) { s.isRepeat = true }, false},
+		{"IME composition skipped", func(s *panelMenuKeyState) { s.composing = true }, false},
+		{"active app owning menu bar skipped", func(s *panelMenuKeyState) { s.appOwnsBar = true }, false},
+	}
+	for _, tc := range cases {
+		st := base
+		tc.mod(&st)
+		if got := shouldFallbackPanelMenuKey(st); got != tc.want {
+			t.Errorf("%s: shouldFallbackPanelMenuKey(%+v) = %v, want %v", tc.name, st, got, tc.want)
+		}
+	}
+}
+
+func TestMatchMenuItemKey(t *testing.T) {
+	const capsLock = 1 << 16
+	cases := []struct {
+		name       string
+		itemKey    string
+		itemMask   uint
+		eventKey   string
+		eventFlags uint
+		want       bool
+	}{
+		{"Cmd+Q matches lowercase q", "q", flagCommand, "q", flagCommand, true},
+		{"Cmd+Q with CapsLock matches lowercase q", "q", flagCommand, "Q", flagCommand | capsLock, true},
+		{"Cmd+Shift+Q does not match Cmd+Q", "q", flagCommand, "Q", flagCommand | flagShift, false},
+		{"Cmd+Option+Q does not match Cmd+Q", "q", flagCommand, "q", flagCommand | flagOption, false},
+		{"defaultMenu Redo uppercase Z matches Cmd+Shift+Z", "Z", flagCommand, "Z", flagCommand | flagShift, true},
+		{"defaultMenu Redo uppercase Z does not match Cmd+Z", "Z", flagCommand, "z", flagCommand, false},
+		{"custom Redo lowercase z with Shift matches Cmd+Shift+Z", "z", flagCommand | flagShift, "Z", flagCommand | flagShift, true},
+		{"empty item key never matches", "", flagCommand, "q", flagCommand, false},
+		{"empty event key never matches", "q", flagCommand, "", flagCommand, false},
+	}
+	for _, tc := range cases {
+		if got := matchMenuItemKey(tc.itemKey, tc.itemMask, tc.eventKey, tc.eventFlags); got != tc.want {
+			t.Errorf("%s: matchMenuItemKey(%q, %#x, %q, %#x) = %v, want %v",
+				tc.name, tc.itemKey, tc.itemMask, tc.eventKey, tc.eventFlags, got, tc.want)
+		}
+	}
+}
