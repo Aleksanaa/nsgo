@@ -256,7 +256,7 @@ func PlaceKeyboardPanel(cursor, screen Bounds, panel Size, margin Points) Bounds
 // units) to [0, utf16Len(text)]. Negative location or length places a collapsed
 // caret at the end of text.
 func ClampMarkedSelection(text string, loc, length int) (int, int) {
-	n := len(utf16.Encode([]rune(text)))
+	n := UTF16Len(text)
 	if loc < 0 || length < 0 {
 		return n, 0
 	}
@@ -267,4 +267,24 @@ func ClampMarkedSelection(text string, loc, length int) (int, int) {
 		length = n - loc
 	}
 	return loc, length
+}
+
+// UTF16ToRuneOffset converts a UTF-16 code-unit offset in text into a rune
+// (character) offset, clamped to [0, runeCount(text)]. Offsets that fall inside
+// a surrogate pair round down to that rune's start.
+func UTF16ToRuneOffset(text string, utf16Offset int) int {
+	if utf16Offset <= 0 {
+		return 0
+	}
+	units := 0
+	runes := 0
+	for _, r := range text {
+		next := units + utf16.RuneLen(r)
+		if next > utf16Offset {
+			return runes
+		}
+		units = next
+		runes++
+	}
+	return runes
 }

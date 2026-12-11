@@ -7,7 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// IBus modifier bitmask constants (from ibustypes.h).
+// IBus modifier bitmask and navigation keysym constants (from ibustypes.h / ibuskeysyms.h).
 const (
 	ibusShiftMask   uint32 = 1 << 0
 	ibusControlMask uint32 = 1 << 2
@@ -15,45 +15,81 @@ const (
 	ibusSuperMask   uint32 = 1 << 26
 	ibusMetaMask    uint32 = 1 << 28
 	ibusReleaseMask uint32 = 1 << 30
+
+	ibusKeyLeft  uint32 = 0xFF51 // XK_Left / IBUS_KEY_Left
+	ibusKeyRight uint32 = 0xFF53 // XK_Right / IBUS_KEY_Right
 )
 
+type ibusForwardKey struct {
+	keyval  uint32
+	keycode uint32
+	state   uint32
+}
+
+// ibusAdjustCursorKeys returns the ForwardKeyEvent signals needed to move the
+// IBus client caret by offset characters (Left for negative, Right for
+// positive, empty for 0).
+func ibusAdjustCursorKeys(offset int) []ibusForwardKey {
+	if offset == 0 {
+		return nil
+	}
+	keyval := ibusKeyRight
+	n := offset
+	if offset < 0 {
+		keyval = ibusKeyLeft
+		n = -offset
+	}
+	events := make([]ibusForwardKey, n)
+	for i := range events {
+		events[i] = ibusForwardKey{keyval: keyval}
+	}
+	return events
+}
+
+// ibusMarkedCursorPos converts Session.SetMarkedText's UTF-16 selection range
+// into IBus UpdatePreeditText's character (rune) cursor_pos.
+func ibusMarkedCursorPos(text string, selectedLocation, selectedLength int) uint32 {
+	loc, _ := driver.ClampMarkedSelection(text, selectedLocation, selectedLength)
+	return uint32(driver.UTF16ToRuneOffset(text, loc))
+}
+
 var ibusSpecialKeyNames = map[uint32]string{
-	0xFF0D: "enter",
-	0xFF8D: "enter",
-	0xFF1B: "escape",
-	0xFF09: "tab",
-	0xFE20: "tab",
-	0x0020: "space",
-	0xFF08: "backspace",
-	0xFFFF: "delete",
-	0xFF51: "left",
-	0xFF52: "up",
-	0xFF53: "right",
-	0xFF54: "down",
-	0xFF50: "home",
-	0xFF57: "end",
-	0xFF55: "pageup",
-	0xFF56: "pagedown",
-	0xFFBE: "f1",
-	0xFFBF: "f2",
-	0xFFC0: "f3",
-	0xFFC1: "f4",
-	0xFFC2: "f5",
-	0xFFC3: "f6",
-	0xFFC4: "f7",
-	0xFFC5: "f8",
-	0xFFC6: "f9",
-	0xFFC7: "f10",
-	0xFFC8: "f11",
-	0xFFC9: "f12",
-	0xFFE1: "shift",
-	0xFFE2: "shift",
-	0xFFE3: "ctrl",
-	0xFFE4: "ctrl",
-	0xFFE9: "alt",
-	0xFFEA: "alt",
-	0xFFEB: "meta",
-	0xFFEC: "meta",
+	0xFF0D:       "enter",
+	0xFF8D:       "enter",
+	0xFF1B:       "escape",
+	0xFF09:       "tab",
+	0xFE20:       "tab",
+	0x0020:       "space",
+	0xFF08:       "backspace",
+	0xFFFF:       "delete",
+	ibusKeyLeft:  "left",
+	0xFF52:       "up",
+	ibusKeyRight: "right",
+	0xFF54:       "down",
+	0xFF50:       "home",
+	0xFF57:       "end",
+	0xFF55:       "pageup",
+	0xFF56:       "pagedown",
+	0xFFBE:       "f1",
+	0xFFBF:       "f2",
+	0xFFC0:       "f3",
+	0xFFC1:       "f4",
+	0xFFC2:       "f5",
+	0xFFC3:       "f6",
+	0xFFC4:       "f7",
+	0xFFC5:       "f8",
+	0xFFC6:       "f9",
+	0xFFC7:       "f10",
+	0xFFC8:       "f11",
+	0xFFC9:       "f12",
+	0xFFE1:       "shift",
+	0xFFE2:       "shift",
+	0xFFE3:       "ctrl",
+	0xFFE4:       "ctrl",
+	0xFFE9:       "alt",
+	0xFFEA:       "alt",
+	0xFFEB:       "meta",
+	0xFFEC:       "meta",
 }
 
 // ibusKeyEvent converts an IBus ProcessKeyEvent(keyval, keycode, state) tuple

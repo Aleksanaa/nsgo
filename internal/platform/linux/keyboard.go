@@ -97,6 +97,11 @@ const ibusIntrospection = `
       <arg name="offset" type="i"/>
       <arg name="nchars" type="u"/>
     </signal>
+    <signal name="ForwardKeyEvent">
+      <arg name="keyval" type="u"/>
+      <arg name="keycode" type="u"/>
+      <arg name="state" type="u"/>
+    </signal>
   </interface>
 </node>`
 
@@ -575,6 +580,10 @@ type linuxKeyboardProxy struct {
 	traits     driver.KeyboardTraits
 	cursorRect driver.Bounds
 	panelSize  driver.Size
+
+	// Optional hooks overriding D-Bus signal emission in unit tests.
+	emitPreedit    func(text string, cursorPos uint32, visible bool)
+	emitForwardKey func(ev ibusForwardKey)
 }
 
 func (p *linuxKeyboardProxy) Mode() driver.KeyboardMode { return driver.KeyboardModePanel }
@@ -638,10 +647,14 @@ func (p *linuxKeyboardProxy) DeleteBackward(count int) {
 }
 
 func (p *linuxKeyboardProxy) SetMarkedText(text string, selectedLocation, selectedLength int) {
-	loc, _ := driver.ClampMarkedSelection(text, selectedLocation, selectedLength)
+	cursorPos := ibusMarkedCursorPos(text, selectedLocation, selectedLength)
 	p.mu.Lock()
 	p.marked = text
 	p.mu.Unlock()
+	if p.emitPreedit != nil {
+		p.emitPreedit(text, cursorPos, text != "")
+		return
+	}
 	p.eng.server.postMain(func() {
 		var gerr uintptr
 		if text == "" {
@@ -651,7 +664,7 @@ func (p *linuxKeyboardProxy) SetMarkedText(text string, selectedLocation, select
 			}
 			return
 		}
-		args := []uintptr{ibusTextVariant(text), gVariantNewUint32(uint32(loc)), gVariantNewBoolean(1)}
+		args := []uintptr{ibusTextVariant(text), gVariantNewUint32(cursorPos), gVariantNewBoolean(1)}
 		gDBusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("UpdatePreeditText"), gVariantNewTuple(&args[0], 3), &gerr)
 		if gerr != 0 {
 			gErrorFree(gerr)
@@ -671,7 +684,32 @@ func (p *linuxKeyboardProxy) UnmarkText() {
 	p.emit("HidePreeditText", 0)
 }
 
-func (p *linuxKeyboardProxy) AdjustCursor(int) {}
+func (p *linuxKeyboardProxy) AdjustCursor(offset int) {
+	events := ibusAdjustCursorKeys(offset)
+	if len(events) == 0 {
+		return
+	}
+	if p.emitForwardKey != nil {
+		for _, ev := range events {
+			p.emitForwardKey(ev)
+		}
+		return
+	}
+	p.eng.server.postMain(func() {
+		for _, ev := range events {
+			args := []uintptr{
+				gVariantNewUint32(ev.keyval),
+				gVariantNewUint32(ev.keycode),
+				gVariantNewUint32(ev.state),
+			}
+			var gerr uintptr
+			gDBusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("ForwardKeyEvent"), gVariantNewTuple(&args[0], 3), &gerr)
+			if gerr != 0 {
+				gErrorFree(gerr)
+			}
+		}
+	})
+}
 
 func (p *linuxKeyboardProxy) DocumentContext() driver.KeyboardDocumentContext {
 	p.mu.Lock()

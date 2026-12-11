@@ -471,18 +471,37 @@ func (p *macKeyboardProxy) InsertText(text string) {
 }
 
 func (p *macKeyboardProxy) DeleteBackward(count int) {
+	if count <= 0 {
+		return
+	}
 	apple.OnMain(func() {
 		client := p.ctrl.activeClient()
 		if client == 0 || !objc.Send[bool](client, sel("respondsToSelector:"), sel("selectedRange")) {
 			return
 		}
 		sr := objc.Send[apple.NSRange](client, sel("selectedRange"))
-		if sr.Location == nsNotFound || sr.Location == 0 {
+		if sr.Location == nsNotFound {
 			return
 		}
-		del := min(uint(count), sr.Location)
-		repl := apple.NSRange{Location: sr.Location - del, Length: del}
-		client.Send(sel("insertText:replacementRange:"), apple.NSString(""), repl)
+		var before string
+		if start, want, need := macDeleteBackwardWindow(sr.Location, sr.Length, count); need && objc.Send[bool](client, sel("respondsToSelector:"), sel("attributedSubstringFromRange:")) {
+			if attr := client.Send(sel("attributedSubstringFromRange:"), apple.NSRange{Location: start, Length: want}); attr != 0 {
+				if nsStr := attr.Send(sel("string")); nsStr != 0 {
+					if n := objc.Send[uint](nsStr, sel("length")); n > 0 {
+						first := objc.Send[uint16](nsStr, sel("characterAtIndex:"), uint(0))
+						if first >= 0xDC00 && first <= 0xDFFF {
+							nsStr = nsStr.Send(sel("substringFromIndex:"), uint(1))
+						}
+					}
+					before = apple.GoString(nsStr)
+				}
+			}
+		}
+		loc, length, ok := macDeleteBackwardRange(sr.Location, sr.Length, count, before)
+		if !ok {
+			return
+		}
+		client.Send(sel("insertText:replacementRange:"), apple.NSString(""), apple.NSRange{Location: loc, Length: length})
 	})
 }
 

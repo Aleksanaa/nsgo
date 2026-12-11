@@ -3,9 +3,12 @@ package macos
 import (
 	"strings"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
+
+const macNSNotFound = ^uint(0) >> 1
 
 // macKeyboardKeyNames maps macOS virtual key codes to NSGo's canonical key names
 // (matching core.KeyEvent).
@@ -74,4 +77,74 @@ func topLeftToAppKit(b driver.Bounds, primaryHeight float64) (x, y, w, h float64
 	x = float64(b.Origin.X)
 	y = primaryHeight - (float64(b.Origin.Y) + h)
 	return x, y, w, h
+}
+
+// macDeleteBackwardWindow returns the UTF-16 range immediately before selLoc to
+// query from IMKTextInput.attributedSubstringFromRange: before computing a
+// DeleteBackward replacement range. It asks for up to 2*remaining+1 UTF-16 code
+// units so even if start lands on the low surrogate of an earlier astral
+// character, at least 2*remaining valid code units remain for walking back
+// remaining runes.
+func macDeleteBackwardWindow(selLoc, selLen uint, count int) (start, length uint, ok bool) {
+	if count <= 0 || selLoc == macNSNotFound || selLoc == 0 {
+		return 0, 0, false
+	}
+	remaining := count
+	if selLen > 0 {
+		remaining--
+	}
+	if remaining <= 0 {
+		return 0, 0, false
+	}
+	want := selLoc
+	if uint(remaining) < selLoc/2 {
+		want = uint(remaining)*2 + 1
+	}
+	return selLoc - want, want, true
+}
+
+// macDeleteBackwardRange computes the UTF-16 replacement range (location, length)
+// for DeleteBackward(count) given the client's current UTF-16 selectedRange
+// (selLoc, selLen) and the surrounding text immediately preceding selLoc.
+// When a selection is active (selLen > 0), removing it consumes one step of
+// count, matching iOS UITextDocumentProxy and nsgotest. Any remaining steps walk
+// backward over runes in before so UTF-16 surrogate pairs are never split. If
+// before does not cover all remaining steps (for example when a client does not
+// expose surrounding text), leftover steps fall back to 1 UTF-16 unit each up
+// to selLoc. Returns ok=false when nothing should be deleted.
+func macDeleteBackwardRange(selLoc, selLen uint, count int, before string) (loc, length uint, ok bool) {
+	if count <= 0 || selLoc == macNSNotFound {
+		return 0, 0, false
+	}
+	remaining := count
+	if selLen > 0 {
+		remaining--
+	}
+	if remaining == 0 || selLoc == 0 {
+		if selLen == 0 {
+			return 0, 0, false
+		}
+		return selLoc, selLen, true
+	}
+
+	var extraUnits uint
+	runes := []rune(before)
+	for i := len(runes) - 1; i >= 0 && remaining > 0; i-- {
+		u := uint(utf16.RuneLen(runes[i]))
+		if extraUnits+u > selLoc {
+			extraUnits = selLoc
+			remaining = 0
+			break
+		}
+		extraUnits += u
+		remaining--
+	}
+	if remaining > 0 && extraUnits < selLoc {
+		extraUnits = min(selLoc, extraUnits+uint(remaining))
+	}
+	totalLen := extraUnits + selLen
+	if totalLen == 0 {
+		return 0, 0, false
+	}
+	return selLoc - extraUnits, totalLen, true
 }

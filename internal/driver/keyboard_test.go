@@ -54,3 +54,66 @@ func TestPlaceKeyboardPanel(t *testing.T) {
 		}
 	})
 }
+
+func TestClampMarkedSelection(t *testing.T) {
+	cases := []struct {
+		name    string
+		text    string
+		loc     int
+		length  int
+		wantLoc int
+		wantLen int
+	}{
+		{"empty", "", 0, 0, 0, 0},
+		{"empty negative", "", -1, 0, 0, 0},
+		{"ascii end negative", "hello", -1, 0, 5, 0},
+		{"emoji caret after emoji", "😀ni", 2, 0, 2, 0},
+		{"emoji negative places at utf16 end", "😀ni", -1, 0, 4, 0},
+		{"clamp past end", "😀ni", 99, 5, 4, 0},
+		{"clamp length", "😀ni", 2, 10, 2, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			loc, length := ClampMarkedSelection(tc.text, tc.loc, tc.length)
+			if loc != tc.wantLoc || length != tc.wantLen {
+				t.Fatalf("ClampMarkedSelection(%q, %d, %d) = (%d, %d), want (%d, %d)",
+					tc.text, tc.loc, tc.length, loc, length, tc.wantLoc, tc.wantLen)
+			}
+		})
+	}
+}
+
+func TestUTF16ToRuneOffset(t *testing.T) {
+	cases := []struct {
+		name        string
+		text        string
+		utf16Offset int
+		want        int
+	}{
+		{"empty zero", "", 0, 0},
+		{"empty positive", "", 4, 0},
+		{"empty negative", "", -1, 0},
+		{"ascii start", "hello", 0, 0},
+		{"ascii middle", "hello", 3, 3},
+		{"ascii end", "hello", 5, 5},
+		{"ascii past end", "hello", 10, 5},
+		{"bmp cjk", "你好世界", 2, 2},
+		{"bmp cjk end", "你好世界", 4, 4},
+		{"surrogate start", "😀ni", 0, 0},
+		{"surrogate mid rounds down", "😀ni", 1, 0},
+		{"surrogate after emoji", "😀ni", 2, 1},
+		{"surrogate after n", "😀ni", 3, 2},
+		{"surrogate end", "😀ni", 4, 3},
+		{"surrogate past end", "😀ni", 99, 3},
+		{"multi surrogate", "😀🎉a", 4, 2},
+		{"multi surrogate end", "😀🎉a", 5, 3},
+		{"negative offset", "😀ni", -3, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := UTF16ToRuneOffset(tc.text, tc.utf16Offset); got != tc.want {
+				t.Fatalf("UTF16ToRuneOffset(%q, %d) = %d, want %d", tc.text, tc.utf16Offset, got, tc.want)
+			}
+		})
+	}
+}
