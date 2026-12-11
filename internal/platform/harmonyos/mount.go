@@ -844,6 +844,19 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 					func(string) int { return driver.PermissionUnavailable }, m.s.dispatch)
 			}
 		}
+	case driver.ItemSensor:
+		// No kit backs location or motion here yet, and the core gates
+		// neither on the environment: permissions answer unavailable and
+		// streams end at once, so nothing waits for a sample.
+		if it.Sensor() != nil && it.Sensor().Command != driver.SensorStop {
+			m.s.dispatch(driver.NoSensor(it))
+		}
+	case driver.ItemAuthSession:
+		// No browser session catches a redirect here yet: a start ends
+		// unavailable rather than leaving the sign-in pending.
+		if ev, ok := driver.NoAuthSession(it); ok {
+			m.s.dispatch(ev)
+		}
 	case driver.ItemOverlayPermission:
 		// Showing windows over other apps needs SYSTEM_FLOAT_WINDOW, which
 		// only a system app holds.

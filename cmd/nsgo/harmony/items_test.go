@@ -43,13 +43,13 @@ var unsupportedItems = map[string]string{
 	"Android wire only":  `ItemSaveFilePreflight ItemSavePhoto`,
 	"mini programs only": `ItemMiniProgramSignIn`,
 	"web only":           `ItemPageHead`,
-	// Services main added after this target, which no HarmonyOS kit answers here yet.
-	"services added since": `ItemAuthSession ItemPurchase ItemSensor ItemSpeak
-		ItemLookUp ItemPictureInPicture ItemPictureInPictureCommand
-
-		ItemScanCode ItemReleaseOffscreen
-
-		ItemRequestReview ItemSavePreflightAnswer ItemDiscovery ItemSystemGestures ItemHapticPattern ItemEditMenu ItemAgeRange`,
+	// Services no HarmonyOS kit answers here yet, which the core never sends while the Env gate envGates names is false, as it is here. A request with no such gate must be answered in mount.go instead, as ItemSensor and ItemAuthSession are, or the app waits for an answer that never comes.
+	"gated by the core on Env": `ItemPurchase ItemSpeak ItemLookUp ItemScanCode
+		ItemRequestReview ItemDiscovery ItemAgeRange`,
+	// Commands and settings that expect no answer, which no HarmonyOS kit carries out here yet.
+	"no answer expected": `ItemPictureInPicture ItemPictureInPictureCommand
+		ItemReleaseOffscreen ItemSavePreflightAnswer ItemSystemGestures
+		ItemHapticPattern ItemEditMenu`,
 	// The core answers these before the platform sees them: it resolves a
 	// path with os.Stat, which js/wasm does not implement, answers the
 	// install family itself off Android, and sends no audio or clipboard
@@ -81,10 +81,10 @@ var unsupportedEvents = map[string]string{
 	"Apple only":         `EventSignInWithApple EventOpenScene`,
 	"mini programs only": `EventMiniProgramSignIn`,
 	// Services main added after this target, which no HarmonyOS kit answers here yet.
-
-	"services added since": `EventAuthSession EventOpenLinks EventShared EventPurchase
-
-		EventPurchaseUpdate EventSensor EventSpeak EventGPU EventSavePreflight EventDiscovery EventEditAction EventAgeRange`,
+	"services added since": `EventOpenLinks EventShared EventPurchase
+		EventPurchaseUpdate EventSpeak EventGPU EventSavePreflight EventDiscovery EventEditAction EventAgeRange`,
+	// mount.go answers these unavailable through driver.NoAuthSession and driver.NoSensor, which name no event here.
+	"answered unavailable by driver helpers": `EventAuthSession EventSensor`,
 	// The app hears neither: the core sends no audio where the environment
 	// says none, and asks about a quit only where the platform ends apps
 	// itself.
@@ -142,6 +142,54 @@ func TestEventCoverage(t *testing.T) {
 		}
 	}
 	checkCoverage(t, "event", all, used, unsupportedEvents)
+}
+
+// envGates names the core.Env method that keeps the core from sending each item of the "gated by the core on Env" group: HarmonyOS's environment leaves every one false.
+var envGates = map[string]string{
+	"ItemPurchase":      "CanPurchase",
+	"ItemSpeak":         "CanSpeak",
+	"ItemLookUp":        "CanLookUp",
+	"ItemScanCode":      "CanScanCode",
+	"ItemRequestReview": "CanRequestReview",
+	"ItemDiscovery":     "CanDiscoverServices",
+	"ItemAgeRange":      "CanRequestAgeRange",
+}
+
+// TestGatedItemsHaveEnvGates keeps a request the core sends regardless of the environment out of the gated group, where the mounter would drop it and leave the app waiting, as ItemSensor and ItemAuthSession once were.
+func TestGatedItemsHaveEnvGates(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	files, err := filepath.Glob(filepath.Join(root, "core", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var core strings.Builder
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		core.Write(data)
+	}
+	gated := map[string]bool{}
+	for n := range strings.FieldsSeq(unsupportedItems["gated by the core on Env"]) {
+		gated[n] = true
+		gate, ok := envGates[n]
+		if !ok {
+			t.Errorf("%s is gated by no Env method: answer it in mount.go or name its gate in envGates", n)
+			continue
+		}
+		if !strings.Contains(core.String(), "cx.Env()."+gate) {
+			t.Errorf("%s: the core never checks Env.%s", n, gate)
+		}
+	}
+	for n := range envGates {
+		if !gated[n] {
+			t.Errorf("envGates names %s, which is not in the gated group", n)
+		}
+	}
 }
 
 func TestViewKindCoverage(t *testing.T) {
