@@ -4,6 +4,7 @@ package linux
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"sync"
 	"unsafe"
@@ -832,8 +833,8 @@ func (w *window) setCanvasParts(v *view, nodes []driver.CanvasNode) {
 	}
 	if orderChanged {
 		var nextSibling uintptr
-		for i := len(nextParts) - 1; i >= 0; i-- {
-			c := nextParts[i].widget
+		for _, nextPart := range slices.Backward(nextParts) {
+			c := nextPart.widget
 			gtkWidgetInsertBefore(c, v.widget, nextSibling)
 			nextSibling = c
 		}

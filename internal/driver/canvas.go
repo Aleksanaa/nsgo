@@ -224,10 +224,8 @@ func DrawingFontFamilies(d *Drawing) []string {
 }
 
 func (d *Drawing) recordFontFamily(family string) {
-	for _, existing := range d.fontFamilies {
-		if existing == family {
-			return
-		}
+	if slices.Contains(d.fontFamilies, family) {
+		return
 	}
 	d.fontFamilies = append(d.fontFamilies, family)
 }
