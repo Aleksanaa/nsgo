@@ -249,6 +249,9 @@ func (t *Tree) touched(ev driver.Event) {
 			down++
 		}
 	}
+	if down == 0 {
+		s.last, s.about = TouchEvent{}, Touch{}
+	}
 	switch {
 	case e.Phase == TouchStart && down == 1:
 		s.gesture = beginGesture(&e)
@@ -260,13 +263,15 @@ func (t *Tree) touched(ev driver.Event) {
 		return
 	}
 	about := e.Touches[i]
-	s.last, s.about = e, about
+	if down > 0 {
+		s.last, s.about = e, about
+	}
 	path := s.paths[about.ID]
 	defer t.forgetLifted(&e)
 	if len(path) == 0 && s.responder == nil {
 		return
 	}
-	if len(path) > 0 && (e.Phase == TouchStart || e.Phase == TouchEnd) {
+	if len(path) > 0 && (e.Phase == TouchStart || e.Phase == TouchEnd) && path[0].alive() {
 		// A finger going down or lifting is the user's input on the views it is on (mayMoveFocus).
 		t.activated = path[0].owner
 	}
@@ -303,9 +308,15 @@ func (t *Tree) touched(ev driver.Event) {
 	if r == nil {
 		return
 	}
+	if !r.alive() || r.responder == nil {
+		t.releaseResponder()
+		return
+	}
 	if e.Phase == TouchCancel {
 		t.respond(r, r.responder.OnTerminate, about, &e)
-		t.releaseResponder()
+		if s.responder == r {
+			t.releaseResponder()
+		}
 		return
 	}
 	s.gesture.update(&e)
@@ -313,8 +324,14 @@ func (t *Tree) touched(ev driver.Event) {
 		TouchEnd: r.responder.OnEnd}[e.Phase]
 	t.respond(r, pick, about, &e)
 	if e.Phase == TouchEnd && down == 0 {
-		t.releaseResponder()
-		t.respond(r, r.responder.OnRelease, about, &e)
+		var onRelease func(ResponderEvent)
+		if r.alive() && r.responder != nil {
+			onRelease = r.responder.OnRelease
+		}
+		if s.responder == r {
+			t.releaseResponder()
+		}
+		t.respond(r, onRelease, about, &e)
 	}
 }
 
@@ -390,6 +407,9 @@ func (t *Tree) respond(n *node, fn func(ResponderEvent), about Touch, e *TouchEv
 // keeps reports whether responder r refuses to hand the touches over:
 // it Keeps them, or its OnTerminationRequest says no.
 func (t *Tree) keeps(r *node, about Touch, e *TouchEvent) bool {
+	if r.responder == nil {
+		return false
+	}
 	if r.responder.Keep {
 		return true
 	}
@@ -409,7 +429,10 @@ func (t *Tree) keeps(r *node, about Touch, e *TouchEvent) bool {
 // from the finger outwards.
 func (t *Tree) negotiate(move bool, path []*node, about Touch, e *TouchEvent) {
 	r := t.touches.responder
-	if !r.alive() {
+	if !r.alive() || r.responder == nil {
+		if r != nil {
+			t.releaseResponder()
+		}
 		r = nil
 	}
 	asked := path
@@ -440,10 +463,17 @@ func (t *Tree) negotiate(move bool, path []*node, about Touch, e *TouchEvent) {
 	}
 	if r != nil {
 		if t.keeps(r, about, e) {
-			t.respond(wanting, wanting.responder.OnReject, about, e)
+			if wanting.alive() && wanting.responder != nil {
+				t.respond(wanting, wanting.responder.OnReject, about, e)
+			}
 			return
 		}
-		t.respond(r, r.responder.OnTerminate, about, e)
+		if r.alive() && r.responder != nil {
+			t.respond(r, r.responder.OnTerminate, about, e)
+		}
+	}
+	if !wanting.alive() || wanting.responder == nil {
+		return
 	}
 	t.grant(wanting, block, about, e)
 }
@@ -456,14 +486,48 @@ func (t *Tree) panActivated(n *node) {
 	if !ok || !n.alive() || n.props.Disabled || s.responder == n || len(s.last.Touches) == 0 {
 		return
 	}
-	if r := s.responder; r.alive() {
-		if t.keeps(r, s.about, &s.last) {
-			t.respond(n, n.responder.OnReject, s.about, &s.last)
-			return
+	if r := s.responder; r != nil {
+		if !r.alive() || r.responder == nil {
+			t.releaseResponder()
+		} else {
+			if t.keeps(r, s.about, &s.last) {
+				if n.alive() && n.responder != nil {
+					t.respond(n, n.responder.OnReject, s.about, &s.last)
+				}
+				return
+			}
+			if r.alive() && r.responder != nil {
+				t.respond(r, r.responder.OnTerminate, s.about, &s.last)
+			}
 		}
-		t.respond(r, r.responder.OnTerminate, s.about, &s.last)
+	}
+	if !n.alive() || n.responder == nil {
+		return
 	}
 	t.grant(n, !c.LetNative, s.about, &s.last)
+}
+
+// panFinished releases a pan-claim responder when its pan ends or cancels
+// before the touches do (or without a trailing EventTouch).
+func (t *Tree) panFinished(n *node, phase GesturePhase) {
+	s := &t.touches
+	if s.responder != n {
+		return
+	}
+	if _, ok := n.responder.panClaim(); !ok && n.responder != nil {
+		return
+	}
+	var fn func(ResponderEvent)
+	if n.alive() && n.responder != nil {
+		if phase == GestureCancelled {
+			fn = n.responder.OnTerminate
+		} else {
+			fn = n.responder.OnRelease
+		}
+	}
+	about, last := s.about, s.last
+	t.releaseResponder()
+	t.respond(n, fn, about, &last)
 }
 
 // within reports whether n is anc or inside it.
@@ -505,6 +569,9 @@ func (t *Tree) claims(n *node, move, capture bool, about Touch, e *TouchEvent) (
 // grant makes n the responder; the gesture starts again there. It stays
 // pressed, for its Active style, until the touches end.
 func (t *Tree) grant(n *node, block bool, about Touch, e *TouchEvent) {
+	if !n.alive() || n.responder == nil {
+		return
+	}
 	s := &t.touches
 	if s.responder.alive() {
 		t.setState(s.responder, statePressed, false)
@@ -513,9 +580,21 @@ func (t *Tree) grant(n *node, block bool, about Touch, e *TouchEvent) {
 	s.gesture = beginGesture(e)
 	t.setState(n, statePressed, true)
 	t.respond(n, n.responder.OnGrant, about, e)
-	if f := n.responder.BlockNative; f != nil && n.alive() {
+	if !n.alive() || n.responder == nil {
+		if s.responder == n {
+			t.releaseResponder()
+		}
+		return
+	}
+	if f := n.responder.BlockNative; f != nil {
 		ev := t.responderEvent(n, about, e)
 		t.within(n.owner, func() { block = f(ev) })
+	}
+	if !n.alive() || n.responder == nil {
+		if s.responder == n {
+			t.releaseResponder()
+		}
+		return
 	}
 	if block {
 		t.blockNative(n)
@@ -531,6 +610,31 @@ func (t *Tree) releaseResponder() {
 	}
 	s.responder = nil
 	t.blockNative(nil)
+}
+
+// discardTouch clears n from active touch responder, native-blocking and
+// per-finger path state when n is discarded.
+func (t *Tree) discardTouch(n *node) {
+	s := &t.touches
+	if s.responder == n {
+		t.releaseResponder()
+	}
+	if s.blocking == n {
+		t.blockNative(nil)
+	}
+	if len(s.paths) == 0 {
+		return
+	}
+	for id, path := range s.paths {
+		if i := slices.Index(path, n); i >= 0 {
+			if len(path) == 1 {
+				delete(s.paths, id)
+			} else {
+				// Copy rather than mutating in place, as touched may be iterating path.
+				s.paths[id] = slices.Concat(path[:i:i], path[i+1:])
+			}
+		}
+	}
 }
 
 // blockNative stops the scroll views around n from taking the touches,

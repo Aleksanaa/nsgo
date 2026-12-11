@@ -1584,6 +1584,7 @@ func (t *Tree) discard(n *node) {
 	if t.peeking == n {
 		t.peeking = nil
 	}
+	t.discardTouch(n)
 	if n.part.Focused {
 		t.forgetFocusPart(n)
 	}
@@ -2448,6 +2449,9 @@ func (t *Tree) setViewParts(n *node, v View) {
 		action: v.OnAccessibilityAction})
 	if v.Responder != nil || n.nodeExtra != &zeroExtra {
 		n.ownExtra().responder = v.Responder
+	}
+	if v.Responder == nil && t.touches.responder == n {
+		t.releaseResponder()
 	}
 	if v.MatchID != "" || n.nodeExtra != &zeroExtra {
 		n.ownExtra().match = v.MatchID
@@ -3391,6 +3395,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.within(n.owner, func() {
 				h.pan(PanEvent{Phase: ev.Phase, Translation: ev.Point, Velocity: ev.Velocity, Position: ev.Position, PagePosition: ev.PagePosition, ScreenPosition: ev.ScreenPosition, Values: ev.Values})
 			})
+		}
+		if ev.Phase == GestureEnded || ev.Phase == GestureCancelled {
+			t.panFinished(n, ev.Phase)
 		}
 	case driver.EventPinch, driver.EventRotation:
 		if devtools.Available && t.devDrawn != nil {
