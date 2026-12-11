@@ -4,6 +4,7 @@ package linux
 
 import (
 	"context"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -36,6 +37,27 @@ type picture struct {
 	// size in points.
 	vector bool
 	size   driver.Size
+	// srcW and srcH are the source's pixels when it was decoded smaller
+	// than it is, to fit its view; zero when width and height are all of
+	// them.
+	srcW, srcH int
+	// native holds pix and the frames' pixels when glycin decoded them,
+	// outside Go's heap; nil when they are Go's.
+	native *nativePixels
+}
+
+// sourceSize returns the pixels of the source p was decoded from.
+func (p *picture) sourceSize() (int, int) {
+	if p.srcW > 0 && p.srcH > 0 {
+		return p.srcW, p.srcH
+	}
+	return p.width, p.height
+}
+
+// reduced reports whether p was decoded smaller than its source.
+func (p *picture) reduced() bool {
+	w, h := p.sourceSize()
+	return p.width < w || p.height < h
 }
 
 // imageSlot is an image view's source or placeholder and what the window
@@ -50,6 +72,21 @@ type imageSlot struct {
 	tint            driver.Color
 	canvasTint      uintptr
 	canvasTintColor driver.Color
+	// textures are pic's frames as GDK textures, made as each first shows
+	// and kept while the slot shows pic: GSK keeps a texture it drew on
+	// the GPU, so a frame drawn again, at any size, tint or opacity, is
+	// not uploaded again.
+	textures []uintptr
+	// owns marks pic as the slot's own decode, whose native pixels the
+	// slot frees when it lets pic go.
+	owns bool
+	// redecode is a load of the source at a larger size, for a view that
+	// grew past the one it was decoded for, which replaces pic when done.
+	redecode *imageLoad
+	// asked is the longest side, in pixels, s last decoded its source at
+	// or asked a decode for, so a decoder that gives fewer is not asked
+	// again for as many.
+	asked int
 	// An animation's frame showing, since when, and how many times it
 	// played through.
 	frame   int
@@ -73,12 +110,21 @@ func (s *imageSlot) alpha(now time.Time) float64 {
 
 func (s *imageSlot) empty() bool { return s.src.Empty() }
 
-// showPixels makes src's pixels the slot's picture, in place of the one it shows: no load, no blank, no fade. The surface is made again when it is drawn.
-func (s *imageSlot) showPixels(src driver.ImageSource) {
+// stopLoads cancels s's loads.
+func (s *imageSlot) stopLoads() {
 	if s.load != nil {
 		s.load.cancel()
 		s.load = nil
 	}
+	if s.redecode != nil {
+		s.redecode.cancel()
+		s.redecode = nil
+	}
+}
+
+// dropDrawn frees what s made of its picture to draw it: its surfaces
+// and textures.
+func (s *imageSlot) dropDrawn() {
 	if s.surface != 0 {
 		cairoSurfaceDestroy(s.surface)
 		s.surface = 0
@@ -87,14 +133,37 @@ func (s *imageSlot) showPixels(src driver.ImageSource) {
 		cairoSurfaceDestroy(s.canvasTint)
 		s.canvasTint = 0
 	}
+	for _, t := range s.textures {
+		if t != 0 {
+			gObjectUnref(t)
+		}
+	}
+	s.textures = nil
+}
+
+// setPicture makes pic what s shows, freeing what it showed; owns marks
+// pic as s's own decode.
+func (s *imageSlot) setPicture(pic *picture, owns bool) {
+	s.dropDrawn()
+	if s.owns && s.pic != nil && s.pic != pic {
+		s.pic.native.free()
+	}
+	s.pic, s.owns = pic, owns
+}
+
+// showPixels makes src's pixels the slot's picture, in place of the one it shows: no load, no blank, no fade. The surface is made again when it is drawn.
+func (s *imageSlot) showPixels(src driver.ImageSource) {
+	s.stopLoads()
+	var pic *picture
 	if p := src.Pixels; driver.Packed(p) {
 		w, h := p.Rect.Dx(), p.Rect.Dy()
-		s.pic = &picture{width: w, height: h, pix: p.Pix[:4*w*h], rgba: true,
+		pic = &picture{width: w, height: h, pix: p.Pix[:4*w*h], rgba: true,
 			size: driver.Size{Width: driver.Points(w), Height: driver.Points(h)}}
 	} else {
 		img := imagedecode.FromPixels(p, imagedecode.BGRA)
-		s.pic = &picture{width: img.Width, height: img.Height, pix: img.Frames[0].Pix, size: img.Size}
+		pic = &picture{width: img.Width, height: img.Height, pix: img.Frames[0].Pix, size: img.Size}
 	}
+	s.setPicture(pic, false)
 	s.src = src
 	s.frame, s.played, s.frameAt = 0, 0, time.Time{}
 	s.fade = 0
@@ -102,19 +171,9 @@ func (s *imageSlot) showPixels(src driver.ImageSource) {
 
 // reset stops the slot's load and frees its picture, for src.
 func (s *imageSlot) reset(src driver.ImageSource) {
-	if s.load != nil {
-		s.load.cancel()
-		s.load = nil
-	}
-	if s.surface != 0 {
-		cairoSurfaceDestroy(s.surface)
-		s.surface = 0
-	}
-	if s.canvasTint != 0 {
-		cairoSurfaceDestroy(s.canvasTint)
-		s.canvasTint = 0
-	}
-	s.pic = nil
+	s.stopLoads()
+	s.setPicture(nil, false)
+	s.asked = 0
 	s.src = src
 	s.frame, s.played, s.frameAt = 0, 0, time.Time{}
 	s.fade = 0
@@ -161,7 +220,8 @@ func (w *window) setImage(v *view, c *driver.ImageConfig) bool {
 
 // load fetches and decodes s's source on a goroutine of its own and hands
 // the picture to the window thread. Only the source, not the placeholder,
-// reports its loading.
+// reports its loading. A bitmap decodes no larger than v shows it, as
+// laid out now.
 func (w *window) load(v *view, s *imageSlot, report bool) {
 	if s.load != nil || s.pic != nil || s.empty() {
 		return
@@ -187,7 +247,7 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 		}
 	}
 	src := s.src
-	still := v.image.Still
+	r := w.decodeRequest(v, s)
 	go func() {
 		var pic *picture
 		var err error
@@ -197,14 +257,16 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 			var data []byte
 			data, err = imageload.Load(ctx, src, progress)
 			if err == nil {
-				pic, err = decodeImage(ctx, data, still)
+				pic, err = decodeImage(ctx, data, r)
 			}
 		}
 		if ctx.Err() != nil {
+			pic.free()
 			return
 		}
 		w.post(func() {
 			if s.load != ld {
+				pic.free()
 				return
 			}
 			s.load = nil
@@ -216,11 +278,13 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 				}
 				return
 			}
-			s.pic = pic
+			s.setPicture(pic, true)
+			s.asked = max(pic.width, pic.height)
 			if report {
 				// The source's size: an SVG's in whole points, a bitmap's
-				// pixels.
-				size := driver.Size{Width: driver.Points(pic.width), Height: driver.Points(pic.height)}
+				// pixels, however many it decoded.
+				pw, ph := pic.sourceSize()
+				size := driver.Size{Width: driver.Points(pw), Height: driver.Points(ph)}
 				if pic.vector {
 					size = driver.Size{Width: driver.Points(math.Round(float64(pic.size.Width))),
 						Height: driver.Points(math.Round(float64(pic.size.Height)))}
@@ -239,6 +303,75 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 	}()
 }
 
+// decodeRequest returns how to decode s's source for v as v is laid out:
+// no larger than it shows, unless it samples nearest, which shows every
+// pixel.
+func (w *window) decodeRequest(v *view, s *imageSlot) decodeRequest {
+	r := decodeRequest{mode: v.image.ResizeMode, ratio: float64(w.displayScale()),
+		natural: s.src.Size, density: density(s.src.URI), limit: v.image.MaxPixels, still: v.image.Still}
+	if v.image.Sampling != driver.ImageSamplingNearest {
+		r.view = v.frame.Size
+	}
+	return r
+}
+
+// refitPicture decodes s's source again when v shows its picture at over
+// a quarter more or fewer pixels than it was decoded at, as Apple's
+// backend does, so decodeImage shrinks it to the view's pixels again: the
+// picture it has stays, scaled on the GPU, until the new one replaces it,
+// without events or a fade. A picture decoded whole never decodes again
+// larger, nor does one already asked for at about that size.
+func (w *window) refitPicture(v *view, s *imageSlot) {
+	p := s.pic
+	if p == nil || p.vector || p.rgba || s.redecode != nil || s.load != nil ||
+		s.src.Compressed != nil || s.src.Pixels != nil || s.src.Offscreen != nil {
+		return
+	}
+	sw, sh := p.sourceSize()
+	r := w.decodeRequest(v, s)
+	tw, th := r.decodeSize(sw, sh)
+	need, have := max(tw, th), max(p.width, p.height)
+	near := func(a, b int) bool { return a*4 >= b*3 && a*4 <= b*5 }
+	if near(need, have) || (need > have && !p.reduced()) || (s.asked > 0 && near(need, s.asked)) {
+		return
+	}
+	s.asked = need
+	ctx, cancel := context.WithCancel(context.Background())
+	ld := &imageLoad{cancel: cancel}
+	s.redecode = ld
+	src := s.src
+	go func() {
+		data, err := imageload.Load(ctx, src, nil)
+		var pic *picture
+		if err == nil {
+			pic, err = decodeImage(ctx, data, r)
+		}
+		if ctx.Err() != nil {
+			pic.free()
+			return
+		}
+		w.post(func() {
+			if s.redecode != ld {
+				pic.free()
+				return
+			}
+			s.redecode = nil
+			cancel()
+			if err != nil || s.pic == nil {
+				pic.free()
+				return
+			}
+			frame := s.frame
+			s.setPicture(pic, true)
+			s.frame = 0
+			if pic.frames != nil && frame < len(pic.frames) {
+				s.show(frame)
+			}
+			w.changed(v)
+		})
+	}()
+}
+
 // report dispatches ev when v still exists and its events hold ev's kind.
 func (w *window) report(v *view, ev driver.Event) {
 	if !v.deleted && v.events.Has(ev.Kind) {
@@ -246,22 +379,40 @@ func (w *window) report(v *view, ev driver.Event) {
 	}
 }
 
-// decode decodes a PNG, JPEG, GIF, WebP or SVG into premultiplied BGRA,
-// as Cairo's ARGB32 has it on little-endian machines. An SVG is drawn at
-// 4 pixels a point, at most 2048 a side, as NSH's Linux backend draws
-// it, so it stays sharp when scaled up. It decodes in one of
-// imagedecode's slots and returns ctx's error if ctx ends first.
+// decode decodes an image whole into premultiplied BGRA, as Cairo's
+// ARGB32 has it on little-endian machines, as decodeImage does.
 func decode(ctx context.Context, data []byte) (*picture, error) {
-	return decodeImage(ctx, data, false)
+	return decodeImage(ctx, data, decodeRequest{})
 }
 
-func decodeImage(ctx context.Context, data []byte, still bool) (*picture, error) {
+// decodeImage decodes an image into premultiplied BGRA: with glycin,
+// outside Go's heap, where glycin reads its format, else, or where glycin
+// fails, with imagedecode; a bitmap larger than r asks is then shrunk
+// to it (fitPicture). An SVG is
+// drawn at 4 pixels a point, at most 2048 a side, as NSH's Linux backend
+// draws it, so it stays sharp when scaled up. It decodes in one of
+// imagedecode's slots and returns ctx's error if ctx ends first.
+func decodeImage(ctx context.Context, data []byte, r decodeRequest) (*picture, error) {
 	done, err := imagedecode.Wait(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA, Still: still})
+	format := imagedecode.Sniff(data)
+	if glycinReads(format) {
+		pic, err := glycinDecode(data, r)
+		if err == nil {
+			if pic.frames != nil {
+				pic.plays = imagedecode.Plays(data)
+			}
+			fitPicture(pic, r)
+			return pic, nil
+		}
+		if format == imagedecode.Unknown {
+			return nil, err
+		}
+	}
+	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA, Still: r.still})
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +421,15 @@ func decodeImage(ctx context.Context, data []byte, still bool) (*picture, error)
 	if len(img.Frames) > 1 {
 		pic.frames, pic.plays = img.Frames, img.Plays
 	}
+	fitPicture(pic, r)
 	return pic, nil
+}
+
+// free gives back p's native pixels now, for a picture nothing shows.
+func (p *picture) free() {
+	if p != nil {
+		p.native.free()
+	}
 }
 
 // playImage plays v's animated pictures on the frame clock, unless v is
@@ -506,14 +665,15 @@ func (w *window) snapshotImage(v *view, tint driver.Color, snap uintptr, width, 
 // enlarged under a clip to its own rectangle, so the blur's transparent
 // fringe falls outside and its edges stay opaque.
 func (w *window) snapshotPicture(v *view, s *imageSlot, tint driver.Color, snap uintptr, box rect) {
-	surf := s.surfaceOf(tint)
-	if surf == 0 {
+	tex := s.textureOf()
+	if tex == 0 {
 		return
 	}
 	dst := w.fit(v, s, box)
 	if dst.w <= 0 || dst.h <= 0 {
 		return
 	}
+	w.refitPicture(v, s)
 	blur := max(float64(v.image.BlurRadius), 0)
 	if blur > 0 {
 		x0, y0 := max(dst.x, box.x), max(dst.y, box.y)
@@ -528,13 +688,93 @@ func (w *window) snapshotPicture(v *view, s *imageSlot, tint driver.Color, snap 
 		dst = rect{x: dst.x - grow, y: dst.y - grow, w: dst.w + 2*grow, h: dst.h + 2*grow}
 	}
 	bounds := grapheneRect{float32(dst.x), float32(dst.y), float32(dst.w), float32(dst.h)}
-	cr := gtkSnapshotAppendCairo(snap, &bounds)
-	paintPicture(cr, s, surf, dst, v.image.Sampling)
-	cairoDestroy(cr)
+	if tint&0xff != 0 {
+		// A tint is the picture's alpha filled with the tint's color, which
+		// GSK masks on the GPU from the same texture.
+		gtkSnapshotPushMask(snap, maskAlpha)
+		appendPicture(snap, tex, &bounds, v.image.Sampling)
+		gtkSnapshotPop(snap)
+		color := rgba(tint | 0xff)
+		gtkSnapshotAppendColor(snap, &color, &bounds)
+		gtkSnapshotPop(snap)
+	} else {
+		appendPicture(snap, tex, &bounds, v.image.Sampling)
+	}
 	if blur > 0 {
 		gtkSnapshotPop(snap)
 		gtkSnapshotPop(snap)
 	}
+}
+
+// appendPicture draws texture tex into bounds as a texture node, whose
+// filter GSK picks as for GTK's own pictures: linear, through mipmaps
+// where the texture is over twice the pixels it covers. A picture
+// decodeImage shrank to its view's pixels draws about 1:1, sharp. One
+// that samples nearest is drawn with that filter.
+func appendPicture(snap, tex uintptr, bounds *grapheneRect, sampling driver.ImageSampling) {
+	if sampling == driver.ImageSamplingNearest {
+		gtkSnapshotAppendScaledTexture(snap, tex, gskScalingFilterNearest, bounds)
+		return
+	}
+	gtkSnapshotAppendTexture(snap, tex, bounds)
+}
+
+// The GdkMemoryFormats of pictures' pixels.
+const (
+	gdkMemoryBGRA8Premultiplied = 0
+	gdkMemoryRGBA8Premultiplied = 2
+)
+
+// textureOf returns the frame s shows as a GDK texture, made the first
+// time the frame shows and kept until s lets its picture go. A texture
+// over glycin's pixels shares their memory; one over pixels in Go's heap
+// copies them out of it once. GSK uploads a texture to the GPU when it
+// first draws it and keeps it there while the texture lives, so the
+// picture is not uploaded again as the view moves, scales, fades or
+// tints, nor as an animation loops.
+func (s *imageSlot) textureOf() uintptr {
+	p := s.pic
+	if p == nil || p.width <= 0 || p.height <= 0 {
+		return 0
+	}
+	n, i := 1, 0
+	if p.frames != nil {
+		n, i = len(p.frames), min(s.frame, len(p.frames)-1)
+	}
+	if len(s.textures) != n {
+		for _, t := range s.textures {
+			if t != 0 {
+				gObjectUnref(t)
+			}
+		}
+		s.textures = make([]uintptr, n)
+	}
+	if t := s.textures[i]; t != 0 {
+		return t
+	}
+	bindNativeBytes()
+	row := 4 * p.width
+	var bytes uintptr
+	if nat := p.native; nat != nil && i < len(nat.bytes) && !nat.freed.Load() {
+		bytes = glyGBytesRef(nat.bytes[i])
+	} else {
+		pix := p.pix
+		if p.frames != nil {
+			pix = p.frames[i].Pix
+		}
+		if len(pix) < row*p.height {
+			return 0
+		}
+		bytes = glyGBytesNew(unsafe.Pointer(&pix[0]), uintptr(row*p.height))
+	}
+	format := int32(gdkMemoryBGRA8Premultiplied)
+	if p.rgba {
+		format = gdkMemoryRGBA8Premultiplied
+	}
+	t := gdkMemoryTextureNew(int32(p.width), int32(p.height), format, bytes, uintptr(row))
+	glyGBytesUnref(bytes)
+	s.textures[i] = t
+	return t
 }
 
 // drawImage paints v's source, or its placeholder until the source
@@ -596,13 +836,14 @@ func natural(s *imageSlot) driver.Size {
 		return s.pic.size
 	}
 	d := density(s.src.URI)
-	return driver.Size{Width: driver.Points(float64(s.pic.width) / d), Height: driver.Points(float64(s.pic.height) / d)}
+	w, h := s.pic.sourceSize()
+	return driver.Size{Width: driver.Points(float64(w) / d), Height: driver.Points(float64(h) / d)}
 }
 
 // imageInfo answers an ItemImageInfo off the main thread.
 func (w *window) imageInfo(it *driver.MountItem) {
 	item := *it
-	go func() { w.engine.Dispatch(imageload.Info(&item, imagedecode.Size)) }()
+	go func() { w.engine.Dispatch(imageload.Info(&item, imageSize)) }()
 }
 
 // density returns the N of a "name@Nx.png" URI, else 1.
@@ -618,4 +859,14 @@ func density(uri string) float64 {
 		return 1
 	}
 	return f
+}
+
+// imageSize returns an image's size from its header, as imagedecode reads
+// it, or with glycin for a format only glycin reads.
+func imageSize(data []byte) (driver.Size, error) {
+	size, err := imagedecode.Size(data)
+	if errors.Is(err, imagedecode.ErrFormat) {
+		return glycinSize(data)
+	}
+	return size, err
 }

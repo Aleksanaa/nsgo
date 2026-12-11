@@ -2281,7 +2281,7 @@ func TestImageStillOptionReloadsAndDecodesFirstFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	anim, err := decodeImage(context.Background(), buf.Bytes(), false)
+	anim, err := decodeImage(context.Background(), buf.Bytes(), decodeRequest{})
 	if err != nil {
 		t.Fatalf("decodeImage(still=false): %v", err)
 	}
@@ -2289,7 +2289,7 @@ func TestImageStillOptionReloadsAndDecodesFirstFrame(t *testing.T) {
 		t.Fatalf("animated frames = %d, want 2", len(anim.frames))
 	}
 
-	still, err := decodeImage(context.Background(), buf.Bytes(), true)
+	still, err := decodeImage(context.Background(), buf.Bytes(), decodeRequest{still: true})
 	if err != nil {
 		t.Fatalf("decodeImage(still=true): %v", err)
 	}

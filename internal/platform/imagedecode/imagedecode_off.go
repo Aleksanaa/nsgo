@@ -70,6 +70,7 @@ type Frame struct {
 }
 
 func Sniff([]byte) Format                                            { return Unknown }
+func Plays([]byte) int                                               { return 0 }
 func Decode([]byte, Options) (*Image, error)                         { return nil, ErrFormat }
 func Size([]byte) (driver.Size, error)                               { return driver.Size{}, ErrFormat }
 func SVGSize([]byte) (driver.Size, error)                            { return driver.Size{}, ErrFormat }
