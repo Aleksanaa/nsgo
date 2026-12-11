@@ -358,7 +358,7 @@ func (s *swapChain) present(changed []rect, all bool) uintptr {
 	}
 	params := presentParameters{dirtyRects: uint32(len(changed)), rects: &changed[0]}
 	hr := s.swap.call(swapPresent1, sync, 0, uintptr(unsafe.Pointer(&params)))
-	if failed(hr) && hr != dxgiErrDeviceRemoved && hr != dxgiErrDeviceReset {
+	if failed(hr) && !isDeviceLostHR(hr) {
 		s.usedPresent1 = false
 		hr = s.swap.call(swapPresent, sync, 0)
 		return hr

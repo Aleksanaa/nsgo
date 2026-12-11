@@ -22,7 +22,6 @@ package windows
 // architecture, which is what this backend prefers.
 
 import (
-	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -58,7 +57,7 @@ func parseGUID(s string) guid {
 func failed(hr uintptr) bool { return int32(hr) < 0 }
 
 func hresultError(what string, hr uintptr) error {
-	return errors.New(what + ": HRESULT 0x" + strconv.FormatUint(uint64(uint32(hr)), 16))
+	return hrError{what: what, hr: uint32(hr)}
 }
 
 // comObject is what a COM interface pointer points to: its vtable first.

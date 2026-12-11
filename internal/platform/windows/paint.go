@@ -24,11 +24,40 @@ package windows
 // one test of a nil pointer.
 
 import (
+	"cmp"
 	"math"
 	"slices"
+	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+const (
+	// deviceLostTimer retries rendering after consecutive D3D/D2D device-loss
+	// failures with bounded exponential backoff instead of spinning WM_PAINT.
+	deviceLostTimer = 7
+)
+
+var (
+	// gfxRecovery tracks process-wide D3D/D2D device-loss retry backoff on the
+	// main thread.
+	gfxRecovery deviceLostBackoff
+
+	// Indirections for unit tests verifying multi-window device-loss recovery
+	// and timer backoff without touching live Win32 HWNDs or COM devices.
+	setTimerFn = func(hwnd, id, elapse uintptr) uintptr {
+		r, _, _ := setTimer.Call(hwnd, id, elapse, 0)
+		return r
+	}
+	killTimerFn = func(hwnd, id uintptr) {
+		killTimer.Call(hwnd, id)
+	}
+	invalidateRectFn = func(hwnd uintptr) {
+		invalidateRect.Call(hwnd, 0, 0)
+	}
+	deviceLostNowFn = time.Now
+	deviceLostFn    = deviceLost
 )
 
 // matrix is an affine transform: x' = a x + c y + e, y' = b x + d y + f,
@@ -484,6 +513,10 @@ func (w *window) frame() {
 		w.drawTray()
 		return
 	}
+	if gfxRecovery.pending {
+		w.damage.whole = true
+		return
+	}
 	var client rect
 	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
 	if client.empty() {
@@ -491,6 +524,9 @@ func (w *window) frame() {
 	}
 	g, err := devices()
 	if err != nil {
+		if isDeviceLostErr(err) || gfxRecovery.consecutive > 0 {
+			w.lostHR(errHR(err))
+		}
 		return
 	}
 	if w.baseComposed && w.composition == nil {
@@ -504,6 +540,9 @@ func (w *window) frame() {
 	}
 	if w.swap == nil {
 		if w.swap, err = newSwapChain(g, w.hwnd, uint32(client.Right), uint32(client.Bottom), w.baseComposed); err != nil {
+			if isDeviceLostErr(err) || gfxRecovery.consecutive > 0 {
+				w.lostHR(errHR(err))
+			}
 			return
 		}
 	}
@@ -514,7 +553,7 @@ func (w *window) frame() {
 	fresh := w.swap.width != uint32(max(client.Right, 1)) || w.swap.height != uint32(max(client.Bottom, 1)) ||
 		!w.swap.drawn
 	if err := w.swap.resize(uint32(client.Right), uint32(client.Bottom)); err != nil {
-		w.lost()
+		w.lostHR(errHR(err))
 		return
 	}
 	if w.damage.idle() && !fresh && !w.layeredComposition() && len(w.hosts) == 0 {
@@ -524,7 +563,7 @@ func (w *window) frame() {
 	scale := float32(w.scale)
 	target, err := w.swap.targetBitmap(g, scale)
 	if err != nil {
-		w.lost()
+		w.lostHR(errHR(err))
 		return
 	}
 	// Presenting waits for the display, which is not the frame's work.
@@ -573,29 +612,41 @@ func (w *window) frame() {
 	var layers []int
 	if p.split != nil {
 		layers = p.split.layers
-		if hr == 0 {
+		if !failed(hr) {
 			hr = p.split.ended
 		}
 	}
 	measured()
-	if hr == d2dErrRecreateTarget {
-		w.lost()
+	if failed(hr) {
+		if isDeviceLostHR(hr) {
+			w.lostHR(uint32(hr))
+		}
 		return
 	}
 	if c != nil && len(layers) > 0 {
 		if hr := c.present(len(layers)); failed(hr) {
-			w.lost()
+			if isDeviceLostHR(hr) {
+				w.lostHR(uint32(hr))
+			}
 			return
 		}
 	}
 	w.swap.setEdge(w.edgeColor())
-	if hr := w.swap.present(changed, changedAll); hr == dxgiErrDeviceRemoved || hr == dxgiErrDeviceReset {
-		w.lost()
+	presentHR := w.swap.present(changed, changedAll)
+	if isDeviceLostHR(presentHR) {
+		w.lostHR(uint32(presentHR))
 		return
 	}
+	gen := gfxGeneration
 	// The overlays shown past the window changed with it: their popups
 	// draw them.
 	w.paintPopups()
+	if gfxGeneration != gen {
+		return
+	}
+	if !failed(presentHR) {
+		deviceLostSucceeded()
+	}
 	if wh := webViews.Load(); wh != nil {
 		wh.composedPlaced(w, p.composed, layers)
 	} else if g := gpus.Load(); g != nil && w.composition != nil {
@@ -663,27 +714,169 @@ func (w *window) composedGPUPlaced(drawn []composed, layers []int) {
 	}
 }
 
-// lost drops the swap chains and the devices, and draws again on new
-// ones.
+// lost drops the swap chains and the devices across every live window, and
+// schedules recovery on new ones.
 func (w *window) lost() {
+	w.lostHR(dxgiHRErrDeviceRemoved)
+}
+
+// lostHR handles D3D/D2D device loss triggered by hr: it tears down GPU views,
+// DirectComposition visuals/layers, overlay popup swap chains, and window swap
+// chains across all live windows before calling deviceLost() to release mainGfx
+// and advance gfxGeneration. First failures redraw every live window right
+// away; consecutive failures within deviceLostResetWindow throttle via
+// deviceLostTimer instead of spinning WM_PAINT.
+func (w *window) lostHR(hr uint32) {
+	if hr == 0 {
+		hr = dxgiHRErrDeviceRemoved
+	}
+	all := liveRecoveryWindows(w)
 	if g := gpus.Load(); g != nil {
-		for _, other := range windows {
-			g.notifyLost(other, dxgiHRErrDeviceRemoved, "Direct3D 11 device removed or reset")
+		for _, other := range all {
+			g.notifyLost(other, hr, "Direct3D 11 device removed or reset")
 		}
 	}
-	if w.swap != nil {
-		w.swap.release()
-		w.swap = nil
-	}
-	if w.composition != nil {
-		w.composition.deviceLost()
-	}
-	deviceLost()
-	w.redrawAll()
-	if g := gpus.Load(); g != nil {
-		for _, other := range windows {
-			other.post(func() { g.recover(other) })
+	for _, other := range all {
+		if other.composition != nil {
+			other.composition.deviceLost()
 		}
+		for _, p := range other.overlayPopups {
+			if p != nil {
+				p.deviceLost()
+			}
+		}
+		if other.swap != nil {
+			other.swap.release()
+			other.swap = nil
+		}
+	}
+	deviceLostFn()
+	delay := gfxRecovery.recordLoss(deviceLostNowFn())
+	if delay == 0 {
+		cancelActiveDeviceLostTimer()
+		scheduleRecoveryRedraw(all)
+		return
+	}
+	target := pickRecoveryTimerWindow(w)
+	if target == nil {
+		cancelActiveDeviceLostTimer()
+		return
+	}
+	if gfxRecovery.timerHwnd != 0 && gfxRecovery.timerHwnd != target.hwnd {
+		killTimerFn(gfxRecovery.timerHwnd, deviceLostTimer)
+		gfxRecovery.timerHwnd = 0
+	}
+	if setTimerFn(target.hwnd, deviceLostTimer, uintptr(delay.Milliseconds())) != 0 {
+		gfxRecovery.timerHwnd = target.hwnd
+		gfxRecovery.pending = true
+	} else {
+		gfxRecovery.pending = false
+	}
+}
+
+func liveRecoveryWindows(extra *window) []*window {
+	list := make([]*window, 0, len(windows)+1)
+	seenExtra := extra == nil
+	for _, other := range windows {
+		if other == nil {
+			continue
+		}
+		if other == extra {
+			seenExtra = true
+		}
+		list = append(list, other)
+	}
+	if !seenExtra {
+		list = append(list, extra)
+	}
+	slices.SortFunc(list, func(a, b *window) int { return cmp.Compare(a.hwnd, b.hwnd) })
+	return list
+}
+
+func isRecoverableTimerWindow(w *window) bool {
+	return w != nil && !w.destroyed && !w.destroying && w.hwnd != 0
+}
+
+func pickRecoveryTimerWindow(preferred *window) *window {
+	if isRecoverableTimerWindow(preferred) {
+		return preferred
+	}
+	for _, other := range liveRecoveryWindows(nil) {
+		if isRecoverableTimerWindow(other) {
+			return other
+		}
+	}
+	return nil
+}
+
+func scheduleRecoveryRedraw(targets []*window) {
+	gpuHooks := gpus.Load()
+	for _, other := range targets {
+		if other == nil || other.destroyed || other.destroying {
+			continue
+		}
+		other.redrawAll()
+		if gpuHooks != nil && other.hwnd != 0 {
+			w := other
+			w.post(func() { gpuHooks.recover(w) })
+		}
+	}
+}
+
+func cancelActiveDeviceLostTimer() {
+	if gfxRecovery.timerHwnd != 0 {
+		killTimerFn(gfxRecovery.timerHwnd, deviceLostTimer)
+		gfxRecovery.timerHwnd = 0
+	}
+	gfxRecovery.pending = false
+}
+
+func resetDeviceLostRecovery() {
+	cancelActiveDeviceLostTimer()
+	gfxRecovery.reset()
+}
+
+func deviceLostSucceeded() {
+	if gfxRecovery.consecutive == 0 && !gfxRecovery.pending && gfxRecovery.timerHwnd == 0 {
+		return
+	}
+	resetDeviceLostRecovery()
+}
+
+// onDeviceLostTimer runs when the exponential backoff timer fires, clearing the
+// timer and scheduling redraw and GPU recovery for every live window.
+func (w *window) onDeviceLostTimer() {
+	if gfxRecovery.timerHwnd == w.hwnd {
+		killTimerFn(w.hwnd, deviceLostTimer)
+		gfxRecovery.timerHwnd = 0
+	} else if w.hwnd != 0 {
+		killTimerFn(w.hwnd, deviceLostTimer)
+	}
+	gfxRecovery.pending = false
+	scheduleRecoveryRedraw(liveRecoveryWindows(w))
+}
+
+// cancelDeviceLostTimer kills any pending device-loss backoff timer owned by
+// hwnd on WM_DESTROY, transferring it to another live window when one remains.
+func (w *window) cancelDeviceLostTimer(hwnd uintptr) {
+	if hwnd == 0 || gfxRecovery.timerHwnd != hwnd {
+		return
+	}
+	killTimerFn(hwnd, deviceLostTimer)
+	gfxRecovery.timerHwnd = 0
+	if !gfxRecovery.pending {
+		return
+	}
+	next := pickRecoveryTimerWindow(nil)
+	if next == nil {
+		gfxRecovery.pending = false
+		return
+	}
+	delay := max(gfxRecovery.delay, deviceLostBaseDelay)
+	if setTimerFn(next.hwnd, deviceLostTimer, uintptr(delay.Milliseconds())) != 0 {
+		gfxRecovery.timerHwnd = next.hwnd
+	} else {
+		gfxRecovery.pending = false
 	}
 }
 

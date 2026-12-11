@@ -325,6 +325,21 @@ func (p *overlayPopup) follow() {
 		uintptr(need.Bottom-need.Top), swpNoActivate|swpNoZOrder|swpNoOwnerZOrder)
 }
 
+// deviceLost drops p's swap chain and detaches it from its DirectComposition
+// visual before the Direct3D device is released.
+func (p *overlayPopup) deviceLost() {
+	if p.visual != nil {
+		p.visual.call(visualSetContent, 0)
+	}
+	if p.device != nil {
+		p.device.call(dcompCommit)
+	}
+	if p.swap != nil {
+		p.swap.release()
+		p.swap = nil
+	}
+}
+
 // paintPopups draws each popup whole, following what its overlay draws
 // now, after the window's frame, and shows those drawn for the first time.
 func (w *window) paintPopups() {
@@ -335,12 +350,16 @@ func (w *window) paintPopups() {
 	if err != nil {
 		return
 	}
+	gen := gfxGeneration
 	for _, p := range slices.Clone(w.overlayPopups) {
 		if p.v.deleted {
 			continue
 		}
 		p.follow()
 		if !p.draw(g) {
+			if gfxGeneration != gen {
+				return
+			}
 			continue
 		}
 		if !p.shown {
@@ -357,12 +376,14 @@ func (p *overlayPopup) draw(g *gfx) bool {
 	w := p.w
 	width, height := uint32(max(p.rect.Right-p.rect.Left, 1)), uint32(max(p.rect.Bottom-p.rect.Top, 1))
 	if p.swap != nil && p.swap.stale() {
-		p.swap.release()
-		p.swap = nil
+		p.deviceLost()
 	}
 	if p.swap == nil {
 		s, err := newSwapChain(g, p.hwnd, width, height, true)
 		if err != nil {
+			if isDeviceLostErr(err) {
+				w.lostHR(errHR(err))
+			}
 			return false
 		}
 		p.swap = s
@@ -370,13 +391,19 @@ func (p *overlayPopup) draw(g *gfx) bool {
 		p.device.call(dcompCommit)
 	}
 	if err := p.swap.resize(width, height); err != nil {
-		p.swap.release()
-		p.swap = nil
+		if isDeviceLostErr(err) {
+			w.lostHR(errHR(err))
+			return false
+		}
+		p.deviceLost()
 		return false
 	}
 	scale := float32(w.scale)
 	target, err := p.swap.targetBitmap(g, scale)
 	if err != nil {
+		if isDeviceLostErr(err) {
+			w.lostHR(errHR(err))
+		}
 		return false
 	}
 	var origin point
@@ -399,12 +426,16 @@ func (p *overlayPopup) draw(g *gfx) bool {
 	pt.release()
 	hr := dc.call(rtEndDraw, 0, 0)
 	dc.call(dcSetTarget, 0)
-	if hr == d2dErrRecreateTarget {
-		w.lost()
+	if failed(hr) {
+		if isDeviceLostHR(hr) {
+			w.lostHR(uint32(hr))
+		}
 		return false
 	}
 	if hr := p.swap.present(nil, true); failed(hr) {
-		w.lost()
+		if isDeviceLostHR(hr) {
+			w.lostHR(uint32(hr))
+		}
 		return false
 	}
 	return true

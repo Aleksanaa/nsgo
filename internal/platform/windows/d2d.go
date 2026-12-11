@@ -242,10 +242,7 @@ const (
 	d2dJoinRound               = 2
 	d2dJoinMiterOrBevel        = 3
 
-	d2dErrRecreateTarget = 0x8899000C
-	dxgiErrDeviceRemoved = 0x887A0005
-	dxgiErrDeviceReset   = 0x887A0007
-	dwriteErrNoColor     = 0x8898500C
+	dwriteErrNoColor = 0x8898500C
 
 	dwFactoryShared      = 0
 	dwStretchNormal      = 5

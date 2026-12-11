@@ -32,6 +32,10 @@ func (w *window) drawTray() {
 	if tr == nil || tr.cfg.View == 0 || root == nil {
 		return
 	}
+	if gfxRecovery.pending {
+		w.damage.whole = true
+		return
+	}
 	var client rect
 	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
 	if client.empty() || w.scale <= 0 {
@@ -39,6 +43,9 @@ func (w *window) drawTray() {
 	}
 	g, err := devices()
 	if err != nil {
+		if isDeviceLostErr(err) || gfxRecovery.consecutive > 0 {
+			w.lostHR(errHR(err))
+		}
 		return
 	}
 	const smCxSmallIcon, smCySmallIcon = 49, 50
@@ -53,7 +60,10 @@ func (w *window) drawTray() {
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied,
 		dpiX: 96 * scale, dpiY: 96 * scale, options: d2dBitmapTarget}
 	var target *comObject
-	if failed(g.dc.callSize(dcCreateBitmap, uint32(pw), uint32(ph), 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+	if hr := g.dc.callSize(dcCreateBitmap, uint32(pw), uint32(ph), 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target))); failed(hr) {
+		if isDeviceLostHR(hr) {
+			w.lostHR(uint32(hr))
+		}
 		return
 	}
 	defer target.release()
@@ -75,8 +85,8 @@ func (w *window) drawTray() {
 	g.dc.call(dcSetTarget, previous.ptr())
 	previous.release()
 	if failed(hr) {
-		if hr == d2dErrRecreateTarget {
-			w.lost()
+		if isDeviceLostHR(hr) {
+			w.lostHR(uint32(hr))
 		}
 		return
 	}
@@ -84,6 +94,7 @@ func (w *window) drawTray() {
 	if len(pix) == 0 {
 		return
 	}
+	deviceLostSucceeded()
 	icon := iconFromPixels(pix, int(pw), int(ph))
 	if icon == 0 {
 		return

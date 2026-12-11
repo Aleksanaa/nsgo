@@ -102,7 +102,7 @@ func (w *window) redrawPending() {
 		return
 	}
 	if w.hwnd != 0 {
-		invalidateRect.Call(w.hwnd, 0, 0)
+		invalidateRectFn(w.hwnd)
 	}
 }
 

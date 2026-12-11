@@ -3474,6 +3474,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.passUnpainted()
 		case popupTimer:
 			w.passAround()
+		case deviceLostTimer:
+			w.onDeviceLostTimer()
 		default:
 			w.richEditTimer(wParam)
 		}
@@ -3776,8 +3778,10 @@ func (w *window) onDestroy(hwnd uintptr) {
 	if hwnd != 0 {
 		delete(windows, hwnd)
 	}
+	w.cancelDeviceLostTimer(hwnd)
 	w.hwnd = 0
 	if len(windows) == 0 {
+		resetDeviceLostRecovery()
 		releaseMainGfx()
 	}
 	w.uninitOLE()

@@ -318,14 +318,19 @@ func (c *composition) arrange(portals []*comObject, layers []int) {
 }
 
 // deviceLost drops what lives on the lost device: the layers' swap
-// chains.
+// chains, detaching their visuals before the Direct3D device is released.
 func (c *composition) deviceLost() {
 	for _, l := range c.layers {
+		if l.visual != nil {
+			l.visual.call(visualSetContent, 0)
+		}
 		releaseAll(&l.target, &l.swap)
-		l.visual.call(visualSetContent, 0)
 	}
 	if c.base != nil {
 		c.base.call(visualSetContent, 0)
+	}
+	if c.device != nil {
+		c.device.call(dcompCommit)
 	}
 	c.baseSwap = nil
 	c.dirty = true
