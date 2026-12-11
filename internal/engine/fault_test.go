@@ -186,3 +186,296 @@ func surfaceDestroyed(p *recorder) bool {
 		return it.Window().Action == driver.WindowDestroy
 	})
 }
+
+type customRecoverableErr struct {
+	msg         string
+	recoverable bool
+}
+
+func (e customRecoverableErr) Error() string            { return e.msg }
+func (e customRecoverableErr) RecoverableSurface() bool { return e.recoverable }
+
+func TestClassifyFaultDomains(t *testing.T) {
+	sf := &SurfaceFault{Surface: 1, Op: "mount", Err: errors.New("boom")}
+	if got := ClassifyFault(0, sf); got != FaultDomainCore {
+		t.Fatalf("surface 0 SurfaceFault classified as %v, want core", got)
+	}
+	if got := ClassifyFault(1, sf); got != FaultDomainSurface {
+		t.Fatalf("surface 1 SurfaceFault classified as %v, want surface", got)
+	}
+	if got := ClassifyFault(2, customRecoverableErr{msg: "gpu lost", recoverable: true}); got != FaultDomainSurface {
+		t.Fatalf("recoverable error on surface 2 classified as %v, want surface", got)
+	}
+	if got := ClassifyFault(2, customRecoverableErr{msg: "invariant", recoverable: false}); got != FaultDomainCore {
+		t.Fatalf("non-recoverable error on surface 2 classified as %v, want core", got)
+	}
+	if got := ClassifyFault(2, "raw panic string"); got != FaultDomainCore {
+		t.Fatalf("untyped panic on surface 2 classified as %v, want core", got)
+	}
+}
+
+type fallibleSurfacePlatform struct {
+	recorder
+	failErr   error
+	failPanic any
+	failFrame any
+}
+
+func (p *fallibleSurfacePlatform) MountErr(b *driver.MountBatch) error {
+	p.mu.Lock()
+	err := p.failErr
+	panicVal := p.failPanic
+	p.mu.Unlock()
+	if panicVal != nil {
+		panic(panicVal)
+	}
+	if err != nil {
+		return err
+	}
+	p.recorder.Mount(b)
+	return nil
+}
+
+func (p *fallibleSurfacePlatform) RequestFrame() {
+	p.mu.Lock()
+	panicVal := p.failFrame
+	p.mu.Unlock()
+	if panicVal != nil {
+		panic(panicVal)
+	}
+	p.recorder.RequestFrame()
+}
+
+func TestSurfaceFaultDomainIsolationAndRecreation(t *testing.T) {
+	modes := []string{"mount_err", "mount_panic", "report_error", "request_frame"}
+	for _, mode := range modes {
+		t.Run(mode, func(t *testing.T) {
+			app := &recorder{mounted: make(chan struct{}, 16)}
+			errorsSeen := make(chan error, 8)
+			var scope *core.Scope
+			var label *core.Signal[string]
+			var frameTicks int
+			e := Start(app, core.AppRoot(func(cx *core.Scope) {
+				scope = cx
+				label = core.NewSignal(cx, "hello")
+				view := func(wcx *core.Scope) core.Node {
+					if mode == "request_frame" {
+						wcx.RequestAnimationFrame(func(time.Time) { frameTicks++ })
+					}
+					return core.Text{ContentFunc: label.Get}
+				}
+				cx.SetMainView(view)
+				cx.OpenWindow(core.WindowOptions{Width: 240, Height: 160}, view)
+			}), Options{
+				CheckCommits: true, // Surface faults must stay isolated even when CheckCommits is enabled!
+				Windows:      &core.WindowOptions{Width: 240, Height: 160},
+				Host: HostOptions{
+					Channel: NewHost(),
+					OnError: func(err error) { errorsSeen <- err },
+				},
+			})
+			t.Cleanup(e.Close)
+
+			app.wait(t, "two windows to open", func() bool {
+				return len(app.items(driver.ItemOpenSurface)) == 2
+			})
+			var ids []uint32
+			for _, it := range app.items(driver.ItemOpenSurface) {
+				ids = append(ids, it.Surface().ID)
+			}
+			badID, siblingID := ids[0], ids[1]
+
+			badPlat := &fallibleSurfacePlatform{recorder: recorder{mounted: make(chan struct{}, 8), frames: make(chan struct{}, 8)}}
+			siblingPlat := &recorder{mounted: make(chan struct{}, 8), frames: make(chan struct{}, 8)}
+
+			badEng := e.Attach(badID, badPlat)
+			siblingEng := e.Attach(siblingID, siblingPlat)
+			badEng.Resize(driver.Size{Width: 240, Height: 160}, driver.Geometry{})
+			siblingEng.Resize(driver.Size{Width: 240, Height: 160}, driver.Geometry{})
+			e.Sync()
+
+			// Start a WaitApplied waiter on badID before triggering the fault so we
+			// verify single-surface isolation unblocks it with ErrSurfaceClosed.
+			waitAppliedCh := make(chan error, 1)
+			go func() {
+				waitAppliedCh <- e.WaitApplied(context.Background(), badID)
+			}()
+			time.Sleep(15 * time.Millisecond)
+
+			// Inject the localized recoverable surface fault on badID.
+			switch mode {
+			case "mount_err":
+				badPlat.mu.Lock()
+				badPlat.failErr = errors.New("native window mount failed")
+				badPlat.mu.Unlock()
+				scope.Post(func() { label.Set("trigger-err") })
+			case "mount_panic":
+				badPlat.mu.Lock()
+				badPlat.failPanic = &SurfaceFault{Err: errors.New("native view panic")}
+				badPlat.mu.Unlock()
+				scope.Post(func() { label.Set("trigger-panic") })
+			case "report_error":
+				badEng.ReportSurfaceError(errors.New("surface swapchain lost"))
+			case "request_frame":
+				badPlat.mu.Lock()
+				badPlat.failFrame = &SurfaceFault{Err: errors.New("display link lost")}
+				badPlat.mu.Unlock()
+				// Focus badID so frameRequests routes the app's next frame request to it.
+				badEng.SetFrameWindow(true, true)
+				scope.Post(func() {
+					scope.RequestAnimationFrame(func(time.Time) { frameTicks++ })
+				})
+			}
+			e.Sync()
+
+			// 1. Engine MUST still be running (e.exited NOT closed).
+			select {
+			case <-e.exited:
+				t.Fatalf("mode %s: recoverable surface fault terminated the whole engine", mode)
+			default:
+			}
+
+			// 2. ONLY the failing surface received destroyed(); app & sibling did NOT.
+			if !surfaceDestroyed(&badPlat.recorder) {
+				t.Fatalf("mode %s: failing surface did not receive WindowDestroy", mode)
+			}
+			if surfaceDestroyed(app) {
+				t.Fatalf("mode %s: app surface 0 was erroneously destroyed", mode)
+			}
+			if surfaceDestroyed(siblingPlat) {
+				t.Fatalf("mode %s: sibling surface was erroneously destroyed", mode)
+			}
+
+			// 3. OnError heard a *SurfaceFault identifying badID.
+			select {
+			case err := <-errorsSeen:
+				var sf *SurfaceFault
+				if !errors.As(err, &sf) || sf.Surface != badID {
+					t.Fatalf("mode %s: OnError got %T (%v), want *SurfaceFault for surface %d", mode, err, err, badID)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("mode %s: OnError did not receive SurfaceFault", mode)
+			}
+
+			// 4. WaitApplied on badID unblocked with ErrSurfaceClosed.
+			select {
+			case err := <-waitAppliedCh:
+				if !errors.Is(err, ErrSurfaceClosed) {
+					t.Fatalf("mode %s: WaitApplied on isolated surface = %v, want ErrSurfaceClosed", mode, err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("mode %s: WaitApplied on isolated surface remained blocked", mode)
+			}
+
+			// 5. Sibling surface continues receiving updates cleanly!
+			scope.Post(func() { label.Set("sibling-alive") })
+			e.Sync()
+			siblingPlat.wait(t, "sibling surface update", func() bool {
+				return slices.Contains(slices.Collect(values(siblingPlat.texts())), "sibling-alive")
+			})
+
+			// 6. Replacement platform can re-attach to badID and receive the full
+			// reconstructed tree (via Remount) plus subsequent updates!
+			replacement := &recorder{mounted: make(chan struct{}, 8)}
+			reattached := e.Attach(badID, replacement)
+			reattached.Resize(driver.Size{Width: 300, Height: 200}, driver.Geometry{})
+			e.Sync()
+			replacement.wait(t, "replacement surface full remount", func() bool {
+				return slices.Contains(slices.Collect(values(replacement.texts())), "sibling-alive")
+			})
+			scope.Post(func() { label.Set("after-recreate") })
+			e.Sync()
+			replacement.wait(t, "replacement surface live update", func() bool {
+				return slices.Contains(slices.Collect(values(replacement.texts())), "after-recreate")
+			})
+
+			// 7. Opening a brand-new window and attaching it also works cleanly.
+			scope.Post(func() {
+				scope.OpenWindow(core.WindowOptions{Width: 200, Height: 120}, func(*core.Scope) core.Node {
+					return core.Text{Content: "fresh-window"}
+				})
+			})
+			e.Sync()
+			app.wait(t, "third window to open", func() bool {
+				return len(app.items(driver.ItemOpenSurface)) >= 3
+			})
+			freshID := app.items(driver.ItemOpenSurface)[2].Surface().ID
+			freshPlat := &recorder{mounted: make(chan struct{}, 8)}
+			freshEng := e.Attach(freshID, freshPlat)
+			freshEng.Resize(driver.Size{Width: 200, Height: 120}, driver.Geometry{})
+			e.Sync()
+			freshPlat.wait(t, "fresh window mount", func() bool {
+				return slices.Contains(slices.Collect(values(freshPlat.texts())), "fresh-window")
+			})
+		})
+	}
+}
+
+func TestCoreFaultCheckCommitsClosesExitedOnRepanic(t *testing.T) {
+	// Directly invoke Engine.run inside a recovering wrapper so we can observe
+	// BOTH the CheckCommits re-panic AND that e.exited is closed even across
+	// that re-panic (preventing any <-e.exited / Sync / WaitApplied deadlock).
+	p := &faultPlatform{broken: true}
+	errorsSeen := make(chan error, 4)
+	opts := Options{
+		CheckCommits: true,
+		Size:         driver.Size{Width: 200, Height: 100},
+		Host: HostOptions{
+			Channel: NewHost(),
+			OnError: func(err error) { errorsSeen <- err },
+		},
+	}
+	e := &Engine{runner: &runner{
+		wake:    make(chan struct{}, 1),
+		done:    make(chan struct{}),
+		exited:  make(chan struct{}),
+		quitted: make(chan struct{}),
+	}}
+
+	// Start an external waiter on <-e.exited before e.run panics.
+	exitedSeen := make(chan struct{})
+	go func() {
+		<-e.exited
+		close(exitedSeen)
+	}()
+
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		e.run(p, func(cx *core.Scope) core.Node {
+			return core.Text{Content: "boom"}
+		}, opts, Tokens{})
+	}()
+
+	if recovered == nil || recovered != "injected text fault" {
+		t.Fatalf("CheckCommits re-panic = %v, want %q", recovered, "injected text fault")
+	}
+
+	// e.exited MUST already be closed even though CheckCommits re-panicked!
+	select {
+	case <-e.exited:
+	default:
+		t.Fatal("e.exited was NOT closed when CheckCommits re-panicked")
+	}
+	select {
+	case <-exitedSeen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("external <-e.exited waiter remained blocked after CheckCommits re-panic")
+	}
+
+	if !surfaceDestroyed(&p.recorder) {
+		t.Fatal("surface 0 did not receive WindowDestroy on core fault")
+	}
+	select {
+	case err := <-errorsSeen:
+		var pe *core.PanicError
+		if !errors.As(err, &pe) {
+			t.Fatalf("OnError got %T, want *core.PanicError", err)
+		}
+	default:
+		t.Fatal("OnError did not receive core PanicError")
+	}
+	if err := e.WaitApplied(context.Background(), 0); !errors.Is(err, ErrEngineStopped) {
+		t.Fatalf("WaitApplied after core fault = %v, want ErrEngineStopped", err)
+	}
+}

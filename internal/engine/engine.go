@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -115,7 +116,7 @@ func platformGeometrySource(p Platform) driver.GeometrySource {
 	}
 }
 
-func (o observed) Mount(b *driver.MountBatch) {
+func (o observed) filterBatch(b *driver.MountBatch) *driver.MountBatch {
 	// The test takes what it answers before it sees the batch, which it answers as it applies it.
 	var answered []int
 	if o.answer != nil {
@@ -174,7 +175,51 @@ func (o observed) Mount(b *driver.MountBatch) {
 			b = &c
 		}
 	}
-	o.Platform.Mount(b)
+	return b
+}
+
+func (o observed) Mount(b *driver.MountBatch) {
+	o.Platform.Mount(o.filterBatch(b))
+}
+
+func (o observed) mountCommit(seq uint64, b *driver.MountBatch) error {
+	return mountPlatform(o.Platform, seq, o.filterBatch(b))
+}
+
+func unwrapPlatform(p Platform) Platform {
+	for {
+		switch v := p.(type) {
+		case observed:
+			p = v.Platform
+		case observedFonts:
+			p = v.Platform
+		default:
+			return p
+		}
+	}
+}
+
+func isSharedMounter(p Platform) bool {
+	_, ok := unwrapPlatform(p).(SharedMounter)
+	return ok
+}
+
+func mountPlatform(p Platform, seq uint64, b *driver.MountBatch) error {
+	switch v := p.(type) {
+	case observed:
+		return v.mountCommit(seq, b)
+	case observedFonts:
+		return v.mountCommit(seq, b)
+	}
+	if sm, ok := p.(SequencedMounter); ok {
+		sm.MountCommit(seq, b)
+		return nil
+	}
+	if fm, ok := p.(FallibleMounter); ok {
+		return fm.MountErr(b)
+	}
+	p.Mount(b)
+	return nil
 }
 
 // answerable reports whether a test host may answer an item of kind in the platform's place (Options.Answer): a permission request or a notification to show.
@@ -403,6 +448,8 @@ type runner struct {
 	tree *core.Tree
 	// graph numbers the engine's reactive graph within the process while devtools.Enabled (core.Tree.Graph), 0 otherwise.
 	graph atomic.Int64
+	// commits tracks per-surface commit, native-apply, and presentation sequence numbers.
+	commits commitTracker
 }
 
 type shutdownMode uint8
@@ -443,16 +490,36 @@ type message struct {
 	detach bool
 	// remount runs just before this surface's next complete native tree.
 	remount func()
+	// surfaceErr reports a localized platform error on surface (ReportSurfaceError).
+	surfaceErr error
 	// hidden is closed once the OnQuit handlers ran for a hidden app.
 	hidden chan struct{}
 	// enqueuedAt records when this message entered the queue, for wait-time metrics.
 	enqueuedAt time.Time
 }
 
-// keyDownRequest is a key down a platform waits on (DispatchKeyDown): done hears once whether the view consumed it, false when the engine ends first.
+// isFence reports whether m carries a synchronization or resize waiter fence
+// that should commit promptly without being delayed behind later queued work.
+func (m message) isFence() bool {
+	return m.synced != nil || m.stepFrame != nil || len(m.resized) > 0
+}
+
+const (
+	keyDownPending uint32 = iota
+	keyDownRunning
+	keyDownCancelled
+	keyDownAborted
+)
+
+// keyDownRequest is a key down a platform waits on (DispatchKeyDown /
+// DispatchKeyDownContext): done hears once whether the view consumed it, false
+// when the engine ends first. state coordinates atomic cancellation so a
+// timed-out key down is never executed later.
 type keyDownRequest struct {
-	event driver.Event
-	done  chan bool
+	event      driver.Event
+	done       chan bool
+	enqueuedAt time.Time
+	state      atomic.Uint32
 }
 
 // stepFrameRequest is a deterministic display frame step (StepFrame): done hears
@@ -567,6 +634,12 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			opts.Host.OnError(err)
 		}
 	}
+	// Always close e.exited and wake commit waiters, even if opts.CheckCommits
+	// re-panics during fault handling below.
+	defer func() {
+		e.commits.closeAll()
+		close(e.exited)
+	}()
 	defer func() {
 		fault := recover()
 		var err error
@@ -599,7 +672,6 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		if fault != nil && opts.CheckCommits {
 			panic(fault)
 		}
-		close(e.exited)
 	}()
 	// Text engines such as Android's need the same OS thread each call.
 	runtime.LockOSThread()
@@ -620,6 +692,88 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	// frames routes the app tree's frames to a window that can supply them. Every other surface asks its own platform, at its own cadence.
 	// When an explicit Clock is supplied (deterministic test mode), OS display-link requests are suppressed and StepFrame drives frames on the clock.
 	var frames frameRequests
+	isolateSurface := func(s *surface, op string, err error, stack []byte) {
+		if s == nil || s.id == 0 {
+			panic(err)
+		}
+		var sf *SurfaceFault
+		if !errors.As(err, &sf) {
+			sf = &SurfaceFault{Surface: s.id, Op: op, Err: err, Stack: stack}
+		} else {
+			copied := *sf
+			if copied.Surface == 0 {
+				copied.Surface = s.id
+			}
+			if copied.Op == "" {
+				copied.Op = op
+			}
+			if len(copied.Stack) == 0 {
+				copied.Stack = stack
+			}
+			sf = &copied
+		}
+		delete(surfaces, s.id)
+		if frames.driver == s {
+			frames.driver = nil
+		}
+		e.commits.closeSurface(s.id)
+		if s.tree != nil {
+			faultCleanup(s.tree.Remount)
+		}
+		faultCleanup(func() { s.p.Mount(destroyed()) })
+		faultCleanup(func() { report(sf) })
+	}
+	runSurfaceOp := func(s *surface, op string, fn func() error) (isolated bool) {
+		if s == nil || s.id == 0 {
+			if err := fn(); err != nil {
+				panic(err)
+			}
+			return false
+		}
+		defer func() {
+			r := recover()
+			if r == nil {
+				return
+			}
+			if ClassifyFault(s.id, r) != FaultDomainSurface {
+				panic(r)
+			}
+			var err error
+			if eVal, ok := r.(error); ok {
+				err = eVal
+			} else {
+				err = &core.PanicError{Value: r, Stack: debug.Stack()}
+			}
+			isolateSurface(s, op, err, debug.Stack())
+			isolated = true
+		}()
+		if err := fn(); err != nil {
+			if ClassifyFault(s.id, err) != FaultDomainSurface {
+				panic(err)
+			}
+			isolateSurface(s, op, err, nil)
+			return true
+		}
+		return false
+	}
+	requestFrames := func() {
+		if opts.Clock != nil {
+			return
+		}
+		for {
+			best := frames.pick(surfaces)
+			if best == nil || frames.driver == best {
+				return
+			}
+			frames.driver = best
+			if !runSurfaceOp(best, "request_frame", func() error {
+				best.p.RequestFrame()
+				return nil
+			}) {
+				return
+			}
+		}
+	}
 	requestFrame := func(id uint32) {
 		if id == 0 {
 			frames.wanted = true
@@ -629,7 +783,10 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			return
 		}
 		if s := surfaces[id]; s != nil {
-			s.p.RequestFrame()
+			runSurfaceOp(s, "request_frame", func() error {
+				s.p.RequestFrame()
+				return nil
+			})
 		}
 	}
 	root = core.NewRoot(core.RootOptions{
@@ -644,7 +801,10 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				opts.FrameRate(id, rate)
 			}
 			if s := surfaces[id]; s != nil {
-				setPreferredFrameRate(s.p, driver.FrameRateRange(rate))
+				runSurfaceOp(s, "set_frame_rate", func() error {
+					setPreferredFrameRate(s.p, driver.FrameRateRange(rate))
+					return nil
+				})
 			}
 		},
 		Storage:           opts.Storage,
@@ -699,56 +859,83 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			t.SetViewPacing(false)
 		}
 		surfaces[t.ID()] = s
+		e.commits.openSurface(t.ID())
 		if rate := t.PreferredFrameRate(); rate != (core.FrameRateRange{}) {
-			setPreferredFrameRate(p, driver.FrameRateRange(rate))
+			runSurfaceOp(s, "set_frame_rate", func() error {
+				setPreferredFrameRate(p, driver.FrameRateRange(rate))
+				return nil
+			})
 		}
 		return s
 	}
 	attach(tree, p)
-	mount := func(s *surface, b *driver.MountBatch) {
+	mount := func(s *surface, b *driver.MountBatch) error {
 		before := s.remount
 		s.remount = nil
 		for _, reset := range before {
 			reset()
 		}
-		s.p.Mount(b)
+		seq := e.commits.recordCommit(s.id)
+		if err := mountPlatform(s.p, seq, b); err != nil {
+			if s.id != 0 {
+				var rec RecoverableSurfaceError
+				if !errors.As(err, &rec) {
+					return &SurfaceFault{Surface: s.id, Op: "mount", Err: err}
+				}
+			}
+			return err
+		}
+		if isSharedMounter(s.p) {
+			e.commits.markApplied(s.id, seq)
+		}
+		return nil
 	}
 	// commitOne applies what changed in s and records what it cost when a
 	// monitor measures or a trace hears; start is when the wake-up that
 	// led here began.
 	commitOne := func(s *surface, start time.Time) bool {
-		if perf == nil && trace == nil {
-			if b := s.commit(); b != nil {
-				mount(s, b)
-				return true
+		var committed bool
+		runSurfaceOp(s, "commit", func() error {
+			if perf == nil && trace == nil {
+				if b := s.commit(); b != nil {
+					if err := mount(s, b); err != nil {
+						return err
+					}
+					committed = true
+				}
+				return nil
 			}
-			return false
-		}
-		coreStart := time.Now()
-		b := s.commit()
-		core := time.Since(coreStart)
-		if b != nil && trace != nil {
-			if b.Causes != nil && !start.IsZero() {
-				// The app's code ran from the wake-up to the commit.
-				b.Causes.App = max(coreStart.Sub(start), 0)
+			coreStart := time.Now()
+			b := s.commit()
+			coreDur := time.Since(coreStart)
+			if b != nil && trace != nil {
+				if b.Causes != nil && !start.IsZero() {
+					// The app's code ran from the wake-up to the commit.
+					b.Causes.App = max(coreStart.Sub(start), 0)
+				}
+				trace(b, coreDur)
 			}
-			trace(b, core)
-		}
-		if perf == nil {
+			if perf == nil {
+				if b != nil {
+					if err := mount(s, b); err != nil {
+						return err
+					}
+					committed = true
+				}
+				return nil
+			}
 			if b != nil {
-				mount(s, b)
-				return true
+				app := max(time.Since(start)-coreDur, 0)
+				b.Sent = time.Now()
+				perf.RecordCommit(CommitTiming{App: app, Core: coreDur, Items: len(b.Items)})
+				if err := mount(s, b); err != nil {
+					return err
+				}
+				committed = true
 			}
-			return false
-		}
-		if b != nil {
-			app := max(time.Since(start)-core, 0)
-			b.Sent = time.Now()
-			perf.RecordCommit(CommitTiming{App: app, Core: core, Items: len(b.Items)})
-			mount(s, b)
-			return true
-		}
-		return false
+			return nil
+		})
+		return committed
 	}
 	// commit commits every attached surface, the first first, and ends
 	// the opened ones that closed.
@@ -761,7 +948,11 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				t.Forget()
 				if s != nil {
 					delete(surfaces, t.ID())
-					s.p.Mount(destroyed())
+					if frames.driver == s {
+						frames.driver = nil
+					}
+					e.commits.closeSurface(t.ID())
+					faultCleanup(func() { s.p.Mount(destroyed()) })
 				}
 			case s != nil:
 				if commitOne(s, start) {
@@ -794,9 +985,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	if commit(start) {
 		e.recordCommit(time.Since(initCommitStart))
 	}
-	if opts.Clock == nil {
-		frames.request(surfaces)
-	}
+	requestFrames()
 	var scratch []message
 	var queueMore bool
 	for {
@@ -918,16 +1107,23 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				}
 				attached := attach(tree.Surfaces()[surfaceIndex], opened)
 				taken[i].attach = nil
-				if opts.Clock == nil && attached.tree.FramePending() {
-					attached.p.RequestFrame()
+				if opts.Clock == nil && surfaces[m.surface] == attached && attached.tree.FramePending() {
+					runSurfaceOp(attached, "request_frame", func() error {
+						attached.p.RequestFrame()
+						return nil
+					})
 				}
 				continue
 			}
 			s := surfaces[m.surface]
 			if s == nil {
 				if m.keyDown != nil {
-					m.keyDown.done <- false
+					req := m.keyDown
 					taken[i].keyDown = nil
+					if req.state.CompareAndSwap(keyDownPending, keyDownRunning) {
+						e.recordKeyDownWait(time.Since(req.enqueuedAt))
+						req.done <- false
+					}
 				}
 				continue
 			}
@@ -936,9 +1132,23 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			case m.remount != nil:
 				t.Remount()
 				s.remount = append(s.remount, m.remount)
+			case m.surfaceErr != nil:
+				err := m.surfaceErr
+				if s.id == 0 {
+					panic(err)
+				}
+				var rec RecoverableSurfaceError
+				if errors.As(err, &rec) && !rec.RecoverableSurface() {
+					panic(err)
+				}
+				isolateSurface(s, "surface_error", err, nil)
 			case m.detach:
 				if m.surface != 0 {
 					delete(surfaces, m.surface)
+					if frames.driver == s {
+						frames.driver = nil
+					}
+					e.commits.closeSurface(m.surface)
 				}
 			case m.frameWindow != frameWindowUnknown:
 				frames.updateWindow(s, m.frameWindow)
@@ -955,9 +1165,16 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			case m.at != nil:
 				t.PressAt(*m.at)
 			case m.keyDown != nil:
+				req := m.keyDown
+				if !req.state.CompareAndSwap(keyDownPending, keyDownRunning) {
+					taken[i].keyDown = nil
+					continue
+				}
 				// The platform waits for the answer, not for the commit.
-				m.keyDown.done <- t.KeyDown(m.keyDown.event)
+				consumed := t.KeyDown(req.event)
 				taken[i].keyDown = nil
+				e.recordKeyDownWait(time.Since(req.enqueuedAt))
+				req.done <- consumed
 			default:
 				t.Dispatch(m.event)
 			}
@@ -965,9 +1182,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		commitStart := time.Now()
 		committed := commit(start)
 		commitDur := time.Since(commitStart)
-		if opts.Clock == nil {
-			frames.request(surfaces)
-		}
+		requestFrames()
 		for _, done := range pending {
 			close(done)
 		}
@@ -1014,7 +1229,11 @@ func discardMessage(m message) {
 		close(m.hidden)
 	}
 	if m.keyDown != nil {
-		m.keyDown.done <- false
+		m.keyDown.state.Store(keyDownAborted)
+		select {
+		case m.keyDown.done <- false:
+		default:
+		}
 	}
 	if m.attach != nil {
 		faultCleanup(func() { m.attach.Mount(destroyed()) })
@@ -1030,7 +1249,7 @@ func (e *Engine) stop() {
 	}
 	e.queue = nil
 	e.head = 0
-	e.syncCount = 0
+	e.fenceCount = 0
 	e.carryDepth = 0
 	e.backpressureActive = false
 	e.coalesceIndex = nil
@@ -1041,15 +1260,16 @@ func (e *Engine) stop() {
 	}
 }
 
-// push queues m and wakes the engine.
-func (e *Engine) push(m message) {
+// push queues m and wakes the engine, reporting whether the message was accepted.
+func (e *Engine) push(m message) bool {
 	if !e.enqueue(m) {
-		return
+		return false
 	}
 	select {
 	case e.wake <- struct{}{}:
 	default:
 	}
+	return true
 }
 
 // enqueue queues m for the engine's next pass in O(1) using an indexed coalescing
@@ -1098,7 +1318,11 @@ func (e *Engine) enqueue(m message) bool {
 	} else if key.kind != coalesceNone && e.coalesceIndex != nil {
 		if entry, ok := e.coalesceIndex[key]; ok && entry.epoch == e.segmentEpoch && entry.seq >= e.headSeq {
 			idx := e.head + int(entry.seq-e.headSeq)
+			wasFence := e.queue[idx].isFence()
 			mergeMessage(&e.queue[idx], m, key.kind)
+			if !wasFence && e.queue[idx].isFence() {
+				e.fenceCount++
+			}
 			e.stats.coalesced++
 			merged = true
 		}
@@ -1106,8 +1330,8 @@ func (e *Engine) enqueue(m message) bool {
 	if !merged {
 		seq := e.headSeq + uint64(len(e.queue)-e.head)
 		e.queue = append(e.queue, m)
-		if m.synced != nil || m.stepFrame != nil {
-			e.syncCount++
+		if m.isFence() {
+			e.fenceCount++
 		}
 		if !barrier && key.kind != coalesceNone {
 			if e.coalesceIndex == nil {
@@ -1163,21 +1387,22 @@ func (e *Engine) takeBatch(dst []message) (batch []message, more bool) {
 		hitCountBudget = true
 	}
 
-	// Stop the batch right after a Sync or StepFrame fence so the pass commits
-	// strictly what preceded it and subsequent frames or events run in a fresh pass.
-	hitSync := false
-	if e.syncCount > 0 {
+	// Stop the batch right after a Sync, StepFrame, or ResizeAndWait fence so
+	// the pass commits strictly what preceded it without delaying early fences
+	// behind later callbacks or unrelated work.
+	hitFence := false
+	if e.fenceCount > 0 {
 		for i := 0; i < n; i++ {
-			if e.queue[e.head+i].synced != nil || e.queue[e.head+i].stepFrame != nil {
+			if e.queue[e.head+i].isFence() {
 				n = i + 1
-				hitSync = true
+				hitFence = true
 				hitCountBudget = false
 				break
 			}
 		}
 	}
-	if hitSync {
-		e.syncCount--
+	if hitFence {
+		e.fenceCount--
 	}
 
 	now := time.Now()
@@ -1265,19 +1490,107 @@ func (e *Engine) DispatchBeforeFrame(ev driver.Event) {
 	e.enqueue(message{surface: e.surface, event: ev})
 }
 
-// DispatchKeyDown reports EventKeyDown ev and waits for the engine to run the view's OnKeyDown, after what is queued before it, returning whether it consumed the key: the platform calls it on its main thread before matching the keymap, which a consumed key skips. It returns false once the engine has ended. It must not be called from the engine goroutine.
+// DispatchKeyDown reports EventKeyDown ev and waits for the engine to run the
+// view's OnKeyDown, after what is queued before it, returning whether it
+// consumed the key: the platform calls it on its main thread before matching
+// the keymap, which a consumed key skips. It returns false once the engine has
+// ended. It must not be called from the engine goroutine.
+//
+// Callers that require a bounded wait budget or cancellation should use
+// DispatchKeyDownContext or DispatchKeyDownTimeout instead.
 func (e *Engine) DispatchKeyDown(ev driver.Event) bool {
-	return <-e.DispatchKeyDownAsync(ev)
+	consumed, _ := e.DispatchKeyDownContext(context.Background(), ev)
+	return consumed
 }
 
-// DispatchKeyDownAsync queues a down before returning its buffered answer. A platform with an asynchronous transport can keep reading other messages, including native text replies and the matching key up, while the handler runs.
+// DispatchKeyDownTimeout reports EventKeyDown ev and waits at most timeout for
+// the engine's OnKeyDown answer (DispatchKeyDownContext). If timeout elapses
+// before the engine begins executing ev, the queued key down is atomically
+// cancelled so it will not run later. It must not be called from the engine
+// goroutine.
+func (e *Engine) DispatchKeyDownTimeout(ev driver.Event, timeout time.Duration) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return e.DispatchKeyDownContext(ctx, ev)
+}
+
+// DispatchKeyDownContext reports EventKeyDown ev and waits for the engine's
+// OnKeyDown answer until the handler finishes, ctx ends, or the engine stops.
+// If ctx ends before the engine starts executing ev, the queued request is
+// atomically cancelled and skipped when dequeued so a timed-out key down is
+// never executed later. Returns ErrEngineStopped if the engine stopped before
+// answering. It must not be called from the engine goroutine.
+func (e *Engine) DispatchKeyDownContext(ctx context.Context, ev driver.Event) (bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		e.recordKeyDownCancelled(0, false)
+		return false, err
+	}
+	req := e.enqueueKeyDown(ev)
+	if req == nil {
+		return false, ErrEngineStopped
+	}
+	select {
+	case consumed := <-req.done:
+		if req.state.Load() == keyDownAborted {
+			return false, ErrEngineStopped
+		}
+		return consumed, nil
+	case <-ctx.Done():
+		if req.state.CompareAndSwap(keyDownPending, keyDownCancelled) {
+			e.recordKeyDownCancelled(time.Since(req.enqueuedAt), true)
+			return false, ctx.Err()
+		}
+		// The engine already claimed req; return the answer if ready, otherwise
+		// return ctx.Err() immediately to honor the caller's wait budget.
+		select {
+		case consumed := <-req.done:
+			if req.state.Load() == keyDownAborted {
+				return false, ErrEngineStopped
+			}
+			return consumed, nil
+		default:
+			e.recordKeyDownCancelled(0, false)
+			return false, ctx.Err()
+		}
+	case <-e.exited:
+		select {
+		case consumed := <-req.done:
+			if req.state.Load() == keyDownAborted {
+				return false, ErrEngineStopped
+			}
+			return consumed, nil
+		default:
+			return false, ErrEngineStopped
+		}
+	}
+}
+
+// DispatchKeyDownAsync queues a down before returning its buffered answer. A
+// platform with an asynchronous transport can keep reading other messages,
+// including native text replies and the matching key up, while the handler runs.
 func (e *Engine) DispatchKeyDownAsync(ev driver.Event) <-chan bool {
+	req := e.enqueueKeyDown(ev)
+	if req == nil {
+		done := make(chan bool, 1)
+		done <- false
+		return done
+	}
+	return req.done
+}
+
+func (e *Engine) enqueueKeyDown(ev driver.Event) *keyDownRequest {
 	if e.event != nil {
 		e.event(e.surface, ev)
 	}
-	request := &keyDownRequest{event: ev, done: make(chan bool, 1)}
-	e.push(message{surface: e.surface, keyDown: request})
-	return request.done
+	now := time.Now()
+	req := &keyDownRequest{event: ev, done: make(chan bool, 1), enqueuedAt: now}
+	if !e.push(message{surface: e.surface, keyDown: req, enqueuedAt: now}) {
+		return nil
+	}
+	return req
 }
 
 // InputModality reports what the user gives the surface input with
@@ -1410,7 +1723,16 @@ func (e *Engine) Graph() int {
 	return int(e.graph.Load())
 }
 
-// Sync returns once the engine ran what was posted to it before and handed the resulting commits to the platforms, or the engine exited. It must not be called from the engine goroutine.
+// Sync returns once the engine has processed all messages queued before the
+// call and handed the resulting MountBatch commits to each surface's
+// Platform.Mount, or once the engine exited.
+//
+// Sync is a delivery barrier only: it guarantees handoff from the engine
+// goroutine to the platform, not that an asynchronous platform has finished
+// applying the batch to native views, laid them out, or presented them on
+// screen. Callers that need confirmation of native mounting or presentation
+// should use WaitApplied or WaitPresented instead. It must not be called from
+// the engine goroutine.
 func (e *Engine) Sync() {
 	done := make(chan struct{})
 	e.push(message{synced: done})

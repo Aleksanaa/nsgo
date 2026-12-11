@@ -140,6 +140,10 @@ type QueueStats struct {
 	WaitTime QueueLatencyStat
 	// CommitLatency summarizes engine commit durations for passes that committed.
 	CommitLatency QueueLatencyStat
+	// KeyDownWait summarizes synchronous and asynchronous DispatchKeyDown wait durations.
+	KeyDownWait QueueLatencyStat
+	// KeyDownCancelled counts DispatchKeyDownContext/DispatchKeyDownTimeout calls whose context ended before receiving an answer.
+	KeyDownCancelled uint64
 }
 
 type durationRing struct {
@@ -244,6 +248,8 @@ type queueStatsState struct {
 	lockWait           durationRing
 	waitTime           durationRing
 	commitLatency      durationRing
+	keyDownWait        durationRing
+	keyDownCancelled   uint64
 }
 
 func (s *queueStatsState) recordClass(class MessageClass) {
@@ -268,7 +274,7 @@ type messageQueue struct {
 	head          int
 	headSeq       uint64
 	segmentEpoch  uint64
-	syncCount     int
+	fenceCount    int
 	coalesceIndex map[coalesceKey]coalesceEntry
 
 	maxBatchMessages int
@@ -333,6 +339,8 @@ func (q *messageQueue) snapshotLocked() QueueStats {
 		LockWait:           q.stats.lockWait.stat(),
 		WaitTime:           q.stats.waitTime.stat(),
 		CommitLatency:      q.stats.commitLatency.stat(),
+		KeyDownWait:        q.stats.keyDownWait.stat(),
+		KeyDownCancelled:   q.stats.keyDownCancelled,
 	}
 }
 
@@ -355,6 +363,8 @@ func classifyMessage(m message) (MessageClass, coalesceKey, bool) {
 	case m.detach:
 		return MessageLifecycle, coalesceKey{}, true
 	case m.remount != nil:
+		return MessageLifecycle, coalesceKey{}, true
+	case m.surfaceErr != nil:
 		return MessageLifecycle, coalesceKey{}, true
 	case m.fn != nil:
 		return MessageCallback, coalesceKey{}, true
@@ -446,6 +456,28 @@ func (r *runner) recordCommit(dur time.Duration) {
 	r.stats.commits++
 	r.stats.commitLatency.record(dur)
 	r.mu.Unlock()
+}
+
+func (r *runner) recordKeyDownWait(dur time.Duration) {
+	r.mu.Lock()
+	r.stats.keyDownWait.record(dur)
+	r.mu.Unlock()
+}
+
+func (r *runner) recordKeyDownCancelled(dur time.Duration, recordWait bool) {
+	r.mu.Lock()
+	r.stats.keyDownCancelled++
+	if recordWait {
+		r.stats.keyDownWait.record(dur)
+	}
+	r.mu.Unlock()
+}
+
+func (r *runner) isStopped() bool {
+	r.mu.Lock()
+	stopped := r.stopped
+	r.mu.Unlock()
+	return stopped
 }
 
 func (r *runner) recordPass(executed int, committed bool, commitDur time.Duration, carryDepth int, timeSplit bool) {

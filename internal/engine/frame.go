@@ -25,9 +25,9 @@ func (f *frameRequests) updateWindow(s *surface, window frameWindow) {
 	s.frameWindow = window
 }
 
-func (f *frameRequests) request(surfaces map[uint32]*surface) {
+func (f *frameRequests) pick(surfaces map[uint32]*surface) *surface {
 	if !f.wanted {
-		return
+		return nil
 	}
 	var best *surface
 	for id, s := range surfaces {
@@ -41,6 +41,14 @@ func (f *frameRequests) request(surfaces map[uint32]*surface) {
 	}
 	if best == nil {
 		best = surfaces[0]
+	}
+	return best
+}
+
+func (f *frameRequests) request(surfaces map[uint32]*surface) {
+	best := f.pick(surfaces)
+	if best == nil {
+		return
 	}
 	if f.driver != best {
 		f.driver = best

@@ -275,10 +275,11 @@ func TestAdjacentCoalescingAndPartialDrainIndexConsistency(t *testing.T) {
 	e.FontsChanged()
 	e.FontsChanged()
 
-	// Drain first 2 messages (resize+env, fn). Remaining queue still holds scroll, tokens, fonts.
+	// Drain batch 1: ResizeAndWait acts as a fence, so takeBatch stops right
+	// after slot 0 (merged resize+env with both waiters) before fn.
 	b1, more := e.takeBatch(nil)
-	if !more || len(b1) != 2 {
-		t.Fatalf("batch 1 = len %d more=%v, want len 2 more=true", len(b1), more)
+	if !more || len(b1) != 1 {
+		t.Fatalf("batch 1 = len %d more=%v, want len 1 more=true", len(b1), more)
 	}
 	if b1[0].resize == nil || b1[0].resize.Width != 400 || b1[0].env == nil || !b1[0].env.Dark || len(b1[0].resized) != 2 {
 		t.Fatalf("merged resize slot = %+v", b1[0])
@@ -295,16 +296,16 @@ func TestAdjacentCoalescingAndPartialDrainIndexConsistency(t *testing.T) {
 	if !more || len(b2) != 2 {
 		t.Fatalf("batch 2 = len %d more=%v, want len 2 more=true", len(b2), more)
 	}
-	if b2[0].event.Kind != driver.EventScroll || b2[0].event.Point.Y != 99 {
-		t.Fatalf("post-partial-drain scroll did not coalesce: %+v", b2[0])
+	if b2[0].fn == nil {
+		t.Fatalf("batch 2 slot 0 = %+v, want Post barrier", b2[0])
 	}
-	if b2[1].tokens == nil || b2[1].tokens.Values["a"] != "#040506" {
-		t.Fatalf("tokens did not coalesce: %+v", b2[1])
+	if b2[1].event.Kind != driver.EventScroll || b2[1].event.Point.Y != 99 {
+		t.Fatalf("post-partial-drain scroll did not coalesce: %+v", b2[1])
 	}
 
 	b3, more := e.takeBatch(nil)
-	if more || len(b3) != 1 || !b3[0].fonts {
-		t.Fatalf("batch 3 = %+v more=%v, want single fonts message", b3, more)
+	if more || len(b3) != 2 || b3[0].tokens == nil || b3[0].tokens.Values["a"] != "#040506" || !b3[1].fonts {
+		t.Fatalf("batch 3 = %+v more=%v, want [tokens, fonts]", b3, more)
 	}
 }
 
@@ -609,6 +610,268 @@ func TestMultiWindowMixedStressPreservesCallbacksAndCoalescing(t *testing.T) {
 	}
 	if stats.Batches == 0 || stats.Processed == 0 {
 		t.Fatalf("unexpected stats = %+v", stats)
+	}
+}
+
+func TestSyncFenceNotDelayedByLaterSlowPost(t *testing.T) {
+	p := &recorder{mounted: make(chan struct{}, 8)}
+	var scope *core.Scope
+	var text *core.Signal[string]
+	e := Start(p, func(cx *core.Scope) core.Node {
+		scope = cx
+		text = core.NewSignal(cx, "init")
+		return core.Text{ContentFunc: text.Get}
+	}, Options{Size: driver.Size{Width: 100, Height: 100}})
+	defer e.Close()
+	e.Sync()
+
+	holdInit, heldInit := make(chan struct{}), make(chan struct{})
+	e.push(message{fn: func() { close(heldInit); <-holdInit }})
+	<-heldInit
+
+	var mu sync.Mutex
+	var order []string
+	record := func(step string) {
+		mu.Lock()
+		order = append(order, step)
+		mu.Unlock()
+	}
+
+	// Queue: Post A -> Sync -> slow Post B (blocks until test releases it).
+	scope.Post(func() {
+		record("postA")
+		text.Set("afterA")
+	})
+	syncDone := make(chan struct{})
+	e.enqueue(message{synced: syncDone})
+	slowEntered, slowRelease := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseSlow := func() { releaseOnce.Do(func() { close(slowRelease) }) }
+	t.Cleanup(releaseSlow)
+	scope.Post(func() {
+		record("postB_start")
+		close(slowEntered)
+		<-slowRelease
+		record("postB_end")
+		text.Set("afterB")
+	})
+
+	close(holdInit)
+
+	// Sync MUST finish promptly while slow Post B is still blocked.
+	select {
+	case <-syncDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("early Sync fence was delayed behind later slow Post B")
+	}
+	if !slices.Contains(slices.Collect(values(p.texts())), "afterA") {
+		t.Fatal("Post A's commit was not mounted before Sync completed")
+	}
+
+	select {
+	case <-slowEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow Post B did not start after Sync pass")
+	}
+	releaseSlow()
+	e.Sync()
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"postA", "postB_start", "postB_end"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("execution order = %v, want %v", order, want)
+	}
+}
+
+func TestResizeAndWaitFenceNotDelayedByLaterSlowPost(t *testing.T) {
+	p := &recorder{mounted: make(chan struct{}, 8)}
+	var scope *core.Scope
+	var observedSize atomic.Int64
+	e := Start(p, func(cx *core.Scope) core.Node {
+		scope = cx
+		cx.Effect(func() {
+			observedSize.Store(int64(cx.Env().Window().Width))
+		})
+		return core.View{}
+	}, Options{Size: driver.Size{Width: 100, Height: 100}})
+	defer e.Close()
+	e.Sync()
+
+	// Case 1: Post A -> ResizeAndWait -> slow Post B.
+	holdInit, heldInit := make(chan struct{}), make(chan struct{})
+	e.push(message{fn: func() { close(heldInit); <-holdInit }})
+	<-heldInit
+
+	var mu sync.Mutex
+	var order []string
+	record := func(step string) {
+		mu.Lock()
+		order = append(order, step)
+		mu.Unlock()
+	}
+
+	scope.Post(func() { record("postA") })
+	resized := e.ResizeAndWait(driver.Size{Width: 420, Height: 300}, driver.Geometry{})
+	slowEntered, slowRelease := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseSlow := func() { releaseOnce.Do(func() { close(slowRelease) }) }
+	t.Cleanup(releaseSlow)
+	scope.Post(func() {
+		record("postB_start")
+		close(slowEntered)
+		<-slowRelease
+		record("postB_end")
+	})
+
+	close(holdInit)
+
+	// ResizeAndWait MUST complete before slow Post B unblocks!
+	select {
+	case <-resized:
+	case <-time.After(2 * time.Second):
+		t.Fatal("early ResizeAndWait fence was delayed behind later slow Post B")
+	}
+	if got := observedSize.Load(); got != 420 {
+		t.Fatalf("observed width after ResizeAndWait = %d, want 420", got)
+	}
+
+	select {
+	case <-slowEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow Post B did not start after ResizeAndWait pass")
+	}
+	releaseSlow()
+	e.Sync()
+
+	mu.Lock()
+	want := []string{"postA", "postB_start", "postB_end"}
+	if !slices.Equal(order, want) {
+		mu.Unlock()
+		t.Fatalf("execution order = %v, want %v", order, want)
+	}
+	mu.Unlock()
+
+	// Case 2: SetEnvironment coalesces with ResizeAndWait -> still splits before slow Post C!
+	hold2, held2 := make(chan struct{}), make(chan struct{})
+	e.push(message{fn: func() { close(held2); <-hold2 }})
+	<-held2
+
+	e.SetEnvironment(driver.Environment{Dark: true})
+	resized2 := e.ResizeAndWait(driver.Size{Width: 640, Height: 480}, driver.Geometry{})
+	slow2Entered, slow2Release := make(chan struct{}), make(chan struct{})
+	var release2Once sync.Once
+	releaseSlow2 := func() { release2Once.Do(func() { close(slow2Release) }) }
+	t.Cleanup(releaseSlow2)
+	scope.Post(func() {
+		close(slow2Entered)
+		<-slow2Release
+	})
+	close(hold2)
+
+	select {
+	case <-resized2:
+	case <-time.After(2 * time.Second):
+		t.Fatal("coalesced SetEnvironment+ResizeAndWait fence was delayed behind later slow Post")
+	}
+	if got := observedSize.Load(); got != 640 {
+		t.Fatalf("observed width after coalesced ResizeAndWait = %d, want 640", got)
+	}
+	select {
+	case <-slow2Entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow Post after coalesced ResizeAndWait did not start")
+	}
+	releaseSlow2()
+	e.Sync()
+}
+
+func TestMultiSurfaceFencesNotDelayedByLaterSlowWork(t *testing.T) {
+	app := &recorder{mounted: make(chan struct{}, 16)}
+	var scope *core.Scope
+	var s1Width, s2Width atomic.Int64
+	e := Start(app, core.AppRoot(func(cx *core.Scope) {
+		scope = cx
+		cx.SetMainView(func(wcx *core.Scope) core.Node {
+			wcx.Effect(func() { s1Width.Store(int64(wcx.Env().Window().Width)) })
+			return core.Text{Content: "win1"}
+		})
+		cx.OpenWindow(core.WindowOptions{Width: 300, Height: 200}, func(wcx *core.Scope) core.Node {
+			wcx.Effect(func() { s2Width.Store(int64(wcx.Env().Window().Width)) })
+			return core.Text{Content: "win2"}
+		})
+	}), Options{Windows: &core.WindowOptions{Width: 300, Height: 200}})
+	defer e.Close()
+
+	app.wait(t, "two windows to open", func() bool {
+		return len(app.items(driver.ItemOpenSurface)) == 2
+	})
+	var ids []uint32
+	for _, it := range app.items(driver.ItemOpenSurface) {
+		ids = append(ids, it.Surface().ID)
+	}
+	w1 := e.Attach(ids[0], &recorder{mounted: make(chan struct{}, 16)})
+	w2 := e.Attach(ids[1], &recorder{mounted: make(chan struct{}, 16)})
+	e.Sync()
+
+	// Hold the engine, queue: Post A -> ResizeAndWait(w2) -> Sync -> slow Post B.
+	hold, held := make(chan struct{}), make(chan struct{})
+	e.push(message{fn: func() { close(held); <-hold }})
+	<-held
+
+	var mu sync.Mutex
+	var events []string
+	rec := func(s string) {
+		mu.Lock()
+		events = append(events, s)
+		mu.Unlock()
+	}
+
+	scope.Post(func() { rec("postA") })
+	w1.Resize(driver.Size{Width: 350, Height: 200}, driver.Geometry{})
+	w2Resized := w2.ResizeAndWait(driver.Size{Width: 500, Height: 250}, driver.Geometry{})
+	syncFence := make(chan struct{})
+	e.enqueue(message{synced: syncFence})
+	slowEntered, slowRelease := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseSlow := func() { releaseOnce.Do(func() { close(slowRelease) }) }
+	t.Cleanup(releaseSlow)
+	scope.Post(func() {
+		rec("slowPostB_start")
+		close(slowEntered)
+		<-slowRelease
+		rec("slowPostB_end")
+	})
+
+	close(hold)
+
+	// Both early fences (w2 ResizeAndWait and Sync) must complete before slow Post B unblocks!
+	select {
+	case <-w2Resized:
+	case <-time.After(2 * time.Second):
+		t.Fatal("w2 ResizeAndWait was delayed behind later slow Post B")
+	}
+	if s1Width.Load() != 350 || s2Width.Load() != 500 {
+		t.Fatalf("widths after w2 ResizeAndWait = (%d, %d), want (350, 500)", s1Width.Load(), s2Width.Load())
+	}
+	select {
+	case <-syncFence:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Sync fence was delayed behind later slow Post B")
+	}
+	select {
+	case <-slowEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow Post B did not start after fences")
+	}
+	releaseSlow()
+	e.Sync()
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"postA", "slowPostB_start", "slowPostB_end"}
+	if !slices.Equal(events, want) {
+		t.Fatalf("events = %v, want %v", events, want)
 	}
 }
 
