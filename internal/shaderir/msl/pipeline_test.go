@@ -652,3 +652,138 @@ fn fs_main(in: FSIn) -> @location(0) vec4<f32> {
 		}
 	}
 }
+
+func TestCompilePipelineArrayLength(t *testing.T) {
+	t.Run("compute_top_level_and_struct_embedded_and_helper", func(t *testing.T) {
+		const src = `
+struct OutBuf {
+	count: u32,
+	items: array<vec3<f32>>,
+}
+
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> dst: OutBuf;
+@group(0) @binding(2) var<storage, read> unused_len: array<u32>;
+
+fn helper_len() -> u32 {
+	return arrayLength(&src) + arrayLength(&dst.items);
+}
+
+@compute @workgroup_size(8)
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let n_src = arrayLength(&src);
+	let n_items = arrayLength(&dst.items);
+	if (gid.x < n_items && gid.x < n_src) {
+		dst.items[gid.x] = vec3<f32>(src[gid.x], f32(unused_len[0]), f32(helper_len()));
+	}
+	if (gid.x == 0u) {
+		dst.count = n_items;
+	}
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := msl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("msl.CompilePipeline: %v", err)
+		}
+		if out.BufferSizesSlot != 3 {
+			t.Fatalf("BufferSizesSlot = %d, want 3", out.BufferSizesSlot)
+		}
+		if len(out.BufferSizeBindings) != 2 {
+			t.Fatalf("BufferSizeBindings = %+v, want 2 entries", out.BufferSizeBindings)
+		}
+		if out.BufferSizeBindings[0] != (msl.BindingSlot{Group: 0, Binding: 0, Kind: shaderir.BindingStorageBufferRead, Slot: 0}) ||
+			out.BufferSizeBindings[1] != (msl.BindingSlot{Group: 0, Binding: 1, Kind: shaderir.BindingStorageBufferReadWrite, Slot: 1}) {
+			t.Fatalf("unexpected BufferSizeBindings: %+v", out.BufferSizeBindings)
+		}
+		for _, want := range []string{
+			"constant uint* __nsgo_buffer_sizes [[buffer(3)]]",
+			"constant uint* __nsgo_buffer_sizes)",
+			"(__nsgo_buffer_sizes[0] / 4u)",
+			"((max(__nsgo_buffer_sizes[1], 16u) - 16u) / 16u)",
+		} {
+			if !strings.Contains(out.Source, want) {
+				t.Errorf("MSL missing %q:\n%s", want, out.Source)
+			}
+		}
+		if strings.Contains(out.Source, "sizeof(") {
+			t.Errorf("MSL still contains sizeof() for arrayLength:\n%s", out.Source)
+		}
+	})
+
+	t.Run("render_stages_reserve_slot_after_bindings_and_omit_when_unused", func(t *testing.T) {
+		const withLen = `
+struct Packet {
+	tag: f32,
+	vals: array<vec4<f32>>,
+}
+
+@group(0) @binding(0) var<storage, read> flat: array<u32>;
+@group(0) @binding(1) var<storage, read> pkt: Packet;
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	let n = arrayLength(&flat);
+	return vec4<f32>(f32(vid), f32(n), 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	let m = arrayLength(&pkt.vals);
+	return vec4<f32>(f32(m), pkt.tag, 0.0, 1.0);
+}
+`
+		prog, err := wgsl.CompilePipeline(withLen)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := msl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("msl.CompilePipeline: %v", err)
+		}
+		// Render pipelines reserve buffer slots 0..7 for vertex buffers, 8..9 for storage buffers -> 10 for sizes.
+		if out.BufferSizesSlot != 10 {
+			t.Fatalf("BufferSizesSlot = %d, want 10", out.BufferSizesSlot)
+		}
+		if len(out.BufferSizeBindings) != 2 {
+			t.Fatalf("BufferSizeBindings = %+v, want 2 entries", out.BufferSizeBindings)
+		}
+		for _, want := range []string{
+			"vertex StageOut vs_main(",
+			"fragment float4 fs_main(",
+			"constant uint* __nsgo_buffer_sizes [[buffer(10)]]",
+			"(__nsgo_buffer_sizes[0] / 4u)",
+			"((max(__nsgo_buffer_sizes[1], 16u) - 16u) / 16u)",
+		} {
+			if !strings.Contains(out.Source, want) {
+				t.Errorf("MSL missing %q:\n%s", want, out.Source)
+			}
+		}
+
+		const withoutLen = `
+@group(0) @binding(0) var<storage, read> flat: array<u32>;
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(f32(flat[0]), 0.0, 0.0, 1.0);
+}
+`
+		noLenProg, err := wgsl.CompilePipeline(withoutLen)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline withoutLen: %v", err)
+		}
+		noLenOut, err := msl.CompilePipeline(noLenProg.IR)
+		if err != nil {
+			t.Fatalf("msl.CompilePipeline withoutLen: %v", err)
+		}
+		if noLenOut.BufferSizesSlot != 0 || len(noLenOut.BufferSizeBindings) != 0 {
+			t.Fatalf("shader without arrayLength reserved buffer sizes: slot=%d bindings=%+v", noLenOut.BufferSizesSlot, noLenOut.BufferSizeBindings)
+		}
+		if strings.Contains(noLenOut.Source, "__nsgo_buffer_sizes") {
+			t.Errorf("shader without arrayLength emitted __nsgo_buffer_sizes:\n%s", noLenOut.Source)
+		}
+	})
+}

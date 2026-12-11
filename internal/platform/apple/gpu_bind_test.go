@@ -607,3 +607,193 @@ fn fs_main(in: FSIn) -> @location(0) vec4<f32> {
 		t.Fatalf("warm depth-only unexpected result: %+v", warmDepth)
 	}
 }
+
+// TestMetalBufferSizesBindAndCachedArtifacts verifies that apple/gpu.go
+// preserves __nsgo_buffer_sizes metadata across CachedArtifacts (and falls back
+// if a stale cache entry omits it) and populates effective bound byte lengths
+// accounting for buffer Size, Offset, and dynamic offsets.
+func TestMetalBufferSizesBindAndCachedArtifacts(t *testing.T) {
+	const src = `
+struct Header {
+	count: u32,
+	items: array<vec3<f32>>,
+}
+
+@group(0) @binding(0) var<storage, read> flat: array<u32>;
+@group(0) @binding(1) var<storage, read> hdr: Header;
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(f32(vid), f32(arrayLength(&flat)), 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(f32(arrayLength(&hdr.items)), 0.0, 0.0, 1.0);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+
+	var compileCalls int
+	orig := mslCompilePipeline
+	mslCompilePipeline = func(p *shaderir.Program) (msl.PipelineSource, error) {
+		compileCalls++
+		return orig(p)
+	}
+	t.Cleanup(func() { mslCompilePipeline = orig })
+
+	cold, err := compileMetalPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+	})
+	if err != nil {
+		t.Fatalf("cold compileMetalPipeline: %v", err)
+	}
+	if compileCalls != 1 {
+		t.Fatalf("cold compileCalls = %d, want 1", compileCalls)
+	}
+	if cold.vertexBufferSizes.slot != 10 || len(cold.vertexBufferSizes.bindings) != 2 {
+		t.Fatalf("cold vertexBufferSizes = %+v, want slot 10 with 2 bindings", cold.vertexBufferSizes)
+	}
+	if cold.fragmentBufferSizes.slot != 10 || len(cold.fragmentBufferSizes.bindings) != 2 {
+		t.Fatalf("cold fragmentBufferSizes = %+v, want slot 10 with 2 bindings", cold.fragmentBufferSizes)
+	}
+
+	toArtifactSlots := func(in []gpuBindingSlot) []driver.GPUPipelineBindingSlot {
+		out := make([]driver.GPUPipelineBindingSlot, len(in))
+		for i, s := range in {
+			out[i] = driver.GPUPipelineBindingSlot{Group: s.Group, Binding: s.Binding, Kind: uint8(s.Kind), Slot: s.Slot}
+		}
+		return out
+	}
+
+	// Warm hit with buffer-size metadata must bypass msl.CompilePipeline and preserve the table.
+	compileCalls = 0
+	warm, err := compileMetalPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			MSLSource:             cold.vertexSource,
+			MSLVertexEntry:        cold.vertexEntry,
+			MSLFragmentEntry:      cold.fragmentEntry,
+			MSLSlots:              toArtifactSlots(cold.slots),
+			MSLBufferSizesSlot:    cold.vertexBufferSizes.slot,
+			MSLBufferSizeBindings: toArtifactSlots(cold.vertexBufferSizes.bindings),
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm compileMetalPipeline: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm compileCalls = %d, want 0", compileCalls)
+	}
+	if warm.vertexBufferSizes.slot != 10 || !slices.Equal(warm.vertexBufferSizes.bindings, cold.vertexBufferSizes.bindings) ||
+		warm.fragmentBufferSizes.slot != 10 || !slices.Equal(warm.fragmentBufferSizes.bindings, cold.fragmentBufferSizes.bindings) {
+		t.Fatalf("warm buffer sizes mismatch:\n got  vs=%+v fs=%+v\n want vs=%+v fs=%+v",
+			warm.vertexBufferSizes, warm.fragmentBufferSizes, cold.vertexBufferSizes, cold.fragmentBufferSizes)
+	}
+
+	// Stale artifact referencing __nsgo_buffer_sizes without MSLBufferSizeBindings falls back to recompiling.
+	compileCalls = 0
+	if _, err := compileMetalPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			MSLSource:        cold.vertexSource,
+			MSLVertexEntry:   cold.vertexEntry,
+			MSLFragmentEntry: cold.fragmentEntry,
+			MSLSlots:         toArtifactSlots(cold.slots),
+		},
+	}); err != nil {
+		t.Fatalf("stale fallback compileMetalPipeline: %v", err)
+	}
+	if compileCalls != 1 {
+		t.Fatalf("stale fallback compileCalls = %d, want 1", compileCalls)
+	}
+
+	// Verify bindGroups emits exact effective byte lengths with offsets, subrange Size, and dynamic offsets.
+	const (
+		bufFlat  driver.GPUID = 1
+		bufHdr   driver.GPUID = 2
+		layoutID driver.GPUID = 10
+		groupID  driver.GPUID = 20
+	)
+	type sizeCall struct {
+		stage driver.GPUShaderStageFlags
+		slot  uint
+		sizes []uint32
+	}
+	var calls []sizeCall
+	r := &gpuRender{
+		buffers: map[driver.GPUID]objc.ID{
+			bufFlat: 0x101,
+			bufHdr:  0x102,
+		},
+		bufferSizes: map[driver.GPUID]uint64{
+			bufFlat: 512,
+			bufHdr:  400,
+		},
+		layouts:      map[driver.GPUID]*gpuBindGroupLayout{},
+		groups:       map[driver.GPUID]*gpuBindGroup{},
+		bindRecorder: func(gpuBindOp) {},
+		bindSizesRecorder: func(stage driver.GPUShaderStageFlags, slot uint, sizes []uint32) {
+			calls = append(calls, sizeCall{stage: stage, slot: slot, sizes: sizes})
+		},
+	}
+	r.layouts[layoutID] = newBindGroupLayout(&driver.GPUBindGroupLayoutDesc{
+		Entries: []driver.GPUBindGroupLayoutEntry{
+			{Binding: 0, Visibility: driver.GPUStageVertex | driver.GPUStageFragment, Type: driver.GPUBindingStorageRead, HasDynamicOffset: true},
+			{Binding: 1, Visibility: driver.GPUStageVertex | driver.GPUStageFragment, Type: driver.GPUBindingStorageRead},
+		},
+	})
+	r.groups[groupID] = r.newBindGroup(&driver.GPUBindGroupDesc{
+		Layout: layoutID,
+		Entries: []driver.GPUBindGroupEntry{
+			// Buffer 512 bytes, static offset 32, explicit subrange size 128.
+			{Binding: 0, Buffer: bufFlat, Offset: 32, Size: 128},
+			// Buffer 400 bytes, static offset 16, Size 0 -> remaining 384 bytes.
+			{Binding: 1, Buffer: bufHdr, Offset: 16, Size: 0},
+		},
+	})
+
+	p := &gpuPipeline{
+		fragment:            0x999,
+		slots:               warm.slots,
+		vertexBufferSizes:   warm.vertexBufferSizes,
+		fragmentBufferSizes: warm.fragmentBufferSizes,
+	}
+	p.indexSlots()
+
+	var ps passState
+	ps.pipeline = p
+	if err := r.command(&ps, driver.GPUCommand{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: groupID, DynamicOffsets: []uint32{64}}); err != nil {
+		t.Fatal(err)
+	}
+	r.bindGroups(&ps)
+	if len(calls) != 2 {
+		t.Fatalf("buffer size bind calls = %+v, want 2 (vertex + fragment)", calls)
+	}
+	wantSizes := []uint32{128, 384}
+	for _, c := range calls {
+		if c.slot != 10 || !slices.Equal(c.sizes, wantSizes) {
+			t.Fatalf("size bind call = %+v, want slot=10 sizes=%v", c, wantSizes)
+		}
+	}
+
+	// Dynamic offset near end of buffer clamps remaining byte length to bufLen - (offset + dyn).
+	calls = calls[:0]
+	if err := r.command(&ps, driver.GPUCommand{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: groupID, DynamicOffsets: []uint32{448}}); err != nil {
+		t.Fatal(err)
+	}
+	r.bindGroups(&ps)
+	// bufFlat: 512 - (32 + 448) = 32 (< Size 128) -> clamped to 32.
+	wantClamped := []uint32{32, 384}
+	for _, c := range calls {
+		if c.slot != 10 || !slices.Equal(c.sizes, wantClamped) {
+			t.Fatalf("clamped size bind call = %+v, want slot=10 sizes=%v", c, wantClamped)
+		}
+	}
+}

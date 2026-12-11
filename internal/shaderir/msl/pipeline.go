@@ -20,12 +20,14 @@ type BindingSlot struct {
 // PipelineSource holds Metal shader source and resource slot mappings
 // compiled from a GPU pipeline shaderir.Program.
 type PipelineSource struct {
-	Source        string
-	VertexEntry   string
-	FragmentEntry string
-	ComputeEntry  string
-	WorkgroupSize [3]uint32
-	Slots         []BindingSlot
+	Source             string
+	VertexEntry        string
+	FragmentEntry      string
+	ComputeEntry       string
+	WorkgroupSize      [3]uint32
+	Slots              []BindingSlot
+	BufferSizesSlot    uint32
+	BufferSizeBindings []BindingSlot
 }
 
 // CompilePipeline emits Metal Shading Language for a 3D GPU pipeline program with @vertex, @fragment, and/or @compute entry points and explicit @group/@binding resources.
@@ -34,12 +36,13 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		return PipelineSource{}, fmt.Errorf("msl: nil program")
 	}
 	w := &pipeWriter{
-		p:              p,
-		structNames:    map[string]string{},
-		bufferStructs:  map[string]bool{},
-		needStructCtor: map[string]bool{},
-		bindingSlot:    make([]uint32, len(p.Bindings)),
-		wgHelpers:      computeWorkgroupHelpers(p),
+		p:               p,
+		structNames:     map[string]string{},
+		bufferStructs:   map[string]bool{},
+		needStructCtor:  map[string]bool{},
+		bindingSlot:     make([]uint32, len(p.Bindings)),
+		bufferSizeIndex: map[int]int{},
+		wgHelpers:       computeWorkgroupHelpers(p),
 	}
 	var bufSlot, texSlot, sampSlot uint32
 	// Reserve low buffer slots for vertex buffers (0..7) in render pipelines; compute-only pipelines start buffer slots at 0.
@@ -70,6 +73,8 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	for _, pv := range p.Privates {
 		w.registerStructs(pv)
 	}
+
+	w.collectArrayLengthBindings(&bufSlot)
 
 	var body []string
 	// Helper functions
@@ -119,24 +124,113 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	out = append(out, body...)
 
 	return PipelineSource{
-		Source:        strings.TrimSpace(strings.Join(out, "\n")) + "\n",
-		VertexEntry:   vEntry,
-		FragmentEntry: fEntry,
-		ComputeEntry:  cEntry,
-		WorkgroupSize: p.ComputeFunc.WorkgroupSize,
-		Slots:         w.slots,
+		Source:             strings.TrimSpace(strings.Join(out, "\n")) + "\n",
+		VertexEntry:        vEntry,
+		FragmentEntry:      fEntry,
+		ComputeEntry:       cEntry,
+		WorkgroupSize:      p.ComputeFunc.WorkgroupSize,
+		Slots:              w.slots,
+		BufferSizesSlot:    w.bufferSizesSlot,
+		BufferSizeBindings: w.bufferSizeBindings,
 	}, nil
 }
 
 type pipeWriter struct {
-	p              *shaderir.Program
-	structNames    map[string]string
-	structTypes    []shaderir.Type
-	bufferStructs  map[string]bool
-	needStructCtor map[string]bool
-	bindingSlot    []uint32
-	slots          []BindingSlot
-	wgHelpers      map[int]bool
+	p                  *shaderir.Program
+	structNames        map[string]string
+	structTypes        []shaderir.Type
+	bufferStructs      map[string]bool
+	needStructCtor     map[string]bool
+	bindingSlot        []uint32
+	slots              []BindingSlot
+	bufferSizesSlot    uint32
+	bufferSizeBindings []BindingSlot
+	bufferSizeIndex    map[int]int
+	wgHelpers          map[int]bool
+}
+
+func (w *pipeWriter) resolveArrayLength(e shaderir.Expr) (bindingIdx, baseOffset, elemStride int, ok bool) {
+	bIdx, off, typ, found := w.resolveStorageField(e)
+	if !found || typ.Main != shaderir.Array || typ.Length != 0 || len(typ.Sub) == 0 {
+		return 0, 0, 0, false
+	}
+	stride := typ.Sub[0].StorageStride()
+	if stride <= 0 {
+		return 0, 0, 0, false
+	}
+	return bIdx, off, stride, true
+}
+
+func (w *pipeWriter) resolveStorageField(e shaderir.Expr) (bindingIdx, offset int, typ shaderir.Type, ok bool) {
+	switch e.Type {
+	case shaderir.BindingVariable:
+		if e.Index >= 0 && e.Index < len(w.p.Bindings) {
+			b := w.p.Bindings[e.Index]
+			if b.Kind == shaderir.BindingStorageBufferRead || b.Kind == shaderir.BindingStorageBufferReadWrite {
+				return e.Index, 0, b.Type, true
+			}
+		}
+	case shaderir.FieldSelector:
+		if len(e.Exprs) >= 2 && e.Exprs[1].Type == shaderir.StructMember {
+			bIdx, off, baseT, found := w.resolveStorageField(e.Exprs[0])
+			if found && baseT.Main == shaderir.Struct && e.Exprs[1].Index >= 0 && e.Exprs[1].Index < len(baseT.Sub) {
+				return bIdx, off + baseT.StorageStructFieldOffset(e.Exprs[1].Index), baseT.Sub[e.Exprs[1].Index], true
+			}
+		}
+	}
+	return 0, 0, shaderir.Type{}, false
+}
+
+func (w *pipeWriter) collectArrayLengthBindings(bufSlot *uint32) {
+	used := map[int]bool{}
+	var walkExpr func(e shaderir.Expr)
+	walkExpr = func(e shaderir.Expr) {
+		if e.Type == shaderir.Call && len(e.Exprs) > 1 && e.Exprs[0].Type == shaderir.BuiltinFuncExpr && e.Exprs[0].BuiltinFunc == shaderir.ArrayLength {
+			if bIdx, _, _, ok := w.resolveArrayLength(e.Exprs[1]); ok {
+				used[bIdx] = true
+			}
+		}
+		for _, sub := range e.Exprs {
+			walkExpr(sub)
+		}
+	}
+	var walkBlock func(b *shaderir.Block)
+	walkBlock = func(b *shaderir.Block) {
+		if b == nil {
+			return
+		}
+		for _, s := range b.Stmts {
+			for _, e := range s.Exprs {
+				walkExpr(e)
+			}
+			for _, sub := range s.Blocks {
+				walkBlock(sub)
+			}
+		}
+	}
+	for _, f := range w.p.Funcs {
+		walkBlock(f.Block)
+	}
+	walkBlock(w.p.VertexFunc.Block)
+	walkBlock(w.p.FragmentFunc.Block)
+	walkBlock(w.p.ComputeFunc.Block)
+
+	for i, b := range w.p.Bindings {
+		if !used[i] {
+			continue
+		}
+		w.bufferSizeIndex[i] = len(w.bufferSizeBindings)
+		w.bufferSizeBindings = append(w.bufferSizeBindings, BindingSlot{
+			Group:   b.Group,
+			Binding: b.Binding,
+			Kind:    b.Kind,
+			Slot:    w.bindingSlot[i],
+		})
+	}
+	if len(w.bufferSizeBindings) > 0 {
+		w.bufferSizesSlot = *bufSlot
+		*bufSlot++
+	}
 }
 
 func computeWorkgroupHelpers(p *shaderir.Program) map[int]bool {
@@ -469,6 +563,10 @@ func (w *pipeWriter) helperBindingParams() ([]string, []string) {
 		}
 		args = append(args, fmt.Sprintf("B%d", i))
 	}
+	if len(w.bufferSizeBindings) > 0 {
+		params = append(params, "constant uint* __nsgo_buffer_sizes")
+		args = append(args, "__nsgo_buffer_sizes")
+	}
 	return params, args
 }
 
@@ -533,6 +631,9 @@ func (w *pipeWriter) emitVertex(entry string) []string {
 	for i, b := range w.p.Bindings {
 		params = append(params, w.bindingParam(i, b))
 	}
+	if len(w.bufferSizeBindings) > 0 {
+		params = append(params, fmt.Sprintf("constant uint* __nsgo_buffer_sizes [[buffer(%d)]]", w.bufferSizesSlot))
+	}
 	lines = append(lines, fmt.Sprintf("vertex StageOut %s(%s) {", entry, strings.Join(params, ", ")))
 	lines = append(lines, "\tStageOut __out = {};")
 	if len(w.p.Privates) > 0 {
@@ -564,6 +665,9 @@ func (w *pipeWriter) emitFragment(entry string) []string {
 	params := []string{"StageOut __in [[stage_in]]", "bool __front_facing [[front_facing]]"}
 	for i, b := range w.p.Bindings {
 		params = append(params, w.bindingParam(i, b))
+	}
+	if len(w.bufferSizeBindings) > 0 {
+		params = append(params, fmt.Sprintf("constant uint* __nsgo_buffer_sizes [[buffer(%d)]]", w.bufferSizesSlot))
 	}
 	if w.p.FragmentVoid {
 		lines = append(lines, fmt.Sprintf("fragment void %s(%s) {", entry, strings.Join(params, ", ")))
@@ -612,6 +716,9 @@ func (w *pipeWriter) emitCompute(entry string) []string {
 	}
 	for i, b := range w.p.Bindings {
 		params = append(params, w.bindingParam(i, b))
+	}
+	if len(w.bufferSizeBindings) > 0 {
+		params = append(params, fmt.Sprintf("constant uint* __nsgo_buffer_sizes [[buffer(%d)]]", w.bufferSizesSlot))
 	}
 	var lines []string
 	lines = append(lines, fmt.Sprintf("kernel void %s(%s) {", entry, strings.Join(params, ", ")))
@@ -1076,7 +1183,17 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 		case shaderir.TextureStore:
 			return fmt.Sprintf("%s.write(%s, uint2(%s))", args[0], args[2], args[1])
 		case shaderir.ArrayLength:
-			return fmt.Sprintf("uint(sizeof(%s))", args[0])
+			if len(e.Exprs) > 1 {
+				if bIdx, baseOff, stride, ok := w.resolveArrayLength(e.Exprs[1]); ok {
+					if sizeIdx, exists := w.bufferSizeIndex[bIdx]; exists {
+						if baseOff == 0 {
+							return fmt.Sprintf("(__nsgo_buffer_sizes[%d] / %du)", sizeIdx, stride)
+						}
+						return fmt.Sprintf("((max(__nsgo_buffer_sizes[%d], %du) - %du) / %du)", sizeIdx, baseOff, baseOff, stride)
+					}
+				}
+			}
+			return "0u"
 		case shaderir.WorkgroupBarrier:
 			return "threadgroup_barrier(mem_flags::mem_threadgroup)"
 		case shaderir.StorageBarrier:

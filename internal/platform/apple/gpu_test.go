@@ -1073,3 +1073,143 @@ fn fs_main(in: FSIn) -> @location(0) vec4<f32> {
 		}
 	}
 }
+
+// TestMetalRenderArrayLength verifies end-to-end that apple/gpu.go populates
+// __nsgo_buffer_sizes during a real Metal render pass for both a top-level
+// runtime storage array (with bind-group Offset+Size subrange) and a
+// struct-embedded trailing runtime storage array.
+func TestMetalRenderArrayLength(t *testing.T) {
+	const src = `
+struct StructBuf {
+	count: u32,
+	items: array<vec3<f32>>,
+}
+
+@group(0) @binding(0) var<storage, read> flat: array<u32>;
+@group(0) @binding(1) var<storage, read> sbuf: StructBuf;
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(pos, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	let nFlat = arrayLength(&flat);
+	let nItems = arrayLength(&sbuf.items);
+	return vec4<f32>(f32(nFlat) / 255.0, f32(nItems) / 255.0, 0.0, 1.0);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	events := make(chan *driver.GPUEvent, 32)
+	var layer *GPULayer
+	withPool(func() {
+		layer = NewGPULayer(driver.GPUViewConfig{SampleCount: 1}, func(ev *driver.GPUEvent) { events <- ev })
+		if layer != nil {
+			layer.Resize(4, 4, 1)
+		}
+	})
+	if layer == nil {
+		t.Skip("Metal unavailable")
+	}
+	t.Cleanup(func() {
+		withPool(layer.Release)
+		<-layer.render.done
+	})
+	next := func() *driver.GPUEvent {
+		t.Helper()
+		for {
+			select {
+			case ev := <-events:
+				if ev.Kind == driver.GPUEventError {
+					t.Fatalf("GPU error %d: %s", ev.ErrorCode, ev.Message)
+				}
+				return ev
+			case <-time.After(15 * time.Second):
+				t.Fatal("no GPU event")
+			}
+		}
+	}
+	ready := next()
+	gen := ready.Generation
+
+	const (
+		vbID driver.GPUID = iota + 1
+		flatBufID
+		structBufID
+		layoutID
+		groupID
+		pipeID
+		targetID
+	)
+	quad := gpuFloats(-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1)
+	// flatBuf: 160 bytes total, bound with Offset=16, Size=120 -> 120 / 4 = 30 u32 elements.
+	// structBuf: 16-byte header + 42 * 16 = 688 bytes -> 42 vec3<f32> elements.
+	const (
+		wantFlat  = 30
+		wantItems = 42
+	)
+	layer.Submit(driver.GPUFrame{Generation: gen, Ops: []driver.GPUResourceOp{
+		{Kind: driver.GPUOpCreateBuffer, ID: vbID, Buffer: &driver.GPUBufferDesc{Data: quad, Usage: driver.GPUBufferVertex}},
+		{Kind: driver.GPUOpCreateBuffer, ID: flatBufID, Buffer: &driver.GPUBufferDesc{Size: 160, Usage: driver.GPUBufferStorage}},
+		{Kind: driver.GPUOpCreateBuffer, ID: structBufID, Buffer: &driver.GPUBufferDesc{Size: 16 + wantItems*16, Usage: driver.GPUBufferStorage}},
+		{Kind: driver.GPUOpCreateBindGroupLayout, ID: layoutID, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{
+			Entries: []driver.GPUBindGroupLayoutEntry{
+				{Binding: 0, Visibility: driver.GPUStageFragment, Type: driver.GPUBindingStorageRead},
+				{Binding: 1, Visibility: driver.GPUStageFragment, Type: driver.GPUBindingStorageRead},
+			},
+		}},
+		{Kind: driver.GPUOpCreateBindGroup, ID: groupID, BindGroup: &driver.GPUBindGroupDesc{
+			Layout: layoutID,
+			Entries: []driver.GPUBindGroupEntry{
+				{Binding: 0, Buffer: flatBufID, Offset: 16, Size: wantFlat * 4},
+				{Binding: 1, Buffer: structBufID, Offset: 0, Size: 0},
+			},
+		}},
+		{Kind: driver.GPUOpCreatePipeline, ID: pipeID, Pipeline: &driver.GPUPipelineDesc{
+			Label:    "render-array-length",
+			Vertex:   driver.GPUShaderStage{IR: prog.IR, EntryPoint: "vs_main"},
+			Fragment: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "fs_main"},
+			Layouts:  []driver.GPUID{layoutID},
+			VertexBuffers: []driver.GPUVertexBufferLayout{{
+				Stride:     8,
+				Attributes: []driver.GPUVertexAttribute{{Location: 0, Offset: 0, Format: driver.GPUVertexFloat32x2}},
+			}},
+			Targets:     []driver.GPUColorTargetState{{Format: driver.GPUFormatRGBA8Unorm, WriteMask: driver.GPUColorWriteAll}},
+			SampleCount: 1,
+		}},
+		{Kind: driver.GPUOpCreateTexture, ID: targetID, Texture: &driver.GPUTextureDesc{
+			Width: 4, Height: 4, Layers: 1, MipLevels: 1, Format: driver.GPUFormatRGBA8Unorm,
+			Usage: driver.GPUTextureRenderAttachment | driver.GPUTextureCopySrc,
+		}},
+	}})
+
+	layer.Submit(driver.GPUFrame{Generation: gen, Passes: []driver.GPUPass{{
+		ColorAttachments: []driver.GPUColorAttachment{{Texture: targetID, LoadOp: driver.GPULoadClear, StoreOp: driver.GPUStoreStore}},
+		Commands: []driver.GPUCommand{
+			{Kind: driver.GPUCmdSetPipeline, ID: pipeID},
+			{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: groupID},
+			{Kind: driver.GPUCmdSetVertexBuffer, Slot: 0, ID: vbID},
+			{Kind: driver.GPUCmdSetViewport, F2: 4, F3: 4, F5: 1},
+			{Kind: driver.GPUCmdDraw, U0: 6},
+		},
+	}}})
+
+	layer.Submit(driver.GPUFrame{Generation: gen, Ops: []driver.GPUResourceOp{{
+		Kind:           driver.GPUOpReadTexture,
+		ReadbackID:     1,
+		ID:             targetID,
+		ReadbackRegion: driver.GPUTextureRegion{Width: 4, Height: 4},
+	}}})
+	ev := next()
+	if ev.Kind != driver.GPUEventReadback || ev.Message != "" || len(ev.Pixels) < 16 {
+		t.Fatalf("readback = %+v", ev)
+	}
+	px := ev.Pixels[(2*4+2)*4 : (2*4+2)*4+4]
+	if px[0] != wantFlat || px[1] != wantItems || px[3] != 255 {
+		t.Fatalf("pixel RGBA = %v, want [%d %d 0 255]", px, wantFlat, wantItems)
+	}
+}

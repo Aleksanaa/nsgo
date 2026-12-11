@@ -34,6 +34,16 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	if p == nil {
 		return PipelineSource{}, fmt.Errorf("hlsl: nil program")
 	}
+	renderStages := p.ComputeFunc.Block == nil || p.VertexFunc.Block != nil || p.FragmentFunc.Block != nil
+	rawBindings := make([]bool, len(p.Bindings))
+	for i, b := range p.Bindings {
+		switch b.Kind {
+		case shaderir.BindingStorageBufferRead:
+			rawBindings[i] = renderStages || hasEmbeddedRuntimeArray(b.Type)
+		case shaderir.BindingStorageBufferReadWrite:
+			rawBindings[i] = b.Type.Main == shaderir.None || hasEmbeddedRuntimeArray(b.Type)
+		}
+	}
 	w := &pipeWriter{
 		p:              p,
 		valueNames:     map[string]string{},
@@ -42,7 +52,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		usesDimStorage: map[string]bool{},
 		lenHelpers:     map[int]bool{},
 		storageHelpers: map[storageHelperKey]string{},
-		rawStorage:     p.ComputeFunc.Block == nil || p.VertexFunc.Block != nil || p.FragmentFunc.Block != nil,
+		rawBindings:    rawBindings,
 	}
 	var bReg, tReg, uReg, sReg uint32
 	for i, b := range p.Bindings {
@@ -53,14 +63,14 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			w.regs = append(w.regs, RegisterBinding{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Register: bReg})
 			bReg++
 		case shaderir.BindingStorageBufferRead, shaderir.BindingTexture:
-			if b.Kind == shaderir.BindingStorageBufferRead && !w.rawStorage {
+			if b.Kind == shaderir.BindingStorageBufferRead && !w.rawBindings[i] {
 				w.typeStr(storageElement(b.Type))
 			}
 			w.bindingReg[i] = tReg
 			w.regs = append(w.regs, RegisterBinding{Group: b.Group, Binding: b.Binding, Kind: b.Kind, Register: tReg})
 			tReg++
 		case shaderir.BindingStorageBufferReadWrite, shaderir.BindingStorageTexture:
-			if b.Kind == shaderir.BindingStorageBufferReadWrite && b.Type.Main != shaderir.None {
+			if b.Kind == shaderir.BindingStorageBufferReadWrite && !w.rawBindings[i] {
 				w.typeStr(storageElement(b.Type))
 			}
 			w.bindingReg[i] = uReg
@@ -158,13 +168,13 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			header = append(header, fmt.Sprintf("\t%s;", w.declVar(b.Type, fmt.Sprintf("B%d", i))))
 			header = append(header, "};")
 		case shaderir.BindingStorageBufferRead:
-			if w.rawStorage {
+			if w.rawBindings[i] {
 				header = append(header, fmt.Sprintf("ByteAddressBuffer B%d : register(t%d);", i, reg))
 			} else {
 				header = append(header, fmt.Sprintf("StructuredBuffer<%s> B%d : register(t%d);", w.typeStr(storageElement(b.Type)), i, reg))
 			}
 		case shaderir.BindingStorageBufferReadWrite:
-			if b.Type.Main == shaderir.None {
+			if w.rawBindings[i] {
 				header = append(header, fmt.Sprintf("RWByteAddressBuffer B%d : register(u%d);", i, reg))
 			} else {
 				header = append(header, fmt.Sprintf("RWStructuredBuffer<%s> B%d : register(u%d);", w.typeStr(storageElement(b.Type)), i, reg))
@@ -204,11 +214,11 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 			header = append(header, fmt.Sprintf("uint2 __dimStorage2D_%s(RWTexture2D<%s> t) { uint __w = 0u, __h = 0u; t.GetDimensions(__w, __h); return uint2(__w, __h); }", elem, elem))
 		}
 	}
-	for i, b := range p.Bindings {
+	for i := range p.Bindings {
 		if !w.lenHelpers[i] {
 			continue
 		}
-		if w.rawStorage && b.Kind == shaderir.BindingStorageBufferRead {
+		if w.rawBindings[i] {
 			header = append(header, fmt.Sprintf("uint __len_B%d(uint base, uint stride) { uint size; B%d.GetDimensions(size); return (max(size, base) - base) / stride; }", i, i))
 		} else {
 			header = append(header, fmt.Sprintf("uint __len_B%d() { uint __n = 0u, __s = 0u; B%d.GetDimensions(__n, __s); return __n; }", i, i))
@@ -313,10 +323,40 @@ type pipeWriter struct {
 	usesDim2MSHelper    bool
 	usesDimStorage      map[string]bool
 	lenHelpers          map[int]bool
-	rawStorage          bool
+	rawBindings         []bool
 	storageHelpers      map[storageHelperKey]string
 	storageFuncs        []string
 	storageErr          error
+}
+
+// hasEmbeddedRuntimeArray reports whether t is a struct containing a
+// runtime-sized array member (directly or nested). HLSL SM 5.0 cannot express
+// such structs inside StructuredBuffer<T>/RWStructuredBuffer<T>, so those
+// bindings must lower to ByteAddressBuffer/RWByteAddressBuffer.
+func hasEmbeddedRuntimeArray(t shaderir.Type) bool {
+	if t.Main != shaderir.Struct {
+		return false
+	}
+	return containsRuntimeArray(t)
+}
+
+func containsRuntimeArray(t shaderir.Type) bool {
+	switch t.Main {
+	case shaderir.Array:
+		if t.Length == 0 {
+			return true
+		}
+		if len(t.Sub) > 0 {
+			return containsRuntimeArray(t.Sub[0])
+		}
+	case shaderir.Struct:
+		for _, f := range t.Sub {
+			if containsRuntimeArray(f) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func storageElement(t shaderir.Type) shaderir.Type {
@@ -800,7 +840,15 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 			lines = append(lines, indent+"}")
 		case shaderir.Assign:
 			if s.Exprs[1].Type == shaderir.Call && len(s.Exprs[1].Exprs) > 0 && isAtomicBuiltin(s.Exprs[1].Exprs[0].BuiltinFunc) {
+				if w.isRawStorageLHS(s.Exprs[0], env) {
+					lines = append(lines, w.emitAtomicToRawStorage(indent, s.Exprs[0], s.Exprs[1], env)...)
+					break
+				}
 				lines = append(lines, w.emitAtomicStmt(indent, w.emitExpr(s.Exprs[0], env), s.Exprs[1], env)...)
+				break
+			}
+			if storeLines, ok := w.emitStorageAssign(indent, s.Exprs[0], s.Exprs[1], env); ok {
+				lines = append(lines, storeLines...)
 				break
 			}
 			if matLines, ok := w.emitMatrixAssign(indent, s.Exprs[0], s.Exprs[1], env); ok {
@@ -867,10 +915,8 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 }
 
 func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
-	if w.rawStorage {
-		if ref, ok := w.storageRef(e, env); ok {
-			return w.storageLoad(ref)
-		}
+	if ref, ok := w.storageRef(e, env); ok {
+		return w.storageLoad(ref)
 	}
 	switch e.Type {
 	case shaderir.NumberExpr:
@@ -957,11 +1003,9 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 		callee := e.Exprs[0]
 		if callee.BuiltinFunc == shaderir.ArrayLength && len(e.Exprs) > 1 {
 			array := e.Exprs[1]
-			if w.rawStorage {
-				if ref, ok := w.storageRef(array, env); ok {
-					w.lenHelpers[ref.binding] = true
-					return fmt.Sprintf("__len_B%d(%s, %du)", ref.binding, ref.address(), ref.typ.Sub[0].StorageStride())
-				}
+			if ref, ok := w.storageRef(array, env); ok && ref.typ.Main == shaderir.Array && len(ref.typ.Sub) > 0 {
+				w.lenHelpers[ref.binding] = true
+				return fmt.Sprintf("__len_B%d(%s, %du)", ref.binding, ref.address(), ref.typ.Sub[0].StorageStride())
 			}
 			if array.Type == shaderir.BindingVariable {
 				w.lenHelpers[array.Index] = true
@@ -1189,7 +1233,33 @@ func (w *pipeWriter) storageExprType(e shaderir.Expr) shaderir.Type {
 	return shaderir.Type{}
 }
 
+func (w *pipeWriter) emitAtomicToRawStorage(indent string, lhsExpr, call shaderir.Expr, env *blockEnv) []string {
+	unsigned := w.isAtomicUint(call)
+	var decl string
+	if call.Exprs[0].BuiltinFunc == shaderir.AtomicCompareExchangeWeak {
+		scalar := shaderir.Int
+		if unsigned {
+			scalar = shaderir.Uint
+		}
+		resName := w.typeStr(shaderir.AtomicCompareExchangeResultType(scalar))
+		decl = fmt.Sprintf("%s __ares = (%s)0;", resName, resName)
+	} else if unsigned {
+		decl = "uint __ares = 0u;"
+	} else {
+		decl = "int __ares = 0;"
+	}
+	lines := []string{indent + "{", indent + "\t" + decl}
+	lines = append(lines, w.emitAtomicStmt(indent+"\t", "__ares", call, env)...)
+	storeLines, _ := w.emitStorageAssignExpr(indent+"\t", lhsExpr, "__ares", env)
+	lines = append(lines, storeLines...)
+	lines = append(lines, indent+"}")
+	return lines
+}
+
 func (w *pipeWriter) emitAtomicStmt(indent, lhs string, call shaderir.Expr, env *blockEnv) []string {
+	if ref, ok := w.storageRef(call.Exprs[1], env); ok {
+		return w.emitRawAtomicStmt(indent, lhs, ref, call, env)
+	}
 	fn := call.Exprs[0].BuiltinFunc
 	dst := w.emitExpr(call.Exprs[1], env)
 	unsigned := w.isAtomicUint(call)
@@ -1275,6 +1345,141 @@ func (w *pipeWriter) emitAtomicStmt(indent, lhs string, call shaderir.Expr, env 
 			fmt.Sprintf("%s\t%s __orig = %s;", indent, scalarStr, zeroLit),
 			fmt.Sprintf("%s\tInterlockedCompareExchange(%s, __cmp, %s, __orig);", indent, dst, val),
 			fmt.Sprintf("%s\t%s = __make_%s(__orig, __orig == __cmp);", indent, lhs, resName),
+			indent + "}",
+		}
+	}
+	return nil
+}
+
+func (w *pipeWriter) emitRawAtomicStmt(indent, lhs string, ref storageRef, call shaderir.Expr, env *blockEnv) []string {
+	fn := call.Exprs[0].BuiltinFunc
+	buf := fmt.Sprintf("B%d", ref.binding)
+	addr := ref.address()
+	unsigned := w.isAtomicUint(call)
+	toUint := func(expr string) string {
+		if unsigned {
+			return expr
+		}
+		return fmt.Sprintf("asuint(%s)", expr)
+	}
+	fromUint := func(expr string) string {
+		if unsigned {
+			return expr
+		}
+		return fmt.Sprintf("asint(%s)", expr)
+	}
+	emitMethod := func(method, uval string) []string {
+		if lhs == "" {
+			return []string{fmt.Sprintf("%s%s.%s(%s, %s);", indent, buf, method, addr, uval)}
+		}
+		if unsigned {
+			return []string{fmt.Sprintf("%s%s.%s(%s, %s, %s);", indent, buf, method, addr, uval, lhs)}
+		}
+		return []string{
+			indent + "{",
+			fmt.Sprintf("%s\tuint __orig = 0u;", indent),
+			fmt.Sprintf("%s\t%s.%s(%s, %s, __orig);", indent, buf, method, addr, uval),
+			fmt.Sprintf("%s\t%s = asint(__orig);", indent, lhs),
+			indent + "}",
+		}
+	}
+	switch fn {
+	case shaderir.AtomicLoad:
+		if lhs == "" {
+			return []string{
+				indent + "{",
+				fmt.Sprintf("%s\tuint __orig = 0u;", indent),
+				fmt.Sprintf("%s\t%s.InterlockedAdd(%s, 0u, __orig);", indent, buf, addr),
+				indent + "}",
+			}
+		}
+		return emitMethod("InterlockedAdd", "0u")
+	case shaderir.AtomicStore:
+		uval := toUint(w.emitExpr(call.Exprs[2], env))
+		return []string{
+			indent + "{",
+			fmt.Sprintf("%s\tuint __orig = 0u;", indent),
+			fmt.Sprintf("%s\t%s.InterlockedExchange(%s, %s, __orig);", indent, buf, addr, uval),
+			indent + "}",
+		}
+	case shaderir.AtomicAdd:
+		return emitMethod("InterlockedAdd", toUint(w.emitExpr(call.Exprs[2], env)))
+	case shaderir.AtomicSub:
+		uval := toUint(w.emitExpr(call.Exprs[2], env))
+		return emitMethod("InterlockedAdd", fmt.Sprintf("(0u - (%s))", uval))
+	case shaderir.AtomicMax, shaderir.AtomicMin:
+		if unsigned {
+			method := "InterlockedMax"
+			if fn == shaderir.AtomicMin {
+				method = "InterlockedMin"
+			}
+			return emitMethod(method, w.emitExpr(call.Exprs[2], env))
+		}
+		cmpFn := "max"
+		if fn == shaderir.AtomicMin {
+			cmpFn = "min"
+		}
+		val := w.emitExpr(call.Exprs[2], env)
+		lines := []string{
+			indent + "{",
+			fmt.Sprintf("%s\tuint __addr = %s;", indent, addr),
+			fmt.Sprintf("%s\tint __val = %s;", indent, val),
+			fmt.Sprintf("%s\tuint __cur = %s.Load(__addr);", indent, buf),
+			fmt.Sprintf("%s\tuint __prev = 0u;", indent),
+			fmt.Sprintf("%s\twhile (true) {", indent),
+			fmt.Sprintf("%s\t\tint __next = %s(asint(__cur), __val);", indent, cmpFn),
+			fmt.Sprintf("%s\t\t%s.InterlockedCompareExchange(__addr, __cur, asuint(__next), __prev);", indent, buf),
+			fmt.Sprintf("%s\t\tif (__prev == __cur) {", indent),
+			fmt.Sprintf("%s\t\t\tbreak;", indent),
+			fmt.Sprintf("%s\t\t}", indent),
+			fmt.Sprintf("%s\t\t__cur = __prev;", indent),
+			fmt.Sprintf("%s\t}", indent),
+		}
+		if lhs != "" {
+			lines = append(lines, fmt.Sprintf("%s\t%s = asint(__prev);", indent, lhs))
+		}
+		lines = append(lines, indent+"}")
+		return lines
+	case shaderir.AtomicAnd:
+		return emitMethod("InterlockedAnd", toUint(w.emitExpr(call.Exprs[2], env)))
+	case shaderir.AtomicOr:
+		return emitMethod("InterlockedOr", toUint(w.emitExpr(call.Exprs[2], env)))
+	case shaderir.AtomicXor:
+		return emitMethod("InterlockedXor", toUint(w.emitExpr(call.Exprs[2], env)))
+	case shaderir.AtomicExchange:
+		uval := toUint(w.emitExpr(call.Exprs[2], env))
+		if lhs == "" {
+			return []string{
+				indent + "{",
+				fmt.Sprintf("%s\tuint __orig = 0u;", indent),
+				fmt.Sprintf("%s\t%s.InterlockedExchange(%s, %s, __orig);", indent, buf, addr, uval),
+				indent + "}",
+			}
+		}
+		return emitMethod("InterlockedExchange", uval)
+	case shaderir.AtomicCompareExchangeWeak:
+		ucmp := toUint(w.emitExpr(call.Exprs[2], env))
+		uval := toUint(w.emitExpr(call.Exprs[3], env))
+		if lhs == "" {
+			return []string{
+				indent + "{",
+				fmt.Sprintf("%s\tuint __orig = 0u;", indent),
+				fmt.Sprintf("%s\t%s.InterlockedCompareExchange(%s, %s, %s, __orig);", indent, buf, addr, ucmp, uval),
+				indent + "}",
+			}
+		}
+		scalar := shaderir.Int
+		if unsigned {
+			scalar = shaderir.Uint
+		}
+		resName := w.typeStr(shaderir.AtomicCompareExchangeResultType(scalar))
+		w.needStructCtor[resName] = true
+		return []string{
+			indent + "{",
+			fmt.Sprintf("%s\tuint __cmp = %s;", indent, ucmp),
+			fmt.Sprintf("%s\tuint __orig = 0u;", indent),
+			fmt.Sprintf("%s\t%s.InterlockedCompareExchange(%s, __cmp, %s, __orig);", indent, buf, addr, uval),
+			fmt.Sprintf("%s\t%s = __make_%s(%s, __orig == __cmp);", indent, lhs, resName, fromUint("__orig")),
 			indent + "}",
 		}
 	}

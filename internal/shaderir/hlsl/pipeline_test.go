@@ -377,3 +377,129 @@ struct U {
 		}
 	}
 }
+
+func TestCompilePipelineHLSLComputeArrayLengthAndRawStorage(t *testing.T) {
+	t.Run("compute_struct_embedded_runtime_arrays_read_write_and_atomics", func(t *testing.T) {
+		const src = `
+struct InBuf {
+	tag: u32,
+	dirs: array<vec3<f32>>,
+}
+
+struct OutBuf {
+	count: atomic<u32>,
+	minSigned: atomic<i32>,
+	lastCount: u32,
+	items: array<vec3<f32>>,
+}
+
+@group(0) @binding(0) var<storage, read> flat: array<u32>;
+@group(0) @binding(1) var<storage, read> srcBuf: InBuf;
+@group(0) @binding(2) var<storage, read_write> dstBuf: OutBuf;
+
+@compute @workgroup_size(8)
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let nFlat = arrayLength(&flat);
+	let nSrc = arrayLength(&srcBuf.dirs);
+	let nDst = arrayLength(&dstBuf.items);
+	if (gid.x < nDst && gid.x < nSrc) {
+		dstBuf.items[gid.x] = srcBuf.dirs[gid.x] + vec3<f32>(f32(nFlat), f32(srcBuf.tag), f32(nDst));
+		dstBuf.items[gid.x].y = 2.5;
+	}
+	if (gid.x == 0u) {
+		dstBuf.lastCount = atomicAdd(&dstBuf.count, 1u);
+		let _ = atomicMin(&dstBuf.minSigned, -5i);
+	}
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		for _, want := range []string{
+			"StructuredBuffer<uint> B0 : register(t0);",
+			"ByteAddressBuffer B1 : register(t1);",
+			"RWByteAddressBuffer B2 : register(u0);",
+			"uint __len_B0() { uint __n = 0u, __s = 0u; B0.GetDimensions(__n, __s); return __n; }",
+			"uint __len_B1(uint base, uint stride) { uint size; B1.GetDimensions(size); return (max(size, base) - base) / stride; }",
+			"uint __len_B2(uint base, uint stride) { uint size; B2.GetDimensions(size); return (max(size, base) - base) / stride; }",
+			"__len_B0()",
+			"__len_B1(16u, 16u)",
+			"__len_B2(16u, 16u)",
+			"asfloat(B1.Load3((uint((__global_invocation_id).x) * 16u + 16u)))",
+			"B2.Store3((uint((__global_invocation_id).x) * 16u + 16u), asuint(",
+			"B2.Store((uint((__global_invocation_id).x) * 16u + 20u), asuint(2.5))",
+			"B2.InterlockedAdd(0u, 1u, l3);",
+			"B2.Store(8u, l3);",
+			"B2.InterlockedCompareExchange(__addr, __cur, asuint(__next), __prev);",
+		} {
+			if !strings.Contains(out.ComputeSource, want) {
+				t.Errorf("HLSL CS missing %q:\n%s", want, out.ComputeSource)
+			}
+		}
+		if strings.Contains(out.ComputeSource, "[0];") {
+			t.Errorf("HLSL CS materialized an invalid zero-length array typedef:\n%s", out.ComputeSource)
+		}
+		if strings.Contains(out.ComputeSource, "l1 = 0u;") || strings.Contains(out.ComputeSource, "l2 = 0u;") {
+			t.Errorf("HLSL CS lowered struct-embedded arrayLength to 0u:\n%s", out.ComputeSource)
+		}
+	})
+
+	t.Run("compute_struct_embedded_struct_array_store_and_load_helpers", func(t *testing.T) {
+		const src = `
+struct Particle {
+	pos: vec3<f32>,
+	mass: f32,
+}
+
+struct ParticleBuffer {
+	count: u32,
+	items: array<Particle>,
+}
+
+@group(0) @binding(0) var<storage, read> inBuf: ParticleBuffer;
+@group(0) @binding(1) var<storage, read_write> outBuf: ParticleBuffer;
+
+@compute @workgroup_size(4)
+fn step(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let n = arrayLength(&inBuf.items);
+	let m = arrayLength(&outBuf.items);
+	if (gid.x < n && gid.x < m) {
+		let p = inBuf.items[gid.x];
+		outBuf.items[gid.x] = p;
+	}
+	if (gid.x == 0u) {
+		outBuf.count = m;
+	}
+}
+`
+		prog, err := wgsl.CompilePipeline(src)
+		if err != nil {
+			t.Fatalf("wgsl.CompilePipeline: %v", err)
+		}
+		out, err := hlsl.CompilePipeline(prog.IR)
+		if err != nil {
+			t.Fatalf("hlsl.CompilePipeline: %v", err)
+		}
+		for _, want := range []string{
+			"ByteAddressBuffer B0 : register(t0);",
+			"RWByteAddressBuffer B1 : register(u0);",
+			"__len_B0(16u, 16u)",
+			"__len_B1(16u, 16u)",
+			"__load_B0_",
+			"__store_B1_",
+			"B1.Store(0u, l1);",
+		} {
+			if !strings.Contains(out.ComputeSource, want) {
+				t.Errorf("HLSL CS missing %q:\n%s", want, out.ComputeSource)
+			}
+		}
+		if strings.Contains(out.ComputeSource, "StructuredBuffer") || strings.Contains(out.ComputeSource, "[0];") {
+			t.Errorf("HLSL CS materialized StructuredBuffer or zero-length array:\n%s", out.ComputeSource)
+		}
+	})
+}

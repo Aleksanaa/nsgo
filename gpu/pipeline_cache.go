@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
 const pipelineCacheFormatVersion = 1
@@ -378,6 +379,11 @@ func computePipelineCacheKey(desc PipelineDesc, dd driver.GPUPipelineDesc) strin
 			writeStr("separate VS/FS stages")
 		}
 	}
+	if programUsesArrayLength(dd.Vertex.IR) || programUsesArrayLength(dd.Fragment.IR) {
+		// Older caches emitted sizeof(...) for Metal arrayLength instead of
+		// __nsgo_buffer_sizes metadata. Keep non-arrayLength keys unchanged.
+		writeStr("msl arrayLength buffer sizes")
+	}
 
 	// Bind group layout schemas (not runtime GPUIDs).
 	writeU32(uint32(len(desc.Layouts)))
@@ -457,6 +463,49 @@ func computePipelineCacheKey(desc PipelineDesc, dd driver.GPUPipelineDesc) strin
 
 	writeU32(uint32(dd.SampleCount))
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+func programUsesArrayLength(p *shaderir.Program) bool {
+	if p == nil {
+		return false
+	}
+	var walkExpr func(e shaderir.Expr) bool
+	walkExpr = func(e shaderir.Expr) bool {
+		if e.Type == shaderir.Call && len(e.Exprs) > 0 && e.Exprs[0].Type == shaderir.BuiltinFuncExpr && e.Exprs[0].BuiltinFunc == shaderir.ArrayLength {
+			return true
+		}
+		for _, sub := range e.Exprs {
+			if walkExpr(sub) {
+				return true
+			}
+		}
+		return false
+	}
+	var walkBlock func(b *shaderir.Block) bool
+	walkBlock = func(b *shaderir.Block) bool {
+		if b == nil {
+			return false
+		}
+		for _, s := range b.Stmts {
+			for _, e := range s.Exprs {
+				if walkExpr(e) {
+					return true
+				}
+			}
+			for _, sub := range s.Blocks {
+				if walkBlock(sub) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, f := range p.Funcs {
+		if walkBlock(f.Block) {
+			return true
+		}
+	}
+	return walkBlock(p.VertexFunc.Block) || walkBlock(p.FragmentFunc.Block) || walkBlock(p.ComputeFunc.Block)
 }
 
 // compilePipelineArtifactsHook optionally intercepts compilePipelineArtifacts in package-internal tests.

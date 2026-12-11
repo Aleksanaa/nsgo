@@ -31,6 +31,8 @@ var (
 	selSetFragmentBufferOffsetAtIndex = sel("setFragmentBuffer:offset:atIndex:")
 	selSetVertexBufferOffsetOnly      = sel("setVertexBufferOffset:atIndex:")
 	selSetFragmentBufferOffsetOnly    = sel("setFragmentBufferOffset:atIndex:")
+	selSetVertexBytesLengthAtIndex    = sel("setVertexBytes:length:atIndex:")
+	selSetFragmentBytesLengthAtIndex  = sel("setFragmentBytes:length:atIndex:")
 	selSetVertexTextureAtIndex        = sel("setVertexTexture:atIndex:")
 	selSetFragmentTextureAtIndex      = sel("setFragmentTexture:atIndex:")
 	selSetVertexSamplerStateAtIndex   = sel("setVertexSamplerState:atIndex:")
@@ -97,14 +99,16 @@ type gpuRender struct {
 	width, height int // the surface's pixel size, which the main thread sets
 
 	// The rest belongs to the render goroutine.
-	buffers   map[driver.GPUID]objc.ID
-	textures  map[driver.GPUID]*gpuTexture
-	samplers  map[driver.GPUID]objc.ID
-	layouts   map[driver.GPUID]*gpuBindGroupLayout
-	groups    map[driver.GPUID]*gpuBindGroup
-	pipelines map[driver.GPUID]*gpuPipeline
-	// bindRecorder is set only in tests to record Metal bind-group calls without a live MTLRenderCommandEncoder.
-	bindRecorder func(op gpuBindOp)
+	buffers     map[driver.GPUID]objc.ID
+	bufferSizes map[driver.GPUID]uint64
+	textures    map[driver.GPUID]*gpuTexture
+	samplers    map[driver.GPUID]objc.ID
+	layouts     map[driver.GPUID]*gpuBindGroupLayout
+	groups      map[driver.GPUID]*gpuBindGroup
+	pipelines   map[driver.GPUID]*gpuPipeline
+	// bindRecorder and bindSizesRecorder are set only in tests to record Metal bind-group calls without a live MTLRenderCommandEncoder.
+	bindRecorder      func(op gpuBindOp)
+	bindSizesRecorder func(stage driver.GPUShaderStageFlags, slot uint, sizes []uint32)
 	// surface is what passes targeting the view draw into, resolved from msaa when the view samples more than once; depth is its depth buffer. fresh says their contents are undefined until a pass clears them.
 	surface, msaa, depth *gpuTexture
 	freshColor           bool
@@ -230,14 +234,21 @@ func (r *gpuRender) newBindGroup(desc *driver.GPUBindGroupDesc) *gpuBindGroup {
 	return &gpuBindGroup{desc: desc, entries: entries}
 }
 
+type gpuBufferSizeTable struct {
+	slot     uint32
+	bindings []gpuBindingSlot
+}
+
 type gpuPipeline struct {
-	device           objc.ID
-	desc             *driver.GPUPipelineDesc
-	vertex, fragment objc.ID // MTLFunctions
-	slots            []gpuBindingSlot
-	groupSlots       [maxFastBindGroups][]gpuBindingSlot
-	extraSlots       []gpuBindingSlot
-	depthState       objc.ID
+	device              objc.ID
+	desc                *driver.GPUPipelineDesc
+	vertex, fragment    objc.ID // MTLFunctions
+	slots               []gpuBindingSlot
+	groupSlots          [maxFastBindGroups][]gpuBindingSlot
+	extraSlots          []gpuBindingSlot
+	vertexBufferSizes   gpuBufferSizeTable
+	fragmentBufferSizes gpuBufferSizeTable
+	depthState          objc.ID
 	// states are the pipeline's Metal states by the depth attachment's pixel format, which Metal fixes in each.
 	states map[uint]objc.ID
 }
@@ -315,7 +326,7 @@ func newGPURender(dev objc.ID, devGen uint64, layer, queue objc.ID, cfg driver.G
 		cfg: cfg, format: format, colorSpace: colorSpace, emit: emit,
 		wake: make(chan struct{}, 1), done: make(chan struct{}),
 		sourceCtx: ctx, sourceCancel: cancel,
-		buffers: map[driver.GPUID]objc.ID{}, textures: map[driver.GPUID]*gpuTexture{}, samplers: map[driver.GPUID]objc.ID{},
+		buffers: map[driver.GPUID]objc.ID{}, bufferSizes: map[driver.GPUID]uint64{}, textures: map[driver.GPUID]*gpuTexture{}, samplers: map[driver.GPUID]objc.ID{},
 		layouts: map[driver.GPUID]*gpuBindGroupLayout{}, groups: map[driver.GPUID]*gpuBindGroup{},
 		pipelines:           map[driver.GPUID]*gpuPipeline{},
 		timestampCounterSet: cs, calCPU: calCPU, calGPU: calGPU,
@@ -695,6 +706,7 @@ func (r *gpuRender) releaseResources(closing bool) {
 		p.release()
 	}
 	clear(r.buffers)
+	clear(r.bufferSizes)
 	clear(r.textures)
 	clear(r.samplers)
 	clear(r.layouts)
@@ -1109,12 +1121,48 @@ func gpuNewSampler(dev objc.ID, s *driver.GPUSamplerDesc) objc.ID {
 }
 
 type compiledMetalPipeline struct {
-	vertexSource   string
-	vertexEntry    string
-	fragmentSource string
-	fragmentEntry  string
-	sharedSource   bool
-	slots          []gpuBindingSlot
+	vertexSource        string
+	vertexEntry         string
+	fragmentSource      string
+	fragmentEntry       string
+	sharedSource        bool
+	slots               []gpuBindingSlot
+	vertexBufferSizes   gpuBufferSizeTable
+	fragmentBufferSizes gpuBufferSizeTable
+}
+
+func artifactBufferSizesToGPU(slot uint32, in []driver.GPUPipelineBindingSlot, stage driver.GPUShaderStageFlags) gpuBufferSizeTable {
+	if len(in) == 0 {
+		return gpuBufferSizeTable{}
+	}
+	bindings := make([]gpuBindingSlot, len(in))
+	for i, s := range in {
+		bindings[i] = gpuBindingSlot{
+			Group:   s.Group,
+			Binding: s.Binding,
+			Kind:    shaderir.BindingKind(s.Kind),
+			Slot:    s.Slot,
+			Stage:   stage,
+		}
+	}
+	return gpuBufferSizeTable{slot: slot, bindings: bindings}
+}
+
+func mslBufferSizesToGPU(slot uint32, in []msl.BindingSlot, stage driver.GPUShaderStageFlags) gpuBufferSizeTable {
+	if len(in) == 0 {
+		return gpuBufferSizeTable{}
+	}
+	bindings := make([]gpuBindingSlot, len(in))
+	for i, s := range in {
+		bindings[i] = gpuBindingSlot{
+			Group:   s.Group,
+			Binding: s.Binding,
+			Kind:    s.Kind,
+			Slot:    s.Slot,
+			Stage:   stage,
+		}
+	}
+	return gpuBufferSizeTable{slot: slot, bindings: bindings}
 }
 
 // mslCompilePipeline wraps msl.CompilePipeline so unit tests can count IR translations and assert zero calls on warm CachedArtifacts hits.
@@ -1131,6 +1179,9 @@ func compiledMetalFromArtifacts(p *driver.GPUPipelineDesc) (compiledMetalPipelin
 	}
 	wantFrag := p.Fragment.IR != nil || (p.Vertex.IR == nil && (art.MSLFragmentEntry != "" || art.MSLFragmentSource != ""))
 	if wantFrag && art.MSLFragmentEntry == "" {
+		return compiledMetalPipeline{}, false
+	}
+	if strings.Contains(art.MSLSource, "__nsgo_buffer_sizes") && len(art.MSLBufferSizeBindings) == 0 {
 		return compiledMetalPipeline{}, false
 	}
 	if art.MSLFragmentSource == "" {
@@ -1151,16 +1202,22 @@ func compiledMetalFromArtifacts(p *driver.GPUPipelineDesc) (compiledMetalPipelin
 				Stage:   stage,
 			}
 		}
+		sizes := artifactBufferSizesToGPU(art.MSLBufferSizesSlot, art.MSLBufferSizeBindings, stage)
 		out := compiledMetalPipeline{
-			vertexSource: art.MSLSource,
-			vertexEntry:  art.MSLVertexEntry,
-			sharedSource: true,
-			slots:        slots,
+			vertexSource:      art.MSLSource,
+			vertexEntry:       art.MSLVertexEntry,
+			sharedSource:      true,
+			slots:             slots,
+			vertexBufferSizes: sizes,
 		}
 		if wantFrag {
 			out.fragmentEntry = art.MSLFragmentEntry
+			out.fragmentBufferSizes = sizes
 		}
 		return out, true
+	}
+	if strings.Contains(art.MSLFragmentSource, "__nsgo_buffer_sizes") && len(art.MSLFragmentBufferSizeBindings) == 0 {
+		return compiledMetalPipeline{}, false
 	}
 	slots := make([]gpuBindingSlot, 0, len(art.MSLSlots)+len(art.MSLFragmentSlots))
 	for _, s := range art.MSLSlots {
@@ -1182,12 +1239,14 @@ func compiledMetalFromArtifacts(p *driver.GPUPipelineDesc) (compiledMetalPipelin
 		})
 	}
 	return compiledMetalPipeline{
-		vertexSource:   art.MSLSource,
-		vertexEntry:    art.MSLVertexEntry,
-		fragmentSource: art.MSLFragmentSource,
-		fragmentEntry:  art.MSLFragmentEntry,
-		sharedSource:   false,
-		slots:          slots,
+		vertexSource:        art.MSLSource,
+		vertexEntry:         art.MSLVertexEntry,
+		fragmentSource:      art.MSLFragmentSource,
+		fragmentEntry:       art.MSLFragmentEntry,
+		sharedSource:        false,
+		slots:               slots,
+		vertexBufferSizes:   artifactBufferSizesToGPU(art.MSLBufferSizesSlot, art.MSLBufferSizeBindings, driver.GPUStageVertex),
+		fragmentBufferSizes: artifactBufferSizesToGPU(art.MSLFragmentBufferSizesSlot, art.MSLFragmentBufferSizeBindings, driver.GPUStageFragment),
 	}, true
 }
 
@@ -1217,14 +1276,17 @@ func compileMetalPipeline(p *driver.GPUPipelineDesc) (compiledMetalPipeline, err
 		for i, s := range src.Slots {
 			slots[i] = gpuBindingSlot{Group: s.Group, Binding: s.Binding, Kind: s.Kind, Slot: s.Slot, Stage: stage}
 		}
+		sizes := mslBufferSizesToGPU(src.BufferSizesSlot, src.BufferSizeBindings, stage)
 		out := compiledMetalPipeline{
-			vertexSource: src.Source,
-			vertexEntry:  src.VertexEntry,
-			sharedSource: true,
-			slots:        slots,
+			vertexSource:      src.Source,
+			vertexEntry:       src.VertexEntry,
+			sharedSource:      true,
+			slots:             slots,
+			vertexBufferSizes: sizes,
 		}
 		if fs != nil {
 			out.fragmentEntry = src.FragmentEntry
+			out.fragmentBufferSizes = sizes
 		}
 		return out, nil
 	}
@@ -1247,12 +1309,14 @@ func compileMetalPipeline(p *driver.GPUPipelineDesc) (compiledMetalPipeline, err
 		slots = append(slots, gpuBindingSlot{Group: s.Group, Binding: s.Binding, Kind: s.Kind, Slot: s.Slot, Stage: driver.GPUStageFragment})
 	}
 	return compiledMetalPipeline{
-		vertexSource:   vsSrc.Source,
-		vertexEntry:    vsSrc.VertexEntry,
-		fragmentSource: fsSrc.Source,
-		fragmentEntry:  fsSrc.FragmentEntry,
-		sharedSource:   false,
-		slots:          slots,
+		vertexSource:        vsSrc.Source,
+		vertexEntry:         vsSrc.VertexEntry,
+		fragmentSource:      fsSrc.Source,
+		fragmentEntry:       fsSrc.FragmentEntry,
+		sharedSource:        false,
+		slots:               slots,
+		vertexBufferSizes:   mslBufferSizesToGPU(vsSrc.BufferSizesSlot, vsSrc.BufferSizeBindings, driver.GPUStageVertex),
+		fragmentBufferSizes: mslBufferSizesToGPU(fsSrc.BufferSizesSlot, fsSrc.BufferSizeBindings, driver.GPUStageFragment),
 	}, nil
 }
 
@@ -1422,7 +1486,14 @@ func gpuNewPipeline(dev objc.ID, devGen uint64, p *driver.GPUPipelineDesc) (*gpu
 	}
 	defer vsLib.Send(selRelease)
 
-	gp := &gpuPipeline{device: dev, desc: p, slots: compiled.slots, states: map[uint]objc.ID{}}
+	gp := &gpuPipeline{
+		device:              dev,
+		desc:                p,
+		slots:               compiled.slots,
+		vertexBufferSizes:   compiled.vertexBufferSizes,
+		fragmentBufferSizes: compiled.fragmentBufferSizes,
+		states:              map[uint]objc.ID{},
+	}
 	gp.indexSlots()
 	gp.vertex = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.vertexEntry))
 	hasFrag := compiled.fragmentEntry != ""
@@ -1778,6 +1849,10 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		// Nothing has used the buffer yet, so its first contents go in directly.
 		copy(gpuBytes(b, int(size)), op.Buffer.Data)
 		r.replace(r.buffers, op.ID, b)
+		if r.bufferSizes == nil {
+			r.bufferSizes = map[driver.GPUID]uint64{}
+		}
+		r.bufferSizes[op.ID] = size
 	case driver.GPUOpWriteBuffer:
 		b := r.buffers[op.ID]
 		if b == 0 || len(op.Data) == 0 {
@@ -1794,6 +1869,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 	case driver.GPUOpDestroyBuffer:
 		r.buffers[op.ID].Send(selRelease)
 		delete(r.buffers, op.ID)
+		delete(r.bufferSizes, op.ID)
 	case driver.GPUOpCreateTexture:
 		if op.Texture == nil {
 			return
@@ -2170,15 +2246,16 @@ func gpuStore(op driver.GPUStoreOp, resolve bool) uint {
 
 // passState is what a render pass has bound so far.
 type passState struct {
-	enc           objc.ID
-	width, height uint32
-	depthFormat   uint
-	pipeline      *gpuPipeline
-	groups        [maxFastBindGroups]driver.GPUCommand
-	extraGroups   map[uint32]driver.GPUCommand
-	setGroups     uint64 // fast bind groups set in this pass
-	dirtyGroups   uint64 // fast bind groups needing bind before the next draw
-	dirtyExtra    bool   // any extra bind group (>= maxFastBindGroups) needs bind
+	enc              objc.ID
+	width, height    uint32
+	depthFormat      uint
+	pipeline         *gpuPipeline
+	groups           [maxFastBindGroups]driver.GPUCommand
+	extraGroups      map[uint32]driver.GPUCommand
+	setGroups        uint64 // fast bind groups set in this pass
+	dirtyGroups      uint64 // fast bind groups needing bind before the next draw
+	dirtyExtra       bool   // any extra bind group (>= maxFastBindGroups) needs bind
+	dirtyBufferSizes bool   // pipeline needs __nsgo_buffer_sizes updated before the next draw
 	// boundIDs records the group ID currently bound on enc for the bound pipeline,
 	// so updating only dynamic offsets on the same group emits offset-only calls.
 	boundIDs    [maxFastBindGroups]driver.GPUID
@@ -2338,6 +2415,7 @@ func (r *gpuRender) command(ps *passState, c driver.GPUCommand) error {
 			ps.boundIDs = [maxFastBindGroups]driver.GPUID{}
 			ps.dirtyGroups = ps.setGroups
 			ps.dirtyExtra = len(ps.extraGroups) > 0
+			ps.dirtyBufferSizes = len(p.vertexBufferSizes.bindings) > 0 || (p.fragment != 0 && len(p.fragmentBufferSizes.bindings) > 0)
 		}
 		Msg(e, selSetRenderPipelineState, uintptr(state))
 		Msg(e, selSetDepthStencilState, uintptr(p.depthState))
@@ -2395,7 +2473,7 @@ func (r *gpuRender) draw(ps *passState, c driver.GPUCommand) error {
 	if ps.noScissor {
 		return nil
 	}
-	if ps.dirtyGroups != 0 || ps.dirtyExtra {
+	if ps.dirtyGroups != 0 || ps.dirtyExtra || ps.dirtyBufferSizes {
 		r.bindGroups(ps)
 	}
 	e := ps.enc
@@ -2478,6 +2556,110 @@ func (r *gpuRender) bindGroups(ps *passState) {
 		}
 		ps.dirtyExtra = false
 	}
+	r.bindBufferSizes(ps)
+	ps.dirtyBufferSizes = false
+}
+
+func (r *gpuRender) bindBufferSizes(ps *passState) {
+	if ps.pipeline == nil {
+		return
+	}
+	if len(ps.pipeline.vertexBufferSizes.bindings) > 0 {
+		r.bindStageBufferSizes(ps, driver.GPUStageVertex, ps.pipeline.vertexBufferSizes)
+	}
+	if ps.pipeline.fragment != 0 && len(ps.pipeline.fragmentBufferSizes.bindings) > 0 {
+		r.bindStageBufferSizes(ps, driver.GPUStageFragment, ps.pipeline.fragmentBufferSizes)
+	}
+}
+
+func (r *gpuRender) bindStageBufferSizes(ps *passState, stage driver.GPUShaderStageFlags, table gpuBufferSizeTable) {
+	var stack [32]uint32
+	sizes := stack[:0]
+	if len(table.bindings) > len(stack) {
+		sizes = make([]uint32, 0, len(table.bindings))
+	}
+	for _, s := range table.bindings {
+		sizes = append(sizes, r.resolveBoundBufferSize(ps, s.Group, s.Binding))
+	}
+	r.encBindBufferSizes(ps.enc, stage, uint(table.slot), sizes)
+}
+
+func (r *gpuRender) resolveBoundBufferSize(ps *passState, group, binding uint32) uint32 {
+	var set driver.GPUCommand
+	if group < maxFastBindGroups {
+		if ps.setGroups&(uint64(1)<<group) == 0 {
+			return 0
+		}
+		set = ps.groups[group]
+	} else {
+		var ok bool
+		set, ok = ps.extraGroups[group]
+		if !ok {
+			return 0
+		}
+	}
+	g := r.groups[set.ID]
+	if g == nil {
+		return 0
+	}
+	for i := range g.entries {
+		ge := &g.entries[i]
+		if ge.entry.Binding != binding {
+			continue
+		}
+		b := r.buffers[ge.entry.Buffer]
+		if b == 0 {
+			return 0
+		}
+		offset := ge.entry.Offset
+		if ge.dynamicIndex >= 0 && ge.dynamicIndex < len(set.DynamicOffsets) {
+			offset += uint64(set.DynamicOffsets[ge.dynamicIndex])
+		}
+		bufLen := r.bufferSize(ge.entry.Buffer, b)
+		if bufLen > 0 {
+			if offset >= bufLen {
+				return 0
+			}
+			rem := bufLen - offset
+			if ge.entry.Size > 0 && ge.entry.Size < rem {
+				return uint32(ge.entry.Size)
+			}
+			return uint32(rem)
+		}
+		if ge.entry.Size > 0 {
+			return uint32(ge.entry.Size)
+		}
+		return 0
+	}
+	return 0
+}
+
+func (r *gpuRender) bufferSize(id driver.GPUID, b objc.ID) uint64 {
+	if sz, ok := r.bufferSizes[id]; ok {
+		return sz
+	}
+	if r.bindRecorder == nil && r.bindSizesRecorder == nil && b != 0 {
+		return uint64(Msg(b, selMTLLength))
+	}
+	return 0
+}
+
+func (r *gpuRender) encBindBufferSizes(e objc.ID, stage driver.GPUShaderStageFlags, slot uint, sizes []uint32) {
+	if len(sizes) == 0 {
+		return
+	}
+	if r.bindSizesRecorder != nil {
+		r.bindSizesRecorder(stage, slot, append([]uint32(nil), sizes...))
+		return
+	}
+	byteLen := uint(len(sizes) * 4)
+	if stage&driver.GPUStageVertex != 0 {
+		e.Send(selSetVertexBytesLengthAtIndex, unsafe.Pointer(&sizes[0]), byteLen, slot)
+	}
+	if stage&driver.GPUStageFragment != 0 {
+		e.Send(selSetFragmentBytesLengthAtIndex, unsafe.Pointer(&sizes[0]), byteLen, slot)
+	}
+	runtime.KeepAlive(sizes)
 }
 
 func (r *gpuRender) bindGroup(ps *passState, group uint32, set driver.GPUCommand) {
@@ -2520,7 +2702,7 @@ func (r *gpuRender) bindGroup(ps *passState, group uint32, set driver.GPUCommand
 				continue
 			}
 			switch s.Kind {
-			case shaderir.BindingUniformBuffer, shaderir.BindingStorageBufferRead:
+			case shaderir.BindingUniformBuffer, shaderir.BindingStorageBufferRead, shaderir.BindingStorageBufferReadWrite:
 				b := r.buffers[ge.entry.Buffer]
 				if b == 0 {
 					continue

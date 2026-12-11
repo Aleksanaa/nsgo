@@ -1084,28 +1084,32 @@ type GPUPipelineSamplerPair struct {
 
 // GPUPipelineArtifacts holds precompiled portable target shader sources and binding tables persisted by gpu.PipelineCache so backends skip recompilation across launches and avoid first-draw hitches.
 type GPUPipelineArtifacts struct {
-	MSLSource          string                    `json:"msl_source,omitempty"`
-	MSLFragmentSource  string                    `json:"msl_fragment_source,omitempty"`
-	MSLVertexEntry     string                    `json:"msl_vertex_entry,omitempty"`
-	MSLFragmentEntry   string                    `json:"msl_fragment_entry,omitempty"`
-	MSLSlots           []GPUPipelineBindingSlot  `json:"msl_slots,omitempty"`
-	MSLFragmentSlots   []GPUPipelineBindingSlot  `json:"msl_fragment_slots,omitempty"`
-	HLSLVertexSource   string                    `json:"hlsl_vertex_source,omitempty"`
-	HLSLPixelSource    string                    `json:"hlsl_pixel_source,omitempty"`
-	HLSLVertexEntry    string                    `json:"hlsl_vertex_entry,omitempty"`
-	HLSLPixelEntry     string                    `json:"hlsl_pixel_entry,omitempty"`
-	HLSLRegisters      []GPUPipelineBindingSlot  `json:"hlsl_registers,omitempty"`
-	HLSLPixelRegisters []GPUPipelineBindingSlot  `json:"hlsl_pixel_registers,omitempty"`
-	GLSLVertexSource   string                    `json:"glsl_vertex_source,omitempty"`
-	GLSLFragmentSource string                    `json:"glsl_fragment_source,omitempty"`
-	GLSLUniformBlocks  []GPUPipelineUniformBlock `json:"glsl_uniform_blocks,omitempty"`
-	GLSLSamplerPairs   []GPUPipelineSamplerPair  `json:"glsl_sampler_pairs,omitempty"`
-	GLESVertexSource   string                    `json:"gles_vertex_source,omitempty"`
-	GLESFragmentSource string                    `json:"gles_fragment_source,omitempty"`
-	GLESUniformBlocks  []GPUPipelineUniformBlock `json:"gles_uniform_blocks,omitempty"`
-	GLESSamplerPairs   []GPUPipelineSamplerPair  `json:"gles_sampler_pairs,omitempty"`
-	WGSLSource         string                    `json:"wgsl_source,omitempty"`
-	WGSLFragmentSource string                    `json:"wgsl_fragment_source,omitempty"`
+	MSLSource                     string                    `json:"msl_source,omitempty"`
+	MSLFragmentSource             string                    `json:"msl_fragment_source,omitempty"`
+	MSLVertexEntry                string                    `json:"msl_vertex_entry,omitempty"`
+	MSLFragmentEntry              string                    `json:"msl_fragment_entry,omitempty"`
+	MSLSlots                      []GPUPipelineBindingSlot  `json:"msl_slots,omitempty"`
+	MSLFragmentSlots              []GPUPipelineBindingSlot  `json:"msl_fragment_slots,omitempty"`
+	MSLBufferSizesSlot            uint32                    `json:"msl_buffer_sizes_slot,omitempty"`
+	MSLBufferSizeBindings         []GPUPipelineBindingSlot  `json:"msl_buffer_size_bindings,omitempty"`
+	MSLFragmentBufferSizesSlot    uint32                    `json:"msl_fragment_buffer_sizes_slot,omitempty"`
+	MSLFragmentBufferSizeBindings []GPUPipelineBindingSlot  `json:"msl_fragment_buffer_size_bindings,omitempty"`
+	HLSLVertexSource              string                    `json:"hlsl_vertex_source,omitempty"`
+	HLSLPixelSource               string                    `json:"hlsl_pixel_source,omitempty"`
+	HLSLVertexEntry               string                    `json:"hlsl_vertex_entry,omitempty"`
+	HLSLPixelEntry                string                    `json:"hlsl_pixel_entry,omitempty"`
+	HLSLRegisters                 []GPUPipelineBindingSlot  `json:"hlsl_registers,omitempty"`
+	HLSLPixelRegisters            []GPUPipelineBindingSlot  `json:"hlsl_pixel_registers,omitempty"`
+	GLSLVertexSource              string                    `json:"glsl_vertex_source,omitempty"`
+	GLSLFragmentSource            string                    `json:"glsl_fragment_source,omitempty"`
+	GLSLUniformBlocks             []GPUPipelineUniformBlock `json:"glsl_uniform_blocks,omitempty"`
+	GLSLSamplerPairs              []GPUPipelineSamplerPair  `json:"glsl_sampler_pairs,omitempty"`
+	GLESVertexSource              string                    `json:"gles_vertex_source,omitempty"`
+	GLESFragmentSource            string                    `json:"gles_fragment_source,omitempty"`
+	GLESUniformBlocks             []GPUPipelineUniformBlock `json:"gles_uniform_blocks,omitempty"`
+	GLESSamplerPairs              []GPUPipelineSamplerPair  `json:"gles_sampler_pairs,omitempty"`
+	WGSLSource                    string                    `json:"wgsl_source,omitempty"`
+	WGSLFragmentSource            string                    `json:"wgsl_fragment_source,omitempty"`
 }
 
 // GPUPipelineBlobCache persists opaque backend-native compiled pipeline blobs (such as Metal binary archives, D3D11 DXBC bytecode, or OpenGL program binaries) keyed by cache token and backend name. gpu.PipelineCache implements this interface.

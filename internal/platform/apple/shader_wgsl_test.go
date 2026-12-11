@@ -547,3 +547,151 @@ fn all_atomics(
 		t.Errorf("Metal indirect args = %v, want [3 16 0 0]", gotInd)
 	}
 }
+
+// TestComputeArrayLengthOnMetal dispatches > 16 elements on Metal and verifies
+// that arrayLength(&dst), arrayLength(&sbuf.items), helper-called arrayLength,
+// and the underflow guard on an undersized struct buffer all return exact
+// element counts instead of sizeof(T*) or sizeof(T).
+func TestComputeArrayLengthOnMetal(t *testing.T) {
+	if !loadMetal() {
+		t.Skip("no Metal device")
+	}
+
+	const src = `
+struct StructBuf {
+	count: u32,
+	items: array<vec3<f32>>,
+}
+
+@group(0) @binding(0) var<storage, read_write> dst: array<u32>;
+@group(0) @binding(1) var<storage, read_write> sbuf: StructBuf;
+@group(0) @binding(2) var<storage, read> tiny: StructBuf;
+
+fn dst_len_helper() -> u32 {
+	return arrayLength(&dst);
+}
+
+@compute @workgroup_size(8)
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let n_dst = arrayLength(&dst);
+	if (gid.x < n_dst) {
+		dst[gid.x] = n_dst + gid.x;
+	}
+	let n_items = arrayLength(&sbuf.items);
+	if (gid.x < n_items) {
+		sbuf.items[gid.x].z = f32(gid.x + 1u);
+	}
+	if (gid.x == 0u) {
+		sbuf.count = n_items;
+		sbuf.items[0].x = f32(arrayLength(&tiny.items));
+		sbuf.items[0].y = f32(dst_len_helper());
+	}
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	mslOut, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	if len(mslOut.BufferSizeBindings) != 3 {
+		t.Fatalf("BufferSizeBindings = %+v, want 3 entries", mslOut.BufferSizeBindings)
+	}
+
+	var errObj objc.ID
+	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(mslOut.Source), objc.ID(0), unsafe.Pointer(&errObj))
+	if lib == 0 {
+		t.Fatalf("Metal compile error: %s\n%s", GoString(errObj.Send(sel("localizedDescription"))), mslOut.Source)
+	}
+	defer lib.Send(selRelease)
+	fn := lib.Send(sel("newFunctionWithName:"), NSString(mslOut.ComputeEntry))
+	if fn == 0 {
+		t.Fatalf("Metal missing compute entry %q", mslOut.ComputeEntry)
+	}
+	defer fn.Send(selRelease)
+	pso := mtlDevice.Send(sel("newComputePipelineStateWithFunction:error:"), fn, unsafe.Pointer(&errObj))
+	if pso == 0 {
+		t.Fatalf("Metal compute PSO error: %s", GoString(errObj.Send(sel("localizedDescription"))))
+	}
+	defer pso.Send(selRelease)
+
+	const (
+		dstElems  = 64 // > 16 elements (256 bytes)
+		itemElems = 24 // > 16 elements (16-byte header + 24 * 16 = 400 bytes)
+		tinyBytes = 8  // < 16-byte items offset -> must clamp to 0 elements
+		dstBytes  = dstElems * 4
+		sbufBytes = 16 + itemElems*16
+	)
+	dstInit := make([]byte, dstBytes)
+	sbufInit := make([]byte, sbufBytes)
+	tinyInit := make([]byte, tinyBytes)
+	mkBuf := func(data []byte) objc.ID {
+		b := mtlDevice.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&data[0]), uint(len(data)), uint(0))
+		if b == 0 {
+			t.Fatal("Metal newBufferWithBytes failed")
+		}
+		return b
+	}
+	b0 := mkBuf(dstInit)
+	defer b0.Send(selRelease)
+	b1 := mkBuf(sbufInit)
+	defer b1.Send(selRelease)
+	b2 := mkBuf(tinyInit)
+	defer b2.Send(selRelease)
+
+	byteSizes := map[uint32]uint32{
+		0: dstBytes,
+		1: sbufBytes,
+		2: tinyBytes,
+	}
+	sizes := make([]uint32, len(mslOut.BufferSizeBindings))
+	for i, bs := range mslOut.BufferSizeBindings {
+		sizes[i] = byteSizes[bs.Binding]
+	}
+
+	cb := mtlQueue.Send(sel("commandBuffer"))
+	enc := cb.Send(sel("computeCommandEncoder"))
+	enc.Send(sel("setComputePipelineState:"), pso)
+	enc.Send(sel("setBuffer:offset:atIndex:"), b0, uint(0), uint(0))
+	enc.Send(sel("setBuffer:offset:atIndex:"), b1, uint(0), uint(1))
+	enc.Send(sel("setBuffer:offset:atIndex:"), b2, uint(0), uint(2))
+	enc.Send(sel("setBytes:length:atIndex:"), unsafe.Pointer(&sizes[0]), uint(len(sizes)*4), uint(mslOut.BufferSizesSlot))
+	type mtlSize struct{ W, H, D uint }
+	enc.Send(sel("dispatchThreadgroups:threadsPerThreadgroup:"), mtlSize{dstElems / 8, 1, 1}, mtlSize{8, 1, 1})
+	enc.Send(sel("endEncoding"))
+	cb.Send(sel("commit"))
+	cb.Send(sel("waitUntilCompleted"))
+	const mtlCommandBufferStatusCompleted = 4
+	if status := objc.Send[uint](cb, sel("status")); status != mtlCommandBufferStatusCompleted {
+		t.Fatalf("Metal compute command status %d: %s", status, GoString(cb.Send(sel("error")).Send(sel("localizedDescription"))))
+	}
+
+	gotDst := unsafe.Slice((*uint32)(objc.Send[unsafe.Pointer](b0, sel("contents"))), dstElems)
+	for i := range dstElems {
+		want := uint32(dstElems + i)
+		if gotDst[i] != want {
+			t.Fatalf("dst[%d] = %d, want %d", i, gotDst[i], want)
+		}
+	}
+
+	sbufWords := unsafe.Slice((*uint32)(objc.Send[unsafe.Pointer](b1, sel("contents"))), sbufBytes/4)
+	if sbufWords[0] != itemElems {
+		t.Fatalf("sbuf.count = %d, want %d", sbufWords[0], itemElems)
+	}
+	sbufFloats := unsafe.Slice((*float32)(objc.Send[unsafe.Pointer](b1, sel("contents"))), sbufBytes/4)
+	if got := sbufFloats[4]; got != 0 {
+		t.Fatalf("sbuf.items[0].x (tiny underflow guard) = %v, want 0", got)
+	}
+	if got := sbufFloats[5]; got != float32(dstElems) {
+		t.Fatalf("sbuf.items[0].y (helper arrayLength) = %v, want %v", got, float32(dstElems))
+	}
+	for i := range itemElems {
+		got := sbufFloats[4+i*4+2]
+		want := float32(i + 1)
+		if got != want {
+			t.Fatalf("sbuf.items[%d].z = %v, want %v", i, got, want)
+		}
+	}
+}

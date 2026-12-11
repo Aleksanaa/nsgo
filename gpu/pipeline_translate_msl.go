@@ -33,6 +33,8 @@ func translatePipelineMSL(vs, fs *shaderir.Program, art *driver.GPUPipelineArtif
 				art.MSLFragmentEntry = mslSrc.FragmentEntry
 			}
 			art.MSLSlots = convertMSLSlots(mslSrc.Slots)
+			art.MSLBufferSizesSlot = mslSrc.BufferSizesSlot
+			art.MSLBufferSizeBindings = convertMSLSlots(mslSrc.BufferSizeBindings)
 			return nil
 		}
 		vsSrc, err := msl.CompilePipeline(vs)
@@ -53,6 +55,10 @@ func translatePipelineMSL(vs, fs *shaderir.Program, art *driver.GPUPipelineArtif
 		art.MSLFragmentEntry = fsSrc.FragmentEntry
 		art.MSLSlots = convertMSLSlots(vsSrc.Slots)
 		art.MSLFragmentSlots = convertMSLSlots(fsSrc.Slots)
+		art.MSLBufferSizesSlot = vsSrc.BufferSizesSlot
+		art.MSLBufferSizeBindings = convertMSLSlots(vsSrc.BufferSizeBindings)
+		art.MSLFragmentBufferSizesSlot = fsSrc.BufferSizesSlot
+		art.MSLFragmentBufferSizeBindings = convertMSLSlots(fsSrc.BufferSizeBindings)
 		return nil
 	})
 }
