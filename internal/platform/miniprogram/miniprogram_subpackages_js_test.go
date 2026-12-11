@@ -130,12 +130,12 @@ func TestMiniProgramImageInfoLoadsSubpackage(t *testing.T) {
 	s := &surface{
 		bridge:     bridge,
 		api:        api,
-		files:      map[string]string{},
 		assetPath:  assets.path,
 		assetRoots: assets.roots,
 		assetNeed:  assets.need,
 		assetReady: assets.ready,
 	}
+	s.ensureFiles()
 	s.engine = engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
 		Event: func(_ uint32, ev driver.Event) { events <- ev },
 	})

@@ -14,7 +14,6 @@ import (
 	"image"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -74,8 +73,8 @@ type surface struct {
 	pixelCount  int
 	// tinted are the tinted copies of pictures the screen painter drew (screen_js.go).
 	tinted map[tintKey]js.Value
-	// files are images of bytes written for <image> to load, by key.
-	files map[string]string
+	// files are images and canvas pictures written to USER_DATA_PATH for <image> to load, bounded by count and byte budget.
+	files tempFileCache
 	// assetPath, when set, is the package path of an asset: path's file; nil reads them all from resources/. Both mini programs' and mini games' resources may be in subpackages too.
 	assetPath func(p string) string
 	// assetRoots, when set, returns the package folders (with and without a leading slash) that hold an asset: path's file.
@@ -413,7 +412,13 @@ func (s *surface) paintDrawing(id driver.NodeID, d *driver.Drawing, ops []driver
 	if !smooth && scale < 1 {
 		c = s.stretch(c, int(w*full+0.999), int(h*full+0.999))
 	}
-	return c.Call("toDataURL", "image/png").String()
+	url := c.Call("toDataURL", "image/png").String()
+	if raw, ok := decodeBase64DataURL(url); ok {
+		if path, ok := s.writeTempFile(canvasFileKey(id), "nsgo-canvas-", ".png", raw); ok {
+			return path
+		}
+	}
+	return url
 }
 
 // playOffscreen plays ops, of a canvas of w by h points, on the offscreen canvas at ratio pixels per point and returns it, with whether an image they draw loads.
@@ -862,17 +867,100 @@ func (s *surface) loadAsset(src driver.ImageSource, done func(error)) bool {
 	})
 }
 
+func (s *surface) ensureFiles() {
+	if s.files.onUnlink == nil {
+		s.files.onUnlink = s.unlinkTempFile
+	}
+}
+
+func (s *surface) releaseView(id driver.NodeID) {
+	s.ensureFiles()
+	s.files.delete(canvasFileKey(id))
+}
+
+func (s *surface) unlinkTempFile(path string) {
+	if path == "" || !s.api.Truthy() {
+		return
+	}
+	if s.api.Get("getFileSystemManager").Type() != js.TypeFunction {
+		return
+	}
+	fsm := s.api.Call("getFileSystemManager")
+	if !fsm.Truthy() {
+		return
+	}
+	if fsm.Get("unlinkSync").Type() == js.TypeFunction {
+		func() {
+			defer func() { _ = recover() }()
+			fsm.Call("unlinkSync", path)
+		}()
+		return
+	}
+	if fsm.Get("unlink").Type() == js.TypeFunction {
+		func() {
+			defer func() { _ = recover() }()
+			fsm.Call("unlink", map[string]any{"filePath": path})
+		}()
+	}
+}
+
+// writeTempFile writes raw bytes to a unique file under USER_DATA_PATH,
+// enforcing s.files' bounded LRU budget and unlinking evicted or replaced
+// files. It returns ("", false) when the host lacks USER_DATA_PATH or a
+// synchronous filesystem writer.
+func (s *surface) writeTempFile(key, prefix, ext string, raw []byte) (string, bool) {
+	if !s.api.Truthy() {
+		return "", false
+	}
+	env := s.api.Get("env")
+	if !env.Truthy() {
+		return "", false
+	}
+	dirVal := env.Get("USER_DATA_PATH")
+	if dirVal.Type() != js.TypeString || dirVal.String() == "" {
+		return "", false
+	}
+	if s.api.Get("getFileSystemManager").Type() != js.TypeFunction {
+		return "", false
+	}
+	fsm := s.api.Call("getFileSystemManager")
+	if !fsm.Truthy() || fsm.Get("writeFileSync").Type() != js.TypeFunction {
+		return "", false
+	}
+	s.ensureFiles()
+	s.files.evictFor(key, int64(len(raw)))
+	path := s.files.nextPath(dirVal.String(), prefix, ext)
+	data := js.Global().Get("Uint8Array").New(len(raw))
+	js.CopyBytesToJS(data, raw)
+	wrote := true
+	func() {
+		defer func() {
+			if recover() != nil {
+				wrote = false
+			}
+		}()
+		fsm.Call("writeFileSync", path, data.Get("buffer"))
+	}()
+	if !wrote {
+		return "", false
+	}
+	s.files.put(key, path, int64(len(raw)))
+	return path, true
+}
+
 // imageURL is where an <image> loads src: the package's resources (or its
-// subpackage's) for asset: paths, a file written in the user's data for bytes,
-// and URLs as they are.
+// subpackage's) for asset: paths, a bounded LRU temp file written in the
+// user's data for bytes, and URLs as they are.
 func (s *surface) imageURL(src driver.ImageSource) string {
 	if len(src.Data) > 0 {
+		s.ensureFiles()
 		key := src.Key()
-		if path, ok := s.files[key]; ok {
+		if path, ok := s.files.get(key); ok {
 			return path
 		}
 		ext := ".png"
-		switch driver.SniffImage(src.Data) {
+		mime := driver.SniffImage(src.Data)
+		switch mime {
 		case "image/jpeg":
 			ext = ".jpg"
 		case "image/gif":
@@ -882,12 +970,13 @@ func (s *surface) imageURL(src driver.ImageSource) string {
 		case "image/svg+xml":
 			ext = ".svg"
 		}
-		path := s.api.Get("env").Get("USER_DATA_PATH").String() + "/nsgo-image-" + strconv.Itoa(len(s.files)) + ext
-		data := js.Global().Get("Uint8Array").New(len(src.Data))
-		js.CopyBytesToJS(data, src.Data)
-		s.api.Call("getFileSystemManager").Call("writeFileSync", path, data.Get("buffer"))
-		s.files[key] = path
-		return path
+		if path, ok := s.writeTempFile(key, "nsgo-image-", ext, src.Data); ok {
+			return path
+		}
+		if mime == "" {
+			mime = "image/png"
+		}
+		return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(src.Data)
 	}
 	if path, ok := strings.CutPrefix(src.URI, "asset:"); ok {
 		path = strings.TrimPrefix(path, "/")

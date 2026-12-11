@@ -147,6 +147,13 @@ function alipay(api, my) {
       writeFileSync(filePath, data) {
         return fs.writeFileSync({ filePath, data })
       },
+      unlinkSync(filePath) {
+        if (typeof fs.unlinkSync === 'function') return fs.unlinkSync({ filePath })
+        if (typeof fs.unlink === 'function') fs.unlink({ filePath })
+      },
+      unlink(o) {
+        if (typeof fs.unlink === 'function') fs.unlink({ filePath: o.filePath, success: o.success, fail: o.fail })
+      },
       readFile(o) {
         const opts = {
           filePath: o.filePath,

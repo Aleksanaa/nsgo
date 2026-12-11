@@ -35,11 +35,13 @@ type game struct {
 // Run runs app in the mini game. Call it from main; it does not return.
 func Run(app engine.App, opts Options) {
 	bridge := js.Global().Get("nsgoMP")
-	s := &surface{bridge: bridge, api: bridge.Get("api"), started: time.Now(), files: map[string]string{}}
+	s := &surface{bridge: bridge, api: bridge.Get("api"), started: time.Now()}
+	s.ensureFiles()
 	s.images.onEvict = func(im *canvasImage) { im.release() }
 	s.text = NewTextEngine(measurer{s.bridge})
 	gm := &game{surface: s, screen: bridge.Get("screen")}
 	s.m = newMounter(gm)
+	s.m.emitOps = false
 	s.m.frame = func() { s.engine.Frame() }
 	gm.input = newScreenInput(s.m)
 	gm.kb = gm.newKeyboard()

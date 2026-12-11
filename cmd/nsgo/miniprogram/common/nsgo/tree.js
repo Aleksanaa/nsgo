@@ -37,8 +37,12 @@ class Tree {
 
   /** Applies a batch's operations, keeping what changed for take. */
   add(ops) {
-    if (!this.changes) this.changes = { structure: new Set(), fields: new Map(), page: {} }
-    const { structure, fields, page } = this.changes
+    if (!this.changes) this.changes = { structure: new Set(), origChildren: new Map(), fields: new Map(), page: {} }
+    const { structure, origChildren, fields, page } = this.changes
+    const recordStructure = (parent) => {
+      if (!origChildren.has(parent.id)) origChildren.set(parent.id, parent.c.slice())
+      structure.add(parent.id)
+    }
     const touch = (id, field) => {
       if (!fields.has(id)) fields.set(id, new Set())
       fields.get(id).add(field)
@@ -63,27 +67,27 @@ class Tree {
           const parent = this.nodes.get(id)
           const child = this.nodes.get(op[2])
           if (!parent || !child) break
-          this.detach(child, structure)
+          this.detach(child, structure, origChildren)
           this.parents.set(child.id, parent.id)
           if (child.k === 'modal') {
             this.modals.push(child)
             page.ov = true
             break
           }
+          recordStructure(parent)
           const before = op[3] == null ? -1 : parent.c.findIndex((n) => n.id === op[3])
           if (before < 0) parent.c.push(child)
           else parent.c.splice(before, 0, child)
-          structure.add(parent.id)
           break
         }
         case 'r': {
           const child = this.nodes.get(id)
-          if (child) this.detach(child, structure)
+          if (child) this.detach(child, structure, origChildren)
           break
         }
         case 'd': {
           const child = this.nodes.get(id)
-          if (child) this.detach(child, structure)
+          if (child) this.detach(child, structure, origChildren)
           this.nodes.delete(id)
           fields.delete(id)
           if (this.root === child) {
@@ -158,19 +162,20 @@ class Tree {
     if (n && n.so) n.so = [x, y, false]
   }
 
-  detach(child, structure) {
+  detach(child, structure, origChildren) {
     const parentId = this.parents.get(child.id)
     if (parentId == null) return
     this.parents.delete(child.id)
     if (child.k === 'modal') {
       const i = this.modals.indexOf(child)
       if (i >= 0) this.modals.splice(i, 1)
-      if (!this.changes) this.changes = { structure: new Set(), fields: new Map(), page: {} }
+      if (!this.changes) this.changes = { structure: new Set(), origChildren: new Map(), fields: new Map(), page: {} }
       this.changes.page.ov = true
       return
     }
     const parent = this.nodes.get(parentId)
     if (!parent) return
+    if (origChildren && !origChildren.has(parent.id)) origChildren.set(parent.id, parent.c.slice())
     const i = parent.c.indexOf(child)
     if (i >= 0) parent.c.splice(i, 1)
     structure.add(parent.id)
@@ -199,14 +204,15 @@ class Tree {
     }
   }
 
-  /** Whether node id goes to the page with an ancestor whose children
-   * are sent whole. */
-  covered(id, structure) {
+  /** Whether node id is already sent whole in this turn (either itself in
+   * sentNodes, or under an ancestor in fullParents or sentNodes). */
+  covered(id, fullParents, sentNodes) {
+    if (sentNodes.has(id)) return true
     const own = this.nodes.get(id)
     if (own && own.k === 'modal') return false
     let current = this.parents.get(id)
     while (current != null) {
-      if (structure.has(current)) return true
+      if (fullParents.has(current) || sentNodes.has(current)) return true
       const n = this.nodes.get(current)
       if (!n || n === this.root || n.k === 'modal') return false
       current = this.parents.get(current)
@@ -219,24 +225,51 @@ class Tree {
     const changes = this.changes
     this.changes = null
     if (!changes) return {}
-    const { structure, fields, page } = changes
+    const { structure, origChildren, fields, page } = changes
     const data = {}
     if (page.root) data.root = this.root
     if (page.ov) data.ov = this.modals
     if (page.back) data.back = this.back
     if (page.root && page.ov) return data
+    const fullParents = new Set()
+    const sentNodes = new Set()
+    const plans = []
     for (const id of structure) {
-      if (this.covered(id, structure)) continue
+      const parent = this.nodes.get(id)
+      if (!parent) continue
       const path = this.path(id)
       if (path == null) continue
       if (page.root && path.startsWith('root')) continue
       if (page.ov && path.startsWith('ov')) continue
-      data[`${path}.c`] = this.nodes.get(id).c
+      const orig = origChildren ? origChildren.get(id) : null
+      const curr = parent.c
+      if (orig && orig.length > 0 && curr.length >= orig.length) {
+        const indices = []
+        for (let i = 0; i < curr.length; i++) {
+          if (i >= orig.length || curr[i] !== orig[i]) indices.push(i)
+        }
+        if (indices.length === 0) continue
+        if (indices.length < curr.length) {
+          for (const i of indices) sentNodes.add(curr[i].id)
+          plans.push({ id, path, curr, indices })
+          continue
+        }
+      }
+      fullParents.add(id)
+      plans.push({ id, path, curr, indices: null })
+    }
+    for (const plan of plans) {
+      if (this.covered(plan.id, fullParents, sentNodes)) continue
+      if (plan.indices) {
+        for (const i of plan.indices) data[`${plan.path}.c[${i}]`] = plan.curr[i]
+      } else {
+        data[`${plan.path}.c`] = plan.curr
+      }
     }
     for (const [id, names] of fields) {
-      // Sent with a parent's children: the node object is the same one,
-      // already up to date.
-      if (this.covered(id, structure)) continue
+      // Sent with a parent's children or an indexed slot: the node object is
+      // the same one, already up to date.
+      if (this.covered(id, fullParents, sentNodes)) continue
       const path = this.path(id)
       if (path == null) continue
       if (page.root && path.startsWith('root')) continue

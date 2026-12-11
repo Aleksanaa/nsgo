@@ -92,9 +92,11 @@ type glHarness struct {
 func newGLHarness(t *testing.T) *glHarness {
 	t.Helper()
 	host := js.Global().Get("Function").New(standInGLHost).Invoke()
-	s := &surface{bridge: host.Get("bridge"), api: host.Get("api"), files: map[string]string{}}
+	s := &surface{bridge: host.Get("bridge"), api: host.Get("api")}
+	s.ensureFiles()
 	gm := &game{surface: s, screen: host.Get("api").Call("createCanvas")}
 	s.m = newMounter(gm)
+	s.m.emitOps = false
 	s.env.PixelRatio = 1
 	s.m.viewport = driver.Size{Width: 300, Height: 150}
 	return &glHarness{t: t, host: host, gm: gm}

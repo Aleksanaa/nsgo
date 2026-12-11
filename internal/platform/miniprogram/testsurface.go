@@ -83,16 +83,28 @@ func (t *liveSurface) Press(at driver.Point, hold time.Duration, mods driver.Mod
 		if input := t.m.liveHit(at, func(v *view) bool { return v.kind == driver.KindInput && !v.inputDisabled }); input != nil {
 			if t.m.focused != input {
 				if prev := t.m.focused; prev != nil {
-					t.m.o.op("fo", prev.id).boolean(false)
+					if t.m.emitOps {
+						t.m.o.op("fo", prev.id).boolean(false)
+					} else {
+						t.m.dirty = true
+					}
 					t.m.field(prev.id, driver.EventBlur, "")
 				}
 				t.m.focused = input
-				t.m.o.op("fo", input.id).boolean(true)
+				if t.m.emitOps {
+					t.m.o.op("fo", input.id).boolean(true)
+				} else {
+					t.m.dirty = true
+				}
 				t.m.field(input.id, driver.EventFocus, "")
 				t.m.flush()
 			}
 		} else if prev := t.m.focused; prev != nil {
-			t.m.o.op("fo", prev.id).boolean(false)
+			if t.m.emitOps {
+				t.m.o.op("fo", prev.id).boolean(false)
+			} else {
+				t.m.dirty = true
+			}
 			t.m.field(prev.id, driver.EventBlur, "")
 			t.m.flush()
 		}
@@ -170,7 +182,11 @@ func (t *liveSurface) Scroll(at driver.Point, delta driver.Point) error {
 			return
 		}
 		to := clampScrollOffset(v, driver.Point{X: v.offset.X + delta.X, Y: v.offset.Y + delta.Y})
-		t.m.o.op("so", v.id).pt(to.X).pt(to.Y).boolean(false)
+		if t.m.emitOps {
+			t.m.o.op("so", v.id).pt(to.X).pt(to.Y).boolean(false)
+		} else {
+			t.m.dirty = true
+		}
 		t.m.flush()
 		t.m.scrolled(v.id, to)
 		t.m.scrollPhase(v.id, driver.EventScrollEnd)
@@ -217,7 +233,11 @@ func (t *liveSurface) Type(text string) error {
 				break
 			}
 			t.m.edited(v.id, next)
-			t.m.o.op("iv", v.id).str(next)
+			if t.m.emitOps {
+				t.m.o.op("iv", v.id).str(next)
+			} else {
+				t.m.dirty = true
+			}
 		}
 		t.m.flush()
 	})
@@ -247,7 +267,11 @@ func (t *liveSurface) Key(key string) error {
 		case "mod+a", "cmd+a", "ctrl+a":
 			v.selectedAll = true
 			end := driver.UTF16Offset(v.value, len(v.value))
-			t.m.o.op("sel", v.id).num(0).num(float64(end))
+			if t.m.emitOps {
+				t.m.o.op("sel", v.id).num(0).num(float64(end))
+			} else {
+				t.m.dirty = true
+			}
 			t.m.flush()
 		case "backspace":
 			if v.inputDisabled {
@@ -262,7 +286,11 @@ func (t *liveSurface) Key(key string) error {
 				v.selectedAll = false
 				if v.value != "" {
 					t.m.edited(v.id, "")
-					t.m.o.op("iv", v.id).str("")
+					if t.m.emitOps {
+						t.m.o.op("iv", v.id).str("")
+					} else {
+						t.m.dirty = true
+					}
 					t.m.flush()
 				}
 				return
@@ -270,7 +298,11 @@ func (t *liveSurface) Key(key string) error {
 			if _, n := utf8.DecodeLastRuneInString(v.value); n > 0 {
 				next := v.value[:len(v.value)-n]
 				t.m.edited(v.id, next)
-				t.m.o.op("iv", v.id).str(next)
+				if t.m.emitOps {
+					t.m.o.op("iv", v.id).str(next)
+				} else {
+					t.m.dirty = true
+				}
 				t.m.flush()
 			}
 		default:

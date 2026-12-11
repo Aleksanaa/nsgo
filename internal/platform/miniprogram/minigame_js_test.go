@@ -51,10 +51,12 @@ func (idleGamePlatform) SubmitGPU(driver.GPUFrame) {}
 func testGame(t *testing.T, api, bridge js.Value) (*game, chan driver.Event) {
 	t.Helper()
 	events := make(chan driver.Event, 64)
-	s := &surface{bridge: bridge, api: api, started: time.Now(), files: map[string]string{}}
+	s := &surface{bridge: bridge, api: api, started: time.Now()}
+	s.ensureFiles()
 	s.images.onEvict = func(im *canvasImage) { im.release() }
 	gm := &game{surface: s}
 	s.m = newMounter(gm)
+	s.m.emitOps = false
 	gm.kb = gm.newKeyboard()
 	s.engine = engine.Start(idleGamePlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
 		Event: func(_ uint32, ev driver.Event) { events <- ev },
@@ -333,5 +335,80 @@ func TestMiniGameEventDeliversPhysicalKeys(t *testing.T) {
 	}
 	if got[4].Kind != driver.EventKeyUp || got[4].ID != 2 || got[4].Text != "up" || got[4].KeyCode != "ArrowUp" {
 		t.Fatalf("hide up = %+v, want view 2 up ArrowUp", got[4])
+	}
+}
+
+func TestSurfaceTempFilesLRUEvictionAndCanvasUnlink(t *testing.T) {
+	api := newJS(`
+const files = {}
+const unlinked = []
+return {
+  env: { USER_DATA_PATH: 'wxfile://usr' },
+  files,
+  unlinked,
+  getFileSystemManager() {
+    return {
+      writeFileSync(path, buf) { files[path] = buf.byteLength },
+      unlinkSync(path) { unlinked.push(path); delete files[path] },
+    }
+  },
+  createOffscreenCanvas() {
+    return {
+      width: 1,
+      height: 1,
+      getContext() {
+        return {
+          scale() {},
+          save() {},
+          restore() {},
+          setTransform() {},
+          clearRect() {},
+        }
+      },
+      toDataURL() {
+        return 'data:image/png;base64,iVBORw0KGgo='
+      },
+    }
+  },
+}
+`)
+	s := &surface{api: api}
+	s.ensureFiles()
+	s.files.maxEntries = 2
+	s.files.maxBytes = 1024
+
+	p1 := s.imageURL(driver.ImageSource{Data: []byte("img-1-bytes")})
+	p2 := s.imageURL(driver.ImageSource{Data: []byte("img-2-bytes")})
+	// Touch p1 so p2 becomes LRU.
+	if again := s.imageURL(driver.ImageSource{Data: []byte("img-1-bytes")}); again != p1 {
+		t.Fatalf("cached imageURL = %q, want %q", again, p1)
+	}
+	p3 := s.imageURL(driver.ImageSource{Data: []byte("img-3-bytes")})
+	if !strings.HasPrefix(p3, "wxfile://usr/nsgo-image-") {
+		t.Fatalf("imageURL = %q", p3)
+	}
+	if api.Get("files").Get(p2).Truthy() {
+		t.Fatalf("LRU file %s was not removed from filesystem", p2)
+	}
+	if api.Get("unlinked").Length() != 1 || api.Get("unlinked").Index(0).String() != p2 {
+		t.Fatalf("unlinked = %v, want [%s]", api.Get("unlinked"), p2)
+	}
+
+	// Non-WeChat canvas picture writes a temp-file URL instead of an inline base64 data URI,
+	// unlinks the previous frame on repaint, and unlinks on releaseView.
+	c1 := s.paintDrawing(9, &driver.Drawing{}, nil, driver.Size{Width: 10, Height: 10}, 1, true)
+	if !strings.HasPrefix(c1, "wxfile://usr/nsgo-canvas-") {
+		t.Fatalf("canvas picture URL = %q, want temp-file path", c1)
+	}
+	c2 := s.paintDrawing(9, &driver.Drawing{}, nil, driver.Size{Width: 10, Height: 10}, 1, true)
+	if c2 == c1 || !strings.HasPrefix(c2, "wxfile://usr/nsgo-canvas-") {
+		t.Fatalf("repainted canvas URL = %q (prev %q)", c2, c1)
+	}
+	if api.Get("files").Get(c1).Truthy() {
+		t.Fatalf("replaced canvas temp file %s was not unlinked", c1)
+	}
+	s.releaseView(9)
+	if api.Get("files").Get(c2).Truthy() {
+		t.Fatalf("deleted canvas temp file %s was not unlinked", c2)
 	}
 }

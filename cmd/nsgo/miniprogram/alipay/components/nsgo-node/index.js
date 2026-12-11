@@ -11,6 +11,24 @@
 const video = require('../../nsgo/video.js')
 const PHASES = { touchstart: 0, touchmove: 1, touchend: 2, touchcancel: 3 }
 const DRAG_SLOP = 4
+const FRAME_MS = 16
+
+let lastTouchSeq = null
+let lastTouchComp = null
+let touchMoveTimer = null
+let pendingTouchMove = null
+
+function flushPendingTouchMove() {
+  if (touchMoveTimer != null) {
+    clearTimeout(touchMoveTimer)
+    touchMoveTimer = null
+  }
+  const pending = pendingTouchMove
+  pendingTouchMove = null
+  if (pending && pending.comp && !pending.comp.isDetached) {
+    pending.comp.send(...pending.args)
+  }
+}
 
 const fingers = (list) =>
   Array.prototype.map.call(list || [], (t) => [
@@ -75,11 +93,23 @@ Component({
     if (n && n.vc) this.videoCommand(n.vc)
   },
   didUnmount() {
+    this.isDetached = true
     this.stopKeyframes(false)
     this.touchDown = false
     this.dragOrigin = null
     this.dragging = false
-    if (this.scrollTimer) clearTimeout(this.scrollTimer)
+    if (this.scrollTimer) {
+      clearTimeout(this.scrollTimer)
+      this.scrollTimer = null
+    }
+    if (this.scrollFrameTimer) {
+      clearTimeout(this.scrollFrameTimer)
+      this.scrollFrameTimer = null
+    }
+    this.pendingScroll = null
+    if (pendingTouchMove && pendingTouchMove.comp === this) {
+      pendingTouchMove = null
+    }
     if (this.keyboardHeight > 0) {
       this.keyboardHeight = 0
       this.send('keyboard', 0, 0, 0.25)
@@ -105,14 +135,43 @@ Component({
     onTouch(e) {
       const n = this.props.node
       const phase = PHASES[String(e.type).toLowerCase()]
+      if (phase == null) return
       if (n.io && (phase === 0 || phase >= 2) && keep('press' + phase, e)) {
         this.send(phase === 0 ? 'pressin' : 'pressout', this.id(), ...point(e))
       }
       if (!n.tf) return
-      // The views the event bubbles through send it again: Go keeps the
-      // first, the innermost, by the event's time and phase.
-      this.send('touch', this.id(), Math.round(e.timeStamp * 4) + phase, phase,
-        fingers(e.changedTouches), fingers(e.touches), e.timeStamp)
+      const seq = Math.round(e.timeStamp * 4) + phase
+      if (seq === lastTouchSeq && this !== lastTouchComp) return
+      lastTouchSeq = seq
+      lastTouchComp = this
+      const args = ['touch', this.id(), seq, phase, fingers(e.changedTouches), fingers(e.touches), e.timeStamp]
+      if (phase === 1) {
+        if (touchMoveTimer == null) {
+          this.send(...args)
+          touchMoveTimer = setTimeout(() => {
+            touchMoveTimer = null
+            if (pendingTouchMove) flushPendingTouchMove()
+          }, FRAME_MS)
+        } else {
+          pendingTouchMove = { comp: this, args }
+        }
+        return
+      }
+      if (pendingTouchMove) flushPendingTouchMove()
+      else if (touchMoveTimer != null) {
+        clearTimeout(touchMoveTimer)
+        touchMoveTimer = null
+      }
+      this.send(...args)
+    },
+    flushPendingScroll() {
+      if (this.scrollFrameTimer) {
+        clearTimeout(this.scrollFrameTimer)
+        this.scrollFrameTimer = null
+      }
+      const pending = this.pendingScroll
+      this.pendingScroll = null
+      if (pending && !this.isDetached) this.send('scroll', pending[0], pending[1], pending[2])
     },
     onScroll(e) {
       const id = this.id()
@@ -121,11 +180,24 @@ Component({
         this.dragging = true
         this.send('dragstart', id)
       }
-      this.send('scroll', id, e.detail.scrollLeft, e.detail.scrollTop)
+      if (!this.scrollFrameTimer) {
+        this.send('scroll', id, e.detail.scrollLeft, e.detail.scrollTop)
+        this.scrollFrameTimer = setTimeout(() => {
+          this.scrollFrameTimer = null
+          if (this.pendingScroll && !this.isDetached) {
+            const p = this.pendingScroll
+            this.pendingScroll = null
+            this.send('scroll', p[0], p[1], p[2])
+          }
+        }, FRAME_MS)
+      } else {
+        this.pendingScroll = [id, e.detail.scrollLeft, e.detail.scrollTop]
+      }
       // Scroll views report no end: one comes 150 ms after the last move.
       if (this.scrollTimer) clearTimeout(this.scrollTimer)
       this.scrollTimer = setTimeout(() => {
         this.scrollTimer = null
+        this.flushPendingScroll()
         this.send('scrollend', id)
       }, 150)
     },
@@ -169,6 +241,7 @@ Component({
         this.dragOrigin = null
         if (this.dragging) {
           this.dragging = false
+          this.flushPendingScroll()
           this.send('dragend', this.id())
         }
       }

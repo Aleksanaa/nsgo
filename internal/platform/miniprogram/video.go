@@ -99,18 +99,22 @@ func (m *mounter) setVideo(v *view, c *driver.VideoConfig) {
 		}
 	}
 
-	muted := c.Muted || c.Volume <= 0
-	var cfg object
-	cfg.str("src", url).
-		boolean("ap", !c.Paused && url != "").
-		boolean("loop", c.Repeat).
-		boolean("muted", muted).
-		boolean("ctrl", c.Controls).
-		str("fit", videoObjectFit(c.ResizeMode))
-	raw := cfg.bytes()
-	if s := string(raw); s != vd.configJSON {
-		vd.configJSON = s
-		m.o.op("vd", v.id).raw(raw)
+	if m.emitOps {
+		muted := c.Muted || c.Volume <= 0
+		var cfg object
+		cfg.str("src", url).
+			boolean("ap", !c.Paused && url != "").
+			boolean("loop", c.Repeat).
+			boolean("muted", muted).
+			boolean("ctrl", c.Controls).
+			str("fit", videoObjectFit(c.ResizeMode))
+		raw := cfg.bytes()
+		if s := string(raw); s != vd.configJSON {
+			vd.configJSON = s
+			m.o.op("vd", v.id).raw(raw)
+		}
+	} else {
+		m.dirty = true
 	}
 
 	rate := c.Rate
@@ -166,6 +170,9 @@ func (m *mounter) seekVideo(v *view, t time.Duration) {
 // per video view so multiple commands in the same batch do not overwrite each
 // other in setData.
 func (m *mounter) flushVideos() {
+	if !m.emitOps {
+		return
+	}
 	for _, v := range m.views {
 		if v == nil || v.video == nil || len(v.video.pending) == 0 {
 			continue

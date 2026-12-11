@@ -15,6 +15,8 @@ import (
 // fakeHost records what the mounter hands the mini program.
 type fakeHost struct {
 	batches     [][]any
+	submits     int
+	released    []driver.NodeID
 	events      []driver.Event
 	services    []driver.ItemKind
 	ticks       int
@@ -43,6 +45,10 @@ type fakeNodeDraw struct {
 }
 
 func (h *fakeHost) submit(ops []byte) {
+	h.submits++
+	if len(ops) == 0 {
+		return
+	}
 	var batch []any
 	if err := json.Unmarshal(ops, &batch); err != nil {
 		panic(string(ops) + ": " + err.Error())
@@ -101,7 +107,8 @@ type fakePaint struct {
 	smooth bool
 }
 
-func (h *fakeHost) tick() { h.ticks++ }
+func (h *fakeHost) tick()                        { h.ticks++ }
+func (h *fakeHost) releaseView(id driver.NodeID) { h.released = append(h.released, id) }
 
 // last returns the operations of the last batch with code, as JSON.
 func (h *fakeHost) ops(code string) []string {
@@ -913,5 +920,153 @@ func TestSendInputHidesCaretColorWhenHideCaret(t *testing.T) {
 	fds = h.ops("fd")
 	if len(fds) != 2 || !strings.Contains(fds[1], "caret-color:rgba(31,111,235,1);") {
 		t.Fatalf("visible caret fd op = %v", fds)
+	}
+}
+
+func TestMiniGameMountSkipsOpsAndCSS(t *testing.T) {
+	h := &fakeHost{}
+	m := newMounter(h)
+	m.emitOps = false
+	m.clock = func() time.Duration { return 42 * time.Millisecond }
+	e := NewTextEngine(&approx{})
+	at := plain("hello minigame")
+	layout := e.Prepare(at).Layout(driver.Size{Width: 200, Height: 20})
+
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindText},
+		{Kind: driver.ItemCreate, ID: 3, View: driver.KindImage},
+		{Kind: driver.ItemCreate, ID: 4, View: driver.KindCanvas},
+		{Kind: driver.ItemCreate, ID: 5, View: driver.KindInput},
+		{Kind: driver.ItemCreate, ID: 6, View: driver.KindScroll},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		{Kind: driver.ItemInsert, ID: 3, Parent: 1},
+		{Kind: driver.ItemInsert, ID: 4, Parent: 1},
+		{Kind: driver.ItemInsert, ID: 5, Parent: 1},
+		{Kind: driver.ItemInsert, ID: 6, Parent: 1},
+		frame(1, 0, 0, 375, 600),
+		frame(2, 10, 20, 200, 20),
+		frame(3, 10, 50, 100, 100),
+		frame(4, 10, 160, 100, 100),
+		frame(5, 10, 270, 200, 36),
+		frame(6, 10, 320, 355, 200),
+		{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &driver.ViewStyle{
+			Opacity:      1,
+			Background:   driver.RGB(0x112233),
+			CornerRadius: 12,
+			BorderWidth:  2,
+			BorderColor:  driver.RGB(0xffffff),
+			Animation:    driver.KeyframeAnimation{Duration: time.Second, Iterations: 1},
+		}},
+		{Kind: driver.ItemViewProps, ID: 1, ViewProps: &driver.ViewProps{Label: "Root"}},
+		{Kind: driver.ItemEvents, ID: 1, Events: 1 << driver.EventPress},
+		{Kind: driver.ItemText, ID: 2, Text: &driver.TextContent{Text: at.Text, Layout: layout}},
+		{Kind: driver.ItemImage, ID: 3, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "asset:hero.png"}}},
+		{Kind: driver.ItemCanvas, ID: 4, Drawing: &driver.Drawing{}},
+		{Kind: driver.ItemInput, ID: 5, Payload: &driver.InputConfig{Placeholder: "Type"}},
+		{Kind: driver.ItemInputValue, ID: 5, Value: "abc"},
+		{Kind: driver.ItemScrollConfig, ID: 6, Payload: &driver.ScrollConfig{Horizontal: true}},
+		{Kind: driver.ItemScrollContent, ID: 6, Size: driver.Size{Width: 1000, Height: 200}},
+	}})
+
+	if h.submits != 1 {
+		t.Fatalf("submits = %d, want 1 (to trigger game.invalidate)", h.submits)
+	}
+	if len(h.batches) != 0 || cap(m.o.b) != 0 {
+		t.Fatalf("m.o allocated in minigame mode: batches=%d cap(m.o.b)=%d", len(h.batches), cap(m.o.b))
+	}
+	if len(h.paints) != 0 {
+		t.Fatalf("paint called %d times in minigame mode, want 0", len(h.paints))
+	}
+	v1 := m.view(1)
+	if v1.css != "" || v1.acss != "" || v1.ax != "" {
+		t.Fatalf("CSS/ax formatted in minigame mode: css=%q acss=%q ax=%q", v1.css, v1.acss, v1.ax)
+	}
+	if v1.animationStart != 42*time.Millisecond {
+		t.Fatalf("animationStart = %v, want 42ms", v1.animationStart)
+	}
+	if m.view(2).layout != layout || m.view(3).image == nil || m.view(4).drawing == nil || m.view(5).value != "abc" || !m.view(6).horizontal {
+		t.Fatal("mounter view state was not maintained with emitOps=false")
+	}
+
+	// Steady-state updates must perform zero allocations (no m.o buffer, no CSS strings).
+	update := &driver.MountBatch{Items: []driver.MountItem{
+		frame(2, 12, 24, 200, 20),
+		{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &driver.ViewStyle{
+			Opacity:      0.8,
+			Background:   driver.RGB(0x223344),
+			CornerRadius: 8,
+			BorderWidth:  1,
+			BorderColor:  driver.RGB(0xabcdef),
+		}},
+		{Kind: driver.ItemText, ID: 2, Text: &driver.TextContent{Text: at.Text, Layout: layout}},
+		{Kind: driver.ItemCanvas, ID: 4, Drawing: &driver.Drawing{}},
+		{Kind: driver.ItemScrollContent, ID: 6, Size: driver.Size{Width: 1200, Height: 200}},
+	}}
+	allocs := testing.AllocsPerRun(50, func() {
+		m.mount(update)
+	})
+	if allocs != 0 {
+		t.Fatalf("minigame steady-state mount allocs = %.1f, want 0", allocs)
+	}
+	if cap(m.o.b) != 0 {
+		t.Fatalf("cap(m.o.b) = %d after steady-state mounts, want 0", cap(m.o.b))
+	}
+}
+
+func TestDeleteReleasesViewTempFiles(t *testing.T) {
+	m, h := mounted()
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 4, View: driver.KindCanvas},
+		{Kind: driver.ItemInsert, ID: 4, Parent: 1},
+		frame(4, 0, 0, 40, 40),
+		{Kind: driver.ItemCanvas, ID: 4, Drawing: &driver.Drawing{}},
+	}})
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemCanvas, ID: 4, Drawing: nil},
+		{Kind: driver.ItemDelete, ID: 4},
+	}})
+	if !slices.Equal(h.released, []driver.NodeID{4, 4}) {
+		t.Fatalf("released views = %v, want [4 4]", h.released)
+	}
+}
+
+func BenchmarkMiniGameMount(b *testing.B) {
+	h := &fakeHost{}
+	m := newMounter(h)
+	m.emitOps = false
+	e := NewTextEngine(&approx{})
+	at := plain("score 12345")
+	layout := e.Prepare(at).Layout(driver.Size{Width: 200, Height: 20})
+
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindText},
+		{Kind: driver.ItemCreate, ID: 3, View: driver.KindCanvas},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		{Kind: driver.ItemInsert, ID: 3, Parent: 1},
+		frame(1, 0, 0, 375, 600),
+		frame(2, 10, 10, 200, 20),
+		frame(3, 0, 40, 375, 500),
+	}})
+
+	update := &driver.MountBatch{Items: []driver.MountItem{
+		frame(2, 12, 14, 200, 20),
+		{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &driver.ViewStyle{
+			Opacity:      0.9,
+			Background:   driver.RGB(0x102030),
+			CornerRadius: 6,
+		}},
+		{Kind: driver.ItemText, ID: 2, Text: &driver.TextContent{Text: at.Text, Layout: layout}},
+		{Kind: driver.ItemCanvas, ID: 3, Drawing: &driver.Drawing{}},
+	}}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		m.mount(update)
+	}
+	if cap(m.o.b) != 0 {
+		b.Fatalf("m.o.b allocated (%d bytes) in minigame mount", cap(m.o.b))
 	}
 }

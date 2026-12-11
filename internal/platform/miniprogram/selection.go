@@ -242,6 +242,10 @@ func (m *mounter) showSelection() {
 
 // sendHighlight updates text view v's selection highlight rectangles ("hl").
 func (m *mounter) sendHighlight(v *view, start, end int) {
+	if !m.emitOps {
+		m.dirty = true
+		return
+	}
 	if v.layout == nil || v.text == nil || end <= start {
 		if v.selHL != "" {
 			v.selHL = ""
@@ -291,6 +295,10 @@ func (m *mounter) sendHighlight(v *view, start, end int) {
 
 // sendHandles updates the active area's start and end selection handles ("sh").
 func (m *mounter) sendHandles() {
+	if !m.emitOps {
+		m.dirty = true
+		return
+	}
 	sl := m.selecting
 	var area *view
 	if sl != nil && !sl.Model.IsEmpty() {

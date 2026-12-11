@@ -36,6 +36,101 @@ const LOADERS = {
   alipay: ['WebAssembly'],
 }
 
+// Maximum UTF-8 byte budget per page.setData call (well under WeChat's hard 1024 KiB limit).
+const DEFAULT_SETDATA_BUDGET = 256 * 1024
+
+function utf8ByteLength(text) {
+  let bytes = 0
+  for (let i = 0; i < text.length; i++) {
+    const cp = text.charCodeAt(i)
+    if (cp < 0x80) bytes += 1
+    else if (cp < 0x800) bytes += 2
+    else if (cp >= 0xd800 && cp < 0xdc00 && i + 1 < text.length) {
+      const lo = text.charCodeAt(i + 1)
+      if (lo >= 0xdc00 && lo < 0xe000) {
+        bytes += 4
+        i++
+      } else {
+        bytes += 3
+      }
+    } else bytes += 3
+  }
+  return bytes
+}
+
+/** Splits a setData map into ordered chunks, each staying within budget bytes
+ * whenever splittable. Oversized arrays or node subtrees are expanded into a
+ * shallow shell followed by indexed child entries on subsequent chunks so no
+ * single setData call carries overlapping ancestor and descendant paths. */
+function chunkSetData(data, budget = DEFAULT_SETDATA_BUDGET) {
+  const keys = Object.keys(data)
+  if (keys.length === 0) return []
+  const limit = budget > 0 ? budget : DEFAULT_SETDATA_BUDGET
+  const entrySize = (key, value) => {
+    const json = JSON.stringify(value)
+    return utf8ByteLength(key) + (json ? utf8ByteLength(json) : 4) + 4
+  }
+  let total = 2
+  const sizes = new Array(keys.length)
+  for (let i = 0; i < keys.length; i++) {
+    const sz = entrySize(keys[i], data[keys[i]])
+    sizes[i] = sz
+    total += sz
+  }
+  if (total <= limit) return [data]
+
+  const items = []
+  const expand = (key, value, knownSize) => {
+    const size = knownSize != null ? knownSize : entrySize(key, value)
+    if (size + 2 <= limit) {
+      items.push([key, value, size, false])
+      return
+    }
+    if (Array.isArray(value) && value.length > 0) {
+      items.push([key, [], entrySize(key, []), true])
+      for (let i = 0; i < value.length; i++) {
+        expand(`${key}[${i}]`, value[i], null)
+      }
+      return
+    }
+    if (value && typeof value === 'object' && Array.isArray(value.c) && value.c.length > 0) {
+      const shallow = Object.assign({}, value, { c: [] })
+      items.push([key, shallow, entrySize(key, shallow), true])
+      for (let i = 0; i < value.c.length; i++) {
+        expand(`${key}.c[${i}]`, value.c[i], null)
+      }
+      return
+    }
+    items.push([key, value, size, false])
+  }
+  for (let i = 0; i < keys.length; i++) {
+    expand(keys[i], data[keys[i]], sizes[i])
+  }
+
+  const chunks = []
+  let current = {}
+  let currentBytes = 2
+  let count = 0
+  const commit = () => {
+    if (count > 0) {
+      chunks.push(current)
+      current = {}
+      currentBytes = 2
+      count = 0
+    }
+  }
+  for (let i = 0; i < items.length; i++) {
+    const [key, value, size, barrier] = items[i]
+    if (count > 0 && currentBytes + size > limit) commit()
+    current[key] = value
+    currentBytes += size
+    count++
+    if (barrier) commit()
+  }
+  commit()
+  return chunks
+}
+
 function utf8Encode(text) {
   const out = []
   for (let i = 0; i < text.length; i++) {
@@ -136,6 +231,9 @@ function mpHost(platform = config.platform || 'wechat') {
     setTimeout: (f, ms) => setTimeout(f, ms),
     clearTimeout: (t) => clearTimeout(t),
     on(name, f) {
+      if (typeof api[name] === 'function') api[name](f)
+    },
+    off(name, f) {
       if (typeof api[name] === 'function') api[name](f)
     },
   }
@@ -372,7 +470,8 @@ function followNetwork(host, send) {
   // A change that arrives before getNetworkType answers is newer than its answer.
   if (host.api && typeof host.api.getNetworkType === 'function') host.api.getNetworkType({ success: (e) => { if (!changed) apply(e) } })
   return () => {
-    if (host.api && typeof host.api.offNetworkStatusChange === 'function') host.api.offNetworkStatusChange(apply)
+    if (typeof host.off === 'function') host.off('offNetworkStatusChange', apply)
+    else if (host.api && typeof host.api.offNetworkStatusChange === 'function') host.api.offNetworkStatusChange(apply)
   }
 }
 
@@ -481,17 +580,63 @@ function goGlobal(host, bridge, generator) {
  */
 function start(page, host = mpHost()) {
   const tree = new Tree()
+  const setDataBudget = host && host.setDataBudget > 0 ? host.setDataBudget : DEFAULT_SETDATA_BUDGET
   let flushQueued = false
+  let inFlight = false
+  let dirty = false
+  let pendingChunks = []
   let stopped = false
   let frameTimer = null
+  let framePending = false
+  const dispatchFrame = () => {
+    if (!stopped && bridge.event) bridge.event('frame', 0)
+  }
   const flush = () => {
     flushQueued = false
-    if (stopped) return
-    const data = tree.take()
-    if (Object.keys(data).length > 0) page.setData(data)
+    if (stopped || inFlight) return
+    if (pendingChunks.length === 0) {
+      if (!dirty) {
+        if (framePending) {
+          framePending = false
+          dispatchFrame()
+        }
+        return
+      }
+      dirty = false
+      const data = tree.take()
+      pendingChunks = chunkSetData(data, setDataBudget)
+      if (pendingChunks.length === 0) {
+        if (framePending) {
+          framePending = false
+          dispatchFrame()
+        }
+        return
+      }
+    }
+    const chunk = pendingChunks.shift()
+    inFlight = true
+    let settled = false
+    const done = () => {
+      if (settled) return
+      settled = true
+      inFlight = false
+      if (stopped) return
+      if (pendingChunks.length > 0 || dirty) {
+        queueFlush()
+      } else if (framePending) {
+        framePending = false
+        dispatchFrame()
+      }
+    }
+    try {
+      page.setData(chunk, done)
+    } catch (err) {
+      done()
+      throw err
+    }
   }
   const queueFlush = () => {
-    if (!flushQueued) {
+    if (!stopped && !flushQueued && !inFlight) {
       flushQueued = true
       Promise.resolve().then(flush)
     }
@@ -555,13 +700,19 @@ function start(page, host = mpHost()) {
     measureMetrics: (font, lang) => (typeof host.measureMetrics === 'function' ? host.measureMetrics(font, lang) : null),
     submit(json) {
       tree.add(JSON.parse(json))
+      dirty = true
       queueFlush()
     },
     tick() {
-      if (frameTimer != null || stopped) return
+      if (frameTimer != null || framePending || stopped) return
       frameTimer = host.setTimeout(() => {
         frameTimer = null
-        if (!stopped) bridge.event('frame', 0)
+        if (stopped) return
+        if (inFlight || flushQueued || pendingChunks.length > 0 || dirty) {
+          framePending = true
+          return
+        }
+        dispatchFrame()
       }, 16)
     },
     navigationColors(front, back) {
@@ -601,13 +752,22 @@ function start(page, host = mpHost()) {
       const send = (...args) => {
         if (!stopped && bridge.event) bridge.event(...args)
       }
-      host.on('onThemeChange', () => send('device', 0))
-      host.on('onWindowResize', () => send('device', 0))
-      host.on('onAppShow', () => send('lifecycle', 0, true))
-      host.on('onAppHide', () => send('lifecycle', 0, false))
-      const unfollowNetwork = followNetwork(host, send)
+      const unsubs = []
+      const listen = (onName, fn) => {
+        host.on(onName, fn)
+        const offName = 'off' + onName.slice(2)
+        unsubs.push(() => {
+          if (typeof host.off === 'function') host.off(offName, fn)
+          else if (host.api && typeof host.api[offName] === 'function') host.api[offName](fn)
+        })
+      }
+      listen('onThemeChange', () => send('device', 0))
+      listen('onWindowResize', () => send('device', 0))
+      listen('onAppShow', () => send('lifecycle', 0, true))
+      listen('onAppHide', () => send('lifecycle', 0, false))
+      unsubs.push(followNetwork(host, send))
       if (config.platform === 'alipay') {
-        host.on('onKeyboardHeightChange', (e) => {
+        listen('onKeyboardHeightChange', (e) => {
           const h = e && (e.height != null ? e.height : e.detail && e.detail.height)
           const d = e && (e.duration != null ? e.duration : e.detail && e.detail.duration)
           send('keyboard', 0, Math.max(0, Number(h) || 0), Number(d) || 0.25)
@@ -626,12 +786,19 @@ function start(page, host = mpHost()) {
         stop() {
           speaker.close()
           if (typeof bridge.closeUpdates === 'function') bridge.closeUpdates()
-          unfollowNetwork()
+          for (const unsub of unsubs.splice(0)) unsub()
           stopped = true
+          inFlight = false
+          dirty = false
+          framePending = false
+          pendingChunks = []
           if (seeding) seeding.stop()
           pixels.clear()
           canvases.clear()
-          if (frameTimer != null) host.clearTimeout(frameTimer)
+          if (frameTimer != null) {
+            host.clearTimeout(frameTimer)
+            frameTimer = null
+          }
         },
       }
     })
@@ -642,4 +809,4 @@ function pageShares() {
   return hostAPIs.pageShares(config.platform)
 }
 
-module.exports = { start, pageShares, device, deviceModelOf, networkOf, followNetwork, osOf, instantiate, errorText, resourcePackages, primarySplitImports, splitImports, applyDataBlob, initSplitChunks, utf8Encode, utf8Decode, goGlobal, TextEncoder, TextDecoder }
+module.exports = { start, pageShares, device, deviceModelOf, networkOf, followNetwork, osOf, instantiate, errorText, resourcePackages, primarySplitImports, splitImports, applyDataBlob, initSplitChunks, utf8Encode, utf8Decode, utf8ByteLength, chunkSetData, DEFAULT_SETDATA_BUDGET, goGlobal, TextEncoder, TextDecoder }
