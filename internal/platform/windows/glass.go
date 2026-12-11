@@ -256,10 +256,9 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 		p3: [4]float32{0, 1},
 	}
 	// The material, as MyGo measured macOS 27's: larger panes blur more.
-	blur := min(max(m*0.035, 1), 10)
+	blur := glassBlur(s.Glass, b.w, b.h)
 	switch {
 	case s.Glass == driver.GlassClear:
-		blur = 1
 		params.p2 = [4]float32{0.125, 1.082, 1, 1}
 	case p.w.shownDark():
 		params.p2 = [4]float32{0.15, 0.51, 2, 2.2}

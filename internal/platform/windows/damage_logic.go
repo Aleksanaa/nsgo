@@ -30,6 +30,101 @@ func (r rect) touches(o rect) bool {
 	return r.Left <= o.Right && o.Left <= r.Right && r.Top <= o.Bottom && o.Top <= r.Bottom
 }
 
+func (r rect) intersects(o rect) bool {
+	return r.Left < o.Right && o.Left < r.Right && r.Top < o.Bottom && o.Top < r.Bottom
+}
+
+func (r rect) contains(o rect) bool {
+	return r.Left <= o.Left && r.Top <= o.Top && r.Right >= o.Right && r.Bottom >= o.Bottom
+}
+
+// backdropRegion is one backdrop-reading area in pixel coordinates: write is
+// where the view paints its effect, and read is the target area the effect
+// samples (write plus its blur halo, or for Liquid Glass the full view box plus
+// its blur halo because the lens refracts within the box).
+type backdropRegion struct {
+	write rect
+	read  rect
+}
+
+// glassBlur returns the Gaussian blur standard deviation in DIPs for a Liquid
+// Glass view of width w and height h.
+func glassBlur(kind driver.GlassEffect, w, h float32) float32 {
+	if kind == driver.GlassClear {
+		return 1
+	}
+	return min(max(min(w, h)*0.035, 1), 10)
+}
+
+// expandBackdropRects grows merged damage rectangles to account for views that
+// sample the render target behind them (Liquid Glass, blurred backdrop filters,
+// scroll edge effects):
+//   - when forDraw is false (changed / Present1 rects), any damage intersecting
+//     a region's read rect adds its write rect, since changes behind the view
+//     spread across its visible box;
+//   - when forDraw is true (drawn back-buffer rects), any damage intersecting a
+//     region's write rect adds its read rect, so the pass clears and redraws
+//     every pixel the view's blur and lens refraction sample instead of reading
+//     stale glass or sibling pixels outside the dirty rectangle.
+//
+// Expansion iterates with merged to a fixed point because growing or merging
+// rectangles can reach neighboring or nested backdrop views.
+func expandBackdropRects(rs []rect, regions []backdropRegion, forDraw bool) []rect {
+	rs = merged(rs)
+	if len(rs) == 0 || len(regions) == 0 {
+		return rs
+	}
+	var stackAdded [32]bool
+	var added []bool
+	if len(regions) <= len(stackAdded) {
+		added = stackAdded[:len(regions)]
+	} else {
+		added = make([]bool, len(regions))
+	}
+	for {
+		grew := false
+		for i, reg := range regions {
+			if added[i] {
+				continue
+			}
+			trigger, add := reg.read, reg.write
+			if forDraw {
+				trigger, add = reg.write, reg.read
+			}
+			if trigger.empty() || add.empty() {
+				added[i] = true
+				continue
+			}
+			hit := false
+			for _, r := range rs {
+				if r.intersects(trigger) {
+					hit = true
+					break
+				}
+			}
+			if !hit {
+				continue
+			}
+			added[i] = true
+			covered := false
+			for _, r := range rs {
+				if r.contains(add) {
+					covered = true
+					break
+				}
+			}
+			if !covered {
+				rs = append(rs, add)
+				grew = true
+			}
+		}
+		if !grew {
+			return rs
+		}
+		rs = merged(rs)
+	}
+}
+
 // maxDamage is the most areas a frame draws in.
 const maxDamage = 24
 

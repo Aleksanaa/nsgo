@@ -2266,6 +2266,8 @@ func (w *window) destroy(v *view) {
 		g.release(v.gpuView)
 	}
 	v.glass.release()
+	v.glass = nil
+	delete(w.damage.backdrops, v)
 	v.gpuView = nil
 	if ch := canvases.Load(); ch != nil {
 		ch.releaseView(v)

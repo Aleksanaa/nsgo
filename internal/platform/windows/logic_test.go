@@ -2705,3 +2705,119 @@ func TestLayeredComposition(t *testing.T) {
 		t.Error("transparent window with extra visual in order did not report layeredComposition")
 	}
 }
+
+func TestBackdropDamageExpansionInFrameDamage(t *testing.T) {
+	client := rect{0, 0, 800, 300}
+	root := &view{
+		id: 1, kind: driver.KindView,
+		frame: driver.Bounds{Size: driver.Size{Width: 800, Height: 300}},
+		style: driver.ViewStyle{Opacity: 1},
+	}
+	card1 := &view{
+		id: 2, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 40, Y: 40}, Size: driver.Size{Width: 200, Height: 120}},
+		style: driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, Background: driver.RGBA(0xffffff, 0.25)},
+	}
+	child1 := &view{
+		id: 3, kind: driver.KindView, parent: card1,
+		frame: driver.Bounds{Origin: driver.Point{X: 30, Y: 30}, Size: driver.Size{Width: 40, Height: 20}},
+		style: driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x2266cc)},
+	}
+	card2 := &view{
+		id: 4, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 460, Y: 40}, Size: driver.Size{Width: 200, Height: 120}},
+		style: driver.ViewStyle{Opacity: 1, Glass: driver.GlassRegular, Background: driver.RGBA(0xffffff, 0.25)},
+	}
+	blurCard := &view{
+		id: 5, kind: driver.KindView, parent: root,
+		frame: driver.Bounds{Origin: driver.Point{X: 40, Y: 200}, Size: driver.Size{Width: 160, Height: 60}},
+		style: driver.ViewStyle{
+			Opacity:    1,
+			Background: driver.RGBA(0xffffff, 0.25),
+			Effects: &driver.Effects{
+				BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 6}},
+			},
+		},
+	}
+	blurChild := &view{
+		id: 6, kind: driver.KindView, parent: blurCard,
+		frame: driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 24, Height: 16}},
+		style: driver.ViewStyle{Opacity: 1},
+	}
+	card1.children = []*view{child1}
+	blurCard.children = []*view{blurChild}
+	root.children = []*view{card1, card2, blurCard}
+	w := &window{
+		scale:    1,
+		root:     root.id,
+		views:    []*view{nil, root, card1, child1, card2, blurCard, blurChild},
+		animator: driver.NewAnimator(nil),
+	}
+
+	// Frame 0 (whole) measures all views and records all 3 backdrop views.
+	_, _, changedAll, drawAll := w.frameDamage(client, true)
+	if !changedAll || !drawAll {
+		t.Fatalf("frame 0: changedAll=%v drawAll=%v, want true/true", changedAll, drawAll)
+	}
+	if len(w.damage.backdrops) != 3 {
+		t.Fatalf("recorded backdrops = %d, want 3", len(w.damage.backdrops))
+	}
+
+	// Frame 1 (after whole): drawAll is still true because lastWhole was true,
+	// while changed already expands child1 to card1's box.
+	w.redrawView(child1)
+	changed, _, changedAll, drawAll := w.frameDamage(client, false)
+	if changedAll || !drawAll {
+		t.Fatalf("frame 1: changedAll=%v drawAll=%v, want false/true", changedAll, drawAll)
+	}
+	card1Box := rect{40, 40, 240, 160}
+	if len(changed) != 1 || !changed[0].contains(card1Box) {
+		t.Fatalf("frame 1 changed = %v, want rect containing card1 %v", changed, card1Box)
+	}
+
+	// Frame 2 (steady-state partial): updating child1 expands changed to card1
+	// and drawn to card1 + blur halo, without touching distant card2.
+	w.redrawView(child1)
+	changed, drawn, changedAll, drawAll := w.frameDamage(client, false)
+	if changedAll || drawAll {
+		t.Fatalf("frame 2: changedAll=%v drawAll=%v, want false/false", changedAll, drawAll)
+	}
+	if len(changed) != 1 || !changed[0].contains(card1Box) {
+		t.Fatalf("frame 2 changed = %v, want rect containing card1 %v", changed, card1Box)
+	}
+	// card1 blur = min(max(120*0.035, 1), 10) = 4.2 -> pad = 3*4.2+2 = 14.6 -> ceil 15px halo.
+	wantRead := rect{25, 25, 255, 175}
+	if len(drawn) != 1 || !drawn[0].contains(wantRead) {
+		t.Fatalf("frame 2 drawn = %v, want rect containing card1+halo %v", drawn, wantRead)
+	}
+	card2Box := rect{460, 40, 660, 160}
+	if drawn[0].intersects(card2Box) {
+		t.Fatalf("frame 2 drawn %v unexpectedly intersected distant card2 %v", drawn[0], card2Box)
+	}
+
+	// Frame 3: updating blurChild inside a BackdropFilters(Blur) view expands drawn to blurCard + halo.
+	w.redrawView(blurChild)
+	_, drawn, changedAll, drawAll = w.frameDamage(client, false)
+	if changedAll || drawAll {
+		t.Fatalf("frame 3: changedAll=%v drawAll=%v, want false/false", changedAll, drawAll)
+	}
+	blurRead := rect{20, 180, 220, 280}
+	covered := false
+	for _, r := range drawn {
+		if r.contains(blurRead) {
+			covered = true
+			break
+		}
+	}
+	if !covered {
+		t.Fatalf("frame 3 drawn = %v, want rect containing blurCard+halo %v", drawn, blurRead)
+	}
+
+	// Hiding card2 removes it from w.damage.backdrops.
+	card2.style.Hidden = true
+	w.redrawView(card2)
+	_, _, _, _ = w.frameDamage(client, false)
+	if _, ok := w.damage.backdrops[card2]; ok {
+		t.Fatal("hidden glass view remained in w.damage.backdrops")
+	}
+}

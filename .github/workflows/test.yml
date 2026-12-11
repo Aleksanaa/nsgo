@@ -1086,6 +1086,8 @@ jobs:
         run: go tool nsgo test -run '^TestCanvasImageTint$' ./internal/platform/windows
       - name: Test native canvas compositing inside clips
         run: go tool nsgo test -run '^TestCanvasCompositeInClip$' ./internal/platform/windows
+      - name: Test partial redraws over Liquid Glass
+        run: go tool nsgo test -run '^TestPartialRedrawOverGlassMatchesWholeFrame$' ./internal/platform/windows -- -count=1
       - name: Test native window visibility and scope cleanup
         run: go tool nsgo test -target windows -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar|TestAppScopeCleanup(MainWindow|PanelOnly))$' ./internal/testhost/testdata/windowstate
       - name: Test context menus shown by panels

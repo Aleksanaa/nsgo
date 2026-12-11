@@ -1031,7 +1031,7 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 	// Glass reads what is behind it, its background included, in place
 	// of its blur.
 	glass := s.Glass != driver.GlassNone
-	own := glass || p.paintsOwn(v)
+	own := p.paintsOwn(v)
 	if own {
 		filled := visible(s.Background) || len(e.Gradients) > 0
 		if filled && visible(s.ShadowColor) && simple && width > 0 && height > 0 {
