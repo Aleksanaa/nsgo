@@ -24,6 +24,7 @@
 package windows
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
@@ -396,6 +397,8 @@ type window struct {
 	hostWindow       *window // root window for services shared by an opened surface
 	kind             driver.SurfaceKind
 	destroying       bool
+	destroyed        bool
+	engineClosed     bool
 	biometricsClosed bool
 	sessionEnding    bool
 	startup          *packagedStartup
@@ -681,6 +684,17 @@ type window struct {
 // here. Only the main thread uses these maps.
 var windows = map[uintptr]*window{}
 
+// Indirections for tests verifying shutdown ordering without touching Win32.
+var (
+	destroyWindowFn     = func(hwnd uintptr) { destroyWindow.Call(hwnd) }
+	postQuitMessageFn   = func(code uintptr) { postQuitMessage.Call(code) }
+	uiaDisconnectHwndFn = func(hwnd uintptr) {
+		if uiaReturnRawElementProvider.Find() == nil {
+			uiaReturnRawElementProvider.Call(hwnd, 0, 0, 0)
+		}
+	}
+)
+
 var wndProcCallback = syscall.NewCallback(wndProc)
 
 func wide(s string) *uint16 {
@@ -890,19 +904,25 @@ func (w *window) serveMessages() {
 	serveLoop(func() bool {
 		r, _, _ := getMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {
-			if fn, ok := winNowPlayingClear.Get(); ok {
-				fn(w)
+			if !w.destroyed {
+				if hwnd := w.hwnd; hwnd != 0 {
+					w.destroying = true
+					destroyWindowFn(hwnd)
+					if !w.destroyed {
+						w.onDestroy(hwnd)
+					}
+				} else {
+					w.onDestroy(0)
+				}
 			}
-			w.closeAudio()
-			w.stopMemoryPressure()
+			w.closeEngine()
 			unwatchFrontmost()
 			stopWinSparkle()
 			if fn, ok := winNotifyStop.Get(); ok {
 				fn()
 			}
-			if !w.sessionEnding {
-				w.engine.Close()
-				engine.SyncStorage()
+			if len(windows) == 0 {
+				releaseMainGfx()
 			}
 			return false
 		}
@@ -3562,116 +3582,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return r
 		}
 	case wmDestroy:
-		w.stopPointerWatch()
-		w.closePopups()
-		w.cancelPanelFrame()
-		w.startup.close()
-		w.unobserveEmbeddedRoot()
-		w.closeQuickLook()
-		w.discovery.close()
-		w.cancelColorPicker()
-		untrackLiveWindow(w.surfaceID, w)
-		if w.closed != nil {
-			select {
-			case <-w.closed:
-			default:
-				close(w.closed)
-			}
-		}
-		if fn, ok := winCustomCursorClose.Get(); ok {
-			fn(w)
-		}
-		w.stopPower()
-		w.stopMemoryPressure()
-		if fn, ok := winPointerRelease.Get(); ok {
-			fn(w, false)
-		}
-		if fn, ok := winNowPlayingClear.Get(); ok {
-			fn(w)
-		}
-		if fn, ok := winAudioClose.Get(); ok {
-			fn(w)
-		}
-		w.freeMenuBitmaps()
-		if fn, ok := winCanvasClose.Get(); ok {
-			fn(w)
-		}
-		if fn, ok := winTrayRemoveAll.Get(); ok {
-			fn(w)
-		}
-		w.unregisterHotKeys()
-		if fn, ok := winPermissionClose.Get(); ok {
-			fn(w)
-		}
-		if fn, ok := winCameraClose.Get(); ok {
-			fn(w)
-		}
-		if fn, ok := winSensorClose.Get(); ok {
-			fn(w)
-		}
-		if fn, ok := winBiometricClose.Get(); ok {
-			fn(w)
-		}
-		if fn, ok := winAwakeReleaseAll.Get(); ok {
-			fn(w)
-		}
-		if fn, ok := winAuthClose.Get(); ok {
-			fn(w)
-		}
-		// Clients let the window's providers go.
-		w.forgetUIA()
-		if uiaReturnRawElementProvider.Find() == nil {
-			uiaReturnRawElementProvider.Call(hwnd, 0, 0, 0)
-		}
-		if wh := webViews.Load(); wh != nil {
-			wh.closeWindow(w)
-		}
-		w.revokeDrop()
-		if fn, ok := winFilePickerClose.Get(); ok {
-			fn(w)
-		}
-		if fn, ok := winSpeechClose.Get(); ok {
-			fn(w)
-		}
-		if nh := natives.Load(); nh != nil {
-			nh.closeWindow(w)
-		}
-		if g := gpus.Load(); g != nil {
-			g.releaseAll(w)
-		}
-		w.ticking = false
-		w.fullRate.Store(false)
-		if w.clock != nil {
-			w.clock.close()
-			w.clock = nil
-		}
-		if w.primary {
-			w.uninitOLE()
-			postQuitMessage.Call(0)
-			return 0
-		}
-		// An embedded host's loop goes on, but the view's app ends with its window.
-		if w.engine != nil {
-			w.engine.Close()
-		}
-		w.stopPerf()
-		// Its views let go of what they draw with, shaders' textures among it, and the window of its swap chain.
-		for _, v := range w.views {
-			if v != nil {
-				w.destroy(v)
-			}
-		}
-		if w.composition != nil {
-			w.composition.release()
-		}
-		if w.swap != nil {
-			w.swap.release()
-			w.swap = nil
-		}
-		w.uninitOLE()
-		delete(windows, hwnd)
-		w.hwnd = 0
-		w.updateAppSurface()
+		w.onDestroy(hwnd)
 		return 0
 	case wmMove:
 		if wh := webViews.Load(); wh != nil {
@@ -3689,4 +3600,190 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	}
 	r, _, _ := defWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
 	return r
+}
+
+func (w *window) closeEngine() {
+	if w.engine == nil || w.engineClosed {
+		return
+	}
+	w.engineClosed = true
+	if w.primary && w.sessionEnding {
+		return
+	}
+	w.engine.Close()
+	if w.primary {
+		engine.SyncStorage()
+	}
+}
+
+// destroySecondaryWindows snapshots and destroys every secondary top-level
+// window, panel, and tray-icon surface belonging to this app root so each
+// runs full wmDestroy cleanup before the primary window exits.
+func (w *window) destroySecondaryWindows() {
+	if w.hostWindow != nil {
+		return
+	}
+	var secondaries []*window
+	for _, other := range windows {
+		if other != nil && other != w && other.appWindow() == w && !other.destroyed && other.hwnd != 0 {
+			secondaries = append(secondaries, other)
+		}
+	}
+	slices.SortFunc(secondaries, func(a, b *window) int { return cmp.Compare(a.hwnd, b.hwnd) })
+	for _, other := range secondaries {
+		if other.destroyed || other.hwnd == 0 || windows[other.hwnd] != other {
+			continue
+		}
+		other.destroying = true
+		other.visible = false
+		if other.popupTracking {
+			endMenu.Call()
+		}
+		hwnd := other.hwnd
+		destroyWindowFn(hwnd)
+		if !other.destroyed {
+			other.onDestroy(hwnd)
+		}
+	}
+}
+
+// onDestroy runs full, deterministic teardown for w on WM_DESTROY. It is
+// guarded against re-entrancy when Win32 cascades DestroyWindow across owned
+// windows or when a secondary window is already closing during primary shutdown.
+func (w *window) onDestroy(hwnd uintptr) {
+	if w.destroyed {
+		return
+	}
+	w.destroyed = true
+	w.destroying = true
+	if w.testID != 0 && w.opts.test != nil {
+		delete(w.opts.test.windows, w.testID)
+	}
+	w.stopPointerWatch()
+	w.closePopups()
+	w.cancelPanelFrame()
+	w.startup.close()
+	w.unobserveEmbeddedRoot()
+	w.closeQuickLook()
+	w.discovery.close()
+	w.cancelColorPicker()
+	untrackLiveWindow(w.surfaceID, w)
+	if w.closed != nil {
+		select {
+		case <-w.closed:
+		default:
+			close(w.closed)
+		}
+	}
+	w.stopPower()
+	w.stopMemoryPressure()
+	w.stopPerf()
+	w.ticking = false
+	w.fullRate.Store(false)
+	if w.clock != nil {
+		w.clock.close()
+		w.clock = nil
+	}
+	if w.primary {
+		unwatchFrontmost()
+		stopWinSparkle()
+		if fn, ok := winNotifyStop.Get(); ok {
+			fn()
+		}
+	}
+	// Close the engine before tearing down secondary windows and GPU/view
+	// resources so OnQuit and Dispose finish cleanly without racing against
+	// destroyed HWNDs, and queued batches can be drained deterministically.
+	w.closeEngine()
+	if w.hostWindow == nil {
+		w.destroySecondaryWindows()
+	}
+	for _, b := range w.batches.Drain() {
+		driver.ReleaseBatchDrawings(b)
+	}
+	if fn, ok := winCustomCursorClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := winPointerRelease.Get(); ok {
+		fn(w, false)
+	}
+	if fn, ok := winNowPlayingClear.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := winAudioClose.Get(); ok {
+		fn(w)
+	}
+	w.freeMenuBitmaps()
+	if fn, ok := winCanvasClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := winTrayRemoveAll.Get(); ok {
+		fn(w)
+	}
+	w.unregisterHotKeys()
+	if fn, ok := winPermissionClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := winCameraClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := winSensorClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := winBiometricClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := winAwakeReleaseAll.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := winAuthClose.Get(); ok {
+		fn(w)
+	}
+	// Clients let the window's providers go.
+	w.forgetUIA()
+	if hwnd != 0 {
+		uiaDisconnectHwndFn(hwnd)
+	}
+	if wh := webViews.Load(); wh != nil {
+		wh.closeWindow(w)
+	}
+	w.revokeDrop()
+	if fn, ok := winFilePickerClose.Get(); ok {
+		fn(w)
+	}
+	if fn, ok := winSpeechClose.Get(); ok {
+		fn(w)
+	}
+	if nh := natives.Load(); nh != nil {
+		nh.closeWindow(w)
+	}
+	if g := gpus.Load(); g != nil {
+		g.releaseAll(w)
+	}
+	// Its views let go of what they draw with, shaders' textures among it, and the window of its swap chain.
+	for _, v := range w.views {
+		if v != nil {
+			w.destroy(v)
+		}
+	}
+	if w.composition != nil {
+		w.composition.release()
+	}
+	if w.swap != nil {
+		w.swap.release()
+		w.swap = nil
+	}
+	if hwnd != 0 {
+		delete(windows, hwnd)
+	}
+	w.hwnd = 0
+	if len(windows) == 0 {
+		releaseMainGfx()
+	}
+	w.uninitOLE()
+	if w.primary {
+		postQuitMessageFn(0)
+		return
+	}
+	w.updateAppSurface()
 }

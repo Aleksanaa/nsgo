@@ -72,6 +72,19 @@ func deviceLost() {
 	gfxGeneration++
 }
 
+// releaseMainGfx releases the main thread's shared graphics devices once no
+// windows remain, advancing gfxGeneration so package-level device caches
+// rebuild cleanly if another Run starts in the same process.
+func releaseMainGfx() {
+	if mainGfx == nil {
+		return
+	}
+	g := mainGfx
+	mainGfx = nil
+	g.release()
+	gfxGeneration++
+}
+
 func newGfx() (*gfx, error) {
 	d3d, err := createD3D(d3dDriverHardware)
 	if err != nil {

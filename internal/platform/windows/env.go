@@ -575,7 +575,7 @@ func (w *window) lifecycle() driver.Lifecycle {
 
 // updateAppSurface reads the environment of the app's own surface again after one of the windows it opened changed or went, as its lifecycle follows theirs.
 func (w *window) updateAppSurface() {
-	if h := w.hostWindow; h != nil && h != w && h.primary && h.opts.Hidden && h.engine != nil && h.hwnd != 0 {
+	if h := w.hostWindow; h != nil && h != w && h.primary && h.opts.Hidden && h.engine != nil && h.hwnd != 0 && !h.destroying && !h.destroyed {
 		h.updateEnvironment()
 	}
 }
