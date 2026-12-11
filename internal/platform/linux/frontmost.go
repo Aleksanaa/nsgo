@@ -92,6 +92,9 @@ func watchX11Frontmost() *x11Frontmost {
 	if gdk == 0 || gTypeIsA(gdk, gdkX11DisplayGetType()) == 0 {
 		return nil
 	}
+	if !x11SupportsNetWMHint(gdk, "_NET_ACTIVE_WINDOW") {
+		return nil
+	}
 	lib, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		if lib, err = purego.Dlopen("libX11.so", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {

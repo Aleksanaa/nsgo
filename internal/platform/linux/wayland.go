@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"maps"
 	"runtime"
 	"sync"
 	"unsafe"
@@ -116,3 +117,97 @@ func newWLInterface(name string, version int32, methods, events []wlMessage) *wl
 	}
 	return i
 }
+
+var (
+	wlProbeMu         sync.Mutex
+	wlProbedGlobals   = map[uintptr]map[string]uint32{}
+	wlProbeRegistries = map[uintptr]map[string]uint32{}
+	wlProbeEventsOnce sync.Once
+	wlProbeEvents     [2]uintptr
+)
+
+// probeWaylandGlobals performs a read-only registry roundtrip on a private
+// Wayland event queue for the active GdkWaylandDisplay and returns a cloned
+// map of advertised global interface names to their maximum advertised
+// versions. Returns nil on X11, headless sessions, or when libwayland is
+// unavailable. Must be called on the GTK main thread.
+func probeWaylandGlobals() map[string]uint32 {
+	gdk := gdkDisplayGetDefault()
+	if gdk == 0 || !bindWaylandClient() || gTypeIsA(gdk, wlClient.getDisplayType()) == 0 {
+		return nil
+	}
+	wlProbeMu.Lock()
+	if cached, ok := wlProbedGlobals[gdk]; ok {
+		out := maps.Clone(cached)
+		wlProbeMu.Unlock()
+		return out
+	}
+	wlProbeMu.Unlock()
+
+	display := wlClient.getDisplay(gdk)
+	if display == 0 {
+		return nil
+	}
+	queue := wlClient.createQueue(display)
+	if queue == 0 {
+		return nil
+	}
+	defer wlClient.destroyQueue(queue)
+
+	registry := wlClient.marshal(display, 1, wlClient.registry, 1, 0, unsafe.SliceData([]uintptr{0}))
+	if registry == 0 {
+		return nil
+	}
+	defer wlClient.destroy(registry)
+
+	wlClient.setQueue(registry, queue)
+	wlProbeEventsOnce.Do(func() {
+		wlProbeEvents = [2]uintptr{newCallback(wlProbeGlobal), newCallback(wlProbeGlobalRemoved)}
+	})
+
+	globals := map[string]uint32{}
+	wlProbeMu.Lock()
+	wlProbeRegistries[registry] = globals
+	wlProbeMu.Unlock()
+	defer func() {
+		wlProbeMu.Lock()
+		delete(wlProbeRegistries, registry)
+		wlProbeMu.Unlock()
+	}()
+
+	if wlClient.addListener(registry, &wlProbeEvents[0], 0) != 0 || wlClient.roundtrip(display, queue) < 0 {
+		return nil
+	}
+	wlProbeMu.Lock()
+	wlProbedGlobals[gdk] = globals
+	out := maps.Clone(globals)
+	wlProbeMu.Unlock()
+	return out
+}
+
+// waylandGlobalVersion returns the advertised Wayland registry version for
+// iface on the active Wayland display, or 0 when absent or not on Wayland.
+func waylandGlobalVersion(iface string) uint32 {
+	globals := probeWaylandGlobals()
+	if globals == nil {
+		return 0
+	}
+	return globals[iface]
+}
+
+func wlProbeGlobal(_, registry uintptr, _ uint32, iface *byte, version uint32) {
+	if iface == nil {
+		return
+	}
+	name := goString(uintptr(unsafe.Pointer(iface)))
+	if name == "" {
+		return
+	}
+	wlProbeMu.Lock()
+	if globals := wlProbeRegistries[registry]; globals != nil && version > globals[name] {
+		globals[name] = version
+	}
+	wlProbeMu.Unlock()
+}
+
+func wlProbeGlobalRemoved(_, _ uintptr, _ uint32) {}

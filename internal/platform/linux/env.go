@@ -279,7 +279,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		CanSkipTaskbar:            w.ownWindow() && skipTaskbarHint(),
 		FrontmostApp:              front,
 
-		// Only an X11 session says which window is in front.
+		// Frontmost app tracking requires EWMH _NET_ACTIVE_WINDOW on native X11 or zwlr_foreign_toplevel_manager_v1 v2+ on Wayland.
 		CanReadFrontmostApp: followed,
 		CanReadIdleTime:     canReadIdleTime(),
 		CanWatchPointer:     canWatchPointer(),

@@ -236,6 +236,9 @@ func ensureWaylandColorServer() *wlColorServer {
 	if gdk == 0 || !bindWaylandColorMgmt() || gTypeIsA(gdk, wlClient.getDisplayType()) == 0 {
 		return nil
 	}
+	if waylandGlobalVersion(ProtoWPColorManager) < MinVersionWPColorManager {
+		return nil
+	}
 	s := &wlColorServer{
 		display:   wlClient.getDisplay(gdk),
 		features:  map[uint32]bool{},
@@ -273,7 +276,7 @@ func ensureWaylandColorServer() *wlColorServer {
 
 func wlCMGlobal(_, registry uintptr, name uint32, iface *byte, version uint32) {
 	s := wlCMRegistries[registry]
-	if s == nil || s.manager != 0 || goString(uintptr(unsafe.Pointer(iface))) != "wp_color_manager_v1" || version < 1 {
+	if s == nil || s.manager != 0 || goString(uintptr(unsafe.Pointer(iface))) != ProtoWPColorManager || version < MinVersionWPColorManager {
 		return
 	}
 	args := []uintptr{uintptr(name), uintptr(unsafe.Pointer(wlColorMgmt.manager.name)), 1, 0}

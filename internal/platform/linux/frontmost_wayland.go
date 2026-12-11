@@ -96,6 +96,9 @@ func watchWaylandFrontmost() *wlFrontmostServer {
 	if gdk == 0 || !bindWaylandFrontmost() || gTypeIsA(gdk, wlClient.getDisplayType()) == 0 {
 		return nil
 	}
+	if waylandGlobalVersion(ProtoWlrForeignToplevelManager) < MinVersionWlrForeignToplevelManager {
+		return nil
+	}
 	s := &wlFrontmostServer{display: wlClient.getDisplay(gdk), windows: map[uintptr]*wlFrontmostWindow{}}
 	s.queue = wlClient.createQueue(s.display)
 	if s.queue == 0 {
@@ -122,12 +125,12 @@ func watchWaylandFrontmost() *wlFrontmostServer {
 
 func wlFrontmostGlobal(_, registry uintptr, name uint32, iface *byte, version uint32) {
 	s := wlFrontmostRegistries[registry]
-	if s == nil || s.manager != 0 || goString(uintptr(unsafe.Pointer(iface))) != "zwlr_foreign_toplevel_manager_v1" || version < 2 {
+	if s == nil || s.manager != 0 || goString(uintptr(unsafe.Pointer(iface))) != ProtoWlrForeignToplevelManager || version < MinVersionWlrForeignToplevelManager {
 		return
 	}
-	s.version = 2 // Fullscreen state was introduced in version 2.
-	args := []uintptr{uintptr(name), uintptr(unsafe.Pointer(wlFrontmost.manager.name)), 2, 0}
-	s.manager = wlClient.marshal(registry, 0, wlFrontmost.manager, 2, 0, unsafe.SliceData(args))
+	s.version = MinVersionWlrForeignToplevelManager // Fullscreen state was introduced in version 2.
+	args := []uintptr{uintptr(name), uintptr(unsafe.Pointer(wlFrontmost.manager.name)), uintptr(MinVersionWlrForeignToplevelManager), 0}
+	s.manager = wlClient.marshal(registry, 0, wlFrontmost.manager, MinVersionWlrForeignToplevelManager, 0, unsafe.SliceData(args))
 	if s.manager == 0 {
 		return
 	}
