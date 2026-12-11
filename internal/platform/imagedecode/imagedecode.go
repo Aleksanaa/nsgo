@@ -405,10 +405,19 @@ func animationOutputSize(w, h, keep int) (int, int) {
 	if int64(keep)*int64(w)*int64(h)*4 <= MaxAnimationBytes {
 		return w, h
 	}
-	scale := math.Sqrt(float64(MaxAnimationBytes) / float64(int64(keep)*int64(w)*int64(h)*4))
+	maxFramePixels := MaxAnimationBytes / (int64(keep) * 4)
+	if maxFramePixels <= 1 {
+		return 1, 1
+	}
+	scale := math.Sqrt(float64(maxFramePixels) / (float64(w) * float64(h)))
 	outW := max(1, int(math.Floor(float64(w)*scale)))
 	outH := max(1, int(math.Floor(float64(h)*scale)))
-	for int64(keep)*int64(outW)*int64(outH)*4 > MaxAnimationBytes && (outW > 1 || outH > 1) {
+	if outH == 1 && int64(outW) > maxFramePixels {
+		outW = int(maxFramePixels)
+	} else if outW == 1 && int64(outH) > maxFramePixels {
+		outH = int(maxFramePixels)
+	}
+	for int64(outW)*int64(outH) > maxFramePixels && (outW > 1 || outH > 1) {
 		if outW >= outH && outW > 1 {
 			outW--
 		} else if outH > 1 {

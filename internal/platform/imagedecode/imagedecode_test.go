@@ -268,9 +268,31 @@ func TestGIFFrameLimits(t *testing.T) {
 		big.Image = append(big.Image, gifFrame(image.Rect(i, 0, i+1, 1), 1))
 		big.Delay = append(big.Delay, 3)
 	}
-	img = decode(t, encodeGIF(t, big), Options{})
+	bigRaw := encodeGIF(t, big)
+	img = decode(t, bigRaw, Options{})
 	if len(img.Frames) != 4 || img.Width >= 2000 || len(img.Frames)*img.Width*img.Height*4 > MaxAnimationBytes {
 		t.Errorf("%d frames of %dx%d, want 4 downscaled frames within MaxAnimationBytes", len(img.Frames), img.Width, img.Height)
+	}
+	if img.Size.Width != 2000 || img.Size.Height != 2000 {
+		t.Errorf("intrinsic size = %v, want 2000x2000", img.Size)
+	}
+	stillImg := decode(t, bigRaw, Options{Still: true})
+	if len(stillImg.Frames) != 1 || stillImg.Width != 2000 || stillImg.Height != 2000 {
+		t.Errorf("still big GIF = %d frames of %dx%d, want 1 full-size 2000x2000 frame", len(stillImg.Frames), stillImg.Width, stillImg.Height)
+	}
+}
+
+func TestAnimationOutputSize(t *testing.T) {
+	if w, h := animationOutputSize(2000, 2000, 1); w != 2000 || h != 2000 {
+		t.Fatalf("keep=1 got %dx%d, want 2000x2000", w, h)
+	}
+	if w, h := animationOutputSize(100, 50, 10); w != 100 || h != 50 {
+		t.Fatalf("under-budget got %dx%d, want 100x50", w, h)
+	}
+	// Extreme aspect ratio must converge quickly and stay within MaxAnimationBytes.
+	w, h := animationOutputSize(MaxPixels, 1, MaxFrames)
+	if w < 1 || h != 1 || int64(MaxFrames)*int64(w)*int64(h)*4 > MaxAnimationBytes {
+		t.Fatalf("extreme aspect ratio got %dx%d (bytes=%d > %d)", w, h, int64(MaxFrames)*int64(w)*int64(h)*4, MaxAnimationBytes)
 	}
 }
 
