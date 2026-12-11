@@ -235,7 +235,7 @@ func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error
 	}
 	ended := make(chan struct{})
 	end := sync.OnceFunc(func() { close(ended) })
-	sess, err := openWASAPICapture(rate, 1, true, samples, func(bool) { end() }, func(error) { end() })
+	sess, err := openWASAPICapture(rate, 1, true, samples, func(error) { end() })
 	if err != nil {
 		return nil, err
 	}
@@ -249,11 +249,11 @@ func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error
 	return &Stream{stop: stop, ended: ended}, nil
 }
 
-func openWAVCapture(device string, rate, channels int, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error) {
+func openWAVCapture(device string, rate, channels int, onSamples func([]int16), _ func(bool), onError func(error)) (*captureSession, error) {
 	if device != "" && !hasDevice(device) {
 		return nil, ErrNoDevice
 	}
-	return openWASAPICapture(rate, channels, false, onSamples, onInterrupt, onError)
+	return openWASAPICapture(rate, channels, false, onSamples, onError)
 }
 
 type wasapiStartResult struct {
@@ -262,7 +262,7 @@ type wasapiStartResult struct {
 	err      error
 }
 
-func openWASAPICapture(requestedRate, requestedChannels int, exactChannels bool, onSamples func([]int16), onInterrupt func(bool), onError func(error)) (*captureSession, error) {
+func openWASAPICapture(requestedRate, requestedChannels int, exactChannels bool, onSamples func([]int16), onError func(error)) (*captureSession, error) {
 	stopEvent, _, err := createEventW.Call(0, 1 /*manual-reset*/, 0, 0)
 	if stopEvent == 0 {
 		return nil, fmt.Errorf("microphone: CreateEventW: %w", err)
@@ -278,6 +278,12 @@ func openWASAPICapture(requestedRate, requestedChannels int, exactChannels bool,
 	var stopped atomic.Bool
 
 	go func() {
+		var loopErr error
+		defer func() {
+			if loopErr != nil && !stopped.Load() && onError != nil {
+				onError(loopErr)
+			}
+		}()
 		defer close(done)
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
@@ -381,7 +387,8 @@ func openWASAPICapture(requestedRate, requestedChannels int, exactChannels bool,
 			if r == waitObject0 || stopped.Load() {
 				break
 			}
-			if !drainWASAPIPackets(captureClient, conv, &stopped, onSamples, onInterrupt, onError) {
+			if err := drainWASAPIPackets(captureClient, conv, &stopped, onSamples); err != nil {
+				loopErr = err
 				break
 			}
 		}
@@ -441,16 +448,15 @@ func callAudioClientInitialize(client *wasapiObj, shareMode, streamFlags uint32,
 	)
 }
 
-func drainWASAPIPackets(captureClient *wasapiObj, conv *pcmConverter, stopped *atomic.Bool, onSamples func([]int16), onInterrupt func(bool), onError func(error)) bool {
+func drainWASAPIPackets(captureClient *wasapiObj, conv *pcmConverter, stopped *atomic.Bool, onSamples func([]int16)) error {
 	for !stopped.Load() {
 		var packetFrames uint32
 		hr := captureClient.call(5 /*GetNextPacketSize*/, uintptr(unsafe.Pointer(&packetFrames)))
 		if failedHR(hr) {
-			reportWASAPIRuntimeError(hr, onInterrupt, onError)
-			return false
+			return wasapiRuntimeError(hr)
 		}
 		if packetFrames == 0 {
-			return true
+			return nil
 		}
 		var dataPtr unsafe.Pointer
 		var numFrames, flags uint32
@@ -462,8 +468,7 @@ func drainWASAPIPackets(captureClient *wasapiObj, conv *pcmConverter, stopped *a
 			0,
 		)
 		if failedHR(hr) {
-			reportWASAPIRuntimeError(hr, onInterrupt, onError)
-			return false
+			return wasapiRuntimeError(hr)
 		}
 		silent := flags&audclntBufferFlagsSilent != 0 || dataPtr == nil
 		var raw []byte
@@ -476,20 +481,19 @@ func drainWASAPIPackets(captureClient *wasapiObj, conv *pcmConverter, stopped *a
 			onSamples(out)
 		}
 	}
-	return false
+	return nil
 }
 
-func reportWASAPIRuntimeError(hr uintptr, onInterrupt func(bool), onError func(error)) {
+// wasapiRuntimeError maps a fatal WASAPI capture error to the Recording error
+// reported via onError. Permanent endpoint invalidation cannot resume, so it
+// reports ErrInterrupted as a fatal error rather than a pausable silence even
+// when PauseOnInterruption is set.
+func wasapiRuntimeError(hr uintptr) error {
 	switch uint32(hr) {
 	case hrDeviceInvalidated, hrServiceNotRunning, hrResourcesInvalid:
-		if onInterrupt != nil {
-			onInterrupt(true)
-			return
-		}
+		return ErrInterrupted
 	}
-	if onError != nil {
-		onError(mapWASAPIError("IAudioCaptureClient", hr))
-	}
+	return mapWASAPIError("IAudioCaptureClient", hr)
 }
 
 func availableDiskSpace(dir string) int64 {

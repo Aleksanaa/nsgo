@@ -484,3 +484,158 @@ func TestLocalRecordWAVPartialRepairAndEarlier(t *testing.T) {
 		t.Errorf("second Earlier() = %d entries, want 0", len(got))
 	}
 }
+
+func TestLocalRecordWAVStartupInterruptRace(t *testing.T) {
+	// 1. Synchronous interruption begin + end inside hooks.open before sess is installed:
+	// must record the pending resume and invoke sess.resume once sess is installed.
+	t.Run("pending resume before open returns", func(t *testing.T) {
+		var resumed atomic.Int32
+		withLocalRecorder(t, localRecorderHooks{
+			open: func(_ string, _, _ int, _ func([]int16), onInterrupt func(bool), _ func(error)) (*captureSession, error) {
+				onInterrupt(true)
+				onInterrupt(false)
+				return &captureSession{
+					rate:     16000,
+					channels: 1,
+					stop:     func() {},
+					resume:   func() { resumed.Add(1) },
+				}, nil
+			},
+		})
+		r, err := RecordWAV("pending-resume.wav", RecordOptions{PauseOnInterruption: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := resumed.Load(); got != 1 {
+			t.Errorf("resume count = %d, want 1", got)
+		}
+		if r.Interrupted() {
+			t.Error("Interrupted = true after interruption ended during open")
+		}
+		r.Stop()
+	})
+
+	// 2. Concurrent interruption toggles racing with hooks.open returning and r.Stop() under -race.
+	t.Run("concurrent startup interrupts", func(t *testing.T) {
+		for iter := range 30 {
+			var (
+				mu       sync.Mutex
+				stopped  bool
+				stopCnt  int
+				resuming atomic.Int32
+				wg       sync.WaitGroup
+			)
+			withLocalRecorder(t, localRecorderHooks{
+				open: func(_ string, _, _ int, _ func([]int16), onInterrupt func(bool), _ func(error)) (*captureSession, error) {
+					wg.Go(func() {
+						for range 10 {
+							onInterrupt(true)
+							onInterrupt(false)
+						}
+					})
+					return &captureSession{
+						rate:     16000,
+						channels: 1,
+						stop: func() {
+							mu.Lock()
+							stopped = true
+							stopCnt++
+							mu.Unlock()
+						},
+						resume: func() {
+							mu.Lock()
+							s := stopped
+							mu.Unlock()
+							if !s {
+								resuming.Add(1)
+							}
+						},
+					}, nil
+				},
+			})
+			name := "race-" + string(rune('a'+iter%26)) + string(rune('0'+iter/26)) + ".wav"
+			r, err := RecordWAV(name, RecordOptions{PauseOnInterruption: true})
+			if err != nil {
+				t.Fatalf("iter %d: RecordWAV: %v", iter, err)
+			}
+			r.Stop()
+			wg.Wait()
+			if r.Interrupted() {
+				t.Fatalf("iter %d: Interrupted = true after Stop", iter)
+			}
+			mu.Lock()
+			gotStop := stopCnt
+			mu.Unlock()
+			if gotStop != 1 {
+				t.Fatalf("iter %d: sess.stop called %d times, want 1", iter, gotStop)
+			}
+		}
+	})
+
+	// 3. Fatal interruption firing before hooks.open returns (PauseOnInterruption: false):
+	// sess.stop must still be invoked once, and the recording ends cleanly with ErrInterrupted.
+	t.Run("early fatal interrupt before open returns", func(t *testing.T) {
+		var stopCnt atomic.Int32
+		withLocalRecorder(t, localRecorderHooks{
+			open: func(_ string, _, _ int, _ func([]int16), onInterrupt func(bool), _ func(error)) (*captureSession, error) {
+				onInterrupt(true)
+				// Give the finish goroutine a chance to run before open returns.
+				time.Sleep(5 * time.Millisecond)
+				return &captureSession{
+					rate:     16000,
+					channels: 1,
+					stop:     func() { stopCnt.Add(1) },
+				}, nil
+			},
+		})
+		r, err := RecordWAV("early-fatal.wav", RecordOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-r.Ended():
+		case <-time.After(2 * time.Second):
+			t.Fatal("recording did not end after early interruption")
+		}
+		if !errors.Is(r.Err(), ErrInterrupted) {
+			t.Errorf("Err = %v, want ErrInterrupted", r.Err())
+		}
+		if got := stopCnt.Load(); got != 1 {
+			t.Errorf("sess.stop called %d times, want 1", got)
+		}
+	})
+}
+
+func TestLocalRecordWAVFatalErrorEndsPausedRecording(t *testing.T) {
+	fc := &fakeLocalCapture{rate: 16000, channels: 1}
+	withLocalRecorder(t, localRecorderHooks{open: fakeOpener(fc)})
+
+	r, err := RecordWAV("fatal-while-pause-enabled.wav", RecordOptions{PauseOnInterruption: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc.emit(make([]int16, 800))
+	fc.mu.Lock()
+	errCB := fc.onError
+	fc.mu.Unlock()
+	errCB(ErrInterrupted)
+
+	select {
+	case <-r.Ended():
+	case <-time.After(2 * time.Second):
+		t.Fatal("PauseOnInterruption recording hung after fatal ErrInterrupted")
+	}
+	if !errors.Is(r.Err(), ErrInterrupted) {
+		t.Errorf("Err = %v, want ErrInterrupted", r.Err())
+	}
+	if r.Interrupted() {
+		t.Error("Interrupted = true after recording ended")
+	}
+
+	// Active slot must be released so a subsequent recording succeeds.
+	r2, err := RecordWAV("after-fatal.wav", RecordOptions{PauseOnInterruption: true})
+	if err != nil {
+		t.Fatalf("subsequent RecordWAV failed: %v", err)
+	}
+	r2.Stop()
+}

@@ -186,8 +186,36 @@ func CaptureFrom(device string, rate int, samples func([]int16)) (*Stream, error
 	return &Stream{stop, ended}, nil
 }
 
+type audioQueueOps struct {
+	newInput  func(format *streamDescription, callback, user, runLoop, mode uintptr, flags uint32, queue *uintptr) int32
+	allocate  func(queue uintptr, size uint32, buffer **queueBuffer) int32
+	enqueue   func(queue uintptr, buffer *queueBuffer, packets uint32, descriptions uintptr) int32
+	start     func(queue, startTime uintptr) int32
+	stop      func(queue uintptr, immediate bool) int32
+	dispose   func(queue uintptr, immediate bool) int32
+	useDevice func(queue uintptr, uid string) error
+	callback  uintptr
+}
+
+func systemAudioQueueOps() audioQueueOps {
+	return audioQueueOps{
+		newInput:  system.newInput,
+		allocate:  system.allocate,
+		enqueue:   system.enqueue,
+		start:     system.start,
+		stop:      system.stop,
+		dispose:   system.dispose,
+		useDevice: useDevice,
+		callback:  system.callback,
+	}
+}
+
 // openAudioQueue opens an input queue on device, a Core Audio UID, or the default input for "".
 func openAudioQueue(device string, rate, channels int, bufSec float64, bufCount int, samples func([]int16), onInterrupt func(bool)) (stop func(), resume func(), err error) {
+	return openAudioQueueWith(systemAudioQueueOps(), enterSession, device, rate, channels, bufSec, bufCount, samples, onInterrupt)
+}
+
+func openAudioQueueWith(ops audioQueueOps, enter func(func(bool)) (func(), error), device string, rate, channels int, bufSec float64, bufCount int, samples func([]int16), onInterrupt func(bool)) (stop func(), resume func(), err error) {
 	frameBytes := uint32(channels * 2)
 	format := streamDescription{
 		sampleRate:       float64(rate),
@@ -199,7 +227,7 @@ func openAudioQueue(device string, rate, channels int, bufSec float64, bufCount 
 		channelsPerFrame: uint32(channels),
 		bitsPerChannel:   16,
 	}
-	leave, err := enterSession(onInterrupt)
+	leave, err := enter(onInterrupt)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -207,23 +235,30 @@ func openAudioQueue(device string, rate, channels int, bufSec float64, bufCount 
 	id := system.nextID.Add(1)
 	system.recordings.Store(id, r)
 	var queue uintptr
-	if status := system.newInput(&format, system.callback, id, 0, 0, 0, &queue); status != 0 {
+	if status := ops.newInput(&format, ops.callback, id, 0, 0, 0, &queue); status != 0 {
 		system.recordings.Delete(id)
 		leave()
 		return nil, nil, fmt.Errorf("microphone: AudioQueueNewInput: %d", status)
 	}
+	var queueMu sync.Mutex
 	var stopOnce sync.Once
 	stop = func() {
 		stopOnce.Do(func() {
 			r.stopped.Store(true)
-			system.stop(queue, true)
-			system.dispose(queue, true)
+			queueMu.Lock()
+			q := queue
+			queue = 0
+			if q != 0 {
+				ops.stop(q, true)
+				ops.dispose(q, true)
+			}
+			queueMu.Unlock()
 			system.recordings.Delete(id)
 			leave()
 		})
 	}
 	if device != "" {
-		if err := useDevice(queue, device); err != nil {
+		if err := ops.useDevice(queue, device); err != nil {
 			stop()
 			return nil, nil, err
 		}
@@ -232,20 +267,23 @@ func openAudioQueue(device string, rate, channels int, bufSec float64, bufCount 
 	size := uint32(frames) * frameBytes
 	for range bufCount {
 		var buffer *queueBuffer
-		if status := system.allocate(queue, size, &buffer); status != 0 {
+		if status := ops.allocate(queue, size, &buffer); status != 0 {
 			stop()
 			return nil, nil, fmt.Errorf("microphone: AudioQueueAllocateBuffer: %d", status)
 		}
-		system.enqueue(queue, buffer, 0, 0)
+		ops.enqueue(queue, buffer, 0, 0)
 	}
-	if status := system.start(queue, 0); status != 0 {
+	if status := ops.start(queue, 0); status != 0 {
 		stop()
 		return nil, nil, fmt.Errorf("microphone: AudioQueueStart: %d", status)
 	}
 	resume = func() {
-		if !r.stopped.Load() {
-			system.start(queue, 0)
+		queueMu.Lock()
+		defer queueMu.Unlock()
+		if queue == 0 || r.stopped.Load() {
+			return
 		}
+		ops.start(queue, 0)
 	}
 	return stop, resume, nil
 }

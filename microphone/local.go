@@ -88,7 +88,11 @@ type localRecording struct {
 	reserve     int64
 	freeSpace   func(string) int64
 
-	sess   *captureSession
+	sessMu        sync.Mutex
+	sess          *captureSession
+	sessStopped   bool
+	pendingResume bool
+
 	bufCh  chan []int16
 	stopCh chan struct{}
 
@@ -216,13 +220,29 @@ func startLocalWAV(name string, o RecordOptions) (*Recording, error) {
 			}
 			return
 		}
-		if prev := lr.silenced.Swap(silenced); prev != silenced {
-			r.mu.Lock()
-			r.interrupted = silenced
-			r.mu.Unlock()
-			if !silenced && lr.sess != nil && lr.sess.resume != nil {
-				lr.sess.resume()
-			}
+		lr.sessMu.Lock()
+		if lr.sessStopped || lr.closing.Load() {
+			lr.sessMu.Unlock()
+			return
+		}
+		if prev := lr.silenced.Swap(silenced); prev == silenced {
+			lr.sessMu.Unlock()
+			return
+		}
+		r.mu.Lock()
+		r.interrupted = silenced
+		r.mu.Unlock()
+		var resumeFn func()
+		if silenced {
+			lr.pendingResume = false
+		} else if lr.sess != nil {
+			resumeFn = lr.sess.resume
+		} else {
+			lr.pendingResume = true
+		}
+		lr.sessMu.Unlock()
+		if resumeFn != nil {
+			resumeFn()
 		}
 	}
 	onError := func(err error) {
@@ -239,10 +259,10 @@ func startLocalWAV(name string, o RecordOptions) (*Recording, error) {
 		releaseActive()
 		return nil, err
 	}
-	lr.sess = sess
 	lr.rate = sess.rate
 	lr.channels = sess.channels
 	lr.frameBytes = sess.channels * 2
+	lr.setSession(sess)
 
 	if o.Level != nil {
 		interval := o.LevelInterval
@@ -255,8 +275,7 @@ func startLocalWAV(name string, o RecordOptions) (*Recording, error) {
 
 	hdr := driver.WAVHeader(lr.rate, lr.channels, 0)
 	if _, err := f.WriteAt(hdr[:], 0); err != nil {
-		lr.closing.Store(true)
-		sess.stop()
+		lr.stopCapture()
 		f.Close()
 		os.Remove(part)
 		releaseActive()
@@ -292,11 +311,35 @@ func (lr *localRecording) reason() error {
 	return lr.cause
 }
 
+func (lr *localRecording) setSession(sess *captureSession) {
+	lr.sessMu.Lock()
+	lr.sess = sess
+	stopped := lr.sessStopped
+	resume := !stopped && lr.pendingResume
+	lr.pendingResume = false
+	lr.sessMu.Unlock()
+
+	if stopped {
+		if sess != nil && sess.stop != nil {
+			sess.stop()
+		}
+		return
+	}
+	if resume && sess != nil && sess.resume != nil {
+		sess.resume()
+	}
+}
+
 func (lr *localRecording) stopCapture() {
 	lr.stopCaptureOnce.Do(func() {
 		lr.closing.Store(true)
-		if lr.sess != nil && lr.sess.stop != nil {
-			lr.sess.stop()
+		lr.sessMu.Lock()
+		lr.sessStopped = true
+		lr.pendingResume = false
+		sess := lr.sess
+		lr.sessMu.Unlock()
+		if sess != nil && sess.stop != nil {
+			sess.stop()
 		}
 		close(lr.stopCh)
 	})
