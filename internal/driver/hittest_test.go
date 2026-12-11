@@ -2,7 +2,9 @@ package driver
 
 import (
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // ltrLine is a line of 10-point characters from start to end, at y.
@@ -64,5 +66,50 @@ func TestCaretLayoutsSplitRangesByDirection(t *testing.T) {
 	}
 	if r, _ := cl.CaretRect(Caret{2, Upstream}); r.Origin.X != 20 {
 		t.Fatalf("upstream caret after b at %v, want b's right edge", r.Origin.X)
+	}
+}
+
+// TestLazyCaretsDetachedReadLetsAnotherThreadAsk reads lines whose read
+// waits on another goroutine that asks for the same lines meanwhile, as
+// Linux's waits on the GTK main thread while it draws a selection: the
+// other goroutine reads them itself rather than wait on the reader.
+func TestLazyCaretsDetachedReadLetsAnotherThreadAsk(t *testing.T) {
+	var l LazyCarets
+	want := CaretLayout{ltrLine(0, 3, 0)}
+	var reads atomic.Int32
+	l.SetDetached(func() CaretLayout {
+		if reads.Add(1) > 1 {
+			return want // the other thread reads for itself
+		}
+		asked := make(chan CaretLayout)
+		go func() { asked <- l.Lines() }()
+		select {
+		case got := <-asked:
+			if len(got) != 1 {
+				t.Errorf("other thread got %d lines, want 1", len(got))
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("other thread waited on the read")
+		}
+		return want
+	})
+	if got := l.Lines(); len(got) != 1 {
+		t.Fatalf("got %d lines, want 1", len(got))
+	}
+}
+
+// TestLazyCaretsDetachedReadOvertakenByDrop drops the layout while a
+// detached read runs, which then keeps nothing.
+func TestLazyCaretsDetachedReadOvertakenByDrop(t *testing.T) {
+	var l LazyCarets
+	l.SetDetached(func() CaretLayout {
+		l.Drop()
+		return CaretLayout{ltrLine(0, 3, 0)}
+	})
+	if got := l.Lines(); got != nil {
+		t.Fatalf("read overtaken by Drop kept %d lines", len(got))
+	}
+	if got := l.Lines(); got != nil {
+		t.Fatalf("dropped carets read %d lines", len(got))
 	}
 }

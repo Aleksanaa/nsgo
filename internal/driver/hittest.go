@@ -291,12 +291,32 @@ type LazyCarets struct {
 	read  func() CaretLayout
 	lines CaretLayout
 	done  bool
+	// detached is set by SetDetached: read runs without mu held.
+	detached bool
+	// gen counts Set, SetDetached and Drop, so a detached read that one of
+	// them overtook is not kept.
+	gen uint64
 }
 
 // Set has l read its lines with read, the first time they are asked for.
+// The read holds l's lock, so Drop waits for it to finish.
 func (l *LazyCarets) Set(read func() CaretLayout) {
 	l.mu.Lock()
-	l.read, l.lines, l.done = read, nil, false
+	l.read, l.lines, l.done, l.detached = read, nil, false, false
+	l.gen++
+	l.mu.Unlock()
+}
+
+// SetDetached has l read its lines with read, the first time they are
+// asked for, without holding l's lock: for a read that touches no native
+// layout Drop guards but may wait on a thread that itself asks l for its
+// lines, such as Linux's, which runs on the GTK main thread while that
+// thread draws selections. Threads asking at once may each read; the
+// first result is kept.
+func (l *LazyCarets) SetDetached(read func() CaretLayout) {
+	l.mu.Lock()
+	l.read, l.lines, l.done, l.detached = read, nil, false, true
+	l.gen++
 	l.mu.Unlock()
 }
 
@@ -305,12 +325,16 @@ func (l *LazyCarets) Drop() {
 	l.mu.Lock()
 	l.read = nil
 	l.done = true
+	l.gen++
 	l.mu.Unlock()
 }
 
 // Lines returns the lines, read on first use.
 func (l *LazyCarets) Lines() CaretLayout {
 	l.mu.Lock()
+	if !l.done && l.read != nil && l.detached {
+		return l.readDetachedLocked(l.read)
+	}
 	defer l.mu.Unlock()
 	if !l.done && l.read != nil {
 		l.lines, l.done = l.read(), true
@@ -319,10 +343,31 @@ func (l *LazyCarets) Lines() CaretLayout {
 	return l.lines
 }
 
+// readDetachedLocked runs read with l's lock released, which it takes
+// held and leaves released, and keeps what it read unless a Set,
+// SetDetached or Drop came meanwhile or another thread kept its lines first.
+func (l *LazyCarets) readDetachedLocked(read func() CaretLayout) CaretLayout {
+	gen := l.gen
+	l.mu.Unlock()
+	lines := read()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.gen != gen {
+		return l.lines
+	}
+	if !l.done {
+		l.lines, l.done, l.read = lines, true, nil
+	}
+	return l.lines
+}
+
 // LinesWith returns the lines, calling read on first use without requiring an
 // eager Set allocation on every text layout that is never hit-tested.
 func (l *LazyCarets) LinesWith(read func() CaretLayout) CaretLayout {
 	l.mu.Lock()
+	if !l.done && l.read != nil && l.detached {
+		return l.readDetachedLocked(l.read)
+	}
 	defer l.mu.Unlock()
 	if !l.done {
 		if l.read != nil {

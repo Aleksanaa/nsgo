@@ -760,7 +760,9 @@ func (p *preparedText) Layout(size driver.Size) driver.TextLayout {
 		p.placeLines(l)
 		p.placeRuns(l)
 	})
-	l.carets.Set(func() driver.CaretLayout { return l.caretLines(w) })
+	// Detached: caretLines waits for the GTK main thread, which asks for
+	// these lines itself while it draws a selection.
+	l.carets.SetDetached(func() driver.CaretLayout { return l.caretLines(w) })
 	return l
 }
 
