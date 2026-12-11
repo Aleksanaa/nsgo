@@ -13,9 +13,11 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/ui/chat/locales"
 )
 
 // TestMain hands the main thread to the platform under nsgo test -target.
@@ -229,6 +231,79 @@ func TestTurnFolds(t *testing.T) {
 		app.Press("role:button Read main.go")
 		app.Find("text:Output")
 	})
+}
+
+// TestTurnNilSummaryAndStatus verifies that Turn defaults a nil Status to
+// Completed and a nil Summary to ui/chat's catalog label without panicking,
+// including when transitioning from Running to Completed.
+func TestTurnNilSummaryAndStatus(t *testing.T) {
+	// 1. Prompt-only turn with nil Status renders as completed without panic.
+	appPrompt := start(t, desktopEnv, func(*core.Scope) core.Node {
+		return Turn{
+			Prompt: func(*core.Scope) core.Node { return core.Text{Content: "Past question"} },
+		}
+	})
+	appPrompt.Find("text:Past question")
+
+	// 2. Completed turn with steps, final answer, nil Status and nil Summary
+	// mounts the fold row with the catalog label in English and zh-Hans.
+	i18n.SetApp(locales.Catalog)
+	defer i18n.SetApp(nil)
+	for _, tc := range []struct {
+		locale string
+		label  string
+	}{
+		{"en-US", "Worked"},
+		{"zh-Hans", "工作过程"},
+	} {
+		t.Run(tc.locale, func(t *testing.T) {
+			env := desktopEnv
+			env.Locale = tc.locale
+			app := start(t, env, func(*core.Scope) core.Node {
+				return Turn{
+					Steps: func() []Step {
+						return []Step{{ID: "work", Title: "Ran it", Activities: []Activity{{ID: "a1", Action: "Read", Status: Completed}}}}
+					},
+					HasFinal: func() bool { return true },
+					Final:    func(*core.Scope) core.Node { return core.Text{Content: "Done"} },
+				}
+			})
+			app.Find("text:Done")
+			if app.Exists("text:Ran it") {
+				t.Fatal("completed turn with nil Status did not fold its steps")
+			}
+			app.Press("role:button " + tc.label)
+			app.Find("text:Ran it")
+		})
+	}
+
+	// 3. Running -> Completed transition without Summary mounts fold row safely.
+	var status *core.Signal[Status]
+	var hasFinal *core.Signal[bool]
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		status = core.NewSignal(cx, Running)
+		hasFinal = core.NewSignal(cx, false)
+		return Turn{
+			Status: status.Get,
+			Steps: func() []Step {
+				return []Step{{ID: "s1", Title: "Step one", Activities: []Activity{{ID: "a1", Action: "Read", Status: Completed}}}}
+			},
+			HasFinal: hasFinal.Get,
+			Final:    func(*core.Scope) core.Node { return core.Text{Content: "Final answer"} },
+		}
+	})
+	app.Find("text:Step one")
+	app.Post(func() {
+		status.Set(Completed)
+		hasFinal.Set(true)
+	})
+	app.Settle()
+	app.Find("text:Final answer")
+	if app.Exists("text:Step one") {
+		t.Fatal("steps did not fold after transitioning to Completed")
+	}
+	app.Press("role:button Worked")
+	app.Find("text:Step one")
 }
 
 // TestTurnAuthors checks that a turn signs the prompt and the answer below

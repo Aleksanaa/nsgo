@@ -56,41 +56,6 @@ func TestDraftModelAndDocOperations(t *testing.T) {
 	if tokOnly.Empty() || tokOnly.Blank() {
 		t.Fatal("a token-only draft must be neither empty nor blank")
 	}
-
-	// Verify UTF-16 offset stepping across emoji (surrogate pair) and tokens.
-	var doc tokenDoc
-	doc.setDraft(Draft{Runs: []Run{TextRun("😀"), TokenRun(fileTok), TextRun("ok")}})
-	if got := doc.len(); got != 5 { // 2 (emoji) + 1 (token) + 2 ("ok")
-		t.Fatalf("doc.len() = %d, want 5", got)
-	}
-	if got := doc.nextPos(0); got != 2 {
-		t.Fatalf("nextPos(0) over emoji = %d, want 2", got)
-	}
-	if got := doc.nextPos(2); got != 3 {
-		t.Fatalf("nextPos(2) over token = %d, want 3", got)
-	}
-	if got := doc.prevPos(3); got != 2 {
-		t.Fatalf("prevPos(3) over token = %d, want 2", got)
-	}
-	if got := doc.prevPos(2); got != 0 {
-		t.Fatalf("prevPos(2) over emoji = %d, want 0", got)
-	}
-	if got := doc.sliceText(0, 5); got != "😀main.gook" {
-		t.Fatalf("sliceText = %q", got)
-	}
-	if got := doc.sliceText(2, 3); got != "main.go" {
-		t.Fatalf("sliceText(token) = %q", got)
-	}
-	// Replace between emoji and token.
-	caret := doc.replace(2, 2, TextRun(" "))
-	if caret != 3 || doc.draft().Text() != "😀 main.gook" {
-		t.Fatalf("after insert before token: caret=%d text=%q", caret, doc.draft().Text())
-	}
-	// Delete token whole.
-	caret = doc.replace(3, 4)
-	if caret != 3 || doc.draft().Text() != "😀 ok" || len(doc.draft().Tokens()) != 0 {
-		t.Fatalf("after deleting token: caret=%d draft=%+v", caret, doc.draft())
-	}
 }
 
 type tokenStage struct {
@@ -608,5 +573,112 @@ func TestComposerControlledClearInsideOnTokensChangeKeepsSinkSynced(t *testing.T
 	app.Type("id:composer", "ok")
 	if got := draft.GetUntracked().Text(); got != "ok" {
 		t.Fatalf("after typing ok, text = %q, want ok", got)
+	}
+}
+
+// TestComposerTokenLongInputNeverResetsSink verifies that dictating or typing
+// more than 256 bytes (both ASCII and multi-byte CJK) into a focused token
+// Composer never resets the native sink mid-stream, and arrow navigation within
+// the same text run preserves the sink text.
+func TestComposerTokenLongInputNeverResetsSink(t *testing.T) {
+	app, s := startTokenComposer(t, phoneEnv)
+	app.Focus("id:composer")
+
+	longCJK := strings.Repeat("语音输入测试", 20) // 120 runes = 360 UTF-8 bytes (> 256)
+	prevLen := 0
+	for _, r := range longCJK {
+		app.Type("id:composer", string(r))
+		sink := app.Find("id:composer").Text
+		if len(sink) <= prevLen {
+			t.Fatalf("sink reset mid-stream at byte %d: sink len=%d <= prev=%d", prevLen, len(sink), prevLen)
+		}
+		prevLen = len(sink)
+	}
+	if got := s.draft.GetUntracked().Text(); got != longCJK {
+		t.Fatalf("draft len=%d, want %d", len(got), len(longCJK))
+	}
+	if got := app.Find("id:composer").Text; got != longCJK {
+		t.Fatalf("sink len=%d, want %d", len(got), len(longCJK))
+	}
+	app.Key("left")
+	if got := app.Find("id:composer").Text; got != longCJK {
+		t.Fatalf("arrow navigation within text run reset sink: len=%d, want %d", len(got), len(longCJK))
+	}
+}
+
+// TestComposerTokenNativeCaretSelectionAndBackspaceGating verifies that moving
+// the caret in the native input moves the document caret, and that Backspace is
+// not forwarded to the document during active composition or with a non-empty
+// native sink selection.
+func TestComposerTokenNativeCaretSelectionAndBackspaceGating(t *testing.T) {
+	app, s := startTokenComposer(t, phoneEnv)
+	fileTok := Token{ID: "f-main", Label: "main.go", Kind: "file"}
+	app.Post(func() {
+		s.draft.Set(Draft{Runs: []Run{
+			TextRun("Review "),
+			TokenRun(fileTok),
+			TextRun(" please"),
+		}})
+	})
+	app.Settle()
+	app.Focus("id:composer")
+
+	// Move native caret to offset 1 of " please" -> document offset 9.
+	app.Select("id:composer", 1, 1)
+	if s.sel != (core.TextRange{Start: 9, End: 9}) {
+		t.Fatalf("selection after native caret move = %v, want 9..9", s.sel)
+	}
+	app.Type("id:composer", "this ")
+	if got := s.draft.GetUntracked().Text(); got != "Review main.go this please" {
+		t.Fatalf("draft after typing at moved native caret = %q", got)
+	}
+
+	// Backspace at sink start (immediately after [main.go]) during active IME
+	// composition must NOT be forwarded to the document to delete the token.
+	app.Select("id:composer", 0, 0)
+	if s.sel != (core.TextRange{Start: 8, End: 8}) {
+		t.Fatalf("selection at start of trailing run = %v, want 8..8", s.sel)
+	}
+	snap := s.draft.GetUntracked()
+	app.Compose("id:composer", "ce")
+	app.KeyPress("id:composer", "Backspace")
+	app.Compose("id:composer", "")
+	if got := s.draft.GetUntracked(); !got.Equal(snap) {
+		t.Fatalf("Backspace during composition mutated draft: got %q, want %q", got.Text(), snap.Text())
+	}
+
+	// Backspace with non-empty native selection deletes only the selected span.
+	// Sink holds " this please"; select "this " (1..6).
+	app.Select("id:composer", 1, 6)
+	app.KeyPress("id:composer", "Backspace")
+	if got := s.draft.GetUntracked().Text(); got != "Review main.go please" {
+		t.Fatalf("Backspace with non-empty sink selection = %q, want %q", got, "Review main.go please")
+	}
+}
+
+// TestComposerTokenAccessibleValue verifies that the composer's accessibility
+// tree exposes the draft text with tokens replaced by their accessible labels.
+func TestComposerTokenAccessibleValue(t *testing.T) {
+	app, s := startTokenComposer(t, desktopEnv)
+	fileTok := Token{ID: "f-main", Label: "main.go", Kind: "file"}
+	app.Post(func() {
+		s.draft.Set(Draft{Runs: []Run{
+			TextRun("Review "),
+			TokenRun(fileTok),
+			TextRun(" please"),
+		}})
+	})
+	app.Settle()
+
+	if got := app.Find("id:composer").Props.Value.Text; got != "Review main.go, file please" {
+		t.Fatalf("unfocused accessible value = %q, want %q", got, "Review main.go, file please")
+	}
+	app.Focus("id:composer")
+	if got := app.Find("id:composer").Props.Value.Text; got != "Review main.go, file please" {
+		t.Fatalf("focused accessible value = %q, want %q", got, "Review main.go, file please")
+	}
+	app.Type("id:composer", "!")
+	if got := app.Find("id:composer").Props.Value.Text; got != "Review main.go, file please!" {
+		t.Fatalf("updated accessible value = %q, want %q", got, "Review main.go, file please!")
 	}
 }

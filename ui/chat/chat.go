@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/ui/chat/locales"
 )
 
 // disclosure is the user's open or closed choice for a foldable block.
@@ -68,9 +69,11 @@ type Step struct {
 // updates. The expansion lives as long as the view does, so key turns by a
 // stable ID.
 type Turn struct {
+	// Status reports where the turn is; nil defaults to Completed.
 	Status func() Status
 	// Summary labels the completed turn's fold row ("Worked for 2m") and
-	// Working the live indicator ("Working for 12s").
+	// Working the live indicator ("Working for 12s"). A nil Summary reads
+	// ui/chat's own catalog label; a nil Working shows only the dots.
 	Summary, Working func() string
 	Prompt           View
 	// Reasoning shows after the prompt and does not fold with the steps,
@@ -139,6 +142,12 @@ func chatAuthor(cx *core.Scope, a Author, outgoing bool) core.Node {
 
 // Render implements core.Node.
 func (t Turn) Render(cx *core.Scope) core.Node {
+	status := func() Status {
+		if t.Status == nil {
+			return Completed
+		}
+		return t.Status()
+	}
 	final := func() bool { return is(t.HasFinal) }
 	// Several things read the steps, and a turn may have many.
 	steps := core.NewMemoFunc(cx, func() []Step {
@@ -161,7 +170,7 @@ func (t Turn) Render(cx *core.Scope) core.Node {
 		if c := choice.Get(); c != disclosureNone {
 			return c == disclosureOpen
 		}
-		if t.Status() != Completed || !final() {
+		if status() != Completed || !final() {
 			folded = false
 			return true
 		}
@@ -170,7 +179,7 @@ func (t Turn) Render(cx *core.Scope) core.Node {
 		}
 		return !folded
 	})
-	foldable := func() bool { return t.Status() == Completed && final() && len(steps()) > 0 }
+	foldable := func() bool { return status() == Completed && final() && len(steps()) > 0 }
 	var children []core.Node
 	if t.Prompt != nil {
 		prompt := []core.Node{Bubble{Children: []core.Node{core.Func(t.Prompt)}}}
@@ -196,11 +205,11 @@ func (t Turn) Render(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return open.Get() && len(steps()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{MinWidth: core.Pt(0), Gap: 16},
 				Children: []core.Node{core.Each(steps, func(s Step) string { return s.ID }, func(cx *core.Scope, s func() Step, i func() int) core.Node {
-					live := func() bool { return t.Status() == Running && i() == len(steps())-1 }
+					live := func() bool { return status() == Running && i() == len(steps())-1 }
 					return chatStep(cx, s, live, t.Conversation)
 				})}}
 		}},
-		core.Show{When: func() bool { return t.Status() == Running }, Then: func(cx *core.Scope) core.Node { return chatWorkingRow(cx, t.Working) }},
+		core.Show{When: func() bool { return status() == Running }, Then: func(cx *core.Scope) core.Node { return chatWorkingRow(cx, t.Working) }},
 	)
 	if t.Final != nil {
 		children = append(children, core.Show{When: final, Then: func(*core.Scope) core.Node {
@@ -227,7 +236,14 @@ func chatFoldRow(cx *core.Scope, summary func() string, open func() bool, toggle
 	divider := func() core.Node {
 		return core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Border)}
 	}
-	label := func() string { return summary() }
+	label := func() string {
+		if summary != nil {
+			if s := summary(); s != "" {
+				return s
+			}
+		}
+		return locales.Worked(cx)
+	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(24), Gap: 10}, Children: []core.Node{
 		divider(),
 		base.Button{Expanded: open, OnPress: func(core.PressEvent) { toggle() }, LabelFunc: label,

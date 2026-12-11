@@ -268,7 +268,7 @@ base.CommandEntry.Label base.CommandEntry.Description base.CommandEntry.Shortcut
 base.CommandItem.Label base.CommandItem.Description
 base.SelectEntry.Title base.SelectGroup.Title base.SelectItem.Title
 base.SuggestItem.Label base.SuggestItem.Detail
-base.TimeFieldSegmentEntry.Label base.TreeEntry.Label base.TreeItem.Label
+base.TimeFieldSegmentEntry.Label base.InlineToken.Label base.TokenRun.Text base.TreeEntry.Label base.TreeItem.Label
 
 ui.SidebarItem.Text ui.SidebarSection.Title ui.ToastContent.Title ui.ToastContent.Description
 `)

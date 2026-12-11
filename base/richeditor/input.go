@@ -7,6 +7,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/nsgo-dev/nsgo/base/internal/editsink"
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -44,7 +45,7 @@ func (v *rv) sinkView() core.Node {
 		// A Backspace at the sink's start deletes nothing there: the
 		// document takes it, joining or lifting the block.
 		OnKeyPress: func(key string) {
-			if key == "Backspace" && v.composing.GetUntracked() == "" && v.sinkSel == (core.TextRange{}) {
+			if editsink.ShouldForwardBackspace(key, v.composing.GetUntracked(), v.sinkSel) {
 				v.s.HandleKey("Backspace")
 			}
 		},
@@ -137,22 +138,8 @@ func (v *rv) sinkChanged(text string) {
 func (v *rv) flushSink(composed bool) {
 	v.flushing, v.dirty = true, false
 	text, held := v.sink.GetUntracked(), v.typed
-	limit := min(len(held), len(text), byteAt(held, v.sinkSel.Start))
-	start := 0
-	for start < limit && held[start] == text[start] {
-		start++
-	}
-	for start > 0 && start < len(held) && !utf8.RuneStart(held[start]) {
-		start--
-	}
-	end := 0
-	for end < min(len(held), len(text))-start && held[len(held)-1-end] == text[len(text)-1-end] {
-		end++
-	}
-	for end > 0 && !utf8.RuneStart(held[len(held)-end]) {
-		end--
-	}
-	removed, added := held[start:len(held)-end], text[start:len(text)-end]
+	diff := editsink.Diff(held, text, v.sinkSel.Start)
+	start, end, removed, added := diff.Start, diff.End, diff.Removed, diff.Added
 	st := v.s.State()
 	sel := st.Selection
 	mapped := v.held && st.Doc == v.sinkDoc && held == v.sinkText
@@ -183,7 +170,7 @@ func (v *rv) flushSink(composed bool) {
 		}
 		v.s.TypeText(added, comp)
 	}
-	caret := utf16Len(text[:len(text)-end])
+	caret := diff.Caret
 	v.typed, v.sinkSel = text, core.TextRange{Start: caret, End: caret}
 	v.edits++
 	v.flushing = false
@@ -199,10 +186,7 @@ type sinkBlock struct {
 	atoms   wordAtoms
 }
 
-const sinkBreak, sinkAtom = "\u2029", "\u2063"
-
-var sinkReplacer = strings.NewReplacer("\n", sinkBreak, "\r", sinkBreak, "\ufffc", sinkAtom)
-var windowsSinkReplacer = strings.NewReplacer("\n", " ", "\r", " ", "\u2028", " ", "\u2029", " ", "\v", " ", "\ufffc", sinkAtom)
+const sinkBreak, sinkAtom = editsink.Break, editsink.Atom
 
 // firstTextblock returns the first descendant of n (or n itself) with inline
 // content, along with the document position of its content start.
@@ -283,11 +267,7 @@ func nextTextblock(r *ResolvedPos) (*Node, int, bool) {
 // previous textblock, active textblock, and immediate next textblock) and
 // preserves UTF-16 offsets within each one.
 func sinkWindowOf(r *ResolvedPos, os core.OS) (string, []sinkBlock) {
-	separator, replacer := sinkBreak, sinkReplacer
-	if os == core.OSWindows {
-		// Single-line RichEdit truncates the field at a paragraph or line separator.
-		separator, replacer = " ", windowsSinkReplacer
-	}
+	separator, replacer := editsink.Replacer(os)
 	type windowBlock struct {
 		node *Node
 		pos  int
@@ -340,7 +320,7 @@ func (v *rv) sinkAt(pos int) int {
 // space bar trackpad and Android keyboards' cursor swipes do. A move that
 // comes with an edit, which Android reports before the text, is the edit's.
 func (v *rv) sinkMoved(r core.TextRange) {
-	r = core.TextRange{Start: min(r.Start, r.End), End: max(r.Start, r.End)}
+	r = editsink.NormalizeRange(r)
 	edits, doc, center := v.edits, v.sinkDoc, v.sinkCenter
 	v.cx.Post(func() {
 		st := v.s.State()

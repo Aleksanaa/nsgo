@@ -1,17 +1,10 @@
 package chat
 
 import (
-	"slices"
 	"strings"
-	"unicode/utf8"
 
-	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/base"
 )
-
-// tokenRune is the single UTF-16 object replacement placeholder used by core.Text
-// for each inline attachment span, so document positions and core.Text UTF-16
-// offsets align 1:1.
-const tokenRune = '\uFFFC'
 
 // Token is an atomic inline reference inside a Composer's draft, such as a
 // file, agent, mention or quoted selection. The editor renders it as a
@@ -156,342 +149,45 @@ func (d Draft) Equal(other Draft) bool {
 	return true
 }
 
-// docRun is an internal run of the inline token editor; each token occurrence
-// gets a monotonic seq so core.Text keeps its mounted chip view across edits.
-type docRun struct {
-	text  string
-	token *Token
-	seq   int
+func toBaseToken(t Token) base.InlineToken {
+	return base.InlineToken{ID: t.ID, Label: t.Label, Kind: t.Kind}
 }
 
-type tokenDoc struct {
-	runs    []docRun
-	nextSeq int
+func fromBaseToken(t base.InlineToken) Token {
+	return Token{ID: t.ID, Label: t.Label, Kind: t.Kind}
 }
 
-func (d *tokenDoc) allocSeq() int {
-	d.nextSeq++
-	return d.nextSeq
+func toBaseRun(r Run) base.TokenRun {
+	if r.Token != nil {
+		t := toBaseToken(*r.Token)
+		return base.TokenRun{Token: &t}
+	}
+	return base.TokenRun{Text: r.Text}
 }
 
-func (d *tokenDoc) draft() Draft {
-	if len(d.runs) == 0 {
+func toBaseDraft(d Draft) base.TokenDraft {
+	if len(d.Runs) == 0 {
+		return base.TokenDraft{}
+	}
+	runs := make([]base.TokenRun, len(d.Runs))
+	for i, r := range d.Runs {
+		runs[i] = toBaseRun(r)
+	}
+	return base.TokenDraft{Runs: runs}
+}
+
+func fromBaseDraft(d base.TokenDraft) Draft {
+	if len(d.Runs) == 0 {
 		return Draft{}
 	}
-	runs := make([]Run, len(d.runs))
-	for i, r := range d.runs {
-		if r.token != nil {
-			t := *r.token
+	runs := make([]Run, len(d.Runs))
+	for i, r := range d.Runs {
+		if r.Token != nil {
+			t := fromBaseToken(*r.Token)
 			runs[i] = Run{Token: &t}
 		} else {
-			runs[i] = Run{Text: r.text}
+			runs[i] = Run{Text: r.Text}
 		}
 	}
 	return Draft{Runs: runs}
-}
-
-// setDraft replaces the document with next while reusing existing token seqs
-// greedily in order so unchanged chips keep their mounted scopes.
-func (d *tokenDoc) setDraft(next Draft) {
-	norm := next.Normalized()
-	reused := make([]bool, len(d.runs))
-	out := make([]docRun, 0, len(norm.Runs))
-	for _, r := range norm.Runs {
-		if r.Token == nil {
-			out = append(out, docRun{text: r.Text})
-			continue
-		}
-		tok := *r.Token
-		seq := 0
-		for i, old := range d.runs {
-			if !reused[i] && old.token != nil && *old.token == tok {
-				reused[i] = true
-				seq = old.seq
-				break
-			}
-		}
-		if seq == 0 {
-			seq = d.allocSeq()
-		}
-		out = append(out, docRun{token: &tok, seq: seq})
-	}
-	d.runs = out
-}
-
-// len returns the document's length in UTF-16 units (1 per token).
-func (d *tokenDoc) len() int {
-	n := 0
-	for _, r := range d.runs {
-		if r.token != nil {
-			n++
-		} else {
-			n += core.UTF16Len(r.text)
-		}
-	}
-	return n
-}
-
-// suggestString projects the document to a string with tokenRune in each
-// token's place, matching UTF-16 offsets 1:1.
-func (d *tokenDoc) suggestString() string {
-	var b strings.Builder
-	for _, r := range d.runs {
-		if r.token != nil {
-			b.WriteRune(tokenRune)
-		} else {
-			b.WriteString(r.text)
-		}
-	}
-	return b.String()
-}
-
-// sliceText returns the plain text for UTF-16 range [from, to), replacing each
-// token inside the range with its Label.
-func (d *tokenDoc) sliceText(from, to int) string {
-	if from >= to {
-		return ""
-	}
-	var b strings.Builder
-	at := 0
-	for _, r := range d.runs {
-		if r.token != nil {
-			if at >= from && at+1 <= to {
-				b.WriteString(r.token.Label)
-			}
-			at++
-			continue
-		}
-		n := core.UTF16Len(r.text)
-		lo := max(from, at) - at
-		hi := min(to, at+n) - at
-		if lo < hi {
-			b.WriteString(r.text[core.UTF16Offset(r.text, lo):core.UTF16Offset(r.text, hi)])
-		}
-		at += n
-	}
-	return b.String()
-}
-
-// posOfSeq returns the UTF-16 start offset of the token with seq, or -1.
-func (d *tokenDoc) posOfSeq(seq int) int {
-	at := 0
-	for _, r := range d.runs {
-		if r.token != nil {
-			if r.seq == seq {
-				return at
-			}
-			at++
-		} else {
-			at += core.UTF16Len(r.text)
-		}
-	}
-	return -1
-}
-
-// tokenAt returns the token covering [pos, pos+1), if any.
-func (d *tokenDoc) tokenAt(pos int) (Token, bool) {
-	at := 0
-	for _, r := range d.runs {
-		if r.token != nil {
-			if at == pos {
-				return *r.token, true
-			}
-			at++
-		} else {
-			at += core.UTF16Len(r.text)
-		}
-	}
-	return Token{}, false
-}
-
-// prevPos returns the previous caret boundary before pos (stepping whole over
-// a token or surrogate-pair rune).
-func (d *tokenDoc) prevPos(pos int) int {
-	if pos <= 0 {
-		return 0
-	}
-	at := 0
-	for _, r := range d.runs {
-		if r.token != nil {
-			if pos == at+1 {
-				return at
-			}
-			at++
-			continue
-		}
-		n := core.UTF16Len(r.text)
-		if pos <= at+n {
-			b := core.UTF16Offset(r.text, pos-at)
-			_, size := utf8.DecodeLastRuneInString(r.text[:b])
-			return at + core.UTF16Len(r.text[:b-size])
-		}
-		at += n
-	}
-	return d.len()
-}
-
-// nextPos returns the next caret boundary after pos (stepping whole over a
-// token or surrogate-pair rune).
-func (d *tokenDoc) nextPos(pos int) int {
-	total := d.len()
-	if pos >= total {
-		return total
-	}
-	at := 0
-	for _, r := range d.runs {
-		if r.token != nil {
-			if pos == at {
-				return at + 1
-			}
-			at++
-			continue
-		}
-		n := core.UTF16Len(r.text)
-		if pos < at+n {
-			b := core.UTF16Offset(r.text, pos-at)
-			_, size := utf8.DecodeRuneInString(r.text[b:])
-			return at + core.UTF16Len(r.text[:b+size])
-		}
-		at += n
-	}
-	return total
-}
-
-// prevWord returns the previous word boundary before pos, treating each inline
-// token as an atomic word.
-func (d *tokenDoc) prevWord(cx *core.Scope, pos int) int {
-	if pos <= 0 {
-		return 0
-	}
-	if _, ok := d.tokenAt(pos - 1); ok {
-		return pos - 1
-	}
-	s := d.suggestString()
-	next := cx.NextWord(s, pos, -1)
-	if next >= pos {
-		return d.prevPos(pos)
-	}
-	return next
-}
-
-// nextWord returns the next word boundary after pos, treating each inline token
-// as an atomic word.
-func (d *tokenDoc) nextWord(cx *core.Scope, pos int) int {
-	total := d.len()
-	if pos >= total {
-		return total
-	}
-	if _, ok := d.tokenAt(pos); ok {
-		return pos + 1
-	}
-	s := d.suggestString()
-	next := cx.NextWord(s, pos, 1)
-	if next <= pos {
-		return d.nextPos(pos)
-	}
-	return next
-}
-
-// wordRange returns the [start, end) range of the word or token at pos.
-func (d *tokenDoc) wordRange(cx *core.Scope, pos int) (int, int) {
-	total := d.len()
-	if total == 0 {
-		return 0, 0
-	}
-	if pos < total {
-		if _, ok := d.tokenAt(pos); ok {
-			return pos, pos + 1
-		}
-	}
-	if pos > 0 && pos == total {
-		if _, ok := d.tokenAt(pos - 1); ok {
-			return pos - 1, pos
-		}
-	}
-	return cx.WordRange(d.suggestString(), min(pos, total))
-}
-
-// replace replaces UTF-16 range [from, to) with insert, normalizes adjacent
-// text runs, preserves seqs on untouched tokens, and returns the UTF-16 offset
-// immediately after the inserted runs.
-func (d *tokenDoc) replace(from, to int, insert ...Run) int {
-	total := d.len()
-	from = max(0, min(from, total))
-	to = max(from, min(to, total))
-
-	var out []docRun
-	appendRun := func(r docRun) {
-		if r.token == nil {
-			if r.text == "" {
-				return
-			}
-			if n := len(out); n > 0 && out[n-1].token == nil {
-				out[n-1].text += r.text
-				return
-			}
-		}
-		out = append(out, r)
-	}
-
-	at := 0
-	inserted := false
-	emitInsert := func() int {
-		added := 0
-		for _, r := range insert {
-			if r.Token != nil {
-				t := *r.Token
-				appendRun(docRun{token: &t, seq: d.allocSeq()})
-				added++
-			} else if r.Text != "" {
-				appendRun(docRun{text: r.Text})
-				added += core.UTF16Len(r.Text)
-			}
-		}
-		return added
-	}
-
-	added := 0
-	for _, r := range d.runs {
-		if r.token != nil {
-			if !inserted && from == at {
-				added = emitInsert()
-				inserted = true
-			}
-			if at+1 <= from || at >= to {
-				appendRun(r)
-			}
-			at++
-			continue
-		}
-		n := core.UTF16Len(r.text)
-		end := at + n
-		if end <= from {
-			appendRun(r)
-		} else if at >= to {
-			if !inserted {
-				added = emitInsert()
-				inserted = true
-			}
-			appendRun(r)
-		} else {
-			if from > at {
-				b := core.UTF16Offset(r.text, from-at)
-				appendRun(docRun{text: r.text[:b]})
-			}
-			if !inserted {
-				added = emitInsert()
-				inserted = true
-			}
-			if to < end {
-				b := core.UTF16Offset(r.text, to-at)
-				appendRun(docRun{text: r.text[b:]})
-			}
-		}
-		at = end
-	}
-	if !inserted {
-		added = emitInsert()
-	}
-	d.runs = slices.Clip(out)
-	return from + added
 }

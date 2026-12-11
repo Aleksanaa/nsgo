@@ -93,3 +93,96 @@ func TestOpenWithoutALoaderStartsNoLoad(t *testing.T) {
 		t.Fatalf("failure = %q, want none", got)
 	}
 }
+
+// TestDialogShortcutsFollowAppleKeys verifies that CopyPath and hidden-files
+// toggle use Command (meta) where core reports Apple keys (including iPad and
+// the web on a Mac) and Control elsewhere.
+func TestDialogShortcutsFollowAppleKeys(t *testing.T) {
+	cases := []struct {
+		name     string
+		env      core.Environment
+		wantMod  string
+		otherMod string
+	}{
+		{
+			name:     "ipad",
+			env:      core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, HardwareKeyboard: true, Locale: "en-US"},
+			wantMod:  "meta",
+			otherMod: "ctrl",
+		},
+		{
+			name:     "web-mac",
+			env:      core.Environment{OS: core.OSWeb, Idiom: core.IdiomDesktop, AppleKeyboard: true, Locale: "en-US"},
+			wantMod:  "meta",
+			otherMod: "ctrl",
+		},
+		{
+			name:     "linux",
+			env:      core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop, Locale: "en-US"},
+			wantMod:  "ctrl",
+			otherMod: "meta",
+		},
+		{
+			name:     "web-non-apple",
+			env:      core.Environment{OS: core.OSWeb, Idiom: core.IdiomDesktop, AppleKeyboard: false, Locale: "en-US"},
+			wantMod:  "ctrl",
+			otherMod: "meta",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var state *State
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				state = NewState(cx, List, false, 0)
+				state.Load = func(path string, done func(Folder, error)) {
+					done(Folder{
+						Path: "/work",
+						Entries: []Entry{
+							{Name: "src", Path: "/work/src", Dir: true},
+							{Name: ".git", Path: "/work/.git", Dir: true, Hidden: true},
+						},
+					}, nil)
+				}
+				state.Open("")
+				return Dialog{
+					State:  state,
+					Open:   func() bool { return true },
+					OnOpen: func(bool) {},
+					Labels: Labels{Empty: "Empty", Choose: "Choose", CopyPath: "Copy Path"},
+					Choose: func(string) {},
+				}
+			}, nsgotest.Size(1000, 800), nsgotest.Environment(tc.env))
+			app.Settle()
+
+			app.Press("filepicker-entry-src")
+			if got := state.selectedPath(); got != "/work/src" {
+				t.Fatalf("selectedPath = %q, want /work/src", got)
+			}
+
+			// Wrong modifier does not copy or toggle hidden files.
+			app.Key(tc.otherMod + "+c")
+			if app.Clipboard != "" {
+				t.Fatalf("%s+c unexpectedly copied %q", tc.otherMod, app.Clipboard)
+			}
+			app.Key(tc.otherMod + "+shift+.")
+			if state.ShowHidden() {
+				t.Fatalf("%s+shift+. unexpectedly toggled hidden files", tc.otherMod)
+			}
+
+			// Platform modifier copies selected path and toggles hidden files.
+			app.Key(tc.wantMod + "+c")
+			if app.Clipboard != "/work/src" {
+				t.Fatalf("%s+c copied %q, want /work/src", tc.wantMod, app.Clipboard)
+			}
+			app.Key(tc.wantMod + "+shift+.")
+			if !state.ShowHidden() || !app.Exists("filepicker-entry-.git") {
+				t.Fatalf("%s+shift+. did not show hidden files (showHidden=%v)", tc.wantMod, state.ShowHidden())
+			}
+			app.Key(tc.wantMod + "+shift+.")
+			if state.ShowHidden() || app.Exists("filepicker-entry-.git") {
+				t.Fatalf("%s+shift+. did not hide hidden files again", tc.wantMod)
+			}
+		})
+	}
+}

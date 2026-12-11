@@ -1560,10 +1560,16 @@ func modifierKey(name string) bool {
 	return false
 }
 
+// appleKeys reports whether the test environment uses Command as its platform
+// modifier, matching core.Env.AppleKeys.
+func (a *App) appleKeys() bool {
+	return a.env != nil && (!a.env.Simulated && (a.env.OS == driver.OSMacOS || a.env.OS == driver.OSIOS) || a.env.AppleKeyboard)
+}
+
 // keyModifiers reads normalized key prefixes; mod is Command on Apple platforms and Control elsewhere, while meta is Command or the system key.
 func (a *App) keyModifiers(names []string) driver.Modifiers {
 	var mods driver.Modifiers
-	apple := a.env != nil && (a.env.OS == driver.OSMacOS || a.env.OS == driver.OSIOS)
+	apple := a.appleKeys()
 	for _, name := range names {
 		switch name {
 		case "ctrl":
@@ -1608,7 +1614,7 @@ func shifted(c string) string {
 // keyNames are the names a press of normalized key k matches bindings by, as a platform's: "mod" is Command on Apple platforms and Control elsewhere, whichever of the two the key names. Off Apple platforms the "mod" spelling comes first, as Windows and Linux try a press's spellings in that order against their menu shortcuts (driver.MenuShortcut).
 func (a *App) keyNames(k string) []string {
 	cmd := "ctrl"
-	if a.env != nil && (a.env.OS == driver.OSMacOS || a.env.OS == driver.OSIOS) {
+	if a.appleKeys() {
 		cmd = "meta"
 	}
 	mods, name := driver.SplitKeyStroke(k)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -128,20 +129,19 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		}
 		return m.Draft()
 	}
-	var tokenDraft *core.Signal[Draft]
-	var tokEditor *tokenEditor
+	var tokenState *base.TokenInputState
 	if tokenMode {
-		tokenDraft = core.NewSignalFunc(cx, Draft{}, Draft.Equal)
+		tokenState = base.NewTokenInputState(cx)
 	}
 	empty := func() bool {
 		if tokenMode {
-			return tokenDraft.Get().Blank()
+			return tokenState.Draft().Blank()
 		}
 		return strings.TrimSpace(draft()) == ""
 	}
 	atRestEmpty := func() bool {
 		if tokenMode {
-			return tokenDraft.Get().Empty()
+			return tokenState.Draft().Empty()
 		}
 		return draft() == ""
 	}
@@ -151,7 +151,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		if (m.OnSend != nil || m.OnSubmit != nil) && core.Untracked(cx, canSend) {
 			if m.OnSubmit != nil {
 				if tokenMode {
-					m.OnSubmit(tokEditor.draft())
+					m.OnSubmit(fromBaseDraft(tokenState.DraftUntracked()))
 				} else {
 					m.OnSubmit(DraftText(core.Untracked(cx, draft)))
 				}
@@ -188,7 +188,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 					run = *pendingAccept
 					pendingAccept = nil
 				}
-				tokEditor.acceptRun(from, to, run)
+				tokenState.Accept(from, to, toBaseRun(run))
 			}
 		}
 		suggest, listed = core.NewSuggest(cx, sopts), core.NewSignal(cx, false)
@@ -218,39 +218,62 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		if listed != nil {
 			listedFn = listed.Get
 		}
-		tokEditor = newTokenEditor(cx, tokenEditorConfig{
-			tokens:          m.Tokens,
-			onTokensChange:  m.OnTokensChange,
-			onSubmit:        m.OnSubmit,
-			onSend:          send,
-			renderToken:     m.RenderToken,
-			label:           m.Label,
-			placeholder:     m.Placeholder,
-			placeholderFunc: m.PlaceholderFunc,
-			testID:          editorID,
-			suggest:         suggest,
-			listed:          listedFn,
-			autoFocus:       m.AutoFocus,
-			ref:             m.Ref,
-			onFocus: func() {
+		var valueFn func() base.TokenDraft
+		if m.Tokens != nil {
+			valueFn = func() base.TokenDraft { return toBaseDraft(m.Tokens()) }
+		}
+		var onChange func(base.TokenDraft)
+		if m.OnTokensChange != nil {
+			onChange = func(d base.TokenDraft) { m.OnTokensChange(fromBaseDraft(d)) }
+		}
+		renderToken := func(cx *core.Scope, tok base.InlineToken, selected bool) core.Node {
+			ct := fromBaseToken(tok)
+			if m.RenderToken != nil {
+				return m.RenderToken(cx, ct, selected)
+			}
+			return defaultTokenChip(cx, ct, selected)
+		}
+		in := base.TokenInput{
+			State:           tokenState,
+			Value:           valueFn,
+			OnChange:        onChange,
+			OnSubmit:        func(base.TokenDraft) { send() },
+			SubmitBehavior:  submit,
+			RenderToken:     renderToken,
+			Label:           m.Label,
+			Placeholder:     m.Placeholder,
+			PlaceholderFunc: m.PlaceholderFunc,
+			TestID:          editorID,
+			Suggest:         suggest,
+			Expanded:        listedFn,
+			AutoFocus:       m.AutoFocus,
+			Ref:             m.Ref,
+			OnFocus: func() {
 				focused.Set(true)
 				if m.OnFocus != nil {
 					m.OnFocus()
 				}
 			},
-			onBlur: func() {
+			OnBlur: func() {
 				focused.Set(false)
 				if m.OnBlur != nil {
 					m.OnBlur()
 				}
 			},
-			onSelectionChange: m.OnSelectionChange,
-			onCaretMove:       m.OnCaretMove,
-			onPaste:           m.OnPaste,
-			pasteBehavior:     m.PasteBehavior,
-			draftSignal:       tokenDraft,
-		})
-		editor = tokEditor.view(height)
+			OnSelectionChange:   m.OnSelectionChange,
+			OnCaretMove:         m.OnCaretMove,
+			OnPaste:             m.OnPaste,
+			PasteBehavior:       m.PasteBehavior,
+			OnContentSizeChange: func(s core.Size) { height.Set(min(10*chatEditorLine, max(chatEditorLine, s.Height))) },
+			Style:               core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine},
+			StyleFunc: func() core.Style {
+				return core.Style{Height: core.Pt(height.Get() + 2), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Accent()}
+			},
+		}
+		if suggest != nil {
+			in.Role = core.RoleCombobox
+		}
+		editor = in
 	} else {
 		in := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: m.Ref,
 			OnSubmit:      func(string) { send() },
@@ -432,6 +455,58 @@ const FooterHeight core.Points = 28
 
 // chatEditorLine is a line of the composer's editor.
 const chatEditorLine core.Points = 20
+
+// defaultTokenChip draws the styled chip face for an inline token inside
+// Composer when RenderToken is not provided.
+func defaultTokenChip(cx *core.Scope, token Token, selected bool) core.Node {
+	colors := tonesOf(cx)
+	var inner []core.Node
+	if icon := tokenKindIcon(token.Kind); icon != nil {
+		inner = append(inner, ui.Icon(icon, 11, colors.Accent))
+	}
+	label := ui.Text(token.Label, 12, ui.Medium, colors.Accent)
+	label.MaxLines = 1
+	inner = append(inner, label)
+	return core.View{
+		ImportantForAccessibility: core.ImportantNoHideDescendants,
+		Style: core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          4,
+			Height:       core.Pt(18),
+			Padding:      core.Symmetric(0, 6),
+			CornerRadius: 5,
+			BorderWidth:  1,
+		},
+		StyleFunc: func() core.Style {
+			if selected {
+				return core.Style{
+					Background:  ui.Alpha(colors.Accent(), 0.24),
+					BorderColor: colors.Accent(),
+				}
+			}
+			return core.Style{
+				Background:  ui.Alpha(colors.Accent(), 0.12),
+				BorderColor: ui.Alpha(colors.Accent(), 0.28),
+			}
+		},
+		Children: inner,
+	}
+}
+
+func tokenKindIcon(kind string) func() *core.SVG {
+	switch strings.ToLower(kind) {
+	case "file":
+		return lucide.FileText
+	case "agent":
+		return lucide.Bot
+	case "quote":
+		return lucide.Quote
+	case "mention":
+		return lucide.AtSign
+	}
+	return nil
+}
 
 // chatPill is Send or Stop: a capsule of text.
 type chatPill struct {

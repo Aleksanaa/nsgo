@@ -8,7 +8,6 @@ package filepicker
 
 import (
 	"fmt"
-	"runtime"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -237,32 +236,30 @@ func (p Dialog) Render(cx *core.Scope) core.Node {
 			p.Choose(path)
 		}
 	}
-	mod := "ctrl"
-	if runtime.GOOS == "darwin" {
-		mod = "meta"
-	}
-	cx.OnKey(mod+"+shift+.", func() { s.hidden.Set(!s.hidden.GetUntracked()) })
-	if p.Labels.CopyPath != "" {
-		cx.OnKey(mod+"+c", func() {
-			if path := s.copied(); !s.editing.GetUntracked() && path != "" {
-				cx.SetClipboard(path)
-			}
-		})
-	}
-	children := []core.Node{p.header(cx, closeIt), divider(cx),
-		core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-			core.View{Style: core.Style{Width: core.Pt(s.width.GetUntracked()), FlexShrink: core.NoShrink, Height: core.Pct(100)}, Children: []core.Node{p.places(cx)}},
-			core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pct(100), FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(ui.ColorsOf(cx).Border)},
-			p.content(cx, choose),
-		}}}
-	if p.Choose != nil {
-		children = append(children, divider(cx), p.footer(cx, closeIt, choose))
-	}
 	return ui.Dialog{Open: p.Open, OnOpenChange: func(open bool, _ base.Reason) { p.OnOpen(open) }, OnClose: p.OnClose, Label: p.Labels.Title, TestID: p.TestID, Bare: true,
-		Children: []core.Node{core.View{StyleFunc: func() core.Style {
-			w := env.Window()
-			return core.Style{Width: core.Pt(min(840, w.Width-80)), Height: core.Pt(min(560, w.Height-80)), MinHeight: core.Pt(0)}
-		}, Children: children}}}
+		Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			cx.OnKey("mod+shift+.", func() { s.hidden.Set(!s.hidden.GetUntracked()) })
+			if p.Labels.CopyPath != "" {
+				cx.OnKey("mod+c", func() {
+					if path := s.copied(); !s.editing.GetUntracked() && path != "" {
+						cx.SetClipboard(path)
+					}
+				})
+			}
+			children := []core.Node{p.header(cx, closeIt), divider(cx),
+				core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+					core.View{Style: core.Style{Width: core.Pt(s.width.GetUntracked()), FlexShrink: core.NoShrink, Height: core.Pct(100)}, Children: []core.Node{p.places(cx)}},
+					core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pct(100), FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(ui.ColorsOf(cx).Border)},
+					p.content(cx, choose),
+				}}}
+			if p.Choose != nil {
+				children = append(children, divider(cx), p.footer(cx, closeIt, choose))
+			}
+			return core.View{StyleFunc: func() core.Style {
+				w := env.Window()
+				return core.Style{Width: core.Pt(min(840, w.Width-80)), Height: core.Pt(min(560, w.Height-80)), MinHeight: core.Pt(0)}
+			}, Children: children}
+		})}}
 }
 
 func divider(cx *core.Scope) core.Node {

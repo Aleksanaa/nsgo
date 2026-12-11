@@ -71,6 +71,7 @@ const (
 	textEdit
 	textThinkingUntimed
 	textThoughts
+	textWorked
 	textFind
 	textPrevious
 	textNext
@@ -88,6 +89,7 @@ var keyOfText = [numTexts]string{
 	"edit",
 	"thinkingUntimed",
 	"thoughts",
+	"worked",
 	"find",
 	"previous",
 	"next",
@@ -96,15 +98,15 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("CopyCopiedRetryEditThinking…ThoughtsFindPreviousNextCloseNo results",
+var textsEn = i18n.NewTexts("CopyCopiedRetryEditThinking…ThoughtsWorkedFindPreviousNextCloseNo results",
 	[]uint16{
-		4, 6, 5, 4, 11, 8, 4, 8, 4, 5, 10,
+		4, 6, 5, 4, 11, 8, 6, 4, 8, 4, 5, 10,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("拷贝已拷贝重试编辑思考中…思考过程查找上一个下一个关闭无结果",
+var textsZhHans = i18n.NewTexts("拷贝已拷贝重试编辑思考中…思考过程工作过程查找上一个下一个关闭无结果",
 	[]uint16{
-		6, 9, 6, 6, 12, 12, 6, 9, 9, 6, 9,
+		6, 9, 6, 6, 12, 12, 12, 6, 9, 9, 6, 9,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -317,6 +319,15 @@ func Thoughts(cx *core.Scope) string { return textFor(cx, textThoughts) }
 
 // Thoughts is the package's Thoughts in the language of msgs.
 func (msgs Messages) Thoughts() string { return msgs.text(textThoughts) }
+
+// Worked says "Worked"
+// in the language the app shows under cx.
+//
+// What a completed turn's fold row reads when the app gives no summary.
+func Worked(cx *core.Scope) string { return textFor(cx, textWorked) }
+
+// Worked is the package's Worked in the language of msgs.
+func (msgs Messages) Worked() string { return msgs.text(textWorked) }
 
 // Find says "Find"
 // in the language the app shows under cx.

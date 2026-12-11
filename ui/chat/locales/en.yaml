@@ -22,6 +22,9 @@ thinkingUntimed:
 thoughts:
   message: "Thoughts"
   description: What a reasoning block reads once it ends, when the app does not say what it cost.
+worked:
+  message: "Worked"
+  description: What a completed turn's fold row reads when the app gives no summary.
 find:
   message: "Find"
   description: The label and placeholder of the conversation find field.
