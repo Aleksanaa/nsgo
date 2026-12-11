@@ -83,8 +83,6 @@ var unsupportedEvents = map[string]string{
 	// Services main added after this target, which no HarmonyOS kit answers here yet.
 	"services added since": `EventOpenLinks EventShared EventPurchase
 		EventPurchaseUpdate EventSpeak EventGPU EventSavePreflight EventDiscovery EventEditAction EventAgeRange`,
-	// mount.go answers these unavailable through driver.NoAuthSession and driver.NoSensor, which name no event here.
-	"answered unavailable by driver helpers": `EventAuthSession EventSensor`,
 	// The app hears neither: the core sends no audio where the environment
 	// says none, and asks about a quit only where the platform ends apps
 	// itself.
