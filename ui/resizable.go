@@ -5,14 +5,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// phone reports whether the device is a phone.
-func phone(cx *core.Scope) bool { return core.Untracked(cx, cx.Env().Idiom) == core.IdiomPhone }
-
 // The panels are base's types under these names: they take every field
 // of base's, and a part style the app sets merges over ui's.
 
-// ResizablePanelGroup is base.ResizablePanelGroup with ui's
-// handles: a hairline, with a thumb on phones.
+// ResizablePanelGroup is base.ResizablePanelGroup with ui's handles: a hairline, with a thumb on touch screens.
 type ResizablePanelGroup base.ResizablePanelGroup
 
 // Render implements core.Node.

@@ -38,8 +38,6 @@ Hover-only UI requires a fine pointing device (`Env.Pointer() == core.PointerFin
 | `base/diff` | A drag over the line numbers selects lines | Pointer drag |
 | `base/datatable` | Its own scroll bars; touch screens show the system's indicator | `Env.Desktop` |
 
-`ui.HandleThumb` covers the same gap the other way. Phones have no resize cursor, so a handle shows a pill while pressed.
-
 ## Shortcut hints
 
 Shortcut hints in `ui` follow `Env.HardwareKeyboard()` (tracked reactively, so attaching or detaching a physical keyboard on a tablet shows or hides them in place).
@@ -57,6 +55,7 @@ Shortcut hints in `ui` follow `Env.HardwareKeyboard()` (tracked reactively, so a
 | Component | Desktop | Touch screen |
 | --- | --- | --- |
 | `base.ResizeHandle`, `base.ResizablePanelGroup` | 3-point band | 10 more points either side, since 3 points cannot take a finger |
+| `ui.ResizeHandle`, `ui.ResizablePanelGroup` (`ui.HandleThumb`) | A hairline; the resize cursor shows where to drag | A pill while pressed, since a finger has no resize cursor; decided by `ui.Touch` |
 | `base.Popover` | A press outside closes and goes on | A transparent backdrop takes the press |
 | `base/dock` tab drag | Starts after moving | Starts after a long press |
 | `base/editor` | Press places the caret, drag selects | Tap, long press and selection handles |
