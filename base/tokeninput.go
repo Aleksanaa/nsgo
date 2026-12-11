@@ -249,9 +249,7 @@ type TokenInput struct {
 	// OnContentSizeChange receives the laid-out size of the text content,
 	// mirroring core.Input.OnContentSizeChange.
 	OnContentSizeChange func(core.Size)
-	// Style and StyleFunc style the editor: Padding, MinHeight, Height,
-	// FontSize, LineHeight, FontFamily, FontWeight, Color, PlaceholderColor,
-	// SelectionColor and CaretColor follow core.Input's conventions.
+	// Style and StyleFunc style the editor: Padding, MinHeight, Height, FontSize, LineHeight, FontFamily, FontWeight, Color, PlaceholderColor, SelectionColor and CaretColor follow core.Input's conventions, except that the editor reads no theme: without a SelectionColor the selection is the text color at 30%, and without a CaretColor the caret is the text color.
 	Style     core.Style
 	StyleFunc func() core.Style
 	TestID    string
@@ -2035,15 +2033,20 @@ func (e *tokenInput) view() core.Node {
 		}
 		return e.p.Placeholder
 	}
-	selHighlight := func() core.Color {
-		c := e.resolvedStyle().SelectionColor
+	// Without a SelectionColor, the selection is the text color at 30%, as base has no theme to take one from.
+	selHighlight := func() core.Style {
+		s := e.resolvedStyle()
+		c := s.SelectionColor
 		if c == 0 {
-			c = e.cx.Palette().Selection
+			c = s.Color
+		}
+		if c == 0 {
+			return core.Style{Background: core.CurrentColor, Opacity: core.Alpha(0.3)}
 		}
 		if _, _, _, a := c.Components(); a >= 1 {
-			return c.Faded(0.3)
+			return core.Style{Background: c.Faded(0.3)}
 		}
-		return c
+		return core.Style{Background: c}
 	}
 	caretColor := func() core.Color {
 		s := e.resolvedStyle()
@@ -2053,7 +2056,7 @@ func (e *tokenInput) view() core.Node {
 		if s.Color != 0 {
 			return s.Color
 		}
-		return e.cx.Palette().Accent
+		return core.CurrentColor
 	}
 	textStyle := func() core.Style {
 		s := e.resolvedStyle()
@@ -2095,8 +2098,7 @@ func (e *tokenInput) view() core.Node {
 					Width:        core.Pt(r.Size.Width),
 					Height:       core.Pt(r.Size.Height),
 					CornerRadius: 2,
-					Background:   selHighlight(),
-				}
+				}.Merge(selHighlight())
 			},
 		}
 	})
