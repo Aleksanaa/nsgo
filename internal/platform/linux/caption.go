@@ -4,7 +4,9 @@ package linux
 
 import (
 	"math"
+	"sync"
 
+	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/caption"
 )
@@ -14,9 +16,57 @@ import (
 // shows, so the app's content reaches the window's top while GTK still
 // rounds its corners, draws its shadow and resizes it from its edges, and
 // squares them when maximized or tiled. Over the app the surface draws
-// NSGo's caption buttons, as the Windows backend does
-// (internal/platform/caption), and takes the pointer over them before any
-// view. A transparent window stays undecorated.
+// Linux's native circular/themed caption buttons using the desktop's
+// gtk-decoration-layout placement (left and right sides) and GTK theme
+// colors, and takes the pointer over them before any view. A transparent
+// window stays undecorated.
+
+var (
+	gtkStyleContextLookupColor func(context uintptr, name *byte, color *gdkRGBA) int32
+	gtkWidgetGetColor          func(widget uintptr, color *gdkRGBA)
+	bindCaptionTheme           = sync.OnceFunc(func() {
+		if gtkLib == 0 {
+			return
+		}
+		if sym, err := purego.Dlsym(gtkLib, "gtk_style_context_lookup_color"); err == nil {
+			purego.RegisterFunc(&gtkStyleContextLookupColor, sym)
+		}
+		if sym, err := purego.Dlsym(gtkLib, "gtk_widget_get_color"); err == nil {
+			purego.RegisterFunc(&gtkWidgetGetColor, sym)
+		}
+	})
+)
+
+// colorFromRGBA converts a GdkRGBA (float32 0..1 channels) to driver.Color (0xRRGGBBAA).
+func colorFromRGBA(c gdkRGBA) driver.Color {
+	clamp := func(v float32) uint32 {
+		if v <= 0 {
+			return 0
+		}
+		if v >= 1 {
+			return 255
+		}
+		return uint32(math.Round(float64(v) * 255))
+	}
+	return driver.Color(clamp(c.r)<<24 | clamp(c.g)<<16 | clamp(c.b)<<8 | clamp(c.a))
+}
+
+// sessionDecorationLayout returns the desktop's window-button layout string,
+// reading GtkSettings:gtk-decoration-layout first and falling back to GNOME's
+// org.gnome.desktop.wm.preferences button-layout and then GTK's default.
+func sessionDecorationLayout() string {
+	if gtkSettingsGetDefault != nil {
+		if settings := gtkSettingsGetDefault(); settings != 0 {
+			if layout := settingString(settings, "gtk-decoration-layout"); layout != "" {
+				return layout
+			}
+		}
+	}
+	if layout := gnomeButtonLayout(); layout != "" {
+		return layout
+	}
+	return ":minimize,maximize,close"
+}
 
 // captionState is what the window keeps of its caption buttons.
 type captionState struct {
@@ -38,6 +88,8 @@ type captionState struct {
 // captionLook is what the buttons' drawing depends on beside the pointer.
 type captionLook struct {
 	maximized, inactive, dark bool
+	palette                   captionPalette
+	placement                 caption.Placement
 }
 
 // captionButtons reports whether the surface draws the caption buttons: in a hidden title bar of a window of the app's own that the app did not take them from.
@@ -45,10 +97,45 @@ func (w *window) captionButtons() bool {
 	return w.hidden() && w.ownWindow() && !w.transparent && !w.caption.noButtons
 }
 
+// captionPlacement returns the desktop's current left and right caption buttons.
+func (w *window) captionPlacement() caption.Placement {
+	return caption.ParsePlacement(sessionDecorationLayout())
+}
+
+// captionPalette resolves the caption buttons' colors from GTK's active theme
+// for w.win, falling back to Adwaita light/dark colors when unavailable.
+func (w *window) captionPalette() captionPalette {
+	bindCaptionTheme()
+	var lookup func(string) (driver.Color, bool)
+	var widgetColor func() (driver.Color, bool)
+	if w.win != 0 {
+		if gtkWidgetGetStyleContext != nil && gtkStyleContextLookupColor != nil {
+			if ctx := gtkWidgetGetStyleContext(w.win); ctx != 0 {
+				lookup = func(name string) (driver.Color, bool) {
+					var c gdkRGBA
+					if gtkStyleContextLookupColor(ctx, cstr(name), &c) != 0 {
+						return colorFromRGBA(c), true
+					}
+					return 0, false
+				}
+			}
+		}
+		if gtkWidgetGetColor != nil {
+			widgetColor = func() (driver.Color, bool) {
+				var c gdkRGBA
+				gtkWidgetGetColor(w.win, &c)
+				col := colorFromRGBA(c)
+				return col, col&0xff != 0
+			}
+		}
+	}
+	return resolveCaptionPalette(w.shownDark(), lookup, widgetColor)
+}
+
 // captionGeometry is where the buttons sit, in device pixels when scale is the display's.
 func (w *window) captionGeometry(scale float64) caption.Geometry[driver.Points] {
 	px := func(p driver.Points) driver.Points { return driver.Points(math.Round(float64(p) * scale)) }
-	return caption.Layout(w.caption.controls, px(caption.Height(w.chrome.height)), px)
+	return caption.LayoutWith(w.caption.controls, px(caption.Height(w.chrome.height)), px, w.captionPlacement())
 }
 
 // captionAt is the enabled caption button at surface point p, or None.
@@ -138,12 +225,25 @@ func (w *window) currentCaptionLook() captionLook {
 		maximized: gtkWindowIsMaximized(w.win) != 0,
 		inactive:  !windowActive(w.win),
 		dark:      w.shownDark(),
+		palette:   w.captionPalette(),
+		placement: w.captionPlacement(),
 	}
 }
 
-// followCaptionLook redraws the buttons when the window's maximized or active state or appearance changed since they were drawn.
+// followCaptionLook redraws the buttons when the window's maximized or active state, theme palette, decoration layout or appearance changed since they were drawn.
 func (w *window) followCaptionLook() {
-	if w.captionButtons() && w.currentCaptionLook() != w.caption.drawn {
+	if !w.captionButtons() {
+		return
+	}
+	look := w.currentCaptionLook()
+	if !look.placement.Contains(w.caption.hover) {
+		w.caption.hover = caption.None
+	}
+	if !look.placement.Contains(w.caption.pressed) {
+		w.caption.pressed = caption.None
+		w.caption.held = false
+	}
+	if look != w.caption.drawn {
 		w.redrawCaption()
 	}
 }
@@ -233,7 +333,9 @@ func (w *window) runCaption(b caption.Button) {
 	}
 }
 
-// snapshotCaption draws the caption buttons over the app at the right of a surface width points wide, aligning their glyphs to the display's pixels.
+// snapshotCaption draws the caption buttons over the app on whichever sides
+// the desktop's decoration layout places them, aligning their glyphs to the
+// display's pixels and coloring them from GTK's active theme.
 func (w *window) snapshotCaption(snap uintptr, width float32) {
 	if !w.captionButtons() {
 		return
@@ -241,33 +343,35 @@ func (w *window) snapshotCaption(snap uintptr, width float32) {
 	look := w.currentCaptionLook()
 	w.caption.drawn = look
 	scale := max(float64(w.displayScale()), 1)
-	g := w.captionGeometry(scale)
 	px := func(p driver.Points) driver.Points { return driver.Points(math.Round(float64(p) * scale)) }
 	pt := func(v driver.Points) float32 { return float32(float64(v) / scale) }
-	glyph := px(caption.GlyphSize)
+	g := caption.LayoutWith(w.caption.controls, px(caption.Height(w.chrome.height)), px, look.placement)
+	glyph := px(captionGlyphSize(w.caption.controls))
+	circle := px(linuxCaptionCircleSize)
 	stroke := max(px(1), 1)
-	radius := float32(0)
-	if w.caption.controls != driver.WindowControlsSystem {
-		radius = 8
-	}
 	fill := func(x, y, wd, h driver.Points, c driver.Color) {
 		col := rgba(c)
 		gtkSnapshotAppendColor(snap, &col, &grapheneRect{pt(x), pt(y), pt(wd), pt(h)})
 	}
 	full := px(driver.Points(width))
-	for i, b := range caption.Buttons {
-		left := g.Left(i, full)
-		hovered := w.caption.hover == b
+	g.ForEach(full, func(b caption.Button, left driver.Points) {
+		enabled := caption.Enabled(b, w.chrome.constraints)
+		hovered := enabled && w.caption.hover == b
 		pressed := hovered && w.caption.pressed == b
-		if bg := caption.Background(b, w.caption.controls, hovered, pressed, look.dark); bg&0xff != 0 {
-			r := roundedRect(pt(left), pt(g.Top), pt(g.Width), pt(g.Height), radius)
+		bx, by, bw, bh, circular := captionButtonVisual(w.caption.controls, left, g.Top, g.Width, g.Height, circle)
+		radius := float32(0)
+		if circular {
+			radius = pt(min(bw, bh)) / 2
+		}
+		if bg := look.palette.background(w.caption.controls, hovered, pressed, enabled, look.inactive); bg&0xff != 0 {
+			r := roundedRect(pt(bx), pt(by), pt(bw), pt(bh), radius)
 			gtkSnapshotPushRoundedClip(snap, &r)
 			col := rgba(bg)
 			gtkSnapshotAppendColor(snap, &col, &r.bounds)
 			gtkSnapshotPop(snap)
 		}
-		fg := caption.Foreground(b, hovered, caption.Enabled(b, w.chrome.constraints), look.inactive, look.dark)
-		x, y := left+(g.Width-glyph)/2, g.Top+(g.Height-glyph)/2
+		fg := look.palette.foreground(hovered, enabled, look.inactive)
+		x, y := bx+(bw-glyph)/2, by+(bh-glyph)/2
 		switch {
 		case b == caption.Minimize:
 			// The minus sits a little low, as its glyph reads.
@@ -295,7 +399,7 @@ func (w *window) snapshotCaption(snap uintptr, width float32) {
 			gskStrokeFree(s)
 			gskPathUnref(path)
 		}
-	}
+	})
 }
 
 // strokeBox draws a square's outline side long inside the pixels from x, y with fill.

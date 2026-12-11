@@ -129,15 +129,7 @@ func (w *window) updateDecorationLayout() {
 	if w.limits.header == 0 {
 		return
 	}
-	layout := ":minimize,maximize,close"
-	if settings := gtkSettingsGetDefault(); settings != 0 {
-		var text uintptr
-		gObjectGet(settings, cstr("gtk-decoration-layout"), &text, uintptr(0))
-		if text != 0 {
-			layout = goString(text)
-			gFree(text)
-		}
-	}
+	layout := sessionDecorationLayout()
 	gtkHeaderBarSetDecorationLayout(w.limits.header, cstr(decorationLayout(layout, w.chrome.constraints)))
 }
 

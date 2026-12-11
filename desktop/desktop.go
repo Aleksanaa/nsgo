@@ -156,9 +156,9 @@ func SetWindowControls(cx *core.Scope, c WindowControls) { cx.SetWindowControls(
 
 // SetWindowMaterial puts m behind the window's content, or makes the
 // window opaque again with WindowMaterialNone; nsgo.WindowMaterial
-// starts the window with one. macOS changes it any time; Windows 11 22H2
-// and later only in a window started with a material, others staying
-// opaque.
+// starts the window with one. macOS and composited Linux displays change
+// it any time; Windows 11 22H2 and later only in a window started with a
+// material, others staying opaque.
 func SetWindowMaterial(cx *core.Scope, m WindowMaterial) { cx.SetWindowMaterial(m) }
 
 // SetWindowTransparent makes the window transparent, without a background or frame, so what is behind it shows wherever the app draws nothing, or gives it back both; WindowOptions.Transparent and nsgo.WindowTransparent open a window so. It takes effect where CanMakeWindowsTransparent is true: macOS and Linux change it any time, and Windows only in a window opened transparent, whose composition holds from its creation; such a window is opaque, white behind the app's views, while framed.

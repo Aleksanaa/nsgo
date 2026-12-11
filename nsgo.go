@@ -184,9 +184,10 @@ func HideDock() Option {
 
 // WindowMaterial starts the main window with material behind its content,
 // where the app draws nothing opaque: a system vibrancy material on
-// macOS and a system backdrop on Windows 11 22H2 or later. Other targets
-// ignore it. desktop.SetWindowMaterial changes it later, which on
-// Windows needs a window started with one.
+// macOS, a system backdrop on Windows 11 22H2 or later, and a translucent
+// material (with CSS backdrop blur on GTK 4.22 or later) on composited
+// Linux displays. Other targets ignore it. desktop.SetWindowMaterial
+// changes it later, which on Windows needs a window started with one.
 func WindowMaterial(material core.WindowMaterial) Option {
 	return func(o *options) { o.platform.Material = material }
 }

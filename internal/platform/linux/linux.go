@@ -76,6 +76,9 @@ type Options struct {
 	Fonts []string
 	// Appearance is the appearance the app starts in.
 	Appearance driver.Appearance
+	// Material is the translucent material behind the window's content where
+	// the app draws nothing opaque (nsgo.WindowMaterial, material.go).
+	Material driver.WindowMaterial
 	// Constraints limit the window (nsgo.WindowConstraints).
 	Constraints driver.WindowConstraints
 	// Transparent opens the window undecorated and clear wherever the app draws nothing, NoShadow without the shadow GTK draws, and SkipTaskbar off the X11 task list (look.go).
@@ -188,8 +191,15 @@ type window struct {
 	settingsHandlers []uint64
 	// contrastHandler is the handler on GNOME's accessibility settings, which are not GTK's.
 	contrastHandler uint64
+	// wmLayoutHandler is the handler on GNOME's wm.preferences button-layout setting, which is not GTK's.
+	wmLayoutHandler uint64
 	// compositedHandler is the handler on the display's composited property, which outlives the window.
 	compositedHandler uint64
+	// materialRequested is the material the app last requested; material is the one active on a composited display, styled through materialProvider in materialDark (material.go).
+	materialRequested driver.WindowMaterial
+	material          driver.WindowMaterial
+	materialDark      bool
+	materialProvider  uintptr
 	// embedded is set for a host's widget (NewView): the host owns the
 	// window, its chrome and the main loop. app and opts start its engine
 	// once GTK first allocates it.
@@ -558,6 +568,7 @@ func start(app engine.App, opts Options) (*window, error) {
 	w.env = w.environmentLazy()
 
 	w.setAppearance(opts.Appearance)
+	w.refreshMaterial()
 	w.startEngine(app, opts, driver.Size{Width: opts.Width, Height: opts.Height})
 	w.setupSettings()
 	// Shown once its first batch is applied (presentFirst), as on macOS.
@@ -607,7 +618,7 @@ func (w *window) startEngine(app engine.App, opts Options, size driver.Size) {
 	}
 	if opts.Hidden || opts.PlatformMain {
 		eopts.Windows = &engine.WindowOptions{Title: opts.Title, Width: opts.Width, Height: opts.Height,
-			Constraints: opts.Constraints, Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Hidden: opts.MainHidden, Maximized: opts.Maximized,
+			Material: opts.Material, Constraints: opts.Constraints, Transparent: opts.Transparent, NoShadow: opts.NoShadow, SkipTaskbar: opts.SkipTaskbar, ExcludeFromCapture: opts.ExcludeFromCapture, Hidden: opts.MainHidden, Maximized: opts.Maximized,
 			TitleBar: opts.TitleBar, TitleBarHeight: opts.TitleBarHeight}
 	}
 	eopts.SetDirs(engine.AppDirs(opts.ID))
@@ -639,8 +650,12 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	opts.Hidden = cfg.Hidden
 	opts.Constraints = cfg.Constraints
-	// Only a window is transparent, shadowless or off the task list of its own choice.
+	// Only a window is transparent, shadowless, materialized or off the task list of its own choice.
 	normalWindow := cfg.Kind == driver.SurfaceWindow
+	opts.Material = driver.WindowMaterialNone
+	if normalWindow {
+		opts.Material = cfg.Material
+	}
 	opts.Transparent, opts.NoShadow, opts.SkipTaskbar = cfg.Transparent && normalWindow, cfg.NoShadow && normalWindow, cfg.SkipTaskbar && normalWindow
 	opts.Maximized = cfg.Maximized && normalWindow
 	opts.TitleBar, opts.TitleBarHeight = driver.TitleBarDefault, 0
@@ -702,6 +717,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	child.setPointerEvents(cfg.PointerEvents)
 	child.env = child.environmentLazy()
+	child.refreshMaterial()
 	child.engine = w.engine.Attach(cfg.ID, child)
 	if opts.test != nil {
 		if opts.test.windows == nil {
@@ -1005,14 +1021,19 @@ func (w *window) setupSettings() {
 	if settings := gnomeA11ySettingsForWatch(); settings != 0 {
 		w.contrastHandler = gSignalConnect(settings, "changed::high-contrast", cbSettingsChanged, w.handle)
 	}
-	// An X11 compositing manager starting or stopping changes whether a transparent window or panel shows through (WindowCapabilities.Transparent, CanMakeWindowsTransparent, WindowTransparent).
+	if !w.embedded {
+		if settings := gnomeWMLayoutSettingsForWatch(); settings != 0 {
+			w.wmLayoutHandler = gSignalConnect(settings, "changed::button-layout", cbSettingsChanged, w.handle)
+		}
+	}
+	// An X11 compositing manager starting or stopping changes whether a transparent or material window shows through (WindowCapabilities.Transparent, CanMakeWindowsTransparent, WindowTransparent, WindowMaterial).
 	if display := gdkDisplayGetDefault(); display != 0 && !w.embedded {
 		w.compositedHandler = gSignalConnect(display, "notify::composited", cbSettingsChanged, w.handle)
 	}
 }
 
 func settingsToWatch(colorScheme bool) []string {
-	names := []string{"gtk-theme-name", "gtk-font-name", "gtk-application-prefer-dark-theme", "gtk-xft-dpi", "gtk-enable-animations"}
+	names := []string{"gtk-theme-name", "gtk-font-name", "gtk-application-prefer-dark-theme", "gtk-xft-dpi", "gtk-enable-animations", "gtk-decoration-layout"}
 	if colorScheme {
 		names = append(names, "gtk-interface-color-scheme", "gtk-interface-contrast")
 	}
@@ -1317,11 +1338,16 @@ func (w *window) releaseSurface() {
 		}
 		w.settingsHandlers = nil
 	}
+	w.removeMaterial()
 	w.removeTitleBarColor()
 	w.releaseTitlebars()
 	if w.contrastHandler != 0 {
 		gSignalHandlerDisconnect(gnomeA11ySettingsForWatch(), w.contrastHandler)
 		w.contrastHandler = 0
+	}
+	if w.wmLayoutHandler != 0 {
+		gSignalHandlerDisconnect(gnomeWMLayoutSettingsForWatch(), w.wmLayoutHandler)
+		w.wmLayoutHandler = 0
 	}
 	if w.compositedHandler != 0 {
 		gSignalHandlerDisconnect(gdkDisplayGetDefault(), w.compositedHandler)
@@ -2279,6 +2305,10 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		w.showMenuBar()
 	case driver.WindowSetControls:
 		w.setControls(c.Controls)
+	case driver.WindowSetMaterial:
+		if w.kind == driver.SurfaceWindow {
+			w.setMaterial(c.Material)
+		}
 	case driver.WindowSetConstraints:
 		w.setConstraints(c.Constraints)
 	case driver.WindowSetPointerEvents:

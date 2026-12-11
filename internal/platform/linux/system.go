@@ -757,8 +757,12 @@ func (w *window) setAppearance(a driver.Appearance) {
 	default:
 		gObjectSetBool(settings, cstr(name), boolInt(a == driver.AppearanceDark), 0)
 	}
-	if w.shownDark() != dark && w.menuBar != 0 && menuHasTemplateIcon(w.chrome.menu) {
-		w.showMenuBar()
+	if w.shownDark() != dark {
+		if w.menuBar != 0 && menuHasTemplateIcon(w.chrome.menu) {
+			w.showMenuBar()
+		}
+		w.refreshMaterial()
+		w.followCaptionLook()
 	}
 }
 

@@ -286,8 +286,9 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		CustomCursor:        true,
 		HardwareKeyboard:    true,
 
-		// A window or panel cleared of its background shows through only while the display composites (look.go).
+		// A window or panel cleared of its background shows through only while the display composites (look.go), and a window material only on a composited own window (material.go).
 		WindowTransparent: w.transparent && displayComposites(),
+		WindowMaterial:    w.material,
 		Lazy:              lazyMask,
 	}
 }
@@ -767,6 +768,7 @@ func settingsChangedCallback(settings, pspec, data uintptr) {
 	}
 	if w := windowOf(data); w != nil && !w.closing.Load() {
 		w.updateEnvironment()
+		w.refreshMaterial()
 	}
 }
 
@@ -878,6 +880,8 @@ var (
 	gnomeSettings                   uintptr
 	gnomeA11yReady                  bool
 	gnomeA11ySettings               uintptr
+	gnomeWMLayoutReady              bool
+	gnomeWMLayoutSettings           uintptr
 )
 
 // bindGSettings resolves GLib's optional GSettings functions once GIO is open.
@@ -959,6 +963,37 @@ func gnomeA11ySettingsForWatch() uintptr {
 	gnomeHighContrast()
 	gSettingsMu.Lock()
 	settings := gnomeA11ySettings
+	gSettingsMu.Unlock()
+	return settings
+}
+
+// gnomeButtonLayout reads GNOME's org.gnome.desktop.wm.preferences button-layout
+// setting as a fallback when GtkSettings:gtk-decoration-layout is empty.
+func gnomeButtonLayout() string {
+	bindGSettings()
+	gSettingsMu.Lock()
+	if !gnomeWMLayoutReady && gSettingsSchemaSourceGetDefault != nil {
+		gnomeWMLayoutReady = true
+		gnomeWMLayoutSettings = openGSettingsLocked("org.gnome.desktop.wm.preferences")
+	}
+	settings := gnomeWMLayoutSettings
+	getString := gSettingsGetString
+	gSettingsMu.Unlock()
+	if settings == 0 || getString == nil {
+		return ""
+	}
+	p := getString(settings, cstr("button-layout"))
+	s := goString(p)
+	if p != 0 {
+		gFree(p)
+	}
+	return s
+}
+
+func gnomeWMLayoutSettingsForWatch() uintptr {
+	gnomeButtonLayout()
+	gSettingsMu.Lock()
+	settings := gnomeWMLayoutSettings
 	gSettingsMu.Unlock()
 	return settings
 }

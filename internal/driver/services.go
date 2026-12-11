@@ -98,7 +98,9 @@ const (
 // WindowMaterial is a translucent material behind a desktop window's
 // content, where the app draws nothing opaque. macOS shows a system
 // vibrancy material; Windows 11 22H2 and later shows Mica, Acrylic or Mica
-// Alt, choosing the closest backdrop for the other names. Other platforms
+// Alt, choosing the closest backdrop for the other names; composited Linux
+// displays show a matching translucent tier (with CSS backdrop blur on GTK
+// 4.22 or later), degrading to opaque without a compositor. Other platforms
 // keep the window opaque.
 //
 // The window starts with nsgo.WindowMaterial's and changes it with
