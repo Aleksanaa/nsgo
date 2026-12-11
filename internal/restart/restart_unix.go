@@ -48,7 +48,7 @@ func restartProgram(exe string, args []string) []string {
 		return append([]string{image}, args...)
 	}
 	if bundle := appBundle(exe); runtime.GOOS == "darwin" && bundle != "" {
-		program := []string{"/usr/bin/open", "-n", bundle}
+		program := []string{"/usr/bin/open", "-n", "--env", guardEnv + "=1", bundle}
 		if len(args) > 0 {
 			program = append(append(program, "--args"), args...)
 		}

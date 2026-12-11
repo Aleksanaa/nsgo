@@ -16,11 +16,16 @@ import (
 func TestRestartProgram(t *testing.T) {
 	exe := "/Applications/App.app/Contents/MacOS/App"
 	want := []string{exe, "--nsgo-lang=de", "file.txt"}
+	wantNoArgs := []string{exe}
 	if runtime.GOOS == "darwin" {
-		want = []string{"/usr/bin/open", "-n", "/Applications/App.app", "--args", "--nsgo-lang=de", "file.txt"}
+		want = []string{"/usr/bin/open", "-n", "--env", guardEnv + "=1", "/Applications/App.app", "--args", "--nsgo-lang=de", "file.txt"}
+		wantNoArgs = []string{"/usr/bin/open", "-n", "--env", guardEnv + "=1", "/Applications/App.app"}
 	}
 	if got := restartProgram(exe, []string{"--nsgo-lang=de", "file.txt"}); !slices.Equal(got, want) {
 		t.Errorf("a bundle restarts with %q, want %q", got, want)
+	}
+	if got := restartProgram(exe, nil); !slices.Equal(got, wantNoArgs) {
+		t.Errorf("a bundle without args restarts with %q, want %q", got, wantNoArgs)
 	}
 	if got := restartProgram("/usr/local/bin/app", nil); !slices.Equal(got, []string{"/usr/local/bin/app"}) {
 		t.Errorf("an executable restarts with %q", got)
