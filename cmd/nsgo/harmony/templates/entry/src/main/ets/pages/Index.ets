@@ -26,6 +26,7 @@ import {
 } from './FolderBridge';
 import { SpanBackgroundPaint, SpanRectangle, backgroundBand, spanLineRange, joinSpanBoxes } from './SpanBackground';
 import { CoalescingDispatcher, MeasureTextRequest, MeasureTextSize, measureTextJSON } from './HostBridge';
+import { canInsertInput, clampInputText, decideInputPaste } from './InputLimits';
 import {
   WebHeaderPair,
   WebConfigOp,
@@ -440,6 +441,12 @@ class VNode {
   multiline: boolean = false;
   readonly: boolean = false;
   disabled: boolean = false;
+  maxLength: number = 0;
+  pasteBehavior: number = 0;
+  // curSelStart and curSelEnd track the field's last reported UTF-16 selection
+  // range so onWillInsert knows how many code units an edit replaces.
+  curSelStart: number = 0;
+  curSelEnd: number = 0;
   // A text field's content box in its frame: where its text goes, inside its padding and border.
   inX: number = 0;
   inY: number = 0;
@@ -874,8 +881,13 @@ class Tree {
           v.italic = o[21] as boolean;
           v.lh = o[22] as number;
           v.align = o[23] as number;
+          const ml = o.length > 24 ? (o[24] as number) : 0;
+          v.maxLength = ml > 0 ? ml : 0;
+          v.pasteBehavior = o.length > 25 ? (o[25] as number) : 0;
         } else if (code === 'iv') {
           v.value = o[2] as string;
+          v.curSelStart = v.value.length;
+          v.curSelEnd = v.value.length;
         } else if (code === 'im') {
           v.src = o[2] as string;
           v.fit = o[3] as string;
@@ -1074,6 +1086,8 @@ class Bridge {
       return;
     }
     v.value = value;
+    v.curSelStart = value.length;
+    v.curSelEnd = value.length;
     host.renderer.shown.delete(id);
     host.renderer.input(v, node);
   }
@@ -5502,8 +5516,22 @@ class Renderer {
       .type(v.masked ? InputType.Password : InputType.Normal)
       .enabled(!(v.disabled || v.propDisabled))
       // A read-only field still focuses, selects and copies; it only refuses what the user would insert or delete.
-      .onWillInsert(() => !v.readonly)
+      .onWillInsert((info: InsertValue): boolean => canInsertInput(
+        v.readonly, this.shown.get(v.id) ?? v.value, v.curSelStart, v.curSelEnd,
+        info.insertOffset, info.insertValue, v.maxLength))
       .onWillDelete(() => !v.readonly)
+      .onPaste((value: string, event?: PasteEvent) => {
+        const decision = decideInputPaste(v.disabled || v.propDisabled, v.readonly, v.pasteBehavior);
+        if (decision.preventDefault && event !== undefined && event.preventDefault !== undefined) {
+          event.preventDefault();
+        }
+        if (decision.dispatch) {
+          const host = this.host;
+          if (host !== undefined) {
+            host.send('paste', v.id, 0, 0, value);
+          }
+        }
+      })
       .padding(pad)
       .placeholderFont({ size: v.fs, weight: v.fw })
       .onFocus(() => {
@@ -5523,14 +5551,41 @@ class Renderer {
         if (this.shown.get(v.id) === t) {
           return;
         }
-        this.shown.set(v.id, t);
+        const prev = this.shown.get(v.id) ?? v.value;
+        const clamped = clampInputText(prev, t, v.maxLength);
+        this.shown.set(v.id, clamped.text);
         const host = this.host;
-        if (host !== undefined) {
-          const n = host.tree.at(v.id);
+        const n = host !== undefined ? host.tree.at(v.id) : undefined;
+        if (n !== undefined) {
+          n.value = clamped.text;
+        } else {
+          v.value = clamped.text;
+        }
+        if (clamped.text !== t) {
+          v.curSelStart = clamped.caret;
+          v.curSelEnd = clamped.caret;
           if (n !== undefined) {
-            n.value = t;
+            n.curSelStart = clamped.caret;
+            n.curSelEnd = clamped.caret;
           }
-          host.send('input', v.id, 0, 0, t);
+          if (control !== undefined) {
+            i.initialize({ text: clamped.text, placeholder: v.ph, controller: control });
+            const caret = clamped.caret;
+            const kept = clamped.text;
+            setTimeout(() => {
+              if (this.shown.get(v.id) === kept) {
+                control.caretPosition(caret);
+              }
+            }, 0);
+          } else {
+            i.initialize({ text: clamped.text, placeholder: v.ph });
+          }
+          if (clamped.text === prev) {
+            return;
+          }
+        }
+        if (host !== undefined) {
+          host.send('input', v.id, 0, 0, clamped.text);
         }
       })
       .onSubmit(() => {
@@ -5540,6 +5595,8 @@ class Renderer {
         }
       })
       .onTextSelectionChange((start: number, end: number) => {
+        v.curSelStart = start;
+        v.curSelEnd = end;
         const host = this.host;
         if (host !== undefined) {
           host.send('selection', v.id, start, end, '');

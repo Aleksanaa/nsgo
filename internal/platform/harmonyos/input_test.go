@@ -51,6 +51,39 @@ func TestInputSendsEditability(t *testing.T) {
 	}
 }
 
+// TestInputUpdatesMaxLengthAndPasteBehavior verifies that updating an existing
+// field's MaxLength and PasteBehavior updates the mounter view and emits
+// updated "in" op arguments for the ArkTS host.
+func TestInputUpdatesMaxLengthAndPasteBehavior(t *testing.T) {
+	m := &mounter{views: map[driver.NodeID]*view{5: {id: 5, kind: driver.KindInput}}}
+	steps := []struct {
+		maxLen int
+		paste  driver.PasteBehavior
+	}{
+		{6, driver.PasteReport},
+		{12, driver.PasteInsert},
+		{0, driver.PasteReport},
+		{0, driver.PasteInsert},
+	}
+	for _, step := range steps {
+		m.o.reset()
+		m.input(5, &driver.InputConfig{MaxLength: step.maxLen, PasteBehavior: step.paste})
+		var got [][]any
+		if err := json.Unmarshal(m.o.bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || len(got[0]) != 26 || got[0][0] != "in" {
+			t.Fatalf("input ops = %v, want single 26-element in op", got)
+		}
+		if got[0][24] != float64(step.maxLen) || got[0][25] != float64(step.paste) {
+			t.Errorf("encoded (%v, %v), want (%d, %d)", got[0][24], got[0][25], step.maxLen, step.paste)
+		}
+		if m.views[5].maxLength != step.maxLen || m.views[5].pasteBehavior != step.paste {
+			t.Errorf("view (%d, %d), want (%d, %d)", m.views[5].maxLength, m.views[5].pasteBehavior, step.maxLen, step.paste)
+		}
+	}
+}
+
 func TestMultilineInputScrolls(t *testing.T) {
 	s := &surface{}
 	m := newMounter(s)
