@@ -63,9 +63,6 @@ func ensureAtlas() {
 			r, _, _ := purego.SyscallN(equalSym, a, b)
 			return byte(r) != 0
 		}
-		if cgContextGetClipBoundingBox == nil {
-			purego.RegisterLibFunc(&cgContextGetClipBoundingBox, cg, "CGContextGetClipBoundingBox")
-		}
 		cgSRGBName = constant(cg, "kCGColorSpaceSRGB")
 		cgDeviceRGBName = CFString("kCGColorSpaceDeviceRGB")
 	})

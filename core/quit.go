@@ -151,9 +151,9 @@ func (rt *runtime) requestQuit(forced bool, reply func(bool)) {
 // OnQuit runs fn, while the current owner lives, as the app quits,
 // however it stops: its own Quit, the last window closing, the Dock's or
 // the system's quit, the runtime ending on Android, a host removing its
-// view. A page hiding on the web and a watchOS app going to the
-// background run it too, as the system may end either unheard, and keep
-// it for the next time in case the app shows again. fn cleans up, such
+// view. A page hiding on the web and an iOS or watchOS app going to the
+// background run it too, as the system may end any of them unheard, and
+// keep it for the next time in case the app shows again. fn cleans up, such
 // as saving a draft or closing a connection; it cannot keep the app
 // running. The handlers run on the engine goroutine, oldest first, with
 // one context that ends QuitTimeout after the first starts: a handler
@@ -175,9 +175,9 @@ func (cx *Scope) Quitting() bool {
 
 // Hiding runs the OnQuit handlers as Quitting does but keeps them, for an
 // app the system hides and may end without a word: a page the browser
-// keeps in its back-forward cache, or a watchOS app in the background.
-// It may show the app again, which runs them again at its next hide or
-// quit.
+// keeps in its back-forward cache, or an iOS or watchOS app in the
+// background. It may show the app again, which runs them again at its
+// next hide or quit.
 func (cx *Scope) Hiding() bool {
 	return cx.quitting(true)
 }

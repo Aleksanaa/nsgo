@@ -198,6 +198,26 @@ func TestHideRunsTheQuitHandlersAndKeepsTheApp(t *testing.T) {
 	}
 }
 
+func TestCloseAfterHideSkipsDoubleQuit(t *testing.T) {
+	p := &recorder{mounted: make(chan struct{}, 1)}
+	runs := 0
+	disposed := false
+	e := Start(p, func(cx *core.Scope) core.Node {
+		cx.OnQuit(func(context.Context) { runs++ })
+		cx.Cleanup(func() { disposed = true })
+		return core.View{}
+	}, Options{})
+	<-p.mounted
+	e.Hide()
+	if runs != 1 || disposed {
+		t.Fatalf("Hide ran the handler %d times, disposed=%v, want 1 and false", runs, disposed)
+	}
+	e.CloseAfterHide()
+	if runs != 1 || !disposed {
+		t.Errorf("CloseAfterHide ran the handler %d times, disposed=%v, want 1 and true", runs, disposed)
+	}
+}
+
 func TestCloseWaitsNoLongerThanTheQuitTimeout(t *testing.T) {
 	p := &recorder{mounted: make(chan struct{}, 1)}
 	release := make(chan struct{})

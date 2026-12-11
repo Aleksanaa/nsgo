@@ -12,7 +12,6 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -45,11 +44,6 @@ func (p *player) shaded(op *driver.DrawOp) bool {
 	fn, ok := shadeCanvas.Get()
 	return ok && canvasshade.Shades(p.drawing, op) && fn(p, op)
 }
-
-var (
-	cgContextGetClipBoundingBox func(ctx uintptr) CGRect
-	loadClipBoundingBox         sync.Once
-)
 
 // canvasPipeline is a program compiled for canvas passes: its pipeline
 // state, 0 until ready or when it failed, and where its lanes lie.
@@ -99,10 +93,6 @@ func (p *player) shade(op *driver.DrawOp) bool {
 	if !loadMetal() {
 		return false
 	}
-	loadClipBoundingBox.Do(func() {
-		cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-		purego.RegisterLibFunc(&cgContextGetClipBoundingBox, cg, "CGContextGetClipBoundingBox")
-	})
 	sh := driver.PaintShader(op.Shader)
 	pipe := p.canvasPipeline(sh.Program)
 	if pipe == nil {

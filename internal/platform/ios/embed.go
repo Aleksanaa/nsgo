@@ -334,7 +334,7 @@ func (s *surface) close() {
 	}
 	s.stops = nil
 	if s.engine != nil {
-		s.engine.Close()
+		s.terminateEngine()
 		engine.SyncStorage()
 	}
 	if relAll, ok := awakeReleaseAll.Get(); ok {

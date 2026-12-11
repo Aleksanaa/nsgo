@@ -282,46 +282,120 @@ var gameCenterDelegate = sync.OnceValue(func() objc.ID {
 	return objc.ID(cls).Send(sel("new"))
 })
 
+// appleAuthCoordinator coalesces concurrent Game Center Authenticate calls so
+// a second call while the first is still pending appends its waiter instead of
+// replacing GKLocalPlayer.authenticateHandler and abandoning the first caller.
+type appleAuthCoordinator struct {
+	mu      sync.Mutex
+	pending bool
+	gen     uint64
+	waiters []func(Player, error)
+}
+
+func (c *appleAuthCoordinator) authenticate(
+	done func(Player, error),
+	authenticated func() (Player, bool),
+	install func(finish func(Player, error)) bool,
+) {
+	if p, ok := authenticated(); ok {
+		if done != nil {
+			done(p, nil)
+		}
+		return
+	}
+	c.mu.Lock()
+	if done != nil {
+		c.waiters = append(c.waiters, done)
+	}
+	if c.pending {
+		c.mu.Unlock()
+		return
+	}
+	c.pending = true
+	c.gen++
+	gen := c.gen
+	c.mu.Unlock()
+
+	var once sync.Once
+	finish := func(p Player, err error) {
+		once.Do(func() { c.settle(gen, p, err) })
+	}
+	if !install(finish) {
+		finish(Player{}, ErrUnavailable)
+	}
+}
+
+func (c *appleAuthCoordinator) settle(gen uint64, p Player, err error) {
+	c.mu.Lock()
+	if !c.pending || c.gen != gen {
+		c.mu.Unlock()
+		return
+	}
+	waiters := c.waiters
+	c.waiters = nil
+	c.pending = false
+	c.mu.Unlock()
+	for _, fn := range waiters {
+		fn(p, err)
+	}
+}
+
+var appleAuth appleAuthCoordinator
+
+func authenticateLocalPlayer(c *appleAuthCoordinator, lp objc.ID, done func(Player, error), presentVC func(objc.ID)) {
+	if lp == 0 {
+		if done != nil {
+			done(Player{}, ErrUnavailable)
+		}
+		return
+	}
+	c.authenticate(
+		done,
+		func() (Player, bool) {
+			if isAuthenticated(lp) {
+				return readPlayer(lp), true
+			}
+			return Player{}, false
+		},
+		func(finish func(Player, error)) bool {
+			if !responds(lp, sel("setAuthenticateHandler:")) {
+				return false
+			}
+			block := objcblock.New(func(_ objc.Block, vc, err objc.ID) {
+				if vc != 0 {
+					if presentVC != nil {
+						presentVC(vc)
+					}
+					return
+				}
+				if isAuthenticated(lp) {
+					finish(readPlayer(lp), nil)
+					return
+				}
+				if err != 0 {
+					finish(Player{}, nsError(err))
+					return
+				}
+				finish(Player{}, ErrUnauthenticated)
+			})
+			lp.Send(sel("setAuthenticateHandler:"), block)
+			block.Release()
+			return true
+		},
+	)
+}
+
 func platformAuthenticate(done func(Player, error)) {
 	onMain(func() {
 		if !loadGameKit() {
-			done(Player{}, ErrUnavailable)
-			return
-		}
-		lp := localPlayer()
-		if lp == 0 {
-			done(Player{}, ErrUnavailable)
-			return
-		}
-		if isAuthenticated(lp) {
-			done(readPlayer(lp), nil)
-			return
-		}
-		if !responds(lp, sel("setAuthenticateHandler:")) {
-			done(Player{}, ErrUnavailable)
-			return
-		}
-		var once sync.Once
-		finish := func(p Player, err error) {
-			once.Do(func() { done(p, err) })
-		}
-		block := objcblock.New(func(_ objc.Block, vc, err objc.ID) {
-			if vc != 0 {
-				onMain(func() { presentGameCenterVC(vc) })
-				return
+			if done != nil {
+				done(Player{}, ErrUnavailable)
 			}
-			if isAuthenticated(lp) {
-				finish(readPlayer(lp), nil)
-				return
-			}
-			if err != 0 {
-				finish(Player{}, nsError(err))
-				return
-			}
-			finish(Player{}, ErrUnauthenticated)
+			return
+		}
+		authenticateLocalPlayer(&appleAuth, localPlayer(), done, func(vc objc.ID) {
+			onMain(func() { presentGameCenterVC(vc) })
 		})
-		lp.Send(sel("setAuthenticateHandler:"), block)
-		block.Release()
 	})
 }
 

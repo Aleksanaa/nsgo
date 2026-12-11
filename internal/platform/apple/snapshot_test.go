@@ -39,3 +39,49 @@ func TestDrawImageFillingFillsTheContext(t *testing.T) {
 		}
 	}
 }
+
+func TestDrawImageFillingWithoutShaderOrAtlasInit(t *testing.T) {
+	// cgContextGetClipBoundingBox must be registered by loadSharedCG during
+	// package init so QuickLook thumbnails work without initializing canvas
+	// shaders or atlases first (#4017).
+	if cgContextGetClipBoundingBox == nil {
+		t.Fatal("cgContextGetClipBoundingBox is nil before canvas shader/atlas init")
+	}
+
+	// Zero context or image must be a safe no-op rather than dereferencing nil.
+	DrawImageFilling(0, 0)
+	DrawImage(0, Rect(0, 0, 4, 4), 0)
+
+	bitmapsLoaded.Do(loadBitmaps)
+	const premultipliedFirst, byteOrder32Little = 2, 2 << 12
+	src := cgBitmapContextCreate(0, 4, 4, 8, 16, srgb, premultipliedFirst|byteOrder32Little)
+	if src == 0 {
+		t.Fatal("no source bitmap context")
+	}
+	blue := cgColorCreateSRGB(0, 0, 1, 1)
+	cgContextSetFillColor(src, blue)
+	Release(blue)
+	cgContextFillRect(src, Rect(0, 0, 4, 4))
+	img := cgBitmapContextCreateImage(src)
+	Release(src)
+	defer Release(img)
+
+	DrawImageFilling(0, img)
+	DrawImage(0, Rect(0, 0, 4, 4), img)
+
+	dst := cgBitmapContextCreate(0, 8, 8, 8, 32, srgb, premultipliedFirst|byteOrder32Little)
+	if dst == 0 {
+		t.Fatal("no destination bitmap context")
+	}
+	defer Release(dst)
+	DrawImageFilling(dst, 0)
+	DrawImage(dst, Rect(0, 0, 8, 8), 0)
+	DrawImageFilling(dst, img)
+
+	out := cgBitmapContextCreateImage(dst)
+	defer Release(out)
+	rgba := readCGImageRGBA(out)
+	if c := rgba.RGBAAt(4, 4); c.B < 0xf0 || c.A < 0xf0 {
+		t.Fatalf("center pixel = %v, want blue fill", c)
+	}
+}

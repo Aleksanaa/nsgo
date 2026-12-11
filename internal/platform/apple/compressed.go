@@ -11,7 +11,6 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -333,10 +332,6 @@ func (p *player) drawCompressedMetal(op *driver.DrawOp, im *loadedImage) bool {
 		return false
 	}
 	defer state.Send(selRelease)
-	loadClipBoundingBox.Do(func() {
-		cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-		purego.RegisterLibFunc(&cgContextGetClipBoundingBox, cg, "CGContextGetClipBoundingBox")
-	})
 	ctm := cgContextGetCTM(p.ctx)
 	m := canvasshade.Affine{A: ctm.A, B: ctm.B, C: ctm.C, D: ctm.D, E: ctm.X, F: ctm.Y}
 	clip := cgContextGetClipBoundingBox(p.ctx)

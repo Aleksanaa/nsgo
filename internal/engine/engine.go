@@ -479,6 +479,7 @@ type shutdownMode uint8
 const (
 	shutdownNormal shutdownMode = iota
 	shutdownForced
+	shutdownHidden
 	shutdownTest
 )
 
@@ -995,11 +996,15 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		return committed
 	}
 	shutdown := func() {
-		if e.shutdown != shutdownTest {
-			if e.shutdown == shutdownForced {
-				tree.Dispatch(driver.Event{Kind: driver.EventQuitRequest, Forced: true})
-			}
+		switch e.shutdown {
+		case shutdownForced:
+			tree.Dispatch(driver.Event{Kind: driver.EventQuitRequest, Forced: true})
 			root.Quitting()
+			close(e.quitted)
+		case shutdownNormal:
+			root.Quitting()
+			close(e.quitted)
+		case shutdownHidden:
 			close(e.quitted)
 		}
 		root.Dispose()
@@ -1975,6 +1980,13 @@ func (e *Engine) Close() {
 // CloseForForcedQuit delivers the system's quit request on the engine goroutine before OnQuit, under the same bounded wait as Close.
 func (e *Engine) CloseForForcedQuit() {
 	e.close(shutdownForced)
+}
+
+// CloseAfterHide stops the app and disposes its graph without running OnQuit
+// handlers again, for a platform that already ran them via Hide as the app
+// went to the background and has not shown the app again before terminating.
+func (e *Engine) CloseAfterHide() {
+	e.close(shutdownHidden)
 }
 
 func (e *Engine) close(mode shutdownMode) {

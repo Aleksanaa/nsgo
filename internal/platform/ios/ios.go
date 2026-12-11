@@ -207,6 +207,7 @@ type surface struct {
 	embed        *embedState
 	stops        []func()
 	closed       bool
+	quitLife     quitLifecycle
 	applyFn      func()
 	gestureEdges driver.SystemGestureEdge
 	appClipOffer appClipOffer
@@ -530,11 +531,23 @@ func loadUIKit() {
 				configureDownloads()
 				return true
 			}},
+			// iOS suspends apps in the background and may end them without
+			// calling applicationWillTerminate:, so OnQuit runs as the app
+			// goes to the background too (idempotent with scene/notification
+			// observers).
+			{Cmd: sel("applicationDidEnterBackground:"), Fn: func(self objc.ID, _ objc.SEL, application objc.ID) {
+				if runner != nil {
+					lifecycleNow = driver.LifecycleBackground
+					runner.refresh()
+					runner.hideForBackground()
+				}
+			}},
 			// iOS ends the app, as the user swipes it away while it runs:
-			// its OnQuit handlers run, and its storage is written.
+			// its OnQuit handlers run (unless already run in this background
+			// stay), the engine closes, and its storage is written.
 			{Cmd: sel("applicationWillTerminate:"), Fn: func(self objc.ID, _ objc.SEL, application objc.ID) {
 				if runner != nil && runner.engine != nil {
-					runner.engine.Close()
+					runner.terminateEngine()
 				}
 				engine.SyncStorage()
 			}},
@@ -553,7 +566,9 @@ func loadUIKit() {
 		[]*objc.Protocol{objc.GetProtocol("UIWindowSceneDelegate")},
 		[]objc.MethodDef{{Cmd: sel("scene:willConnectToSession:options:"), Fn: sceneWillConnect},
 			{Cmd: sel("sceneDidDisconnect:"), Fn: sceneDidDisconnect},
-			{Cmd: sel("sceneDidBecomeActive:"), Fn: rebuildKeyMenus},
+			{Cmd: sel("sceneDidBecomeActive:"), Fn: sceneDidBecomeActive},
+			{Cmd: sel("sceneWillEnterForeground:"), Fn: sceneWillEnterForeground},
+			{Cmd: sel("sceneDidEnterBackground:"), Fn: sceneDidEnterBackground},
 			{Cmd: sel("scene:continueUserActivity:"), Fn: sceneContinueActivity},
 			{Cmd: sel("scene:openURLContexts:"), Fn: sceneOpenURLContexts},
 			{Cmd: sel("windowScene:didUpdateCoordinateSpace:interfaceOrientation:traitCollection:"), Fn: sceneDidUpdateGeometry}})
@@ -740,6 +755,128 @@ func sceneDidDisconnect(self objc.ID, _ objc.SEL, scene objc.ID) {
 	}
 }
 
+func sceneDidBecomeActive(self objc.ID, cmd objc.SEL, scene objc.ID) {
+	if runner != nil {
+		runner.quitLife.enterForeground()
+	}
+	rebuildKeyMenus(self, cmd, scene)
+}
+
+func sceneWillEnterForeground(_ objc.ID, _ objc.SEL, _ objc.ID) {
+	if runner != nil {
+		runner.quitLife.enterForeground()
+	}
+}
+
+func sceneDidEnterBackground(_ objc.ID, _ objc.SEL, scene objc.ID) {
+	if runner == nil || !allOtherScenesBackgrounded(scene) {
+		return
+	}
+	lifecycleNow = driver.LifecycleBackground
+	runner.refresh()
+	runner.hideForBackground()
+}
+
+// allOtherScenesBackgrounded reports whether every connected UIWindowScene
+// other than enteringScene has left the foreground, so a multi-scene iPad app
+// runs OnQuit only when the whole app enters the background rather than when
+// one window moves behind another.
+func allOtherScenesBackgrounded(enteringScene objc.ID) bool {
+	app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
+	if app == 0 || !objc.Send[bool](app, sel("respondsToSelector:"), sel("connectedScenes")) {
+		return true
+	}
+	const (
+		foregroundActive   = 0 // UISceneActivationStateForegroundActive
+		foregroundInactive = 1 // UISceneActivationStateForegroundInactive
+	)
+	windowSceneClass := apple.Class("UIWindowScene")
+	var anyForeground bool
+	apple.ForEach(app.Send(sel("connectedScenes")), func(scene objc.ID) {
+		if scene == enteringScene {
+			return
+		}
+		if windowSceneClass != 0 && !objc.Send[bool](scene, sel("isKindOfClass:"), windowSceneClass) {
+			return
+		}
+		state := objc.Send[int](scene, sel("activationState"))
+		if state == foregroundActive || state == foregroundInactive {
+			anyForeground = true
+		}
+	})
+	return !anyForeground
+}
+
+// withBackgroundTask wraps fn in a UIKit background task so OnQuit handlers'
+// QuitTimeout and storage sync finish before UIKit suspends the process.
+func withBackgroundTask(name string, fn func()) {
+	app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
+	if app == 0 || !objc.Send[bool](app, sel("respondsToSelector:"), sel("beginBackgroundTaskWithName:expirationHandler:")) {
+		fn()
+		return
+	}
+	invalid := uintptr(apple.Global(uikitPath, "UIBackgroundTaskInvalid"))
+	var (
+		mu    sync.Mutex
+		id    = invalid
+		ended bool
+	)
+	end := func() {
+		mu.Lock()
+		if ended {
+			mu.Unlock()
+			return
+		}
+		ended = true
+		tid := id
+		id = invalid
+		mu.Unlock()
+		if tid != invalid {
+			app.Send(sel("endBackgroundTask:"), tid)
+		}
+	}
+	expired := objcblock.New(func(objc.Block) { end() })
+	tid := objc.Send[uintptr](app, sel("beginBackgroundTaskWithName:expirationHandler:"), apple.NSString(name), expired)
+	expired.Release()
+	if tid != invalid {
+		mu.Lock()
+		if ended {
+			mu.Unlock()
+			app.Send(sel("endBackgroundTask:"), tid)
+		} else {
+			id = tid
+			mu.Unlock()
+			defer end()
+		}
+	}
+	fn()
+}
+
+// hideForBackground runs OnQuit handlers and flushes storage once for the
+// current stay in the background on surfaces that own an engine (the primary
+// standalone surface and each embedded NSGoView).
+func (s *surface) hideForBackground() {
+	if s == nil || s.engine == nil || s.closed || s.scene != 0 {
+		return
+	}
+	s.quitLife.enterBackground(func() {
+		withBackgroundTask("NSGo quit", func() {
+			s.engine.Hide()
+			engine.SyncStorage()
+		})
+	})
+}
+
+// terminateEngine closes s.engine, skipping a second OnQuit run when OnQuit
+// already ran during the current background stay without returning to the
+// foreground.
+func (s *surface) terminateEngine() {
+	if s == nil || s.engine == nil {
+		return
+	}
+	s.quitLife.terminate(s.engine.Close, s.engine.CloseAfterHide)
+}
+
 // sceneDidUpdateGeometry schedules a surface layout pass when the window scene's
 // coordinate space, interface orientation or trait collection changes, including
 // 180-degree rotations where the view's bounds size stays unchanged.
@@ -866,6 +1003,7 @@ func (s *surface) startEngine(test *testOpen) {
 		s.hud = newHud(s, s.perf)
 		s.startTicking()
 	}
+	s.quitLife.enterForeground()
 	s.engine = engine.Start(s, s.app, opts)
 	e := s.engine
 	apple.SetNotificationPress(e.Dispatch)
@@ -1206,7 +1344,16 @@ func (s *surface) observe() {
 				s.stopPictureInPictureTimer()
 				s.dirtyPictureInPictures()
 			}
+			if s.scene == 0 && (state == driver.LifecycleActive || name == "UIApplicationWillEnterForegroundNotification") {
+				s.quitLife.enterForeground()
+			}
 			s.refresh()
+			// iOS suspends an app in the background and may kill it without
+			// calling applicationWillTerminate:, so OnQuit handlers run and
+			// storage flushes as it goes there.
+			if state == driver.LifecycleBackground && s.scene == 0 {
+				s.hideForBackground()
+			}
 		})
 	}
 	on(apple.Global("/System/Library/Frameworks/Foundation.framework/Foundation", "NSCurrentLocaleDidChangeNotification"), refresh)
