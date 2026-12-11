@@ -257,7 +257,10 @@ func (cx *Scope) KeepImage(src ImageSource) (release func()) {
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemKeepImage, Value: key})
 	t.changed = true
 	var done atomic.Bool
+	var cl *cleanup
 	releaseNow := func() {
+		cl.remove()
+		cl = nil
 		if t := owner.tree(); t != nil {
 			t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemReleaseImage, Value: key})
 			t.changed = true
@@ -271,7 +274,7 @@ func (cx *Scope) KeepImage(src ImageSource) (release func()) {
 			}
 		})
 	}
-	owner.addCleanup(func() {
+	cl = owner.addCleanup(func() {
 		if done.CompareAndSwap(false, true) {
 			releaseNow()
 		}

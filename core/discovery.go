@@ -25,8 +25,9 @@ type ServiceEvent struct {
 var ErrDiscoveryUnavailable = errors.New("nsgo: local service discovery unavailable")
 
 type discoveryOperation struct {
-	owner *Scope
-	reply func(driver.DiscoveryReply)
+	owner   *Scope
+	reply   func(driver.DiscoveryReply)
+	cleanup *cleanup
 }
 
 // AdvertiseService publishes service on the local network while the current
@@ -84,15 +85,20 @@ func (cx *Scope) startDiscovery(op driver.DiscoveryOp, service LocalService, rep
 	}
 	t.alertID++
 	id := t.alertID
-	t.discovery[id] = discoveryOperation{owner, reply}
-	t.sendDiscovery(id, driver.DiscoveryRequest{Op: op, Service: driver.LocalService(service)})
+	var cl *cleanup
 	stop := func() {
+		if cl != nil {
+			cl.remove()
+			cl = nil
+		}
 		if _, live := t.discovery[id]; live {
 			delete(t.discovery, id)
 			t.sendDiscovery(id, driver.DiscoveryRequest{Op: driver.DiscoveryStop})
 		}
 	}
-	owner.addCleanup(stop)
+	cl = owner.addCleanup(stop)
+	t.discovery[id] = discoveryOperation{owner: owner, reply: reply, cleanup: cl}
+	t.sendDiscovery(id, driver.DiscoveryRequest{Op: op, Service: driver.LocalService(service)})
 	return stop, nil
 }
 
@@ -110,6 +116,7 @@ func (t *Tree) discoveryEvent(ev driver.Event) {
 	}
 	if report.Error != "" {
 		delete(t.discovery, ev.Count)
+		op.cleanup.remove()
 	}
 	t.within(op.owner, func() { op.reply(*report) })
 }

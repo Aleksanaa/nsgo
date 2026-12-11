@@ -102,16 +102,16 @@ func (d *DataSync) Update(n DataSyncNotification) {
 	if d == nil || d.noop {
 		return
 	}
-	var cmd *dataSyncCommand
+	var drain bool
 	dsManager.mu.Lock()
 	if dsManager.state == dsRunning && dsManager.sessionID == d.sessionID && dsManager.handles[d.id] == d {
 		dsManager.lastNotification = n
 		c := dsNotificationCommand("update", d.sessionID, n, dsManager.wakeLock)
-		cmd = &c
+		_, drain = dsManager.enqueueLocked(c, false)
 	}
 	dsManager.mu.Unlock()
-	if cmd != nil {
-		_ = sendDataSyncCommand(*cmd)
+	if drain {
+		dsManager.drainSends()
 	}
 }
 
@@ -126,7 +126,7 @@ func (d *DataSync) Stop() {
 		d.endOnce.Do(func() { close(d.ended) })
 		return
 	}
-	var cmd *dataSyncCommand
+	var drain bool
 	dsManager.mu.Lock()
 	if dsManager.handles[d.id] == d {
 		delete(dsManager.handles, d.id)
@@ -139,20 +139,20 @@ func (d *DataSync) Stop() {
 			dsManager.wakeLock = false
 			dsManager.start = nil
 			c := dataSyncCommand{Op: "stop", ID: sid}
-			cmd = &c
+			_, drain = dsManager.enqueueLocked(c, false)
 		} else if dsManager.state == dsRunning {
 			wantWake := dsManager.anyWakeLockLocked()
 			if wantWake != dsManager.wakeLock {
 				dsManager.wakeLock = wantWake
 				c := dsNotificationCommand("update", dsManager.sessionID, dsManager.lastNotification, wantWake)
-				cmd = &c
+				_, drain = dsManager.enqueueLocked(c, false)
 			}
 		}
 	}
 	dsManager.mu.Unlock()
 	d.endOnce.Do(func() { close(d.ended) })
-	if cmd != nil {
-		_ = sendDataSyncCommand(*cmd)
+	if drain {
+		dsManager.drainSends()
 	}
 }
 
@@ -220,6 +220,11 @@ type dataSyncReport struct {
 	Detail    string `json:"detail"`
 }
 
+type dataSyncPending struct {
+	cmd  dataSyncCommand
+	done chan error
+}
+
 type dataSyncManager struct {
 	once sync.Once
 
@@ -232,9 +237,57 @@ type dataSyncManager struct {
 	handles          map[uint64]*DataSync
 	lastNotification DataSyncNotification
 	wakeLock         bool
+	// pending serializes host sends in the exact order state changes took place
+	// under mu, without holding mu during the host send callback.
+	pending []dataSyncPending
+	sending bool
 }
 
 var dsManager dataSyncManager
+
+func (m *dataSyncManager) enqueueLocked(cmd dataSyncCommand, wantResult bool) (done chan error, drain bool) {
+	if wantResult {
+		done = make(chan error, 1)
+	}
+	m.pending = append(m.pending, dataSyncPending{cmd: cmd, done: done})
+	if !m.sending {
+		m.sending = true
+		drain = true
+	}
+	return done, drain
+}
+
+func (m *dataSyncManager) drainSends() {
+	for {
+		m.mu.Lock()
+		if len(m.pending) == 0 {
+			m.sending = false
+			m.mu.Unlock()
+			return
+		}
+		item := m.pending[0]
+		m.pending[0] = dataSyncPending{}
+		m.pending = m.pending[1:]
+		if len(m.pending) == 0 {
+			m.pending = nil
+		}
+		m.mu.Unlock()
+
+		err := sendDataSyncCommand(item.cmd)
+		if item.done != nil {
+			item.done <- err
+		}
+	}
+}
+
+func (m *dataSyncManager) enqueueAndSend(cmd dataSyncCommand) {
+	m.mu.Lock()
+	_, drain := m.enqueueLocked(cmd, false)
+	m.mu.Unlock()
+	if drain {
+		m.drainSends()
+	}
+}
 
 func (m *dataSyncManager) anyWakeLockLocked() bool {
 	for _, h := range m.handles {
@@ -326,13 +379,14 @@ func StartDataSync(opts DataSyncOptions) (*DataSync, error) {
 			dsManager.wakeLock = true
 			needUpdate = true
 		}
-		var cmd dataSyncCommand
+		var drain bool
 		if needUpdate {
-			cmd = dsNotificationCommand("update", dsManager.sessionID, dsManager.lastNotification, dsManager.wakeLock)
+			cmd := dsNotificationCommand("update", dsManager.sessionID, dsManager.lastNotification, dsManager.wakeLock)
+			_, drain = dsManager.enqueueLocked(cmd, false)
 		}
 		dsManager.mu.Unlock()
-		if needUpdate {
-			_ = sendDataSyncCommand(cmd)
+		if drain {
+			dsManager.drainSends()
 		}
 		return h, nil
 
@@ -353,7 +407,7 @@ func StartDataSync(opts DataSyncOptions) (*DataSync, error) {
 		if attempt.err != nil {
 			return nil, attempt.err
 		}
-		var cmd *dataSyncCommand
+		var drain bool
 		dsManager.mu.Lock()
 		if dsManager.state == dsRunning && dsManager.sessionID == sid && dsManager.handles[hid] == h {
 			needUpdate := false
@@ -367,12 +421,12 @@ func StartDataSync(opts DataSyncOptions) (*DataSync, error) {
 			}
 			if needUpdate {
 				c := dsNotificationCommand("update", sid, dsManager.lastNotification, dsManager.wakeLock)
-				cmd = &c
+				_, drain = dsManager.enqueueLocked(c, false)
 			}
 		}
 		dsManager.mu.Unlock()
-		if cmd != nil {
-			_ = sendDataSyncCommand(*cmd)
+		if drain {
+			dsManager.drainSends()
 		}
 		return h, nil
 
@@ -393,9 +447,13 @@ func StartDataSync(opts DataSyncOptions) (*DataSync, error) {
 		dsManager.wakeLock = opts.WakeLock
 		dsManager.handles[hid] = h
 		cmd := dsNotificationCommand("start", sid, opts.Notification, opts.WakeLock)
+		sendDone, drain := dsManager.enqueueLocked(cmd, true)
 		dsManager.mu.Unlock()
 
-		if err := sendDataSyncCommand(cmd); err != nil {
+		if drain {
+			dsManager.drainSends()
+		}
+		if err := <-sendDone; err != nil {
 			failDataSyncStart(sid, attempt, err)
 			return nil, err
 		}
@@ -436,17 +494,25 @@ func hearDataSync(data []byte) {
 	if data == nil {
 		var attempt *dataSyncStart
 		var active []*DataSync
+		var dropped []dataSyncPending
 		dsManager.mu.Lock()
 		dsManager.supported = false
 		dsManager.state = dsIdle
 		dsManager.wakeLock = false
 		attempt = dsManager.start
 		dsManager.start = nil
+		dropped = dsManager.pending
+		dsManager.pending = nil
 		for id, h := range dsManager.handles {
 			delete(dsManager.handles, id)
 			active = append(active, h)
 		}
 		dsManager.mu.Unlock()
+		for _, item := range dropped {
+			if item.done != nil {
+				item.done <- ErrDataSyncUnavailable
+			}
+		}
 		if attempt != nil {
 			attempt.err = ErrDataSyncUnavailable
 			close(attempt.done)
@@ -493,6 +559,7 @@ func hearDataSync(data []byte) {
 	case "timeout":
 		var handles []*DataSync
 		var attempt *dataSyncStart
+		var drain bool
 		dsManager.mu.Lock()
 		if dsManager.sessionID == m.ID && dsManager.state != dsIdle {
 			dsManager.state = dsIdle
@@ -504,13 +571,18 @@ func hearDataSync(data []byte) {
 				handles = append(handles, h)
 			}
 		}
+		if len(handles) == 0 {
+			_, drain = dsManager.enqueueLocked(dataSyncCommand{Op: "stop", ID: m.ID}, false)
+		}
 		dsManager.mu.Unlock()
 		if attempt != nil {
 			attempt.err = ErrDataSyncTimedOut
 			close(attempt.done)
 		}
 		if len(handles) == 0 {
-			_ = sendDataSyncCommand(dataSyncCommand{Op: "stop", ID: m.ID})
+			if drain {
+				dsManager.drainSends()
+			}
 			return
 		}
 		for _, h := range handles {
@@ -526,7 +598,7 @@ func hearDataSync(data []byte) {
 				}
 				h.endOnce.Do(func() { close(h.ended) })
 			}
-			_ = sendDataSyncCommand(dataSyncCommand{Op: "stop", ID: sid})
+			dsManager.enqueueAndSend(dataSyncCommand{Op: "stop", ID: sid})
 		}(m.ID, handles)
 
 	case "ended":

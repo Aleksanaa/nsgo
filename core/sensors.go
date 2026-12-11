@@ -68,6 +68,7 @@ type SensorStream struct {
 	permission           func(driver.SensorGrant)
 	onError              func(error)
 	stopped, paused, gap bool
+	cleanup              *cleanup
 	stopEffect           func()
 	stopTimer            func() bool
 	remaining            time.Duration
@@ -208,7 +209,7 @@ func (cx *Scope) newSensor(r driver.SensorRequest) (*SensorStream, error) {
 		t.sensors = map[uint32]*SensorStream{}
 	}
 	t.sensors[s.id] = s
-	s.owner.addCleanup(s.Stop)
+	s.cleanup = s.owner.addCleanup(s.Stop)
 	return s, nil
 }
 
@@ -264,6 +265,10 @@ func (s *SensorStream) Stop() {
 		return
 	}
 	s.stopped = true
+	if s.cleanup != nil {
+		s.cleanup.remove()
+		s.cleanup = nil
+	}
 	delete(s.tree.sensors, s.id)
 	if s.stopEffect != nil {
 		s.stopEffect()

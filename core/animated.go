@@ -1,6 +1,9 @@
 package core
 
 import (
+	goruntime "runtime"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -261,22 +264,39 @@ func AtFrameRate(a *Animation, rate float64) *Animation {
 
 // AnimationRun is an animation StartAnimation runs on the platform, or a Tween.
 type AnimationRun struct {
-	t     *Tree
-	id    uint32 // 0 for a tween reduced motion ended at once, which the platform never ran
-	ended bool
+	t         *Tree
+	id        uint32 // 0 for a tween reduced motion ended at once, which the platform never ran
+	ended     bool
+	noDone    bool
+	cleanup   *cleanup
+	gcCleanup goruntime.Cleanup
+	forgotten *atomic.Bool
 	// halt stops a tween's frames; rewind gives its update its from again.
 	halt, rewind func()
+	// release frees a hidden node (such as Tween's) once the run ends.
+	release func()
 }
 
 // Stop ends the run where its values are, unfinished.
 func (r *AnimationRun) Stop() {
 	if !r.ended {
 		r.ended = true
+		if r.cleanup != nil {
+			r.cleanup.remove()
+			r.cleanup = nil
+		}
 		if r.halt != nil {
 			r.halt()
 		}
 		if r.id != 0 {
+			if r.noDone {
+				delete(r.t.anim.waits, r.id)
+			}
 			r.t.anim.add(driver.AnimationOp{Kind: driver.AnimStop, ID: r.id})
+		}
+		if r.release != nil {
+			r.release()
+			r.release = nil
 		}
 	}
 }
@@ -284,6 +304,10 @@ func (r *AnimationRun) Stop() {
 // Reset ends the run, unfinished if it still runs, and puts the values it moves back where they were as it started.
 func (r *AnimationRun) Reset() {
 	r.ended = true
+	if r.cleanup != nil {
+		r.cleanup.remove()
+		r.cleanup = nil
+	}
 	if r.halt != nil {
 		r.halt()
 	}
@@ -291,8 +315,48 @@ func (r *AnimationRun) Reset() {
 		r.rewind()
 	}
 	if r.id != 0 {
+		if r.noDone {
+			delete(r.t.anim.waits, r.id)
+		}
 		r.t.anim.add(driver.AnimationOp{Kind: driver.AnimReset, ID: r.id})
 	}
+	if r.release != nil {
+		r.release()
+		r.release = nil
+	}
+}
+
+func (r *AnimationRun) forget() {
+	if r.id == 0 || r.forgotten == nil {
+		return
+	}
+	r.gcCleanup.Stop()
+	if r.forgotten.CompareAndSwap(false, true) && !r.t.root.Disposed() {
+		r.t.anim.add(driver.AnimationOp{Kind: driver.AnimForgetRun, ID: r.id})
+	}
+}
+
+type animForget struct {
+	t    *Tree
+	id   uint32
+	done *atomic.Bool
+}
+
+func forgetAnimRun(f animForget) {
+	if !f.done.CompareAndSwap(false, true) || f.t.root.Disposed() {
+		return
+	}
+	if f.t.rt.post != nil {
+		f.t.root.Post(func() {
+			if !f.t.root.Disposed() {
+				f.t.anim.add(driver.AnimationOp{Kind: driver.AnimForgetRun, ID: f.id})
+			}
+		})
+		return
+	}
+	f.t.anim.forgetMu.Lock()
+	f.t.anim.forgotten = append(f.t.anim.forgotten, f.id)
+	f.t.anim.forgetMu.Unlock()
 }
 
 // StartAnimation runs a on the platform and calls done, if not nil,
@@ -314,7 +378,21 @@ func (cx *Scope) Tween(from, to float64, c TimingConfig, update func(float64), d
 		return &AnimationRun{t: cx.tree(), ended: true, rewind: func() { update(from) }}
 	}
 	// The platform runs a Timing of a value nothing shows for the step's sake, and its end gives update to; the frames between are Go's.
-	a := Timing(NewAnimatedValue(cx, from), to, c)
+	t := cx.tree()
+	v := &AnimatedValue{animNode{t: t, id: t.anim.node()}}
+	t.anim.add(driver.AnimationOp{Kind: driver.AnimCreateValue, Node: v.id, Value: from})
+	valCleanup := t.anim.own(cx, &v.animNode)
+	releaseVal := func() {
+		if valCleanup == nil {
+			return
+		}
+		valCleanup.remove()
+		valCleanup = nil
+		if !t.root.Disposed() {
+			t.anim.add(driver.AnimationOp{Kind: driver.AnimRelease, Node: v.id})
+		}
+	}
+	a := Timing(v, to, c)
 	var halt func()
 	run := cx.StartAnimation(a, func(finished bool) {
 		halt()
@@ -330,6 +408,11 @@ func (cx *Scope) Tween(from, to float64, c TimingConfig, update func(float64), d
 	})
 	run.halt = halt
 	run.rewind = func() { update(from) }
+	if run.ended {
+		releaseVal()
+	} else {
+		run.release = releaseVal
+	}
 	return run
 }
 
@@ -337,19 +420,31 @@ func (cx *Scope) Tween(from, to float64, c TimingConfig, update func(float64), d
 // again, which tests need not wait for.
 func (cx *Scope) startAnimation(a *Animation, done func(finished bool), endless bool) *AnimationRun {
 	t := cx.tree()
-	r := &AnimationRun{t: t}
+	forgotten := &atomic.Bool{}
+	r := &AnimationRun{t: t, noDone: done == nil, forgotten: forgotten}
 	reported := false
 	r.id = t.anim.wait(cx, func(e driver.Event) {
 		r.ended = true
+		if r.cleanup != nil {
+			r.cleanup.remove()
+			r.cleanup = nil
+		}
+		if r.release != nil {
+			r.release()
+			r.release = nil
+		}
 		if done != nil && !reported {
 			reported = true
 			done(e.Finished)
 		}
 	})
 	t.anim.add(driver.AnimationOp{Kind: driver.AnimStart, ID: r.id, Animation: a, Endless: endless})
-	cx.current().addCleanup(func() {
+	r.gcCleanup = goruntime.AddCleanup(r, forgetAnimRun, animForget{t: t, id: r.id, done: forgotten})
+	r.cleanup = cx.current().addCleanup(func() {
+		r.cleanup = nil
+		delete(t.anim.waits, r.id)
 		r.Stop()
-		t.anim.add(driver.AnimationOp{Kind: driver.AnimForgetRun, ID: r.id})
+		r.forget()
 	})
 	return r
 }
@@ -420,6 +515,8 @@ type animations struct {
 	nodes, requests uint32
 	ops             []driver.AnimationOp
 	waits           map[uint32]animWait
+	forgetMu        sync.Mutex
+	forgotten       []uint32
 }
 
 type animWait struct {
@@ -435,8 +532,8 @@ func (a *animations) add(o driver.AnimationOp) {
 }
 
 // own releases n when cx goes.
-func (a *animations) own(cx *Scope, n *animNode) {
-	cx.current().addCleanup(func() {
+func (a *animations) own(cx *Scope, n *animNode) *cleanup {
+	return cx.current().addCleanup(func() {
 		if a.t.root.Disposed() {
 			return
 		}
@@ -483,6 +580,13 @@ func (t *Tree) animationEvent(ev driver.Event) {
 
 // emitAnimation sends the views' bindings and the graph's changes.
 func (t *Tree) emitAnimation() {
+	t.anim.forgetMu.Lock()
+	forgotten := t.anim.forgotten
+	t.anim.forgotten = nil
+	t.anim.forgetMu.Unlock()
+	for _, id := range forgotten {
+		t.anim.ops = append(t.anim.ops, driver.AnimationOp{Kind: driver.AnimForgetRun, ID: id})
+	}
 	if len(t.anim.ops) == 0 {
 		return
 	}

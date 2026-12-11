@@ -309,17 +309,37 @@ func (s *Store) unwatch(w *storageWatch) {
 type storageWatch struct {
 	rt   *runtime
 	post func(StorageChange)
-	keys map[string]*Signal[uint64]
+	keys map[string]*storageKeyWatch
 	all  *Signal[uint64]
 }
 
-func (w *storageWatch) key(k string) *Signal[uint64] {
-	s := w.keys[k]
-	if s == nil {
-		s = &Signal[uint64]{rt: w.rt, equal: func(a, b uint64) bool { return a == b }}
-		w.keys[k] = s
+type storageKeyWatch struct {
+	ver     *Signal[uint64]
+	readers int
+}
+
+// track subscribes the running computation, if any, to changes of k, and drops
+// the key's signal once every reader has been disposed or rerun without reading it.
+func (w *storageWatch) track(k string) {
+	reader := w.rt.observer
+	if reader == nil || reader.Disposed() {
+		return
 	}
-	return s
+	e := w.keys[k]
+	if e == nil {
+		e = &storageKeyWatch{
+			ver: &Signal[uint64]{rt: w.rt, equal: func(a, b uint64) bool { return a == b }},
+		}
+		w.keys[k] = e
+	}
+	e.readers++
+	// The reader's cleanups run as it runs again or goes, so a key nothing reads leaves the map.
+	reader.addCleanup(func() {
+		if e.readers--; e.readers == 0 && w.keys[k] == e {
+			delete(w.keys, k)
+		}
+	})
+	e.ver.Get()
 }
 
 // changed bumps the signals c affects; it runs on the watching graph.
@@ -327,12 +347,14 @@ func (w *storageWatch) changed(c StorageChange) {
 	w.rt.root.Batch(func() {
 		w.all.Update(func(n uint64) uint64 { return n + 1 })
 		if c.Op == StorageClear {
-			for _, s := range w.keys {
-				s.Update(func(n uint64) uint64 { return n + 1 })
+			for _, e := range w.keys {
+				e.ver.Update(func(n uint64) uint64 { return n + 1 })
 			}
 			return
 		}
-		w.key(c.Key).Update(func(n uint64) uint64 { return n + 1 })
+		if e := w.keys[c.Key]; e != nil {
+			e.ver.Update(func(n uint64) uint64 { return n + 1 })
+		}
 	})
 }
 
@@ -341,8 +363,8 @@ func (w *storageWatch) removed(keys []string) {
 	w.rt.root.Batch(func() {
 		w.all.Update(func(n uint64) uint64 { return n + 1 })
 		for _, k := range keys {
-			if sig := w.keys[k]; sig != nil {
-				sig.Update(func(n uint64) uint64 { return n + 1 })
+			if e := w.keys[k]; e != nil {
+				e.ver.Update(func(n uint64) uint64 { return n + 1 })
 			}
 		}
 	})
@@ -450,7 +472,7 @@ func (cx *Scope) Storage() Storage {
 		if rt.store == nil {
 			rt.store = NewStore(nil)
 		}
-		w := &storageWatch{rt: rt, keys: map[string]*Signal[uint64]{}}
+		w := &storageWatch{rt: rt, keys: map[string]*storageKeyWatch{}}
 		w.all = &Signal[uint64]{rt: rt, equal: func(a, b uint64) bool { return a == b }}
 		if rt.post != nil {
 			w.post = func(c StorageChange) { rt.root.Post(func() { w.changed(c) }) }
@@ -495,7 +517,7 @@ func (s Storage) GetItem(key string) (string, bool) {
 		return "", false
 	}
 	key = s.part.prefix + key
-	s.watch.key(key).Get()
+	s.watch.track(key)
 	return s.store.get(key)
 }
 

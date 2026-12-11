@@ -861,3 +861,76 @@ func TestAudioPlayerPauseReason(t *testing.T) {
 		t.Fatalf("OnPause reasons = %v, want %v", reasons, want)
 	}
 }
+
+func TestAudioObservedRemovesClosedWindowTrees(t *testing.T) {
+	var mainCx *Scope
+	w := newWindows(t, func(app *Scope) {
+		app.SetShutdownMode(ShutdownOnExplicit)
+		app.SetMainView(func(cx *Scope) Node {
+			mainCx = cx
+			return View{}
+		})
+	})
+	w.app.SetEnvironment(Environment{Audio: true})
+	mainCx.tree().SetEnvironment(Environment{Audio: true})
+	w.commit()
+
+	// Observe on the main window first so we verify main stays while closed secondary windows leave.
+	_ = mainCx.AudioAllowed()
+	w.commit()
+
+	win := mainCx.OpenWindow(WindowOptions{Title: "Doc"}, func(cx *Scope) Node {
+		_ = cx.AudioAllowed()
+		cx.OnAudioInterruption(func(AudioInterruption) {})
+		return View{}
+	})
+	winTree := win.t
+	st := w.root.rt.audioState()
+	if !st.observed[winTree] {
+		t.Fatal("opened window tree not recorded in audioState.observed")
+	}
+	if len(st.observed) != 2 {
+		t.Fatalf("len(observed) = %d while 2 windows open, want 2", len(st.observed))
+	}
+
+	win.Close()
+	if st.observed[winTree] {
+		t.Fatal("closed window tree still present in audioState.observed")
+	}
+	if len(st.observed) != 1 || !st.observed[mainCx.tree()] {
+		t.Fatalf("len(observed) = %d after closing window, want only main tree", len(st.observed))
+	}
+
+	// Repeatedly opening and closing windows using audio observation, mono, sounds and players
+	// must keep all per-tree maps bounded by open surfaces.
+	mainCx.SetAudioMonoOutput(true)
+	for i := range 50 {
+		sec := mainCx.OpenWindow(WindowOptions{Title: fmt.Sprintf("Win %d", i)}, func(cx *Scope) Node {
+			cx.tree().SetEnvironment(Environment{Audio: true})
+			_ = cx.AudioAllowed()
+			_ = cx.OtherAudioPlaying()
+			cx.OnAudioInterruption(func(AudioInterruption) {})
+			cx.OnAudioRouteChange(func(AudioRouteChange) {})
+			cx.LoadSound(AudioSource{URI: fmt.Sprintf("asset:click-%d.wav", i)}, nil)
+			p := cx.NewAudioPlayer(AudioSource{URI: fmt.Sprintf("asset:track-%d.mp3", i)}, AudioPlayerOptions{})
+			p.Preload()
+			return View{}
+		})
+		sec.Close()
+	}
+
+	if len(st.observed) != 1 {
+		t.Fatalf("len(observed) = %d after 50 open/close cycles, want 1", len(st.observed))
+	}
+	if len(st.monoTrees) != 1 {
+		t.Fatalf("len(monoTrees) = %d after 50 open/close cycles, want 1", len(st.monoTrees))
+	}
+	if len(st.buffers) != 0 || len(st.sounds) != 0 || len(st.players) != 0 {
+		t.Fatalf("audio buffers=%d sounds=%d players=%d after closing all secondary windows, want all 0",
+			len(st.buffers), len(st.sounds), len(st.players))
+	}
+	if len(st.interruptions) != 0 || len(st.routeChanges) != 0 {
+		t.Fatalf("audio handlers interruptions=%d routeChanges=%d after closing all secondary windows, want 0",
+			len(st.interruptions), len(st.routeChanges))
+	}
+}

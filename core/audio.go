@@ -306,7 +306,7 @@ func (cx *Scope) SetAudioMonoOutput(on bool) {
 }
 
 func (st *audioState) syncMono(t *Tree) {
-	if t == nil {
+	if t == nil || t.root.Disposed() {
 		return
 	}
 	on := st.mono.Load()
@@ -324,6 +324,9 @@ func (st *audioState) syncMono(t *Tree) {
 }
 
 func (st *audioState) sendMono(t *Tree, on bool) {
+	if t == nil || t.root.Disposed() {
+		return
+	}
 	if st.monoTrees == nil {
 		st.monoTrees = map[*Tree]bool{}
 	}
@@ -365,7 +368,7 @@ func (rt *runtime) audioState() *audioState {
 
 func (cx *Scope) observeAudio() {
 	t := cx.tree()
-	if t == nil {
+	if t == nil || t.root.Disposed() {
 		return
 	}
 	st := cx.rt.audioState()
@@ -373,6 +376,7 @@ func (cx *Scope) observeAudio() {
 		return
 	}
 	st.observed[t] = true
+	t.root.addCleanup(func() { delete(st.observed, t) })
 	enableService(t, driver.AudioEnabler.EnableAudio)
 	t.sendAudio(0, driver.AudioRequest{Command: driver.AudioObserve})
 }

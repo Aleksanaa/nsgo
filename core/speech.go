@@ -52,13 +52,14 @@ type SpeechOptions struct {
 
 // SpeechSession is speech being recognized, from the microphone.
 type SpeechSession struct {
-	rt    *runtime
-	tree  *Tree
-	owner *Scope
-	id    uint32
-	opts  SpeechOptions
-	text  string
-	ended bool
+	rt      *runtime
+	tree    *Tree
+	owner   *Scope
+	id      uint32
+	opts    SpeechOptions
+	text    string
+	ended   bool
+	cleanup *cleanup
 }
 
 // StartSpeech recognizes what the user says, one session at a time: a
@@ -79,7 +80,10 @@ func (cx *Scope) StartSpeech(opts SpeechOptions) (*SpeechSession, error) {
 	t.alertID++
 	s := &SpeechSession{rt: rt, tree: t, owner: cx.current(), id: t.alertID, opts: opts}
 	rt.speech = s
-	s.owner.addCleanup(s.Abort)
+	s.cleanup = s.owner.addCleanup(s.Abort)
+	if s.ended {
+		return s, nil
+	}
 	if !Untracked(cx, cx.Env().CanRecognizeSpeech) {
 		cx.Post(func() { s.end(driver.SpeechEvent{Phase: driver.SpeechEnded, Error: driver.SpeechUnavailable}) })
 		return s, nil
@@ -148,6 +152,10 @@ func (s *SpeechSession) end(report driver.SpeechEvent) {
 		return
 	}
 	s.ended = true
+	if s.cleanup != nil {
+		s.cleanup.remove()
+		s.cleanup = nil
+	}
 	if s.rt.speech == s {
 		s.rt.speech = nil
 	}

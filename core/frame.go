@@ -205,6 +205,7 @@ func (cx *Scope) animate(delay, d time.Duration, easing Easing, step func(progre
 	start := cx.rt.clock.Now().Add(delay)
 	stopped := false
 	var cancel func()
+	var cl *cleanup
 	var tick func(at time.Time)
 	tick = func(at time.Time) {
 		if stopped {
@@ -218,18 +219,26 @@ func (cx *Scope) animate(delay, d time.Duration, easing Easing, step func(progre
 		if d > 0 {
 			x = math.Min(float64(at.Sub(start))/float64(d), 1)
 		}
+		if x >= 1 {
+			stopped = true
+			cl.remove()
+			cl = nil
+		}
 		step(easing.At(x))
-		if x < 1 {
+		if x < 1 && !stopped {
 			cancel = o.RequestAnimationFrame(tick)
 		}
 	}
 	cancel = o.RequestAnimationFrame(tick)
 	stop = func() {
 		stopped = true
+		cl.remove()
+		cl = nil
 		if cancel != nil {
 			cancel()
+			cancel = nil
 		}
 	}
-	o.addCleanup(stop)
+	cl = o.addCleanup(stop)
 	return stop
 }

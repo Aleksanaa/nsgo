@@ -28,7 +28,10 @@ func (cx *Scope) KeepAwake(reason string, opts KeepAwakeOptions) (release func()
 		Payload: &driver.KeepAwake{Reason: reason, Display: opts.Display}})
 	t.changed = true
 	var done atomic.Bool
+	var cl *cleanup
 	releaseNow := func() {
+		cl.remove()
+		cl = nil
 		if t := owner.tree(); t != nil {
 			t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemReleaseAwake, Count: id})
 			t.changed = true
@@ -42,7 +45,7 @@ func (cx *Scope) KeepAwake(reason string, opts KeepAwakeOptions) (release func()
 			}
 		})
 	}
-	owner.addCleanup(func() {
+	cl = owner.addCleanup(func() {
 		if done.CompareAndSwap(false, true) {
 			releaseNow()
 		}

@@ -42,11 +42,12 @@ type VoiceInfo = driver.Voice
 
 // utterance is text being spoken.
 type utterance struct {
-	tree  *Tree
-	owner *Scope
-	id    uint32
-	done  func(stopped bool, err error)
-	ended bool
+	tree    *Tree
+	owner   *Scope
+	id      uint32
+	done    func(stopped bool, err error)
+	ended   bool
+	cleanup *cleanup
 }
 
 // Speak speaks text aloud in voice, one utterance at a time in an engine: a new one stops the one speaking, and so do StopSpeaking and the end of the scope that spoke it. done, which may be nil, runs once, after Speak returns, when the utterance finished, with stopped when it was stopped first, or with a SpeakError when it failed. macOS, iOS, tvOS and watchOS speak with AVSpeechSynthesizer, Android with TextToSpeech, Windows with SpeechSynthesizer, Linux with speech-dispatcher and the web with speechSynthesis; elsewhere it fails with SpeakUnavailable (Env.CanSpeak). It returns an error only for a voice's Lang that is no language tag, without calling done.
@@ -82,7 +83,10 @@ func (cx *Scope) Speak(text string, voice Voice, done func(stopped bool, err err
 		return nil
 	}
 	rt.speaking = u
-	u.owner.addCleanup(u.stop)
+	u.cleanup = u.owner.addCleanup(u.stop)
+	if u.ended {
+		return nil
+	}
 	lang := voice.Lang
 	if lang == "" {
 		lang = Untracked(cx, cx.Env().Locale)
@@ -162,6 +166,10 @@ func (u *utterance) end(stopped bool, err error) {
 		return
 	}
 	u.ended = true
+	if u.cleanup != nil {
+		u.cleanup.remove()
+		u.cleanup = nil
+	}
 	if rt := u.tree.rt; rt.speaking == u {
 		rt.speaking = nil
 	}

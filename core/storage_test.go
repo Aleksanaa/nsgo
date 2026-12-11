@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -439,5 +440,108 @@ func TestStorageRejectsPartitionMarkInKeysAndNames(t *testing.T) {
 	}
 	if v, ok := sAB.GetItem("k"); !ok || v != "from-a-b" {
 		t.Fatalf("nested 'a'->'b' overwritten by 'a\\x00b': %q, %v", v, ok)
+	}
+}
+
+func TestStorageWatchKeysBounded(t *testing.T) {
+	store := NewStore(nil)
+	g1 := newGraph(store)
+	g2 := newGraph(store)
+	t.Cleanup(g1.root.Dispose)
+	t.Cleanup(g2.root.Dispose)
+
+	s1 := g1.root.Storage()
+	s2 := g2.root.Storage()
+
+	// Writing, removing, and untracked reading of thousands of distinct keys
+	// must leave storageWatch.keys empty in both the writer and other graphs.
+	const n = 2000
+	for i := range n {
+		k := fmt.Sprintf("draft/%d", i)
+		if err := s1.SetItem(k, "v"); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := s1.GetItem(k); !ok {
+			t.Fatalf("missing key %q", k)
+		}
+		s1.RemoveItem(k)
+	}
+	g2.drain()
+	if got := len(g1.root.rt.storage.keys); got != 0 {
+		t.Fatalf("writer storageWatch.keys = %d, want 0", got)
+	}
+	if got := len(g2.root.rt.storage.keys); got != 0 {
+		t.Fatalf("other graph storageWatch.keys = %d, want 0", got)
+	}
+
+	// Reactive readers keep signals only for the keys they currently read.
+	var keepVals, dropVals []string
+	stopKeep := g1.root.Effect(func() {
+		v, _ := s1.GetItem("keep")
+		keepVals = append(keepVals, v)
+	})
+	defer stopKeep()
+
+	activeKey := NewSignal(g1.root, "dyn-a")
+	var dynVals []string
+	stopDyn := g1.root.Effect(func() {
+		v, _ := s1.GetItem(activeKey.Get())
+		dynVals = append(dynVals, v)
+	})
+	defer stopDyn()
+
+	stopDrop := g2.root.Effect(func() {
+		v, _ := s2.GetItem("drop")
+		dropVals = append(dropVals, v)
+	})
+
+	if got := len(g1.root.rt.storage.keys); got != 2 {
+		t.Fatalf("g1 storageWatch.keys = %d, want 2 (keep, dyn-a)", got)
+	}
+	if got := len(g2.root.rt.storage.keys); got != 1 {
+		t.Fatalf("g2 storageWatch.keys = %d, want 1 (drop)", got)
+	}
+
+	// Reactive behaviour: set, remove, clear from same graph and cross-graph still trigger reruns.
+	_ = s1.SetItem("keep", "1")
+	_ = s2.SetItem("keep", "2")
+	g1.drain()
+	s2.RemoveItem("keep")
+	g1.drain()
+	_ = s1.SetItem("keep", "3")
+	s1.Clear()
+	g2.drain()
+
+	if want := []string{"", "1", "2", "", "3", ""}; !slices.Equal(keepVals, want) {
+		t.Fatalf("keepVals = %q, want %q", keepVals, want)
+	}
+
+	// s1.Clear() also notified g2's reader of "drop" (appending ""), then SetItem("drop", "x") notifies it again.
+	_ = s1.SetItem("drop", "x")
+	g2.drain()
+	if want := []string{"", "", "x"}; !slices.Equal(dropVals, want) {
+		t.Fatalf("dropVals = %q, want %q", dropVals, want)
+	}
+
+	// Switching activeKey drops "dyn-a" and keeps only "dyn-b" (plus "keep").
+	activeKey.Set("dyn-b")
+	if got := len(g1.root.rt.storage.keys); got != 2 {
+		t.Fatalf("g1 storageWatch.keys after switching key = %d, want 2", got)
+	}
+	if _, ok := g1.root.rt.storage.keys["dyn-a"]; ok {
+		t.Fatal("stale key dyn-a still in g1 storageWatch.keys")
+	}
+	if _, ok := g1.root.rt.storage.keys["dyn-b"]; !ok {
+		t.Fatal("active key dyn-b missing from g1 storageWatch.keys")
+	}
+	_ = s1.SetItem("dyn-b", "hello")
+	if want := []string{"", "", "", "hello"}; !slices.Equal(dynVals, want) {
+		t.Fatalf("dynVals = %q, want %q", dynVals, want)
+	}
+
+	// Disposing the last reader drops the key from storageWatch.keys.
+	stopDrop()
+	if got := len(g2.root.rt.storage.keys); got != 0 {
+		t.Fatalf("g2 storageWatch.keys after disposing reader = %d, want 0", got)
 	}
 }

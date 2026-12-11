@@ -3,7 +3,9 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -247,5 +249,189 @@ func TestDataSyncTimeoutNotifiesAndStops(t *testing.T) {
 	}
 	if h.Active() {
 		t.Error("h.Active() = true after timeout")
+	}
+}
+
+func TestDataSyncConcurrentUpdateAndStopOrder(t *testing.T) {
+	// Scenario 1: Handle B calls Update while handle A (WakeLock: true) is still active.
+	// The host blocks B's send until A calls Stop (setting wakeLock=false).
+	// Commands must still reach the host in state-change order so the final command has wakeLock=false.
+	var mu sync.Mutex
+	var cmds []dataSyncCommand
+	blockUpdate := make(chan struct{})
+	updateInSend := make(chan struct{})
+	var blockedOnce atomic.Bool
+
+	driver.ConnectDataSync(func(msg []byte) error {
+		var c dataSyncCommand
+		if err := json.Unmarshal(msg, &c); err != nil {
+			return err
+		}
+		if c.Op == "start" {
+			go func(id uint64) {
+				b, _ := json.Marshal(dataSyncReport{Type: "started", ID: id})
+				driver.ReportDataSync(b)
+			}(c.ID)
+		}
+		if c.Op == "update" && c.Body == "90%" && blockedOnce.CompareAndSwap(false, true) {
+			close(updateInSend)
+			<-blockUpdate
+		}
+		mu.Lock()
+		cmds = append(cmds, c)
+		mu.Unlock()
+		return nil
+	})
+	t.Cleanup(func() { driver.ConnectDataSync(nil) })
+
+	hA, err := StartDataSync(DataSyncOptions{
+		Notification: DataSyncNotification{Title: "Sync", Body: "start"},
+		WakeLock:     true,
+	})
+	if err != nil {
+		t.Fatalf("start hA: %v", err)
+	}
+	hB, err := StartDataSync(DataSyncOptions{})
+	if err != nil {
+		t.Fatalf("start hB: %v", err)
+	}
+
+	updateDone := make(chan struct{})
+	go func() {
+		defer close(updateDone)
+		hB.Update(DataSyncNotification{Title: "Sync", Body: "90%", Current: 90, Total: 100})
+	}()
+
+	select {
+	case <-updateInSend:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Update send to start")
+	}
+
+	// While B's send is delayed, A stops and drops WakeLock.
+	hA.Stop()
+	if hA.Active() {
+		t.Fatal("hA still active after Stop")
+	}
+
+	// Release B's delayed send; B's drain loop must now send B's update first and A's wakeLock=false update second.
+	close(blockUpdate)
+	select {
+	case <-updateDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Update to finish")
+	}
+
+	mu.Lock()
+	if len(cmds) < 3 {
+		mu.Unlock()
+		t.Fatalf("got %d commands (%+v), want at least 3", len(cmds), cmds)
+	}
+	last := cmds[len(cmds)-1]
+	prev := cmds[len(cmds)-2]
+	mu.Unlock()
+
+	if prev.Op != "update" || prev.Body != "90%" || !prev.WakeLock {
+		t.Fatalf("penultimate cmd = %+v, want update 90%% with wakeLock=true", prev)
+	}
+	if last.Op != "update" || last.Body != "90%" || last.WakeLock {
+		t.Fatalf("final cmd = %+v, want update 90%% with wakeLock=false", last)
+	}
+	hB.Stop()
+}
+
+func TestDataSyncConcurrentUpdatesAndStopsRace(t *testing.T) {
+	var mu sync.Mutex
+	var cmds []dataSyncCommand
+	var count atomic.Int64
+
+	driver.ConnectDataSync(func(msg []byte) error {
+		var c dataSyncCommand
+		if err := json.Unmarshal(msg, &c); err != nil {
+			return err
+		}
+		if c.Op == "start" {
+			go func(id uint64) {
+				b, _ := json.Marshal(dataSyncReport{Type: "started", ID: id})
+				driver.ReportDataSync(b)
+			}(c.ID)
+		}
+		if count.Add(1)%3 == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		mu.Lock()
+		cmds = append(cmds, c)
+		mu.Unlock()
+		return nil
+	})
+	t.Cleanup(func() { driver.ConnectDataSync(nil) })
+
+	keeper, err := StartDataSync(DataSyncOptions{
+		Notification: DataSyncNotification{Title: "Sync", Body: "init"},
+	})
+	if err != nil {
+		t.Fatalf("start keeper: %v", err)
+	}
+	wake1, err := StartDataSync(DataSyncOptions{WakeLock: true})
+	if err != nil {
+		t.Fatalf("start wake1: %v", err)
+	}
+	wake2, err := StartDataSync(DataSyncOptions{WakeLock: true})
+	if err != nil {
+		t.Fatalf("start wake2: %v", err)
+	}
+
+	var wg sync.WaitGroup
+	for g := range 4 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := range 25 {
+				keeper.Update(DataSyncNotification{
+					Title:   "Sync",
+					Body:    fmt.Sprintf("g%d-%d", id, i),
+					Current: int64(i),
+					Total:   25,
+				})
+			}
+		}(g)
+	}
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		time.Sleep(time.Millisecond)
+		wake1.Stop()
+	}()
+	go func() {
+		defer wg.Done()
+		time.Sleep(2 * time.Millisecond)
+		wake2.Stop()
+	}()
+	wg.Wait()
+
+	// After all concurrent Update and Stop calls finish, the host's last command
+	// must match dsManager's current notification and wakeLock=false.
+	dsManager.mu.Lock()
+	wantNotif := dsManager.lastNotification
+	wantWake := dsManager.wakeLock
+	dsManager.mu.Unlock()
+
+	mu.Lock()
+	last := cmds[len(cmds)-1]
+	mu.Unlock()
+
+	if wantWake {
+		t.Fatal("dsManager.wakeLock = true after all wake-lock handles stopped")
+	}
+	if last.Op != "update" || last.WakeLock != wantWake || last.Title != wantNotif.Title || last.Body != wantNotif.Body || last.Current != wantNotif.Current {
+		t.Fatalf("final host command = %+v, want notification=%+v wakeLock=%v", last, wantNotif, wantWake)
+	}
+
+	keeper.Stop()
+	mu.Lock()
+	finalCmd := cmds[len(cmds)-1]
+	mu.Unlock()
+	if finalCmd.Op != "stop" {
+		t.Fatalf("final command after keeper.Stop() = %+v, want stop", finalCmd)
 	}
 }
