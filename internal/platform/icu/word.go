@@ -5,6 +5,7 @@
 package icu
 
 import (
+	"math"
 	"runtime"
 	"sync"
 	"unicode/utf16"
@@ -47,7 +48,7 @@ func tokenAt(segment string, localUTF16 int) (int, int, bool) {
 			return
 		}
 		end = int(ubrkFollowing(bi, int32(localUTF16)))
-		if end <= localUTF16 {
+		if end <= localUTF16 || end > int(n) {
 			return
 		}
 		start = int(ubrkPreceding(bi, int32(end)))
@@ -82,6 +83,9 @@ func withIterator(segment string, f func(bi uintptr, n int32)) {
 		return
 	}
 	text := utf16.Encode([]rune(segment))
+	if len(text) == 0 || len(text) > math.MaxInt32 {
+		return
+	}
 	// The iterator keeps a pointer to the text until it is closed.
 	var pin runtime.Pinner
 	pin.Pin(&text[0])

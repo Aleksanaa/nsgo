@@ -61,3 +61,31 @@ func TestWordRangeDictionary(t *testing.T) {
 		t.Errorf("NextWord(%q, 4, -1) = %d, want 2", zh, got)
 	}
 }
+
+func TestWordRangeAndNextWordFallbackAndBounds(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		off  int
+		want string
+	}{
+		{"hello world", 1, "hello"},
+		{"https://git.demo.io/org/sample-tool", 12, "demo"},
+		{"don't stop", 2, "don't"},
+		{"pi=3.14", 4, "3.14"},
+		{"hello \ufffc world", 6, "\ufffc"},
+	} {
+		s, e := WordRange(tc.text, tc.off)
+		if got := utf16Slice(tc.text, s, e); got != tc.want {
+			t.Errorf("WordRange(%q, %d) = %q, want %q", tc.text, tc.off, got, tc.want)
+		}
+	}
+	if s, e := WordRange("", 0); s != 0 || e != 0 {
+		t.Errorf("WordRange empty = (%d, %d), want (0, 0)", s, e)
+	}
+	if got := NextWord("one two", 0, 1); got != 3 {
+		t.Errorf("NextWord(\"one two\", 0, +1) = %d, want 3", got)
+	}
+	if got := NextWord("one two", 7, -1); got != 4 {
+		t.Errorf("NextWord(\"one two\", 7, -1) = %d, want 4", got)
+	}
+}
