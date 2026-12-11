@@ -2,6 +2,8 @@
 
 This plan lists what NSGo may still take from NSH's 0.5.0 release (tag `v0.5.0`, `f4d68f7f`, 2026-11-11), 563 commits past 0.4.0, in the order to build it, each with tests of NSGo's own. Each item names its NSH reference and the result that finishes it. What exists is in [ARCHITECTURE.md](../ARCHITECTURE.md), and what NSGo leaves out on purpose in [NSGo and NSH](architecture/nsh.md#what-nsgo-leaves-out). Design questions that block an item are in [Open questions](../ARCHITECTURE.md#open-questions).
 
+Platform and feature priority follows [Support tiers](architecture/support-tiers.md) and [`support-tiers.yaml`](../support-tiers.yaml): core stable releases block only on **Tier 1** targets and capabilities (`macos`, `ios`, `android`, `windows`, `linux`, `web`, core engine, `base`/`ui`, and `nsgo` toolchain), while **Tier 2** hardware/credential items and **Experimental** targets (`tui`, `miniprogram`, `minigame`, `harmonyos`) and features (`gpu`, `nativeext`, `keyboard`, `screencapture`, `automation`, `miniprogram`) remain non-blocking and follow the module-extraction guidelines where practical.
+
 References are files in `nsh/docs/dev/` unless they give a path from `nsh/`, NSH's checkout beside the repository, with the section to read in brackets, or NSH's pull requests (#931) where no page describes the work. [Reading NSH's releases](architecture/nsh.md#reading-nshs-releases) says how to rebuild this plan for NSH's next release.
 
 ## Performance against NSH's baselines

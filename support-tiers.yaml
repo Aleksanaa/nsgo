@@ -1,0 +1,723 @@
+# Machine-checked platform and feature support tiers for github.com/nsgo-dev/nsgo.
+# Single source of truth for Tier 1, Tier 2, and Experimental support levels,
+# quality gates, release-blocking status, module boundaries, and ownership.
+#
+# Verified automatically by internal/moduletest/support_tiers_test.go:
+# - Must declare all 12 canonical targets matching platform-capabilities.yaml
+#   and accessibility-capabilities.yaml.
+# - Tier 1/Tier 2 targets must align with platform-capabilities.yaml maturity
+#   (production) and Experimental targets with maturity (experimental).
+# - Every public library package in api-stability.yaml must belong to exactly
+#   one feature area, and feature tiers must not contradict package stability
+#   (Tier 1/Tier 2 features own only stable packages; Experimental features own
+#   only experimental packages).
+# - Every Experimental target and feature MUST declare blocks_release: false.
+# - Every Tier 1 target and feature MUST declare blocks_release: true and
+#   explicit CI, test, performance, compatibility, accessibility (for targets),
+#   and ownership commitments.
+# - Every perf_profiles entry must match perf-budgets.yaml and every profile in
+#   perf-budgets.yaml must be referenced by its target.
+# - Every referenced workflow, document, manifest, and package directory must
+#   exist in the repository.
+#
+# See docs/architecture/support-tiers.md for promotion/demotion criteria,
+# release-blocking vs non-blocking rules, and module-extraction guidelines.
+version: 1
+
+references:
+  api_stability: api-stability.yaml
+  platform_capabilities: platform-capabilities.yaml
+  accessibility_capabilities: accessibility-capabilities.yaml
+  perf_budgets: perf-budgets.yaml
+  architecture_doc: ARCHITECTURE.md
+  support_tiers_doc: docs/architecture/support-tiers.md
+  roadmap_doc: docs/roadmap.md
+
+tiers:
+  tier1:
+    label: Tier 1
+    summary: Core platforms and foundational UI capabilities that define NSGo's stable release quality bar.
+    blocks_release: true
+    gates:
+      ci: Required build, vet, formatting, and automated test jobs in check.yml, test.yml, quality.yml, and release.yml must pass before merge/release.
+      testing: Headless unit suites plus automated native, simulator, emulator, or headless-browser runtime suites and nsgotest.RunBackendContract coverage.
+      performance: Tracked against NSH baselines and perf-budgets.yaml regression budgets (via tools/perfcheck and gallery perf scenarios) with no unapproved regressions.
+      compatibility: Public library packages are classified stable in api-stability.yaml and gated by tools/apidiff (no breaking changes without a ### Breaking migration note pre-1.0, strict SemVer post-1.0).
+      accessibility: Standard views and CanvasNode semantic trees are supported (or explicitly scoped as partial where OS APIs differ) in accessibility-capabilities.yaml with automated tests and release-gate screen-reader checklist tracking.
+      maintenance: Owned by core-maintainers with release-blocking bug triage, security fixes, and Go floor upgrades.
+    promotion_criteria: >
+      Tier 2 target or feature reaches sustained CI pass stability on main and
+      release runs, passes nsgotest.RunBackendContract across its supported
+      capability domains, publishes stable APIs (no Experimental: doc marker),
+      establishes performance baseline coverage, and has committed core-maintainer ownership.
+    demotion_criteria: >
+      Repeated CI breakage left unfixed across a minor release cycle, loss of
+      maintainer ownership, broken toolchain availability on macOS/CI runners,
+      or unmitigated contract regressions may demote a Tier 1 target or feature
+      to Tier 2 via a changelog-documented governance decision.
+
+  tier2:
+    label: Tier 2
+    summary: Supported secondary platforms and domain feature suites with stable Go APIs, bounded host subsets, or external runtime/credential dependencies.
+    blocks_release: false
+    gates:
+      ci: Cross-target build and vet in check.yml (merge queue and release) plus headless unit/logic tests; simulator or optional runtime jobs run when available without blocking core releases on host-specific gaps.
+      testing: Full headless unit and contract-model tests plus targeted simulator/mock-host tests where CI runners support them; physical device or external credential acceptance is tracked in docs/roadmap.md.
+      performance: Best-effort efficiency aligned with core engine optimizations; standalone hardware perf-budgets.yaml profiles are optional.
+      compatibility: Public library packages are classified stable in api-stability.yaml and gated by tools/apidiff; non-participating targets return deterministic ErrUnsupported or no-op fallbacks per platform-capabilities.yaml.
+      accessibility: Standard host accessibility semantics where the OS exposes them; unsupported surfaces (such as CanvasNode on watchOS) declare deterministic degraded behavior in accessibility-capabilities.yaml.
+      maintenance: Maintained by core-maintainers or designated area maintainers; regressions are fixed in follow-up patch/minor releases rather than blocking core stable releases.
+    promotion_criteria: >
+      Experimental target or feature stabilizes its public Go API (removing the
+      Experimental: doc marker in api-stability.yaml), demonstrates clean
+      build/vet across merge queue checks, documents all intentional capability
+      boundaries and fallbacks in platform-capabilities.yaml, and names a maintainer owner.
+    demotion_criteria: >
+      Unmaintained build breakage or API instability across two minor releases
+      demotes a Tier 2 target or feature back to Experimental (or external extraction).
+
+  experimental:
+    label: Experimental
+    summary: Early-stage platforms, host bridges, and rapidly evolving APIs that iterate freely and NEVER block core stable releases.
+    blocks_release: false
+    gates:
+      ci: Best-effort compilation/vet and pure-Go or host-independent Wasm/unit smoke checks; must never require proprietary vendor IDEs, closed emulators, or physical hardware to pass core CI or release.yml.
+      testing: Pure-Go logic, wire-protocol, or stand-in host tests; real vendor DevTools, emulator, or hardware runs remain advisory and tracked in docs/roadmap.md.
+      performance: No release-blocking performance budget; profiling and host bridge optimization proceed opportunistically.
+      compatibility: "Public packages carry an Experimental: doc marker in api-stability.yaml and may change or break without deprecation windows; target backends declare maturity experimental in platform-capabilities.yaml."
+      accessibility: Best-effort mapping or explicit fallback/unsupported declarations in accessibility-capabilities.yaml; never panics or corrupts sibling semantics.
+      maintenance: Best-effort community or feature-owner maintenance; flaky or broken experimental jobs are quarantined rather than delaying core releases.
+    promotion_criteria: >
+      Demonstrates reproducible build and automated host/smoke tests in CI without
+      proprietary manual steps, resolves open architecture questions, stabilizes
+      its public Go API, and secures maintainer commitment for Tier 2.
+    demotion_criteria: >
+      Stale experimental targets or features with no active maintainer or viable
+      path to Tier 2 may be extracted to a companion repository or archived after
+      a release note notice.
+
+targets:
+  macos:
+    tier: tier1
+    blocks_release: true
+    package: internal/platform/macos
+    owner: core-maintainers
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+      - .github/workflows/release.yml
+    ci_gate: Vetted on Linux (macos_arm64 on PRs, macos_x64 in merge queue/release) and tested natively on macOS runners (apple, apple-window, apple-stress).
+    test_gate: Full headless suites, native AppKit/Core Animation unit tests, live-window input/screenshot tests, stress loops, and nsgotest.RunBackendContract.
+    perf_gate: Gallery DataTable, NavStack, and Animations scenarios measured at 120 Hz against NSH baselines (docs/architecture/performance.md).
+    perf_profiles: []
+    compat_gate: All stable public packages in api-stability.yaml plus apple and desktop packages; purego/ObjC runtime with CGO_ENABLED=0.
+    a11y_gate: Full NSAccessibility standard views and CanvasNode semantic tree with automated tests; VoiceOver hardware checklist tracked in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/accessibility.md
+      - docs/architecture/performance.md
+    notes: Primary Apple desktop platform and developer host for building every non-x86_64-emulator target.
+
+  ios:
+    tier: tier1
+    blocks_release: true
+    package: internal/platform/ios
+    owner: core-maintainers
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+      - .github/workflows/release.yml
+    ci_gate: Vetted on macOS runners (ios, ios_simulator) in merge queue/release and tested in iPhone and iPad simulators (apple-simulator-iphone, apple-simulator-ipad-watch, apple-simulator).
+    test_gate: Automated iOS simulator suites, UIKit native/logic tests, App Clip simulator checks, and nsgotest.RunBackendContract.
+    perf_gate: Gallery DataTable, NavStack, and scrolling scenarios tracked against NSH iOS simulator and device baselines.
+    perf_profiles: []
+    compat_gate: All stable public packages in api-stability.yaml plus apple and mobile packages; Xcode-linked Go binary and embedded framework export.
+    a11y_gate: Full UIAccessibility standard views and CanvasNode semantic tree with automated logic/native tests; VoiceOver hardware checklist tracked in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/accessibility.md
+      - docs/architecture/embedding.md
+    notes: Primary Apple mobile platform covering iPhone, iPad, and App Clips.
+
+  android:
+    tier: tier1
+    blocks_release: true
+    package: internal/platform/android
+    owner: core-maintainers
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+      - .github/workflows/release.yml
+      - .github/workflows/android-runtime.yml
+    ci_gate: Cross-vetted (android_arm64 plus nsgodev,nsgoandroidhost), Java runtime parity verified against committed classes.dex/classes.jar in release.yml, and tested on API 35 emulators (android-emulator-a/b/c).
+    test_gate: Go wire-protocol tests, Android JVM host runtime tests, multi-shard API 35 emulator suites, and nsgotest.RunBackendContract.
+    perf_gate: Regression budgets in perf-budgets.yaml (android-emulator-60hz, android-device-60hz, android-device-120hz) verified via tools/perfcheck and FrameTimeline/gfxinfo ingestion.
+    perf_profiles:
+      - android-emulator-60hz
+      - android-device-60hz
+      - android-device-120hz
+    compat_gate: All stable public packages in api-stability.yaml plus mobile package; Go arm64 binary with prebuilt Java runtime and dual-ABI AAB packaging.
+    a11y_gate: Full Android AccessibilityNodeInfo standard views and CanvasNode virtual accessibility provider in classes.dex; TalkBack hardware checklist tracked in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/accessibility.md
+      - docs/architecture/android-lifecycle.md
+      - docs/architecture/performance.md
+    notes: Primary Android mobile platform with prebuilt Java runtime rebuilt from main on release.
+
+  windows:
+    tier: tier1
+    blocks_release: true
+    package: internal/platform/windows
+    owner: core-maintainers
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+      - .github/workflows/release.yml
+    ci_gate: Cross-vetted on Linux (windows_x64 on PRs, windows_arm64 in merge queue/release) and tested natively on Windows runners (windows job in test.yml).
+    test_gate: Native Win32/Direct2D/DirectWrite/UIA window, input, service, pixel, COM pinning, and nsgotest.RunBackendContract suites.
+    perf_gate: Regression budgets in perf-budgets.yaml (windows-dwm-60hz, windows-dwm-high-hz) verified via tools/perfcheck.
+    perf_profiles:
+      - windows-dwm-60hz
+      - windows-dwm-high-hz
+    compat_gate: All stable public packages in api-stability.yaml plus desktop package; pure syscall/COM backend without a C toolchain.
+    a11y_gate: Win32 UI Automation standard views and CanvasNode child providers (CanvasActionScroll/Dismiss documented partial) with automated tests; Narrator/NVDA checklist tracked in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/accessibility.md
+      - docs/architecture/performance.md
+    notes: Primary Windows desktop platform (x64 and arm64) with Go-native installer and Authenticode/MSIX signing.
+
+  linux:
+    tier: tier1
+    blocks_release: true
+    package: internal/platform/linux
+    owner: core-maintainers
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+      - .github/workflows/release.yml
+    ci_gate: Cross-vetted on Linux (linux_x64 on PRs, linux_arm64 in merge queue/release) and tested natively on Linux runners (test and linux-gstreamer-128 jobs in test.yml).
+    test_gate: Native GTK 4/Pango/Cairo/WebKitGTK/GStreamer suites, Wayland/X11 capability checks, and nsgotest.RunBackendContract.
+    perf_gate: Regression budgets in perf-budgets.yaml (linux-gtk-60hz) verified via tools/perfcheck.
+    perf_profiles:
+      - linux-gtk-60hz
+    compat_gate: All stable public packages in api-stability.yaml plus desktop package; purego dynamic loading with no GTK build headers required.
+    a11y_gate: GTK 4 GtkAccessible/AT-SPI standard views and CanvasNode GtkAccessibleRange child widgets with automated tests; Orca checklist tracked in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/accessibility.md
+      - docs/architecture/performance.md
+    notes: Primary Linux desktop platform (x64 and arm64) supporting X11 and Wayland with explicit session capability flags.
+
+  web:
+    tier: tier1
+    blocks_release: true
+    package: internal/platform/web
+    owner: core-maintainers
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+      - .github/workflows/release.yml
+    ci_gate: Cross-vetted on Linux (web target) and tested in headless Chrome via Gallery (web) in test.yml on every PR, merge queue, and release.
+    test_gate: Headless Chrome gallery, DOM/Canvas/WebGL/WebGPU, ARIA, and nsgotest.RunBackendContract suites.
+    perf_gate: Headless Chrome gallery scenario measurements tracked against NSH web baselines; desktop-app interaction semantics enforced.
+    perf_profiles: []
+    compat_gate: All stable public packages in api-stability.yaml plus web package; GOOS=js/GOARCH=wasm with deterministic fallbacks for browser-sandboxed OS APIs.
+    a11y_gate: Full WAI-ARIA DOM standard views and CanvasNode shadow ARIA elements with automated tests; browser screen-reader checklist tracked in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/accessibility.md
+      - docs/public/en/web.md
+    notes: Primary browser WebAssembly target built with desktop-app interaction semantics.
+
+  tvos:
+    tier: tier2
+    blocks_release: false
+    package: internal/platform/ios
+    owner: core-maintainers
+    ci_workflows:
+      - .github/workflows/check.yml
+    ci_gate: Cross-vetted on macOS runners (tvos, tvos_simulator) in merge queue and release via check.yml (apple job).
+    test_gate: Shares internal/platform/ios unit/logic tests; tvOS simulator runtime tests run manually while remote CoreSimulator tvOS provisioning remains open in docs/roadmap.md.
+    perf_gate: Inherits Apple Metal/Core Animation optimizations from internal/platform/ios; no standalone perf-budgets.yaml profile.
+    perf_profiles: []
+    compat_gate: Stable Go APIs with explicit unsupported fallbacks for WebView, touch, clipboard, file pickers, camera, and speech recognition per platform-capabilities.yaml.
+    a11y_gate: Shares internal/platform/ios UIAccessibility and CanvasNode implementation plus UIKit Focus Engine for Siri Remote; VoiceOver hardware checklist tracked in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/accessibility.md
+      - docs/roadmap.md
+    notes: Secondary Apple living-room target sharing internal/platform/ios with Siri Remote focus navigation.
+
+  watchos:
+    tier: tier2
+    blocks_release: false
+    package: internal/platform/watchos
+    owner: core-maintainers
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Cross-vetted on macOS runners (watchos, watchos_simulator) in check.yml and covered by watchos_simulator smoke tests in test.yml (apple-simulator-ipad-watch).
+    test_gate: Automated watchOS simulator tests (internal/platform/watchos, deviceidentity, devtools-geometry) plus unit tests for Digital Crown and SwiftUI accessibility mapping.
+    perf_gate: Screen-sized viewport materialization in cmd/nsgo/watch/Host.swift to stay within watch memory budgets; no standalone perf-budgets.yaml profile.
+    perf_profiles: []
+    compat_gate: Stable Go APIs with explicit unsupported fallbacks for WebView, GPU/shaders, video, audio engine, clipboard/files, and native host views per platform-capabilities.yaml.
+    a11y_gate: Partial SwiftUI accessibility modifiers and Digital Crown adjustable actions; CanvasNode and announcements explicitly unsupported with deterministic no-op fallbacks in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/accessibility.md
+      - docs/roadmap.md
+    notes: Secondary Apple wearable target (arm64 Series 9 / Ultra 2 and later) hosted by cmd/nsgo/watch/Host.swift.
+
+  tui:
+    tier: experimental
+    blocks_release: false
+    package: internal/platform/tui
+    owner: platform-experimental
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Best-effort vet (tui target in check.yml) and PTY smoke test of examples/tui in test.yml; failures may be quarantined and never block core stable releases.
+    test_gate: PTY smoke test (examples/tui) and headless contract model checks; Windows console mouse/resize verification remains open in docs/roadmap.md.
+    perf_gate: No release-blocking performance budget; cell-grid redraws stay lightweight in pure Go.
+    perf_profiles: []
+    compat_gate: Experimental target (maturity experimental in platform-capabilities.yaml) under the nsgotui build tag; graphics, canvas, GPU, webview, and media APIs degrade cleanly to cell no-ops or errors.
+    a11y_gate: No native OS accessibility tree; semantic props stay valid in model/nsgotest with keyboard Tab traversal and fallback/unsupported declarations in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/terminal.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/support-tiers.md
+    notes: Experimental terminal cell-grid backend in pure Go via tcell under the nsgotui tag.
+
+  miniprogram:
+    tier: experimental
+    blocks_release: false
+    package: internal/platform/miniprogram
+    owner: platform-experimental
+    ci_workflows:
+      - .github/workflows/test.yml
+    ci_gate: Best-effort Node.js GOOS=js/GOARCH=wasm unit/bridge tests in test.yml; never requires WeChat/QQ/Alipay/Douyin DevTools and never blocks core stable releases.
+    test_gate: Stand-in JS/Wasm bridge tests for internal/platform/miniprogram and package miniprogram; real vendor DevTools and 2 MB package-budget acceptance remain manual/advisory.
+    perf_gate: No release-blocking performance budget; setData payload and Wasm binary size tracked opportunistically.
+    perf_profiles: []
+    compat_gate: Experimental target (maturity experimental in platform-capabilities.yaml) paired with experimental package miniprogram; unsupported host APIs return deterministic errors or no-ops.
+    a11y_gate: Partial host ARIA serialization via accessJSON verified by unit tests; CanvasNode and programmatic accessibility focus explicitly unsupported in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/miniprogram.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/support-tiers.md
+    notes: Experimental logic-layer WebAssembly backend for WeChat, QQ, Alipay, and Douyin mini programs.
+
+  minigame:
+    tier: experimental
+    blocks_release: false
+    package: internal/platform/miniprogram
+    owner: platform-experimental
+    ci_workflows:
+      - .github/workflows/test.yml
+    ci_gate: Best-effort Node.js GOOS=js/GOARCH=wasm tests with -tags=nsgominigame in test.yml; never requires vendor mini-game tools and never blocks core stable releases.
+    test_gate: Stand-in JS/Wasm bridge tests under nsgominigame plus examples/minigame headless tests; live WeChat/Douyin mini-game tool runs remain unverified.
+    perf_gate: No release-blocking performance budget; canvas2d/WebGL 2 frame loop tracked opportunistically.
+    perf_profiles: []
+    compat_gate: Experimental target (maturity experimental in platform-capabilities.yaml) built with nsgominigame; paired with experimental package miniprogram.
+    a11y_gate: Canvas-only host exposes no native accessibility tree; fallback/unsupported degraded behavior verified in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/miniprogram.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/support-tiers.md
+    notes: Experimental canvas/WebGL 2 mini-game backend for WeChat and Douyin built under nsgominigame.
+
+  harmonyos:
+    tier: experimental
+    blocks_release: false
+    package: internal/platform/harmonyos
+    owner: platform-experimental
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Best-effort cross-vet (harmonyos in check.yml) and Node.js GOOS=js/GOARCH=wasm bridge tests in test.yml; never requires the OpenHarmony/HarmonyOS SDK and never blocks core stable releases.
+    test_gate: Pure-Go and JS/Wasm bridge unit tests; ArkTS host rebuilds and HarmonyOS emulator/device runs remain manual/advisory in docs/roadmap.md.
+    perf_gate: No release-blocking performance budget; ArkWeb bridge batching and text-measurement caching tracked opportunistically.
+    perf_profiles: []
+    compat_gate: Experimental target (maturity experimental in platform-capabilities.yaml); ArkUI FrameNode host capabilities evolve independently without blocking core releases.
+    a11y_gate: Partial ArkUI accessibility text/description/announcement wiring verified by access_wasm_test.go; CanvasNode and focus/action callbacks explicitly unsupported in accessibility-capabilities.yaml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/harmonyos.md
+      - docs/architecture/platform-capabilities.md
+      - docs/architecture/support-tiers.md
+    notes: Experimental ArkWeb/ArkUI FrameNode backend with optional HAP signing.
+
+features:
+  core_engine:
+    tier: tier1
+    blocks_release: true
+    owner: core-maintainers
+    module_boundary: core-repo
+    packages:
+      - "."
+      - apple
+      - core
+      - desktop
+      - desktop/locales
+      - i18n
+      - icons/lucide
+      - mobile
+      - mobile/locales
+      - nsgotest
+      - web
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+      - .github/workflows/release.yml
+    ci_gate: Required formatting, layering, API diff, cross-target vet, and headless plus Tier 1 runtime suites on PRs, merge queue, and releases.
+    test_gate: Engine, layout (Taffy fixtures), reactive graph, 2D shader compiler, text preparation, services, and nsgotest.RunBackendContract suites.
+    perf_gate: Engine commit, layout, text-shaping, animation frame clock, and memory allocations gated against NSH baselines and perf-budgets.yaml.
+    compat_gate: All packages are stable in api-stability.yaml and enforced by tools/apidiff in quality.yml.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/core.md
+      - docs/architecture/api-stability.md
+      - docs/architecture/layers.md
+      - docs/architecture/shaders.md
+    notes: Foundational reactive runtime, layout, styling, 2D fragment shaders (core.Shader), Canvas, Video, WebView primitives, platform helpers, localization, icons, and testing harness.
+
+  base_and_ui_components:
+    tier: tier1
+    blocks_release: true
+    owner: core-maintainers
+    module_boundary: core-repo
+    packages:
+      - base
+      - base/datatable
+      - base/dock
+      - base/dragdrop
+      - base/locales
+      - base/plot
+      - base/textview
+      - base/textview/highlight
+      - base/textview/locales
+      - base/toast
+      - ui
+      - ui/chat
+      - ui/chat/locales
+      - ui/filepicker
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+      - .github/workflows/release.yml
+    ci_gate: Required layering, component-API, theme, gallery (headless + web + native), and API stability checks.
+    test_gate: Headless component behavior/accessibility tests across base and ui plus examples/gallery suites on Tier 1 targets.
+    perf_gate: DataTable ticking/scrolling, virtualized List variable-height fling, and NavStack transitions tracked in perf-budgets.yaml.
+    compat_gate: All packages are stable in api-stability.yaml; ui components remain thin styled wrappers over base behavior.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/components.md
+      - docs/architecture/themes.md
+      - docs/architecture/textview.md
+    notes: Built-in unstyled (base) and styled (ui) controls, navigation, popups, virtualized tables, dock, charts, markdown/HTML text view, chat, and file picker.
+
+  toolchain_and_packaging:
+    tier: tier1
+    blocks_release: true
+    owner: core-maintainers
+    module_boundary: core-repo
+    packages:
+      - project
+      - targets
+      - toolplugin
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+      - .github/workflows/release.yml
+      - .github/workflows/release-assets.yml
+    ci_gate: Required cmd/nsgo unit/integration tests, Go floor compatibility build in check.yml, and 6-platform release archive builds in release-assets.yml.
+    test_gate: Project YAML schema validation, target expansion, plugin protocol, dev-server restart, installer/signing unit tests, and moduletest checks.
+    perf_gate: Dev rebuild latency phases and packaged binary link-footprint guards (TestServiceAppLinks) monitored in tests.
+    compat_gate: project, targets, and toolplugin are stable in api-stability.yaml; CLI/nsgo.yaml breaking changes require ### Breaking notes.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/tool.md
+      - docs/architecture/api-stability.md
+    notes: Single nsgo CLI entry point, strict nsgo.yaml loader, canonical target definitions, external tool-plugin contract, desktop installers, and APK/Authenticode signing.
+
+  editors_and_workspace_views:
+    tier: tier2
+    blocks_release: false
+    owner: core-maintainers
+    module_boundary: extraction-candidate
+    packages:
+      - base/camera
+      - base/commitgraph
+      - base/diff
+      - base/editor
+      - base/flow
+      - base/richeditor
+      - base/terminal
+      - base/terminal/locales
+      - ui/commitgraph
+      - ui/diff
+      - ui/editor
+      - ui/flow
+      - ui/richeditor
+      - ui/terminal
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+    ci_gate: Vetted across targets in check.yml and covered by headless tests in test.yml; specialized host integrations (such as libghostty-vt native/Wasm builds and physical touch selection handles) do not block core releases.
+    test_gate: Headless unit, editing, diff, ProseMirror/rich-text, diagram layout, and terminal emulation tests; physical mobile touch-handle acceptance tracked in docs/roadmap.md.
+    perf_gate: Large-document editing, virtualized line rendering, and terminal cell throughput optimized opportunistically; no standalone perf-budgets.yaml profile.
+    compat_gate: All packages are stable in api-stability.yaml and checked by tools/apidiff; cleanly bounded packages remain candidates for future module extraction if dependencies diverge.
+    docs:
+      - docs/architecture/editor.md
+      - docs/architecture/richeditor.md
+      - docs/architecture/terminal.md
+      - docs/architecture/components.md
+      - docs/architecture/support-tiers.md
+    notes: Specialized workspace and developer-tool views (code editor, diff viewer, rich editor, terminal emulator, camera plane, flow diagrams, and Git commit graph).
+
+  media_and_input_devices:
+    tier: tier2
+    blocks_release: false
+    owner: core-maintainers
+    module_boundary: core-repo
+    packages:
+      - audio
+      - audio/sequence
+      - audio/stream
+      - gamepad
+      - microphone
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+    ci_gate: Cross-vetted in check.yml and tested via headless/mock/GStreamer suites (including linux-gstreamer-128 in test.yml); physical microphone, audio endpoint, camera, and controller hardware checks do not block core releases.
+    test_gate: Unit tests for audio mixing/sequencing/streaming, microphone capture contracts, gamepad layout mapping, and video/PiP/camera driver state machines.
+    perf_gate: Bounded PCM lookahead and audio-thread lock avoidance verified by unit tests; hardware audio-latency measurements tracked in docs/roadmap.md.
+    compat_gate: All packages are stable in api-stability.yaml; targets without audio/mic/camera/gamepad hardware report deterministic ErrUnsupported or Env capability flags.
+    docs:
+      - docs/architecture/audio.md
+      - docs/architecture/android-recording.md
+      - docs/architecture/native-views.md
+      - docs/architecture/picture-in-picture.md
+    notes: Audio playback/streaming/PCM sequences, microphone recording, game controllers, and platform media/camera services (video PiP, Now Playing, CameraPreview, code scan).
+
+  platform_services_and_updates:
+    tier: tier2
+    blocks_release: false
+    owner: core-maintainers
+    module_boundary: extraction-candidate
+    packages:
+      - attest
+      - attest/appattest
+      - cloud
+      - gameservices
+      - gameservices/verify
+      - updater
+      - updater/locales
+      - updater/updatekey
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+    ci_gate: Cross-vetted in check.yml and verified with nsgotest fakes and cryptographic/appcast unit tests in test.yml; live cloud/vendor sandbox flows never block core releases.
+    test_gate: Isolated per-app nsgotest fakes, server-side attestation/receipt verifiers (attest/appattest, gameservices/verify), and Sparkle/WinSparkle/appcast unit tests.
+    perf_gate: Network and I/O bound services with no frame-budget impact.
+    compat_gate: All packages are stable in api-stability.yaml; unsupported targets deterministically return ErrUnsupported.
+    docs:
+      - docs/architecture/cloud.md
+      - docs/architecture/gameservices.md
+      - docs/architecture/attest.md
+      - docs/architecture/updates.md
+    notes: Provider-neutral cloud storage, Game Center/Play Games services, App Attest/Play Integrity attestation, and app update channels.
+
+  apple_extensions_and_monetization:
+    tier: tier2
+    blocks_release: false
+    owner: core-maintainers
+    module_boundary: core-repo
+    packages:
+      - widget
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+      - .github/workflows/quality.yml
+    ci_gate: Cross-vetted in check.yml (including Apple targets on macOS) and exercised in unit and watchOS/iOS simulator smoke tests; physical StoreKit sandbox and Live Activity acceptance do not block core releases.
+    test_gate: Widget timeline serialization, Swift host/extension packaging tests, and nsgotest in-app purchase/widget tests.
+    perf_gate: Bounded widget timeline snapshots and watch viewport memory budgets; no standalone perf-budgets.yaml profile.
+    compat_gate: widget is stable in api-stability.yaml; tool-compiled Swift bridges (cmd/nsgo/widgets, cmd/nsgo/watch, cmd/nsgo/storekit) stay scoped to apps opting in via nsgo.yaml.
+    docs:
+      - docs/architecture/tool.md
+      - docs/architecture/services.md
+      - docs/roadmap.md
+    notes: macOS/iOS widgets, iOS/Android Live Activities, watchOS SwiftUI host packaging, App Clips, and StoreKit 2 in-app purchase bridge.
+
+  store_publishing_and_distribution:
+    tier: tier2
+    blocks_release: false
+    owner: core-maintainers
+    module_boundary: extraction-candidate
+    packages: []
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: CLI unit and mock-HTTP tests in cmd/nsgo run in test.yml; live uploads to App Store Connect, TestFlight, Google Play, or itch.io never block core releases.
+    test_gate: Unit tests covering store metadata sync, upload payload construction, and asset-pack packaging against local HTTP test servers.
+    perf_gate: Offline CLI packaging and upload workflows with no runtime frame budget.
+    compat_gate: CLI subcommands under cmd/nsgo (no public library package); vendor-specific publishers are candidates for toolplugin extraction.
+    docs:
+      - docs/architecture/tool.md
+      - docs/roadmap.md
+    notes: Store upload workflows (nsgo publish for TestFlight, Google Play, itch.io), text-based store listings, and store asset packs.
+
+  gpu_and_3d_surfaces:
+    tier: experimental
+    blocks_release: false
+    owner: core-maintainers
+    module_boundary: core-repo
+    packages:
+      - gpu
+      - gpu/headless
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Best-effort vet and unit/headless shader-IR tests; hardware GPU driver quirks or unimplemented backend features never block core stable releases.
+    test_gate: Shader IR (WGSL/MSL/GLSL/HLSL) compilation tests and headless GPU smoke tests where software/hardware adapters exist.
+    perf_gate: No release-blocking performance budget until gpu stabilizes to Tier 2/Tier 1.
+    compat_gate: "gpu and gpu/headless are experimental in api-stability.yaml (Experimental: doc markers) and may iterate freely before 1.0 stabilization."
+    docs:
+      - docs/architecture/gpu.md
+      - docs/architecture/shaders.md
+      - docs/architecture/support-tiers.md
+    notes: Programmable 3D GPU surfaces (KindGPU) and headless rendering; higher-level game-engine abstractions live in github.com/nsgo-dev/game.
+
+  native_extensions:
+    tier: experimental
+    blocks_release: false
+    owner: platform-experimental
+    module_boundary: extraction-candidate
+    packages:
+      - nativeext
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Cross-vetted and verified via manifest, handle-table, and lifecycle unit tests; never blocks core stable releases on host C-compiler or ABI edge cases.
+    test_gate: YAML manifest/integrity validation, handle ownership, callback scheduling, and examples/nativeext lifecycle tests.
+    perf_gate: No release-blocking performance budget; FFI dispatch overhead tracked opportunistically.
+    compat_gate: "nativeext is experimental in api-stability.yaml (Experimental: doc marker); non-desktop targets deterministically report ErrUnsupported."
+    docs:
+      - docs/architecture/native-extensions.md
+      - docs/architecture/support-tiers.md
+    notes: Versioned in-process desktop C ABI (nsgo_nativeext_entry_v1) for native desktop extensions.
+
+  keyboard_extensions:
+    tier: experimental
+    blocks_release: false
+    owner: platform-experimental
+    module_boundary: extraction-candidate
+    packages:
+      - keyboard
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Cross-vetted and verified via nsgotest.StartKeyboard and packaging unit tests; live iOS/macOS/Linux IME installation checks never block core releases.
+    test_gate: Headless session-proxy and examples/keyboard tests; Android/Windows/HarmonyOS IME hosts remain open in docs/roadmap.md.
+    perf_gate: No release-blocking performance budget while extension host coverage expands.
+    compat_gate: "keyboard is experimental in api-stability.yaml (Experimental: doc marker); unsupported targets report keyboard.ErrUnsupported."
+    docs:
+      - docs/architecture/keyboard.md
+      - docs/architecture/support-tiers.md
+    notes: System-level custom keyboard extensions and input methods (iOS keyboard-service, macOS InputMethodKit, Linux IBus).
+
+  screen_capture:
+    tier: experimental
+    blocks_release: false
+    owner: platform-experimental
+    module_boundary: extraction-candidate
+    packages:
+      - screencapture
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Cross-vetted and verified via headless nsgotest fakes; macOS screen-recording permission hardware flows never block core releases.
+    test_gate: Per-app headless fake tests in nsgotest and macOS ScreenCaptureKit unit checks; other targets report ErrUnsupported.
+    perf_gate: No release-blocking performance budget until multi-platform capture matures.
+    compat_gate: "screencapture is experimental in api-stability.yaml (Experimental: doc marker) and currently macOS 14+ only."
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/support-tiers.md
+    notes: Display/window BGRA frame streaming and H.264/HEVC recording via ScreenCaptureKit and AVAssetWriter on macOS 14+.
+
+  app_automation_mcp:
+    tier: experimental
+    blocks_release: false
+    owner: core-maintainers
+    module_boundary: core-repo
+    packages:
+      - automation
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Cross-vetted and verified via dev-agent/MCP protocol unit tests; experimental MCP tool schemas never block core stable releases.
+    test_gate: Unit and integration tests for nsgo dev -automation and nsgo mcp tool registration.
+    perf_gate: Dev-only automation transport with no production runtime frame budget.
+    compat_gate: "automation is experimental in api-stability.yaml (Experimental: doc marker) while app-defined MCP registration contracts settle."
+    docs:
+      - docs/architecture/tool.md
+      - docs/architecture/support-tiers.md
+    notes: App-defined MCP tool registration bridged through nsgo dev -automation and nsgo mcp.
+
+  miniprogram_host_apis:
+    tier: experimental
+    blocks_release: false
+    owner: platform-experimental
+    module_boundary: extraction-candidate
+    packages:
+      - miniprogram
+    ci_workflows:
+      - .github/workflows/test.yml
+    ci_gate: Best-effort Node.js GOOS=js/GOARCH=wasm bridge tests in test.yml; never requires vendor DevTools and never blocks core stable releases.
+    test_gate: Stand-in JS/Wasm bridge tests under -tags=nsgominiprogram and -tags=nsgominiprogram,nsgominigame.
+    perf_gate: No release-blocking performance budget.
+    compat_gate: "miniprogram is experimental in api-stability.yaml (Experimental: doc marker) and gated by Env.HasMiniProgramAPI (ErrUnsupported elsewhere)."
+    docs:
+      - docs/architecture/miniprogram.md
+      - docs/architecture/support-tiers.md
+    notes: Host APIs for WeChat, Douyin, QQ, and Alipay mini programs and mini games.
+
+external_modules:
+  - repo: github.com/nsgo-dev/game
+    scope: 2D and 3D Go game framework built on NSGo public APIs (core, gpu, audio, gamepad)
+    rationale: Keeps game-loop, scene-graph, physics, and asset-pipeline churn cleanly decoupled from NSGo's core UI release cadence.
+    docs:
+      - ARCHITECTURE.md
+      - docs/roadmap.md
+  - repo: github.com/nsgo-dev/nsgo-tsx
+    scope: TSX frontend compiler, signed package distribution, capability sandbox, and nsgo tool plugin
+    rationale: Keeps JavaScript/TSX runtime and sandbox governance outside the core Go module via the stable toolplugin contract.
+    docs:
+      - ARCHITECTURE.md
+      - docs/architecture/tsx.md
+      - docs/architecture/tool.md

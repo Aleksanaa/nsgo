@@ -82,22 +82,22 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 
 ## Platforms
 
-Every target builds on macOS with Go; iOS, tvOS and watchOS also need Xcode, and x86_64 Android an NDK's clang.
+Every target builds on macOS with Go; iOS, tvOS and watchOS also need Xcode, and x86_64 Android an NDK's clang. Targets and major feature areas are classified into **Tier 1**, **Tier 2** and **Experimental** levels in [`support-tiers.yaml`](support-tiers.yaml) with explicit CI, testing, performance, compatibility, accessibility and release-blocking gates ([support tiers](docs/architecture/support-tiers.md)); **Experimental** targets and features never block core stable releases.
 
-| Target | Package | Reaches the system through | Status |
-| --- | --- | --- | --- |
-| Terminal | `internal/platform/tui` | tcell in pure Go on macOS, Windows and Linux; `nsgotui` | Cell text, views, editing and input; [limits](docs/architecture/terminal.md#backend) |
-| macOS | `internal/platform/macos` | purego and the Objective-C runtime; `CGO_ENABLED=0` | Runs |
-| iOS | `internal/platform/ios` | The same; cgo only to link with Xcode's linker, and for an embedded framework's one export | Runs in the simulator and on devices; App Clips in the simulator |
-| tvOS | `internal/platform/ios` | iOS's backend linked with tvOS's SDK (Go's `GOOS=ios`), the remote moving a focus | Runs in the simulator |
-| watchOS | `internal/platform/watchos` | A SwiftUI host the tool links into the Go executable (`GOOS=ios`, arm64 alone: Series 9, Ultra 2 and later), each view a node Go draws into with Core Graphics | Runs in the simulator |
-| Web | `internal/platform/web` | `syscall/js` in WebAssembly; DOM elements | Runs |
-| Windows | `internal/platform/windows` | `syscall` and COM: Direct2D, DirectWrite, WebView2, Media Foundation | Runs |
-| Linux | `internal/platform/linux` | GTK 4, Pango and Cairo loaded with purego; WebKitGTK and GStreamer | Runs |
-| Android | `internal/platform/android` | A Go executable the prebuilt Java runtime starts and talks to over pipes | Runs on arm64 devices and x86_64 emulators |
-| Mini programs: WeChat, QQ, Alipay, Douyin | `internal/platform/miniprogram` | `syscall/js` in WebAssembly in the logic layer; a runtime that hands the render layer a tree of views with `setData`, through each platform's APIs and markup | Experimental: runs in a stand-in host, unchecked in the platforms' tools, and larger apps exceed the platforms' 2 MB package |
-| Mini games: WeChat, Douyin | `internal/platform/miniprogram` with `nsgominigame` | The same WebAssembly, with Go painting every view onto the game's screen canvas, through WebGL 2 when the game compiles shaders | Experimental: neither platform's tool has run one yet |
-| HarmonyOS | `internal/platform/harmonyos` | `GOOS=js/wasm` in ArkWeb under an ArkTS host, which draws what it mounts with ArkUI `FrameNode`s | Experimental: runs on emulators, with optional HAP signing |
+| Target | Tier | Release gate | Package | Reaches the system through | Status |
+| --- | --- | --- | --- | --- | --- |
+| macOS | Tier 1 | Blocking | `internal/platform/macos` | purego and the Objective-C runtime; `CGO_ENABLED=0` | Runs |
+| iOS | Tier 1 | Blocking | `internal/platform/ios` | The same; cgo only to link with Xcode's linker, and for an embedded framework's one export | Runs in the simulator and on devices; App Clips in the simulator |
+| Android | Tier 1 | Blocking | `internal/platform/android` | A Go executable the prebuilt Java runtime starts and talks to over pipes | Runs on arm64 devices and x86_64 emulators |
+| Windows | Tier 1 | Blocking | `internal/platform/windows` | `syscall` and COM: Direct2D, DirectWrite, WebView2, Media Foundation | Runs |
+| Linux | Tier 1 | Blocking | `internal/platform/linux` | GTK 4, Pango and Cairo loaded with purego; WebKitGTK and GStreamer | Runs |
+| Web | Tier 1 | Blocking | `internal/platform/web` | `syscall/js` in WebAssembly; DOM elements | Runs |
+| tvOS | Tier 2 | Non-blocking | `internal/platform/ios` | iOS's backend linked with tvOS's SDK (Go's `GOOS=ios`), the remote moving a focus | Runs in the simulator |
+| watchOS | Tier 2 | Non-blocking | `internal/platform/watchos` | A SwiftUI host the tool links into the Go executable (`GOOS=ios`, arm64 alone: Series 9, Ultra 2 and later), each view a node Go draws into with Core Graphics | Runs in the simulator |
+| Terminal | Experimental | Non-blocking | `internal/platform/tui` | tcell in pure Go on macOS, Windows and Linux; `nsgotui` | Cell text, views, editing and input; [limits](docs/architecture/terminal.md#backend) |
+| Mini programs: WeChat, QQ, Alipay, Douyin | Experimental | Non-blocking | `internal/platform/miniprogram` | `syscall/js` in WebAssembly in the logic layer; a runtime that hands the render layer a tree of views with `setData`, through each platform's APIs and markup | Runs in a stand-in host, unchecked in the platforms' tools, and larger apps exceed the platforms' 2 MB package |
+| Mini games: WeChat, Douyin | Experimental | Non-blocking | `internal/platform/miniprogram` with `nsgominigame` | The same WebAssembly, with Go painting every view onto the game's screen canvas, through WebGL 2 when the game compiles shaders | Neither platform's tool has run one yet |
+| HarmonyOS | Experimental | Non-blocking | `internal/platform/harmonyos` | `GOOS=js/wasm` in ArkWeb under an ArkTS host, which draws what it mounts with ArkUI `FrameNode`s | Runs on emulators, with optional HAP signing |
 
 A mini program runs the engine in its logic layer, which has no DOM: text breaks into lines there on an offscreen canvas's widths, and the render layer draws views and lines where they were placed ([mini programs](docs/architecture/miniprogram.md)). Android runs the app as a second process because Go builds Android shared libraries only with cgo and the NDK, and executables without cgo for arm64 only. iOS forbids child processes, so it links in-process with Xcode. watchOS has no public UIKit or Core Animation, so its views are SwiftUI's in `cmd/nsgo/watch/Host.swift`, which places, clips and scrolls them; Go keeps their state, hit-tests touches, runs what animates on the host's frames, and builds only the views within a screen of what each scroll view shows, as a watch has the memory for a screen's views, not a page's.
 
@@ -152,6 +152,7 @@ Record a design question here, and confirm the answer with the user before choos
 | Document | Read before changing |
 | --- | --- |
 | [Package layers](docs/architecture/layers.md) | A package's imports, or where new code belongs |
+| [Support tiers](docs/architecture/support-tiers.md) | Tier 1, Tier 2 and Experimental platform/feature levels (`support-tiers.yaml`), quality gates, release blockers, ownership and module-extraction boundaries |
 | [API stability](docs/architecture/api-stability.md) | Public package tiers (`api-stability.yaml`), deprecation rules or breaking API changes |
 | [Platform capabilities](docs/architecture/platform-capabilities.md) | The 12-target capability matrix (`platform-capabilities.yaml`), fallback contracts or shared backend contract tests |
 | [Accessibility](docs/architecture/accessibility.md) | The 12-target accessibility capability matrix (`accessibility-capabilities.yaml`), `CanvasNode` semantic-tree contract or screen-reader verification checklist |
