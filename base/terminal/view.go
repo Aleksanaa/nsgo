@@ -29,10 +29,11 @@ import (
 // Links, programs' hyperlinks (OSC 8), URLs printed as text and existing
 // local paths, underline faintly under the mouse, fully with a hand with
 // Command held, or Control off Apple platforms. A modifier-click calls
-// OnOpenLink first when set; if nil or it returns false, URLs open with
-// Scope.OpenURL and existing local paths with Scope.OpenFile. Relative
-// paths use the shell's OSC 7 directory, or Options.Dir before a local
-// shell reports one.
+// OnOpenLink first when set; if nil or it returns false, URLs accepted by
+// core.CheckLinkURL (http, https, mailto, tel, the app's nsgo.yaml
+// url_schemes, and LinkSchemes) open with Scope.OpenURL and existing local
+// paths open with Scope.OpenFile. Relative paths use the shell's OSC 7
+// directory, or Options.Dir before a local shell reports one.
 //
 // On touch screens a bar of the keys software keyboards lack shows over
 // the keyboard while the view has the focus, and the grid keeps to what
@@ -109,8 +110,14 @@ type View struct {
 	OnSizeChange func(cols, rows int)
 	// OnOpenLink, when set, sees an activated link first. Returning true means
 	// the app handled it; false falls back to Scope.OpenFile for local paths
-	// and Scope.OpenURL for URLs.
+	// and Scope.OpenURL for URLs allowed by core.CheckLinkURL (http, https,
+	// mailto, tel, the app's nsgo.yaml url_schemes, and LinkSchemes).
 	OnOpenLink func(Link) bool
+	// LinkSchemes are additional URL schemes the terminal opens with
+	// Scope.OpenURL beyond http, https, mailto, tel, and the app's
+	// url_schemes. Schemes refused by core.CheckURL (such as javascript:,
+	// file:, search-ms: or ms-msdt:) are never opened via Scope.OpenURL.
+	LinkSchemes []string
 	// Ref, when set, is bound to the view as it mounts.
 	Ref *Ref
 
@@ -1442,7 +1449,7 @@ func (v *view) pressDown(e core.PressEvent) {
 	col, row, px, py := v.cellAt(e.Position)
 	v.promptPressed, v.promptDragged = false, false
 	if v.opensLinks(e.Modifiers) {
-		if l := t.linkAt(col, row); l.url != "" {
+		if l := v.linkAt(col, row); l.url != "" {
 			v.pressedLink = l.target()
 			return
 		}
@@ -1546,7 +1553,7 @@ func (v *view) opensLinks(held core.Modifiers) bool {
 func (v *view) findLink() bool {
 	var l link
 	if v.hovered && (!v.p.NoLinkHighlight || v.armed) {
-		l = v.t.linkAt(v.hover[0], v.hover[1])
+		l = v.linkAt(v.hover[0], v.hover[1])
 	}
 	if on := l.url != "" && v.armed; on != v.linkOn.GetUntracked() {
 		v.cx.Post(func() { v.linkOn.Set(on) })
@@ -1598,7 +1605,7 @@ func (v *view) pressUp(e core.PressEvent) {
 		t.mu.Lock()
 		var target link
 		if t.term != nil {
-			target = t.linkAt(col, row)
+			target = v.linkAt(col, row)
 		}
 		same := target.target() == pressed
 		t.mu.Unlock()
@@ -1634,7 +1641,9 @@ func (v *view) openLink(l Link) {
 	}
 	if l.Path != "" {
 		v.cx.OpenFile(core.SharedFile{Path: l.Path}, nil)
-	} else {
+		return
+	}
+	if core.CheckLinkURL(l.URL, v.p.LinkSchemes...) == nil {
 		v.cx.OpenURL(l.URL, nil)
 	}
 }

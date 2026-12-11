@@ -177,7 +177,7 @@ func (v *view) mouseDown(e core.MouseButtonEvent) {
 		return
 	}
 	col, row, _, _ := v.cellAt(e.Position)
-	if e.Button == core.MouseButtonLeft && v.opensLinks(e.Modifiers) && linkAt(t.term, col, row).url != "" {
+	if e.Button == core.MouseButtonLeft && v.opensLinks(e.Modifiers) && v.linkAt(col, row).url != "" {
 		return
 	}
 	v.mouseHeld |= 1 << e.Button

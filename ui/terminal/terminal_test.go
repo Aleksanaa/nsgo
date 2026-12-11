@@ -3,6 +3,7 @@ package terminal_test
 import (
 	"bytes"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -453,5 +454,35 @@ func TestStyledTerminalForwardsOnOpenLink(t *testing.T) {
 	}
 	if len(app.OpenedURLs) != 0 {
 		t.Fatalf("handled link fell back to OpenURL: %v", app.OpenedURLs)
+	}
+}
+
+func TestStyledTerminalForwardsLinkSchemes(t *testing.T) {
+	conn := newPipeConn()
+	term := newTestTerminal(t, conn)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return uiterminal.View{
+			Terminal:    term,
+			TestID:      "term",
+			LinkSchemes: []string{"slack", "javascript"},
+			Style:       core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+		}
+	}, nsgotest.Size(480, 240), nsgotest.Environment(desktopLight))
+	term.Feed([]byte(
+		"\x1b[2J\x1b[H" +
+			"\x1b]8;;slack://channel\x1b\\slack\x1b]8;;\x1b\\\r\n" +
+			"\x1b]8;;smb://attacker.example/share\x1b\\share\x1b]8;;\x1b\\\r\n" +
+			"\x1b]8;;javascript:alert(1)\x1b\\js\x1b]8;;\x1b\\",
+	))
+	app.Settle()
+
+	mods := core.Modifiers{Platform: true}
+	for _, y := range []core.Points{12, 28, 44} {
+		app.PressAtWith("id:term-screen", core.Point{X: 16, Y: y}, mods)
+		app.Settle()
+	}
+	want := []string{"slack://channel"}
+	if !slices.Equal(app.OpenedURLs, want) {
+		t.Fatalf("OpenedURLs = %v, want %v", app.OpenedURLs, want)
 	}
 }

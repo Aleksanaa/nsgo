@@ -20,8 +20,9 @@ import (
 // pointer's, through a line wrapping over them.
 const linkRows = 32
 
-// urlPattern matches URLs printed as text, of the schemes Ghostty's does
-// that Scope.OpenURL opens. A URL stops at spaces, quotes and the
+// urlPattern matches URLs printed as text, of the schemes Ghostty's does.
+// Only schemes core.CheckLinkURL accepts open by default; others require
+// LinkSchemes or OnOpenLink. A URL stops at spaces, quotes and the
 // punctuation and box drawing of tables and CJK text around it.
 var urlPattern = regexp.MustCompile("(?i)\\b(?:(?:https?|ftp|ssh|git|gemini|gopher|ipfs|ipns)://|mailto:|tel:|magnet:\\?|news:)" +
 	"[^\\s<>\"'`\\\\^|\\x{2500}-\\x{259f}，。；：！？、（）《》「」『』“”‘’【】…]+")
@@ -72,13 +73,50 @@ type gridCell struct{ x, y int }
 // (OSC 8), or a URL printed as text, which may wrap beyond the viewport.
 // Terminal.linkAt also supplies the directory for local filesystem links.
 func linkAt(term *vt.Terminal, col, row int) link {
-	return linkAtDirectory(term, col, row, "")
+	return linkAtDirectory(term, col, row, "", defaultLinkAllowed)
 }
 
 // linkAt is called with t.mu held. A remote directory is never treated as
 // a local one; local programs fall back to their configured start directory.
 func (t *Terminal) linkAt(col, row int) link {
-	return linkAtDirectory(t.term, col, row, t.linkDirectory())
+	return linkAtDirectory(t.term, col, row, t.linkDirectory(), defaultLinkAllowed)
+}
+
+// linkAt returns the link in a cell of the viewport for this view; t.mu is held.
+func (v *view) linkAt(col, row int) link {
+	return linkAtDirectory(v.t.term, col, row, v.t.linkDirectory(), v.acceptLinkURL)
+}
+
+func (v *view) acceptLinkURL(uri string) bool {
+	if v.p.OnOpenLink != nil {
+		return validLinkURI(uri)
+	}
+	return core.CheckLinkURL(uri, v.p.LinkSchemes...) == nil
+}
+
+func defaultLinkAllowed(uri string) bool {
+	return core.CheckLinkURL(uri) == nil
+}
+
+// validLinkURI reports whether u is a syntactically valid absolute URL that
+// OnOpenLink may inspect, without applying CheckURL's scheme denylist or
+// CheckLinkURL's allowlist.
+func validLinkURI(u string) bool {
+	if u == "" || len(u) > core.MaxURLLength {
+		return false
+	}
+	if strings.IndexFunc(u, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return false
+	}
+	parsed, err := url.Parse(u)
+	if err != nil || parsed.Scheme == "" {
+		return false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if (scheme == "http" || scheme == "https") && parsed.Host == "" {
+		return false
+	}
+	return true
 }
 
 func (t *Terminal) linkDirectory() string {
@@ -100,7 +138,7 @@ func (t *Terminal) linkDirectory() string {
 	return dir
 }
 
-func linkAtDirectory(term *vt.Terminal, col, row int, dir string) link {
+func linkAtDirectory(term *vt.Terminal, col, row int, dir string, allow func(string) bool) link {
 	ref, ok := term.CellAt(col, row)
 	if !ok {
 		return link{}
@@ -149,7 +187,7 @@ func linkAtDirectory(term *vt.Terminal, col, row int, dir string) link {
 			name = "/" + name
 		}
 		uri = (&url.URL{Scheme: "file", Path: name}).String()
-	} else if uri == "" || core.CheckURL(uri) != nil {
+	} else if uri == "" || !allow(uri) {
 		return link{}
 	}
 	_, rows := term.Size()
