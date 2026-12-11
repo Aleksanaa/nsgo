@@ -1,7 +1,13 @@
 package core
 
 import (
+	"context"
+	"os"
+	"os/exec"
+	goruntime "runtime"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -212,5 +218,222 @@ func TestCanvasDrawSVGUsesPlatformTextEngineAndRedrawsOnFontChange(t *testing.T)
 	}
 	if viewAfter.X1 != viewBefore.X1*2 {
 		t.Errorf("svgview text offset after font change = %v, want %v", viewAfter.X1, viewBefore.X1*2)
+	}
+}
+
+// TestIconLazyFirstFrame verifies that the very first lazy icon mounted in a
+// fresh process — before ParseSVG has ever run and while iconMountHook is still
+// nil — mounts as a KindCanvas and draws on the initial commit.
+func TestIconLazyFirstFrame(t *testing.T) {
+	if mode := os.Getenv("NSGO_TEST_LAZY_ICON"); mode != "" {
+		runIconLazyFirstFrame(t, mode)
+		return
+	}
+	if goruntime.GOOS == "js" || goruntime.GOOS == "ios" || goruntime.GOOS == "android" {
+		t.Skip("subprocess test requires an exec-capable host")
+	}
+	for _, mode := range []string{"immediate", "svgview", "deferred", "untracked_probe"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestIconLazyFirstFrame$", "-test.v")
+			cmd.Env = append(os.Environ(), "NSGO_TEST_LAZY_ICON="+mode)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("lazy icon subprocess (%s) failed: %v\n%s", mode, err, out)
+			}
+		})
+	}
+}
+
+func runIconLazyFirstFrame(t *testing.T, mode string) {
+	if iconMountHook.Load() != nil {
+		t.Fatal("expected iconMountHook to start nil in a fresh process")
+	}
+	newLazy := func(src string) func() *SVG {
+		var once sync.Once
+		var svg *SVG
+		return func() *SVG {
+			once.Do(func() { svg = MustParseSVG([]byte(src)) })
+			return svg
+		}
+	}
+	canvasDrawing := func(b *driver.MountBatch, id NodeID) *Drawing {
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemCanvas && it.ID == id {
+				return it.Drawing
+			}
+		}
+		return nil
+	}
+
+	switch mode {
+	case "immediate":
+		lazy := newLazy(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>`)
+		h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+			return View{
+				Style: Style{AlignItems: AlignStart, FontSize: 20, Color: RGB(0x112233)},
+				Children: []Node{
+					Icon{SVGFunc: lazy, TestID: "lazy"},
+				},
+			}
+		})
+		b := h.commit()
+		icon := h.find("lazy")
+		if icon == nil {
+			t.Fatal("lazy icon node not found")
+		}
+		if icon.kind != driver.KindCanvas {
+			t.Fatalf("first lazy icon kind = %v, want KindCanvas", icon.kind)
+		}
+		if got := icon.frame.Size; got != (Size{Width: 20, Height: 20}) {
+			t.Fatalf("first lazy icon size = %v, want 20x20", got)
+		}
+		d := canvasDrawing(b, icon.id)
+		if d == nil || len(d.Ops) == 0 {
+			t.Fatalf("first lazy icon did not emit canvas draw ops on initial commit: %v", d)
+		}
+
+	case "svgview":
+		lazy := newLazy(`<svg width="30" height="10" viewBox="0 0 3 1"><rect width="3" height="1" fill="red"/></svg>`)
+		h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+			return View{
+				Style: Style{AlignItems: AlignStart},
+				Children: []Node{
+					SVGView{SVGFunc: lazy, TestID: "lazy-svgview"},
+				},
+			}
+		})
+		b := h.commit()
+		view := h.find("lazy-svgview")
+		if view == nil {
+			t.Fatal("lazy SVGView node not found")
+		}
+		if view.kind != driver.KindCanvas {
+			t.Fatalf("first lazy SVGView kind = %v, want KindCanvas", view.kind)
+		}
+		if got := view.frame.Size; got != (Size{Width: 30, Height: 10}) {
+			t.Fatalf("first lazy SVGView size = %v, want 30x10", got)
+		}
+		d := canvasDrawing(b, view.id)
+		if d == nil || len(d.Ops) == 0 {
+			t.Fatalf("first lazy SVGView did not emit canvas draw ops on initial commit: %v", d)
+		}
+
+	case "deferred":
+		lazy := newLazy(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16"/></svg>`)
+		var show *Signal[bool]
+		var ref Ref
+		h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+			show = NewSignal(cx, false)
+			return View{
+				Style: Style{AlignItems: AlignStart, Color: RGB(0x223344)},
+				Children: []Node{
+					Icon{
+						TestID: "deferred",
+						Ref:    &ref,
+						Style:  Style{Width: Pt(24), Height: Pt(24)},
+						SVGFunc: func() *SVG {
+							if show.Get() {
+								return lazy()
+							}
+							return nil
+						},
+					},
+				},
+			}
+		})
+		b := h.commit()
+		if iconMountHook.Load() != nil {
+			t.Fatal("ParseSVG ran before deferred SVGFunc produced an icon")
+		}
+		placeholder := h.find("deferred")
+		if placeholder == nil || placeholder.kind != driver.KindView {
+			t.Fatalf("placeholder = %v, want KindView while SVG is nil", placeholder)
+		}
+		if placeholder.frame.Size != (Size{Width: 24, Height: 24}) {
+			t.Fatalf("placeholder size = %v, want 24x24", placeholder.frame.Size)
+		}
+		if ref.n != placeholder {
+			t.Fatal("Ref did not point to placeholder before SVG loaded")
+		}
+
+		show.Set(true)
+		b = h.commit()
+		icon := h.find("deferred")
+		if icon == nil {
+			t.Fatal("deferred icon node not found after enabling")
+		}
+		if icon.kind != driver.KindCanvas {
+			t.Fatalf("deferred icon kind = %v, want KindCanvas after upgrade", icon.kind)
+		}
+		if ref.n != icon {
+			t.Fatal("Ref did not update to upgraded KindCanvas node")
+		}
+		d := canvasDrawing(b, icon.id)
+		if d == nil || len(d.Ops) == 0 {
+			t.Fatalf("deferred icon did not emit canvas draw ops after upgrade: %v", d)
+		}
+
+		show.Set(false)
+		b = h.commit()
+		if icon2 := h.find("deferred"); icon2 != icon {
+			t.Fatalf("subsequent update replaced canvas node %v with %v", icon, icon2)
+		}
+		if d := canvasDrawing(b, icon.id); d == nil || len(d.Ops) != 0 {
+			t.Fatalf("clearing SVG should redraw empty ops, got %v", d)
+		}
+
+	case "untracked_probe":
+		first := newLazy(`<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="currentColor"/></svg>`)
+		second := newLazy(`<svg viewBox="0 0 48 24"><rect width="48" height="24" fill="currentColor"/></svg>`)
+		var active *Signal[bool]
+		dynRuns := 0
+		h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+			active = NewSignal(cx, true)
+			return View{
+				Style: Style{AlignItems: AlignStart, FontSize: 20},
+				Children: []Node{
+					Dynamic(func(*Scope) Node {
+						dynRuns++
+						return Icon{
+							TestID: "probed",
+							SVGFunc: func() *SVG {
+								if active.Get() {
+									return first()
+								}
+								return second()
+							},
+						}
+					}),
+				},
+			}
+		})
+		b := h.commit()
+		icon := h.find("probed")
+		if icon == nil || icon.kind != driver.KindCanvas {
+			t.Fatalf("probed icon = %v, want KindCanvas", icon)
+		}
+		if d := canvasDrawing(b, icon.id); d == nil || len(d.Ops) == 0 {
+			t.Fatalf("probed icon did not draw on initial commit: %v", d)
+		}
+		if dynRuns != 1 {
+			t.Fatalf("Dynamic runs = %d, want 1", dynRuns)
+		}
+
+		active.Set(false)
+		b = h.commit()
+		if dynRuns != 1 {
+			t.Fatalf("Dynamic re-ran (%d times) when Icon SVGFunc signal changed; cold probe leaked tracking", dynRuns)
+		}
+		if got := icon.frame.Size; got != (Size{Width: 40, Height: 20}) {
+			t.Fatalf("after signal toggle, icon size = %v, want 40x20", got)
+		}
+		if d := canvasDrawing(b, icon.id); d == nil || len(d.Ops) == 0 {
+			t.Fatalf("probed icon did not redraw after signal toggle: %v", d)
+		}
+
+	default:
+		t.Fatalf("unknown mode %q", mode)
 	}
 }
