@@ -83,6 +83,267 @@ func TestWatchHostUsageDescriptionGuards(t *testing.T) {
 	}
 }
 
+// TestWatchHostReaderAndStoreApply extracts Reader and Store verbatim from
+// watch/Host.swift, compiles them with swiftc on macOS, and runs regression
+// checks for:
+//  1. opInput on an unknown node followed by valid ops (no stream desync),
+//  2. truncated buffers and corrupt string/count lengths (no OOB or OOM),
+//  3. opAlert with > 255 actions followed by valid ops (no count truncation).
+func TestWatchHostReaderAndStoreApply(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("needs macOS swiftc")
+	}
+	if err := exec.Command("xcrun", "--find", "swiftc").Run(); err != nil {
+		t.Skip("needs swiftc")
+	}
+
+	src := string(watchHost)
+	const startMarker = "// MARK: The tree"
+	const endMarker = "// MARK: The views"
+	start := strings.Index(src, startMarker)
+	end := strings.Index(src, endMarker)
+	if start < 0 || end <= start {
+		t.Fatalf("watch/Host.swift missing %q .. %q markers", startMarker, endMarker)
+	}
+	treeSection := src[start:end]
+
+	harness := `import Foundation
+import SwiftUI
+import Observation
+
+final class AuthSessions {
+	var opened: [(UInt32, String, String, String, String, Bool)] = []
+	var cancelled: [UInt32] = []
+	func open(_ id: UInt32, url: String, scheme: String, host: String, path: String, ephemeral: Bool) {
+		opened.append((id, url, scheme, host, path, ephemeral))
+	}
+	func cancel(_ id: UInt32) { cancelled.append(id) }
+}
+
+final class Permissions {
+	var handled: [(UInt32, UInt8, Bool)] = []
+	func handle(_ id: UInt32, kind: UInt8, ask: Bool) { handled.append((id, kind, ask)) }
+}
+
+` + treeSection + `
+
+struct Writer {
+	var buf: [UInt8] = []
+
+	mutating func u8(_ v: UInt8) { buf.append(v) }
+	mutating func u32(_ v: UInt32) {
+		var le = v.littleEndian
+		withUnsafeBytes(of: &le) { buf.append(contentsOf: $0) }
+	}
+	mutating func f64(_ v: Double) {
+		var le = v.bitPattern.littleEndian
+		withUnsafeBytes(of: &le) { buf.append(contentsOf: $0) }
+	}
+	mutating func str(_ s: String) {
+		let bytes = Array(s.utf8)
+		u32(UInt32(bytes.count))
+		buf.append(contentsOf: bytes)
+	}
+	mutating func op(_ op: Store.Op, _ ids: UInt32...) {
+		u8(op.rawValue)
+		for id in ids { u32(id) }
+	}
+}
+
+func fail(_ msg: String) -> Never {
+	fputs("FAIL: \(msg)\n", stderr)
+	exit(1)
+}
+
+func check(_ cond: Bool, _ msg: String) {
+	if !cond { fail(msg) }
+}
+
+func apply(_ store: Store, _ bytes: [UInt8]) {
+	if bytes.isEmpty {
+		var dummy: UInt8 = 0
+		withUnsafePointer(to: &dummy) { p in
+			store.apply(Reader(base: p, count: 0))
+		}
+		return
+	}
+	bytes.withUnsafeBufferPointer { buf in
+		store.apply(Reader(base: buf.baseAddress!, count: buf.count))
+	}
+}
+
+// 1. opInput for an unknown node must consume trailing value string so subsequent ops stay aligned.
+do {
+	let store = Store()
+	var w = Writer()
+	// Create live input node 10.
+	w.op(.create, 10); w.u8(Kind.input.rawValue)
+	// Send opInput for unknown/deleted node 999 with non-empty placeholder and value
+	// whose bytes could otherwise be misread as opcodes.
+	w.op(.input, 999)
+	w.str("ghost placeholder")
+	w.u8(1)
+	w.u8(0)
+	w.str("value-bytes-that-must-be-skipped-completely")
+	// Subsequent ops that must execute cleanly after the skipped opInput:
+	w.op(.input, 10)
+	w.str("Name")
+	w.u8(0)
+	w.u8(1)
+	w.str("Alice")
+	w.op(.create, 20); w.u8(Kind.view.rawValue)
+	w.op(.frame, 20); w.f64(1); w.f64(2); w.f64(30); w.f64(40)
+	w.op(.crown); w.u8(2)
+
+	apply(store, w.buf)
+
+	check(store.nodes[999] == nil, "unknown node 999 should not exist")
+	guard let n10 = store.nodes[10] else { fail("node 10 missing") }
+	check(n10.placeholder == "Name", "n10.placeholder = \(n10.placeholder)")
+	check(!n10.secure && n10.disabled, "n10 flags wrong")
+	check(n10.text == "Alice", "n10.text = \(n10.text)")
+	guard let n20 = store.nodes[20] else { fail("node 20 missing after unknown opInput") }
+	check(n20.frame == CGRect(x: 1, y: 2, width: 30, height: 40), "n20.frame = \(n20.frame)")
+	check(store.crownMode == 2, "crownMode = \(store.crownMode), want 2")
+}
+
+// 2. Reader direct bounds checks: empty, negative count, short reads, overflow/huge string length.
+do {
+	var dummy: UInt8 = 0x42
+	withUnsafePointer(to: &dummy) { p in
+		var rNeg = Reader(base: p, count: -5)
+		check(!rNeg.more, "negative count must not have more")
+		check(rNeg.remaining == 0, "negative count remaining must be 0")
+		var threw = false
+		do { _ = try rNeg.u8() } catch { threw = true }
+		check(threw, "negative count u8 must throw")
+	}
+
+	let short3: [UInt8] = [1, 2, 3]
+	short3.withUnsafeBufferPointer { buf in
+		var r = Reader(base: buf.baseAddress!, count: buf.count)
+		var threw = false
+		do { _ = try r.u32() } catch { threw = true }
+		check(threw, "3-byte u32 must throw")
+	}
+
+	let short7: [UInt8] = [1, 2, 3, 4, 5, 6, 7]
+	short7.withUnsafeBufferPointer { buf in
+		var r = Reader(base: buf.baseAddress!, count: buf.count)
+		var threw = false
+		do { _ = try r.f64() } catch { threw = true }
+		check(threw, "7-byte f64 must throw")
+	}
+
+	// Corrupt string lengths: UInt32.max, Int32.max, and remaining+1.
+	for badLen: UInt32 in [UInt32.max, UInt32(Int32.max), 5] {
+		var w = Writer()
+		w.u32(badLen)
+		w.u8(65); w.u8(66); w.u8(67); w.u8(68) // 4 bytes present
+		w.buf.withUnsafeBufferPointer { buf in
+			var r = Reader(base: buf.baseAddress!, count: buf.count)
+			var threw = false
+			do { _ = try r.string() } catch { threw = true }
+			check(threw, "corrupt string length \(badLen) must throw")
+		}
+	}
+}
+
+// 3. Every prefix truncation of a rich multi-op batch aborts cleanly with no OOB or crash,
+//    and a truncated final op never commits partial state.
+do {
+	var w = Writer()
+	w.op(.create, 1); w.u8(Kind.input.rawValue)
+	w.op(.input, 1); w.str("ph"); w.u8(1); w.u8(1); w.str("val")
+	w.op(.alert, 5); w.str("Title"); w.str("Msg"); w.u32(2)
+	w.str("OK"); w.u8(0)
+	w.str("Cancel"); w.u8(1)
+	w.op(.stickyCells, 1); w.u32(1); w.u32(1); w.f64(0); w.f64(100)
+	w.op(.crown); w.u8(1)
+
+	for prefixLen in 0..<w.buf.count {
+		let store = Store()
+		apply(store, Array(w.buf.prefix(prefixLen)))
+	}
+
+	// Specifically verify a truncated opCreate does not insert a bogus node.
+	var truncCreate = Writer()
+	truncCreate.op(.create, 55) // missing kind byte
+	let sCreate = Store()
+	apply(sCreate, truncCreate.buf)
+	check(sCreate.nodes[55] == nil, "truncated opCreate must not insert node 55")
+
+	// Specifically verify a truncated opInput does not partially update node 1.
+	var truncInput = Writer()
+	truncInput.op(.create, 1); truncInput.u8(Kind.input.rawValue)
+	truncInput.op(.input, 1); truncInput.str("new-ph"); truncInput.u8(1); truncInput.u8(1)
+	truncInput.u32(10) // claims 10-byte text, 0 bytes follow
+	let sInput = Store()
+	apply(sInput, truncInput.buf)
+	guard let n1 = sInput.nodes[1] else { fail("node 1 should exist from first op") }
+	check(n1.placeholder == "" && !n1.secure && !n1.disabled && n1.text == "",
+		"truncated opInput must not partially mutate node")
+
+	// Corrupt opAlert and opStickyCells counts (UInt32.max) must fail cleanly without OOM.
+	var badAlert = Writer()
+	badAlert.op(.alert, 9); badAlert.str("T"); badAlert.str("M"); badAlert.u32(UInt32.max)
+	let sBadAlert = Store()
+	apply(sBadAlert, badAlert.buf)
+	check(sBadAlert.alert == nil, "corrupt opAlert count must not set alert")
+
+	var badSticky = Writer()
+	badSticky.op(.create, 7); badSticky.u8(Kind.scroll.rawValue)
+	badSticky.op(.stickyCells, 7); badSticky.u32(UInt32.max)
+	let sBadSticky = Store()
+	apply(sBadSticky, badSticky.buf)
+	check(sBadSticky.nodes[7]?.stickyCells.isEmpty == true, "corrupt opStickyCells count must not mutate")
+}
+
+// 4. opAlert with 300 actions (> 255) decodes all actions and preserves trailing ops.
+do {
+	let store = Store()
+	var w = Writer()
+	let total = 300
+	w.op(.alert, 42)
+	w.str("Many Actions")
+	w.str("Pick one")
+	w.u32(UInt32(total))
+	for i in 0..<total {
+		w.str("Item \(i)")
+		w.u8(UInt8(i % 3))
+	}
+	w.op(.crown); w.u8(2)
+
+	apply(store, w.buf)
+
+	guard let alert = store.alert else { fail("alert missing") }
+	check(alert.id == 42, "alert.id = \(alert.id)")
+	check(alert.title == "Many Actions", "alert.title = \(alert.title)")
+	check(alert.message == "Pick one", "alert.message = \(alert.message)")
+	check(alert.actions.count == total, "alert.actions.count = \(alert.actions.count), want \(total)")
+	for i in 0..<total {
+		check(alert.actions[i].0 == "Item \(i)", "action[\(i)] label mismatch")
+		check(alert.actions[i].1 == UInt8(i % 3), "action[\(i)] role mismatch")
+	}
+	check(store.crownMode == 2, "trailing crownMode after 300-action alert = \(store.crownMode)")
+}
+`
+
+	dir := t.TempDir()
+	swiftSrc := filepath.Join(dir, "reader_test.swift")
+	bin := filepath.Join(dir, "reader_test")
+	if err := os.WriteFile(swiftSrc, []byte(harness), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "xcrun", "swiftc", "-Onone", swiftSrc, "-o", bin)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("compile watch Host.swift Reader/Store test harness: %v\n%s", err, out)
+	}
+	if out, err := exec.CommandContext(t.Context(), bin).CombinedOutput(); err != nil {
+		t.Fatalf("run watch Host.swift Reader/Store test harness: %v\n%s", err, out)
+	}
+}
+
 func makeWatchFixtureApp(t *testing.T, dir string, p *project) string {
 	t.Helper()
 	app := filepath.Join(dir, p.Name+".app")

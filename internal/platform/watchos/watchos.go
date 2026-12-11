@@ -998,21 +998,7 @@ func (v *view) scrollEvent(kind driver.EventKind) {
 // alert shows a, answered by hostAlert.
 func (s *surface) alert(a *driver.AlertConfig) {
 	s.alerts[a.ID] = a.Actions
-	s.w.op(opAlert, driver.NodeID(a.ID))
-	s.w.str(a.Title)
-	s.w.str(a.Message)
-	s.w.byte(byte(len(a.Actions)))
-	for _, act := range a.Actions {
-		s.w.str(act.Label)
-		var role byte
-		switch act.Role {
-		case driver.AlertCancel:
-			role = 1
-		case driver.AlertDestructive:
-			role = 2
-		}
-		s.w.byte(role)
-	}
+	s.w.alert(a)
 }
 
 func hostAlert(id uint32, index int32) {

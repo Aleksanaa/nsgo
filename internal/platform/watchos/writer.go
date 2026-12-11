@@ -74,3 +74,34 @@ func (w *writer) crown(mode uint8) {
 	w.byte(opCrown)
 	w.byte(mode)
 }
+
+// input encodes opInput for host node id: placeholder (str), masked (flag),
+// disabled (flag), and value (str), matching Host.swift's Store.apply(.input).
+func (w *writer) input(id driver.NodeID, placeholder string, masked, disabled bool, value string) {
+	w.op(opInput, id)
+	w.str(placeholder)
+	w.flag(masked)
+	w.flag(disabled)
+	w.str(value)
+}
+
+// alert encodes opAlert: id (u32), title (str), message (str), action count
+// (u32), and each action's label (str) and role (u8), matching Host.swift's
+// Store.apply(.alert).
+func (w *writer) alert(a *driver.AlertConfig) {
+	w.op(opAlert, driver.NodeID(a.ID))
+	w.str(a.Title)
+	w.str(a.Message)
+	w.u32(uint32(len(a.Actions)))
+	for _, act := range a.Actions {
+		w.str(act.Label)
+		var role byte
+		switch act.Role {
+		case driver.AlertCancel:
+			role = 1
+		case driver.AlertDestructive:
+			role = 2
+		}
+		w.byte(role)
+	}
+}

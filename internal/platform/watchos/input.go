@@ -30,11 +30,7 @@ func (s *surface) configureInput(v *view, c *driver.InputConfig) {
 // sendInput sends the field's placeholder, kind and text to the host.
 func (s *surface) sendInput(v *view) {
 	c := &v.field.Config
-	s.w.op(opInput, v.hostID)
-	s.w.str(c.Placeholder)
-	s.w.flag(c.Masked)
-	s.w.flag(c.Disabled || c.Readonly)
-	s.w.str(v.value)
+	s.w.input(v.hostID, c.Placeholder, c.Masked, c.Disabled || c.Readonly, v.value)
 }
 
 // relayoutField lays out what the field shows in its content box: its
