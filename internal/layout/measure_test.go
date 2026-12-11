@@ -296,4 +296,283 @@ func TestCaching(t *testing.T) {
 		}
 		wantSize(t, "pctChild@200", pctChild, 200, 100)
 	})
+	t.Run("block fit-content aspect-ratio child updates width on vertical parent resize", func(t *testing.T) {
+		// Case 1: height: 50%; aspect-ratio: 2 (direct computeSize check + full Compute).
+		buildFixedHeight := func(parentH float32) (*testNode, *testNode) {
+			child := leafWith(Style{
+				Display:     DisplayBlock,
+				Size:        Size[Length]{Width: FitContent, Height: Percent(0.5)},
+				AspectRatio: Some(2),
+			}, fixedContent(10, 10))
+			root := newNode(Style{
+				Display: DisplayFlowRoot,
+				Size:    pxSize(400, parentH),
+			}, child)
+			return root, child
+		}
+
+		root, child := buildFixedHeight(100)
+		Compute(root, maxContentSpaces)
+		if len(child.state.cache.measure) == 0 {
+			t.Fatal("expected computeSize cache entry for fit-content child")
+		}
+		for _, parentH := range []float32{200, 80} {
+			root.style.Size.Height = Px(parentH)
+			root.state.Invalidate()
+			Compute(root, maxContentSpaces)
+
+			freshRoot, freshChild := buildFixedHeight(parentH)
+			Compute(freshRoot, maxContentSpaces)
+			if child.state.Unrounded != freshChild.state.Unrounded {
+				t.Errorf("height:50%% parentH=%v: relaid child %+v, fresh %+v", parentH, child.state.Unrounded, freshChild.state.Unrounded)
+			}
+			// Verify the measureChildSize call used by block.go:719 itself does not return a stale width.
+			gotW := measureChildSize(child, noneSize, Size[Opt]{Some(400), Some(parentH)},
+				Size[AvailableSpace]{Definite(400), MaxContentSpace}, inherentSize, Horizontal, Line[bool]{})
+			wantW := freshChild.state.Unrounded.Size.Width
+			if gotW != wantW {
+				t.Errorf("height:50%% parentH=%v: measureChildSize width %v, want %v", parentH, gotW, wantW)
+			}
+		}
+
+		// Case 2: height: auto; min-height: 50%; aspect-ratio: 2 (end-to-end
+		// layout width comes directly from block.go:719 keywordWidth).
+		buildMinHeight := func(parentH float32) (*testNode, *testNode) {
+			child := leafWith(Style{
+				Display:     DisplayBlock,
+				Size:        Size[Length]{Width: FitContent, Height: Auto},
+				MinSize:     Size[Length]{Height: Percent(0.5)},
+				AspectRatio: Some(2),
+			}, fixedContent(10, 10))
+			root := newNode(Style{
+				Display: DisplayBlock,
+				Size:    pxSize(400, parentH),
+			}, child)
+			return root, child
+		}
+
+		root2, child2 := buildMinHeight(200)
+		Compute(root2, maxContentSpaces)
+		for _, parentH := range []float32{100, 160} {
+			root2.style.Size.Height = Px(parentH)
+			root2.state.Invalidate()
+			Compute(root2, maxContentSpaces)
+
+			freshRoot, freshChild := buildMinHeight(parentH)
+			Compute(freshRoot, maxContentSpaces)
+			if child2.state.Unrounded != freshChild.state.Unrounded {
+				t.Errorf("min-height:50%% parentH=%v: relaid child %+v, fresh %+v", parentH, child2.state.Unrounded, freshChild.state.Unrounded)
+			}
+		}
+
+		// Case 3: flex column-wrap child with width: fit-content; height: 50%
+		// (column count and thus fit-content width depend on parentSize.Height).
+		buildWrapCol := func(parentH float32) (*testNode, *testNode) {
+			child := newNode(Style{
+				Display:       DisplayFlex,
+				FlexDirection: Column,
+				FlexWrap:      Wrap,
+				Size:          Size[Length]{Width: FitContent, Height: Percent(0.5)},
+			},
+				newLeaf(Style{Size: pxSize(50, 60)}),
+				newLeaf(Style{Size: pxSize(50, 60)}),
+			)
+			root := newNode(Style{
+				Display: DisplayBlock,
+				Size:    pxSize(400, parentH),
+			}, child)
+			return root, child
+		}
+
+		root3, child3 := buildWrapCol(200)
+		Compute(root3, maxContentSpaces)
+		for _, parentH := range []float32{400, 200} {
+			root3.style.Size.Height = Px(parentH)
+			root3.state.Invalidate()
+			Compute(root3, maxContentSpaces)
+
+			freshRoot, freshChild := buildWrapCol(parentH)
+			Compute(freshRoot, maxContentSpaces)
+			if child3.state.Unrounded != freshChild.state.Unrounded {
+				t.Errorf("flex-wrap height:50%% parentH=%v: relaid child %+v, fresh %+v", parentH, child3.state.Unrounded, freshChild.state.Unrounded)
+			}
+		}
+	})
+	t.Run("grid item percentage min-height and max-height update on vertical parent resize", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			item    Style
+			content Size[float32]
+			heights []float32
+		}{
+			{
+				name: "auto height with min-height 50%",
+				item: Style{
+					Display:   DisplayBlock,
+					AlignSelf: alignOf(AlignStart),
+					Size:      Size[Length]{Width: Px(100), Height: Auto},
+					MinSize:   Size[Length]{Height: Percent(0.5)},
+				},
+				content: Size[float32]{100, 20},
+				heights: []float32{400, 200, 300},
+			},
+			{
+				name: "auto height with max-height 50%",
+				item: Style{
+					Display:   DisplayBlock,
+					AlignSelf: alignOf(AlignStart),
+					Size:      Size[Length]{Width: Px(100), Height: Auto},
+					MaxSize:   Size[Length]{Height: Percent(0.5)},
+				},
+				content: Size[float32]{100, 300},
+				heights: []float32{200, 400, 100},
+			},
+			{
+				name: "max-content height with min-height 50%",
+				item: Style{
+					Display:   DisplayBlock,
+					AlignSelf: alignOf(AlignStart),
+					Size:      Size[Length]{Width: Px(100), Height: MaxContent},
+					MinSize:   Size[Length]{Height: Percent(0.5)},
+				},
+				content: Size[float32]{100, 20},
+				heights: []float32{400, 200, 300},
+			},
+			{
+				name: "max-content height with max-height 50%",
+				item: Style{
+					Display:   DisplayBlock,
+					AlignSelf: alignOf(AlignStart),
+					Size:      Size[Length]{Width: Px(100), Height: MaxContent},
+					MaxSize:   Size[Length]{Height: Percent(0.5)},
+				},
+				content: Size[float32]{100, 300},
+				heights: []float32{200, 400, 100},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				build := func(parentH float32) (*testNode, *testNode) {
+					item := leafWith(tc.item, fixedContent(tc.content.Width, tc.content.Height))
+					root := newNode(grid(Style{
+						Size:             pxSize(200, parentH),
+						GridTemplateRows: []GridTemplateComponent{{Track: Track(Percent(1))}},
+					}), item)
+					return root, item
+				}
+
+				root, item := build(tc.heights[0])
+				Compute(root, maxContentSpaces)
+				for _, parentH := range tc.heights[1:] {
+					root.style.Size.Height = Px(parentH)
+					root.state.Invalidate()
+					Compute(root, maxContentSpaces)
+
+					freshRoot, freshItem := build(parentH)
+					Compute(freshRoot, maxContentSpaces)
+					if item.state.Unrounded != freshItem.state.Unrounded {
+						t.Errorf("parentH=%v: relaid item %+v, fresh %+v", parentH, item.state.Unrounded, freshItem.state.Unrounded)
+					}
+				}
+			})
+		}
+	})
+	t.Run("non-percentage fit-content block child reuses computeSize cache on vertical parent resize", func(t *testing.T) {
+		child := leafWith(Style{
+			Display: DisplayBlock,
+			Size:    Size[Length]{Width: FitContent, Height: Auto},
+		}, fixedContent(80, 30))
+		root := newNode(Style{
+			Display: DisplayBlock,
+			Size:    pxSize(400, 100),
+		}, child)
+
+		Compute(root, maxContentSpaces)
+		if len(child.state.cache.measure) == 0 {
+			t.Fatal("expected computeSize cache entry for fit-content child")
+		}
+		before := child.count
+
+		root.style.Size.Height = Px(250)
+		root.state.Invalidate()
+		Compute(root, maxContentSpaces)
+		if child.count != before {
+			t.Errorf("child measured %d times after parent height changed, want %d", child.count, before)
+		}
+		if got := child.state.Unrounded.Size; got != (Size[float32]{80, 30}) {
+			t.Errorf("child size %v, want 80x30", got)
+		}
+	})
+	t.Run("computeSize cache honors ignoresParentHeight and deduplicates consistently", func(t *testing.T) {
+		makeInput := func(parentH Opt, axis requestedAxis) layoutInput {
+			return layoutInput{
+				knownDimensions:            noneSize,
+				knownDimensionsAreDefinite: Size[bool]{true, true},
+				parentSize:                 Size[Opt]{Some(400), parentH},
+				availableSpace:             Size[AvailableSpace]{Definite(400), MaxContentSpace},
+				sizingMode:                 inherentSize,
+				axis:                       axis,
+				runMode:                    computeSize,
+			}
+		}
+
+		// When ignoresParentHeight is false, distinct parent heights miss and
+		// store as separate measure entries without clobbering each other.
+		var pctCache cache
+		in200 := makeInput(Some(200), requestVertical)
+		in400 := makeInput(Some(400), requestVertical)
+		out200 := outputFromOuterSize(Size[float32]{100, 100})
+		out400 := outputFromOuterSize(Size[float32]{100, 200})
+
+		pctCache.store(&in200, &out200, false)
+		if _, ok := pctCache.get(&in400); ok {
+			t.Fatal("expected cache miss when parentSize.Height changed for percentage-height node")
+		}
+		pctCache.store(&in400, &out400, false)
+		if len(pctCache.measure) != 2 {
+			t.Fatalf("stored %d measure entries, want 2", len(pctCache.measure))
+		}
+		if got, ok := pctCache.get(&in200); !ok || got.size != out200.size {
+			t.Errorf("get(200) = (%v, %v), want (%v, true)", got.size, ok, out200.size)
+		}
+		if got, ok := pctCache.get(&in400); !ok || got.size != out400.size {
+			t.Errorf("get(400) = (%v, %v), want (%v, true)", got.size, ok, out400.size)
+		}
+
+		// A requestBoth entry still answers a single-axis lookup only when
+		// parentSize.Height matches.
+		var bothCache cache
+		inBoth200 := makeInput(Some(200), requestBoth)
+		inHoriz200 := makeInput(Some(200), requestHorizontal)
+		inHoriz400 := makeInput(Some(400), requestHorizontal)
+		outBoth := outputFromOuterSize(Size[float32]{200, 100})
+		bothCache.store(&inBoth200, &outBoth, false)
+		if got, ok := bothCache.get(&inHoriz200); !ok || got.size != outBoth.size {
+			t.Errorf("get(horiz, 200) = (%v, %v), want (%v, true)", got.size, ok, outBoth.size)
+		}
+		if _, ok := bothCache.get(&inHoriz400); ok {
+			t.Fatal("expected cache miss for requestHorizontal when parentSize.Height differs")
+		}
+
+		// When ignoresParentHeight is true, differing parent heights hit and
+		// deduplicate into the same slot.
+		var fixedCache cache
+		inH200 := makeInput(Some(200), requestHorizontal)
+		inH400 := makeInput(Some(400), requestHorizontal)
+		outFirst := outputFromOuterSize(Size[float32]{80, 0})
+		outUpdated := outputFromOuterSize(Size[float32]{90, 0})
+
+		fixedCache.store(&inH200, &outFirst, true)
+		if got, ok := fixedCache.get(&inH400); !ok || got.size != outFirst.size {
+			t.Errorf("get(400) = (%v, %v), want (%v, true)", got.size, ok, outFirst.size)
+		}
+		fixedCache.store(&inH400, &outUpdated, true)
+		if len(fixedCache.measure) != 1 {
+			t.Fatalf("stored %d measure entries after equivalent store, want 1", len(fixedCache.measure))
+		}
+		if got, ok := fixedCache.get(&inH200); !ok || got.size != outUpdated.size {
+			t.Errorf("get(200) after update = (%v, %v), want (%v, true)", got.size, ok, outUpdated.size)
+		}
+	})
 }
