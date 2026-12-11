@@ -17,8 +17,9 @@ type AvatarGroupMember struct {
 }
 
 // AvatarGroup is an overlapping row of avatars, the first Max shown and
-// the rest counted on a chip. On desktops pointing at the row spreads it
-// and names the avatar under the pointer in a tooltip.
+// the rest counted on a chip. Where a fine pointer is present, pointing
+// at the row spreads it and names the avatar under the pointer in a
+// tooltip.
 type AvatarGroup struct {
 	Members []AvatarGroupMember
 	// Max is how many avatars show before the chip: 4 when 0, none when
@@ -49,8 +50,8 @@ func (g AvatarGroup) Render(cx *core.Scope) core.Node {
 	shown := min(max(limit, 0), len(g.Members))
 	more := len(g.Members) - shown
 	overlap := d / 6
-	onDesktop := !Touch(cx)
-	fan := onDesktop && !ReduceMotion(cx)
+	hasPointer := finePointer(cx)
+	fan := hasPointer && !ReduceMotion(cx)
 	slots := shown
 	if more > 0 {
 		slots++
@@ -67,7 +68,7 @@ func (g AvatarGroup) Render(cx *core.Scope) core.Node {
 	children := make([]core.Node, 0, len(g.Members))
 	for i, m := range g.Members {
 		node := Avatar{Name: m.Name, Image: m.Image, Status: m.Status, Size: d, Label: m.Label}.render(cx, 2, fan)
-		if onDesktop {
+		if hasPointer {
 			node = core.View{Tooltip: tooltipBubble(cx, m.Name, nil), Children: []core.Node{node}}
 		}
 		children = append(children, core.View{Style: slot(i), Children: []core.Node{node}})

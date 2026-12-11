@@ -318,12 +318,11 @@ func sidebarFade(delay time.Duration) core.Transition {
 
 // sidebarArrow is a collapsible title's arrow, over the title's end so it
 // takes no room, showing while the pointer or the focus is on the title or
-// it is held, and always on touch screens, which have no pointer to bring
-// it.
+// it is held when a fine pointer is present, and always otherwise.
 func sidebarArrow(cx *core.Scope, open, held func() bool) core.Node {
 	// The title's padding sits it a point low.
 	s := core.Style{Position: core.Absolute, Top: core.Pt(2), Bottom: core.Pt(0), Right: core.Pt(8), JustifyContent: core.JustifyCenter, PointerEvents: core.PointerEventsNone}
-	if !Touch(cx) {
+	if finePointer(cx) {
 		s.Opacity = core.Alpha(0)
 		s.Transition = sidebarFade(sidebarLinger)
 		shown := &core.Style{Opacity: core.Alpha(1), Transition: sidebarFade(0)}
@@ -334,14 +333,14 @@ func sidebarArrow(cx *core.Scope, open, held func() bool) core.Node {
 
 // sidebarTrailing is a title's Trailing, at its end. Under a collapsible
 // title's arrow, held being its, it is at least as wide and fades as the
-// arrow shows, or, on touch screens, where the arrow always shows, stands
-// before it.
+// arrow shows when a fine pointer is present, or stands before it where
+// the arrow always shows.
 func sidebarTrailing(cx *core.Scope, node core.Node, held func() bool) core.Node {
 	s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, FlexShrink: core.NoShrink, Padding: core.Edges{Top: 2, Right: 8}, PointerEvents: core.PointerEventsNone}
 	var style func() core.Style
 	if held != nil {
 		s.MinWidth = core.Pt(8 + iconSize)
-		if Touch(cx) {
+		if !finePointer(cx) {
 			s.Padding.Right = 8 + iconSize + 4
 		} else {
 			s.Transition = sidebarFade(sidebarLinger)

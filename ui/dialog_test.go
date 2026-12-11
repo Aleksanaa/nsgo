@@ -34,7 +34,7 @@ func TestDialog(t *testing.T) {
 				AlertDialog{TestID: "alert", Title: "Delete report.pdf?", Description: "This cannot be undone.",
 					Open: alert.Get, OnOpenChange: func(v bool, _ base.Reason) { alert.Set(v) },
 					Actions: []AlertAction{{Text: "Cancel", Variant: ButtonSecondary, TestID: "keep"},
-						{Text: "Delete", Color: ColorsOf(cx).Danger, TestID: "confirm", OnPress: func() { confirmed = true }}}},
+						{Text: "Delete", Variant: ButtonDanger, TestID: "confirm", OnPress: func() { confirmed = true }}}},
 			}}
 		}, opts...)
 		app.Press("open")

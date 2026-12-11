@@ -51,7 +51,7 @@ ui.AlertDialog{
 	Description:  "This cannot be undone.",
 	Actions: []ui.AlertAction{
 		{Text: "Cancel", Variant: ui.ButtonSecondary, Role: core.AlertCancel},
-		{Text: "Delete", Color: colors.Danger, Role: core.AlertDestructive, Default: true, OnPress: remove},
+		{Text: "Delete", Variant: ui.ButtonDanger, Role: core.AlertDestructive, Default: true, OnPress: remove},
 	},
 }
 ```

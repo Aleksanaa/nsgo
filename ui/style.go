@@ -37,12 +37,24 @@ const (
 // constant is s as a string that may change.
 func constant(s string) func() string { return func() string { return s } }
 
-// Touch reports whether the device takes touches rather than a pointer,
-// for what a pointer alone can do: a desktop's pointer and a TV's remote,
-// which moves a focus, take none.
+// Touch reports whether the device's primary pointing input is coarse
+// (touches on a touch screen) rather than a fine pointer or none (as on
+// a desktop, a Mac-idiom run, or a TV).
 func Touch(cx *core.Scope) bool {
-	idiom := core.Untracked(cx, cx.Env().Idiom)
-	return idiom != core.IdiomDesktop && idiom != core.IdiomTV
+	return core.Untracked(cx, cx.Env().Pointer) == core.PointerCoarse
+}
+
+// finePointer reports whether the device has a fine pointing device that
+// can hover (a mouse or trackpad), rather than touches or a TV remote.
+func finePointer(cx *core.Scope) bool {
+	return core.Untracked(cx, cx.Env().Pointer) == core.PointerFine
+}
+
+// showShortcuts reports whether shortcut hints should show, tracked on
+// Env.HardwareKeyboard so attaching or detaching a physical keyboard
+// updates them in place.
+func showShortcuts(cx *core.Scope) bool {
+	return cx.Env().HardwareKeyboard()
 }
 
 // RowHeight is a row's height.
@@ -177,7 +189,7 @@ func tooltipBubble(cx *core.Scope, content string, contentFunc func() string) co
 func tooltipBubbleShortcut(cx *core.Scope, content string, contentFunc func() string, shortcut string) core.Node {
 	colors := ColorsOf(cx)
 	label := core.Text{Content: content, ContentFunc: contentFunc, Style: TypeCaption, StyleFunc: Colored(colors.Background)}
-	if shortcut == "" || Touch(cx) {
+	if shortcut == "" {
 		return core.View{Style: core.Style{CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280)},
 			StyleFunc: func() core.Style {
 				return core.Style{Background: colors.Text(), Shadows: FinOf(cx).Raised().Shadows}
@@ -185,11 +197,16 @@ func tooltipBubbleShortcut(cx *core.Scope, content string, contentFunc func() st
 			Children: []core.Node{label}}
 	}
 	label.Style = TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})
-	key := core.Text{
-		ContentFunc: func() string { return cx.KeyLabel(shortcut) },
-		MaxLines:    1,
-		Style:       TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
-		StyleFunc:   func() core.Style { return core.Style{Color: Alpha(colors.Background(), 0.6)} },
+	key := core.Show{
+		When: func() bool { return showShortcuts(cx) },
+		Then: func(cx *core.Scope) core.Node {
+			return core.Text{
+				ContentFunc: func() string { return cx.KeyLabel(shortcut) },
+				MaxLines:    1,
+				Style:       TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
+				StyleFunc:   func() core.Style { return core.Style{Color: Alpha(colors.Background(), 0.6)} },
+			}
+		},
 	}
 	return core.View{
 		Style: core.Style{

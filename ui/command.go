@@ -134,7 +134,12 @@ func CommandRow(cx *core.Scope, e base.CommandEntry) core.Node {
 		children = append(children, e.Trailing)
 	}
 	if e.ShortcutLabel != "" {
-		children = append(children, core.Text{Content: e.ShortcutLabel, MaxLines: 1, Style: TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: Colored(colors.Muted)})
+		children = append(children, core.Show{
+			When: func() bool { return showShortcuts(cx) },
+			Then: func(*core.Scope) core.Node {
+				return core.Text{Content: e.ShortcutLabel, MaxLines: 1, Style: TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: Colored(colors.Muted)}
+			},
+		})
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: children}
 }

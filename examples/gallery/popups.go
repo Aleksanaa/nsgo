@@ -37,21 +37,17 @@ func dialogCard(cx *core.Scope) core.Node {
 
 func alertDialogCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
-	danger := core.NewSignal(cx, true)
+	variant := core.NewSignal(cx, ui.ButtonDanger)
 	return Playground{Title: "AlertDialog", Adapt: adaptCompact, Base: baseAlertDialogForm(cx), Stage: func() core.Node {
-		confirm := ui.AlertAction{Text: tr.OverlayDone(), OnPress: func() { open.Set(false) }}
-		if danger.Get() {
-			confirm.Color = colors.Danger
-		}
+		confirm := ui.AlertAction{Text: tr.OverlayDone(), Variant: variant.Get(), OnPress: func() { open.Set(false) }}
 		return core.Group{
 			ui.Button{Text: tr.KitOpen(), Variant: ui.ButtonSecondary, OnPress: func() { open.Set(true) }},
 			ui.AlertDialog{Open: open.Get, Title: tr.KitDialogTitle(), Description: tr.KitDialogNote(),
 				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 				Actions:      []ui.AlertAction{{Text: tr.KitCancel(), Variant: ui.ButtonOutline, OnPress: func() { open.Set(false) }}, confirm}},
 		}
-	}, Knobs: []core.Node{boolKnob("Color", danger)}}
+	}, Knobs: []core.Node{choiceKnob("Variant", variant, options([]ui.ButtonVariant{ui.ButtonPrimary, ui.ButtonDanger}, "Primary", "Danger")...)}}
 }
 
 func popoverPlayground(cx *core.Scope) core.Node {

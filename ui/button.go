@@ -39,8 +39,6 @@ type Button struct {
 	// TextStyle overrides the typography of the button's label.
 	TextStyle core.Style
 	Variant   ButtonVariant
-	// Color fills it with that color instead.
-	Color func() core.Color
 	// Icon is the leading glyph, which the button follows: a func that reads
 	// signals redraws the glyph when they change.
 	Icon func() *core.SVG
@@ -55,7 +53,7 @@ type Button struct {
 	// assistive technology. BusyLabelFunc supplies the text when set.
 	BusyLabel     string
 	BusyLabelFunc func() string
-	// Shortcut is the keys that press it, such as "mod+enter", shown after its text as the platform writes them, but on touch screens. The text then keeps to one line and ellipsizes before the shortcut does. The app binds the keys.
+	// Shortcut is the keys that press it, such as "mod+enter", shown after its text as the platform writes them when a hardware keyboard is connected. The text then keeps to one line and ellipsizes before the shortcut does. The app binds the keys.
 	Shortcut string
 	// AutoFocus moves the keyboard focus here once it mounts, as base.Button's.
 	AutoFocus bool
@@ -118,30 +116,25 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 	height := b.Size.heightFor(touch)
 	colors := ColorsOf(cx)
 	fg := colors.Text
-	switch {
-	case b.Color != nil:
-		fg = Fixed(core.RGB(0xffffff))
-	case b.Variant == ButtonPrimary:
+	switch b.Variant {
+	case ButtonPrimary:
 		fg = colors.OnAccent
-	case b.Variant == ButtonTinted:
+	case ButtonTinted:
 		fg = colors.Accent
-	case b.Variant == ButtonDanger:
+	case ButtonDanger:
 		fg = colors.Danger
 	}
 	// fill is the face at rest, under the pointer and held down.
 	fill := func() (rest, hover, pressed core.Color) {
-		switch {
-		case b.Color != nil:
-			c := b.Color()
-			return c, Mix(c, Black(1), 0.12), Mix(c, Black(1), 0.25)
-		case b.Variant == ButtonPrimary:
+		switch b.Variant {
+		case ButtonPrimary:
 			p := cx.Palette()
 			return p.Accent, p.AccentHover, p.AccentPressed
-		case b.Variant == ButtonSecondary:
+		case ButtonSecondary:
 			// The text's color at a low opacity, so it holds over any surface.
 			text := colors.Text()
 			return Alpha(text, 0.08), Alpha(text, 0.12), Alpha(text, 0.18)
-		case b.Variant == ButtonTinted, b.Variant == ButtonDanger:
+		case ButtonTinted, ButtonDanger:
 			tone := fg()
 			return Alpha(tone, 0.12), Alpha(tone, 0.18), Alpha(tone, 0.25)
 		}
@@ -166,23 +159,28 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 	textStyle = textStyle.Merge(b.TextStyle)
 	labelStyle := func() core.Style { return core.Style{Color: cmp.Or(b.TextStyle.Color, fg())} }
 	hasText := b.Text != "" || b.TextFunc != nil
-	shortcut := hasText && b.Shortcut != "" && !Touch(cx)
+	hasShortcut := hasText && b.Shortcut != ""
 	if hasText || b.Icon == nil {
 		content := core.Text{Content: b.Text, ContentFunc: b.TextFunc, Style: textStyle, StyleFunc: labelStyle}
 		if content.ContentFunc != nil {
 			content.Content = ""
 		}
-		if shortcut {
+		if hasShortcut {
 			content.MaxLines = 1
 			content.Style = core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.Merge(b.TextStyle)
 		}
 		children = append(children, content)
 	}
-	if shortcut {
+	if hasShortcut {
 		// The shortcut is the label's color, fainter, so it reads on every variant's fill.
-		children = append(children, core.Text{ContentFunc: func() string { return cx.KeyLabel(b.Shortcut) }, MaxLines: 1, TestID: shortcutTestID(b.TestID),
-			Style:     core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, FlexShrink: core.NoShrink},
-			StyleFunc: func() core.Style { return core.Style{Color: Alpha(labelStyle().Color, 0.6)} }})
+		children = append(children, core.Show{
+			When: func() bool { return showShortcuts(cx) },
+			Then: func(cx *core.Scope) core.Node {
+				return core.Text{ContentFunc: func() string { return cx.KeyLabel(b.Shortcut) }, MaxLines: 1, TestID: shortcutTestID(b.TestID),
+					Style:     core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, FlexShrink: core.NoShrink},
+					StyleFunc: func() core.Style { return core.Style{Color: Alpha(labelStyle().Color, 0.6)} }}
+			},
+		})
 	}
 	withBusyLabel := b.Busy != nil && (b.BusyLabel != "" || b.BusyLabelFunc != nil)
 	if b.Busy != nil {
@@ -193,7 +191,7 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 		// For a finger the button grows by its padding, around its line, to
 		// the touch height, an outline's rim inside it, and wider at the sides.
 		var rim core.Points
-		if b.Variant == ButtonOutline && b.Color == nil {
+		if b.Variant == ButtonOutline {
 			rim = 1
 		}
 		line := cmp.Or(textStyle.LineHeight, b.Size.text().LineHeight)
@@ -212,7 +210,7 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 	// Only the pressable takes the app's layout style: repeating a percentage width, margin or padding on the face would size or space it twice. The face's corners follow the pressable's, so the focus ring and the fill agree.
 	shape.Height, shape.Width = core.Length{}, core.Length{}
 	shape.FlexGrow, shape.FlexShrink, shape.MinHeight = 1, core.Shrink(1), core.Pt(0)
-	if shortcut {
+	if hasShortcut {
 		shape.MinWidth = core.Pt(0)
 	}
 	face := func() core.Style {
@@ -222,7 +220,7 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 			Background: rest, Transition: quick,
 			GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: hover}, Active: &core.Style{Background: pressed}, Expanded: &core.Style{Background: hover}}}
 		// Only an outline has a rim.
-		if b.Variant == ButtonOutline && b.Color == nil {
+		if b.Variant == ButtonOutline {
 			s.BorderWidth, s.BorderColor = 1, colors.Border()
 		}
 		return shape.Merge(s)

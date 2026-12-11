@@ -29,7 +29,7 @@ type IconButton struct {
 	LabelFunc func() string
 	// Tooltip, when set, says the tooltip in place of the label, and follows it; one that returns "" shows none.
 	Tooltip func() string
-	// Shortcut is the keys that press it, such as "mod+=", shown after the tooltip text as the platform writes them, except on touch screens. The app binds the keys.
+	// Shortcut is the keys that press it, such as "mod+=", shown after the tooltip text as the platform writes them when a hardware keyboard is connected. The app binds the keys.
 	Shortcut string
 	Variant  IconButtonVariant
 	// Size is 28 for IconButtonGhost and 32 for a circle when 0.

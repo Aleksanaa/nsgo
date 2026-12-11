@@ -33,7 +33,7 @@ ui.Button{Text: "Continue", Size: ui.SizeLarge,
 
 ## Icon buttons
 
-`ui.IconButton` is an icon alone. Give it a `Label`: screen readers read it, and desktops show it as a tooltip. Set `Shortcut` (such as `"mod+="`) to show the platform-formatted key beside the tooltip text on desktops; the app binds the keys itself.
+`ui.IconButton` is an icon alone. Give it a `Label`: screen readers read it, and desktops show it as a tooltip. Set `Shortcut` (such as `"mod+="`) to show the platform-formatted key beside the tooltip text when a hardware keyboard is connected; the app binds the keys itself.
 
 ```go preview=button/icon
 ui.IconButton{Icon: lucide.Trash, Label: "Delete", Variant: ui.IconButtonGhost, OnPress: remove}
@@ -53,7 +53,7 @@ ui.Button{Text: "Saving…", Disabled: saving.Get, OnPress: save}
 ui.Button{Text: "Save", Busy: saving.Get, BusyLabel: "Saving…", OnPress: save}
 ```
 
-`Shortcut` shows the keys after the text, such as `⌘↩`. The app binds the keys itself.
+`Shortcut` shows the keys after the text, such as `⌘↩`, when a hardware keyboard is connected. The app binds the keys itself.
 
 ```go
 ui.Button{Text: "Send to " + agent, Shortcut: "mod+enter", Variant: ui.ButtonPrimary, Flex: 1, Style: core.Style{MinWidth: core.Pt(0)}, OnPress: send}

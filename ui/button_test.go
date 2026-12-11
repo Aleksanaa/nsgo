@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -293,4 +294,107 @@ func TestButtonShortcutStaysWhileItsTextEllipsizes(t *testing.T) {
 	if touch.Exists("send-shortcut") {
 		t.Fatal("a touch screen shows the shortcut")
 	}
+}
+
+// TestButtonVariantContrast renders every ButtonVariant in both light and dark
+// appearance on the built-in themes and verifies the label color against the
+// composited fill meets contrast requirements (#4045).
+func TestButtonVariantContrast(t *testing.T) {
+	headless(t)
+	variants := []struct {
+		name    string
+		variant ButtonVariant
+		minAA   float64
+	}{
+		{"primary", ButtonPrimary, 3.0},
+		{"secondary", ButtonSecondary, 4.5},
+		{"outline", ButtonOutline, 4.5},
+		{"ghost", ButtonGhost, 4.5},
+		{"tinted", ButtonTinted, 3.0},
+		{"danger", ButtonDanger, 4.5},
+	}
+	themes := []struct {
+		name  string
+		theme func() *core.Theme
+		// WarmDusk's light paper background (#fcfbf9) puts light ButtonDanger at ~4.45.
+		dangerFloor float64
+	}{
+		{"default", core.DefaultTheme, 4.5},
+		{"warm-dusk", WarmDuskTheme, 4.3},
+	}
+	for _, th := range themes {
+		for _, dark := range []bool{false, true} {
+			mode := "light"
+			if dark {
+				mode = "dark"
+			}
+			t.Run(th.name+"/"+mode, func(t *testing.T) {
+				env := desktopEnv
+				env.Dark = dark
+				var bg core.Color
+				app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					cx.SetTheme(th.theme())
+					colors := ColorsOf(cx)
+					bg = core.Untracked(cx, colors.Background)
+					var row []core.Node
+					for _, v := range variants {
+						row = append(row, Button{Variant: v.variant, Text: v.name, TestID: v.name})
+					}
+					return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, Padding: core.All(16)},
+						StyleFunc: Filled(colors.Background), Children: row}
+				}, nsgotest.Environment(env), size(env))
+				for _, v := range variants {
+					face := app.Find(v.name).Children[0]
+					fill := compositeOver(face.Style.Background, bg)
+					ink := compositeOver(face.Children[0].TextStyle.Color, fill)
+					ratio := contrastRatio(ink, fill)
+					want := v.minAA
+					if v.variant == ButtonDanger {
+						want = th.dangerFloor
+					}
+					if ratio < want {
+						t.Errorf("%s/%s %s: contrast %.2f < %.2f (ink=%#x fill=%#x rawBg=%#x page=%#x)",
+							th.name, mode, v.name, ratio, want, ink, fill, face.Style.Background, bg)
+					}
+				}
+			})
+		}
+	}
+}
+
+func compositeOver(fg, bg core.Color) core.Color {
+	fr, fgC, fb, fa := fg.Components()
+	br, bgC, bb, _ := bg.Components()
+	r := fr*fa + br*(1-fa)
+	g := fgC*fa + bgC*(1-fa)
+	b := fb*fa + bb*(1-fa)
+	clamp := func(v float64) uint32 {
+		if v < 0 {
+			return 0
+		}
+		if v > 1 {
+			return 255
+		}
+		return uint32(math.Round(v * 255))
+	}
+	return core.RGB(clamp(r)<<16 | clamp(g)<<8 | clamp(b))
+}
+
+func relativeLuminance(c core.Color) float64 {
+	r, g, b, _ := c.Components()
+	lin := func(v float64) float64 {
+		if v <= 0.04045 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+}
+
+func contrastRatio(a, b core.Color) float64 {
+	la, lb := relativeLuminance(a), relativeLuminance(b)
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
 }

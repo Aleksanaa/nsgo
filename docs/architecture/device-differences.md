@@ -8,13 +8,13 @@ Every place a component in `base` or `ui` changes by device, and what decides it
 - Let the app ask for a different size or form through `ui.SetAdapt`, a field or a style, never a field per component for what `SetAdapt` decides.
 - Branch on its own only for what a device cannot do, such as hover without a pointer, or a resize handle's 3-point band, which a finger cannot take.
 - Never branch by device in `core` or `base` ([principles](../../AGENTS.md#principles)); the branches of `base` below follow what an input can do, such as hover or a held finger.
-- Use `ui.Touch` for a branch on input, and the setting (`touchForm`, `compactForms`, `AdaptOf`) for a size, form or look. Use `Env.Idiom` or `Env.OS` only when touch is not the reason, and never to leave the web out: a phone's browser is a touch device. A TV takes no touches: its remote moves a focus, so `ui.Touch` is false there and `TouchAuto` leaves its sizes alone.
+- Use `ui.Touch` (`Env.Pointer() == core.PointerCoarse`) for a branch on touch input, `Env.Pointer() == core.PointerFine` for hover-only UI, `Env.HardwareKeyboard()` for shortcut hints, and the setting (`touchForm`, `compactForms`, `AdaptOf`) for a size, form or look. Use `Env.Idiom` or `Env.OS` only when input capability is not the reason, and never to leave the web out: a phone's browser reports a coarse pointer and is a touch device. A Mac-idiom run (`IdiomMac`, an iPhone or iPad app on Apple silicon) reports a fine pointer and a hardware keyboard, so `ui.Touch` is false there; a TV takes no touches and has no fine pointer (`PointerNone`), so `ui.Touch` is false there too and `TouchAuto` leaves its sizes alone.
 
 Other sizes are constants: `ui.ButtonHeight` is a default button's 28 points without touch sizes, [`Button` and `Tabs`](themes.md#variants-and-sizes) taking another size when an app asks for one, and `ui.RowHeight` 36 on every device. `Button.Style`, a field's `Style` and `OtpInput`’s `Size`, `CellWidth` and `CellHeight` take the app’s dimensions either way.
 
 ## Adapting
 
-What `ui.SetAdapt` turns on is listed in [themes](themes.md#adapting): with `Touch`, taller buttons, fields as tall as a default button, larger OTP cells and form rows and a `NumberInput`'s minus and plus, on touch devices under `TouchAuto`; with `Compact`, dialogs, menus and dropdowns as sheets and a `CommandDialog` of no fixed width, in windows narrower than 600 points under `CompactAuto`; with `System`, the platform's `Switch`, on macOS and iOS under `SystemAuto`. `ui.MenuItem` rows follow the presentation: 26 points in a popup and 44 across a sheet, which also hides `Shortcut`.
+What `ui.SetAdapt` turns on is listed in [themes](themes.md#adapting): with `Touch`, taller buttons, fields as tall as a default button, larger OTP cells and form rows and a `NumberInput`'s minus and plus, where `ui.Touch` (`Env.Pointer() == core.PointerCoarse`) is true under `TouchAuto`; with `Compact`, dialogs, menus and dropdowns as sheets and a `CommandDialog` of no fixed width, in windows narrower than 600 points under `CompactAuto`; with `System`, the platform's `Switch`, on macOS and iOS (`Env.OS`) under `SystemAuto`. `ui.MenuItem` rows follow the presentation (`base.OnSheet`): 26 points in a popup and 44 across a sheet, which also hides `Shortcut`.
 
 ## Presentation
 
@@ -26,18 +26,31 @@ What `ui.SetAdapt` turns on is listed in [themes](themes.md#adapting): with `Tou
 
 ## Hover and pointer
 
-Touch screens have no pointer, so these exist on desktops alone.
+Hover-only UI requires a fine pointing device (`Env.Pointer() == core.PointerFine`), so touch screens (`PointerCoarse`) and TVs (`PointerNone`) omit it while desktops, `IdiomMac`, and tablets with a fine pointer keep it.
 
-| Component | Desktop only |
-| --- | --- |
-| `base.Tooltip`, `View.Tooltip` | Opening on hover; the app can still open a controlled tooltip on touch screens |
-| `ui.Rating` | The hovered star preview |
-| `ui.AvatarGroup` | The fan on hover and each member's tooltip |
-| `ui.MenuItem` | Row hover in a popup |
-| `base/diff` | A drag over the line numbers selects lines |
-| `base/datatable` | Its own scroll bars; touch screens show the system's indicator |
+| Component | Fine pointer only | Decided by |
+| --- | --- | --- |
+| `base.Tooltip`, `View.Tooltip` | Opening on hover; the app can still open a controlled tooltip on touch screens | Pointer hover events |
+| `ui.Rating` | The hovered star preview | `base.Rating` hover events |
+| `ui.AvatarGroup` | The fan on hover and each member's tooltip | `Env.Pointer() == core.PointerFine` |
+| `ui.Sidebar` | Collapsible section arrow revealed on hover/focus and trailing fade; otherwise always shown with room beside trailing | `Env.Pointer() == core.PointerFine` |
+| `ui.MenuItem` | Row hover in a popup | `!base.OnSheet(cx)` |
+| `base/diff` | A drag over the line numbers selects lines | Pointer drag |
+| `base/datatable` | Its own scroll bars; touch screens show the system's indicator | `Env.Desktop` |
 
 `ui.HandleThumb` covers the same gap the other way. Phones have no resize cursor, so a handle shows a pill while pressed.
+
+## Shortcut hints
+
+Shortcut hints in `ui` follow `Env.HardwareKeyboard()` (tracked reactively, so attaching or detaching a physical keyboard on a tablet shows or hides them in place).
+
+| Component | Behavior | Decided by |
+| --- | --- | --- |
+| `ui.Button` | Shows `Shortcut` after the label | `Env.HardwareKeyboard()` |
+| `ui.SidebarButton` | Shows `Shortcut` at the end of the row | `Env.HardwareKeyboard()` |
+| `ui.IconButton` | Shows `Shortcut` beside the tooltip text | `Env.HardwareKeyboard()` |
+| `ui.MenuItem` | Shows `Shortcut` at the end of a popup row (always hidden on a sheet) | `!base.OnSheet(cx)` and `Env.HardwareKeyboard()` |
+| `ui.CommandRow` | Shows `ShortcutLabel` at the end of the row | `Env.HardwareKeyboard()` |
 
 ## Touch input
 
@@ -52,14 +65,14 @@ Touch screens have no pointer, so these exist on desktops alone.
 
 ## Keyboard and focus
 
-| Component | Desktop | Touch screen |
-| --- | --- | --- |
-| `base.List` | One Tab stop with a focus ring; a double press activates | No focus stop; a tap activates, or toggles in `Multiple` |
-| `base.Combobox` | Focusing the input leaves the list closed; pressing the trigger focuses the input (`Env.HardwareKeyboard`) | Focusing the input opens the list; pressing the trigger leaves focus alone |
-| `base.NumberInput` | Pressing a stepper focuses the input (`Env.HardwareKeyboard`) | Pressing a stepper leaves focus alone |
-| `ui.Slider`, `ui.Rating` | A press focuses and rings the control | No focus |
-| `ui/chat` effort picker | Takes focus as it opens | Leaves the focus alone |
-| `ui/chat` composer | Return submits | Return adds a line |
+| Component | With pointer / keyboard | Touch screen | Decided by |
+| --- | --- | --- | --- |
+| `base.List` | One Tab stop with a focus ring; a double press activates | No focus stop; a tap activates, or toggles in `Multiple` | `Env.Desktop` |
+| `base.Combobox` | Focusing the input leaves the list closed; pressing the trigger focuses the input | Focusing the input opens the list; pressing the trigger leaves focus alone | `Env.HardwareKeyboard()` |
+| `base.NumberInput` | Pressing a stepper focuses the input | Pressing a stepper leaves focus alone | `Env.HardwareKeyboard()` |
+| `ui.Slider`, `ui.Rating` | A press focuses and rings the control | No focus | `base.Slider` / `base.Rating` |
+| `ui/chat` effort picker | Takes focus as it opens | Leaves the focus alone | `!ui.Touch(cx)` (`Env.Pointer() != core.PointerCoarse`) |
+| `ui/chat` composer | Return submits | Return adds a line | `Env.Desktop()` |
 
 ## System look
 

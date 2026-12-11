@@ -51,7 +51,7 @@ ui.AlertDialog{
 	Description:  "此操作無法撤銷。",
 	Actions: []ui.AlertAction{
 		{Text: "取消", Variant: ui.ButtonSecondary, Role: core.AlertCancel},
-		{Text: "刪除", Color: colors.Danger, Role: core.AlertDestructive, Default: true, OnPress: remove},
+		{Text: "刪除", Variant: ui.ButtonDanger, Role: core.AlertDestructive, Default: true, OnPress: remove},
 	},
 }
 ```

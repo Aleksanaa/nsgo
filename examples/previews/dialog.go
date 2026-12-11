@@ -49,7 +49,6 @@ func init() {
 	})
 	add("dialog/alert", func(cx *core.Scope) core.Node {
 		tr := words(cx)
-		colors := ui.ColorsOf(cx)
 		l := newLog(cx)
 		confirm := core.NewSignal(cx, false)
 		remove := l.says(tr("Deleted", "已删除"))
@@ -62,7 +61,7 @@ func init() {
 				Description:  tr("This cannot be undone.", "此操作无法撤销。"),
 				Actions: []ui.AlertAction{
 					{Text: tr("Cancel", "取消"), Variant: ui.ButtonSecondary},
-					{Text: tr("Delete", "删除"), Color: colors.Danger, OnPress: remove},
+					{Text: tr("Delete", "删除"), Variant: ui.ButtonDanger, OnPress: remove},
 				},
 			},
 			l,

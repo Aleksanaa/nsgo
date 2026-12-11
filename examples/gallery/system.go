@@ -600,7 +600,7 @@ func windowCard(cx *core.Scope) core.Node {
 			ui.Text(tr.SystemDragTheWindowFromHere(), 13, ui.Regular, colors.Muted),
 			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff}, Children: []core.Node{small(tr.SystemStillPressable(), func() {})}},
 		}},
-		ui.Button{Text: tr.SystemQuit(), Variant: ui.ButtonSecondary, Color: colors.Danger, OnPress: cx.Quit},
+		ui.Button{Text: tr.SystemQuit(), Variant: ui.ButtonDanger, OnPress: cx.Quit},
 	}}
 }
 
