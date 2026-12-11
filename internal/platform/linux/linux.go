@@ -229,8 +229,9 @@ type window struct {
 	limits  windowLimits
 
 	// The engine goroutine hands these to the main thread.
-	mu    sync.Mutex
-	tasks []func()
+	mu          sync.Mutex
+	tasks       []func()
+	tasksClosed bool
 	// applying prevents a size allocation caused while a mount batch is being applied from recursively draining the batch queue.
 	applying bool
 	// reapply says a drain was asked for while applying: what it would have taken waits for the applying one, as the queue wakes once per drain.
@@ -241,12 +242,14 @@ type window struct {
 	deferAllocate int
 	// destroyPending is a WindowDestroy applied during an allocation, which the main loop carries out once GTK has returned from it (requestDestroy).
 	destroyPending bool
-	gpuMu          sync.Mutex
-	gpuPending     map[driver.NodeID][]driver.GPUFrame
-	gpuPosted      bool
-	gpuClosed      bool
-	gpuSources     map[driver.NodeID]*gpuSourceSlot
-	gpuMaxTex      map[driver.NodeID]uint32
+	// releasing guards releaseSurface against re-entry when closeTasks drains a pending destroy.
+	releasing  bool
+	gpuMu      sync.Mutex
+	gpuPending map[driver.NodeID][]driver.GPUFrame
+	gpuPosted  bool
+	gpuClosed  bool
+	gpuSources map[driver.NodeID]*gpuSourceSlot
+	gpuMaxTex  map[driver.NodeID]uint32
 
 	// The main thread's. views is indexed by NodeID.
 	views []*view
@@ -261,26 +264,27 @@ type window struct {
 	// backdrops are the views drawn with backdrop filters, each with what
 	// it last drew behind it, and backdropClock the frame clock that
 	// redraws them (backdrop.go).
-	backdrops      map[*view]uintptr
-	backdropClock  uintptr
-	entries        map[uintptr]*view
-	natives        map[uintptr]*view // by the objects of hosted widgets
-	appID          string
-	keys           []driver.KeyBinding
-	keyMatcher     driver.KeyMatcher
-	dockMenu       *launcherMenu
-	hotKeys        *globalHotKeys
-	colorPick      *portalColorPick
-	discovery      avahiDiscovery
-	scanner        *codeScanner
-	held           map[uint32]heldKey                  // the keys down, by keycode (keyPressedCallback)
-	heldKeys       bool                                // the app follows every key going down and up (driver.MountItem.HeldKeys)
-	heldMouse      bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
-	mouseHeld      map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
-	mouseClicks    map[driver.MouseButton]buttonClicks
-	keyLayoutGroup int32
-	animating      []*view
-	ticking        bool
+	backdrops            map[*view]uintptr
+	backdropClock        uintptr
+	backdropClockHandler uint64
+	entries              map[uintptr]*view
+	natives              map[uintptr]*view // by the objects of hosted widgets
+	appID                string
+	keys                 []driver.KeyBinding
+	keyMatcher           driver.KeyMatcher
+	dockMenu             *launcherMenu
+	hotKeys              *globalHotKeys
+	colorPick            *portalColorPick
+	discovery            avahiDiscovery
+	scanner              *codeScanner
+	held                 map[uint32]heldKey                  // the keys down, by keycode (keyPressedCallback)
+	heldKeys             bool                                // the app follows every key going down and up (driver.MountItem.HeldKeys)
+	heldMouse            bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
+	mouseHeld            map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
+	mouseClicks          map[driver.MouseButton]buttonClicks
+	keyLayoutGroup       int32
+	animating            []*view
+	ticking              bool
 	// tickID is the surface's tick callback and watchID the timer watching it while the clock runs; ticked is when the frame clock last ticked.
 	tickID, watchID uint32
 	ticked          time.Time
@@ -351,7 +355,7 @@ type window struct {
 	// wheelTaker is the view with OnWheel a touchpad scroll goes to.
 	wheelTaker       *view
 	rotating         *twoFinger
-	closing          bool
+	closing          atomic.Bool
 	watchingTimeZone bool
 	lastWidth        driver.Points
 	lastHeight       driver.Points
@@ -864,13 +868,13 @@ func (w *window) run() {
 	serveLoop(func() bool {
 		drainPangoWork(false)
 		loopCalls.drain()
-		if w.closing {
+		if w.closing.Load() {
 			return false
 		}
 		gMainContextIteration(0, 1)
 		drainPangoWork(false)
 		loopCalls.drain()
-		return !w.closing
+		return !w.closing.Load()
 	})
 }
 
@@ -901,15 +905,39 @@ func (w *window) closeEngine(forced bool) {
 	}
 }
 
+// destroyOwnedWindows destroys every window or panel opened by w that is still open.
+func (w *window) destroyOwnedWindows() {
+	// The windows the app opened that are still open go with it as WindowDestroy takes them, which a stopped engine no longer sends: left, their editors' CSS providers stay on the whole display.
+	var owned []*window
+	windowHandles.Range(func(_, value any) bool {
+		if o := value.(*window); o != w && o.opener == w {
+			owned = append(owned, o)
+		}
+		return true
+	})
+	for _, o := range owned {
+		o.destroy()
+	}
+}
+
+func (w *window) cancelPinchTimeout() {
+	if w.pinchTimeout != 0 {
+		gSourceRemove(w.pinchTimeout)
+		w.pinchTimeout = 0
+	}
+}
+
 // stop ends the engine, destroys the native components still showing
 // and releases window resources after run returns.
 func (w *window) stop() {
 	w.stopMemoryPressure()
 	w.restoreMenuFocus()
 	w.devFrame.close()
-	if !w.closing {
+	if !w.closing.Load() {
 		w.closeEngine(false)
+		w.closing.Store(true)
 	}
+	w.cancelPinchTimeout()
 	w.closeText()
 	drainPangoWork(false)
 	w.clearMenuBar()
@@ -917,13 +945,9 @@ func (w *window) stop() {
 		nh.closeAll(w)
 	}
 	w.closeEditors()
-	// The windows the app opened that are still open go with it as WindowDestroy takes them, which a stopped engine no longer sends: left, their editors' CSS providers stay on the whole display.
-	windowHandles.Range(func(_, value any) bool {
-		if o := value.(*window); o.opener == w {
-			o.destroy()
-		}
-		return true
-	})
+	w.clearBackdrops()
+	w.destroyOwnedWindows()
+	w.closeTasks()
 	engine.SyncStorage()
 	if fn, ok := linuxCustomCursorClose.Get(); ok {
 		fn(w)
@@ -1015,14 +1039,35 @@ func (w *window) RequestFrame() {
 	}
 }
 
-// post runs fn on the main thread; any goroutine may call it.
-func (w *window) post(fn func()) {
+// post runs fn on the main thread; any goroutine may call it. It reports
+// whether fn was accepted; once the surface has closed its task queue, post
+// returns false without running fn so callers can release native resources
+// immediately.
+func (w *window) post(fn func()) bool {
 	w.mu.Lock()
+	if w.tasksClosed {
+		w.mu.Unlock()
+		return false
+	}
 	wake := len(w.tasks) == 0
 	w.tasks = append(w.tasks, fn)
 	w.mu.Unlock()
 	if wake {
 		gIdleApply(cbRun, w.handle)
+	}
+	return true
+}
+
+// closeTasks closes the task queue so future post calls return false and runs
+// any tasks already queued so off-thread resource cleanups are never dropped.
+func (w *window) closeTasks() {
+	w.mu.Lock()
+	w.tasksClosed = true
+	fns := w.tasks
+	w.tasks = nil
+	w.mu.Unlock()
+	for _, fn := range fns {
+		fn()
 	}
 }
 
@@ -1117,11 +1162,12 @@ func (w *window) chromeItem(it *driver.MountItem) {
 func (w *window) close() { w.shutdown(false) }
 
 func (w *window) shutdown(forced bool) {
-	if w.closing {
+	if w.closing.Load() {
 		return
 	}
 	w.closePopups()
-	w.closing = true
+	w.closing.Store(true)
+	w.cancelPinchTimeout()
 	if g := gpus.Load(); g != nil {
 		g.closeAll(w)
 	}
@@ -1240,7 +1286,13 @@ func (w *window) requestDestroy() {
 
 // releaseSurface releases a stopped surface's tree, process-wide registrations and native references. An embedded surface leaves its parent widget and the host's window to the host.
 func (w *window) releaseSurface() {
+	if w.releasing {
+		return
+	}
+	w.releasing = true
+	w.closing.Store(true)
 	w.stopMemoryPressure()
+	w.cancelPinchTimeout()
 	// The views still leaving are in w.layouts alone, and the tick that would bury them stopped with the surface.
 	for _, v := range w.layouts {
 		if v.dying {
@@ -1255,12 +1307,16 @@ func (w *window) releaseSurface() {
 			w.delete(v)
 		}
 	}
-	if settings := gtkSettingsGetDefault(); settings != 0 {
-		for _, id := range w.settingsHandlers {
-			gSignalHandlerDisconnect(settings, id)
+	w.clearBackdrops()
+	w.destroyOwnedWindows()
+	if len(w.settingsHandlers) > 0 {
+		if settings := gtkSettingsGetDefault(); settings != 0 {
+			for _, id := range w.settingsHandlers {
+				gSignalHandlerDisconnect(settings, id)
+			}
 		}
+		w.settingsHandlers = nil
 	}
-	w.settingsHandlers = nil
 	w.removeTitleBarColor()
 	w.releaseTitlebars()
 	if w.contrastHandler != 0 {
@@ -1277,11 +1333,16 @@ func (w *window) releaseSurface() {
 	w.closeText()
 	drainPangoWork(false)
 	w.releaseTextContextsLocked()
+	// Drain queued tasks under w.closing == true before removing the handle so
+	// pending resource cleanups run and subsequent w.post calls return false.
+	w.closeTasks()
 	if w.win != 0 {
 		gtkWindowDestroy(w.win)
 	}
-	forgetWidget(w.surface)
-	gObjectUnref(w.surface)
+	if w.surface != 0 {
+		forgetWidget(w.surface)
+		gObjectUnref(w.surface)
+	}
 	w.win, w.surface = 0, 0
 	windowHandles.Delete(w.handle)
 	updateAppSurface()
@@ -2002,7 +2063,7 @@ func (w *window) apply(b *driver.MountBatch) {
 	if inputRegionDirty && w.input.mode != driver.WindowPointerAuto && w.surface != 0 {
 		gtkWidgetQueueDraw(w.surface)
 	}
-	if w.showFirst.consume(w.closing) {
+	if w.showFirst.consume(w.closing.Load()) {
 		w.presentFirst()
 	}
 }
@@ -2065,6 +2126,7 @@ func (w *window) delete(v *view) {
 	if sh := shaders.Load(); sh != nil {
 		sh.release(w, v)
 	}
+	w.releaseBackdrop(v)
 	w.forgetDestination(v)
 	w.hovered.Forget(v.id)
 	if w.cursorText == v {
@@ -2165,7 +2227,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowClose:
 		if w.primary || w.embedded {
 			w.close()
-		} else if !w.closing {
+		} else if !w.closing.Load() {
 			// As the title bar's close button does; GTK's own close does nothing for a window never shown.
 			w.engine.Dispatch(driver.Event{Kind: driver.EventWindowClose})
 		}

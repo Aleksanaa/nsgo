@@ -95,7 +95,7 @@ func getLinuxPermissionController(appID string) *linuxPermissionController {
 
 // permission carries out an ItemPermission numbered id on Linux.
 func (w *window) permission(id uint32, r driver.PermissionRequest) {
-	if w.closing || w.engine == nil {
+	if w.closing.Load() || w.engine == nil {
 		return
 	}
 	switch r.Command {
@@ -145,7 +145,7 @@ func (w *window) permission(id uint32, r driver.PermissionRequest) {
 			return
 		}
 		w.post(func() {
-			if w.closing {
+			if w.closing.Load() {
 				return
 			}
 			pending := registerLinuxPermission(w, id, name, ctrl, bus, expected)
@@ -193,7 +193,7 @@ func resolvePermissionAskError(ctrl *linuxPermissionController, name string, err
 
 func (w *window) dispatchPermission(id uint32, status int) {
 	w.post(func() {
-		if !w.closing && w.engine != nil {
+		if !w.closing.Load() && w.engine != nil {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventPermission, Count: id, Index: status})
 		}
 	})
@@ -261,7 +261,7 @@ func rebindLinuxPermission(key uintptr, actual string) {
 	linuxPermReqMu.Lock()
 	req := linuxPermReqs[key]
 	linuxPermReqMu.Unlock()
-	if req == nil || req.w.closing {
+	if req == nil || req.w.closing.Load() {
 		return
 	}
 	if req.sub != 0 {
@@ -284,7 +284,7 @@ func permissionPortalResponse(conn, sender, path, iface, signal, params, data ui
 		gDBusConnectionSignalUnsubscribe(req.bus, req.sub)
 		req.sub = 0
 	}
-	if req.w.closing || req.w.engine == nil {
+	if req.w.closing.Load() || req.w.engine == nil {
 		return
 	}
 	code := portalResponseOther

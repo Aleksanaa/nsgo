@@ -69,7 +69,7 @@ func (w *window) capturePixels(id driver.NodeID) (*image.RGBA, error) {
 // and shader widgets, and crops to the requested widget's presentation bounds.
 func (w *window) captureTexture(id driver.NodeID) (uintptr, error) {
 	failure := errors.New("linux: cannot capture the surface")
-	if w.surface == 0 {
+	if w.surface == 0 || w.closing.Load() {
 		return 0, failure
 	}
 	bindEffects()

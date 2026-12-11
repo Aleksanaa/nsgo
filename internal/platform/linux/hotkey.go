@@ -283,7 +283,7 @@ func x11HotKeyEvent(display, xevent, data uintptr) int32 {
 		return 0
 	}
 	w := windowOf(data)
-	if w == nil || w.closing || w.engine == nil || w.hotKeys == nil || w.hotKeys.x11 == nil {
+	if w == nil || w.closing.Load() || w.engine == nil || w.hotKeys == nil || w.hotKeys.x11 == nil {
 		return 0
 	}
 	id, ok := w.hotKeys.x11.match(cPointer(xevent))
@@ -637,7 +637,7 @@ func globalHotKeyResponse(conn, sender, path, iface, signal, params, data uintpt
 // globalHotKeyActivated hears the portal's Activated(o session_handle, s shortcut_id, t timestamp, a{sv} options).
 func globalHotKeyActivated(conn, sender, path, iface, signal, params, data uintptr) {
 	w := windowOf(data)
-	if w == nil || w.closing || w.engine == nil || w.hotKeys == nil || w.hotKeys.session == "" || gVariantNChildren(params) < 2 {
+	if w == nil || w.closing.Load() || w.engine == nil || w.hotKeys == nil || w.hotKeys.session == "" || gVariantNChildren(params) < 2 {
 		return
 	}
 	if portalTupleText(params, 0) != w.hotKeys.session {

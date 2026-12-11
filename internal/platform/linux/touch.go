@@ -25,7 +25,7 @@ func bindTouches() {
 
 func touchCallback(controller, event, data uintptr) int32 {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return 0
 	}
 	if w.ignoreTestGDKEvent(event) {

@@ -10,7 +10,7 @@ func (w *window) requestClose() {
 		w.close()
 	case w.primary && !w.opts.PlatformMain:
 		w.requestQuit()
-	case w.engine != nil && !w.closing:
+	case w.engine != nil && !w.closing.Load():
 		w.engine.Dispatch(driver.Event{Kind: driver.EventWindowClose})
 	}
 }
@@ -19,7 +19,7 @@ func (w *window) requestQuit() {
 	if w.opener != nil {
 		w = w.opener
 	}
-	if !w.embedded && !w.closing {
+	if !w.embedded && !w.closing.Load() {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventQuitRequest})
 	}
 }

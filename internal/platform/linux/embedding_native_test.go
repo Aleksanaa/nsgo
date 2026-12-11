@@ -285,3 +285,105 @@ func TestEmbeddedViewCloseReleasesLeavingViews(t *testing.T) {
 		}
 	})
 }
+
+func TestEmbeddedViewCloseReleasesChildWindowsBackdropsAndPinchTimeout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	host := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Width: 240, Height: 240})
+	var embedded *View
+	host.onLoop(t, func() {
+		var err error
+		embedded, err = NewView(func(cx *core.Scope) core.Node {
+			cx.OpenWindow(core.WindowOptions{Title: "nsgo-embedded-child-3870", Width: 140, Height: 100}, func(*core.Scope) core.Node {
+				return core.View{Style: core.Style{Width: driver.Pt(140), Height: driver.Pt(100), Background: driver.RGB(0x224466)}}
+			})
+			return core.View{
+				Style: core.Style{Width: driver.Pt(160), Height: driver.Pt(100), Background: driver.RGB(0x336699)},
+				Children: []core.Node{
+					core.View{Style: core.Style{
+						Position:        core.Absolute,
+						Left:            driver.Pt(20),
+						Top:             driver.Pt(20),
+						Width:           driver.Pt(80),
+						Height:          driver.Pt(40),
+						BackdropFilters: []core.Filter{core.Blur(6)},
+					}},
+				},
+			}
+		}, Options{})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		gtkWidgetSetSizeRequest(embedded.Handle(), 160, 100)
+		gtkBoxAppend(host.box, embedded.Handle())
+	})
+	if embedded == nil {
+		t.Fatal("the embedded view did not open")
+	}
+	surface := embedded.Handle()
+	t.Cleanup(func() {
+		host.onLoop(t, func() {
+			if surface != 0 {
+				gtkWidgetUnparent(surface)
+			}
+		})
+	})
+
+	var child *window
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(15 * time.Millisecond) {
+		var ready bool
+		host.onLoop(t, func() {
+			w := embedded.w
+			if child == nil {
+				windowHandles.Range(func(_, value any) bool {
+					if o := value.(*window); o.opener == w && !o.closing.Load() {
+						child = o
+						return false
+					}
+					return true
+				})
+			}
+			if w.backdropClockHandler == 0 && w.surface != 0 {
+				gtkWidgetQueueDraw(w.surface)
+			}
+			ready = child != nil && child.win != 0 && w.backdropClockHandler != 0 && len(w.backdrops) > 0
+		})
+		if ready {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("embedded view child window and backdrop did not become ready")
+		}
+	}
+
+	host.onLoop(t, func() {
+		var connected func(uintptr, uint64) int32
+		purego.RegisterLibFunc(&connected, gobjectLib, "g_signal_handler_is_connected")
+
+		w := embedded.w
+		clock := w.backdropClock
+		clockHandler := w.backdropClockHandler
+		childHandle := child.handle
+		w.pinchTimeout = gTimeoutAdd(60_000, cbPinchTimeout, w.handle)
+
+		embedded.Close()
+
+		if windowOf(childHandle) != nil || child.win != 0 {
+			t.Errorf("child window was not destroyed on View.Close: handle=%v win=%#x", windowOf(childHandle), child.win)
+		}
+		if len(w.backdrops) != 0 {
+			t.Errorf("w.backdrops has %d entries after View.Close, want 0", len(w.backdrops))
+		}
+		if w.backdropClock != 0 || w.backdropClockHandler != 0 {
+			t.Errorf("backdrop clock state not cleared: clock=%#x handler=%d", w.backdropClock, w.backdropClockHandler)
+		}
+		if clock != 0 && clockHandler != 0 && connected(clock, clockHandler) != 0 {
+			t.Errorf("host frame clock before-paint handler %d remained connected", clockHandler)
+		}
+		if w.pinchTimeout != 0 {
+			t.Errorf("w.pinchTimeout = %d after View.Close, want 0", w.pinchTimeout)
+		}
+	})
+}

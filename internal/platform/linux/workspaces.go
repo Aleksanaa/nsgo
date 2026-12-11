@@ -61,7 +61,7 @@ func (w *window) canSetWorkspaces() bool {
 
 // windowMappedCallback runs after GtkWindow has presented its toplevel: it asks again for the X11 workspaces the window manager forgot as the window unmapped, and starts the Wayland xdg-foreign export for Window.PortalParent.
 func windowMappedCallback(widget, data uintptr) {
-	if w := windowOf(data); w != nil && !w.closing {
+	if w := windowOf(data); w != nil && !w.closing.Load() {
 		w.applyWorkspaces()
 		w.exportWaylandParent()
 	}

@@ -389,7 +389,7 @@ func (w *window) snapshotEffect(e, host *view, snap uintptr) bool {
 	}
 	if contentNode != 0 || backdropNode != 0 {
 		liveSlot := live
-		w.post(func() {
+		if !w.post(func() {
 			if contentNode != 0 {
 				defer gskRenderNodeUnref(contentNode)
 			}
@@ -405,7 +405,14 @@ func (w *window) snapshotEffect(e, host *view, snap uintptr) bool {
 				}
 				gtkGLAreaQueueRender(fx.gl.area)
 			}
-		})
+		}) {
+			if contentNode != 0 {
+				gskRenderNodeUnref(contentNode)
+			}
+			if backdropNode != 0 {
+				gskRenderNodeUnref(backdropNode)
+			}
+		}
 	}
 	fx.gl.pictures = [4]*glPicture{&fx.pics[0], &fx.pics[1], &fx.pics[2], &fx.pics[3]}
 	gtkGLAreaQueueRender(fx.gl.area)

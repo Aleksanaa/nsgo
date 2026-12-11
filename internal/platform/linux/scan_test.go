@@ -4,9 +4,12 @@ package linux
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -191,5 +194,137 @@ func TestTakePhotoWithoutPipeWire(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("TakePhoto did not answer")
+	}
+}
+
+func TestScanPullFramesEOSBusMessageDoesNotParseError(t *testing.T) {
+	origBusPop := gstBusPopFiltered
+	origParseError := gstMessageParseError
+	origMiniUnref := gstMiniObjectUnref
+	origSetState := gstElementSetState
+	origObjUnref := gstObjectUnref
+	origIdleAdd := gIdleAdd
+	t.Cleanup(func() {
+		gstBusPopFiltered = origBusPop
+		gstMessageParseError = origParseError
+		gstMiniObjectUnref = origMiniUnref
+		gstElementSetState = origSetState
+		gstObjectUnref = origObjUnref
+		gIdleAdd = origIdleAdd
+	})
+
+	eosMsg := gstMessageHeader{kind: gstMessageEOS}
+	var parseErrCalled bool
+	var unreffedMsg uintptr
+	gstBusPopFiltered = func(uintptr, uint32) uintptr {
+		return uintptr(unsafe.Pointer(&eosMsg))
+	}
+	gstMessageParseError = func(uintptr, *uintptr, uintptr) {
+		parseErrCalled = true
+	}
+	gstMiniObjectUnref = func(m uintptr) { unreffedMsg = m }
+	gstElementSetState = func(uintptr, int32) int32 { return 1 }
+	gstObjectUnref = func(uintptr) {}
+	gIdleAdd = func(uintptr, uintptr) uint32 { return 1 }
+
+	events := make(chan driver.Event, 1)
+	eng := engine.Start(scanStubPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, e driver.Event) {
+			if e.Kind == driver.EventPick {
+				events <- e
+			}
+		},
+	})
+	defer eng.Close()
+
+	var pipes [2]int
+	if err := syscall.Pipe(pipes[:]); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(pipes[1])
+
+	w := &window{engine: eng}
+	sc := &codeScanner{w: w, id: 11}
+	w.scanner = sc
+
+	sc.pullFrames(0x1, 0x2, 0x3, int32(pipes[0]))
+	runtime.KeepAlive(&eosMsg)
+	w.runTasks()
+
+	if parseErrCalled {
+		t.Fatal("gstMessageParseError was called on GST_MESSAGE_EOS")
+	}
+	if unreffedMsg == 0 {
+		t.Fatal("EOS message was not unreffed")
+	}
+	if err := syscall.Close(pipes[0]); err != syscall.EBADF {
+		t.Fatalf("pipe fd not closed on pullFrames exit: %v", err)
+	}
+	select {
+	case ev := <-events:
+		if ev.Count != 11 || ev.Text != "the camera stream ended" {
+			t.Fatalf("EOS event = %+v, want count=11 text=%q", ev, "the camera stream ended")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("scanner did not finish on bus EOS")
+	}
+}
+
+func TestScanPullFramesAppSinkEOSFinishesScanner(t *testing.T) {
+	origBusPop := gstBusPopFiltered
+	origPullSample := gstAppSinkTryPullSample
+	origIsEOS := gstAppSinkIsEOS
+	origSetState := gstElementSetState
+	origObjUnref := gstObjectUnref
+	origIdleAdd := gIdleAdd
+	t.Cleanup(func() {
+		gstBusPopFiltered = origBusPop
+		gstAppSinkTryPullSample = origPullSample
+		gstAppSinkIsEOS = origIsEOS
+		gstElementSetState = origSetState
+		gstObjectUnref = origObjUnref
+		gIdleAdd = origIdleAdd
+	})
+
+	gstBusPopFiltered = func(uintptr, uint32) uintptr { return 0 }
+	gstAppSinkTryPullSample = func(uintptr, uint64) uintptr { return 0 }
+	gstAppSinkIsEOS = func(uintptr) int32 { return 1 }
+	gstElementSetState = func(uintptr, int32) int32 { return 1 }
+	gstObjectUnref = func(uintptr) {}
+	gIdleAdd = func(uintptr, uintptr) uint32 { return 1 }
+
+	events := make(chan driver.Event, 1)
+	eng := engine.Start(scanStubPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, e driver.Event) {
+			if e.Kind == driver.EventPick {
+				events <- e
+			}
+		},
+	})
+	defer eng.Close()
+
+	var pipes [2]int
+	if err := syscall.Pipe(pipes[:]); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(pipes[1])
+
+	w := &window{engine: eng}
+	sc := &codeScanner{w: w, id: 12}
+	w.scanner = sc
+
+	sc.pullFrames(0x1, 0x2, 0x3, int32(pipes[0]))
+	w.runTasks()
+
+	if !sc.done.Load() || w.scanner != nil {
+		t.Fatalf("scanner remained active after appsink EOS: done=%v scanner=%v", sc.done.Load(), w.scanner)
+	}
+	select {
+	case ev := <-events:
+		if ev.Count != 12 || ev.Text != "the camera stream ended" {
+			t.Fatalf("appsink EOS event = %+v, want count=12 text=%q", ev, "the camera stream ended")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("scanner hung on appsink EOS")
 	}
 }

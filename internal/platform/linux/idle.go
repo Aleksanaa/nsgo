@@ -112,7 +112,7 @@ func (w *window) idleTimeItem(count uint32) {
 		go func() {
 			d, ok := busIdleTime(source)
 			w.post(func() {
-				if !w.closing {
+				if !w.closing.Load() {
 					answer(d, ok)
 				}
 			})

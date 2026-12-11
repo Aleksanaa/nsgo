@@ -88,7 +88,7 @@ func (w *window) x11Window() (display, xid uintptr, ok bool) {
 
 // hasOwnPortalWindow reports whether w is an open window or panel of its own that exposes a native handle or portal parent identifier (not the hidden primary of an app that opens its windows itself, an embedded view in a host's window, or a tray icon's surface).
 func (w *window) hasOwnPortalWindow() bool {
-	return !w.embedded && !w.closing && w.win != 0 && !(w.primary && w.opts.Hidden) && (w.kind == driver.SurfaceWindow || w.kind == driver.SurfacePanel)
+	return !w.embedded && !w.closing.Load() && w.win != 0 && !(w.primary && w.opts.Hidden) && (w.kind == driver.SurfaceWindow || w.kind == driver.SurfacePanel)
 }
 
 // nativeWindow is the surface's own GtkWindow's identity (core.Window.NativeHandle), the primary's too where it is the main window (Options.PlatformMain): its XID where GDK draws on X11, once GTK realized the window, as it does when the window first maps, whose handler reads the environment again, so a window opened hidden has none until it first shows. Wayland gives a toplevel no global ID, only an xdg-foreign handle exported on request (portalParent), so NativeHandle has none there; neither has the hidden primary of an app that opens its windows itself, a view a host embeds, in the host's window, or a tray icon's surface.

@@ -107,7 +107,7 @@ func (w *window) animate(v *view) {
 
 // startClock ticks every frame until nothing animates: no transition or scroll, no animator run, no layout animation, no animated image and no frame the app waits for. It ticks from the surface's GdkFrameClock, at the display's rate, and while that clock stands still, as it does for a window not shown, a timer checking it every stallMillis ticks in its place, so animations still end and the app's frames still come.
 func (w *window) startClock() {
-	if !w.ticking && !w.closing {
+	if !w.ticking && !w.closing.Load() {
 		w.tickID = gtkWidgetAddTickCallback(w.surface, cbTick, w.handle, 0)
 		w.watchID = gTimeoutAdd(stallMillis, cbTickWatch, w.handle)
 		w.ticked = time.Now()
@@ -197,7 +197,7 @@ func (w *window) monotonic(now time.Time) time.Duration { return now.Sub(w.epoch
 // tickCallback is a frame of the surface's GdkFrameClock, in its update phase: it moves every animation to now and runs the frame the app waits for at the clock's frame time.
 func tickCallback(widget, clock, data uintptr) int32 {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return 0
 	}
 	w.ticked = time.Now()
@@ -212,7 +212,7 @@ func tickCallback(widget, clock, data uintptr) int32 {
 // tickWatchCallback ticks in the frame clock's place while it has not ticked for stallMillis.
 func tickWatchCallback(data uintptr) int32 {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return 0
 	}
 	if time.Since(w.ticked) >= stallMillis*time.Millisecond {

@@ -3,10 +3,14 @@
 package linux
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
 func TestDecodeX11RawPointer(t *testing.T) {
@@ -82,5 +86,94 @@ func TestCanWatchPointerFalseOnWayland(t *testing.T) {
 	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
 	if canWatchPointer() {
 		t.Fatal("canWatchPointer = true when WAYLAND_DISPLAY is set")
+	}
+}
+
+func TestPointerWatchDispatchConcurrentWithWindowClosing(t *testing.T) {
+	var seen1, seen2 atomic.Int64
+	eng1 := engine.Start(scanStubPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, e driver.Event) {
+			if e.Kind == driver.EventPointerWatch {
+				seen1.Add(1)
+			}
+		},
+	})
+	defer eng1.Close()
+	eng2 := engine.Start(scanStubPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, e driver.Event) {
+			if e.Kind == driver.EventPointerWatch {
+				seen2.Add(1)
+			}
+		},
+	})
+	defer eng2.Close()
+
+	w1 := &window{engine: eng1}
+	w2 := &window{engine: eng2}
+
+	coalescer := driver.NewPointerCoalescer(1000, dispatchLinuxPointerEvent)
+	linuxPointerWatch.mu.Lock()
+	origWatchers := linuxPointerWatch.watchers
+	origCoalescer := linuxPointerWatch.coalescer
+	linuxPointerWatch.watchers = map[*window]*engine.Engine{
+		w1: eng1,
+		w2: eng2,
+	}
+	linuxPointerWatch.coalescer = coalescer
+	linuxPointerWatch.mu.Unlock()
+	t.Cleanup(func() {
+		coalescer.Stop()
+		linuxPointerWatch.mu.Lock()
+		linuxPointerWatch.watchers = origWatchers
+		linuxPointerWatch.coalescer = origCoalescer
+		linuxPointerWatch.mu.Unlock()
+	})
+
+	stopPush := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		var x float32
+		for {
+			select {
+			case <-stopPush:
+				return
+			default:
+				x++
+				coalescer.Push(driver.PointerEvent{
+					Kind:  driver.PointerMove,
+					Point: driver.Point{X: driver.Points(x), Y: 10},
+				})
+				time.Sleep(100 * time.Microsecond)
+			}
+		}
+	}()
+
+	// Repeatedly close and re-register w1 while w2 stays watching so the
+	// coalescer timer goroutine keeps firing concurrently with closing.Store.
+	for range 20 {
+		w1.closing.Store(true)
+		w1.stopPointerWatch()
+		time.Sleep(time.Millisecond)
+		w1.closing.Store(false)
+		linuxPointerWatch.mu.Lock()
+		linuxPointerWatch.watchers[w1] = eng1
+		linuxPointerWatch.mu.Unlock()
+		time.Sleep(time.Millisecond)
+	}
+	w1.closing.Store(true)
+	w1.stopPointerWatch()
+
+	before2 := seen2.Load()
+	deadline := time.Now().Add(2 * time.Second)
+	for seen2.Load() <= before2 && time.Now().Before(deadline) {
+		time.Sleep(2 * time.Millisecond)
+	}
+	close(stopPush)
+	wg.Wait()
+
+	if seen2.Load() <= before2 {
+		t.Fatalf("surviving watcher stopped receiving pointer events after sibling closed (before=%d after=%d)", before2, seen2.Load())
 	}
 }

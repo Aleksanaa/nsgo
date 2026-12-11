@@ -293,7 +293,7 @@ func TestTrayServesItsItemAndMenuOverDBus(t *testing.T) {
 		t.Fatalf("the tray Quit ran %d quit handlers", quits.Load())
 	}
 	w.onLoop(t, func() {
-		if w.closing {
+		if w.closing.Load() {
 			t.Error("a canceled tray Quit ended the app")
 		}
 	})

@@ -105,7 +105,7 @@ func (w *window) unhost(v *view, h *hosted) {
 // belongs to.
 func nativeOf(data, p uintptr) (*window, *view) {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return nil, nil
 	}
 	v := w.natives[p]

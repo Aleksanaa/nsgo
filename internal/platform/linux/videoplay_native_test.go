@@ -138,3 +138,70 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 	quiet()
 	check(false)
 }
+
+func TestVideoSourceClearStopsProgressTimerAndRapidClose(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	path := filepath.Join(t.TempDir(), "swap.webm")
+	if err := os.WriteFile(path, videoRateClip, 0600); err != nil {
+		t.Fatal(err)
+	}
+	loads := make(chan struct{}, 4)
+	failures := make(chan error, 4)
+	w := startTestWindow(t, func(cx *core.Scope) core.Node {
+		return core.Video{
+			Source:           path,
+			Muted:            true,
+			ProgressInterval: 20 * time.Millisecond,
+			Style:            core.Style{Width: core.Pt(240), Height: core.Pt(180)},
+			OnLoad:           func(core.VideoInfo) { loads <- struct{}{} },
+			OnError:          func(err error) { failures <- err },
+		}
+	}, Options{Width: 300, Height: 240})
+
+	select {
+	case <-loads:
+	case err := <-failures:
+		t.Fatal(err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("video did not load")
+	}
+
+	w.onLoop(t, func() {
+		var v *view
+		for _, candidate := range w.views {
+			if candidate != nil && candidate.video != nil {
+				v = candidate
+				break
+			}
+		}
+		if v == nil {
+			t.Fatal("no native video view")
+		}
+		if v.video.timer == 0 || v.video.timerData == 0 {
+			t.Fatal("progress timer was not started for playing video")
+		}
+		oldTimerData := v.video.timerData
+
+		// Rapidly swap, clear, reopen, and close the stream.
+		for range 3 {
+			c := v.video.config
+			c.Source = ""
+			w.configureVideo(v, &c)
+			if v.video.timer != 0 || v.video.timerData != 0 {
+				t.Fatalf("clearing source leaked progress timer: timer=%d data=%d", v.video.timer, v.video.timerData)
+			}
+			if _, ok := videoTimers.Load(oldTimerData); ok {
+				t.Fatal("cleared source left stale entry in videoTimers")
+			}
+			c.Source = path
+			w.configureVideo(v, &c)
+			oldTimerData = v.video.timerData
+		}
+		w.closeVideo(v)
+		if _, ok := videoTimers.Load(oldTimerData); ok {
+			t.Fatal("closeVideo left stale entry in videoTimers")
+		}
+	})
+}

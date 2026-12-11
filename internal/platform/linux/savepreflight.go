@@ -95,7 +95,7 @@ func (w *window) saveFile(r driver.SaveRequest, id uint32) {
 	go func() {
 		local := fileChooserPortalAbsent()
 		w.post(func() {
-			if !w.closing {
+			if !w.closing.Load() {
 				if local {
 					w.showValidatingSaveFile(r, id)
 				} else {

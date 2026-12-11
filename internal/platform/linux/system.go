@@ -156,7 +156,7 @@ const gTypeString = 16 << 2
 func (w *window) readClipboard(it *driver.MountItem) {
 	ev := driver.Event{Kind: driver.EventClipboard, Count: it.Count}
 	answer := func() {
-		if !w.closing {
+		if !w.closing.Load() {
 			w.engine.Dispatch(ev)
 		}
 	}
@@ -292,7 +292,7 @@ func (w *window) launchURI(u string, answer func(ok bool)) {
 	gtkURILauncherLaunch(launcher, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
 		ok := gtkURILauncherLaunchFinish(source, result, 0) != 0
 		gObjectUnref(source)
-		if !w.closing {
+		if !w.closing.Load() {
 			answer(ok)
 		}
 	}))
@@ -327,7 +327,7 @@ func (w *window) openFile(f driver.SharedFile, id uint32) {
 				gErrorFree(gerr)
 			}
 		}
-		if !w.closing {
+		if !w.closing.Load() {
 			w.engine.Dispatch(ev)
 		}
 	}))
@@ -350,7 +350,7 @@ func (w *window) revealFile(f driver.SharedFile, id uint32) {
 		if err := dialogError(gerr); err != nil {
 			ev.Text = err.Error()
 		}
-		if !w.closing {
+		if !w.closing.Load() {
 			w.engine.Dispatch(ev)
 		}
 	}))
@@ -375,7 +375,7 @@ func (w *window) trashFile(f driver.SharedFile, id uint32) {
 	} else if !ok {
 		ev.Text = "GTK could not move " + f.Path + " to the Trash"
 	}
-	if !w.closing {
+	if !w.closing.Load() {
 		w.engine.Dispatch(ev)
 	}
 }
@@ -707,12 +707,14 @@ func popoverClosedCallback(popover, data uintptr) {
 			w.restoreMenuFocus()
 		}
 	}
-	w.post(func() {
+	if !w.post(func() {
 		gtkWidgetUnparent(popover)
-		if !w.closing && id != 0 {
+		if !w.closing.Load() && id != 0 {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: id})
 		}
-	})
+	}) {
+		gtkWidgetUnparent(popover)
+	}
 }
 
 // colorScheme reports whether GTK has gtk-interface-color-scheme, 4.20

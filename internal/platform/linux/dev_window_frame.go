@@ -59,7 +59,7 @@ func (d *devWindowFrame) close() {
 }
 
 func (d *devWindowFrame) record(w *window, env driver.Environment) {
-	if d.pending == nil || w.closing || env.Minimized || gtkWidgetGetMapped(w.win) == 0 {
+	if d.pending == nil || w.closing.Load() || env.Minimized || gtkWidgetGetMapped(w.win) == 0 {
 		return
 	}
 	// Unlike the actual allocation, GTK's default size stays regular

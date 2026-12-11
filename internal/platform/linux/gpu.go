@@ -818,7 +818,7 @@ func (w *window) SubmitGPU(frame driver.GPUFrame) {
 
 func gpuFlushCallback(data uintptr) int32 {
 	if w := windowOf(data); w != nil {
-		if w.closing {
+		if w.closing.Load() {
 			w.closeAllGPU()
 		} else {
 			w.flushGPU()
@@ -853,7 +853,7 @@ func glAreaErrorString(area uintptr) string {
 }
 
 func (w *window) dispatchGPUError(id driver.NodeID, gen uint32, code driver.GPUErrorCode, msg string) {
-	if w.engine == nil || w.closing {
+	if w.engine == nil || w.closing.Load() {
 		return
 	}
 	w.engine.Dispatch(driver.Event{
@@ -945,7 +945,7 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 	}
 	w.gpuMaxTex[v.id] = lim.MaxTextureDimension2D
 	w.gpuMu.Unlock()
-	if w.engine != nil && !w.closing {
+	if w.engine != nil && !w.closing.Load() {
 		w.engine.Dispatch(driver.Event{
 			Kind: driver.EventGPU,
 			ID:   v.id,
@@ -1069,7 +1069,7 @@ func gpuResizeCallback(area uintptr, width, height int32, data uintptr) {
 	}
 	g.width, g.height = pw, ph
 	g.hasRendered = false
-	if w.engine != nil && !w.closing {
+	if w.engine != nil && !w.closing.Load() {
 		w.engine.Dispatch(driver.Event{
 			Kind: driver.EventGPU,
 			ID:   v.id,
@@ -1098,7 +1098,7 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 			if g.ctx != nil {
 				g.ctx = nil
 			}
-			if w.engine != nil && !w.closing {
+			if w.engine != nil && !w.closing.Load() {
 				w.engine.Dispatch(driver.Event{
 					Kind: driver.EventGPU,
 					ID:   v.id,
@@ -1130,7 +1130,7 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 	if pw != g.width || ph != g.height {
 		g.width, g.height = pw, ph
 		g.hasRendered = false
-		if w.engine != nil && !w.closing {
+		if w.engine != nil && !w.closing.Load() {
 			w.engine.Dispatch(driver.Event{
 				Kind: driver.EventGPU,
 				ID:   v.id,
@@ -1167,7 +1167,7 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 			w.dispatchGPUError(v.id, g.generation, e.code, e.message)
 		}
 		for _, rb := range readbacks {
-			if w.engine != nil && !w.closing {
+			if w.engine != nil && !w.closing.Load() {
 				w.engine.Dispatch(driver.Event{
 					Kind: driver.EventGPU,
 					ID:   v.id,
@@ -1183,7 +1183,7 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 		}
 	}
 	for _, batch := range g.ctx.drainTimings(false) {
-		if w.engine != nil && !w.closing {
+		if w.engine != nil && !w.closing.Load() {
 			w.engine.Dispatch(driver.Event{
 				Kind: driver.EventGPU,
 				ID:   v.id,
@@ -1233,7 +1233,7 @@ func gpuUnrealizeCallback(area, data uintptr) {
 	g.hasRendered = false
 	completeGPUFrames(g.frames)
 	g.frames = nil
-	if wasRealized && !v.deleted && !w.closing && w.engine != nil {
+	if wasRealized && !v.deleted && !w.closing.Load() && w.engine != nil {
 		w.engine.Dispatch(driver.Event{
 			Kind: driver.EventGPU,
 			ID:   v.id,

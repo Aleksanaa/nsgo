@@ -189,6 +189,7 @@ type gstVideo struct {
 	w                                  *window
 	v                                  *view
 	stream, play, adapter, sink, image uintptr
+	adapterSignals                     [7]uint64
 	paintableSignals                   [2]uint64
 	headerKey                          uintptr
 	key                                uintptr
@@ -235,13 +236,15 @@ func openGSTVideo(w *window, v *view, file uintptr, headers *driver.VideoHeaders
 	gstVideos[p.stream] = p
 	// GtkMediaStream and the play signal adapter both use the GTK main context. Register before setting the URI or prerolling.
 	p.adapter = videoGST.newAdapter(p.play)
-	gSignalConnect(p.adapter, "media-info-updated", videoGST.mediaInfo, p.stream)
-	gSignalConnect(p.adapter, "state-changed", videoGST.state, p.stream)
-	gSignalConnect(p.adapter, "position-updated", videoGST.progress, p.stream)
-	gSignalConnect(p.adapter, "seek-done", videoGST.seekDone, p.stream)
-	gSignalConnect(p.adapter, "end-of-stream", videoGST.end, p.stream)
-	gSignalConnect(p.adapter, "buffering", videoGST.buffer, p.stream)
-	gSignalConnect(p.adapter, "error", videoGST.mediaError, p.stream)
+	p.adapterSignals = [7]uint64{
+		gSignalConnect(p.adapter, "media-info-updated", videoGST.mediaInfo, p.stream),
+		gSignalConnect(p.adapter, "state-changed", videoGST.state, p.stream),
+		gSignalConnect(p.adapter, "position-updated", videoGST.progress, p.stream),
+		gSignalConnect(p.adapter, "seek-done", videoGST.seekDone, p.stream),
+		gSignalConnect(p.adapter, "end-of-stream", videoGST.end, p.stream),
+		gSignalConnect(p.adapter, "buffering", videoGST.buffer, p.stream),
+		gSignalConnect(p.adapter, "error", videoGST.mediaError, p.stream),
+	}
 	if p.appSink {
 		p.prepareAppSink()
 	} else {
@@ -285,17 +288,36 @@ func (p *gstVideo) close() {
 	if p.appSink {
 		gstVideoSamples.Delete(p.key)
 	}
-	for _, signal := range p.paintableSignals {
-		if signal != 0 {
-			gSignalHandlerDisconnect(p.image, signal)
+	if p.adapter != 0 {
+		for i, signal := range p.adapterSignals {
+			if signal != 0 {
+				gSignalHandlerDisconnect(p.adapter, signal)
+				p.adapterSignals[i] = 0
+			}
 		}
 	}
-	gObjectUnref(p.adapter)
-	videoGST.stop(p.play)
-	gObjectUnref(p.play)
-	gObjectUnref(p.sink)
+	for i, signal := range p.paintableSignals {
+		if signal != 0 {
+			gSignalHandlerDisconnect(p.image, signal)
+			p.paintableSignals[i] = 0
+		}
+	}
+	if p.adapter != 0 {
+		gObjectUnref(p.adapter)
+		p.adapter = 0
+	}
+	if p.play != 0 {
+		videoGST.stop(p.play)
+		gObjectUnref(p.play)
+		p.play = 0
+	}
+	if p.sink != 0 {
+		gObjectUnref(p.sink)
+		p.sink = 0
+	}
 	if p.image != 0 {
 		gObjectUnref(p.image)
+		p.image = 0
 	}
 }
 
@@ -319,8 +341,19 @@ func videoHeight(stream uintptr) int32 {
 	return 0
 }
 
-func videoContentsChanged(_, stream uintptr) { videoGST.invalidateContents(stream) }
-func videoSizeChanged(_, stream uintptr)     { videoGST.invalidateSize(stream) }
+func videoContentsChanged(_, stream uintptr) {
+	if gstVideos[stream] == nil {
+		return
+	}
+	videoGST.invalidateContents(stream)
+}
+
+func videoSizeChanged(_, stream uintptr) {
+	if gstVideos[stream] == nil {
+		return
+	}
+	videoGST.invalidateSize(stream)
+}
 
 func videoSampleReady(_, key uintptr) int32 {
 	if value, ok := gstVideoSamples.Load(key); ok && value.(*gstVideo).framePending.CompareAndSwap(false, true) {
@@ -425,6 +458,9 @@ func videoStreamAudio(stream uintptr, muted int32, volume float64) {
 }
 
 func videoTimeChanged(_ uintptr, nanos uint64, stream uintptr) {
+	if gstVideos[stream] == nil {
+		return
+	}
 	if gtkMediaStreamIsPrepared(stream) == 0 {
 		videoPrepareCurrent(stream)
 	}
@@ -434,10 +470,16 @@ func videoTimeChanged(_ uintptr, nanos uint64, stream uintptr) {
 }
 
 func videoMediaInfo(_, info, stream uintptr) {
+	if gstVideos[stream] == nil {
+		return
+	}
 	videoPrepare(stream, info, false)
 }
 
 func videoStateChanged(_ uintptr, state int32, stream uintptr) {
+	if gstVideos[stream] == nil {
+		return
+	}
 	const paused = 2 // GST_PLAY_STATE_PAUSED
 	if state >= paused && gtkMediaStreamIsPrepared(stream) == 0 {
 		videoPrepareCurrent(stream)
@@ -474,6 +516,9 @@ func videoPrepare(stream, info uintptr, allowLive bool) {
 }
 
 func videoSeekDone(adapter uintptr, nanos uint64, stream uintptr) {
+	if gstVideos[stream] == nil {
+		return
+	}
 	if videoGST.gtkSeekPending(stream) != 0 {
 		videoGST.gtkSeekDone(stream)
 	}
@@ -481,6 +526,9 @@ func videoSeekDone(adapter uintptr, nanos uint64, stream uintptr) {
 }
 
 func videoStreamEnd(_, stream uintptr) {
+	if gstVideos[stream] == nil {
+		return
+	}
 	if videoGST.gtkLoop(stream) != 0 {
 		videoStreamSeek(stream, 0)
 		return
@@ -489,12 +537,15 @@ func videoStreamEnd(_, stream uintptr) {
 }
 
 func videoStreamBuffer(_ uintptr, percent int32, stream uintptr) {
-	if p := gstVideos[stream]; p != nil && !p.v.video.failed {
+	if p := gstVideos[stream]; p != nil && p.v != nil && p.v.video != nil && !p.v.video.failed {
 		p.w.videoBuffer(p.v, percent < 100)
 	}
 }
 
 func videoStreamError(_, err, _, stream uintptr) {
+	if gstVideos[stream] == nil {
+		return
+	}
 	if err != 0 && gtkMediaStreamGetError(stream) == 0 {
 		videoGST.gtkError(stream, videoGST.copyError(err))
 	}

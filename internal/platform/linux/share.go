@@ -93,7 +93,7 @@ var (
 
 // share carries out ItemShare on Linux via the desktop portal or file manager.
 func (w *window) share(r driver.ShareRequest, id uint32) {
-	if w.closing {
+	if w.closing.Load() {
 		return
 	}
 	bindShare()
@@ -130,7 +130,7 @@ func (w *window) share(r driver.ShareRequest, id uint32) {
 				return
 			}
 			w.post(func() {
-				if w.closing {
+				if w.closing.Load() {
 					return
 				}
 				pending := registerLinuxShare(w, id, bus, expected, plan.paths)
@@ -189,7 +189,7 @@ func (w *window) shareViaFileManager(id uint32, paths []string) {
 
 func (w *window) dispatchShareEvent(ev driver.Event) {
 	w.post(func() {
-		if !w.closing && w.engine != nil {
+		if !w.closing.Load() && w.engine != nil {
 			w.engine.Dispatch(ev)
 		}
 	})
@@ -246,7 +246,7 @@ func rebindLinuxShare(key uintptr, actual string) {
 	linuxSharesMu.Lock()
 	req := linuxShares[key]
 	linuxSharesMu.Unlock()
-	if req == nil || req.w.closing {
+	if req == nil || req.w.closing.Load() {
 		return
 	}
 	if req.sub != 0 {
@@ -269,7 +269,7 @@ func sharePortalResponse(conn, sender, path, iface, signal, params, data uintptr
 		gDBusConnectionSignalUnsubscribe(req.bus, req.sub)
 		req.sub = 0
 	}
-	if req.w.closing || req.w.engine == nil {
+	if req.w.closing.Load() || req.w.engine == nil {
 		return
 	}
 	code := portalTupleUint32(params, 0)

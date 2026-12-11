@@ -475,7 +475,7 @@ func monitorDisplayID(monitor uintptr) string {
 
 func (w *window) currentDisplayID() string {
 	var surface uintptr
-	if !w.closing && w.surface != 0 && !(w.primary && w.opts.Hidden) && w.kind != driver.SurfaceTrayIcon {
+	if !w.closing.Load() && w.surface != 0 && !(w.primary && w.opts.Hidden) && w.kind != driver.SurfaceTrayIcon {
 		if native := gtkWidgetGetNative(w.surface); native != 0 {
 			surface = gtkNativeGetSurface(native)
 		}
@@ -515,7 +515,7 @@ func (w *window) watchMonitorSurface(surface uintptr) {
 }
 
 func currentDisplayChangedCallback(_, _, data uintptr) {
-	if w := windowOf(data); w != nil && !w.closing {
+	if w := windowOf(data); w != nil && !w.closing.Load() {
 		w.updateEnvironment()
 	}
 }
@@ -544,7 +544,7 @@ func watchMonitor(monitor uintptr) {
 
 func displaysChangedCallback(_, _, _, _ uintptr) {
 	windowHandles.Range(func(_, value any) bool {
-		if w := value.(*window); !w.closing {
+		if w := value.(*window); !w.closing.Load() {
 			w.updateEnvironment()
 		}
 		return true
@@ -571,7 +571,7 @@ func (w *window) lifecycle() driver.Lifecycle {
 	}
 	active := false
 	windowHandles.Range(func(_, v any) bool {
-		if other := v.(*window); !other.closing && windowActive(other.rootWindow()) {
+		if other := v.(*window); !other.closing.Load() && windowActive(other.rootWindow()) {
 			active = true
 		}
 		return !active
@@ -587,7 +587,7 @@ func appLifecycle() driver.Lifecycle {
 	l := driver.LifecycleBackground
 	windowHandles.Range(func(_, v any) bool {
 		w := v.(*window)
-		if w.closing || w.primary && w.opts.Hidden {
+		if w.closing.Load() || w.primary && w.opts.Hidden {
 			return true
 		}
 		switch w.lifecycle() {
@@ -605,7 +605,7 @@ func appLifecycle() driver.Lifecycle {
 // updateAppSurface reads the environment of the app's own surface again as one of its windows shows, hides or goes.
 func updateAppSurface() {
 	windowHandles.Range(func(_, v any) bool {
-		if w := v.(*window); w.primary && w.opts.Hidden && !w.closing {
+		if w := v.(*window); w.primary && w.opts.Hidden && !w.closing.Load() {
 			w.updateEnvironment()
 		}
 		return true
@@ -634,7 +634,7 @@ func (w *window) rootWindow() uintptr {
 // it is in a window.
 func mappedCallback(widget, data uintptr) {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return
 	}
 	if gtkWidgetGetMapped(w.surface) == 0 {
@@ -665,7 +665,7 @@ func mappedCallback(widget, data uintptr) {
 // or toplevel state changes, the app being active while any is.
 func activityCallback(object, pspec, data uintptr) {
 	windowHandles.Range(func(_, v any) bool {
-		if w := v.(*window); !w.closing {
+		if w := v.(*window); !w.closing.Load() {
 			if lockedPointer.owner == w && !w.canHoldPointer() {
 				if rel, ok := linuxPointerRelease.Get(); ok {
 					rel(w, true)
@@ -765,7 +765,7 @@ func settingsChangedCallback(settings, pspec, data uintptr) {
 	if readUIFont() {
 		uiFontChanged()
 	}
-	if w := windowOf(data); w != nil && !w.closing {
+	if w := windowOf(data); w != nil && !w.closing.Load() {
 		w.updateEnvironment()
 	}
 }
@@ -774,7 +774,7 @@ func settingsChangedCallback(settings, pspec, data uintptr) {
 func uiFontChanged() {
 	windowHandles.Range(func(_, v any) bool {
 		w := v.(*window)
-		if w.closing {
+		if w.closing.Load() {
 			return true
 		}
 		if w.engine != nil {
@@ -801,7 +801,7 @@ func uiFontChanged() {
 // manager.
 func windowStateCallback(window, pspec, data uintptr) {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return
 	}
 	if fullScreen := gtkWindowIsFullscreen(w.win) != 0; fullScreen != w.chrome.fullScreen {

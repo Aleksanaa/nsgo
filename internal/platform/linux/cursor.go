@@ -126,7 +126,7 @@ func (w *window) customGdkCursor(cc *driver.CustomCursor, named driver.Cursor) (
 			go func() {
 				img := decodeLinuxCursorSource(src, scale)
 				w.post(func() {
-					if w.surface == 0 {
+					if w.closing.Load() || w.surface == 0 {
 						return
 					}
 					delete(w.cursorCache().loading, key)

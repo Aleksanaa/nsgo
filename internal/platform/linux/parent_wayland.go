@@ -129,7 +129,7 @@ func (w *window) finishWaylandParent(parent string) {
 
 func waylandExportedCallback(toplevel, handle, data uintptr) {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return
 	}
 	if w.wlParentExporting == toplevel {

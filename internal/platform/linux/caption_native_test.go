@@ -142,7 +142,7 @@ func TestWindowConstraintsHiddenTitleBarButtons(t *testing.T) {
 
 	press(caption.Close)
 	// The loop stops as the window closes, so its state is read as the test's cleanup reads it.
-	for end := time.Now().Add(3 * time.Second); !w.closing; time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(3 * time.Second); !w.closing.Load(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the close button did not close the window")
 		}

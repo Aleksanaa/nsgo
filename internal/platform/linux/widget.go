@@ -172,7 +172,7 @@ func viewDisposeCallback(object uintptr) {
 
 func viewSizeAllocateCallback(widget uintptr, width, height, baseline int32) {
 	r, ok := lookupWidget(widget)
-	if !ok || r.w.closing {
+	if !ok || r.w.closing.Load() {
 		return
 	}
 	if r.v == nil {
@@ -195,7 +195,7 @@ func viewFocusCallback(widget uintptr, direction int32) int32 {
 
 func viewSnapshotCallback(widget, snapshot uintptr) {
 	r, ok := lookupWidget(widget)
-	if !ok || r.w.closing {
+	if !ok || r.w.closing.Load() {
 		return
 	}
 	if r.v == nil {
@@ -436,7 +436,7 @@ func (w *window) allocateSurface(width, height int32) {
 					wantW := int32(w.opts.Width) + shortW
 					wantH := int32(w.opts.Height) + shortH
 					w.post(func() {
-						if !w.closing && w.win != 0 && w.chrome.titleBar == driver.TitleBarHidden && !w.transparent && gtkWindowIsMaximized(w.win) == 0 {
+						if !w.closing.Load() && w.win != 0 && w.chrome.titleBar == driver.TitleBarHidden && !w.transparent && gtkWindowIsMaximized(w.win) == 0 {
 							gtkWindowSetDefaultSize(w.win, wantW, wantH)
 						}
 					})

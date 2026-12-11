@@ -90,7 +90,7 @@ func (w *window) endFileDrag(drag uintptr) {
 
 func fileDragPrepareCallback(source uintptr, x, y float64, data uintptr) uintptr {
 	w := windowOf(data)
-	if w == nil || w.closing || w.ignoreTestInput() {
+	if w == nil || w.closing.Load() || w.ignoreTestInput() {
 		return 0
 	}
 	return w.prepareFileDrag(source, driver.Point{X: driver.Points(x), Y: driver.Points(y)})

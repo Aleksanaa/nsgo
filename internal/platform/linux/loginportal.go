@@ -79,7 +79,7 @@ func (c *portalLogin) next() {
 	for len(c.commands) > 0 && !c.commands[0].set {
 		r := c.commands[0]
 		c.commands = c.commands[1:]
-		if !r.owner.closing && r.owner.engine != nil {
+		if !r.owner.closing.Load() && r.owner.engine != nil {
 			r.owner.engine.Dispatch(driver.Event{Kind: driver.EventLaunchAtLogin, Count: r.id, Finished: c.known && c.enabled})
 		}
 	}
@@ -172,7 +172,7 @@ func (c *portalLogin) next() {
 			})
 		}
 	}
-	if r.owner == nil || r.owner.closing {
+	if r.owner == nil || r.owner.closing.Load() {
 		send("")
 		return
 	}

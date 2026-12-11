@@ -67,7 +67,7 @@ func probeScreenColorPortal(appID string) {
 			windowHandles.Range(func(_, value any) bool {
 				if w, ok := value.(*window); ok {
 					w.post(func() {
-						if !w.closing {
+						if !w.closing.Load() {
 							w.updateEnvironment()
 						}
 					})
@@ -141,7 +141,7 @@ func portalPropertyUint32(reply uintptr) (uint32, bool) {
 // pickScreenColor invokes org.freedesktop.portal.Screenshot.PickColor and
 // answers id when Request::Response arrives.
 func (w *window) pickScreenColor(id uint32) {
-	if w.closing || w.engine == nil {
+	if w.closing.Load() || w.engine == nil {
 		return
 	}
 	if w.colorPick != nil {
@@ -159,7 +159,7 @@ func (w *window) pickScreenColor(id uint32) {
 				return
 			}
 			w.post(func() {
-				if w.closing || w.colorPick != pick || pick.done {
+				if w.closing.Load() || w.colorPick != pick || pick.done {
 					return
 				}
 				pick.bus = bus
@@ -187,7 +187,7 @@ func (w *window) pickScreenColor(id uint32) {
 						return
 					}
 					w.post(func() {
-						if w.closing || w.colorPick != pick || pick.done || pick.request != awaited {
+						if w.closing.Load() || w.colorPick != pick || pick.done || pick.request != awaited {
 							return
 						}
 						if pick.sub != 0 {
@@ -268,7 +268,7 @@ func (w *window) finishColorPick(pick *portalColorPick, c driver.Color, ok bool)
 		gDBusConnectionSignalUnsubscribe(pick.bus, pick.sub)
 		pick.sub = 0
 	}
-	if w.engine != nil && !w.closing {
+	if w.engine != nil && !w.closing.Load() {
 		w.engine.Dispatch(portalColorResultEvent(pick.id, c, ok))
 	}
 }

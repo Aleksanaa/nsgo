@@ -84,7 +84,7 @@ func TestWaylandExportClearsOnUnmapAndIgnoresEmptyOrClosing(t *testing.T) {
 	}
 
 	// A late callback for a closing window is ignored.
-	w.closing = true
+	w.closing.Store(true)
 	lateClosing := cstr("late-closing")
 	waylandExportedCallback(0x1234, uintptr(unsafe.Pointer(lateClosing)), w.handle)
 	runtime.KeepAlive(lateClosing)
@@ -96,6 +96,8 @@ func TestWaylandExportClearsOnUnmapAndIgnoresEmptyOrClosing(t *testing.T) {
 // PortalParent follows the same ownership rules as NativeHandle, formatting X11 XIDs as "x11:<hex>" and excluding hidden primaries, embedded views, tray icons, layer-shell panels and closing windows (#2869).
 func TestPortalParentEligibilityAndX11Format(t *testing.T) {
 	x11 := driver.NativeHandle{Kind: driver.NativeHandleX11, Handle: 0x1a2b3c}
+	closingWin := &window{win: 1, kind: driver.SurfaceWindow}
+	closingWin.closing.Store(true)
 	for _, tc := range []struct {
 		name string
 		w    *window
@@ -107,7 +109,7 @@ func TestPortalParentEligibilityAndX11Format(t *testing.T) {
 		{"hidden primary", &window{win: 1, primary: true, opts: Options{Hidden: true}, kind: driver.SurfaceWindow}, ""},
 		{"embedded", &window{win: 1, embedded: true, kind: driver.SurfaceWindow}, ""},
 		{"tray icon", &window{win: 1, kind: driver.SurfaceTrayIcon}, ""},
-		{"closing", &window{win: 1, closing: true, kind: driver.SurfaceWindow}, ""},
+		{"closing", closingWin, ""},
 		{"no gtk window", &window{kind: driver.SurfaceWindow}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

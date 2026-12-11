@@ -224,21 +224,21 @@ type gSList struct {
 
 func dropMotionCallback(target uintptr, x, y float64, data uintptr) uint32 {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return 0
 	}
 	return w.dragOver(driver.Point{X: driver.Points(x), Y: driver.Points(y)})
 }
 
 func dropLeaveCallback(target uintptr, data uintptr) {
-	if w := windowOf(data); w != nil && !w.closing {
+	if w := windowOf(data); w != nil && !w.closing.Load() {
 		w.setDropOver(nil)
 	}
 }
 
 func dropCallback(target, value uintptr, x, y float64, data uintptr) int32 {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return 0
 	}
 	return boolInt(w.dropFiles(driver.Point{X: driver.Points(x), Y: driver.Points(y)}, fileURIs(value)))

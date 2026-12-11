@@ -56,13 +56,13 @@ func trayRenderer() uintptr {
 
 // queueTrayDraw has a tray icon's surface draw its icon once the main loop is idle, coalescing the changes made before then. It does nothing for other surfaces, or a nil w.
 func (w *window) queueTrayDraw() {
-	if w == nil || w.kind != driver.SurfaceTrayIcon || w.trayDrawPending || w.closing {
+	if w == nil || w.kind != driver.SurfaceTrayIcon || w.trayDrawPending || w.closing.Load() {
 		return
 	}
 	w.trayDrawPending = true
 	w.post(func() {
 		w.trayDrawPending = false
-		if !w.closing {
+		if !w.closing.Load() {
 			w.drawTray()
 		}
 	})
@@ -71,7 +71,7 @@ func (w *window) queueTrayDraw() {
 // drawTray rasterizes the tree into its tray's pixmaps, and tells hosts when they changed.
 func (w *window) drawTray() {
 	app := w.opener
-	if app == nil || app.closing || w.trayID == 0 {
+	if app == nil || app.closing.Load() || w.trayID == 0 {
 		return
 	}
 	tr := app.trays[w.trayID]

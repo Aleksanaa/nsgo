@@ -69,7 +69,7 @@ func TestWindowPointerModesRouteNativeEvents(t *testing.T) {
 		host.onLoop(t, func() {
 			windowHandles.Range(func(_, value any) bool {
 				w := value.(*window)
-				if w.win != 0 && !w.closing {
+				if w.win != 0 && !w.closing.Load() {
 					switch goString(gtkWindowGetTitle(w.win)) {
 					case lowerTitle:
 						bottom = w

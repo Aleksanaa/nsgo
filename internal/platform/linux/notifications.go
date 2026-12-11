@@ -180,7 +180,7 @@ func (w *window) notificationPermissionGuide(id uint32) {
 func (w *window) notify(it *driver.MountItem) {
 	bindNotifications()
 	notices.mu.Lock()
-	if notices.window == nil || notices.window.closing {
+	if notices.window == nil || notices.window.closing.Load() {
 		notices.window = w
 	}
 	if !notices.subscribed {
@@ -433,7 +433,7 @@ func takeNotice(params uintptr) (*window, string) {
 	delete(notices.app, id)
 	delete(notices.reply, id)
 	notices.mu.Unlock()
-	if w == nil || w.closing || w.engine == nil {
+	if w == nil || w.closing.Load() || w.engine == nil {
 		return nil, ""
 	}
 	return w, appID

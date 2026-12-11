@@ -208,7 +208,7 @@ func TestWindowCapabilitiesMatchOpenedWindow(t *testing.T) {
 		host.onLoop(t, func() {
 			windowHandles.Range(func(_, v any) bool {
 				c := v.(*window)
-				if c.opener == host && c.kind == driver.SurfaceWindow && !c.closing {
+				if c.opener == host && c.kind == driver.SurfaceWindow && !c.closing.Load() {
 					child = c
 				}
 				return child == nil

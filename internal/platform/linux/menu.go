@@ -46,7 +46,7 @@ func (w *window) restoreMenuFocus() {
 	if focus != 0 {
 		defer gObjectUnref(focus)
 	}
-	if w.closing {
+	if w.closing.Load() {
 		return
 	}
 	top := w.toplevel()
@@ -430,7 +430,7 @@ func (w *window) registerMenuAction(group uintptr, refs map[uintptr]menuRef, id 
 // menuActivateCallback runs the item of a chosen menu action.
 func menuActivateCallback(action, parameter, data uintptr) {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return
 	}
 	if ref, ok := w.actionRefs[action]; ok {

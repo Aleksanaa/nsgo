@@ -77,7 +77,7 @@ func bindWebCookies(webkit, soup uintptr) {
 // webCookies carries out an ItemWebCookies in the app's network session (or a named DataStore's), which keeps cookies in its SQLite file (webSessionFor), so it needs no web view: it sets cookies or lists them in its cookie manager, clears every type of data its website data manager keeps, or deletes a named store, and answers once WebKit has.
 func (w *window) webCookies(id uint32, r driver.WebCookiesRequest) {
 	answer := func(ev driver.Event) {
-		if !w.closing {
+		if !w.closing.Load() {
 			ev.Kind, ev.Count = driver.EventWebCookies, id
 			w.engine.Dispatch(ev)
 		}

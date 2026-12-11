@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
 // Global pointer observation on Linux uses XInput2 raw events (XI_RawMotion,
@@ -62,7 +63,7 @@ func linuxMonotonicNow() time.Duration {
 
 var linuxPointerWatch struct {
 	mu        sync.RWMutex
-	watchers  map[*window]struct{}
+	watchers  map[*window]*engine.Engine
 	server    *xPointerServer
 	handler   uint64
 	coalescer *driver.PointerCoalescer
@@ -89,9 +90,9 @@ func (w *window) startPointerWatch() {
 
 	linuxPointerWatch.mu.Lock()
 	if linuxPointerWatch.watchers == nil {
-		linuxPointerWatch.watchers = map[*window]struct{}{}
+		linuxPointerWatch.watchers = map[*window]*engine.Engine{}
 	}
-	linuxPointerWatch.watchers[w] = struct{}{}
+	linuxPointerWatch.watchers[w] = w.engine
 	if linuxPointerWatch.handler != 0 {
 		linuxPointerWatch.mu.Unlock()
 		return
@@ -273,7 +274,7 @@ func isOwnX11Child(s *xPointerServer, child uintptr) bool {
 	var ownXIDs []uintptr
 	windowHandles.Range(func(_, v any) bool {
 		w := v.(*window)
-		if w != nil && !w.closing && w.win != 0 && gtkWidgetGetMapped(w.win) != 0 {
+		if w != nil && !w.closing.Load() && w.win != 0 && gtkWidgetGetMapped(w.win) != 0 {
 			if surf := gtkNativeGetSurface(w.win); surf != 0 {
 				if xid := gdkX11SurfaceGetXID(surf); xid != 0 {
 					ownXIDs = append(ownXIDs, xid)
@@ -391,16 +392,16 @@ func dispatchLinuxPointerEvent(ev driver.PointerEvent) {
 		linuxPointerWatch.mu.RUnlock()
 		return
 	}
-	targets := make([]*window, 0, len(linuxPointerWatch.watchers))
-	for w := range linuxPointerWatch.watchers {
-		if !w.closing && w.engine != nil {
-			targets = append(targets, w)
+	targets := make([]*engine.Engine, 0, len(linuxPointerWatch.watchers))
+	for w, eng := range linuxPointerWatch.watchers {
+		if !w.closing.Load() && eng != nil {
+			targets = append(targets, eng)
 		}
 	}
 	linuxPointerWatch.mu.RUnlock()
 
-	for _, w := range targets {
+	for _, eng := range targets {
 		cp := ev
-		w.engine.Dispatch(driver.Event{Kind: driver.EventPointerWatch, Data: &cp})
+		eng.Dispatch(driver.Event{Kind: driver.EventPointerWatch, Data: &cp})
 	}
 }

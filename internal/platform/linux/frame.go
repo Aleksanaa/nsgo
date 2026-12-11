@@ -151,7 +151,7 @@ func (w *window) setFramePosition(position driver.Point) {
 }
 
 func frameMappedCallback(widget, data uintptr) {
-	if w := windowOf(data); w != nil && !w.closing && w.frameState.pending != nil {
+	if w := windowOf(data); w != nil && !w.closing.Load() && w.frameState.pending != nil {
 		position := *w.frameState.pending
 		w.frameState.pending = nil
 		w.moveFrame(position)
@@ -179,7 +179,7 @@ func frameChangedCallback(display, event, data uintptr) int32 {
 	}
 	windowHandles.Range(func(_, value any) bool {
 		w := value.(*window)
-		if w.closing || !w.canPlace() || w.frameState.refresh {
+		if w.closing.Load() || !w.canPlace() || w.frameState.refresh {
 			return true
 		}
 		surface := gtkNativeGetSurface(w.win)
@@ -189,7 +189,7 @@ func frameChangedCallback(display, event, data uintptr) int32 {
 		w.frameState.refresh = true
 		w.post(func() {
 			w.frameState.refresh = false
-			if !w.closing {
+			if !w.closing.Load() {
 				w.updateEnvironment()
 			}
 		})

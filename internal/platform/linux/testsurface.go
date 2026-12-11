@@ -610,7 +610,7 @@ func (t *testSurface) keyAt(name string, keyval, identity, state uint32, press, 
 	closing := false
 	t.scripted(func() {
 		// After the release, wait for the display server to have sent the events the key caused, which the loop's next turn handles before the turn below.
-		defer func() { gdkDisplaySync(gdkDisplayGetDefault()); closing = t.w.closing }()
+		defer func() { gdkDisplaySync(gdkDisplayGetDefault()); closing = t.w.closing.Load() }()
 		if release {
 			defer keyReleasedCallback(0, keyval, identity, state, t.w.handle)
 		}

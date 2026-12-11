@@ -110,7 +110,7 @@ type twoFinger struct {
 func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) {
 	p := overlayPopups[data]
 	w, x, y := popupInput(data, x, y)
-	if w == nil || w.closing || w.ignoreTestInput() {
+	if w == nil || w.closing.Load() || w.ignoreTestInput() {
 		return
 	}
 	w.chrome.altAlone = false
@@ -296,7 +296,7 @@ func (w *window) pressEdge(kind driver.EventKind, at driver.Point) {
 
 func clickReleasedCallback(gesture uintptr, n int32, x, y float64, data uintptr) {
 	w, x, y := popupInput(data, x, y)
-	if w == nil || w.closing || w.ignoreTestInput() {
+	if w == nil || w.closing.Load() || w.ignoreTestInput() {
 		return
 	}
 	w.pointerUp(driver.Point{X: driver.Points(x), Y: driver.Points(y)})
@@ -522,7 +522,7 @@ func (w *window) startLongPress(at driver.Point) {
 	}
 	time.AfterFunc(delay, func() {
 		w.post(func() {
-			if w.longPress != seq || w.closing || v.deleted {
+			if w.longPress != seq || w.closing.Load() || v.deleted {
 				return
 			}
 			w.longPress++
@@ -1033,7 +1033,7 @@ func (w *window) wheelPinch(p driver.Point, delta float64) bool {
 
 func pinchTimeoutCallback(data uintptr) int32 {
 	w := windowOf(data)
-	if w == nil {
+	if w == nil || w.closing.Load() {
 		return 0
 	}
 	w.pinchTimeout = 0
@@ -1768,7 +1768,7 @@ const (
 // what is drawn of it. The view actually under the pointer gets them.
 func shieldCallback(controller, event, data uintptr) int32 {
 	w := windowOf(data)
-	if w == nil || w.closing {
+	if w == nil || w.closing.Load() {
 		return 0
 	}
 	if w.ignoreTestGDKEvent(event) {

@@ -31,7 +31,7 @@ func (w *window) setPointerLock(it *driver.MountItem) {
 		}
 		return
 	}
-	if !w.canHoldPointer() || w.closing {
+	if !w.canHoldPointer() || w.closing.Load() {
 		w.engine.Dispatch(token.Unlocked())
 		return
 	}

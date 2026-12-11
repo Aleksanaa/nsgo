@@ -146,7 +146,7 @@ func popupsEnabled(widget uintptr) bool {
 // size, the overlays marked past the window get a popup, those no longer
 // marked lose theirs, and each popup goes against its box.
 func (w *window) syncPopups() {
-	if w.closing {
+	if w.closing.Load() {
 		return
 	}
 	bindOverlayPopups()

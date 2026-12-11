@@ -118,7 +118,7 @@ func (w *window) updatePerf() {
 // clock, and connects to the clock's phases once.
 func perfTickCallback(widget, clock, data uintptr) int32 {
 	w := windowOf(data)
-	if w == nil || w.closing || w.hud == nil {
+	if w == nil || w.closing.Load() || w.hud == nil {
 		return 0
 	}
 	h := w.hud

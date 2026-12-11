@@ -328,7 +328,7 @@ func (w *window) renderDrawing(count uint32, req *driver.RenderDrawingRequest) {
 			return
 		}
 		w.post(func() {
-			if w.closing {
+			if w.closing.Load() {
 				return
 			}
 			textCtx := newDefaultTextContext(false)

@@ -311,7 +311,7 @@ func TestServicesReachGTK(t *testing.T) {
 	// Quitting ends the main loop, so nothing runs on it after.
 	cx.Post(cx.Quit)
 	time.Sleep(500 * time.Millisecond)
-	if !w.closing {
+	if !w.closing.Load() {
 		t.Error("Quit did not close the window")
 	}
 }

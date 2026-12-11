@@ -33,7 +33,7 @@ func TestNativeWindowHandleOnX11(t *testing.T) {
 			windowHandles.Range(func(_, v any) bool {
 				c := v.(*window)
 				// Only this test's window: an earlier test's may not have gone yet.
-				if c.opener == host && c.kind == driver.SurfaceWindow && !c.closing {
+				if c.opener == host && c.kind == driver.SurfaceWindow && !c.closing.Load() {
 					w = c
 				}
 				return w == nil
@@ -100,7 +100,7 @@ func TestPortalParentOnWayland(t *testing.T) {
 		host.onLoop(t, func() {
 			windowHandles.Range(func(_, v any) bool {
 				c := v.(*window)
-				if c.opener == host && c.kind == driver.SurfaceWindow && !c.closing {
+				if c.opener == host && c.kind == driver.SurfaceWindow && !c.closing.Load() {
 					w = c
 				}
 				return w == nil

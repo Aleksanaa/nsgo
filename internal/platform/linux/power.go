@@ -276,7 +276,7 @@ func sysfsBatteryState(status string) driver.BatteryState {
 
 func refreshPowerWindows() {
 	windowHandles.Range(func(_, v any) bool {
-		if w := v.(*window); !w.closing {
+		if w := v.(*window); !w.closing.Load() {
 			w.updateEnvironment()
 		}
 		return true

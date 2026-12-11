@@ -127,7 +127,7 @@ func alertChosenCallback(dialog uintptr, result uintptr, data uintptr) {
 	}
 	index := int(gtkAlertDialogChooseFinish(dialog, result, 0))
 	gObjectUnref(dialog)
-	if !w.closing {
+	if !w.closing.Load() {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: w.alertingID, Index: index})
 	}
 	w.alerting = false

@@ -139,7 +139,7 @@ func (w *window) RegisterFont(data []byte) error {
 		w.releaseTextContextsLocked()
 		if w.windowed {
 			windowHandles.Range(func(_, v any) bool {
-				if other := v.(*window); other != w && !other.closing {
+				if other := v.(*window); other != w && !other.closing.Load() {
 					other.releaseTextContextsLocked()
 				}
 				return true

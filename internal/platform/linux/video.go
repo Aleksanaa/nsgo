@@ -175,6 +175,7 @@ func (w *window) openVideo(v *view) {
 // closeStream stops and drops v's stream.
 func (w *window) closeStream(v *view) {
 	vd := v.video
+	w.stopProgress(vd)
 	if vd.stream == 0 {
 		return
 	}
@@ -422,7 +423,7 @@ func videoProgressCallback(data uintptr) int32 {
 		return 0 // G_SOURCE_REMOVE
 	}
 	w, v := t.(videoTimer).w, t.(videoTimer).v
-	if w.closing || v.deleted || v.video == nil {
+	if w.closing.Load() || v.deleted || v.video == nil {
 		return 0
 	}
 	if s := v.video.stream; s != 0 && gtkMediaStreamGetPlaying(s) != 0 && gtkMediaStreamIsPrepared(s) != 0 {

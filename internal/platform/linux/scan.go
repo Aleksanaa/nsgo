@@ -335,13 +335,15 @@ func scanPortalResponse(conn, sender, path, iface, signal, params, data uintptr)
 			w.post(func() { w.finishScanner(sc, nil, "failed to open camera stream") })
 			return
 		}
-		w.post(func() {
+		if !w.post(func() {
 			if sc.done.Load() || w.scanner != sc {
 				syscall.Close(int(fd))
 				return
 			}
 			sc.startPipelineAndDialog(fd)
-		})
+		}) {
+			syscall.Close(int(fd))
+		}
 	}
 }
 
@@ -480,7 +482,9 @@ func (sc *codeScanner) pullFrames(pipeline, sink, bus uintptr, fd int32) {
 		if bus != 0 {
 			if msg := gstBusPopFiltered(bus, gstMessageError|gstMessageEOS); msg != 0 {
 				var gerr uintptr
-				gstMessageParseError(msg, &gerr, 0)
+				if (*gstMessageHeader)(cPointer(msg)).kind == gstMessageError {
+					gstMessageParseError(msg, &gerr, 0)
+				}
 				gstMiniObjectUnref(msg)
 				errText := "the camera stream ended"
 				if gerr != 0 {
@@ -493,6 +497,7 @@ func (sc *codeScanner) pullFrames(pipeline, sink, bus uintptr, fd int32) {
 		sample := gstAppSinkTryPullSample(sink, scanPullTimeoutNS)
 		if sample == 0 {
 			if gstAppSinkIsEOS(sink) != 0 {
+				sc.w.post(func() { sc.w.finishScanner(sc, nil, "the camera stream ended") })
 				return
 			}
 			continue

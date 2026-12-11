@@ -60,7 +60,7 @@ func TestAppSurfacesShareStateAndPanelsFollowNativeFocus(t *testing.T) {
 	wait("both attached surfaces", func() bool {
 		windowHandles.Range(func(_, value any) bool {
 			w := value.(*window)
-			if w.opener == own && !w.closing {
+			if w.opener == own && !w.closing.Load() {
 				switch w.kind {
 				case driver.SurfaceWindow:
 					main = w
@@ -150,7 +150,7 @@ func TestAppSurfacesShareStateAndPanelsFollowNativeFocus(t *testing.T) {
 		return panel.win == 0 && main.win == 0 && windowOf(panel.handle) == nil && windowOf(main.handle) == nil
 	})
 	own.onLoop(t, func() {
-		if own.closing || own.lifecycle() != driver.LifecycleBackground {
+		if own.closing.Load() || own.lifecycle() != driver.LifecycleBackground {
 			t.Error("the windowless explicit-shutdown app did not remain in the background")
 		}
 	})
@@ -161,7 +161,7 @@ func TestAppSurfacesShareStateAndPanelsFollowNativeFocus(t *testing.T) {
 	wait("a window can reopen on the same app", func() bool {
 		windowHandles.Range(func(_, value any) bool {
 			w := value.(*window)
-			if w.opener == own && w.kind == driver.SurfaceWindow && !w.closing {
+			if w.opener == own && w.kind == driver.SurfaceWindow && !w.closing.Load() {
 				reopened = w
 			}
 			return true

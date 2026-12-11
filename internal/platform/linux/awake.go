@@ -95,7 +95,7 @@ var awakeTaken atomic.Bool
 const awakeEndTimeout = 2 * time.Second
 
 func (w *window) keepAwake(id uint32, req driver.KeepAwake) {
-	if w.closing {
+	if w.closing.Load() {
 		return
 	}
 	bindGlobalHotKeys()

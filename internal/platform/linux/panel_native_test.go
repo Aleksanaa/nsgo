@@ -130,7 +130,7 @@ func TestTransparentFittedPanelKeepsItsAnchor(t *testing.T) {
 					windowHandles.Range(func(_, v any) bool {
 						w := v.(*window)
 						// Only this test's panel: an earlier test's may not have gone yet.
-						if w.opener == host && w.kind == driver.SurfacePanel && !w.closing {
+						if w.opener == host && w.kind == driver.SurfacePanel && !w.closing.Load() {
 							p = w
 						}
 						return p == nil

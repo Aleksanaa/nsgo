@@ -106,7 +106,7 @@ func (w *window) audioRoot() *window {
 }
 
 func (w *window) audioCommand(id uint32, req *driver.AudioRequest) {
-	if w.closing || req == nil {
+	if w.closing.Load() || req == nil {
 		return
 	}
 	if !loadSound() {
@@ -121,7 +121,7 @@ func (w *window) audioCommand(id uint32, req *driver.AudioRequest) {
 		return
 	}
 	root := w.audioRoot()
-	if root.closing {
+	if root.closing.Load() {
 		return
 	}
 	if root.audio == nil {
@@ -375,7 +375,7 @@ func audioRouteCallback() uintptr {
 
 func audioRouteBusMessage(_, msg, handle uintptr) int32 {
 	root := windowOf(handle)
-	if root == nil || root.closing || root.audio == nil || msg == 0 {
+	if root == nil || root.closing.Load() || root.audio == nil || msg == 0 {
 		return 0
 	}
 	kind := (*gstMessageHeader)(cPointer(msg)).kind
@@ -443,7 +443,7 @@ func (a *linuxAudio) ensureTick() {
 
 func audioTick(handle uintptr) int32 {
 	root := windowOf(handle)
-	if root == nil || root.closing || root.audio == nil {
+	if root == nil || root.closing.Load() || root.audio == nil {
 		return 0
 	}
 	a := root.audio

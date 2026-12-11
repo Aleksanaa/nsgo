@@ -44,7 +44,7 @@ func (w *window) launcherRoot() *window {
 
 func (w *window) setDockMenu(entries []driver.MenuEntry) {
 	root := w.launcherRoot()
-	if root.closing || root.opts.ID == "" {
+	if root.closing.Load() || root.opts.ID == "" {
 		return
 	}
 	if root.dockMenu == nil {
@@ -108,7 +108,7 @@ func (m *launcherMenu) publish(appID string) {
 }
 
 func launcherChanged(conn, sender, path, iface, signal, params, data uintptr) {
-	if root := windowOf(data); root != nil && !root.closing && root.dockMenu != nil && variantString(params, 2) != "" {
+	if root := windowOf(data); root != nil && !root.closing.Load() && root.dockMenu != nil && variantString(params, 2) != "" {
 		root.dockMenu.publish(root.opts.ID)
 	}
 }
@@ -141,7 +141,7 @@ func launcherMenuProperty(conn, sender, path, iface, property uintptr, err, data
 
 func launcherMenuMethod(conn, sender, path, iface, method, params, invocation, data uintptr) {
 	root := windowOf(data)
-	if root == nil || root.closing || root.dockMenu == nil {
+	if root == nil || root.closing.Load() || root.dockMenu == nil {
 		trayError(invocation, "org.freedesktop.DBus.Error.UnknownObject", "no such launcher menu")
 		return
 	}
@@ -180,7 +180,7 @@ func launcherMenuMethod(conn, sender, path, iface, method, params, invocation, d
 
 func (m *launcherMenu) choose(id int32) bool {
 	entry, children, ok := m.menu.node(id)
-	if !ok || entry == nil || entry.Disabled || entry.Separator || len(children) != 0 || entry.ID == 0 || m.owner == nil || m.owner.closing {
+	if !ok || entry == nil || entry.Disabled || entry.Separator || len(children) != 0 || entry.ID == 0 || m.owner == nil || m.owner.closing.Load() {
 		return false
 	}
 	m.owner.engine.Dispatch(driver.Event{Kind: driver.EventDockMenu, Count: entry.ID})

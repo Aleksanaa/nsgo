@@ -42,7 +42,7 @@ func (w *window) watchSession() {
 			return
 		}
 		w.post(func() {
-			if w.closing {
+			if w.closing.Load() {
 				return
 			}
 			w.session = &sessionMonitor{bus: bus, request: request, path: path}
@@ -79,7 +79,7 @@ func sessionCall(bus uintptr, path, iface, method string, args ...uintptr) {
 
 func sessionStateChanged(conn, sender, path, iface, signal, params, data uintptr) {
 	w := windowOf(data)
-	if w == nil || w.session == nil || w.closing {
+	if w == nil || w.session == nil || w.closing.Load() {
 		return
 	}
 	m := w.session

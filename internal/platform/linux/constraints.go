@@ -142,7 +142,7 @@ func (w *window) updateDecorationLayout() {
 }
 
 func limitsMapped(_, data uintptr) {
-	if w := windowOf(data); w != nil && !w.closing {
+	if w := windowOf(data); w != nil && !w.closing.Load() {
 		w.updateDecorationLayout()
 		w.applyMaximumHints()
 	}
@@ -180,7 +180,7 @@ func limitsXEvent(_, xevent, _ uintptr) int32 {
 	windowHandles.Range(func(_, value any) bool {
 		w := value.(*window)
 		c := w.chrome.constraints
-		if w.closing || !w.limits.watched || c.MaxWidth <= 0 && c.MaxHeight <= 0 && !w.limits.maximum || gtkWidgetGetRealized(w.win) == 0 {
+		if w.closing.Load() || !w.limits.watched || c.MaxWidth <= 0 && c.MaxHeight <= 0 && !w.limits.maximum || gtkWidgetGetRealized(w.win) == 0 {
 			return true
 		}
 		if _, xid, ok := w.x11Window(); ok && xid == target {
@@ -193,7 +193,7 @@ func limitsXEvent(_, xevent, _ uintptr) int32 {
 }
 
 func decorationLayoutChanged(_, _, data uintptr) {
-	if w := windowOf(data); w != nil && !w.closing {
+	if w := windowOf(data); w != nil && !w.closing.Load() {
 		w.updateDecorationLayout()
 	}
 }

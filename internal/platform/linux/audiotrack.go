@@ -241,7 +241,7 @@ func (p *linuxPlayer) decodeTrack() {
 			}
 			return
 		}
-		p.owner.post(func() {
+		if !p.owner.post(func() {
 			// A closed player cancelled its decoding.
 			if p.closed || ctx.Err() != nil {
 				if track != nil {
@@ -264,7 +264,12 @@ func (p *linuxPlayer) decodeTrack() {
 			if p.audio != nil {
 				p.audio.ensureTick()
 			}
-		})
+		}) {
+			cancel()
+			if track != nil {
+				track.close()
+			}
+		}
 	}()
 }
 

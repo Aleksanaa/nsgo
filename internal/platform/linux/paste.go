@@ -127,7 +127,7 @@ func pasteClipboardCallback(widget uintptr, data uintptr) {
 	case formats != 0 && gdkContentFormatsContainGtype(formats, gdkFileListGetType()):
 		gdkClipboardReadValueAsync(clip, gdkFileListGetType(), 0, 0, cbAsync, async(func(source, result uintptr) {
 			value := gdkClipboardReadValueFinish(source, result, 0)
-			if w.closing || w.paste != p {
+			if w.closing.Load() || w.paste != p {
 				return
 			}
 			if value != 0 {
@@ -141,7 +141,7 @@ func pasteClipboardCallback(widget uintptr, data uintptr) {
 			if texture != 0 {
 				defer gObjectUnref(texture)
 			}
-			if w.closing || w.paste != p {
+			if w.closing.Load() || w.paste != p {
 				return
 			}
 			if texture != 0 {
@@ -158,7 +158,7 @@ func pasteClipboardCallback(widget uintptr, data uintptr) {
 
 // pasteHTMLOrText reads text/html asynchronously when offered, then reads plain text and dispatches EventPaste.
 func (w *window) pasteHTMLOrText(p *pasting) {
-	if w.closing || w.paste != p {
+	if w.closing.Load() || w.paste != p {
 		return
 	}
 	if !p.hasHTML {
@@ -172,7 +172,7 @@ func (w *window) pasteHTMLOrText(p *pasting) {
 			w.readPasteText(p)
 			return
 		}
-		if w.closing || w.paste != p {
+		if w.closing.Load() || w.paste != p {
 			closePasteStream(stream)
 			return
 		}
@@ -191,7 +191,7 @@ func (w *window) readPasteHTMLChunk(p *pasting, stream uintptr) {
 		}
 		var n uintptr
 		ptr := gBytesGetData(b, &n)
-		if w.closing || w.paste != p {
+		if w.closing.Load() || w.paste != p {
 			gBytesUnref(b)
 			closePasteStream(stream)
 			return
@@ -224,7 +224,7 @@ func closePasteStream(stream uintptr) {
 }
 
 func (w *window) readPasteText(p *pasting) {
-	if w.closing || w.paste != p {
+	if w.closing.Load() || w.paste != p {
 		return
 	}
 	gdkClipboardReadTextAsync(p.clip, 0, cbAsync, async(func(source, result uintptr) {
@@ -232,7 +232,7 @@ func (w *window) readPasteText(p *pasting) {
 		if s != 0 {
 			defer gFree(s)
 		}
-		if w.closing || w.paste != p {
+		if w.closing.Load() || w.paste != p {
 			return
 		}
 		w.paste = nil

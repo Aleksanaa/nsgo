@@ -514,7 +514,7 @@ func (w *window) watchRevealClock() {
 
 func revealLayoutCallback(clock, data uintptr) {
 	w := windowOf(data)
-	if w == nil || w.closing || clock != w.revealClock || !w.revealDue {
+	if w == nil || w.closing.Load() || clock != w.revealClock || !w.revealDue {
 		return
 	}
 	w.revealDue = false

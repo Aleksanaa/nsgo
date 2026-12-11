@@ -273,7 +273,7 @@ func reportFrontmost(app driver.FrontmostAppInfo) {
 
 func refreshFrontmostWindows() {
 	windowHandles.Range(func(_, value any) bool {
-		if w := value.(*window); !w.closing {
+		if w := value.(*window); !w.closing.Load() {
 			w.updateEnvironment()
 		}
 		return true

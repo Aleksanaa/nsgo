@@ -118,7 +118,7 @@ func (w *window) applyLevel() {
 
 // levelMappedCallback asks for the window's level again as it maps, the window manager having dropped it while the window was withdrawn.
 func levelMappedCallback(widget, data uintptr) {
-	if w := windowOf(data); w != nil && !w.closing {
+	if w := windowOf(data); w != nil && !w.closing.Load() {
 		w.applyLevel()
 	}
 }

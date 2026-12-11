@@ -15,7 +15,7 @@ func (w *window) surfaceWindow(id uint32) *window {
 	var found *window
 	windowHandles.Range(func(_, value any) bool {
 		other := value.(*window)
-		if other.surfaceID == id && other.opener == app && !other.closing {
+		if other.surfaceID == id && other.opener == app && !other.closing.Load() {
 			found = other
 		}
 		return found == nil
@@ -27,7 +27,7 @@ func (w *window) surfaceWindow(id uint32) *window {
 // on another workspace: their compositor manages their transient windows.
 func (w *window) parentVisible() bool {
 	for parent := w.parentWindow; parent != nil; parent = parent.parentWindow {
-		if parent.win == 0 || parent.closing || gtkWidgetGetVisible(parent.win) == 0 {
+		if parent.win == 0 || parent.closing.Load() || gtkWidgetGetVisible(parent.win) == 0 {
 			return false
 		}
 		if top := gtkNativeGetSurface(parent.win); top != 0 && gdkToplevelGetState(top)&toplevelMinimized != 0 {
@@ -43,7 +43,7 @@ func (w *window) parentVisible() bool {
 func (w *window) syncOwnedVisibility() {
 	windowHandles.Range(func(_, value any) bool {
 		child := value.(*window)
-		if child.parentWindow != w || child.win == 0 || child.closing {
+		if child.parentWindow != w || child.win == 0 || child.closing.Load() {
 			return true
 		}
 		show := child.visible && child.parentVisible()

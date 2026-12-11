@@ -172,7 +172,7 @@ func stopGeoClue(w *window) {
 // geoClueAnswer dispatches r on the main thread unless the window is closing.
 func geoClueAnswer(w *window, id uint32, r *driver.SensorReport) {
 	w.post(func() {
-		if !w.closing {
+		if !w.closing.Load() {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventSensor, Count: id, Data: r})
 		}
 	})
@@ -251,7 +251,7 @@ func (r *geoClueRun) serve() {
 		}
 		if packet.Offer(driver.SensorReport{Generation: gen, Location: &fix}) {
 			w.post(func() {
-				if !w.closing {
+				if !w.closing.Load() {
 					w.engine.Dispatch(driver.Event{Kind: driver.EventSensor, Count: id, Data: &packet})
 				}
 			})

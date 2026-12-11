@@ -367,7 +367,7 @@ var webPages = map[uintptr]webPage{}
 // webPageOf returns the live view showing page, or nils.
 func webPageOf(page uintptr) (*window, *view) {
 	p, ok := webPages[page]
-	if !ok || p.window.closing || p.view.deleted || p.view.web == nil || p.view.web.widget != page {
+	if !ok || p.window.closing.Load() || p.view.deleted || p.view.web == nil || p.view.web.widget != page {
 		return nil, nil
 	}
 	return p.window, p.view
@@ -1219,7 +1219,7 @@ func webNavigationChangedCallback(instance, _, data uintptr) {
 	wv.navigationQueued = true
 	w.post(func() {
 		wv.navigationQueued = false
-		if w.closing || v.deleted || v.web != wv || wv.page == "" || wv.refused || wv.restoring || webkitWebViewIsLoading(wv.widget) != 0 {
+		if w.closing.Load() || v.deleted || v.web != wv || wv.page == "" || wv.refused || wv.restoring || webkitWebViewIsLoading(wv.widget) != 0 {
 			return
 		}
 		nav := webNavigation(v, goString(webkitWebViewGetURI(wv.widget)), false)
