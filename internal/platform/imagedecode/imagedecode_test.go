@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -273,6 +274,65 @@ func TestGIFFrameLimits(t *testing.T) {
 	}
 }
 
+func makeRawGIF(screenW, screenH, frameW, frameH uint16, truncated bool) []byte {
+	// 6-byte header + 7-byte logical screen descriptor + 6-byte 2-color GCT +
+	// 10-byte image descriptor + 1-byte LZW min code size + 4-byte sub-block +
+	// 1-byte trailer = 35 bytes.
+	b := []byte{
+		'G', 'I', 'F', '8', '9', 'a',
+		byte(screenW), byte(screenW >> 8),
+		byte(screenH), byte(screenH >> 8),
+		0x80, 0, 0, // 2-entry global color table
+		0, 0, 0, 255, 255, 255,
+		0x2c, 0, 0, 0, 0,
+		byte(frameW), byte(frameW >> 8),
+		byte(frameH), byte(frameH >> 8),
+		0,    // packed
+		0x02, // LZW minimum code size
+		0x02, 0x4c, 0x01, 0x00,
+		0x3b, // trailer
+	}
+	if truncated {
+		return b[:len(b)-2] // omit block terminator and trailer so len(ends) == 0
+	}
+	return b
+}
+
+func TestGIFOversizedRejectedBeforeDecode(t *testing.T) {
+	singleFrame := makeRawGIF(65535, 65535, 65535, 65535, false)
+	if len(singleFrame) != 35 {
+		t.Fatalf("singleFrame len = %d, want 35", len(singleFrame))
+	}
+	truncated := makeRawGIF(65535, 65535, 65535, 65535, true)
+	oversizedFrame := makeRawGIF(1, 1, 65535, 65535, false)
+
+	for _, c := range []struct {
+		name string
+		data []byte
+	}{
+		{"single-frame 65535x65535 GIF", singleFrame},
+		{"truncated 65535x65535 GIF", truncated},
+		{"1x1 screen with 65535x65535 frame GIF", oversizedFrame},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, err := Decode(c.data, Options{})
+			runtime.ReadMemStats(&after)
+			if !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("err = %v, want ErrTooLarge", err)
+			}
+			if alloc := after.TotalAlloc - before.TotalAlloc; alloc >= 1<<20 {
+				t.Fatalf("allocated %d bytes rejecting %s, want < 1 MiB", alloc, c.name)
+			}
+		})
+	}
+
+	if _, err := Decode(makeRawGIF(0, 0, 1, 1, false), Options{}); err == nil {
+		t.Fatal("0x0 logical screen GIF decoded without error")
+	}
+}
+
 func TestWebPStill(t *testing.T) {
 	img := decode(t, readFixture(t, "red-2x2.webp"), Options{})
 	if img.Format != WebP || img.Width != 2 || len(img.Frames) != 1 || px(img, 0, 1, 1) != red {
@@ -399,6 +459,58 @@ func TestWebPAnimationLimits(t *testing.T) {
 	file = riff(riffChunk{"VP8X", header}, riffChunk{"ANIM", make([]byte, 6)})
 	if _, err := Decode(file, Options{}); err == nil {
 		t.Error("an animation without frames decoded")
+	}
+}
+
+func TestWebPOversizedNoOverflow(t *testing.T) {
+	put24 := func(b []byte, v int) {
+		b[0], b[1], b[2] = byte(v), byte(v>>8), byte(v>>16)
+	}
+	vp8x := func(flags byte, w, h int) riffChunk {
+		hbuf := make([]byte, 10)
+		hbuf[0] = flags
+		put24(hbuf[4:7], w-1)
+		put24(hbuf[7:10], h-1)
+		return riffChunk{"VP8X", hbuf}
+	}
+	// 65536*65536 overflows 32-bit int to 0; 65535*65535 overflows to negative.
+	anmfHeader := make([]byte, 16)
+	put24(anmfHeader[6:9], 65536-1)
+	put24(anmfHeader[9:12], 65536-1)
+
+	for _, c := range []struct {
+		name string
+		data []byte
+	}{
+		{
+			"65536x65536 animated VP8X",
+			riff(vp8x(0x02, 65536, 65536), riffChunk{"ANIM", make([]byte, 6)}),
+		},
+		{
+			"65535x65535 animated VP8X",
+			riff(vp8x(0x02, 65535, 65535), riffChunk{"ANIM", make([]byte, 6)}),
+		},
+		{
+			"65536x65536 still VP8X",
+			riff(vp8x(0x00, 65536, 65536)),
+		},
+		{
+			"16x16 animated VP8X with 65536x65536 ANMF frame",
+			riff(vp8x(0x02, 16, 16), riffChunk{"ANIM", make([]byte, 6)}, riffChunk{"ANMF", anmfHeader}),
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, err := Decode(c.data, Options{})
+			runtime.ReadMemStats(&after)
+			if !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("err = %v, want ErrTooLarge", err)
+			}
+			if alloc := after.TotalAlloc - before.TotalAlloc; alloc >= 1<<20 {
+				t.Fatalf("allocated %d bytes rejecting %s, want < 1 MiB", alloc, c.name)
+			}
+		})
 	}
 }
 

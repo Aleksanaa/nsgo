@@ -79,27 +79,42 @@ func gifPlays(loops int) int {
 	return loops + 1
 }
 
-// limitGIF cuts a GIF after the frames decodeGIF keeps, since image/gif
-// decodes all frames at once: MaxFrames, or the first alone when they
-// would take more than MaxAnimationBytes. It refuses an animation's canvas
-// over MaxPixels and leaves bytes it cannot follow to image/gif to report.
+// limitGIF validates a GIF's screen and frame dimensions before image/gif
+// allocates pixel buffers and cuts it after the frames decodeGIF keeps, since
+// image/gif decodes all frames at once: MaxFrames, or the first alone when they
+// would take more than MaxAnimationBytes. It refuses a canvas or frame over
+// MaxBitmapPixels, an animation's canvas over MaxPixels, and leaves bytes it
+// cannot follow to image/gif to report.
 func limitGIF(data []byte) ([]byte, error) {
 	if len(data) < 13 {
 		return data, nil
 	}
 	w := int(binary.LittleEndian.Uint16(data[6:]))
 	h := int(binary.LittleEndian.Uint16(data[8:]))
+	if err := checkBitmap(w, h); err != nil {
+		return nil, err
+	}
 	pos := 13
 	if data[10]&0x80 != 0 {
 		pos += 3 << (data[10]&7 + 1)
 	}
-	var ends []int // where each frame ends
+	var ends []int // where each complete frame ends
+	frames := 0    // image descriptors seen, including a truncated trailing one
 scan:
 	for pos < len(data) {
 		switch data[pos] {
 		case 0x21: // an extension: a label and sub-blocks
 			pos = skipSubBlocks(data, pos+2)
 		case 0x2c: // an image: a descriptor, a color table and sub-blocks
+			if pos+10 > len(data) {
+				break scan
+			}
+			fw := int(binary.LittleEndian.Uint16(data[pos+5:]))
+			fh := int(binary.LittleEndian.Uint16(data[pos+7:]))
+			if int64(fw)*int64(fh) > MaxBitmapPixels {
+				return nil, fmt.Errorf("%w: %d×%d pixels", ErrTooLarge, fw, fh)
+			}
+			frames++
 			if pos+11 > len(data) {
 				break scan
 			}
@@ -119,14 +134,15 @@ scan:
 			break
 		}
 	}
-	if len(ends) > 1 && w*h > MaxPixels {
+	pixels := int64(w) * int64(h)
+	if frames > 1 && pixels > MaxPixels {
 		return nil, fmt.Errorf("%w: a %d×%d animation", ErrTooLarge, w, h)
 	}
-	keep := min(len(ends), MaxFrames)
-	if keep*w*h*4 > MaxAnimationBytes {
+	keep := min(frames, MaxFrames)
+	if int64(keep)*pixels*4 > MaxAnimationBytes {
 		keep = 1
 	}
-	if keep == 0 || keep == len(ends) {
+	if keep == 0 || keep >= frames || keep > len(ends) {
 		return data, nil
 	}
 	end := ends[keep-1]

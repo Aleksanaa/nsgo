@@ -39,8 +39,9 @@ func readPNGChunks(data []byte) ([]pngChunk, bool) {
 			break
 		}
 		typ := string(b[4:8])
-		chunks = append(chunks, pngChunk{typ: typ, data: b[8 : 8+n]})
-		b = b[12+n:]
+		end := 8 + int(n)
+		chunks = append(chunks, pngChunk{typ: typ, data: b[8:end]})
+		b = b[end+4:]
 		if typ == "IEND" {
 			break
 		}

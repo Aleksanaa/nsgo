@@ -4,13 +4,18 @@ package apple
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"testing"
 	"time"
 
@@ -18,6 +23,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
 
 func TestImageSizeReadsTheHeader(t *testing.T) {
@@ -602,6 +608,157 @@ func TestDecodeAnimatedFrameMemoryCap(t *testing.T) {
 			t.Fatalf("decoded size = %dx%d, want 4000x4000", cgImageGetWidth(d.image), cgImageGetHeight(d.image))
 		}
 	})
+}
+
+func makeValidOversizedPNG(t *testing.T, w, h uint32) []byte {
+	t.Helper()
+	writeChunk := func(dst *bytes.Buffer, typ string, payload []byte) {
+		var hdr [8]byte
+		binary.BigEndian.PutUint32(hdr[:4], uint32(len(payload)))
+		copy(hdr[4:8], typ)
+		dst.Write(hdr[:])
+		dst.Write(payload)
+		crc := crc32.NewIEEE()
+		_, _ = crc.Write(hdr[4:8])
+		_, _ = crc.Write(payload)
+		var sum [4]byte
+		binary.BigEndian.PutUint32(sum[:], crc.Sum32())
+		dst.Write(sum[:])
+	}
+	var ihdr [13]byte
+	binary.BigEndian.PutUint32(ihdr[0:4], w)
+	binary.BigEndian.PutUint32(ihdr[4:8], h)
+	ihdr[8] = 1 // 1-bit grayscale
+
+	var idat bytes.Buffer
+	zw, err := zlib.NewWriterLevel(&idat, zlib.BestSpeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := make([]byte, 1+(w+7)/8)
+	for range h {
+		if _, err := zw.Write(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	out.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+	writeChunk(&out, "IHDR", ihdr[:])
+	writeChunk(&out, "IDAT", idat.Bytes())
+	writeChunk(&out, "IEND", nil)
+	return out.Bytes()
+}
+
+func makeOversizedGIF(w, h uint16) []byte {
+	return []byte{
+		'G', 'I', 'F', '8', '9', 'a',
+		byte(w), byte(w >> 8),
+		byte(h), byte(h >> 8),
+		0x80, 0, 0,
+		0, 0, 0, 255, 255, 255,
+		0x2c, 0, 0, 0, 0,
+		byte(w), byte(w >> 8),
+		byte(h), byte(h >> 8),
+		0, 0x02, 0x02, 0x4c, 0x01, 0x00, 0x3b,
+	}
+}
+
+func TestCheckBitmapSizeAndAnimatedFramesFit(t *testing.T) {
+	if err := checkBitmapSize(8192, 8192); err != nil {
+		t.Fatalf("8192x8192 rejected: %v", err)
+	}
+	for _, tc := range []struct {
+		name      string
+		w, h      float64
+		wantLarge bool
+	}{
+		{"one row over maxBitmapPixels", 8192, 8193, true},
+		{"65535x65535", 65535, 65535, true},
+		{"huge float overflow", 1e200, 1e200, true},
+		{"zero width", 0, 10, false},
+		{"negative height", 10, -1, false},
+		{"NaN width", math.NaN(), 10, false},
+		{"Inf height", 10, math.Inf(1), false},
+	} {
+		err := checkBitmapSize(tc.w, tc.h)
+		if err == nil {
+			t.Errorf("%s: expected error, got nil", tc.name)
+			continue
+		}
+		if tc.wantLarge && !errors.Is(err, svgdecode.ErrTooLarge) {
+			t.Errorf("%s: err = %v, want ErrTooLarge", tc.name, err)
+		}
+	}
+
+	if !animatedFramesFit(4, 64, 64, 0) {
+		t.Error("4 frames of 64x64 should fit")
+	}
+	if animatedFramesFit(2, 65535, 65535, 0) {
+		t.Error("65535x65535 animated frame must be rejected when unbounded")
+	}
+	if animatedFramesFit(4, 2000, 2000, 0) {
+		t.Error("4 frames of 2000x2000 exceed 48 MiB budget")
+	}
+	if !animatedFramesFit(4, 2000, 2000, 200) {
+		t.Error("4 frames of 2000x2000 downscaled to 200px should fit")
+	}
+}
+
+func TestDecodeRejectsOversizedBitmapWhenMaxPixelsZero(t *testing.T) {
+	ctx := context.Background()
+	hugePNG := makeValidOversizedPNG(t, 9000, 9000)
+
+	requests := []struct {
+		name string
+		req  request
+	}{
+		{"still request (LoadStillImage / DecodeStillRGBA)", request{scale: 1, ratio: 1, still: true}},
+		{"pre-layout request (0x0 view)", request{scale: 1, ratio: 1}},
+		{"nearest sampling (forces maxPixels == 0)", request{scale: 1, ratio: 1, view: CGSize{Width: 100, Height: 100}, sampling: driver.ImageSamplingNearest}},
+		{"oversized limit (> maxBitmapPixels)", request{scale: 1, ratio: 1, limit: 8500}},
+	}
+	for _, rCase := range requests {
+		t.Run("9000x9000 PNG/"+rCase.name, func(t *testing.T) {
+			d, err := decode(ctx, hugePNG, rCase.req)
+			if err == nil {
+				d.release()
+				t.Fatalf("expected ErrTooLarge, got decoded %gx%g", d.width, d.height)
+			}
+			if !errors.Is(err, svgdecode.ErrTooLarge) {
+				t.Fatalf("err = %v, want ErrTooLarge", err)
+			}
+		})
+	}
+
+	// A malformed 35-byte 65535x65535 GIF must also be rejected before
+	// CoreGraphics decodes it (ImageIO either reports 65535x65535 -> ErrTooLarge
+	// or omits pixel dimensions -> rejected as having no pixels).
+	if d, err := decode(ctx, makeOversizedGIF(65535, 65535), request{scale: 1, ratio: 1, still: true}); err == nil {
+		d.release()
+		t.Fatal("malformed 65535x65535 GIF decoded without error")
+	}
+
+	if cg, _ := LoadStillImage(ctx, driver.ImageSource{Data: hugePNG}); cg != 0 {
+		Release(cg)
+		t.Fatal("LoadStillImage decoded oversized PNG")
+	}
+	if _, err := DecodeStillRGBA(hugePNG, 0, 1); !errors.Is(err, svgdecode.ErrTooLarge) {
+		t.Fatalf("DecodeStillRGBA(hugePNG) err = %v, want ErrTooLarge", err)
+	}
+
+	// Downscaling via request.limit keeps the decoded bitmap within maxBitmapPixels.
+	scaled, err := decode(ctx, hugePNG, request{scale: 1, ratio: 1, still: true, limit: 100})
+	if err != nil {
+		t.Fatalf("bounded decode of 9000x9000 PNG failed: %v", err)
+	}
+	defer scaled.release()
+	if cgImageGetWidth(scaled.image) != 100 || cgImageGetHeight(scaled.image) != 100 {
+		t.Fatalf("bounded decode size = %dx%d, want 100x100", cgImageGetWidth(scaled.image), cgImageGetHeight(scaled.image))
+	}
 }
 
 func BenchmarkDecodedImageCacheHitVsDecode(b *testing.B) {

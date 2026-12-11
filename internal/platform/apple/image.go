@@ -5,6 +5,7 @@ package apple
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -212,7 +213,42 @@ const (
 	// image, matching imagedecode.MaxAnimationBytes (48 MiB): larger animations
 	// decode their first frame only.
 	maxAnimationBytes = 48 << 20
+	// maxBitmapPixels bounds a decoded bitmap, matching
+	// imagedecode.MaxBitmapPixels (64 Mi pixels): larger ones are refused.
+	maxBitmapPixels = 1 << 26
 )
+
+// checkBitmapSize refuses a bitmap without pixels or over maxBitmapPixels,
+// matching imagedecode.checkBitmap.
+func checkBitmapSize(w, h float64) error {
+	if !(w > 0 && h > 0) || math.IsInf(w, 0) || math.IsInf(h, 0) {
+		return errors.New("apple: image has no pixels")
+	}
+	if w > float64(maxBitmapPixels)/h || w*h > float64(maxBitmapPixels) {
+		return fmt.Errorf("%w: %.0f×%.0f pixels", svgdecode.ErrTooLarge, w, h)
+	}
+	return nil
+}
+
+// animatedFramesFit reports whether frames of up to maxW×maxH pixels (scaled
+// to maxSide on the longer side when maxSide > 0) fit within maxBitmapPixels
+// per frame and maxAnimationBytes in total.
+func animatedFramesFit(frames int, maxW, maxH, maxSide float64) bool {
+	if maxW <= 0 || maxH <= 0 {
+		return true
+	}
+	dw, dh := maxW, maxH
+	if maxSide > 0 {
+		if long := max(dw, dh); long > maxSide {
+			scale := maxSide / long
+			dw, dh = dw*scale, dh*scale
+		}
+	}
+	if checkBitmapSize(dw, dh) != nil {
+		return false
+	}
+	return animatedFrameLimit(frames, int(math.Ceil(dw)), int(math.Ceil(dh)), maxAnimationBytes) > 1
+}
 
 // animatedFrameLimit returns how many frames of a w×h animation fit within
 // budget bytes, matching imagedecode's rule: all frames when they fit, or 1
@@ -240,38 +276,50 @@ func (d *decoded) release() {
 	}
 }
 
-// animation reads the delays and loop count of an animated source's
-// frames; ok is false for a still one.
-func animation(src uintptr) (delays []float64, loops int, ok bool) {
+// animation reads the delays, loop count, and maximum frame dimensions of an
+// animated source's frames; ok is false for a still one.
+func animation(src uintptr) (delays []float64, loops int, maxW, maxH float64, ok bool) {
 	n := min(cgImageSourceGetCount(src), maxFrames)
 	if n < 2 {
-		return nil, 0, false
+		return nil, 0, 0, 0, false
 	}
 	for i := range n {
 		delay := 0.1
 		props := cgImageSourceCopyProperties(src, i, 0)
-		for _, k := range animatedKeys {
-			dict := cfDictionaryGetValue(props, k[0])
-			if dict == 0 {
-				continue
+		if props != 0 {
+			fw, fh := number(props, keyWidth), number(props, keyHeight)
+			if number(props, keyTurn) >= 5 {
+				fw, fh = fh, fw
 			}
-			d := number(dict, k[1])
-			if d <= 0 && k[2] != 0 {
-				d = number(dict, k[2])
+			if fw > maxW {
+				maxW = fw
 			}
-			// Browsers show frames of 10 ms or less for 100 ms.
-			if d > 0.01 {
-				delay = d
+			if fh > maxH {
+				maxH = fh
 			}
-			if i == 0 && k[3] != 0 {
-				loops = int(number(dict, k[3]))
+			for _, k := range animatedKeys {
+				dict := cfDictionaryGetValue(props, k[0])
+				if dict == 0 {
+					continue
+				}
+				d := number(dict, k[1])
+				if d <= 0 && k[2] != 0 {
+					d = number(dict, k[2])
+				}
+				// Browsers show frames of 10 ms or less for 100 ms.
+				if d > 0.01 {
+					delay = d
+				}
+				if i == 0 && k[3] != 0 {
+					loops = int(number(dict, k[3]))
+				}
+				break
 			}
-			break
+			Release(props)
 		}
-		Release(props)
 		delays = append(delays, delay)
 	}
-	return delays, loops, true
+	return delays, loops, maxW, maxH, true
 }
 
 // decode decodes data upright and at once, at the size r shows it, in
@@ -313,9 +361,23 @@ func decode(ctx context.Context, data []byte, r request) (decoded, error) {
 		w, h = h, w
 	}
 	Release(props)
+	if !(w > 0 && h > 0) || math.IsInf(w, 0) || math.IsInf(h, 0) {
+		return decoded{}, errors.New("apple: image has no pixels")
+	}
+	m := r.maxPixels(w, h)
+	if m == 0 {
+		if err := checkBitmapSize(w, h); err != nil {
+			return decoded{}, err
+		}
+	} else {
+		scale := m / max(w, h)
+		if err := checkBitmapSize(w*scale, h*scale); err != nil {
+			return decoded{}, err
+		}
+	}
 	keys := []uintptr{keyAlways, keyUpright, keyDecodeNow}
 	values := []uintptr{cfTrue, cfTrue, cfTrue}
-	if m := r.maxPixels(w, h); m > 0 {
+	if m > 0 {
 		n := float64Number(m)
 		defer Release(n)
 		keys, values = append(keys, keyMax), append(values, n)
@@ -330,7 +392,7 @@ func decode(ctx context.Context, data []byte, r request) (decoded, error) {
 	if !r.still && r.blur <= 0 {
 		n := min(cgImageSourceGetCount(src), maxFrames)
 		if animatedFrameLimit(n, cgImageGetWidth(img), cgImageGetHeight(img), maxAnimationBytes) > 1 {
-			if delays, loops, ok := animation(src); ok {
+			if delays, loops, maxW, maxH, ok := animation(src); ok && animatedFramesFit(len(delays), maxW, maxH, m) {
 				d := decoded{image: img, width: w, height: h, scale: r.scale, points: pointsOf(w, h, r.scale), frames: make([]uintptr, 1, len(delays)), loops: loops}
 				d.frames[0] = img
 				for i := 1; i < len(delays); i++ {
