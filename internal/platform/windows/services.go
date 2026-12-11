@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"context"
 	"math"
 	"slices"
 	"strconv"
@@ -342,8 +343,13 @@ func (w *window) keyDown(vk, lParam uintptr) bool {
 		}
 		return false
 	}
-	consumed := w.engine.DispatchKeyDown(ev)
-	if consumed && !modifier {
+	if w.destroying || w.destroyed {
+		return false
+	}
+	consumed, status := dispatchKeyDownBounded(w.closed, windowsKeyDownWait, func(ctx context.Context) (bool, error) {
+		return w.engine.DispatchKeyDownContext(ctx, ev)
+	})
+	if status == winWaitCompleted && consumed && !modifier {
 		w.keyMatcher.Reset()
 		return true
 	}

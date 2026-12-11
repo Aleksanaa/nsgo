@@ -264,6 +264,17 @@ var ErrNoTray = errors.New("no tray host is available on this machine")
 // input method to compose with, as Windows without an IME.
 var ErrNoInputMethod = errors.New("no input method composes on this machine")
 
+// RequireInputMethodEnv is the strict CI environment variable that turns
+// ErrNoInputMethod into a test failure instead of a skip so CJK IME coverage
+// cannot silently vanish on provisioned runners (#3823).
+const RequireInputMethodEnv = "NSGO_REQUIRE_IME"
+
+// RequireInputMethod reports whether NSGO_REQUIRE_IME=1 is set in the process
+// environment.
+func RequireInputMethod() bool {
+	return os.Getenv(RequireInputMethodEnv) == "1"
+}
+
 // ErrSurfaceClosed is a screenshot's answer when its surface closed
 // before or while it was taken.
 var ErrSurfaceClosed = errors.New("the surface is closed")

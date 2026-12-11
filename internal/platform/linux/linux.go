@@ -377,20 +377,19 @@ type window struct {
 	// previewRequests counts QuickLook's requests and closes, so one waiting for its parent opens only while it is the latest.
 	previewRequests uint64
 	// resized is a commit the main thread stopped waiting for during a busy allocation. The next allocation observes its completion before waiting for the newer size.
-	resized        <-chan struct{}
-	started        bool
-	handle         uintptr
-	windowed       bool
-	textClosed     chan struct{}
-	textClosedFlag atomic.Bool
-	textCloseOnce  sync.Once
-	measureMap     [2]uintptr                    // Pango contexts (LTR and RTL), on GTK's main thread (windowed) or under headlessPangoMu (windowless)
-	extents        map[fontKey]driver.FontExtent // cached font metrics
-	capHeights     map[fontKey]driver.Points     // and capital heights
-	lineMetrics    map[fontKey]lineMetrics       // and decoration lines
-	fontDescs      map[uintptr]string            // windowless PangoFont -> absolute description string
-	pressConsumed  bool
-	pressedDown    bool
+	resized       <-chan struct{}
+	started       bool
+	handle        uintptr
+	windowed      bool
+	textGate      textWaitGate
+	fontExtents   fontExtentCache
+	measureMap    [2]uintptr                    // Pango contexts (LTR and RTL), on GTK's main thread (windowed) or under headlessPangoMu (windowless)
+	extents       map[fontKey]driver.FontExtent // cached font metrics
+	capHeights    map[fontKey]driver.Points     // and capital heights
+	lineMetrics   map[fontKey]lineMetrics       // and decoration lines
+	fontDescs     map[uintptr]string            // windowless PangoFont -> absolute description string
+	pressConsumed bool
+	pressedDown   bool
 	// windowMove is a press on a window drag region that has not moved the window yet (input.go).
 	windowMove *windowMove
 	// selecting is the selection of an area, and selected the texts
@@ -580,12 +579,12 @@ func start(app engine.App, opts Options) (*window, error) {
 // embedded.
 func newWindow(opts Options, embedded bool) *window {
 	w := &window{
-		entries:    map[uintptr]*view{},
-		natives:    map[uintptr]*view{},
-		trays:      map[uint32]*linuxTray{},
-		appID:      opts.ID,
-		windowed:   true,
-		textClosed: make(chan struct{}),
+		entries:  map[uintptr]*view{},
+		natives:  map[uintptr]*view{},
+		trays:    map[uint32]*linuxTray{},
+		appID:    opts.ID,
+		windowed: true,
+		textGate: newTextWaitGate(),
 
 		actionRefs: map[uintptr]menuRef{},
 		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, CustomCursor: true, HardwareKeyboard: true, Gamepads: true},
@@ -894,6 +893,10 @@ func (w *window) run() {
 	})
 }
 
+// closeEngineWait optionally bounds closeEngine's shutdown drain in stress
+// tests; zero relies on Engine.Close's QuitTimeout.
+var closeEngineWait time.Duration
+
 // closeEngine stops the engine while continuing to drain pure Pango requests on
 // the GTK main thread so an in-flight commit or OnQuit handler waiting on Pango
 // finishes cleanly without deadlocking until QuitTimeout.
@@ -910,15 +913,7 @@ func (w *window) closeEngine(forced bool) {
 			w.engine.Close()
 		}
 	}()
-	for {
-		drainPangoWork(false)
-		select {
-		case <-done:
-			drainPangoWork(false)
-			return
-		case <-pangoWork.wake:
-		}
-	}
+	pangoDispatcher.waitForEngine(engineWaitShutdown, &w.textGate, done, closeEngineWait)
 }
 
 // destroyOwnedWindows destroys every window or panel opened by w that is still open.

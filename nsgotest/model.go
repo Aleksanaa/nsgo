@@ -770,7 +770,14 @@ func (a *App) apply(b *driver.MountBatch) {
 			v.Text, v.TextStyle, v.Spans, v.TextShadow = it.Text.Text, it.Text.Style, it.Text.Spans, it.Text.Shadow
 			v.MaxLines, v.Ellipsize = it.Text.MaxLines, it.Text.Ellipsize
 		case driver.ItemInput:
-			v.Input = inputConfig(*it.Input())
+			next := inputConfig(*it.Input())
+			if a.target == nil && v.Focused && v.Composing != "" && !v.Input.Disabled && !v.Input.Readonly && (next.Disabled || next.Readonly) {
+				a.commitComposingOnEnd(v)
+			}
+			v.Input = next
+			if a.target == nil && v.Focused && next.Disabled {
+				a.setFocus(v, false)
+			}
 			resized = append(resized, v)
 		case driver.ItemInputValue:
 			if v.Composing != "" {
@@ -2096,11 +2103,51 @@ func (a *App) applyClipboard(it *driver.MountItem) {
 	}
 }
 
+// commitComposingOnEnd ends an active headless IME composition on v,
+// committing the composed text while v is editable and reporting OnChange
+// before OnCompositionChange{Composing:false}, matching native platforms.
+func (a *App) commitComposingOnEnd(v *View) {
+	if a.target != nil || v == nil || v.Composing == "" {
+		return
+	}
+	text := v.Composing
+	v.Composing = ""
+	if v.Kind == KindInput && !v.Input.Disabled && !v.Input.Readonly {
+		left, right := v.selected()
+		if add, ok := driver.LimitEdit(v.Text, driver.UTF16Len(v.Text[left:right]), text, v.Input.MaxLength); ok && add != "" {
+			next := v.Text[:left] + add + v.Text[right:]
+			caret := driver.UTF16Len(v.Text[:left] + add)
+			v.Text = next
+			v.Selection = driver.TextRange{Start: caret, End: caret}
+			a.edits[v.ID]++
+			count := a.edits[v.ID]
+			a.post(driver.Event{Kind: driver.EventChangeText, ID: v.ID, Text: next, Count: count})
+			if v.Events.Has(driver.EventSelectionChange) {
+				a.post(driver.Event{Kind: driver.EventSelectionChange, ID: v.ID, Index: caret, Count: uint32(caret)})
+			}
+			a.syncInputContent(v)
+		}
+	}
+	if v.Events.Has(driver.EventCompositionChange) {
+		a.post(driver.Event{Kind: driver.EventCompositionChange, ID: v.ID, Finished: true})
+	}
+	if it := v.held; it != nil {
+		v.held = nil
+		if a.edits[v.ID] <= it.Count {
+			v.setValue(it.Value)
+			a.syncInputContent(v)
+		}
+	}
+}
+
 // setFocus moves focus to or from v and, as a platform does, reports the
 // change to the app.
 func (a *App) setFocus(v *View, on bool) {
 	if v.Focused == on {
 		return
+	}
+	if !on {
+		a.commitComposingOnEnd(v)
 	}
 	v.Focused = on
 	a.keyMatcher.Reset()

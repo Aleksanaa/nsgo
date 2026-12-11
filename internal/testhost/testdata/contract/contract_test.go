@@ -37,3 +37,27 @@ func TestBackendContractAccessibilityParity(t *testing.T) {
 func TestBackendContractDeterministicFallbacks(t *testing.T) {
 	nsgotest.ContractDeterministicFallbacks(t)
 }
+
+func TestTextIMECorpusCJKPreeditCommitCancel(t *testing.T) {
+	nsgotest.ContractTextIMECJKPreeditCommitCancel(t)
+}
+
+func TestTextIMECorpusEmojiAndZWJ(t *testing.T) {
+	nsgotest.ContractTextIMEEmojiAndZWJ(t)
+}
+
+func TestTextIMECorpusRTLAndBiDi(t *testing.T) {
+	nsgotest.ContractTextIMERTLAndBiDi(t)
+}
+
+func TestTextIMECorpusFocusLossMidComposition(t *testing.T) {
+	nsgotest.ContractTextIMEFocusLossMidComposition(t)
+}
+
+func TestTextIMECorpusExternalValueUpdateMidComposition(t *testing.T) {
+	nsgotest.ContractTextIMEExternalValueUpdateMidComposition(t)
+}
+
+func TestTextIMECorpusWindowTeardownMidComposition(t *testing.T) {
+	nsgotest.ContractTextIMEWindowTeardownMidComposition(t)
+}

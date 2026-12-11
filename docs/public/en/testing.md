@@ -116,6 +116,7 @@ Targets: `macos`, `windows`, `linux`, `web`, `ios`, `ios_simulator`, `tvos_simul
 - `nsgotest.Measure()` runs on the real clock, to measure speed; `app.Mark` labels readings and `nsgotest.ProcessMemory()` reads memory.
 - Inside a web view, `page.SendInput(core.WebClick(...))` sends real clicks and keys; `Env.CanSendWebInput` says what the platform supports.
 - `nsgotest.RunBackendContract` runs the shared cross-backend contract suite (lifecycle/disposal, clipping/hit-testing, focus/unmount, gestures/input, accessibility parity, and deterministic fallbacks); single-app targets can invoke each `Contract*` helper in its own test function.
+- `nsgotest.RunTextIMECorpus` runs the shared Unicode, selection, and IME composition corpus (CJK preedit/commit/cancel, multi-codepoint Emoji ZWJ & skin tones, RTL/BiDi selection, focus loss, external value updates, and window teardown mid-composition); pass `-env NSGO_REQUIRE_IME=1` on CI runners with IMEs installed to fail instead of skipping when no host IME can compose.
 
 Put NSGo's flags before the directory: `nsgo test -target web ./app`.
 

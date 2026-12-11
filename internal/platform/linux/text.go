@@ -169,11 +169,24 @@ func (w *window) Prepare(t *driver.AttributedText) driver.PreparedText {
 	if len(t.Attachments) > 0 {
 		src.atts = append([]driver.TextAttachment(nil), t.Attachments...)
 		src.fonts = make([]driver.FontExtent, len(t.Attachments))
-		w.runPango(func() {
-			for i, at := range t.Attachments {
-				src.fonts[i] = w.fontExtentLocked(src.styleAt(at.Offset).Font, src.ui)
+		var missing []int
+		for i, at := range t.Attachments {
+			if ext, ok := w.fontExtents.get(src.styleAt(at.Offset).Font, src.ui); ok {
+				src.fonts[i] = ext
+			} else {
+				missing = append(missing, i)
 			}
-		})
+		}
+		if len(missing) > 0 {
+			w.runPangoOp(textOpPrepareAttachment, func() {
+				for _, i := range missing {
+					f := src.styleAt(t.Attachments[i].Offset).Font
+					ext := w.fontExtentLocked(f, src.ui)
+					src.fonts[i] = ext
+					w.fontExtents.set(f, src.ui, ext)
+				}
+			})
+		}
 	}
 	return &preparedText{w: w, textSource: src}
 }
@@ -291,6 +304,7 @@ func (w *window) releaseTextContextsLocked() {
 	clear(w.extents)
 	clear(w.capHeights)
 	clear(w.lineMetrics)
+	w.fontExtents.clear()
 }
 
 // releaseTextContexts drops w's Pango contexts and cached font metrics once
@@ -309,7 +323,7 @@ func (w *window) releaseTextContexts() {
 		w.releaseTextContextsLocked()
 		return
 	}
-	w.runPango(w.releaseTextContextsLocked)
+	w.runPangoOp(textOpReleaseContexts, w.releaseTextContextsLocked)
 }
 
 // fontDescriptionString returns font's absolute-size Pango description string
@@ -360,9 +374,13 @@ func textDirection(rtl bool) int32 {
 // fontExtent returns the vertical metrics of f, from a line of "x" in
 // it: its ascent and descent, and the top of the x's ink, its system families in the UI font ui.
 func (w *window) fontExtent(f driver.Font, ui string) driver.FontExtent {
+	if ext, ok := w.fontExtents.get(f, ui); ok {
+		return ext
+	}
 	var e driver.FontExtent
-	w.runPango(func() {
+	w.runPangoOp(textOpFontExtent, func() {
 		e = w.fontExtentLocked(f, ui)
+		w.fontExtents.set(f, ui, e)
 	})
 	return e
 }
@@ -706,7 +724,7 @@ func (p *preparedText) Measure(maxWidth driver.Points) driver.Size {
 		return size
 	}
 	var size driver.Size
-	if !p.w.runPango(func() {
+	if !p.w.runPangoOp(textOpMeasure, func() {
 		size = p.measureLocked(maxWidth)
 	}) {
 		return driver.Size{Width: p.width, Height: p.height}
@@ -721,7 +739,7 @@ func (p *preparedText) Layout(size driver.Size) driver.TextLayout {
 	src.spans = append([]driver.TextSpan(nil), p.spans...)
 	w := p.w
 	l := &textLayout{textSource: src, w: w, width: size.Width}
-	w.runPango(func() {
+	w.runPangoOp(textOpLayout, func() {
 		// Measure once at the final width so layout and drawing agree on height.
 		measured := p.measureLocked(size.Width)
 		l.height = measured.Height
@@ -875,7 +893,7 @@ func (l *textLayout) RangeRects(start, end int, out []driver.Bounds) []driver.Bo
 // thread may ask safely.
 func (l *textLayout) caretLines(w *window) driver.CaretLayout {
 	var out driver.CaretLayout
-	w.runPango(func() {
+	w.runPangoOp(textOpCaretLines, func() {
 		out = l.caretLinesLocked(w)
 	})
 	return out

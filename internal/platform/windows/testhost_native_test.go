@@ -126,6 +126,9 @@ func TestTestHostCommitsCompositionBeforeBlur(t *testing.T) {
 			onMain(t, hwnd, func(w *window) { ts = &testSurface{w: w} })
 			if err := ts.Compose("ni"); err != nil {
 				if errors.Is(err, testhost.ErrNoInputMethod) {
+					if testhost.RequireInputMethod() {
+						t.Fatalf("Compose failed with %s=1: %v", testhost.RequireInputMethodEnv, err)
+					}
 					t.Skip(err)
 				}
 				t.Fatal(err)
@@ -175,6 +178,187 @@ func TestTestHostCommitsCompositionBeforeBlur(t *testing.T) {
 			if got, _ := order(); got != want {
 				t.Fatalf("events %s after %s", got, want)
 			}
+		})
+	}
+}
+
+var immGetCandidateWindow = imm32.NewProc("ImmGetCandidateWindow")
+
+// TestWindowsCJKIMEComposition exercises Japanese, Chinese (Simplified), and
+// Korean IME preedit, candidate/composition window anchoring, cancellation,
+// external controlled value updates during composition, and commit (#3823).
+// When NSGO_REQUIRE_IME=1 is set, missing or inactive IME profiles fail rather
+// than silently skipping.
+func TestWindowsCJKIMEComposition(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	profiles := []struct {
+		name    string
+		langID  uint16
+		preedit string
+		commit  string
+	}{
+		{name: "ja-JP", langID: langIDJapanese, preedit: "にほんご", commit: "日本語"},
+		{name: "zh-CN", langID: langIDChineseSimplified, preedit: "nihao", commit: "你好世界"},
+		{name: "ko-KR", langID: langIDKorean, preedit: "한글", commit: "한글입력"},
+	}
+
+	requireIME := testhost.RequireInputMethod()
+	for _, p := range profiles {
+		t.Run(p.name, func(t *testing.T) {
+			title := "nsgo-cjk-ime-" + p.name
+			var root *core.Scope
+			var value *core.Signal[string]
+			var compEvents *core.Signal[string]
+			app := func(cx *core.Scope) core.Node {
+				root = cx
+				value = core.NewSignal(cx, "")
+				compEvents = core.NewSignal(cx, "")
+				add := func(ev string) {
+					compEvents.Update(func(old string) string {
+						if old == "" {
+							return ev
+						}
+						return old + "," + ev
+					})
+				}
+				cx.Effect(func() { cx.SetTitle(fmt.Sprintf("%s|%s|%s", title, value.Get(), compEvents.Get())) })
+				return core.View{
+					Style: core.Style{Width: driver.Pt(360), Height: driver.Pt(100), Padding: driver.All(12)},
+					Children: []core.Node{
+						core.Input{
+							Value:     value.Get,
+							AutoFocus: true,
+							Style:     core.Style{Width: driver.Pt(320), Height: driver.Pt(36)},
+							OnChange:  func(v string) { value.Set(v) },
+							OnCompositionChange: func(c core.Composition) {
+								if c.Composing {
+									add("comp:" + c.Text)
+								} else {
+									add("end")
+								}
+							},
+							OnFocus: func() { add("focus") },
+						},
+					},
+				}
+			}
+			hwnd := startApp(t, title, app, 360, 100)
+			waitForTitle(t, hwnd, title+"||focus", 5*time.Second)
+
+			var ts *testSurface
+			var layouts []uintptr
+			var origHKL, activeHKL uintptr
+			onMain(t, hwnd, func(w *window) {
+				ts = &testSurface{w: w}
+				layouts = installedKeyboardLayouts()
+				origHKL, _, _ = activeKeyboardLayout.Call(0)
+				cands := selectCandidateIMELayouts(layouts, 0, p.langID, func(hkl uintptr) bool {
+					r, _, _ := immIsIME.Call(hkl)
+					return r != 0
+				})
+				if len(cands) > 0 {
+					activeHKL = cands[0]
+					activateKeyboardLayout.Call(activeHKL, 0)
+				}
+			})
+			defer onMain(t, hwnd, func(w *window) {
+				if origHKL != 0 {
+					activateKeyboardLayout.Call(origHKL, 0)
+				}
+			})
+
+			if activeHKL == 0 {
+				msg := fmt.Sprintf("%s IME layout (LANGID %#04x) not installed; available HKLs=%#x", p.name, p.langID, layouts)
+				if requireIME {
+					t.Fatalf("%s (%s=1 disallows skipping)", msg, testhost.RequireInputMethodEnv)
+				}
+				t.Skip(msg)
+			}
+
+			// 1. Preedit + candidate/composition window positioning.
+			if err := ts.Compose(p.preedit); err != nil {
+				if errors.Is(err, testhost.ErrNoInputMethod) {
+					msg := fmt.Sprintf("%s IME (HKL %#x) failed to compose: %v", p.name, activeHKL, err)
+					if requireIME {
+						t.Fatalf("%s (%s=1 disallows skipping)", msg, testhost.RequireInputMethodEnv)
+					}
+					t.Skip(msg)
+				}
+				t.Fatal(err)
+			}
+
+			waitFor := func(desc string, pred func(val, events string) bool) {
+				deadline := time.Now().Add(5 * time.Second)
+				for {
+					parts := strings.SplitN(windowText(hwnd), "|", 3)
+					if len(parts) == 3 && pred(parts[1], parts[2]) {
+						return
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("%s: timed out waiting for %s; title=%q", p.name, desc, windowText(hwnd))
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+			}
+
+			waitFor("preedit composition", func(_, events string) bool {
+				return strings.Contains(events, "comp:")
+			})
+
+			var compForm compositionForm
+			var candForm candidateForm
+			var gotComp, gotCand bool
+			onMain(t, hwnd, func(w *window) {
+				w.withContext(func(himc uintptr) {
+					if r, _, _ := immGetCompositionWindow.Call(himc, uintptr(unsafe.Pointer(&compForm))); r != 0 {
+						gotComp = true
+					}
+					if r, _, _ := immGetCandidateWindow.Call(himc, 0, uintptr(unsafe.Pointer(&candForm))); r != 0 {
+						gotCand = true
+					}
+				})
+			})
+			if !gotComp || compForm.pos.X <= 0 || compForm.pos.Y <= 0 {
+				t.Fatalf("%s: composition window not anchored inside input: ok=%v pos=%+v", p.name, gotComp, compForm.pos)
+			}
+			if !gotCand || candForm.pos.Y < compForm.pos.Y {
+				t.Fatalf("%s: candidate window not anchored below caret: ok=%v comp=%+v cand=%+v", p.name, gotCand, compForm.pos, candForm.pos)
+			}
+
+			// 2. External controlled value update mid-composition is held until composition ends.
+			root.Post(func() { value.Set("held-value") })
+			ts.Sync()
+			time.Sleep(50 * time.Millisecond)
+			var stillComposing bool
+			onMain(t, hwnd, func(w *window) {
+				if in := w.focusedField(); in != nil {
+					stillComposing = in.isComposing()
+				}
+			})
+			if !stillComposing {
+				t.Fatalf("%s: external Value update clobbered active composition", p.name)
+			}
+
+			// 3. Cancellation ends composition and reconciles held value.
+			if err := ts.Compose(""); err != nil {
+				t.Fatal(err)
+			}
+			waitFor("composition end after cancel", func(_, events string) bool {
+				return strings.Contains(events, ",end")
+			})
+
+			// 4. Commit delivers committed CJK text and ends composition cleanly.
+			root.Post(func() { value.Set("") })
+			ts.Sync()
+			if err := ts.Commit(p.commit); err != nil {
+				t.Fatal(err)
+			}
+			waitFor("committed CJK text", func(val, events string) bool {
+				return strings.Contains(val, p.commit) && strings.HasSuffix(events, ",end")
+			})
+			t.Logf("Windows IME coverage (%s): HKL=%#x preedit+candidate(%+v/%+v)+externalValue+cancel+commit passed", p.name, activeHKL, compForm.pos, candForm.pos)
 		})
 	}
 }

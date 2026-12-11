@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"context"
 	"math"
 	"slices"
 	"strings"
@@ -1323,16 +1324,27 @@ func (w *window) keyDown(keycode, keyval, state uint32, repeat bool) bool {
 		w.engine.Dispatch(ev)
 		return false
 	}
-	done := w.engine.DispatchKeyDownAsync(ev)
-	for {
-		drainPangoWork(false)
-		select {
-		case consumed := <-done:
-			return consumed && !modifier
-		case <-pangoWork.wake:
-		}
+	if w.isTextClosed() {
+		return false
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), keyDownWait)
+	defer cancel()
+	done := make(chan bool, 1)
+	go func() {
+		consumed, _ := w.engine.DispatchKeyDownContext(ctx, ev)
+		done <- consumed
+	}()
+	consumed, res := pangoDispatcher.waitForEngineBool(engineWaitKeyDown, &w.textGate, done, keyDownWait)
+	if res != waitCompleted {
+		return false
+	}
+	return consumed && !modifier
 }
+
+// keyDownWait bounds how long GTK's main thread waits for a synchronous
+// OnKeyDown answer while pumping pure Pango work. It is a variable so tests
+// can inject tighter deadlines.
+var keyDownWait = 2 * time.Second
 
 // keyUp reports the key at keycode coming up, to the view that heard its down (View.OnKeyUp) or to none, with the name its down had, when its down was reported (keyDown), wherever the focus is now.
 func (w *window) keyUp(keycode, keyval, state uint32) {

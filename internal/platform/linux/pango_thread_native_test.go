@@ -192,16 +192,8 @@ func TestWindowedPangoStressChatSwitchInputsAndResize(t *testing.T) {
 			hPx := int32(520 + (round%4)*40)
 			// Clear any earlier default-16ms background allocation timeout before measuring our explicit resize.
 			if w.resized != nil {
-				for {
-					drainPangoWork(false)
-					select {
-					case <-w.resized:
-						w.resized = nil
-					case <-pangoWork.wake:
-						continue
-					}
-					break
-				}
+				pangoDispatcher.waitForEngine(engineWaitResize, &w.textGate, w.resized, 0)
+				w.resized = nil
 			}
 			t0 := time.Now()
 			gtkWidgetAllocate(w.surface, wPx, hPx, -1, 0)
@@ -293,16 +285,8 @@ func TestEmbeddedNewViewPangoDispatchAndResize(t *testing.T) {
 		host.onLoop(t, func() {
 			defer lengthenResizeWait()()
 			if embedded.w.resized != nil {
-				for {
-					drainPangoWork(false)
-					select {
-					case <-embedded.w.resized:
-						embedded.w.resized = nil
-					case <-pangoWork.wake:
-						continue
-					}
-					break
-				}
+				pangoDispatcher.waitForEngine(engineWaitResize, &embedded.w.textGate, embedded.w.resized, 0)
+				embedded.w.resized = nil
 			}
 			gtkWidgetAllocate(embedded.w.surface, int32(200+round*10), int32(180+round*5), -1, 0)
 			if embedded.w.resized != nil {

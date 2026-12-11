@@ -1475,19 +1475,20 @@ func (w *window) resize(size driver.Size) {
 		default:
 		}
 	}
+	if w.destroying || w.destroyed {
+		return
+	}
 	done := w.engine.ResizeAndWait(size, driver.Geometry{})
 	if w.resized != nil || w.applying {
 		return
 	}
-	t := time.NewTimer(resizeWait)
-	defer t.Stop()
-	select {
-	case <-done:
+	switch waitResizeBounded(done, w.closed, resizeWait) {
+	case winWaitCompleted:
 		w.applyBatches()
 		if visible, _, _ := isWindowVisible.Call(w.hwnd); visible != 0 {
 			w.frame()
 		}
-	case <-t.C:
+	case winWaitTimedOut:
 		w.resized = done
 	}
 }
@@ -3659,6 +3660,13 @@ func (w *window) onDestroy(hwnd uintptr) {
 	}
 	w.destroyed = true
 	w.destroying = true
+	if w.focus != nil && w.focus.isComposing() {
+		w.notifyComposition(cpsCancel)
+		w.focus.model.composition = nil
+		if w.focus.re != nil {
+			w.focus.re.composing = false
+		}
+	}
 	w.endPopupForDestroy()
 	w.popups = nil
 	w.popupChoice = nil

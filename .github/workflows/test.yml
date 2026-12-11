@@ -1141,3 +1141,38 @@ jobs:
         run: go tool nsgo test -run 'FileAssociations|FileTypes|URLSchemes|WindowsInstaller' ./cmd/nsgo
       - name: Test the Windows installer runtime's cleanup
         run: go tool nsgo test -run 'UninstallerCleanup' ./cmd/nsgo/windowsinstaller
+      - name: Install CJK IME input profiles
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $capabilities = @(
+            'Language.Basic~~~ja-JP~0.0.1.0',
+            'Language.Basic~~~zh-CN~0.0.1.0',
+            'Language.Basic~~~ko-KR~0.0.1.0'
+          )
+          foreach ($cap in $capabilities) {
+            $info = Get-WindowsCapability -Online -Name $cap
+            if ($info.State -ne 'Installed') {
+              Write-Host "Installing $cap (current state: $($info.State))..."
+              Add-WindowsCapability -Online -Name $cap | Out-Null
+            } else {
+              Write-Host "$cap already installed."
+            }
+          }
+          $langs = Get-WinUserLanguageList
+          foreach ($tag in @('ja-JP', 'zh-Hans-CN', 'ko-KR')) {
+            if (-not ($langs | Where-Object { $_.LanguageTag -eq $tag })) {
+              $langs.Add($tag)
+            }
+          }
+          Set-WinUserLanguageList -LanguageList $langs -Force
+          Write-Host "Configured Windows input profiles:"
+          foreach ($l in (Get-WinUserLanguageList)) {
+            Write-Host "  $($l.LanguageTag): $($l.InputMethodTips -join ', ')"
+          }
+      - name: Test native Windows CJK IME composition and focus transitions
+        env:
+          NSGO_REQUIRE_IME: '1'
+        run: |
+          go tool nsgo test -v -run '^(TestTestHostCommitsCompositionBeforeBlur|TestWindowsCJKIMEComposition)$' ./internal/platform/windows -- -count=1
+          go tool nsgo test -target windows -env NSGO_REQUIRE_IME=1 -run '^TestTextIMECorpus' ./internal/testhost/testdata/contract

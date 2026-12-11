@@ -1152,11 +1152,17 @@ func (t *target) selectRange(v *View, start, end int) {
 }
 
 // ime checks a composition step: a machine without an input method skips
-// the test.
+// the test unless NSGO_REQUIRE_IME=1 is set, which fails instead of skipping
+// so provisioned CI runners never silently drop IME coverage (#3823).
 func (t *target) ime(err error) {
 	t.a.t.Helper()
 	if errors.Is(err, testhost.ErrNoInputMethod) {
+		if testhost.RequireInputMethod() {
+			t.a.t.Fatalf("nsgotest: %s: %v (%s=1 disallows skipping)", t.a.stepName, err, testhost.RequireInputMethodEnv)
+			return
+		}
 		t.a.t.Skipf("nsgotest: %s: %v", t.a.stepName, err)
+		return
 	}
 	t.check(err)
 }

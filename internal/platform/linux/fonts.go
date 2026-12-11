@@ -131,7 +131,7 @@ func (w *window) RegisterFont(data []byte) error {
 		return err
 	}
 	var regErr error
-	if !w.runPango(func() {
+	if !w.runPangoOp(textOpRegisterFont, func() {
 		regErr = registerFontFileLocked(file)
 		if regErr != nil {
 			return

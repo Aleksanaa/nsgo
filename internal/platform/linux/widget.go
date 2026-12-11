@@ -475,23 +475,18 @@ func (w *window) resize(size driver.Size) {
 		default:
 		}
 	}
+	if w.isTextClosed() {
+		return
+	}
 	done := w.engine.ResizeAndWait(size, driver.Geometry{})
 	if w.resized != nil || w.applying {
 		return
 	}
-	timer := time.NewTimer(resizeWait)
-	defer timer.Stop()
-	for {
-		drainPangoWork(false)
-		select {
-		case <-done:
-			w.applyBatches()
-			return
-		case <-pangoWork.wake:
-		case <-timer.C:
-			w.resized = done
-			return
-		}
+	switch pangoDispatcher.waitForEngine(engineWaitResize, &w.textGate, done, resizeWait) {
+	case waitCompleted:
+		w.applyBatches()
+	case waitTimedOut:
+		w.resized = done
 	}
 }
 

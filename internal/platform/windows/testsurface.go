@@ -446,11 +446,22 @@ var (
 	immSetCompositionStringW = imm32.NewProc("ImmSetCompositionStringW")
 	immSetOpenStatus         = imm32.NewProc("ImmSetOpenStatus")
 	immGetOpenStatus         = imm32.NewProc("ImmGetOpenStatus")
+	immIsIME                 = imm32.NewProc("ImmIsIME")
 )
 
 const scsSetStr = 0x0009 // SCS_SETSTR: GCS_COMPREAD | GCS_COMPSTR
 
-// Compose has the window's IME compose text, through IMM as the IME's own composition goes: the IME answers with WM_IME_COMPOSITION. A machine whose input language has no IME composes nothing.
+func installedKeyboardLayouts() []uintptr {
+	n, _, _ := getKeyboardLayoutList.Call(0, 0)
+	if n == 0 {
+		return nil
+	}
+	layouts := make([]uintptr, n)
+	got, _, _ := getKeyboardLayoutList.Call(n, uintptr(unsafe.Pointer(&layouts[0])))
+	return layouts[:got]
+}
+
+// Compose has the window's IME compose text, through IMM as the IME's own composition goes: the IME answers with WM_IME_COMPOSITION. When the window's active keyboard layout has no IME, it tries any installed IME layout on the window's thread alone. A machine whose installed input languages have no IME returns testhost.ErrNoInputMethod.
 func (t *testSurface) Compose(text string) error {
 	var err error
 	t.onMain(func() {
@@ -458,19 +469,43 @@ func (t *testSurface) Compose(text string) error {
 			err = errors.New("no field has the keyboard")
 			return
 		}
-		t.w.withContext(func(himc uintptr) {
-			if text == "" {
+		if text == "" {
+			t.w.withContext(func(himc uintptr) {
 				immNotifyIME.Call(himc, niCompositionStr, cpsCancel, 0)
+			})
+			return
+		}
+		u := utf16.Encode([]rune(text))
+		trySet := func() bool {
+			var composed bool
+			t.w.withContext(func(himc uintptr) {
+				if open, _, _ := immGetOpenStatus.Call(himc); open == 0 {
+					immSetOpenStatus.Call(himc, 1)
+				}
+				if ok, _, _ := immSetCompositionStringW.Call(himc, scsSetStr, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)*2), 0, 0); ok != 0 {
+					composed = true
+				}
+			})
+			return composed
+		}
+		if trySet() {
+			return
+		}
+		cur, _, _ := activeKeyboardLayout.Call(0)
+		candidates := selectCandidateIMELayouts(installedKeyboardLayouts(), cur, 0, func(hkl uintptr) bool {
+			r, _, _ := immIsIME.Call(hkl)
+			return r != 0
+		})
+		for _, cand := range candidates {
+			activateKeyboardLayout.Call(cand, 0)
+			if trySet() {
 				return
 			}
-			if open, _, _ := immGetOpenStatus.Call(himc); open == 0 {
-				immSetOpenStatus.Call(himc, 1)
-			}
-			u := utf16.Encode([]rune(text))
-			if ok, _, _ := immSetCompositionStringW.Call(himc, scsSetStr, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)*2), 0, 0); ok == 0 {
-				err = testhost.ErrNoInputMethod
-			}
-		})
+		}
+		if cur != 0 {
+			activateKeyboardLayout.Call(cur, 0)
+		}
+		err = testhost.ErrNoInputMethod
 	})
 	time.Sleep(30 * time.Millisecond)
 	return err
