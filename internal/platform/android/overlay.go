@@ -86,6 +86,12 @@ func (s *surface) openOverlays(b *driver.MountBatch) *driver.MountBatch {
 	return &out
 }
 
+// BeginCommit resets the shared per-commit text RPC time budget for this surface.
+func (o *overlay) BeginCommit() { o.s.BeginCommit() }
+
+// EndCommit closes the per-commit text RPC budget window and schedules recovery if needed.
+func (o *overlay) EndCommit() { o.s.EndCommit() }
+
 // Prepare implements engine.Platform with the overlay surface's text.
 func (o *overlay) Prepare(t *driver.AttributedText) driver.PreparedText {
 	return o.s.prepare(o.view.id, t)
@@ -153,6 +159,7 @@ func (s *surface) forget(o *overlay) {
 	}
 	s.omu.Unlock()
 	s.fence.end(o.view.id)
+	s.dropTextSurface(o.view.id)
 	for id, v := range o.view.images {
 		v.stop()
 		delete(o.view.images, id)
@@ -220,6 +227,7 @@ func (s *surface) surfaceReport(r *reader) {
 			return
 		}
 		s.fence.detach(id, generation)
+		s.invalidateTextSurface(id)
 		if id == 0 {
 			s.main.detached.Store(true)
 			return
@@ -240,6 +248,7 @@ func (s *surface) surfaceReport(r *reader) {
 		if !s.fence.attach(id, generation) {
 			return
 		}
+		s.invalidateTextSurface(id)
 		if id == 0 {
 			if s.engine != nil {
 				s.engine.Remount(func() {
@@ -277,6 +286,7 @@ func (s *surface) surfaceReport(r *reader) {
 			if !s.fence.attach(0, generation) {
 				return
 			}
+			s.invalidateTextSurface(0)
 			s.envMu.Lock()
 			s.env = env
 			s.ratio.Store(math.Float32bits(env.PixelRatio))
@@ -298,6 +308,7 @@ func (s *surface) surfaceReport(r *reader) {
 			if !s.fence.attach(id, generation) {
 				return
 			}
+			s.invalidateTextSurface(id)
 			if target != nil {
 				existing.frameWanted.Store(false)
 				target.Remount(func() {
@@ -352,6 +363,7 @@ func (s *surface) surfaceReport(r *reader) {
 		}
 		s.omu.Unlock()
 		s.fence.end(id)
+		s.dropTextSurface(id)
 		if target != nil {
 			// The tree closes as a window does, and its platform hears the destroy it then sends.
 			target.Dispatch(driver.Event{Kind: driver.EventWindowEnded, Index: reason})
@@ -367,6 +379,13 @@ func (s *surface) surfaceReport(r *reader) {
 		frame := driver.WindowFrame{X: r.points(), Y: r.points(), Move: true, Width: size.Width, Height: size.Height}
 		env := readEnvironment(r)
 		fillDeviceHints(&env)
+		s.omu.Lock()
+		densityChanged := o.initEnv.PixelRatio != env.PixelRatio || o.initEnv.TypeScale != env.TypeScale
+		o.initEnv = env
+		s.omu.Unlock()
+		if densityChanged {
+			s.invalidateTextSurface(id)
+		}
 		if !isClient {
 			// SetWindowFrame places an overlay, kept on the screen (Overlays.java).
 			env.WindowFrame, env.CanPlaceWindows = frame, true

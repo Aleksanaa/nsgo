@@ -17,9 +17,12 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** The engine's text, split by surface. No entry retains a view or its context. */
 final class TextCache {
+    private static final int MAX_BATCH_OPS = 256;
     private final ConcurrentHashMap<Integer, Surface> surfaces = new ConcurrentHashMap<>();
     private ByteArrayOutputStream replyBytes = new ByteArrayOutputStream(256);
     private DataOutputStream replyOut = new DataOutputStream(replyBytes);
+    private ByteArrayOutputStream subReplyBytes = new ByteArrayOutputStream(128);
+    private DataOutputStream subReplyOut = new DataOutputStream(subReplyBytes);
     private boolean closed;
 
     TextCache(float density) {
@@ -58,7 +61,11 @@ final class TextCache {
             out.writeLong(request);
             out.writeByte(kind);
             out.writeBoolean(false);
-            operation(kind, in, out, payload);
+            if (kind == Protocol.TEXT_BATCH) {
+                batch(in, out);
+            } else {
+                operation(kind, in, out, payload);
+            }
         } catch (Throwable error) {
             bytes.reset();
             try {
@@ -75,7 +82,47 @@ final class TextCache {
             replyBytes = new ByteArrayOutputStream(256);
             replyOut = new DataOutputStream(replyBytes);
         }
+        if (subReplyBytes.size() > 4096) {
+            subReplyBytes = new ByteArrayOutputStream(128);
+            subReplyOut = new DataOutputStream(subReplyBytes);
+        }
         return result;
+    }
+
+    /** Executes a sequence of text sub-operations in one pipe round-trip, isolating per-op failures. */
+    private void batch(DataInputStream in, DataOutputStream out) throws IOException {
+        int count = in.readInt();
+        if (count < 0 || count > MAX_BATCH_OPS) {
+            throw new IOException("invalid text batch count " + count);
+        }
+        out.writeInt(count);
+        for (int i = 0; i < count; i++) {
+            int opKind = in.readUnsignedByte();
+            int opLen = in.readInt();
+            if (opLen < 0 || opLen > in.available()) {
+                throw new IOException("invalid text batch op length " + opLen);
+            }
+            byte[] opPayload = new byte[opLen];
+            in.readFully(opPayload);
+            ByteArrayOutputStream subBytes = subReplyBytes;
+            subBytes.reset();
+            DataOutputStream subOut = subReplyOut;
+            boolean opFailed = false;
+            try (DataInputStream subIn = input(opPayload)) {
+                operation(opKind, subIn, subOut, opPayload);
+            } catch (Throwable error) {
+                opFailed = true;
+                subBytes.reset();
+                Protocol.writeString(subOut, error.getClass().getSimpleName() + ": " + error.getMessage());
+            }
+            out.writeByte(opKind);
+            out.writeBoolean(opFailed);
+            out.writeInt(subBytes.size());
+            subBytes.writeTo(out);
+        }
+        if (in.available() != 0) {
+            throw new IOException("trailing bytes in text batch");
+        }
     }
 
     void release(byte[] payload) throws IOException {

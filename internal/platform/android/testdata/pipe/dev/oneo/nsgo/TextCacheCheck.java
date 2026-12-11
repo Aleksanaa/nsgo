@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
 
 /** Exercises the real cache and request decoder with two display densities. */
 public final class TextCacheCheck {
@@ -14,9 +15,11 @@ public final class TextCacheCheck {
         TextCache cache = new TextCache(1);
         cache.registerSurface(OVERLAY, 2.5f);
         DataInputStream packets = new DataInputStream(System.in);
+        byte[] firstPrepare = null;
         for (long id = 1; id <= 3; id++) {
             byte[] payload = new byte[packets.readInt()];
             packets.readFully(payload);
+            if (id == 1) firstPrepare = payload;
             check(reply(cache.request(payload), id, Protocol.TEXT_PREPARE).read() == -1, "prepare reply");
         }
 
@@ -54,6 +57,99 @@ public final class TextCacheCheck {
         cache.removeSurface(OVERLAY);
         error(cache, Protocol.TEXT_MEASURE, 1, OVERLAY, 20, "unknown text surface");
         check(lineWidth(cache, 31, 0) == 20, "closing the overlay disposed first-surface text");
+
+        verifyBatch(cache, firstPrepare);
+    }
+
+    private static void verifyBatch(TextCache cache, byte[] firstPrepare) throws IOException {
+        byte[] prepBody = Arrays.copyOfRange(firstPrepare, 9, firstPrepare.length);
+        // Replace prepared ID with 99.
+        prepBody[0] = 0;
+        prepBody[1] = 0;
+        prepBody[2] = 0;
+        prepBody[3] = 99;
+
+        ByteArrayOutputStream measureOk = new ByteArrayOutputStream();
+        DataOutputStream mo = new DataOutputStream(measureOk);
+        mo.writeInt(99);
+        mo.writeFloat(20);
+        mo.writeInt(0);
+
+        ByteArrayOutputStream measureBad = new ByteArrayOutputStream();
+        DataOutputStream mb = new DataOutputStream(measureBad);
+        mb.writeInt(9999);
+        mb.writeFloat(20);
+        mb.writeInt(0);
+
+        ByteArrayOutputStream layOp = new ByteArrayOutputStream();
+        DataOutputStream lo = new DataOutputStream(layOp);
+        lo.writeInt(99);
+        lo.writeInt(41);
+        lo.writeFloat(20);
+        lo.writeInt(0);
+
+        ByteArrayOutputStream idOnly = new ByteArrayOutputStream();
+        DataOutputStream io = new DataOutputStream(idOnly);
+        io.writeInt(41);
+        io.writeInt(0);
+
+        ByteArrayOutputStream batchReq = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(batchReq);
+        out.writeLong(77);
+        out.writeByte(Protocol.TEXT_BATCH);
+        out.writeInt(6);
+        writeBatchOp(out, Protocol.TEXT_PREPARE, prepBody);
+        writeBatchOp(out, Protocol.TEXT_MEASURE, measureOk.toByteArray());
+        writeBatchOp(out, Protocol.TEXT_MEASURE, measureBad.toByteArray());
+        writeBatchOp(out, Protocol.TEXT_LAYOUT, layOp.toByteArray());
+        writeBatchOp(out, Protocol.TEXT_LAYOUT_LINES, idOnly.toByteArray());
+        writeBatchOp(out, Protocol.TEXT_CARETS, idOnly.toByteArray());
+
+        DataInputStream in = reply(cache.request(batchReq.toByteArray()), 77, Protocol.TEXT_BATCH);
+        check(in.readInt() == 6, "batch reply count");
+
+        // Op 0: prepare succeeded.
+        check(in.readUnsignedByte() == Protocol.TEXT_PREPARE && !in.readBoolean() && in.readInt() == 0, "batch prepare");
+        // Op 1: measure succeeded with (20, 16).
+        check(in.readUnsignedByte() == Protocol.TEXT_MEASURE && !in.readBoolean() && in.readInt() == 8, "batch measure header");
+        check(in.readFloat() == 20 && in.readFloat() == 16, "batch measure size");
+        // Op 2: unknown prepared text failed in isolation without aborting ops 3..5.
+        check(in.readUnsignedByte() == Protocol.TEXT_MEASURE && in.readBoolean(), "batch isolated error");
+        int errLen = in.readInt();
+        byte[] errBytes = new byte[errLen];
+        in.readFully(errBytes);
+        DataInputStream errIn = new DataInputStream(new ByteArrayInputStream(errBytes));
+        check(Protocol.readString(errIn).contains("unknown prepared text"), "batch error message");
+        // Op 3: layout succeeded.
+        check(in.readUnsignedByte() == Protocol.TEXT_LAYOUT && !in.readBoolean() && in.readInt() == 4, "batch layout header");
+        check(in.readInt() == 0, "batch layout attachments");
+        // Op 4: lines succeeded.
+        check(in.readUnsignedByte() == Protocol.TEXT_LAYOUT_LINES && !in.readBoolean(), "batch lines header");
+        byte[] linesBytes = new byte[in.readInt()];
+        in.readFully(linesBytes);
+        DataInputStream linesIn = new DataInputStream(new ByteArrayInputStream(linesBytes));
+        check(linesIn.readInt() == 1 && linesIn.readInt() == 0 && linesIn.readInt() > 0 && linesIn.readFloat() == 20, "batch lines");
+        // Op 5: carets succeeded.
+        check(in.readUnsignedByte() == Protocol.TEXT_CARETS && !in.readBoolean(), "batch carets header");
+        int caretsLen = in.readInt();
+        check(caretsLen == 1 && in.readByte() == 20, "batch carets");
+        check(in.read() == -1, "trailing batch reply bytes");
+
+        // Reject invalid batch count.
+        ByteArrayOutputStream badCount = new ByteArrayOutputStream();
+        DataOutputStream bc = new DataOutputStream(badCount);
+        bc.writeLong(78);
+        bc.writeByte(Protocol.TEXT_BATCH);
+        bc.writeInt(9999);
+        DataInputStream badIn = new DataInputStream(new ByteArrayInputStream(cache.request(badCount.toByteArray())));
+        check(badIn.readLong() == 78 && badIn.readUnsignedByte() == Protocol.TEXT_BATCH && badIn.readBoolean()
+                && Protocol.readString(badIn).contains("invalid text batch count"), "invalid batch count rejected");
+    }
+
+    private static void writeBatchOp(DataOutputStream out, int kind, byte[] body) throws IOException {
+        out.writeByte(kind);
+        out.writeInt(body.length);
+        out.write(body);
     }
 
     private static void layout(TextCache cache, int prepared, int layout, Integer owner) throws IOException {

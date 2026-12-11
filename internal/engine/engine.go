@@ -62,6 +62,28 @@ func setPreferredFrameRate(p Platform, rate driver.FrameRateRange) {
 	}
 }
 
+// commitLifecycle is an optional Platform interface for backends that bound
+// per-commit work (such as Android's per-commit text RPC time budget).
+type commitLifecycle interface {
+	BeginCommit()
+	EndCommit()
+}
+
+func unwrapCommitLifecycle(p Platform) commitLifecycle {
+	for {
+		if lc, ok := p.(commitLifecycle); ok {
+			return lc
+		}
+		if u, ok := p.(driver.PlatformUnwrapper); ok {
+			if inner, ok := u.UnwrapPlatform().(Platform); ok {
+				p = inner
+				continue
+			}
+		}
+		return nil
+	}
+}
+
 // observed is a platform whose batches a test host sees first. With a
 // clipboard of the test's, the app's clipboard items go to it instead:
 // reads are answered there, and the platform never sees them.
@@ -899,6 +921,10 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	commitOne := func(s *surface, start time.Time) bool {
 		var committed bool
 		runSurfaceOp(s, "commit", func() error {
+			if lc := unwrapCommitLifecycle(s.p); lc != nil {
+				lc.BeginCommit()
+				defer lc.EndCommit()
+			}
 			if perf == nil && trace == nil {
 				if b := s.commit(); b != nil {
 					if err := mount(s, b); err != nil {

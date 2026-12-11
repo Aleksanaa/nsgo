@@ -226,16 +226,18 @@ type surface struct {
 	bulk      bulkWriter
 	bulkReady atomic.Bool
 	// bulkHello is set once Go has sent the extBulk hello.
-	bulkHello atomic.Bool
-	in        io.Reader
-	out       io.WriteCloser
-	buf       []byte
-	ids       atomic.Uint32 // the last prepared text or layout id
-	textRPC   *textRPC
-	engine    *engine.Engine
-	started   chan struct{}      // closed once engine is set
-	envMu     sync.Mutex         // guards env, which the battery watcher also reads
-	env       driver.Environment // the last reported, on the reader goroutine
+	bulkHello   atomic.Bool
+	in          io.Reader
+	out         io.WriteCloser
+	buf         []byte
+	ids         atomic.Uint32 // the last prepared text or layout id
+	textRPC     *textRPC
+	textCache   *textCache
+	textKeyPool sync.Pool
+	engine      *engine.Engine
+	started     chan struct{}      // closed once engine is set
+	envMu       sync.Mutex         // guards env, which the battery watcher also reads
+	env         driver.Environment // the last reported, on the reader goroutine
 	// omu guards overlays, the overlays over other apps the app opened, by their surface IDs (overlay.go).
 	omu           sync.Mutex
 	overlays      map[uint32]*overlay
@@ -249,6 +251,7 @@ type surface struct {
 	protocolFeatures    atomic.Uint64
 	handshakeDone       atomic.Bool
 	nativeCheckpointCap atomic.Bool
+	textBatchCap        atomic.Bool
 	// frameWanted is set while the app waits for a display frame, from
 	// its request until the runtime's answer.
 	frameWanted atomic.Bool
@@ -384,11 +387,17 @@ func connect(opts Options) *surface {
 		natives:    map[nativeKey]*nativeView{},
 		host:       newEmbedHost(),
 	}
+	s.textCache = newTextCache(defaultTextCacheMaxEntries)
+	s.textKeyPool.New = func() any {
+		b := make([]byte, 0, 256)
+		return &b
+	}
 	s.textRPC = newTextRPC(func(payload []byte, deadline time.Time) error {
 		s.bulk.priority.Lock()
 		defer s.bulk.priority.Unlock()
 		return s.sendRawBefore(msgTextRequest, deadline, payload)
 	})
+	s.textRPC.setRecovery(s.recoverText)
 	if !hostRuntime {
 		useDNS()
 	}
@@ -500,6 +509,9 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			// The runtime is gone, and the app with it.
 			stopBattery()
 			s.textRPC.close()
+			if s.textCache != nil {
+				s.textCache.clear()
+			}
 			s.assets.close()
 			s.folders.close()
 			s.downloads.close()
@@ -563,6 +575,9 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			if reply.NegotiatedFeatures&featNativeCheckpoint != 0 {
 				s.nativeCheckpointCap.Store(true)
 			}
+			if reply.NegotiatedFeatures&featTextBatch != 0 {
+				s.textBatchCap.Store(true)
+			}
 		case msgStart:
 			size, folds := readSize(&r)
 			g := foldGeometry(size, folds)
@@ -600,12 +615,16 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				break
 			}
 			// The environment that changed with the size, as a rotation's safe area, goes with it.
+			densityChanged := env.PixelRatio != s.env.PixelRatio || env.TypeScale != s.env.TypeScale
 			s.env = *env
 			s.ratio.Store(math.Float32bits(env.PixelRatio))
 			if s.engine != nil {
 				s.engine.ResizeWithEnvironment(size, g, *env)
 			}
 			s.envMu.Unlock()
+			if densityChanged {
+				s.invalidateTextSurface(0)
+			}
 		case msgEvent:
 			from, ev, data, gen := readEventWithGeneration(&r)
 			if !s.fence.permits(from, ev.ID, gen) {
@@ -746,8 +765,10 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			}
 			env.Battery = readBattery()
 			fillDeviceHints(&env)
+			var densityChanged bool
 			s.envMu.Lock()
 			if !env.Equal(s.env) {
+				densityChanged = env.PixelRatio != s.env.PixelRatio || env.TypeScale != s.env.TypeScale
 				s.env = env
 				s.ratio.Store(math.Float32bits(env.PixelRatio))
 				if s.engine != nil {
@@ -755,6 +776,9 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				}
 			}
 			s.envMu.Unlock()
+			if densityChanged {
+				s.invalidateTextSurface(0)
+			}
 		case msgSurface:
 			s.surfaceReport(&r)
 		case msgFolderReply:
@@ -1057,20 +1081,113 @@ func (s *surface) unstage(save uint64) {
 // dnsServers are the DNS servers the runtime last reported.
 var dnsServers atomic.Pointer[[]string]
 
-func (s *surface) requestTextReply(kind byte, body func(*writer)) (textReply, bool) {
+// BeginCommit resets the per-commit text RPC time budget before core lays out a commit.
+func (s *surface) BeginCommit() {
+	if s.textRPC != nil {
+		s.textRPC.beginCommit()
+	}
+}
+
+// EndCommit closes the active commit budget window and arms recovery if any text
+// RPC fell back transiently during the commit.
+func (s *surface) EndCommit() {
+	if s.textRPC != nil {
+		s.textRPC.endCommit()
+	}
+}
+
+func (s *surface) recoverText() {
+	s.envMu.Lock()
+	eng := s.engine
+	s.envMu.Unlock()
+	if eng != nil {
+		eng.FontsChanged()
+	}
+}
+
+func (s *surface) releaseTargets(targets []releaseTarget) {
+	for _, t := range targets {
+		_ = s.sendRelease(t.id, t.owner)
+	}
+}
+
+func (s *surface) invalidateTextSurface(owner uint32) {
+	if s.textCache == nil {
+		return
+	}
+	s.releaseTargets(s.textCache.invalidateSurface(owner))
+}
+
+func (s *surface) dropTextSurface(owner uint32) {
+	if s.textCache == nil {
+		return
+	}
+	s.textCache.dropSurface(owner)
+}
+
+func (s *surface) invalidateTextFonts() {
+	if s.textCache == nil {
+		return
+	}
+	s.releaseTargets(s.textCache.invalidateFonts())
+}
+
+func (s *surface) getTextKeyBuf() *[]byte {
+	if v := s.textKeyPool.Get(); v != nil {
+		bp := v.(*[]byte)
+		*bp = (*bp)[:0]
+		return bp
+	}
+	b := make([]byte, 0, 256)
+	return &b
+}
+
+func (s *surface) putTextKeyBuf(bp *[]byte) {
+	if bp != nil && cap(*bp) <= 64<<10 {
+		*bp = (*bp)[:0]
+		s.textKeyPool.Put(bp)
+	}
+}
+
+func (s *surface) requestTextReplyErr(kind byte, body func(*writer)) (textReply, error) {
 	var start time.Time
 	if s.perf != nil {
 		start = time.Now()
 	}
-	id, reply := s.textRPC.call(kind, textTimeout, body)
+	id, reply := s.textRPC.call(kind, 0, body)
 	if !start.IsZero() {
 		s.perf.monitor.RecordTextRoundTrip(time.Since(start))
 	}
 	if reply.err != nil {
-		log.Printf("android text %s %d: %v", textOperation(kind), id, reply.err)
-		return textReply{}, false
+		if !errors.Is(reply.err, errTextClosed) && !errors.Is(reply.err, errTextBudgetExceeded) {
+			log.Printf("android text %s %d: %v", textOperation(kind), id, reply.err)
+		}
+		return textReply{}, reply.err
 	}
-	return reply, true
+	return reply, nil
+}
+
+func (s *surface) requestTextReply(kind byte, body func(*writer)) (textReply, bool) {
+	reply, err := s.requestTextReplyErr(kind, body)
+	return reply, err == nil
+}
+
+func (s *surface) requestTextBatch(ops []textBatchOp) ([]textReply, error) {
+	var start time.Time
+	if s.perf != nil {
+		start = time.Now()
+	}
+	id, replies, err := s.textRPC.callBatch(0, ops)
+	if !start.IsZero() {
+		s.perf.monitor.RecordTextRoundTrip(time.Since(start))
+	}
+	if err != nil {
+		if !errors.Is(err, errTextClosed) && !errors.Is(err, errTextBudgetExceeded) {
+			log.Printf("android text batch %d (%d ops): %v", id, len(ops), err)
+		}
+		return nil, err
+	}
+	return replies, nil
 }
 
 func (s *surface) requestText(kind byte, body func(*writer)) ([]byte, bool) {
@@ -1078,15 +1195,19 @@ func (s *surface) requestText(kind byte, body func(*writer)) ([]byte, bool) {
 	if !ok {
 		return nil, false
 	}
+	return replyBytesCopy(&reply), true
+}
+
+func replyBytesCopy(reply *textReply) []byte {
 	if reply.data != nil {
-		return reply.data, true
+		return reply.data
 	}
 	if reply.inlineLen == 0 {
-		return nil, true
+		return nil
 	}
 	out := make([]byte, reply.inlineLen)
 	copy(out, reply.inline[:reply.inlineLen])
-	return out, true
+	return out
 }
 
 func (s *surface) receiveText(r *reader) {
@@ -1119,16 +1240,71 @@ func (s *surface) Prepare(t *driver.AttributedText) driver.PreparedText {
 }
 
 func (s *surface) prepare(owner uint32, t *driver.AttributedText) preparedText {
-	p := preparedText{s: s, id: s.ids.Add(1), owner: owner, text: *t}
+	p := preparedText{s: s, owner: owner, text: *t}
 	// StaticLayout ellipsizes a head or a middle on one line only.
 	p.cut = (t.Ellipsize == driver.EllipsizeHead || t.Ellipsize == driver.EllipsizeMiddle) && t.MaxLines > 1
 	for _, a := range t.Attachments {
 		p.attachments = append(p.attachments, a.Size)
 	}
-	_, p.ready = s.requestTextReply(textPrepare, func(w *writer) {
+	bp := s.getTextKeyBuf()
+	w := writer{(*bp)[:0]}
+	writeTextPrepare(&w, t, owner)
+	*bp = w.buf
+
+	if s.textCache != nil {
+		if entry := s.textCache.acquire(owner, *bp); entry != nil {
+			s.putTextKeyBuf(bp)
+			p.id = entry.id
+			p.ready = true
+			p.entry = entry
+			return p
+		}
+	}
+
+	if s.textRPC.isClosed() || s.textRPC.isBudgetExhausted() {
+		s.putTextKeyBuf(bp)
+		// Charge stats / arm recovery without blocking on the pipe.
+		_, _ = s.requestTextReplyErr(textPrepare, func(*writer) {})
+		return p
+	}
+
+	p.id = s.ids.Add(1)
+	noJustify := t.Style.Align != driver.TextAlignJustify
+
+	// When the runtime supports TEXT_BATCH, defer TEXT_PREPARE so the first
+	// Measure or Layout fuses Prepare+Measure or Prepare+Layout into one round-trip.
+	if s.textBatchCap.Load() && s.textCache != nil {
+		surfGen, fontGen := s.textCache.snapshotGenerations(owner)
+		key := string(*bp)
+		s.putTextKeyBuf(bp)
+		entry := s.textCache.newPendingEntry(owner, p.id, surfGen, fontGen, key, noJustify)
+		p.ready = true
+		p.entry = entry
+		return p
+	}
+
+	var surfGen, fontGen uint64
+	var key string
+	if s.textCache != nil {
+		surfGen, fontGen = s.textCache.snapshotGenerations(owner)
+		key = string(*bp)
+	}
+	_, err := s.requestTextReplyErr(textPrepare, func(w *writer) {
 		w.u32(p.id)
-		writeTextPrepare(w, t, owner)
+		w.buf = append(w.buf, *bp...)
 	})
+	s.putTextKeyBuf(bp)
+	if err == nil {
+		p.ready = true
+		if s.textCache != nil {
+			entry := s.textCache.newPendingEntry(owner, p.id, surfGen, fontGen, key, noJustify)
+			evicted := s.textCache.commitPrepared(entry)
+			s.releaseTargets(evicted)
+			p.entry = entry
+		}
+	} else if isTransientTextError(err) {
+		p.maybeOnJava = true
+	}
 	return p
 }
 
@@ -1142,60 +1318,221 @@ type preparedText struct {
 	text        driver.AttributedText
 	ready       bool
 	// cut means Layout cuts the last line at its head or middle.
-	cut bool
+	cut         bool
+	maybeOnJava bool
+	entry       *preparedCacheEntry
+}
+
+func (p preparedText) entryID() uint32 {
+	if p.entry != nil && p.s.textCache != nil {
+		p.s.textCache.mu.Lock()
+		id := p.entry.id
+		p.s.textCache.mu.Unlock()
+		return id
+	}
+	return p.id
+}
+
+func (p preparedText) entryNeedsPrepare() bool {
+	if p.entry == nil || p.s.textCache == nil {
+		return false
+	}
+	p.s.textCache.mu.Lock()
+	need := !p.entry.preparedOnJava && !p.entry.failed
+	p.s.textCache.mu.Unlock()
+	return need
+}
+
+func (p preparedText) entryFailed() bool {
+	if p.entry == nil || p.s.textCache == nil {
+		return false
+	}
+	p.s.textCache.mu.Lock()
+	failed := p.entry.failed
+	p.s.textCache.mu.Unlock()
+	return failed
+}
+
+func parseMeasureSize(data []byte) (driver.Size, bool) {
+	if len(data) != 8 {
+		return driver.Size{}, false
+	}
+	r := reader{data}
+	return driver.Size{Width: r.points(), Height: r.points()}, true
+}
+
+func encodePrepareOpBody(id uint32, key string) []byte {
+	w := writer{make([]byte, 0, 4+len(key))}
+	w.u32(id)
+	w.buf = append(w.buf, key...)
+	return w.buf
+}
+
+func encodeMeasureOpBody(id uint32, maxWidth driver.Points, owner uint32) []byte {
+	w := writer{make([]byte, 0, 12)}
+	w.u32(id)
+	w.points(maxWidth)
+	w.u32(owner)
+	return w.buf
+}
+
+func encodeLayoutOpBody(prepID, layoutID uint32, width driver.Points, owner uint32) []byte {
+	w := writer{make([]byte, 0, 16)}
+	w.u32(prepID)
+	w.u32(layoutID)
+	w.points(width)
+	w.u32(owner)
+	return w.buf
+}
+
+func encodeLayoutLinesOpBody(layoutID, owner uint32) []byte {
+	w := writer{make([]byte, 0, 8)}
+	w.u32(layoutID)
+	w.u32(owner)
+	return w.buf
+}
+
+func (p preparedText) prepareAndMeasureBatch(maxWidth driver.Points) (driver.Size, bool) {
+	e := p.entry
+	id := p.entryID()
+	ops := [2]textBatchOp{
+		{kind: textPrepare, body: encodePrepareOpBody(id, e.key)},
+		{kind: textMeasure, body: encodeMeasureOpBody(id, maxWidth, p.owner)},
+	}
+	replies, err := p.s.requestTextBatch(ops[:])
+	if err != nil {
+		if isTransientTextError(err) {
+			p.s.textCache.mu.Lock()
+			e.maybeOnJava = true
+			p.s.textCache.mu.Unlock()
+		}
+		return driver.Size{}, false
+	}
+	if replies[0].err != nil {
+		log.Printf("android text batch prepare: %v", replies[0].err)
+		p.s.textCache.mu.Lock()
+		e.failed = true
+		p.s.textCache.mu.Unlock()
+		return driver.Size{}, false
+	}
+	evicted := p.s.textCache.commitPrepared(e)
+	p.s.releaseTargets(evicted)
+	if replies[1].err != nil {
+		log.Printf("android text batch measure: %v", replies[1].err)
+		return driver.Size{}, false
+	}
+	size, ok := parseMeasureSize(replies[1].bytes())
+	if !ok {
+		log.Print("android text measure: malformed size")
+		return driver.Size{}, false
+	}
+	p.s.textCache.recordMeasure(e, maxWidth, size)
+	return size, true
+}
+
+func (p preparedText) resetStaleEntryForReprepare() uint32 {
+	e := p.entry
+	p.s.textCache.evict(e)
+	newID := p.s.ids.Add(1)
+	surfGen, fontGen := p.s.textCache.snapshotGenerations(p.owner)
+	p.s.textCache.mu.Lock()
+	e.id = newID
+	e.surfaceGen = surfGen
+	e.fontGen = fontGen
+	e.evicted = false
+	e.failed = false
+	e.preparedOnJava = false
+	e.maybeOnJava = false
+	p.s.textCache.mu.Unlock()
+	return newID
+}
+
+func (p preparedText) reprepareAndMeasure(maxWidth driver.Points) (driver.Size, bool) {
+	newID := p.resetStaleEntryForReprepare()
+	if p.s.textBatchCap.Load() {
+		return p.prepareAndMeasureBatch(maxWidth)
+	}
+	e := p.entry
+	if _, err := p.s.requestTextReplyErr(textPrepare, func(w *writer) {
+		w.u32(newID)
+		w.buf = append(w.buf, e.key...)
+	}); err != nil {
+		if isTransientTextError(err) {
+			p.s.textCache.mu.Lock()
+			e.maybeOnJava = true
+			p.s.textCache.mu.Unlock()
+		}
+		return driver.Size{}, false
+	}
+	evicted := p.s.textCache.commitPrepared(e)
+	p.s.releaseTargets(evicted)
+	reply, err := p.s.requestTextReplyErr(textMeasure, func(w *writer) {
+		w.u32(newID)
+		w.points(maxWidth)
+		w.u32(p.owner)
+	})
+	if err != nil {
+		return driver.Size{}, false
+	}
+	size, ok := parseMeasureSize(reply.bytes())
+	if !ok {
+		log.Print("android text measure: malformed size")
+		return driver.Size{}, false
+	}
+	p.s.textCache.recordMeasure(e, maxWidth, size)
+	return size, true
 }
 
 // Measure asks the runtime's StaticLayout and estimates the size on failure.
 func (p preparedText) Measure(maxWidth driver.Points) driver.Size {
-	if p.ready {
-		if reply, ok := p.s.requestTextReply(textMeasure, func(w *writer) {
-			w.u32(p.id)
-			w.points(maxWidth) // Auto, a NaN, does not wrap
-			w.u32(p.owner)
-		}); ok {
-			data := reply.bytes()
-			if len(data) == 8 {
-				r := reader{data}
-				return driver.Size{Width: r.points(), Height: r.points()}
-			}
-			log.Print("android text measure: malformed size")
+	if !p.ready || p.entryFailed() {
+		return engine.ApproximateTextSize(&p.text, maxWidth)
+	}
+	if p.entry != nil && p.s.textCache != nil {
+		if size, ok := p.s.textCache.lookupMeasure(p.entry, maxWidth); ok {
+			return size
 		}
+		if p.entryNeedsPrepare() {
+			if size, ok := p.prepareAndMeasureBatch(maxWidth); ok {
+				return size
+			}
+			return engine.ApproximateTextSize(&p.text, maxWidth)
+		}
+	}
+	id := p.entryID()
+	reply, err := p.s.requestTextReplyErr(textMeasure, func(w *writer) {
+		w.u32(id)
+		w.points(maxWidth) // Auto, a NaN, does not wrap
+		w.u32(p.owner)
+	})
+	if isUnknownPreparedTextError(err) && p.entry != nil && p.s.textCache != nil {
+		if size, ok := p.reprepareAndMeasure(maxWidth); ok {
+			return size
+		}
+		return engine.ApproximateTextSize(&p.text, maxWidth)
+	}
+	if err == nil {
+		if size, ok := parseMeasureSize(reply.bytes()); ok {
+			if p.entry != nil && p.s.textCache != nil {
+				p.s.textCache.recordMeasure(p.entry, maxWidth, size)
+			}
+			return size
+		}
+		log.Print("android text measure: malformed size")
 	}
 	return engine.ApproximateTextSize(&p.text, maxWidth)
 }
 
-// Layout asks Java to keep the final StaticLayout for the upcoming mount.
-func (p preparedText) Layout(size driver.Size) driver.TextLayout {
-	if p.cut && p.ready {
-		if l := p.layoutCut(size); l != nil {
-			return l
-		}
-	}
-	l := &textLayout{s: p.s, owner: p.owner}
-	l.carets.Set(l.caretLines)
-	if !p.ready {
-		return l
-	}
-	l.id = p.s.ids.Add(1)
-	reply, ok := p.s.requestTextReply(textLayoutOp, func(w *writer) {
-		w.u32(p.id)
-		w.u32(l.id)
-		w.points(size.Width)
-		w.u32(p.owner)
-	})
-	if !ok {
-		return l
-	}
-	data := reply.bytes()
+func (p preparedText) fillLayoutReply(l *textLayout, data []byte) {
 	if len(data) < 4 {
 		log.Print("android text layout: missing attachments count")
-		return l
+		return
 	}
 	r := reader{data}
 	n := int(r.u32())
 	if n > len(r.buf)/8 || len(r.buf) != n*8 {
 		log.Print("android text layout: malformed attachment boxes")
-		return l
+		return
 	}
 	l.native = true
 	if n > 0 {
@@ -1206,11 +1543,128 @@ func (p preparedText) Layout(size driver.Size) driver.TextLayout {
 			l.attachments[i] = attachmentBox{driver.Point{X: x, Y: y}, !math.IsNaN(float64(x))}
 		}
 	}
+}
+
+func (p preparedText) prepareAndLayoutBatch(l *textLayout, width driver.Points) bool {
+	e := p.entry
+	id := p.entryID()
+	ops := [2]textBatchOp{
+		{kind: textPrepare, body: encodePrepareOpBody(id, e.key)},
+		{kind: textLayoutOp, body: encodeLayoutOpBody(id, l.id, width, p.owner)},
+	}
+	replies, err := p.s.requestTextBatch(ops[:])
+	if err != nil {
+		if isTransientTextError(err) {
+			p.s.textCache.mu.Lock()
+			e.maybeOnJava = true
+			p.s.textCache.mu.Unlock()
+		}
+		return false
+	}
+	if replies[0].err != nil {
+		log.Printf("android text batch prepare: %v", replies[0].err)
+		p.s.textCache.mu.Lock()
+		e.failed = true
+		p.s.textCache.mu.Unlock()
+		return false
+	}
+	evicted := p.s.textCache.commitPrepared(e)
+	p.s.releaseTargets(evicted)
+	if replies[1].err != nil {
+		log.Printf("android text batch layout: %v", replies[1].err)
+		return false
+	}
+	p.fillLayoutReply(l, replies[1].bytes())
+	return l.native
+}
+
+// Layout asks Java to keep the final StaticLayout for the upcoming mount.
+func (p preparedText) Layout(size driver.Size) driver.TextLayout {
+	if p.cut && p.ready {
+		if l := p.layoutCut(size); l != nil {
+			return l
+		}
+	}
+	l := &textLayout{s: p.s, owner: p.owner}
+	if !p.ready || p.entryFailed() {
+		return l
+	}
+	l.id = p.s.ids.Add(1)
+	if p.entry != nil && p.s.textCache != nil && p.entryNeedsPrepare() {
+		p.prepareAndLayoutBatch(l, size.Width)
+		return l
+	}
+	id := p.entryID()
+	reply, err := p.s.requestTextReplyErr(textLayoutOp, func(w *writer) {
+		w.u32(id)
+		w.u32(l.id)
+		w.points(size.Width)
+		w.u32(p.owner)
+	})
+	if isUnknownPreparedTextError(err) && p.entry != nil && p.s.textCache != nil {
+		newID := p.resetStaleEntryForReprepare()
+		if p.s.textBatchCap.Load() {
+			p.prepareAndLayoutBatch(l, size.Width)
+			return l
+		}
+		e := p.entry
+		if _, perr := p.s.requestTextReplyErr(textPrepare, func(w *writer) {
+			w.u32(newID)
+			w.buf = append(w.buf, e.key...)
+		}); perr != nil {
+			if isTransientTextError(perr) {
+				p.s.textCache.mu.Lock()
+				e.maybeOnJava = true
+				p.s.textCache.mu.Unlock()
+			}
+			return l
+		}
+		evicted := p.s.textCache.commitPrepared(e)
+		p.s.releaseTargets(evicted)
+		reply, err = p.s.requestTextReplyErr(textLayoutOp, func(w *writer) {
+			w.u32(newID)
+			w.u32(l.id)
+			w.points(size.Width)
+			w.u32(p.owner)
+		})
+	}
+	if err != nil {
+		return l
+	}
+	p.fillLayoutReply(l, reply.bytes())
 	return l
 }
 
 func (p preparedText) Release() {
-	_ = p.s.sendRelease(p.id, p.owner)
+	if p.entry != nil && p.s.textCache != nil {
+		if target, ok := p.s.textCache.release(p.entry); ok {
+			_ = p.s.sendRelease(target.id, target.owner)
+		}
+		return
+	}
+	if p.id != 0 && (p.ready || p.maybeOnJava) {
+		_ = p.s.sendRelease(p.id, p.owner)
+	}
+}
+
+func (p preparedText) layoutCutWholeLinesBatched(whole *driver.AttributedText, size driver.Size) []driver.TextLine {
+	prepID := p.s.ids.Add(1)
+	layID := p.s.ids.Add(1)
+	var prepBuf writer
+	prepBuf.u32(prepID)
+	writeTextPrepare(&prepBuf, whole, p.owner)
+	ops := [3]textBatchOp{
+		{kind: textPrepare, body: prepBuf.buf},
+		{kind: textLayoutOp, body: encodeLayoutOpBody(prepID, layID, size.Width, p.owner)},
+		{kind: textLines, body: encodeLayoutLinesOpBody(layID, p.owner)},
+	}
+	replies, err := p.s.requestTextBatch(ops[:])
+	_ = p.s.sendRelease(layID, p.owner)
+	_ = p.s.sendRelease(prepID, p.owner)
+	if err != nil || replies[0].err != nil || replies[1].err != nil || replies[2].err != nil {
+		return nil
+	}
+	return parseTextLines(replies[2].bytes())
 }
 
 // layoutCut lays p out with its last line's rest cut at its head or
@@ -1219,11 +1673,16 @@ func (p preparedText) Release() {
 func (p preparedText) layoutCut(size driver.Size) driver.TextLayout {
 	whole := p.text
 	whole.MaxLines = 0
-	q := p.s.prepare(p.owner, &whole)
-	ql := q.Layout(size).(*textLayout)
-	lines := ql.TextLines()
-	ql.Release()
-	q.Release()
+	var lines []driver.TextLine
+	if p.s.textBatchCap.Load() {
+		lines = p.layoutCutWholeLinesBatched(&whole, size)
+	} else {
+		q := p.s.prepare(p.owner, &whole)
+		ql := q.Layout(size).(*textLayout)
+		lines = ql.TextLines()
+		ql.Release()
+		q.Release()
+	}
 	if len(lines) <= p.text.MaxLines {
 		return nil
 	}
@@ -1259,39 +1718,75 @@ type textLayout struct {
 	s           *surface
 	attachments []attachmentBox
 	sizes       []driver.Size
-	// carets hit-tests the lines, which Java reads when first asked.
-	carets driver.LazyCarets
+
+	linesMu     sync.Mutex
+	linesLoaded bool
+	cachedLines []driver.TextLine
+
+	caretMu     sync.Mutex
+	caretLoaded bool
+	caretCache  driver.CaretLayout
+	released    bool
+}
+
+func (l *textLayout) loadCarets() driver.CaretLayout {
+	l.caretMu.Lock()
+	if l.caretLoaded {
+		out := l.caretCache
+		l.caretMu.Unlock()
+		return out
+	}
+	if l.released || !l.native {
+		l.caretMu.Unlock()
+		return nil
+	}
+	l.caretMu.Unlock()
+
+	reply, err := l.s.requestTextReplyErr(textCarets, func(w *writer) {
+		w.u32(l.id)
+		w.u32(l.owner)
+	})
+	if err != nil {
+		// Transient timeouts must not permanently poison hit testing with empty carets.
+		if !isTransientTextError(err) {
+			l.caretMu.Lock()
+			l.caretLoaded = true
+			l.caretMu.Unlock()
+		}
+		return nil
+	}
+	out, ok := readCarets(reply.bytes())
+	if !ok {
+		log.Print("android text carets: malformed lines")
+		l.caretMu.Lock()
+		l.caretLoaded = true
+		l.caretMu.Unlock()
+		return nil
+	}
+	l.caretMu.Lock()
+	l.caretCache = out
+	l.caretLoaded = true
+	l.caretMu.Unlock()
+	return out
 }
 
 // HitTest implements driver.TextHitTester.
-func (l *textLayout) HitTest(p driver.Point) driver.Caret { return l.carets.HitTest(p) }
+func (l *textLayout) HitTest(p driver.Point) driver.Caret { return l.loadCarets().HitTest(p) }
 
 // CaretRect implements driver.TextHitTester.
-func (l *textLayout) CaretRect(c driver.Caret) (driver.Bounds, bool) { return l.carets.CaretRect(c) }
+func (l *textLayout) CaretRect(c driver.Caret) (driver.Bounds, bool) {
+	return l.loadCarets().CaretRect(c)
+}
 
 // RangeRects implements driver.TextHitTester.
 func (l *textLayout) RangeRects(start, end int, out []driver.Bounds) []driver.Bounds {
-	return l.carets.RangeRects(start, end, out)
+	return l.loadCarets().RangeRects(start, end, out)
 }
 
 // caretLines asks Java where the StaticLayout's characters are, which it
 // keeps while a text view shows it, and waits for the answer.
 func (l *textLayout) caretLines() driver.CaretLayout {
-	if !l.native {
-		return nil
-	}
-	data, ok := l.s.requestText(textCarets, func(w *writer) {
-		w.u32(l.id)
-		w.u32(l.owner)
-	})
-	if !ok {
-		return nil
-	}
-	if out, ok := readCarets(data); ok {
-		return out
-	}
-	log.Print("android text carets: malformed lines")
-	return nil
+	return l.loadCarets()
 }
 
 // readCarets reads each line's UTF-16 range, box and direction, then its clusters.
@@ -1329,18 +1824,7 @@ func readCarets(data []byte) (driver.CaretLayout, bool) {
 	return out, len(r.buf) == 0
 }
 
-// TextLines implements core.LineLayout, through the runtime's StaticLayout.
-func (l *textLayout) TextLines() []driver.TextLine {
-	if !l.native {
-		return nil
-	}
-	data, ok := l.s.requestText(textLines, func(w *writer) {
-		w.u32(l.id)
-		w.u32(l.owner)
-	})
-	if !ok {
-		return nil
-	}
+func parseTextLines(data []byte) []driver.TextLine {
 	if len(data) < 4 {
 		log.Print("android text lines: missing line count")
 		return nil
@@ -1362,6 +1846,37 @@ func (l *textLayout) TextLines() []driver.TextLine {
 	return lines
 }
 
+// TextLines implements core.LineLayout, through the runtime's StaticLayout.
+func (l *textLayout) TextLines() []driver.TextLine {
+	if !l.native {
+		return nil
+	}
+	l.linesMu.Lock()
+	if l.linesLoaded {
+		out := l.cachedLines
+		l.linesMu.Unlock()
+		return out
+	}
+	l.linesMu.Unlock()
+
+	reply, err := l.s.requestTextReplyErr(textLines, func(w *writer) {
+		w.u32(l.id)
+		w.u32(l.owner)
+	})
+	if err != nil {
+		return nil
+	}
+	lines := parseTextLines(reply.bytes())
+	if lines == nil {
+		return nil
+	}
+	l.linesMu.Lock()
+	l.cachedLines = lines
+	l.linesLoaded = true
+	l.linesMu.Unlock()
+	return lines
+}
+
 // attachmentBox is the top left of an attachment in the content box.
 type attachmentBox struct {
 	origin driver.Point
@@ -1370,6 +1885,9 @@ type attachmentBox struct {
 
 // Release frees a StaticLayout that no mount batch will name.
 func (l *textLayout) Release() {
+	l.caretMu.Lock()
+	l.released = true
+	l.caretMu.Unlock()
 	if l.id != 0 {
 		_ = l.s.sendRelease(l.id, l.owner)
 	}
@@ -2513,12 +3031,16 @@ func (s *surface) RegisterFont(data []byte) error {
 	}
 	// Typeface reads a collection's first face.
 	f := faces[0]
-	return s.sendData(msgFontData, data, func(w *writer) {
+	err = s.sendData(msgFontData, data, func(w *writer) {
 		w.str(f.Family)
 		w.u16(uint16(f.Weight))
 		w.flags(f.Italic)
 		w.u32(uint32(len(data)))
 	})
+	if err == nil {
+		s.invalidateTextFonts()
+	}
+	return err
 }
 
 // canvasRequest handles a cache miss or cancellation from one Java surface.

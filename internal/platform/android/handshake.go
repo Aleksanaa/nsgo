@@ -28,13 +28,15 @@ const (
 	featGenerationFencing uint64 = 1 << 3
 	featProcessChannel    uint64 = 1 << 4
 	featNativeCheckpoint  uint64 = 1 << 5
+	featTextBatch         uint64 = 1 << 6
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
 		featMultiSurface |
 		featGenerationFencing |
 		featProcessChannel |
-		featNativeCheckpoint
+		featNativeCheckpoint |
+		featTextBatch
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -161,8 +163,8 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	negotiated := min(localVersion, req.ProtocolVersion)
 	features := localFeatures & req.Features
 	if negotiated < 2 {
-		// Legacy v1 protocol does not negotiate v2 multi-surface or checkpoint extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint
+		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, or text batch extensions.
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

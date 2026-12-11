@@ -47,6 +47,7 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkInt("SURFACE_ATTACH", surfaceAttach)
 	checkInt("ENGINE_HANDSHAKE", 48)
 	checkInt("EXT_ENGINE_HANDSHAKE", 21)
+	checkInt("TEXT_BATCH", uint32(textBatch))
 
 	checkBit := func(name string, want uint64) {
 		t.Helper()
@@ -66,6 +67,7 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_GENERATION_FENCING", featGenerationFencing)
 	checkBit("FEAT_PROCESS_CHANNEL", featProcessChannel)
 	checkBit("FEAT_NATIVE_CHECKPOINT", featNativeCheckpoint)
+	checkBit("FEAT_TEXT_BATCH", featTextBatch)
 }
 
 // TestHandshakeCompatibilityMatrix verifies protocol negotiation across matching peers,

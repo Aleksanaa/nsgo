@@ -301,8 +301,9 @@ final class Protocol {
     static final long FEAT_GENERATION_FENCING = 1L << 3;
     static final long FEAT_PROCESS_CHANNEL = 1L << 4;
     static final long FEAT_NATIVE_CHECKPOINT = 1L << 5;
+    static final long FEAT_TEXT_BATCH = 1L << 6;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
-            | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT;
+            | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -581,6 +582,7 @@ final class Protocol {
     static final int TEXT_LAYOUT = 3;
     static final int TEXT_LAYOUT_LINES = 4;
     static final int TEXT_CARETS = 5;
+    static final int TEXT_BATCH = 6;
 
     /** Writes a message's part after its head. */
     interface Body {
