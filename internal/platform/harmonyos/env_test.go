@@ -15,6 +15,9 @@ func TestBuildEnvironmentHarmonyOSCapabilities(t *testing.T) {
 		t.Fatalf("phone identity = OS %q Idiom %v Simulated %v, want android / IdiomPhone / false",
 			phone.OS, phone.Idiom, phone.Simulated)
 	}
+	if phone.OSVersion != (driver.OSVersion{}) {
+		t.Fatalf("HarmonyOS phone OSVersion = %+v, want zero under OSAndroid", phone.OSVersion)
+	}
 	if phone.Locale != "zh-Hans" {
 		t.Errorf("default Locale = %q, want zh-Hans", phone.Locale)
 	}
@@ -57,5 +60,19 @@ func TestBuildEnvironmentDisplay(t *testing.T) {
 	env = buildEnvironment(env, deviceData{PixelRatio: 3})
 	if env.DisplayID != "" || env.Displays != nil {
 		t.Fatalf("a host without a display left %q %+v", env.DisplayID, env.Displays)
+	}
+}
+
+func TestBuildEnvironmentHarmonyOS5ReportsZeroOSVersion(t *testing.T) {
+	prev := driver.Environment{OSVersion: driver.OSVersion{Major: 34, Minor: 0}}
+	env := buildEnvironment(prev, deviceData{
+		Width: 420, Height: 912, PixelRatio: 3,
+		OS: "harmonyos", OSMajor: 5, OSMinor: 0,
+	})
+	if env.OS != driver.OSAndroid {
+		t.Fatalf("OS = %q, want %q", env.OS, driver.OSAndroid)
+	}
+	if env.OSVersion != (driver.OSVersion{}) {
+		t.Fatalf("OSVersion = %+v, want zero under OSAndroid for HarmonyOS 5", env.OSVersion)
 	}
 }

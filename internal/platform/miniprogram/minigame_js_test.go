@@ -394,8 +394,27 @@ return {
 		t.Fatalf("unlinked = %v, want [%s]", api.Get("unlinked"), p2)
 	}
 
+	// Mounted views pin their temp files so over-budget writes do not unlink them.
+	vp1 := s.viewImageURL(1, driver.ImageSource{Data: []byte("pinned-1")})
+	vp2 := s.viewImageURL(2, driver.ImageSource{Data: []byte("pinned-2")})
+	vpBig := s.viewImageURL(3, driver.ImageSource{Data: make([]byte, 2048)})
+	if !api.Get("files").Get(vp1).Truthy() || !api.Get("files").Get(vp2).Truthy() || !api.Get("files").Get(vpBig).Truthy() {
+		t.Fatalf("over-budget viewImageURL unlinked pinned files: vp1=%v vp2=%v vpBig=%v",
+			api.Get("files").Get(vp1).Truthy(), api.Get("files").Get(vp2).Truthy(), api.Get("files").Get(vpBig).Truthy())
+	}
+	s.releaseView(3)
+	if api.Get("files").Get(vpBig).Truthy() {
+		t.Fatalf("released over-budget temp file %s was not unlinked", vpBig)
+	}
+	if !api.Get("files").Get(vp1).Truthy() || !api.Get("files").Get(vp2).Truthy() {
+		t.Fatalf("releasing view 3 unlinked still-mounted views")
+	}
+	s.releaseView(1)
+	s.releaseView(2)
+
 	// Non-WeChat canvas picture writes a temp-file URL instead of an inline base64 data URI,
-	// unlinks the previous frame on repaint, and unlinks on releaseView.
+	// keeps the previous frame alive until the new frame reports cvload (or a following frame
+	// replaces it), and unlinks active and previous frames on releaseView.
 	c1 := s.paintDrawing(9, &driver.Drawing{}, nil, driver.Size{Width: 10, Height: 10}, 1, true)
 	if !strings.HasPrefix(c1, "wxfile://usr/nsgo-canvas-") {
 		t.Fatalf("canvas picture URL = %q, want temp-file path", c1)
@@ -404,11 +423,31 @@ return {
 	if c2 == c1 || !strings.HasPrefix(c2, "wxfile://usr/nsgo-canvas-") {
 		t.Fatalf("repainted canvas URL = %q (prev %q)", c2, c1)
 	}
+	if !api.Get("files").Get(c1).Truthy() {
+		t.Fatalf("previous canvas temp file %s was unlinked before next frame loaded", c1)
+	}
+	// Reporting cvload for c2 unlinks c1 while keeping c2 on disk.
+	s.canvasPictureLoaded(9, c2)
 	if api.Get("files").Get(c1).Truthy() {
-		t.Fatalf("replaced canvas temp file %s was not unlinked", c1)
+		t.Fatalf("previous canvas temp file %s was not unlinked after cvload(c2)", c1)
+	}
+	if !api.Get("files").Get(c2).Truthy() {
+		t.Fatalf("active canvas temp file %s was unlinked on cvload(c2)", c2)
+	}
+	// Painting c3 without cvload keeps c2; painting c4 retires c2 while keeping c3.
+	c3 := s.paintDrawing(9, &driver.Drawing{}, nil, driver.Size{Width: 10, Height: 10}, 1, true)
+	if !api.Get("files").Get(c2).Truthy() {
+		t.Fatalf("canvas frame %s unlinked before c3 loaded", c2)
+	}
+	c4 := s.paintDrawing(9, &driver.Drawing{}, nil, driver.Size{Width: 10, Height: 10}, 1, true)
+	if api.Get("files").Get(c2).Truthy() {
+		t.Fatalf("superseded canvas frame %s was not unlinked on c4", c2)
+	}
+	if !api.Get("files").Get(c3).Truthy() || !api.Get("files").Get(c4).Truthy() {
+		t.Fatalf("c3=%v c4=%v, want both alive before releaseView", api.Get("files").Get(c3).Truthy(), api.Get("files").Get(c4).Truthy())
 	}
 	s.releaseView(9)
-	if api.Get("files").Get(c2).Truthy() {
-		t.Fatalf("deleted canvas temp file %s was not unlinked", c2)
+	if api.Get("files").Get(c3).Truthy() || api.Get("files").Get(c4).Truthy() {
+		t.Fatalf("deleted canvas temp files not unlinked: c3=%v c4=%v", api.Get("files").Get(c3).Truthy(), api.Get("files").Get(c4).Truthy())
 	}
 }

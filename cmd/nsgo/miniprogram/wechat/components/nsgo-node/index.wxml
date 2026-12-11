@@ -191,7 +191,7 @@
     bindwaiting="onVideoWait"
     binderror="onVideoError"
   />
-  <image wx:if="{{node.cv}}" class="fill" src="{{node.cv}}" mode="scaleToFill" />
+  <image wx:if="{{node.cv}}" class="fill" src="{{node.cv}}" mode="scaleToFill" data-src="{{node.cv}}" bindload="onCanvasLoad" />
   <view wx:if="{{node.cn}}" class="fill pixel-clip">
     <canvas id="drawing" class="fill" type="2d" />
   </view>

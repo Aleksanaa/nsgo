@@ -277,6 +277,10 @@ Component({
     onLoad(e) {
       this.send('imgload', this.id(), e.detail.width, e.detail.height)
     },
+    onCanvasLoad(e) {
+      const src = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.src) || ''
+      this.send('cvload', this.id(), src)
+    },
     onError(e) {
       this.send('imgerror', this.id(), e.detail.errMsg || 'the image did not load')
     },

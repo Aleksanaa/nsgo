@@ -62,7 +62,11 @@ func buildEnvironment(env driver.Environment, d deviceData) driver.Environment {
 	// A screen's system header is 44 points tall, which the core pads its content below and the render layer draws over it.
 	env.HeaderHeight = 44
 	env.Lifecycle = driver.Lifecycle(d.Lifecycle)
-	env.OSVersion = driver.OSVersion{Major: d.OSMajor, Minor: d.OSMinor}
+	// HarmonyOS currently reports OSAndroid while its platform name remains an
+	// open question; Android apps treat OSVersion.Major as an Android API level,
+	// so report a zero OSVersion (like the web) rather than HarmonyOS's own
+	// major version (5, 6, ...), which would look like a legacy Android level.
+	env.OSVersion = driver.OSVersion{}
 	env.OpenedURL = d.OpenedURL
 	env.DeviceModel = d.DeviceModel
 	env.DisplayID, env.Displays = "", nil

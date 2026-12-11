@@ -1073,7 +1073,8 @@ func (e *Env) hostUntracked() OS {
 }
 
 // OSVersion returns the system's version: Android's API level as its
-// major, zero on the web.
+// major, zero on the web and on HarmonyOS (which reports OSAndroid without
+// an Android API level).
 func (e *Env) OSVersion() OSVersion { return e.version.Get() }
 
 // DisplayServer returns the Linux display server GDK draws on: "x11" (Xwayland included) or "wayland", and "" off Linux or before a display is open.

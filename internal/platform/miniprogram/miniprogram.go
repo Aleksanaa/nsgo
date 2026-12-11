@@ -296,6 +296,8 @@ func (s *surface) event(args []js.Value) {
 		}
 	case "cvnode":
 		m.canvasNodeReady(id)
+	case "cvload":
+		s.canvasPictureLoaded(id, arg(2).String())
 	case "imgload":
 		m.imageLoaded(id, driver.Points(arg(2).Float()), driver.Points(arg(3).Float()))
 	case "imgerror":
@@ -414,7 +416,9 @@ func (s *surface) paintDrawing(id driver.NodeID, d *driver.Drawing, ops []driver
 	}
 	url := c.Call("toDataURL", "image/png").String()
 	if raw, ok := decodeBase64DataURL(url); ok {
-		if path, ok := s.writeTempFile(canvasFileKey(id), "nsgo-canvas-", ".png", raw); ok {
+		key := canvasFileKey(id)
+		if path, ok := s.writeTempFileMode(key, "nsgo-canvas-", ".png", raw, true); ok {
+			s.files.pinView(id, key)
 			return path
 		}
 	}
@@ -875,7 +879,13 @@ func (s *surface) ensureFiles() {
 
 func (s *surface) releaseView(id driver.NodeID) {
 	s.ensureFiles()
+	s.files.unpinView(id)
 	s.files.delete(canvasFileKey(id))
+}
+
+func (s *surface) canvasPictureLoaded(id driver.NodeID, loadedSrc string) {
+	s.ensureFiles()
+	s.files.settlePrev(canvasFileKey(id), loadedSrc)
 }
 
 func (s *surface) unlinkTempFile(path string) {
@@ -909,6 +919,10 @@ func (s *surface) unlinkTempFile(path string) {
 // files. It returns ("", false) when the host lacks USER_DATA_PATH or a
 // synchronous filesystem writer.
 func (s *surface) writeTempFile(key, prefix, ext string, raw []byte) (string, bool) {
+	return s.writeTempFileMode(key, prefix, ext, raw, false)
+}
+
+func (s *surface) writeTempFileMode(key, prefix, ext string, raw []byte, keepPrev bool) (string, bool) {
 	if !s.api.Truthy() {
 		return "", false
 	}
@@ -928,7 +942,7 @@ func (s *surface) writeTempFile(key, prefix, ext string, raw []byte) (string, bo
 		return "", false
 	}
 	s.ensureFiles()
-	s.files.evictFor(key, int64(len(raw)))
+	s.files.evictForReplace(key, int64(len(raw)), keepPrev)
 	path := s.files.nextPath(dirVal.String(), prefix, ext)
 	data := js.Global().Get("Uint8Array").New(len(raw))
 	js.CopyBytesToJS(data, raw)
@@ -944,8 +958,31 @@ func (s *surface) writeTempFile(key, prefix, ext string, raw []byte) (string, bo
 	if !wrote {
 		return "", false
 	}
-	s.files.put(key, path, int64(len(raw)))
+	if keepPrev {
+		s.files.putKeepPrev(key, path, int64(len(raw)))
+	} else {
+		s.files.put(key, path, int64(len(raw)))
+	}
 	return path, true
+}
+
+// viewImageURL resolves src for mounted image view id, pinning any
+// USER_DATA_PATH temp file while id displays it and releasing any previous pin.
+func (s *surface) viewImageURL(id driver.NodeID, src driver.ImageSource) string {
+	s.ensureFiles()
+	if len(src.Data) == 0 {
+		s.files.unpinView(id)
+		return s.imageURL(src)
+	}
+	key := src.Key()
+	if s.files.viewPins[id] != key {
+		s.files.unpinView(id)
+	}
+	url := s.imageURL(src)
+	if _, ok := s.files.peek(key); ok {
+		s.files.pinView(id, key)
+	}
+	return url
 }
 
 // imageURL is where an <image> loads src: the package's resources (or its

@@ -1,6 +1,7 @@
 package miniprogram
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"image"
@@ -66,6 +67,9 @@ func (h *fakeHost) imageURL(src driver.ImageSource) string {
 		return "/resources/" + rel
 	}
 	return "img"
+}
+func (h *fakeHost) viewImageURL(_ driver.NodeID, src driver.ImageSource) string {
+	return h.imageURL(src)
 }
 func (h *fakeHost) imageMaskURL(src driver.ImageSource) string {
 	if h.maskURL != "" {
@@ -1068,5 +1072,141 @@ func BenchmarkMiniGameMount(b *testing.B) {
 	}
 	if cap(m.o.b) != 0 {
 		b.Fatalf("m.o.b allocated (%d bytes) in minigame mount", cap(m.o.b))
+	}
+}
+
+type fileCacheHost struct {
+	fakeHost
+	files  tempFileCache
+	onDisk map[string]bool
+}
+
+func newFileCacheHost(maxEntries int, maxBytes int64) *fileCacheHost {
+	h := &fileCacheHost{onDisk: map[string]bool{}}
+	h.files = tempFileCache{
+		maxEntries: maxEntries,
+		maxBytes:   maxBytes,
+		onUnlink:   func(path string) { delete(h.onDisk, path) },
+	}
+	return h
+}
+
+func (h *fileCacheHost) viewImageURL(id driver.NodeID, src driver.ImageSource) string {
+	if len(src.Data) == 0 {
+		h.files.unpinView(id)
+		return h.imageURL(src)
+	}
+	key := src.Key()
+	if h.files.viewPins[id] != key {
+		h.files.unpinView(id)
+	}
+	path, ok := h.files.get(key)
+	if !ok {
+		h.files.evictFor(key, int64(len(src.Data)))
+		path = h.files.nextPath("wxfile://usr", "nsgo-image-", ".png")
+		h.onDisk[path] = true
+		h.files.put(key, path, int64(len(src.Data)))
+	}
+	h.files.pinView(id, key)
+	return path
+}
+
+func (h *fileCacheHost) releaseView(id driver.NodeID) {
+	h.fakeHost.releaseView(id)
+	h.files.unpinView(id)
+	h.files.delete(canvasFileKey(id))
+}
+
+func TestMountedByteImagesSurviveOverBudgetWriteRemountAndDelete(t *testing.T) {
+	h := newFileCacheHost(4, 256)
+	m := newMounter(h)
+
+	// Mount root (1), two parent containers (2, 3), and two byte-sourced images (10, 11).
+	imgA := bytes.Repeat([]byte("A"), 80)
+	imgB := bytes.Repeat([]byte("B"), 80)
+	imgBig := bytes.Repeat([]byte("X"), 512) // exceeds 256-byte budget on its own
+
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 3, View: driver.KindView},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		{Kind: driver.ItemInsert, ID: 3, Parent: 1},
+		{Kind: driver.ItemCreate, ID: 10, View: driver.KindImage},
+		{Kind: driver.ItemInsert, ID: 10, Parent: 2},
+		{Kind: driver.ItemImage, ID: 10, Payload: &driver.ImageConfig{Source: driver.ImageSource{Data: imgA}}},
+		{Kind: driver.ItemCreate, ID: 11, View: driver.KindImage},
+		{Kind: driver.ItemInsert, ID: 11, Parent: 2},
+		{Kind: driver.ItemImage, ID: 11, Payload: &driver.ImageConfig{Source: driver.ImageSource{Data: imgB}}},
+	}})
+
+	pathA, okA := h.files.peek(driver.ImageSource{Data: imgA}.Key())
+	pathB, okB := h.files.peek(driver.ImageSource{Data: imgB}.Key())
+	if !okA || !okB || !h.onDisk[pathA] || !h.onDisk[pathB] {
+		t.Fatalf("initial mounted images missing on disk: A=%q(%v) B=%q(%v)", pathA, h.onDisk[pathA], pathB, h.onDisk[pathB])
+	}
+
+	// Mount an over-budget byte-sourced image (12): must NOT unlink A or B.
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 12, View: driver.KindImage},
+		{Kind: driver.ItemInsert, ID: 12, Parent: 2},
+		{Kind: driver.ItemImage, ID: 12, Payload: &driver.ImageConfig{Source: driver.ImageSource{Data: imgBig}}},
+	}})
+	pathBig, okBig := h.files.peek(driver.ImageSource{Data: imgBig}.Key())
+	if !okBig || !h.onDisk[pathBig] {
+		t.Fatalf("over-budget image missing on disk: %q", pathBig)
+	}
+	if !h.onDisk[pathA] || !h.onDisk[pathB] {
+		t.Fatalf("over-budget write unlinked mounted image(s): A=%v B=%v", h.onDisk[pathA], h.onDisk[pathB])
+	}
+
+	// Remount image 10 under parent 3 (ItemRemove + ItemInsert without resending ItemImage):
+	// the component reloads its stored src, which must still be present on disk.
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemRemove, ID: 10},
+		{Kind: driver.ItemInsert, ID: 10, Parent: 3},
+	}})
+	if !h.onDisk[pathA] {
+		t.Fatalf("remounted image 10 path %q was unlinked", pathA)
+	}
+
+	// Mount 3 more distinct images (total 6 > maxEntries=4): all 6 stay on disk while mounted.
+	extraPaths := make([]string, 3)
+	for i := range 3 {
+		id := driver.NodeID(20 + i)
+		data := bytes.Repeat([]byte{byte('C' + i)}, 40)
+		m.mount(&driver.MountBatch{Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: id, View: driver.KindImage},
+			{Kind: driver.ItemInsert, ID: id, Parent: 3},
+			{Kind: driver.ItemImage, ID: id, Payload: &driver.ImageConfig{Source: driver.ImageSource{Data: data}}},
+		}})
+		extraPaths[i], _ = h.files.peek(driver.ImageSource{Data: data}.Key())
+	}
+	for _, p := range append([]string{pathA, pathB, pathBig}, extraPaths...) {
+		if !h.onDisk[p] {
+			t.Fatalf("mounted image path %q was evicted while mounted", p)
+		}
+	}
+
+	// Switching image 12 to an external URL releases its over-budget pin and unlinks pathBig.
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemImage, ID: 12, Payload: &driver.ImageConfig{Source: driver.ImageSource{URI: "https://example.com/photo.jpg"}}},
+	}})
+	if h.onDisk[pathBig] {
+		t.Fatalf("over-budget path %q was not unlinked after view changed source", pathBig)
+	}
+	if !h.onDisk[pathA] || !h.onDisk[pathB] {
+		t.Fatalf("mounted images A/B lost when image 12 changed source: A=%v B=%v", h.onDisk[pathA], h.onDisk[pathB])
+	}
+
+	// Deleting view 10 releases its pin; with 5 entries > maxEntries=4, pathA is immediately unlinked.
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemDelete, ID: 10},
+	}})
+	if h.onDisk[pathA] {
+		t.Fatalf("deleted view 10 path %q was not unlinked while over entry ceiling", pathA)
+	}
+	if !h.onDisk[pathB] {
+		t.Fatalf("mounted view 11 path %q was unexpectedly unlinked", pathB)
 	}
 }

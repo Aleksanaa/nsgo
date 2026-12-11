@@ -183,7 +183,7 @@ func (m *mounter) mount(b *driver.MountBatch) {
 }
 
 func (m *mounter) flush() {
-	if !m.o.empty() {
+	if !m.o.empty() && m.s != nil {
 		m.s.submit(m.o.bytes())
 		m.o.reset()
 	}
@@ -1028,7 +1028,8 @@ func (m *mounter) input(id driver.NodeID, c *driver.InputConfig) {
 		num(float64(c.Padding.Bottom)).num(float64(c.Padding.Left)).
 		boolean(c.HideIndicator).
 		str(f.Family).boolean(f.Italic).num(float64(c.Style.LineHeight)).
-		num(float64(c.Style.Align))
+		num(float64(c.Style.Align)).
+		num(float64(c.MaxLength)).num(float64(c.PasteBehavior))
 }
 
 // scrollTo scrolls a scroll view to offset, as the app asked.
@@ -1123,13 +1124,38 @@ func (m *mounter) reportBlur(id driver.NodeID) {
 	m.s.dispatch(driver.Event{Kind: driver.EventBlur, ID: id})
 }
 
-// edited reports the user changing text field id's text, and remembers the
-// value and its count so the engine's later values can be judged stale.
+// edited reports the user changing text field id's text, enforcing MaxLength
+// (in UTF-16 units) and syncing the clamped text back to the host when the
+// native field accepted more than the cap, and remembers the value and its
+// count so the engine's later values can be judged stale.
 func (m *mounter) edited(id driver.NodeID, text string) {
-	if v := m.views[id]; v != nil {
-		v.edits++
-		v.value = text
-		m.s.dispatch(driver.Event{Kind: driver.EventChangeText, ID: id, Text: text, Count: v.edits})
+	v := m.views[id]
+	if v == nil {
+		return
+	}
+	clamped := clampInputEdit(v.value, text, v.maxLength)
+	if clamped != text {
+		m.o.op("iv", id).str(clamped)
+		m.flush()
+		if clamped == v.value {
+			return
+		}
+	}
+	v.edits++
+	v.value = clamped
+	if m.s != nil && m.s.canDispatch() {
+		m.s.dispatch(driver.Event{Kind: driver.EventChangeText, ID: id, Text: clamped, Count: v.edits})
+	}
+}
+
+// pasted reports a native paste event on text field id.
+func (m *mounter) pasted(id driver.NodeID, text string) {
+	v := m.views[id]
+	if v == nil || v.disabled || v.readonly {
+		return
+	}
+	if m.s != nil && m.s.canDispatch() {
+		m.s.dispatch(driver.Event{Kind: driver.EventPaste, ID: id, Data: &driver.PasteEvent{Text: text}})
 	}
 }
 

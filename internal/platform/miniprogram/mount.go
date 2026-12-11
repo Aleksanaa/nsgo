@@ -75,6 +75,9 @@ type host interface {
 	service(it *driver.MountItem)
 	// imageURL is what an <image> or <video> loads for src.
 	imageURL(src driver.ImageSource) string
+	// viewImageURL is what mounted image view id loads for src, pinning any
+	// USER_DATA_PATH temp file for id and releasing any previous pin held by id.
+	viewImageURL(id driver.NodeID, src driver.ImageSource) string
 	// imageMaskURL is a CSS-usable URL (https/http or data URI) for a tinted
 	// image's mask-image layer.
 	imageMaskURL(src driver.ImageSource) string
@@ -721,6 +724,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 			if v.pixelImage == nil && m.emitOps {
 				m.o.op("im", v.id).str("").str("").str("")
 			}
+			m.h.releaseView(v.id)
 			v.image, v.imageNatural = nil, driver.Size{}
 			v.imageGen++
 			v.imageSent = false
@@ -870,11 +874,14 @@ func (m *mounter) sendImage(v *view) {
 		}) {
 			if v.imageSent {
 				v.imageSent = false
+				m.h.releaseView(v.id)
 				m.o.op("im", v.id).str("").str(mode).str(inline)
 			}
 			return
 		}
-		src = m.h.imageURL(c.Source)
+		src = m.h.viewImageURL(v.id, c.Source)
+	} else {
+		m.h.releaseView(v.id)
 	}
 	v.imageSent = src != ""
 	if v.style.TintColor != 0 && src != "" {

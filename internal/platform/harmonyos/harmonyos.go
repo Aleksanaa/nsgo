@@ -57,8 +57,10 @@ type surface struct {
 	display  driver.DisplayClock
 	lastPerf time.Time
 	dirty    bool
-	// dispatchFn overrides engine.Dispatch in unit tests that exercise surface without a running engine.
+	// dispatchFn and submitFn override engine.Dispatch and bridge.submit in
+	// unit tests that exercise surface without a running engine or ArkTS host.
 	dispatchFn func(driver.Event)
+	submitFn   func([]byte)
 }
 
 // Run runs app in ArkWeb. Call it from main; it does not return.
@@ -236,7 +238,15 @@ func (s *surface) frame(at time.Time) {
 }
 
 // submit hands a batch's operations to the render layer.
-func (s *surface) submit(ops []byte) { s.bridge.Call("submit", string(ops)) }
+func (s *surface) submit(ops []byte) {
+	if s.submitFn != nil {
+		s.submitFn(ops)
+		return
+	}
+	if s.hasBridge("submit") {
+		s.bridge.Call("submit", string(ops))
+	}
+}
 
 // dispatch hands an event to the engine.
 func (s *surface) dispatch(ev driver.Event) {
@@ -410,6 +420,8 @@ func (s *surface) event(args []js.Value) {
 		s.m.press(id, driver.EventPressUp, pt, driver.Modifiers{})
 	case "input":
 		s.m.edited(id, str(4))
+	case "paste":
+		s.m.pasted(id, str(4))
 	case "confirm":
 		s.dispatch(driver.Event{Kind: driver.EventSubmitEditing, ID: id, Text: str(4)})
 	case "focus":

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func TestTempFileCacheBoundsLRUEvictionAndUnlink(t *testing.T) {
@@ -101,5 +103,136 @@ func TestDecodeBase64DataURL(t *testing.T) {
 		if _, ok := decodeBase64DataURL(bad); ok {
 			t.Errorf("decodeBase64DataURL(%q) unexpectedly succeeded", bad)
 		}
+	}
+}
+
+func TestTempFileCachePinsSurviveCountAndByteEviction(t *testing.T) {
+	var unlinked []string
+	c := tempFileCache{
+		maxEntries: 2,
+		maxBytes:   300,
+		onUnlink:   func(path string) { unlinked = append(unlinked, path) },
+	}
+
+	// Pin two entries within budget, then write a single over-budget entry (500 > 300).
+	p1 := c.nextPath("wxfile://usr", "nsgo-image-", ".png")
+	c.evictFor("a", 100)
+	c.put("a", p1, 100)
+	c.pinView(1, "a")
+
+	p2 := c.nextPath("wxfile://usr", "nsgo-image-", ".png")
+	c.evictFor("b", 100)
+	c.put("b", p2, 100)
+	c.pinView(2, "b")
+
+	pBig := c.nextPath("wxfile://usr", "nsgo-image-", ".png")
+	c.evictFor("big", 500)
+	c.put("big", pBig, 500)
+	c.pinView(3, "big")
+
+	if len(unlinked) != 0 {
+		t.Fatalf("over-budget write unlinked pinned entries: %v", unlinked)
+	}
+	if c.len() != 3 || c.bytes() != 700 {
+		t.Fatalf("len=%d bytes=%d, want 3, 700", c.len(), c.bytes())
+	}
+
+	// Two views sharing one key keep it pinned until both release.
+	c.pinView(4, "a")
+	c.unpinView(1)
+	if len(unlinked) != 0 {
+		t.Fatalf("unpinning one of two views sharing key a unlinked: %v", unlinked)
+	}
+
+	// Unpinning the oversized view immediately evicts it (and only it) while a and b remain pinned.
+	c.unpinView(3)
+	if !slices.Equal(unlinked, []string{pBig}) {
+		t.Fatalf("unlinked after releasing oversized view = %v, want [%s]", unlinked, pBig)
+	}
+	if _, ok := c.peek("a"); !ok {
+		t.Fatal("pinned entry a was evicted")
+	}
+	if _, ok := c.peek("b"); !ok {
+		t.Fatal("pinned entry b was evicted")
+	}
+
+	// Exceeding the default 64-entry ceiling while mounted keeps every file until released.
+	var defUnlinked []string
+	var def tempFileCache
+	def.onUnlink = func(path string) { defUnlinked = append(defUnlinked, path) }
+	paths := make([]string, defaultTempFileMaxEntries+10)
+	for i := range paths {
+		k := fmt.Sprintf("img-%d", i)
+		p := def.nextPath("wxfile://usr", "nsgo-image-", ".png")
+		def.evictFor(k, 16)
+		def.put(k, p, 16)
+		def.pinView(driver.NodeID(i+1), k)
+		paths[i] = p
+	}
+	if len(defUnlinked) != 0 || def.len() != defaultTempFileMaxEntries+10 {
+		t.Fatalf("mounted >64 images: len=%d unlinked=%d, want %d, 0", def.len(), len(defUnlinked), defaultTempFileMaxEntries+10)
+	}
+	for i := range 10 {
+		def.unpinView(driver.NodeID(i + 1))
+	}
+	if def.len() != defaultTempFileMaxEntries || len(defUnlinked) != 10 {
+		t.Fatalf("after releasing 10 of 74 views: len=%d unlinked=%d, want %d, 10", def.len(), len(defUnlinked), defaultTempFileMaxEntries)
+	}
+}
+
+func TestTempFileCacheDeferredCanvasPrevFrame(t *testing.T) {
+	var unlinked []string
+	c := tempFileCache{
+		maxEntries: 4,
+		maxBytes:   1024,
+		onUnlink:   func(path string) { unlinked = append(unlinked, path) },
+	}
+	key := canvasFileKey(9)
+
+	f1 := c.nextPath("wxfile://usr", "nsgo-canvas-", ".png")
+	c.evictForReplace(key, 100, true)
+	c.putKeepPrev(key, f1, 100)
+	c.pinView(9, key)
+
+	// Frame 2 replaces f1 without unlinking f1 yet.
+	f2 := c.nextPath("wxfile://usr", "nsgo-canvas-", ".png")
+	c.evictForReplace(key, 120, true)
+	c.putKeepPrev(key, f2, 120)
+	if len(unlinked) != 0 {
+		t.Fatalf("putKeepPrev unlinked f1 prematurely: %v", unlinked)
+	}
+	if c.bytes() != 220 {
+		t.Fatalf("bytes with prev frame = %d, want 220", c.bytes())
+	}
+
+	// Late load report for f1 must not unlink f1; load report for f2 settles f1.
+	c.settlePrev(key, f1)
+	if len(unlinked) != 0 {
+		t.Fatalf("settlePrev(f1) unexpectedly unlinked: %v", unlinked)
+	}
+	c.settlePrev(key, f2)
+	if !slices.Equal(unlinked, []string{f1}) || c.bytes() != 120 {
+		t.Fatalf("after settlePrev(f2): unlinked=%v bytes=%d, want [%s], 120", unlinked, c.bytes(), f1)
+	}
+
+	// Without settlePrev, frame 3 keeps f2 and frame 4 unlinks f2 while keeping f3.
+	f3 := c.nextPath("wxfile://usr", "nsgo-canvas-", ".png")
+	c.evictForReplace(key, 130, true)
+	c.putKeepPrev(key, f3, 130)
+	if len(unlinked) != 1 {
+		t.Fatalf("frame 3 unlinked f2 prematurely: %v", unlinked)
+	}
+	f4 := c.nextPath("wxfile://usr", "nsgo-canvas-", ".png")
+	c.evictForReplace(key, 140, true)
+	c.putKeepPrev(key, f4, 140)
+	if !slices.Equal(unlinked, []string{f1, f2}) || c.bytes() != 270 {
+		t.Fatalf("after frame 4: unlinked=%v bytes=%d, want [%s %s], 270", unlinked, c.bytes(), f1, f2)
+	}
+
+	// Deleting the canvas unlinks both f3 (prev) and f4 (active).
+	c.unpinView(9)
+	c.delete(key)
+	if c.len() != 0 || c.bytes() != 0 || !slices.Equal(unlinked, []string{f1, f2, f3, f4}) {
+		t.Fatalf("after delete: len=%d bytes=%d unlinked=%v", c.len(), c.bytes(), unlinked)
 	}
 }
