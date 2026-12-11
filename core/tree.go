@@ -1612,6 +1612,9 @@ func (t *Tree) discard(n *node) {
 	if n.text != nil {
 		n.text.release()
 	}
+	if n.web != nil {
+		t.endEvals(n, ErrWebViewClosed)
+	}
 	if n.input != nil {
 		n.input.measured.release()
 		n.input.sized.release()

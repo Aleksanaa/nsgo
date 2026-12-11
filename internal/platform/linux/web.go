@@ -287,6 +287,7 @@ const (
 	webkitAtEnd               = 1 // WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END
 	webkitUserStyle           = 0 // WEBKIT_USER_STYLE_LEVEL_USER
 	webkitLoadStarted         = 0
+	webkitLoadRedirected      = 1
 	webkitLoadCommitted       = 2
 	webkitLoadFinished        = 3
 	webkitNetworkCancelled    = 302 // WEBKIT_NETWORK_ERROR_CANCELLED
@@ -303,16 +304,6 @@ const (
 	gtkOverflowHidden         = 1
 )
 
-// webHandler is the name pages post to, as
-// window.webkit.messageHandlers.nsgo.
-const webHandler = "nsgo"
-
-// webBridge is the bridge of a page whose messages start with token. WebKitGTK tells no message's frame, and WebKit gives every frame of a page its handlers, so only the top frame's bridge, which keeps the token in a closure and the handler's postMessage as the page found it, gets the app's messages; a frame posting to the handler itself is dropped (webMessageCallback).
-func webBridge(token string) string {
-	return "(function () { var h = window.webkit.messageHandlers." + webHandler + ", send = h.postMessage.bind(h), t = " + driver.JSString(token) + "; " +
-		driver.WebBridge("function (d) { send(t + d); }") + " })();"
-}
-
 // webNoScroll keeps the top document from scrolling.
 const webNoScroll = "html, body { overflow: hidden !important; }"
 
@@ -321,11 +312,11 @@ const webNoScroll = "html, body { overflow: hidden !important; }"
 // widget is 0.
 type web struct {
 	hosted
-	widget        uintptr // WebKitWebView
-	session       uintptr // the ephemeral network session an Incognito page owns, released with it; 0 for the app's
-	content       uintptr // its WebKitUserContentManager
-	token         string  // what its top frame's messages start with (webBridge)
-	page          string  // the URI of the page last committed, which its messages report
+	widget        uintptr        // WebKitWebView
+	session       uintptr        // the ephemeral network session an Incognito page owns, released with it; 0 for the app's
+	content       uintptr        // its WebKitUserContentManager
+	bridge        webBridgeState // binds top-frame messages to the committed navigation generation and origin
+	page          string         // the URI of the page last committed, used by restore and navigation idle checks
 	config        driver.WebConfig
 	made          bool
 	failed        bool                         // the navigation failed; WebKit still finishes it
@@ -424,13 +415,7 @@ func (w *window) configureWeb(v *view, c *driver.WebConfig) {
 	scripts := first || c.InjectedJavaScript != old.InjectedJavaScript ||
 		c.InjectedJavaScriptBeforeContent != old.InjectedJavaScriptBeforeContent || c.Mobile != old.Mobile
 	if scripts {
-		webkitContentRemoveAllScripts(wv.content)
-		if c.Mobile {
-			addScriptIn(wv.content, driver.WebMobileScript(mobilePlatform, true), webkitAllFrames, webkitAtStart)
-		}
-		addScript(wv.content, webBridge(wv.token), webkitAtStart)
-		addScript(wv.content, c.InjectedJavaScriptBeforeContent, webkitAtStart)
-		addScript(wv.content, c.InjectedJavaScript, webkitAtEnd)
+		installWebScripts(wv)
 	}
 	if first || c.NoScroll != old.NoScroll {
 		// Wheels over a page that does not scroll go to the scroll views
@@ -509,6 +494,25 @@ func webPlaceholder() uintptr {
 	return label
 }
 
+func installWebScripts(wv *web) {
+	if wv == nil || wv.content == 0 {
+		return
+	}
+	webkitContentRemoveAllScripts(wv.content)
+	if wv.config.Mobile {
+		addScriptIn(wv.content, driver.WebMobileScript(mobilePlatform, true), webkitAllFrames, webkitAtStart)
+	}
+	addScript(wv.content, wv.bridge.script(), webkitAtStart)
+	addScript(wv.content, wv.config.InjectedJavaScriptBeforeContent, webkitAtStart)
+	addScript(wv.content, wv.config.InjectedJavaScript, webkitAtEnd)
+}
+
+func (wv *web) prepareNavigation() {
+	if wv.bridge.prepareHostNavigation() {
+		installWebScripts(wv)
+	}
+}
+
 func addScript(content uintptr, source string, at int32) {
 	addScriptIn(content, source, webkitTopFrame, at)
 }
@@ -542,9 +546,8 @@ func (w *window) makeWeb(v *view) {
 	}
 	wv.widget = gObjectNew(webkitWebViewGetType(), cstr("network-session"), session, uintptr(0))
 	wv.content = webkitWebViewGetUserContentManager(wv.widget)
-	var token [16]byte
-	fillWebRandom(token[:])
-	wv.token, wv.page = hex.EncodeToString(token[:])+":", ""
+	wv.bridge = newWebBridgeState(randomWebToken)
+	wv.page = ""
 	webPages[wv.widget] = webPage{window: w, view: v}
 	registerWebSchemes(wv)
 	webkitContentRegisterHandler(wv.content, cstr(webHandler), nil)
@@ -936,6 +939,7 @@ func (w *window) loadWeb(v *view) {
 	src := wv.source
 	switch {
 	case src.HTML != "":
+		wv.prepareNavigation()
 		wv.ownNavigation = true
 		if wv.htmlStart == nil && webkitBackForwardListGetCurrentItem(webkitWebViewGetBackForwardList(wv.widget)) == 0 {
 			saved := src
@@ -948,6 +952,7 @@ func (w *window) loadWeb(v *view) {
 		}
 		webkitWebViewLoadHTML(wv.widget, cstr(src.HTML), base)
 	case src.Src != "":
+		wv.prepareNavigation()
 		wv.htmlShown = false
 		wv.ownNavigation = true
 		if len(wv.config.Headers) == 0 {
@@ -986,6 +991,7 @@ func (w *window) webCommand(v *view, c driver.WebCommand, value string, data any
 			w.loadWeb(v)
 			return
 		}
+		v.web.prepareNavigation()
 		v.web.ownNavigation, v.web.ownStep = v.web.ownPage, ""
 		webkitWebViewReload(page)
 	case driver.WebGoBack:
@@ -1240,6 +1246,9 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 		v.web.failed = false
 		// A selection read before the navigation is of a page going away.
 		v.web.speech = 0
+		if v.web.bridge.loadStarted() {
+			installWebScripts(v.web)
+		}
 		uri := goString(webkitWebViewGetURI(page))
 		// At load start the URI of a refused about: page can still name the page before it. The last navigation action being a refused about: one, a frame's perhaps, as WebKitGTK does not say, holds this start until the top level commits, so a refused page reports none.
 		v.web.startPending = v.web.config.Restricted && !v.web.ownNavigation &&
@@ -1250,6 +1259,10 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 		if !v.web.startPending && !v.web.uriPending {
 			w.navigated(v, true, driver.EventLoadStart)
 		}
+	case webkitLoadRedirected:
+		if v.web.bridge.loadRedirected() {
+			installWebScripts(v.web)
+		}
 	case webkitLoadCommitted:
 		uri := goString(webkitWebViewGetURI(page))
 		own, restoring := v.web.ownNavigation && (v.web.ownStep == "" || uri == v.web.ownStep), v.web.restoring
@@ -1259,6 +1272,7 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 		// An about: page has no response for webPolicyCallback to hold, and WebKit has made its document by the time the top level's load starts, so the top level's is held as it commits, load-changed being only the top level's: it posts nothing and reports no load, and the view goes back to the page before it.
 		if v.web.config.Restricted && !own && aboutScheme(uri) && !v.web.config.Navigable(uri) {
 			v.web.failed, v.web.refused = true, true
+			v.web.bridge.refuseCommit()
 			w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: driver.RefusedNavigation(uri), Navigation: &driver.WebNavigation{URL: uri}})
 			w.restore(v)
 			return
@@ -1283,8 +1297,13 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 		if restoring {
 			v.web.restored = time.Now()
 		}
-		// From here the view's URI is the page that posts; until a load commits, the page before it still does.
+		// Bind the committed URI to the active navigation generation and token,
+		// and rebind any BFCache-restored document in place.
 		v.web.page = uri
+		v.web.bridge.commit(uri)
+		if script := v.web.bridge.rebindScript(); script != "" {
+			evaluate(page, script)
+		}
 	case webkitLoadFinished:
 		if v.web.ownPage && !v.web.failed {
 			v.web.rememberHistory()
@@ -1332,6 +1351,7 @@ func webLoadFailedCallback(page uintptr, event uint32, uri, gerr uintptr, data u
 	v.web.failed = true
 	v.web.ownNavigation, v.web.ownStep = false, ""
 	v.web.aboutPending, v.web.startPending, v.web.uriPending = false, false, false
+	v.web.bridge.loadFailed()
 	if gerr != 0 {
 		e := (*gError)(cPointer(gerr))
 		// Stopped or replaced by another navigation: not errors.
@@ -1370,6 +1390,7 @@ func (w *window) restore(v *view) {
 	case v.web.ownPage:
 		w.loadWeb(v)
 	default:
+		v.web.prepareNavigation()
 		webkitWebViewLoadURI(page, cstr(prev))
 	}
 }
@@ -1384,7 +1405,13 @@ func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 
 	allowed := v.web.config.Navigable
 	switch kind {
 	case webkitResponse:
-		if !v.web.config.Restricted || !webkitResponseDecisionIsMainFrame(decision) {
+		if !webkitResponseDecisionIsMainFrame(decision) {
+			return 0
+		}
+		if v.web.bridge.mainFrameResponse() {
+			installWebScripts(v.web)
+		}
+		if !v.web.config.Restricted {
 			return 0
 		}
 		url = goString(webkitURIRequestGetURI(webkitResponseDecisionGetRequest(decision)))
@@ -1418,6 +1445,7 @@ func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 
 	if kind != webkitNewWindowAction {
 		// A refused load of the app's source neither commits nor fails, so the next navigation is not its.
 		v.web.ownNavigation, v.web.ownStep = false, ""
+		v.web.bridge.cancelNavigation()
 	}
 	webkitPolicyDecisionIgnore(decision)
 	w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: driver.RefusedNavigation(url),
@@ -1470,12 +1498,14 @@ func webMessageCallback(content, value uintptr, data uintptr) {
 	if p != 0 {
 		gFree(p)
 	}
-	text, ok := strings.CutPrefix(text, v.web.token)
-	if !ok || v.web.refused {
+	if v.web.refused {
 		return
 	}
-	// The page's top frame posted it: the page last committed, not one the view only started to load.
-	w.report(v, driver.Event{Kind: driver.EventMessage, ID: v.id, Text: text, Origin: driver.WebOrigin(v.web.page), URL: v.web.page, MainFrame: true})
+	payload, origin, pageURL, ok := v.web.bridge.accept(text)
+	if !ok {
+		return
+	}
+	w.report(v, driver.Event{Kind: driver.EventMessage, ID: v.id, Text: payload, Origin: origin, URL: pageURL, MainFrame: true})
 }
 
 func webMapCallback(page uintptr, data uintptr) {
@@ -1614,13 +1644,24 @@ func webScrollDecelerateCallback(controller uintptr, vx, vy float64, data uintpt
 	w.wheelDecelerate(gtkEventControllerGetCurrentEventState(controller), vx, vy, true)
 }
 
+// randomWebToken returns a 128-bit random hex token from /dev/urandom,
+// falling back to fallbackWebToken if /dev/urandom cannot be read.
+func randomWebToken() string {
+	var token [16]byte
+	if !fillWebRandom(token[:]) {
+		return fallbackWebToken()
+	}
+	return hex.EncodeToString(token[:])
+}
+
 // fillWebRandom fills dst from /dev/urandom without importing crypto/rand
 // (whose FIPS140 self-check init pulls SHA-3 and AES into every Linux binary).
-func fillWebRandom(dst []byte) {
+func fillWebRandom(dst []byte) bool {
 	f, err := os.Open("/dev/urandom")
 	if err != nil {
-		return
+		return false
 	}
 	defer f.Close()
-	_, _ = io.ReadFull(f, dst)
+	_, err = io.ReadFull(f, dst)
+	return err == nil
 }

@@ -1,6 +1,8 @@
 package core
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -8,6 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
@@ -150,10 +155,13 @@ type webNode struct {
 	// refused is the source Access refused last.
 	refused string
 	// evals are the Evaluates waiting for their pages' answers, by the
-	// marker their answers start with. The closure decodes raw with
-	// driver.WebEvaluateAnswer when err is nil, so encoding/json links
-	// only into apps that call Ref.Evaluate.
-	evals map[string]func(raw string, err error)
+	// marker their answers start with.
+	evals   map[string]*webEval
+	evalSeq uint64
+	// retiredEvals remembers markers of recently timed-out, cancelled or
+	// navigated-away evaluations so late page replies are swallowed rather
+	// than leaked to OnMessage or OnMessageFrom.
+	retiredEvals []string
 	// held is the button Ref.SendInput's last WebDown pressed and no WebUp has released.
 	held MouseButton
 }
@@ -339,7 +347,7 @@ func (t *Tree) dispatchWeb(n *node, ev driver.Event) {
 	switch ev.Kind {
 	case driver.EventLoadStart:
 		// The page that would answer is going.
-		t.endEvals(n, errWebPageLeft)
+		t.endEvals(n, ErrWebPageLeft)
 		call(wn.loadStart)
 	case driver.EventLoad:
 		call(wn.load)
@@ -532,46 +540,243 @@ func WebWheel(x, y, dx, dy Points) WebInput {
 	return WebInput{Kind: driver.WebInputWheel, Point: Point{X: x, Y: y}, Delta: Point{X: dx, Y: dy}}
 }
 
-// errWebPageLeft ends an Evaluate whose page left before it answered.
-var errWebPageLeft = errors.New("nsgo: the web view's page left before the script answered")
+// WebEvaluateTimeout is how long Ref.Evaluate waits for a script to answer
+// when no context deadline is provided.
+const WebEvaluateTimeout = 30 * time.Second
+
+var (
+	// ErrWebPageLeft ends a pending Ref.Evaluate when the web view navigates away
+	// before the script answers.
+	ErrWebPageLeft = errors.New("nsgo: the web view's page left before the script answered")
+
+	// ErrWebViewClosed ends a pending Ref.Evaluate when the web view is unmounted
+	// or closed before the script answers, or when Evaluate is called on an
+	// unmounted or closed ref.
+	ErrWebViewClosed = errors.New("nsgo: the web view closed before the script answered")
+
+	// ErrWebEvaluateTimeout ends a pending Ref.Evaluate when the script does not
+	// answer within WebEvaluateTimeout. It matches context.DeadlineExceeded via
+	// errors.Is.
+	ErrWebEvaluateTimeout error = fmt.Errorf("nsgo: the web view script did not answer in time: %w", context.DeadlineExceeded)
+
+	errWebNoJS = errors.New("nsgo: the web view runs no JavaScript")
+)
 
 // evalMarker starts a page's answer to an Evaluate, before its random
 // key, so no message of the page's own is taken for one. It is plain text:
 // a platform's bridge may read the message as a C string.
 const evalMarker = "nsgo-evaluate:"
 
-// Evaluate runs script in the web view's page, as an expression, and
-// calls done on the engine's goroutine, while the web view lives, with
-// its result as JSON, or the
-// error it threw: a promise it returns is awaited, undefined is null, and
-// what JSON cannot hold (a function, a cycle) is an error. The answer
-// comes through the page's channel to the app, as OnMessage's, on every
-// backend with web views. A page that leaves first ends it with an error,
-// as does a view with NoJavaScript, and a view that goes never answers.
+const maxRetiredEvals = 64
+
+type webEval struct {
+	t      *Tree
+	n      *node
+	marker string
+	seq    uint64
+	done   func(json string, err error)
+	// decode keeps driver.WebEvaluateAnswer referenced only from Evaluate paths,
+	// so encoding/json links only into apps that call Ref.Evaluate/EvaluateContext.
+	decode func(string) (string, error)
+
+	settled atomic.Bool
+
+	mu        sync.Mutex
+	stopTimer func() bool
+	stopCtx   func() bool
+}
+
+func (e *webEval) setStopTimer(stop func() bool) {
+	e.mu.Lock()
+	if e.settled.Load() {
+		e.mu.Unlock()
+		if stop != nil {
+			stop()
+		}
+		return
+	}
+	e.stopTimer = stop
+	e.mu.Unlock()
+}
+
+func (e *webEval) setStopCtx(stop func() bool) {
+	e.mu.Lock()
+	if e.settled.Load() {
+		e.mu.Unlock()
+		if stop != nil {
+			stop()
+		}
+		return
+	}
+	e.stopCtx = stop
+	e.mu.Unlock()
+}
+
+func (e *webEval) stopWatchers() {
+	e.mu.Lock()
+	stopTimer, stopCtx := e.stopTimer, e.stopCtx
+	e.stopTimer, e.stopCtx = nil, nil
+	e.mu.Unlock()
+	if stopTimer != nil {
+		stopTimer()
+	}
+	if stopCtx != nil {
+		stopCtx()
+	}
+}
+
+// failAsync settles e with err on the engine's goroutine from a timer,
+// context watcher or deferred commit path.
+func (e *webEval) failAsync(err error) {
+	if e.settled.Load() {
+		return
+	}
+	rt := e.t.rt
+	if rt != nil && rt.post != nil {
+		rt.post(func() { e.finish("", err) })
+		return
+	}
+	e.finish("", err)
+}
+
+// finish settles e on the engine's goroutine, invoking done at most once.
+func (e *webEval) finish(raw string, err error) {
+	if !e.settled.CompareAndSwap(false, true) {
+		return
+	}
+	e.stopWatchers()
+	n, wn := e.n, e.n.web
+	if wn != nil {
+		if wn.evals != nil {
+			if cur, ok := wn.evals[e.marker]; ok && cur == e {
+				delete(wn.evals, e.marker)
+				if len(wn.evals) == 0 {
+					wn.evals = nil
+					if !n.deleted {
+						e.t.touch(n)
+					}
+				}
+			}
+		}
+		if err != nil && !n.deleted {
+			wn.retireEval(e.marker)
+		}
+	}
+	if err == nil && e.decode != nil {
+		raw, err = e.decode(raw)
+	}
+	owner := n.owner
+	if owner == nil || owner.Disposed() {
+		owner = e.t.root
+	}
+	done := e.done
+	e.done = nil
+	e.t.within(owner, func() { done(raw, err) })
+}
+
+func (wn *webNode) retireEval(marker string) {
+	if len(wn.retiredEvals) >= maxRetiredEvals {
+		copy(wn.retiredEvals, wn.retiredEvals[1:])
+		wn.retiredEvals[len(wn.retiredEvals)-1] = marker
+		return
+	}
+	wn.retiredEvals = append(wn.retiredEvals, marker)
+}
+
+func (wn *webNode) consumeRetiredEval(marker string) bool {
+	if i := slices.Index(wn.retiredEvals, marker); i >= 0 {
+		wn.retiredEvals = slices.Delete(wn.retiredEvals, i, i+1)
+		return true
+	}
+	return false
+}
+
+// Evaluate runs script in the web view's page, as an expression, and calls
+// done exactly once on the engine's goroutine with its result as JSON or an
+// error: a promise it returns is awaited, undefined is null, and what JSON
+// cannot hold (a function, a cycle) is an error. The answer comes through the
+// page's channel to the app, as OnMessage's, on every backend with web views.
+// Evaluate settles with an error if the target lacks web views
+// (errors.ErrUnsupported), if NoJavaScript is set, if the page navigates away
+// (ErrWebPageLeft), if the web view closes or unmounts (ErrWebViewClosed), or
+// if no answer arrives within WebEvaluateTimeout (ErrWebEvaluateTimeout).
+// Use EvaluateContext for explicit cancellation or a custom deadline.
 func (r *Ref) Evaluate(script string, done func(json string, err error)) {
-	if r.n == nil || r.n.deleted || r.n.web == nil {
+	r.EvaluateContext(context.Background(), script, done)
+}
+
+// EvaluateContext is Evaluate bounded by ctx. When ctx is cancelled or its
+// deadline expires before the page answers, done is called once with ctx.Err()
+// and any late reply is ignored. When ctx has no deadline, WebEvaluateTimeout
+// bounds the wait so a vanished bridge or never-resolving Promise cannot hang
+// indefinitely.
+func (r *Ref) EvaluateContext(ctx context.Context, script string, done func(json string, err error)) {
+	if done == nil {
+		return
+	}
+	if r == nil || r.n == nil || r.n.deleted {
+		done("", ErrWebViewClosed)
+		return
+	}
+	if r.n.web == nil {
 		done("", errors.New("nsgo: Evaluate on no web view"))
 		return
 	}
 	n, wn := r.n, r.n.web
-	if wn.config.NoJavaScript {
-		done("", errors.New("nsgo: the web view runs no JavaScript"))
+	if n.owner == nil || n.owner.Disposed() {
+		done("", ErrWebViewClosed)
 		return
 	}
+	if ctx != nil && ctx.Err() != nil {
+		done("", ctx.Err())
+		return
+	}
+	if wn.config.NoJavaScript {
+		done("", errWebNoJS)
+		return
+	}
+	if !Untracked(n.owner, n.owner.Env().HasWebView) {
+		done("", fmt.Errorf("nsgo: web views are not supported on this platform: %w", errors.ErrUnsupported))
+		return
+	}
+
 	marker := fmt.Sprintf("%s%016x%016x:", evalMarker, rand.Uint64(), rand.Uint64())
+	wn.evalSeq++
+	ev := &webEval{
+		t:      r.t,
+		n:      n,
+		marker: marker,
+		seq:    wn.evalSeq,
+		done:   done,
+		decode: driver.WebEvaluateAnswer,
+	}
 	if wn.evals == nil {
-		wn.evals = map[string]func(string, error){}
+		wn.evals = map[string]*webEval{}
 		r.t.touch(n)
 	}
-	t := r.t
-	wn.evals[marker] = func(raw string, err error) {
-		if err == nil {
-			raw, err = driver.WebEvaluateAnswer(raw)
-		}
-		if !n.owner.Disposed() {
-			t.within(n.owner, func() { done(raw, err) })
+	wn.evals[marker] = ev
+
+	hasDeadline := false
+	if ctx != nil {
+		_, hasDeadline = ctx.Deadline()
+		if ctx.Done() != nil {
+			stopCtx := context.AfterFunc(ctx, func() {
+				err := ctx.Err()
+				if err == nil {
+					err = context.Canceled
+				}
+				ev.failAsync(err)
+			})
+			ev.setStopCtx(stopCtx)
 		}
 	}
+	if !hasDeadline && r.t != nil && r.t.rt != nil && r.t.rt.clock != nil {
+		stopTimer := r.t.rt.clock.AfterFunc(WebEvaluateTimeout, func() {
+			ev.failAsync(ErrWebEvaluateTimeout)
+		})
+		ev.setStopTimer(stopTimer)
+	}
+
 	r.webCommand(driver.WebInjectJavaScript, driver.WebEvaluateScript(script, marker))
 }
 
@@ -608,10 +813,11 @@ func (r *Ref) Snapshot(opts WebSnapshot, done func(png []byte, err error)) {
 }
 
 // answerEval hands a page's answer to the Evaluate it is for, and
-// reports whether text was one.
+// reports whether text was an evaluation reply (including a late reply for a
+// retired evaluation, which is swallowed rather than passed to OnMessage).
 func (t *Tree) answerEval(n *node, text string) bool {
 	wn := n.web
-	if len(wn.evals) == 0 || !strings.HasPrefix(text, evalMarker) {
+	if (len(wn.evals) == 0 && len(wn.retiredEvals) == 0) || !strings.HasPrefix(text, evalMarker) {
 		return false
 	}
 	i := strings.IndexByte(text[len(evalMarker):], ':')
@@ -619,28 +825,50 @@ func (t *Tree) answerEval(n *node, text string) bool {
 		return false
 	}
 	marker := text[:len(evalMarker)+i+1]
-	done, ok := wn.evals[marker]
-	if !ok {
-		return false
+	if ev, ok := wn.evals[marker]; ok {
+		ev.finish(text[len(marker):], nil)
+		return true
 	}
-	delete(wn.evals, marker)
-	if len(wn.evals) == 0 {
-		wn.evals = nil
-		t.touch(n)
-	}
-	done(text[len(marker):], nil)
-	return true
+	return wn.consumeRetiredEval(marker)
 }
 
-// endEvals ends the Evaluates n waits for with err.
+// endEvals ends the Evaluates n waits for with err, in call order.
 func (t *Tree) endEvals(n *node, err error) {
-	evals := n.web.evals
-	if len(evals) == 0 {
+	wn := n.web
+	if wn == nil || len(wn.evals) == 0 {
 		return
 	}
-	n.web.evals = nil
-	t.touch(n)
-	for _, done := range evals {
-		done("", err)
+	pending := make([]*webEval, 0, len(wn.evals))
+	for _, ev := range wn.evals {
+		pending = append(pending, ev)
+	}
+	slices.SortFunc(pending, func(a, b *webEval) int {
+		return cmp.Compare(a.seq, b.seq)
+	})
+	wn.evals = nil
+	if !n.deleted {
+		t.touch(n)
+	}
+	for _, ev := range pending {
+		ev.finish("", err)
+	}
+}
+
+// endEvalsDeferred schedules pending Evaluates on n to fail with err on the
+// next engine turn, safe to invoke during Commit.
+func (t *Tree) endEvalsDeferred(n *node, err error) {
+	wn := n.web
+	if wn == nil || len(wn.evals) == 0 {
+		return
+	}
+	pending := make([]*webEval, 0, len(wn.evals))
+	for _, ev := range wn.evals {
+		pending = append(pending, ev)
+	}
+	slices.SortFunc(pending, func(a, b *webEval) int {
+		return cmp.Compare(a.seq, b.seq)
+	})
+	for _, ev := range pending {
+		ev.failAsync(err)
 	}
 }

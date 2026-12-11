@@ -1,6 +1,8 @@
 package core
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -561,5 +563,238 @@ func TestWebViewDownloadConfigAndDispatch(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("dispatched downloads = %+v, want %+v", got, want)
+	}
+}
+
+func extractEvalMarker(t *testing.T, batch *driver.MountBatch) string {
+	t.Helper()
+	if batch == nil {
+		t.Fatal("expected mount batch with WebInjectJavaScript, got nil")
+	}
+	for _, it := range batch.Items {
+		if it.Kind == driver.ItemWebCommand && it.WebCommand == driver.WebInjectJavaScript {
+			if marker, ok := driver.WebEvaluateMarker(it.Value); ok {
+				return marker
+			}
+		}
+	}
+	t.Fatalf("no WebEvaluateScript command in batch %+v", batch.Items)
+	return ""
+}
+
+func TestWebEvaluateTimeoutAndLateReplySwallowed(t *testing.T) {
+	var ref Ref
+	var leaked []string
+	var leakedFrom []WebMessage
+	h := newHost(t, Size{Width: 100, Height: 100}, func(*Scope) Node {
+		return WebView{
+			Ref:           &ref,
+			TestID:        "web",
+			Source:        WebHTML("<p>hi</p>", ""),
+			OnMessage:     func(s string) { leaked = append(leaked, s) },
+			OnMessageFrom: func(m WebMessage) { leakedFrom = append(leakedFrom, m) },
+		}
+	})
+	h.tree.SetEnvironment(Environment{HasWebView: true})
+	h.commit()
+	id := h.find("web").id
+
+	var calls int
+	var gotErr error
+	ref.Evaluate("new Promise(() => {})", func(_ string, err error) {
+		calls++
+		gotErr = err
+	})
+	marker := extractEvalMarker(t, h.commit())
+
+	// Just before WebEvaluateTimeout, the eval is still pending.
+	h.clock.Advance(WebEvaluateTimeout - time.Millisecond)
+	h.drain()
+	if calls != 0 {
+		t.Fatalf("Evaluate settled early: calls=%d err=%v", calls, gotErr)
+	}
+
+	// Advancing to WebEvaluateTimeout settles once with ErrWebEvaluateTimeout (matching context.DeadlineExceeded).
+	h.clock.Advance(time.Millisecond)
+	h.drain()
+	if calls != 1 || !errors.Is(gotErr, ErrWebEvaluateTimeout) || !errors.Is(gotErr, context.DeadlineExceeded) {
+		t.Fatalf("Evaluate timeout: calls=%d err=%v, want 1 call matching ErrWebEvaluateTimeout & DeadlineExceeded", calls, gotErr)
+	}
+
+	// A late reply arriving after timeout must NOT invoke done again and must NOT leak to OnMessage/OnMessageFrom.
+	h.tree.Dispatch(driver.Event{
+		Kind:      driver.EventMessage,
+		ID:        id,
+		Text:      marker + `{"json":"\"late\""}`,
+		Origin:    "null",
+		URL:       "about:blank",
+		MainFrame: true,
+	})
+	h.drain()
+	if calls != 1 {
+		t.Fatalf("late reply re-invoked done: calls=%d, want 1", calls)
+	}
+	if len(leaked) != 0 || len(leakedFrom) != 0 {
+		t.Fatalf("late eval reply leaked to message handlers: OnMessage=%q OnMessageFrom=%+v", leaked, leakedFrom)
+	}
+}
+
+func TestWebEvaluateContextCancelDeadlineAndLateReply(t *testing.T) {
+	var ref Ref
+	var leaked []string
+	h := newHost(t, Size{Width: 100, Height: 100}, func(*Scope) Node {
+		return WebView{
+			Ref:       &ref,
+			TestID:    "web",
+			Source:    WebHTML("<p>hi</p>", ""),
+			OnMessage: func(s string) { leaked = append(leaked, s) },
+		}
+	})
+	h.tree.SetEnvironment(Environment{HasWebView: true})
+	h.commit()
+	id := h.find("web").id
+
+	// Explicit cancellation settles once with context.Canceled and swallows late reply.
+	ctx, cancel := context.WithCancel(context.Background())
+	var calls int
+	var gotErr error
+	ref.EvaluateContext(ctx, "vanishedBridge()", func(_ string, err error) {
+		calls++
+		gotErr = err
+	})
+	marker := extractEvalMarker(t, h.commit())
+	cancel()
+	// Wait briefly for context.AfterFunc goroutine to enqueue post.
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		h.drain()
+		if calls > 0 {
+			break
+		}
+	}
+	if calls != 1 || !errors.Is(gotErr, context.Canceled) {
+		t.Fatalf("cancelled EvaluateContext: calls=%d err=%v, want 1 call with context.Canceled", calls, gotErr)
+	}
+	// Late reply after cancellation is swallowed.
+	h.tree.Dispatch(driver.Event{
+		Kind:      driver.EventMessage,
+		ID:        id,
+		Text:      marker + `{"json":"42"}`,
+		Origin:    "null",
+		URL:       "about:blank",
+		MainFrame: true,
+	})
+	h.drain()
+	if calls != 1 || len(leaked) != 0 {
+		t.Fatalf("late reply after cancel: calls=%d leaked=%q", calls, leaked)
+	}
+
+	// Custom context deadline longer than WebEvaluateTimeout is NOT cut short by default timer.
+	longCtx, longCancel := context.WithTimeout(context.Background(), 2*WebEvaluateTimeout)
+	defer longCancel()
+	var longCalls int
+	var longRes string
+	var longErr error
+	ref.EvaluateContext(longCtx, "longTask()", func(res string, err error) {
+		longCalls++
+		longRes, longErr = res, err
+	})
+	longMarker := extractEvalMarker(t, h.commit())
+	h.clock.Advance(WebEvaluateTimeout + time.Second)
+	h.drain()
+	if longCalls != 0 {
+		t.Fatalf("EvaluateContext with explicit deadline was cut short by default timer: calls=%d err=%v", longCalls, longErr)
+	}
+	h.tree.Dispatch(driver.Event{
+		Kind:      driver.EventMessage,
+		ID:        id,
+		Text:      longMarker + `{"json":"\"done\""}`,
+		Origin:    "null",
+		URL:       "about:blank",
+		MainFrame: true,
+	})
+	if longCalls != 1 || longErr != nil || longRes != `"done"` {
+		t.Fatalf("long EvaluateContext reply: calls=%d res=%q err=%v", longCalls, longRes, longErr)
+	}
+}
+
+func TestWebEvaluateDisposalNavigationAndUnsupportedUpfront(t *testing.T) {
+	// 1. !HasWebView() fails upfront without queuing WebInjectJavaScript.
+	var noWebRef Ref
+	hNoWeb := newHost(t, Size{Width: 100, Height: 100}, func(*Scope) Node {
+		return WebView{Ref: &noWebRef, TestID: "web", Source: WebHTML("<p>hi</p>", "")}
+	})
+	hNoWeb.commit()
+	var noWebCalls int
+	var noWebErr error
+	noWebRef.Evaluate("1+1", func(_ string, err error) {
+		noWebCalls++
+		noWebErr = err
+	})
+	if noWebCalls != 1 || !errors.Is(noWebErr, errors.ErrUnsupported) {
+		t.Fatalf("Evaluate without HasWebView: calls=%d err=%v, want 1 call with ErrUnsupported", noWebCalls, noWebErr)
+	}
+	if b := hNoWeb.commit(); b != nil && len(b.Items) != 0 {
+		t.Fatalf("Evaluate without HasWebView queued commands: %+v", b.Items)
+	}
+	// nil done does not panic.
+	noWebRef.Evaluate("1+1", nil)
+	noWebRef.EvaluateContext(context.Background(), "1+1", nil)
+
+	// 2. Root/window disposal settles all pending evals in call order with ErrWebViewClosed, once.
+	var ref Ref
+	h := newHost(t, Size{Width: 100, Height: 100}, func(*Scope) Node {
+		return WebView{Ref: &ref, TestID: "web", Source: WebHTML("<p>hi</p>", "")}
+	})
+	h.tree.SetEnvironment(Environment{HasWebView: true})
+	h.commit()
+
+	var order []int
+	var errs []error
+	for i := 1; i <= 3; i++ {
+		idx := i
+		ref.Evaluate("pending()", func(_ string, err error) {
+			order = append(order, idx)
+			errs = append(errs, err)
+		})
+	}
+	h.commit()
+	h.root.Dispose()
+	// Advancing clock after disposal must not re-fire timers or invoke callbacks again.
+	h.clock.Advance(2 * WebEvaluateTimeout)
+	h.drain()
+	if !slices.Equal(order, []int{1, 2, 3}) {
+		t.Fatalf("disposal order = %v, want [1 2 3]", order)
+	}
+	for i, err := range errs {
+		if !errors.Is(err, ErrWebViewClosed) {
+			t.Fatalf("disposal err[%d] = %v, want ErrWebViewClosed", i, err)
+		}
+	}
+
+	// 3. SourceFunc change settles pending evals with ErrWebPageLeft even without EventLoadStart.
+	var srcRef Ref
+	var src *Signal[WebSource]
+	hSrc := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		src = NewSignal(cx, WebHTML("<p>one</p>", ""))
+		return WebView{Ref: &srcRef, TestID: "web", SourceFunc: src.Get}
+	})
+	hSrc.tree.SetEnvironment(Environment{HasWebView: true})
+	hSrc.commit()
+
+	var srcCalls int
+	var srcErr error
+	srcRef.Evaluate("pending()", func(_ string, err error) {
+		srcCalls++
+		srcErr = err
+	})
+	hSrc.commit()
+	src.Set(WebHTML("<p>two</p>", ""))
+	hSrc.commit()
+	hSrc.drain()
+	// Even if EventLoadStart arrives after commit, done is still called only once.
+	hSrc.tree.Dispatch(driver.Event{Kind: driver.EventLoadStart, ID: hSrc.find("web").id})
+	hSrc.drain()
+	if srcCalls != 1 || !errors.Is(srcErr, ErrWebPageLeft) {
+		t.Fatalf("SourceFunc change: calls=%d err=%v, want 1 call with ErrWebPageLeft", srcCalls, srcErr)
 	}
 }

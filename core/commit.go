@@ -1392,6 +1392,15 @@ func (t *Tree) emitParts(n *node) bool {
 		}
 		c.Source = driver.ResolveWebSource(c.Source)
 		if first || !sameWebConfig(c, wn.sent) {
+			if !first {
+				if c.NoJavaScript && !wn.sent.NoJavaScript {
+					t.endEvalsDeferred(n, errWebNoJS)
+				} else if c.Source != wn.sent.Source || c.InjectedJavaScript != wn.sent.InjectedJavaScript ||
+					c.InjectedJavaScriptBeforeContent != wn.sent.InjectedJavaScriptBeforeContent ||
+					c.Mobile != wn.sent.Mobile || !maps.Equal(c.Headers, wn.sent.Headers) {
+					t.endEvalsDeferred(n, ErrWebPageLeft)
+				}
+			}
 			wn.sent = c
 			add(driver.MountItem{Kind: driver.ItemWeb, ID: n.id, Payload: &c})
 		}
