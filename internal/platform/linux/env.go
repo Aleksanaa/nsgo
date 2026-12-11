@@ -948,6 +948,7 @@ func openGSettingsLocked(schema string) uintptr {
 	}
 	return gSettingsNew(cstr(schema))
 }
+
 // gnomeClockFormat is GNOME's clock-format setting, "" where its schema
 // is not installed.
 func gnomeClockFormat() string {

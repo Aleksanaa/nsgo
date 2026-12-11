@@ -49,7 +49,7 @@ func (w *window) withFileChooser(refuse func(why string), show, portal func()) {
 	go func() {
 		usesPortal := fileChooserUsesPortal()
 		w.post(func() {
-			if w.closing {
+			if w.closing.Load() {
 				return
 			}
 			if usesPortal {
@@ -86,7 +86,10 @@ func (w *window) choosePortalFiles(method, title string, options func(token stri
 	w.fileChoices = append(w.fileChoices, c)
 	appID := w.appID
 	w.withPortalParent(func(parent string) {
-		portalQueue() <- func() {
+		if c.ended {
+			return
+		}
+		if !portalQueue().enqueue(func() {
 			bus := portalBus(appID)
 			w.post(func() {
 				if c.ended {
@@ -109,7 +112,7 @@ func (w *window) choosePortalFiles(method, title string, options func(token stri
 					return
 				}
 				awaited, opts := c.request, options(token)
-				portalQueue() <- func() {
+				if !portalQueue().enqueue(func() {
 					reply := portalCall(bus, globalShortcutPath, fileChooserPortalIface, method,
 						gVariantNewString(cstr(parent)), gVariantNewString(cstr(title)), portalVariant("a{sv}", opts))
 					request := ""
@@ -136,8 +139,12 @@ func (w *window) choosePortalFiles(method, title string, options func(token stri
 							w.endFileChoice(c, nil, driver.NoFileChooser)
 						}
 					})
+				}) {
+					w.endFileChoice(c, nil, driver.NoFileChooser)
 				}
 			})
+		}) {
+			w.endFileChoice(c, nil, driver.NoFileChooser)
 		}
 	})
 }
@@ -211,7 +218,7 @@ func (w *window) endFileChoice(c *portalFileChoice, paths []string, why string) 
 			break
 		}
 	}
-	if !w.closing && w.engine != nil {
+	if !w.closing.Load() && w.engine != nil {
 		c.done(paths, why)
 	}
 }
@@ -226,7 +233,7 @@ func (w *window) closeFileChoices() {
 			c.sub = 0
 		}
 		if bus, path := c.bus, c.request; bus != 0 && path != "" {
-			portalQueue() <- func() { gVariantUnrefNonZero(portalCall(bus, path, globalRequestIface, "Close")) }
+			portalQueue().enqueue(func() { gVariantUnrefNonZero(portalCall(bus, path, globalRequestIface, "Close")) })
 		}
 	}
 	w.fileChoices = nil
@@ -367,8 +374,12 @@ func (w *window) portalPickDirectories(r driver.DirectoriesRequest, id uint32) {
 // it there off the main thread, checking a preflight once as a one-shot
 // chooser does.
 func (w *window) portalSaveFile(r driver.SaveRequest, id uint32) {
+	var extra []string
+	if r.Name != "" {
+		extra = append(extra, "'current_name': <"+portalQuote(r.Name)+">")
+	}
 	w.choosePortalFiles("SaveFile", "", func(token string) string {
-		return portalChooserOptions(token, "", r.Start, "'current_name': <"+portalQuote(r.Name)+">")
+		return portalChooserOptions(token, "", r.Start, extra...)
 	}, func(paths []string, why string) {
 		if len(paths) == 0 {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: why})

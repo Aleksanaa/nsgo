@@ -1213,3 +1213,13 @@ func TestEnvironmentWindowWorkspaces(t *testing.T) {
 		t.Fatalf("CanSetWindowWorkspaces = %v", seen)
 	}
 }
+
+func TestFilesErrorNoFileChooser(t *testing.T) {
+	err := filesError(driver.NoFileChooser)
+	if !errors.Is(err, ErrNoFileChooser) || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("filesError(NoFileChooser) = %v, want ErrNoFileChooser wrapping ErrUnsupported", err)
+	}
+	if other := filesError("disk full"); errors.Is(other, ErrNoFileChooser) || other.Error() != "disk full" {
+		t.Fatalf("filesError(other) = %v, want plain error", other)
+	}
+}
