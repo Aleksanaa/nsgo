@@ -2,10 +2,14 @@ package dev.oneo.nsgo;
 
 import android.app.Activity;
 import android.util.Base64;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -17,16 +21,63 @@ final class CloudStorage {
         void report(byte[] json);
     }
 
+    private interface SnapshotReadHandler {
+        void onData(byte[] bytes) throws Exception;
+
+        void onNotFound();
+
+        void onError(String code, String detail);
+
+        void onConflict();
+    }
+
+    private interface KvTask {
+        void run(Runnable onDone) throws Exception;
+    }
+
+    private static final class PendingConflict {
+        final String uniqueName;
+        final Object resolutionContents;
+
+        PendingConflict(String uniqueName, Object resolutionContents) {
+            this.uniqueName = uniqueName;
+            this.resolutionContents = resolutionContents;
+        }
+    }
+
     private static final String PLAY_GAMES_CLASS = "com.google.android.gms.games.PlayGames";
     private static final String METADATA_CHANGE_BUILDER =
             "com.google.android.gms.games.snapshot.SnapshotMetadataChange$Builder";
+    private static final String ON_COMPLETE_LISTENER_CLASS =
+            "com.google.android.gms.tasks.OnCompleteListener";
     private static final String KV_SNAPSHOT = "__nsgo_cloud_kv__";
+
+    // CommonStatusCodes / GamesClientStatusCodes values mapped to package cloud errors.
+    private static final int STATUS_SIGN_IN_REQUIRED = 4;
+    private static final int STATUS_NETWORK_ERROR = 7;
+    private static final int STATUS_TIMEOUT = 15;
+    private static final int STATUS_CANCELED = 16;
+    private static final int STATUS_API_NOT_CONNECTED = 17;
+    private static final int LEGACY_STATUS_SNAPSHOT_NOT_FOUND = 4000;
+    private static final int STATUS_CLIENT_RECONNECT_REQUIRED = 26502;
+    private static final int STATUS_NETWORK_ERROR_OPERATION_FAILED = 26504;
+    private static final int STATUS_NETWORK_ERROR_NO_DATA = 26507;
+    private static final int STATUS_SNAPSHOT_NOT_FOUND = 26570;
+    private static final int STATUS_SNAPSHOT_FOLDER_UNAVAILABLE = 26575;
+
+    private static final Runnable NOOP = () -> {};
 
     /** Whether the last probe found Play Games signed in, which the environment's second capability byte carries (bit 128). */
     static volatile boolean signedIn;
 
-    /** Pending conflict handles keyed by conflict ID while Go resolves a conflict. */
-    private static final Map<String, Object> pendingConflicts = new ConcurrentHashMap<>();
+    /** Pending conflict resolution handles keyed by conflict ID while Go resolves a conflict. */
+    private static final Map<String, PendingConflict> pendingConflicts = new ConcurrentHashMap<>();
+
+    /** Single-flight FIFO queue serializing all operations that touch KV_SNAPSHOT. */
+    private static final Object kvLock = new Object();
+    private static final ArrayDeque<Runnable> kvQueue = new ArrayDeque<>();
+    private static boolean kvInFlight;
+    private static boolean kvDraining;
 
     /** Reports whether the Play Games v2 runtime classes are present on the classpath. */
     static boolean isSdkPresent() {
@@ -51,12 +102,11 @@ final class CloudStorage {
             Object task = signInClient.getClass().getMethod("isAuthenticated").invoke(signInClient);
             addCompleteListener(task, completedTask -> {
                 try {
-                    boolean successful = (Boolean) completedTask.getClass().getMethod("isSuccessful").invoke(completedTask);
-                    if (!successful) {
+                    if (!isTaskSuccessful(completedTask)) {
                         reportState(reporter, false);
                         return;
                     }
-                    Object result = completedTask.getClass().getMethod("getResult").invoke(completedTask);
+                    Object result = taskResult(completedTask);
                     boolean authed = result != null
                             && Boolean.TRUE.equals(result.getClass().getMethod("isAuthenticated").invoke(result));
                     reportState(reporter, authed);
@@ -85,45 +135,125 @@ final class CloudStorage {
                 replyError(reporter, id, "unavailable", "");
                 return;
             }
+            long reqId = id;
             switch (op) {
                 case "read_file":
-                    readSnapshot(client, id, cmd.optString("name"), reporter);
+                    readSnapshot(client, reqId, cmd.optString("name"), reporter);
                     break;
                 case "write_file": {
                     byte[] data = Base64.decode(cmd.optString("data"), Base64.DEFAULT);
-                    writeSnapshot(client, id, cmd.optString("name"), data, reporter);
+                    writeSnapshot(client, reqId, cmd.optString("name"), data, reporter);
                     break;
                 }
                 case "delete_file":
-                    deleteSnapshot(client, id, cmd.optString("name"), reporter);
+                    deleteSnapshot(client, reqId, cmd.optString("name"), reporter);
                     break;
                 case "list_files":
-                    listSnapshots(client, id, reporter);
+                    listSnapshots(client, reqId, reporter);
                     break;
-                case "get":
-                    readKv(client, id, cmd.optString("key"), reporter);
-                    break;
-                case "set": {
-                    byte[] val = Base64.decode(cmd.optString("data"), Base64.DEFAULT);
-                    writeKv(client, id, cmd.optString("key"), val, false, reporter);
+                case "get": {
+                    String key = cmd.optString("key");
+                    enqueueKv(reqId, reporter, onDone -> readKv(client, reqId, key, reporter, onDone));
                     break;
                 }
-                case "delete":
-                    writeKv(client, id, cmd.optString("key"), null, true, reporter);
+                case "set": {
+                    String key = cmd.optString("key");
+                    byte[] val = Base64.decode(cmd.optString("data"), Base64.DEFAULT);
+                    enqueueKv(reqId, reporter, onDone -> writeKv(client, reqId, key, val, false, reporter, onDone));
                     break;
+                }
+                case "delete": {
+                    String key = cmd.optString("key");
+                    enqueueKv(reqId, reporter, onDone -> writeKv(client, reqId, key, null, true, reporter, onDone));
+                    break;
+                }
                 case "keys":
-                    listKvKeys(client, id, reporter);
+                    enqueueKv(reqId, reporter, onDone -> listKvKeys(client, reqId, reporter, onDone));
                     break;
                 case "resolve": {
+                    String conflictId = cmd.optString("conflictId");
                     byte[] chosen = Base64.decode(cmd.optString("data"), Base64.DEFAULT);
-                    resolveConflict(client, id, cmd.optString("conflictId"), chosen, reporter);
+                    PendingConflict pending = pendingConflicts.get(conflictId);
+                    if (pending != null && KV_SNAPSHOT.equals(pending.uniqueName)) {
+                        enqueueKv(
+                                reqId,
+                                reporter,
+                                onDone -> resolveConflict(client, reqId, conflictId, chosen, reporter, onDone));
+                    } else {
+                        resolveConflict(client, reqId, conflictId, chosen, reporter, NOOP);
+                    }
                     break;
                 }
                 default:
-                    replyError(reporter, id, "unavailable", "unsupported op: " + op);
+                    replyError(reporter, reqId, "unavailable", "unsupported op: " + op);
             }
         } catch (Throwable t) {
-            replyError(reporter, id, "failed", t.getMessage() != null ? t.getMessage() : t.toString());
+            replyError(reporter, id, "failed", messageOf(t));
+        }
+    }
+
+    private static void enqueueKv(long id, Reporter reporter, KvTask task) {
+        synchronized (kvLock) {
+            kvQueue.addLast(() -> {
+                AtomicBoolean finished = new AtomicBoolean(false);
+                Runnable doneOnce = () -> {
+                    if (finished.compareAndSet(false, true)) {
+                        finishKv();
+                    }
+                };
+                try {
+                    task.run(doneOnce);
+                } catch (Throwable t) {
+                    replyError(reporter, id, "failed", messageOf(t));
+                    doneOnce.run();
+                }
+            });
+        }
+        drainKv();
+    }
+
+    private static void finishKv() {
+        synchronized (kvLock) {
+            kvInFlight = false;
+        }
+        drainKv();
+    }
+
+    private static void drainKv() {
+        synchronized (kvLock) {
+            if (kvDraining) {
+                return;
+            }
+            kvDraining = true;
+        }
+        try {
+            while (true) {
+                Runnable next;
+                synchronized (kvLock) {
+                    if (kvInFlight) {
+                        kvDraining = false;
+                        return;
+                    }
+                    next = kvQueue.pollFirst();
+                    if (next == null) {
+                        kvDraining = false;
+                        return;
+                    }
+                    kvInFlight = true;
+                }
+                try {
+                    next.run();
+                } catch (Throwable t) {
+                    synchronized (kvLock) {
+                        kvInFlight = false;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            synchronized (kvLock) {
+                kvDraining = false;
+            }
+            throw t;
         }
     }
 
@@ -137,37 +267,73 @@ final class CloudStorage {
         }
     }
 
-    private static void readSnapshot(Object client, long id, String name, Reporter reporter) throws Exception {
+    private static void openAndReadSnapshot(
+            Object client, long id, String name, Reporter reporter, SnapshotReadHandler handler) throws Exception {
         // SnapshotsClient.open(name, false) -> Task<DataOrConflict<Snapshot>>
         Method open = client.getClass().getMethod("open", String.class, boolean.class);
         Object task = open.invoke(client, name, false);
         addCompleteListener(task, completed -> {
             try {
-                if (!Boolean.TRUE.equals(completed.getClass().getMethod("isSuccessful").invoke(completed))) {
-                    replyError(reporter, id, "not_found", "");
+                if (!isTaskSuccessful(completed)) {
+                    if (isSnapshotNotFound(completed)) {
+                        handler.onNotFound();
+                        return;
+                    }
+                    handler.onError(errorCodeForTaskFailure(completed), taskErrorDetail(completed));
                     return;
                 }
-                Object doc = completed.getClass().getMethod("getResult").invoke(completed);
-                if (Boolean.TRUE.equals(doc.getClass().getMethod("isConflict").invoke(doc))) {
-                    Object conflict = doc.getClass().getMethod("getConflict").invoke(doc);
-                    reportSnapshotConflict(id, name, conflict, reporter);
+                Object doc = taskResult(completed);
+                if (doc == null) {
+                    handler.onNotFound();
                     return;
                 }
-                Object snapshot = doc.getClass().getMethod("getData").invoke(doc);
+                if (isConflict(doc)) {
+                    reportSnapshotConflict(client, id, name, getConflict(doc), reporter);
+                    handler.onConflict();
+                    return;
+                }
+                Object snapshot = getData(doc);
                 if (snapshot == null) {
-                    replyError(reporter, id, "not_found", "");
+                    handler.onNotFound();
                     return;
                 }
-                Object contents = snapshot.getClass().getMethod("getSnapshotContents").invoke(snapshot);
-                byte[] bytes = (byte[]) contents.getClass().getMethod("readFully").invoke(contents);
+                byte[] bytes;
+                try {
+                    Object contents = snapshot.getClass().getMethod("getSnapshotContents").invoke(snapshot);
+                    bytes = (byte[]) contents.getClass().getMethod("readFully").invoke(contents);
+                } finally {
+                    discardAndCloseQuietly(client, snapshot);
+                }
+                handler.onData(bytes != null ? bytes : new byte[0]);
+            } catch (Throwable t) {
+                handler.onError("failed", messageOf(t));
+            }
+        });
+    }
+
+    private static void readSnapshot(Object client, long id, String name, Reporter reporter) throws Exception {
+        openAndReadSnapshot(client, id, name, reporter, new SnapshotReadHandler() {
+            @Override
+            public void onData(byte[] bytes) throws Exception {
                 JSONObject r = new JSONObject();
                 r.put("type", "reply");
                 r.put("id", id);
-                r.put("data", Base64.encodeToString(bytes != null ? bytes : new byte[0], Base64.NO_WRAP));
+                r.put("data", Base64.encodeToString(bytes, Base64.NO_WRAP));
                 reporter.report(r.toString().getBytes(StandardCharsets.UTF_8));
-            } catch (Throwable t) {
-                replyError(reporter, id, "failed", String.valueOf(t.getMessage()));
             }
+
+            @Override
+            public void onNotFound() {
+                replyError(reporter, id, "not_found", "");
+            }
+
+            @Override
+            public void onError(String code, String detail) {
+                replyError(reporter, id, code, detail);
+            }
+
+            @Override
+            public void onConflict() {}
         });
     }
 
@@ -177,37 +343,50 @@ final class CloudStorage {
         Object task = open.invoke(client, name, true);
         addCompleteListener(task, completed -> {
             try {
-                if (!Boolean.TRUE.equals(completed.getClass().getMethod("isSuccessful").invoke(completed))) {
-                    replyError(reporter, id, "unavailable", "");
+                if (!isTaskSuccessful(completed)) {
+                    replyTaskError(reporter, id, completed);
                     return;
                 }
-                Object doc = completed.getClass().getMethod("getResult").invoke(completed);
-                if (Boolean.TRUE.equals(doc.getClass().getMethod("isConflict").invoke(doc))) {
-                    Object conflict = doc.getClass().getMethod("getConflict").invoke(doc);
-                    reportSnapshotConflict(id, name, conflict, reporter);
+                Object doc = taskResult(completed);
+                if (doc == null) {
+                    replyError(reporter, id, "unavailable", "snapshot open returned null");
                     return;
                 }
-                Object snapshot = doc.getClass().getMethod("getData").invoke(doc);
-                Object contents = snapshot.getClass().getMethod("getSnapshotContents").invoke(snapshot);
-                contents.getClass().getMethod("writeBytes", byte[].class).invoke(contents, (Object) data);
-                Object change = Class.forName(METADATA_CHANGE_BUILDER).getDeclaredConstructor().newInstance();
-                Object built = change.getClass().getMethod("build").invoke(change);
-                Method commit = findMethod(client.getClass(), "commitAndClose", 2);
-                Object commitTask = commit.invoke(client, snapshot, built);
-                addCompleteListener(commitTask, done -> {
-                    try {
-                        boolean ok = Boolean.TRUE.equals(done.getClass().getMethod("isSuccessful").invoke(done));
-                        if (!ok) {
-                            replyError(reporter, id, "failed", "commitAndClose failed");
-                            return;
+                if (isConflict(doc)) {
+                    reportSnapshotConflict(client, id, name, getConflict(doc), reporter);
+                    return;
+                }
+                Object snapshot = getData(doc);
+                if (snapshot == null) {
+                    replyError(reporter, id, "unavailable", "snapshot open returned null");
+                    return;
+                }
+                boolean committed = false;
+                try {
+                    Object contents = snapshot.getClass().getMethod("getSnapshotContents").invoke(snapshot);
+                    contents.getClass().getMethod("writeBytes", byte[].class).invoke(contents, (Object) data);
+                    Object built = buildMetadataChange();
+                    Method commit = findMethod(client.getClass(), "commitAndClose", 2);
+                    Object commitTask = commit.invoke(client, snapshot, built);
+                    committed = true;
+                    addCompleteListener(commitTask, done -> {
+                        try {
+                            if (!isTaskSuccessful(done)) {
+                                replyTaskError(reporter, id, done);
+                                return;
+                            }
+                            replyOk(reporter, id);
+                        } catch (Throwable t) {
+                            replyError(reporter, id, "failed", messageOf(t));
                         }
-                        replyOk(reporter, id);
-                    } catch (Throwable t) {
-                        replyError(reporter, id, "failed", String.valueOf(t.getMessage()));
+                    });
+                } finally {
+                    if (!committed) {
+                        discardAndCloseQuietly(client, snapshot);
                     }
-                });
+                }
             } catch (Throwable t) {
-                replyError(reporter, id, "failed", String.valueOf(t.getMessage()));
+                replyError(reporter, id, "failed", messageOf(t));
             }
         });
     }
@@ -217,22 +396,53 @@ final class CloudStorage {
         Object task = open.invoke(client, name, false);
         addCompleteListener(task, completed -> {
             try {
-                if (!Boolean.TRUE.equals(completed.getClass().getMethod("isSuccessful").invoke(completed))) {
+                if (!isTaskSuccessful(completed)) {
+                    if (isSnapshotNotFound(completed)) {
+                        replyOk(reporter, id);
+                        return;
+                    }
+                    replyTaskError(reporter, id, completed);
+                    return;
+                }
+                Object doc = taskResult(completed);
+                if (doc == null) {
                     replyOk(reporter, id);
                     return;
                 }
-                Object doc = completed.getClass().getMethod("getResult").invoke(completed);
-                Object snapshot = doc.getClass().getMethod("getData").invoke(doc);
+                if (isConflict(doc)) {
+                    reportSnapshotConflict(client, id, name, getConflict(doc), reporter);
+                    return;
+                }
+                Object snapshot = getData(doc);
                 if (snapshot == null) {
                     replyOk(reporter, id);
                     return;
                 }
-                Object meta = snapshot.getClass().getMethod("getMetadata").invoke(snapshot);
+                Object meta;
+                try {
+                    meta = snapshot.getClass().getMethod("getMetadata").invoke(snapshot);
+                } finally {
+                    discardAndCloseQuietly(client, snapshot);
+                }
                 Method del = findMethod(client.getClass(), "delete", 1);
                 Object delTask = del.invoke(client, meta);
-                addCompleteListener(delTask, done -> replyOk(reporter, id));
+                addCompleteListener(delTask, done -> {
+                    try {
+                        if (!isTaskSuccessful(done)) {
+                            if (isSnapshotNotFound(done)) {
+                                replyOk(reporter, id);
+                                return;
+                            }
+                            replyTaskError(reporter, id, done);
+                            return;
+                        }
+                        replyOk(reporter, id);
+                    } catch (Throwable t) {
+                        replyError(reporter, id, "failed", messageOf(t));
+                    }
+                });
             } catch (Throwable t) {
-                replyError(reporter, id, "failed", String.valueOf(t.getMessage()));
+                replyError(reporter, id, "failed", messageOf(t));
             }
         });
     }
@@ -242,24 +452,27 @@ final class CloudStorage {
         Object task = load.invoke(client, false);
         addCompleteListener(task, completed -> {
             try {
-                if (!Boolean.TRUE.equals(completed.getClass().getMethod("isSuccessful").invoke(completed))) {
-                    replyError(reporter, id, "unavailable", "");
+                if (!isTaskSuccessful(completed)) {
+                    replyTaskError(reporter, id, completed);
                     return;
                 }
-                Object annotated = completed.getClass().getMethod("getResult").invoke(completed);
-                Object buf = annotated.getClass().getMethod("get").invoke(annotated);
+                Object annotated = taskResult(completed);
+                Object buf = annotated != null ? annotated.getClass().getMethod("get").invoke(annotated) : null;
                 JSONArray files = new JSONArray();
                 if (buf != null) {
-                    int count = (Integer) buf.getClass().getMethod("getCount").invoke(buf);
-                    Method get = buf.getClass().getMethod("get", int.class);
-                    for (int i = 0; i < count; i++) {
-                        Object meta = get.invoke(buf, i);
-                        String uniqueName = (String) meta.getClass().getMethod("getUniqueName").invoke(meta);
-                        if (uniqueName != null && !KV_SNAPSHOT.equals(uniqueName)) {
-                            files.put(uniqueName);
+                    try {
+                        int count = (Integer) buf.getClass().getMethod("getCount").invoke(buf);
+                        Method get = buf.getClass().getMethod("get", int.class);
+                        for (int i = 0; i < count; i++) {
+                            Object meta = get.invoke(buf, i);
+                            String uniqueName = (String) meta.getClass().getMethod("getUniqueName").invoke(meta);
+                            if (uniqueName != null && !KV_SNAPSHOT.equals(uniqueName)) {
+                                files.put(uniqueName);
+                            }
                         }
+                    } finally {
+                        releaseQuietly(buf);
                     }
-                    buf.getClass().getMethod("release").invoke(buf);
                 }
                 JSONObject r = new JSONObject();
                 r.put("type", "reply");
@@ -267,112 +480,236 @@ final class CloudStorage {
                 r.put("files", files);
                 reporter.report(r.toString().getBytes(StandardCharsets.UTF_8));
             } catch (Throwable t) {
-                replyError(reporter, id, "failed", String.valueOf(t.getMessage()));
+                replyError(reporter, id, "failed", messageOf(t));
             }
         });
     }
 
-    private static void readKv(Object client, long id, String key, Reporter reporter) throws Exception {
-        readSnapshot(client, id, KV_SNAPSHOT, raw -> {
-            try {
-                JSONObject resp = new JSONObject(new String(raw, StandardCharsets.UTF_8));
-                if (resp.has("error") && !resp.optString("error").isEmpty()) {
-                    reporter.report(raw);
-                    return;
-                }
-                byte[] blob = Base64.decode(resp.optString("data"), Base64.DEFAULT);
-                JSONObject kv = blob.length > 0 ? new JSONObject(new String(blob, StandardCharsets.UTF_8)) : new JSONObject();
-                if (!kv.has(key)) {
-                    replyError(reporter, id, "not_found", "");
-                    return;
-                }
-                JSONObject r = new JSONObject();
-                r.put("type", "reply");
-                r.put("id", id);
-                r.put("data", kv.getString(key));
-                reporter.report(r.toString().getBytes(StandardCharsets.UTF_8));
-            } catch (Throwable t) {
-                replyError(reporter, id, "failed", String.valueOf(t.getMessage()));
-            }
-        });
-    }
-
-    private static void writeKv(Object client, long id, String key, byte[] value, boolean delete, Reporter reporter)
+    private static void readKv(Object client, long id, String key, Reporter reporter, Runnable onDone)
             throws Exception {
-        readSnapshot(client, id, KV_SNAPSHOT, raw -> {
-            try {
-                JSONObject resp = new JSONObject(new String(raw, StandardCharsets.UTF_8));
-                JSONObject kv = new JSONObject();
-                String err = resp.optString("error");
-                if (err.isEmpty()) {
-                    byte[] blob = Base64.decode(resp.optString("data"), Base64.DEFAULT);
-                    if (blob.length > 0) {
-                        kv = new JSONObject(new String(blob, StandardCharsets.UTF_8));
+        openAndReadSnapshot(client, id, KV_SNAPSHOT, reporter, new SnapshotReadHandler() {
+            @Override
+            public void onData(byte[] bytes) throws Exception {
+                try {
+                    JSONObject kv = bytes.length > 0
+                            ? new JSONObject(new String(bytes, StandardCharsets.UTF_8))
+                            : new JSONObject();
+                    if (!kv.has(key)) {
+                        replyError(reporter, id, "not_found", "");
+                        return;
                     }
-                } else if (!"not_found".equals(err)) {
-                    reporter.report(raw);
-                    return;
+                    JSONObject r = new JSONObject();
+                    r.put("type", "reply");
+                    r.put("id", id);
+                    r.put("data", kv.getString(key));
+                    reporter.report(r.toString().getBytes(StandardCharsets.UTF_8));
+                } finally {
+                    onDone.run();
                 }
-                if (delete) {
-                    kv.remove(key);
-                } else {
-                    kv.put(key, Base64.encodeToString(value != null ? value : new byte[0], Base64.NO_WRAP));
-                }
-                writeSnapshot(client, id, KV_SNAPSHOT, kv.toString().getBytes(StandardCharsets.UTF_8), reporter);
-            } catch (Throwable t) {
-                replyError(reporter, id, "failed", String.valueOf(t.getMessage()));
+            }
+
+            @Override
+            public void onNotFound() {
+                replyError(reporter, id, "not_found", "");
+                onDone.run();
+            }
+
+            @Override
+            public void onError(String code, String detail) {
+                replyError(reporter, id, code, detail);
+                onDone.run();
+            }
+
+            @Override
+            public void onConflict() {
+                onDone.run();
             }
         });
     }
 
-    private static void listKvKeys(Object client, long id, Reporter reporter) throws Exception {
-        readSnapshot(client, id, KV_SNAPSHOT, raw -> {
+    private static void writeKv(
+            Object client, long id, String key, byte[] value, boolean delete, Reporter reporter, Runnable onDone)
+            throws Exception {
+        Method open = client.getClass().getMethod("open", String.class, boolean.class);
+        Object task = open.invoke(client, KV_SNAPSHOT, !delete);
+        addCompleteListener(task, completed -> {
+            boolean handedOff = false;
             try {
-                JSONObject resp = new JSONObject(new String(raw, StandardCharsets.UTF_8));
-                JSONArray keys = new JSONArray();
-                String err = resp.optString("error");
-                if (err.isEmpty()) {
-                    byte[] blob = Base64.decode(resp.optString("data"), Base64.DEFAULT);
-                    if (blob.length > 0) {
-                        JSONObject kv = new JSONObject(new String(blob, StandardCharsets.UTF_8));
+                if (!isTaskSuccessful(completed)) {
+                    if (delete && isSnapshotNotFound(completed)) {
+                        replyOk(reporter, id);
+                        return;
+                    }
+                    replyTaskError(reporter, id, completed);
+                    return;
+                }
+                Object doc = taskResult(completed);
+                if (doc == null) {
+                    if (delete) {
+                        replyOk(reporter, id);
+                    } else {
+                        replyError(reporter, id, "unavailable", "snapshot open returned null");
+                    }
+                    return;
+                }
+                if (isConflict(doc)) {
+                    reportSnapshotConflict(client, id, KV_SNAPSHOT, getConflict(doc), reporter);
+                    return;
+                }
+                Object snapshot = getData(doc);
+                if (snapshot == null) {
+                    if (delete) {
+                        replyOk(reporter, id);
+                    } else {
+                        replyError(reporter, id, "unavailable", "snapshot open returned null");
+                    }
+                    return;
+                }
+                boolean closed = false;
+                try {
+                    Object contents = snapshot.getClass().getMethod("getSnapshotContents").invoke(snapshot);
+                    byte[] existing = (byte[]) contents.getClass().getMethod("readFully").invoke(contents);
+                    JSONObject kv = existing != null && existing.length > 0
+                            ? new JSONObject(new String(existing, StandardCharsets.UTF_8))
+                            : new JSONObject();
+                    if (delete) {
+                        if (!kv.has(key)) {
+                            discardAndCloseQuietly(client, snapshot);
+                            closed = true;
+                            replyOk(reporter, id);
+                            return;
+                        }
+                        kv.remove(key);
+                    } else {
+                        kv.put(key, Base64.encodeToString(value != null ? value : new byte[0], Base64.NO_WRAP));
+                    }
+                    contents.getClass()
+                            .getMethod("writeBytes", byte[].class)
+                            .invoke(contents, (Object) kv.toString().getBytes(StandardCharsets.UTF_8));
+                    Object built = buildMetadataChange();
+                    Method commit = findMethod(client.getClass(), "commitAndClose", 2);
+                    Object commitTask = commit.invoke(client, snapshot, built);
+                    closed = true;
+                    addCompleteListener(commitTask, done -> {
+                        try {
+                            if (!isTaskSuccessful(done)) {
+                                replyTaskError(reporter, id, done);
+                                return;
+                            }
+                            replyOk(reporter, id);
+                        } catch (Throwable t) {
+                            replyError(reporter, id, "failed", messageOf(t));
+                        } finally {
+                            onDone.run();
+                        }
+                    });
+                    handedOff = true;
+                } finally {
+                    if (!closed) {
+                        discardAndCloseQuietly(client, snapshot);
+                    }
+                }
+            } catch (Throwable t) {
+                replyError(reporter, id, "failed", messageOf(t));
+            } finally {
+                if (!handedOff) {
+                    onDone.run();
+                }
+            }
+        });
+    }
+
+    private static void listKvKeys(Object client, long id, Reporter reporter, Runnable onDone) throws Exception {
+        openAndReadSnapshot(client, id, KV_SNAPSHOT, reporter, new SnapshotReadHandler() {
+            @Override
+            public void onData(byte[] bytes) throws Exception {
+                try {
+                    JSONArray keys = new JSONArray();
+                    if (bytes.length > 0) {
+                        JSONObject kv = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
                         JSONArray names = kv.names();
-                        if (names != null) keys = names;
+                        if (names != null) {
+                            keys = names;
+                        }
                     }
-                } else if (!"not_found".equals(err)) {
-                    reporter.report(raw);
-                    return;
+                    JSONObject r = new JSONObject();
+                    r.put("type", "reply");
+                    r.put("id", id);
+                    r.put("keys", keys);
+                    reporter.report(r.toString().getBytes(StandardCharsets.UTF_8));
+                } finally {
+                    onDone.run();
                 }
-                JSONObject r = new JSONObject();
-                r.put("type", "reply");
-                r.put("id", id);
-                r.put("keys", keys);
-                reporter.report(r.toString().getBytes(StandardCharsets.UTF_8));
-            } catch (Throwable t) {
-                replyError(reporter, id, "failed", String.valueOf(t.getMessage()));
+            }
+
+            @Override
+            public void onNotFound() {
+                try {
+                    JSONObject r = new JSONObject();
+                    r.put("type", "reply");
+                    r.put("id", id);
+                    r.put("keys", new JSONArray());
+                    reporter.report(r.toString().getBytes(StandardCharsets.UTF_8));
+                } catch (Throwable t) {
+                    replyError(reporter, id, "failed", messageOf(t));
+                } finally {
+                    onDone.run();
+                }
+            }
+
+            @Override
+            public void onError(String code, String detail) {
+                replyError(reporter, id, code, detail);
+                onDone.run();
+            }
+
+            @Override
+            public void onConflict() {
+                onDone.run();
             }
         });
     }
 
-    private static void reportSnapshotConflict(long id, String name, Object conflict, Reporter reporter) throws Exception {
+    private static void reportSnapshotConflict(
+            Object client, long id, String name, Object conflict, Reporter reporter) throws Exception {
         String conflictId = (String) conflict.getClass().getMethod("getConflictId").invoke(conflict);
         Object localSnap = conflict.getClass().getMethod("getSnapshot").invoke(conflict);
         Object remoteSnap = conflict.getClass().getMethod("getConflictingSnapshot").invoke(conflict);
-        Object localContents = localSnap.getClass().getMethod("getSnapshotContents").invoke(localSnap);
-        Object remoteContents = remoteSnap.getClass().getMethod("getSnapshotContents").invoke(remoteSnap);
-        byte[] localBytes = (byte[]) localContents.getClass().getMethod("readFully").invoke(localContents);
-        byte[] remoteBytes = (byte[]) remoteContents.getClass().getMethod("readFully").invoke(remoteContents);
-        Object localMeta = localSnap.getClass().getMethod("getMetadata").invoke(localSnap);
-        Object remoteMeta = remoteSnap.getClass().getMethod("getMetadata").invoke(remoteSnap);
-        long localMs = (Long) localMeta.getClass().getMethod("getLastModifiedTimestamp").invoke(localMeta);
-        long remoteMs = (Long) remoteMeta.getClass().getMethod("getLastModifiedTimestamp").invoke(remoteMeta);
-        pendingConflicts.put(conflictId, conflict);
+        Object resolutionContents =
+                conflict.getClass().getMethod("getResolutionSnapshotContents").invoke(conflict);
+        byte[] localBytes;
+        byte[] remoteBytes;
+        long localMs;
+        long remoteMs;
+        String uniqueName = name;
+        try {
+            Object localContents = localSnap.getClass().getMethod("getSnapshotContents").invoke(localSnap);
+            Object remoteContents = remoteSnap.getClass().getMethod("getSnapshotContents").invoke(remoteSnap);
+            localBytes = (byte[]) localContents.getClass().getMethod("readFully").invoke(localContents);
+            remoteBytes = (byte[]) remoteContents.getClass().getMethod("readFully").invoke(remoteContents);
+            Object localMeta = localSnap.getClass().getMethod("getMetadata").invoke(localSnap);
+            Object remoteMeta = remoteSnap.getClass().getMethod("getMetadata").invoke(remoteSnap);
+            localMs = (Long) localMeta.getClass().getMethod("getLastModifiedTimestamp").invoke(localMeta);
+            remoteMs = (Long) remoteMeta.getClass().getMethod("getLastModifiedTimestamp").invoke(remoteMeta);
+            Object metaName = localMeta.getClass().getMethod("getUniqueName").invoke(localMeta);
+            if (metaName instanceof String && !((String) metaName).isEmpty()) {
+                uniqueName = (String) metaName;
+            }
+        } finally {
+            discardAndCloseQuietly(client, localSnap);
+            discardAndCloseQuietly(client, remoteSnap);
+        }
+        pendingConflicts.put(conflictId, new PendingConflict(uniqueName, resolutionContents));
+
+        String localB64 = Base64.encodeToString(localBytes != null ? localBytes : new byte[0], Base64.NO_WRAP);
+        String remoteB64 = Base64.encodeToString(remoteBytes != null ? remoteBytes : new byte[0], Base64.NO_WRAP);
 
         JSONObject c = new JSONObject();
         c.put("type", "conflict");
         c.put("conflictId", conflictId);
         c.put("name", name);
-        c.put("local", Base64.encodeToString(localBytes != null ? localBytes : new byte[0], Base64.NO_WRAP));
-        c.put("remote", Base64.encodeToString(remoteBytes != null ? remoteBytes : new byte[0], Base64.NO_WRAP));
+        c.put("local", localB64);
+        c.put("remote", remoteB64);
         c.put("localTimeMs", localMs);
         c.put("remoteTimeMs", remoteMs);
         reporter.report(c.toString().getBytes(StandardCharsets.UTF_8));
@@ -382,41 +719,215 @@ final class CloudStorage {
         r.put("id", id);
         r.put("error", "conflict");
         r.put("name", name);
-        r.put("local", Base64.encodeToString(localBytes != null ? localBytes : new byte[0], Base64.NO_WRAP));
-        r.put("remote", Base64.encodeToString(remoteBytes != null ? remoteBytes : new byte[0], Base64.NO_WRAP));
+        r.put("local", localB64);
+        r.put("remote", remoteB64);
         r.put("localTimeMs", localMs);
         r.put("remoteTimeMs", remoteMs);
         reporter.report(r.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void resolveConflict(Object client, long id, String conflictId, byte[] chosen, Reporter reporter)
+    private static void resolveConflict(
+            Object client, long id, String conflictId, byte[] chosen, Reporter reporter, Runnable onDone)
             throws Exception {
-        Object conflict = pendingConflicts.remove(conflictId);
-        if (conflict == null) {
+        PendingConflict pending = pendingConflicts.remove(conflictId);
+        if (pending == null) {
             replyError(reporter, id, "not_found", "unknown conflict id");
+            onDone.run();
             return;
         }
-        Object resolutionContents = conflict.getClass().getMethod("getResolutionSnapshotContents").invoke(conflict);
-        resolutionContents.getClass().getMethod("writeBytes", byte[].class).invoke(resolutionContents, (Object) chosen);
-        Object localSnap = conflict.getClass().getMethod("getSnapshot").invoke(conflict);
-        Object meta = localSnap.getClass().getMethod("getMetadata").invoke(localSnap);
-        String uniqueName = (String) meta.getClass().getMethod("getUniqueName").invoke(meta);
-        Object change = Class.forName(METADATA_CHANGE_BUILDER).getDeclaredConstructor().newInstance();
-        Object built = change.getClass().getMethod("build").invoke(change);
-        Method resolve = findMethod(client.getClass(), "resolveConflict", 4);
-        Object task = resolve.invoke(client, conflictId, uniqueName, built, resolutionContents);
-        addCompleteListener(task, done -> {
-            try {
-                boolean ok = Boolean.TRUE.equals(done.getClass().getMethod("isSuccessful").invoke(done));
-                if (!ok) {
-                    replyError(reporter, id, "failed", "resolveConflict failed");
-                    return;
+        boolean handedOff = false;
+        try {
+            pending.resolutionContents
+                    .getClass()
+                    .getMethod("writeBytes", byte[].class)
+                    .invoke(pending.resolutionContents, (Object) chosen);
+            Object built = buildMetadataChange();
+            Method resolve = findMethod(client.getClass(), "resolveConflict", 4);
+            Object task = resolve.invoke(client, conflictId, pending.uniqueName, built, pending.resolutionContents);
+            addCompleteListener(task, done -> {
+                try {
+                    if (!isTaskSuccessful(done)) {
+                        replyTaskError(reporter, id, done);
+                        return;
+                    }
+                    Object doc = taskResult(done);
+                    if (doc != null) {
+                        if (isConflict(doc)) {
+                            reportSnapshotConflict(client, id, pending.uniqueName, getConflict(doc), reporter);
+                            return;
+                        }
+                        Object resolvedSnap = getData(doc);
+                        if (resolvedSnap != null) {
+                            discardAndCloseQuietly(client, resolvedSnap);
+                        }
+                    }
+                    replyOk(reporter, id);
+                } catch (Throwable t) {
+                    replyError(reporter, id, "failed", messageOf(t));
+                } finally {
+                    onDone.run();
                 }
-                replyOk(reporter, id);
-            } catch (Throwable t) {
-                replyError(reporter, id, "failed", String.valueOf(t.getMessage()));
+            });
+            handedOff = true;
+        } finally {
+            if (!handedOff) {
+                onDone.run();
             }
-        });
+        }
+    }
+
+    private static Object buildMetadataChange() throws Exception {
+        Object change = Class.forName(METADATA_CHANGE_BUILDER).getDeclaredConstructor().newInstance();
+        return change.getClass().getMethod("build").invoke(change);
+    }
+
+    private static boolean isConflict(Object doc) throws Exception {
+        return Boolean.TRUE.equals(doc.getClass().getMethod("isConflict").invoke(doc));
+    }
+
+    private static Object getConflict(Object doc) throws Exception {
+        return doc.getClass().getMethod("getConflict").invoke(doc);
+    }
+
+    private static Object getData(Object doc) throws Exception {
+        return doc.getClass().getMethod("getData").invoke(doc);
+    }
+
+    private static boolean isTaskSuccessful(Object task) throws Exception {
+        return task != null && Boolean.TRUE.equals(task.getClass().getMethod("isSuccessful").invoke(task));
+    }
+
+    private static boolean isTaskCanceled(Object task) {
+        if (task == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(task.getClass().getMethod("isCanceled").invoke(task));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static Object taskResult(Object task) throws Exception {
+        return task.getClass().getMethod("getResult").invoke(task);
+    }
+
+    private static Throwable taskException(Object task) {
+        if (task == null) {
+            return null;
+        }
+        try {
+            Object ex = task.getClass().getMethod("getException").invoke(task);
+            return ex instanceof Throwable ? (Throwable) ex : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Throwable unwrap(Throwable error) {
+        while (error instanceof InvocationTargetException && error.getCause() != null) {
+            error = error.getCause();
+        }
+        return error;
+    }
+
+    private static Integer statusCodeOf(Throwable error) {
+        if (error == null) {
+            return null;
+        }
+        try {
+            Method getStatusCode = error.getClass().getMethod("getStatusCode");
+            Object value = getStatusCode.invoke(error);
+            if (value instanceof Number) {
+                return ((Number) value).intValue();
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static boolean isSnapshotNotFound(Object task) {
+        if (isTaskCanceled(task)) {
+            return false;
+        }
+        Integer status = statusCodeOf(unwrap(taskException(task)));
+        return status != null
+                && (status == STATUS_SNAPSHOT_NOT_FOUND || status == LEGACY_STATUS_SNAPSHOT_NOT_FOUND);
+    }
+
+    private static String errorCodeForTaskFailure(Object task) {
+        if (isTaskCanceled(task)) {
+            return "unavailable";
+        }
+        Throwable ex = unwrap(taskException(task));
+        if (ex == null) {
+            return "unavailable";
+        }
+        Integer status = statusCodeOf(ex);
+        if (status != null) {
+            switch (status) {
+                case STATUS_SIGN_IN_REQUIRED:
+                case STATUS_NETWORK_ERROR:
+                case STATUS_TIMEOUT:
+                case STATUS_CANCELED:
+                case STATUS_API_NOT_CONNECTED:
+                case STATUS_CLIENT_RECONNECT_REQUIRED:
+                case STATUS_NETWORK_ERROR_OPERATION_FAILED:
+                case STATUS_NETWORK_ERROR_NO_DATA:
+                case STATUS_SNAPSHOT_FOLDER_UNAVAILABLE:
+                    return "unavailable";
+                default:
+                    return "failed";
+            }
+        }
+        return "failed";
+    }
+
+    private static String taskErrorDetail(Object task) {
+        Throwable ex = unwrap(taskException(task));
+        if (ex == null) {
+            return isTaskCanceled(task) ? "canceled" : "";
+        }
+        Integer status = statusCodeOf(ex);
+        String msg = ex.getMessage();
+        if (status != null) {
+            if (msg != null && !msg.isEmpty()) {
+                return "status " + status + ": " + msg;
+            }
+            return "status " + status;
+        }
+        return msg != null && !msg.isEmpty() ? msg : ex.toString();
+    }
+
+    private static void replyTaskError(Reporter reporter, long id, Object task) {
+        replyError(reporter, id, errorCodeForTaskFailure(task), taskErrorDetail(task));
+    }
+
+    private static String messageOf(Throwable error) {
+        Throwable cause = unwrap(error);
+        if (cause == null) {
+            return "";
+        }
+        String msg = cause.getMessage();
+        return msg != null && !msg.isEmpty() ? msg : cause.toString();
+    }
+
+    private static void discardAndCloseQuietly(Object client, Object snapshot) {
+        if (client == null || snapshot == null) {
+            return;
+        }
+        try {
+            Method discard = findMethod(client.getClass(), "discardAndClose", 1);
+            discard.invoke(client, snapshot);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void releaseQuietly(Object releasable) {
+        if (releasable == null) {
+            return;
+        }
+        try {
+            releasable.getClass().getMethod("release").invoke(releasable);
+        } catch (Throwable ignored) {}
     }
 
     private interface TaskCallback {
@@ -424,15 +935,26 @@ final class CloudStorage {
     }
 
     private static void addCompleteListener(Object task, TaskCallback cb) throws Exception {
-        Class<?> listenerClass = Class.forName("com.google.android.gms.tasks.OnCompleteListener");
-        Object proxy = java.lang.reflect.Proxy.newProxyInstance(
+        Class<?> listenerClass = Class.forName(ON_COMPLETE_LISTENER_CLASS);
+        Object proxy = Proxy.newProxyInstance(
                 listenerClass.getClassLoader(),
                 new Class<?>[] {listenerClass},
                 (p, method, args) -> {
-                    if ("onComplete".equals(method.getName()) && args != null && args.length == 1) {
-                        cb.onComplete(args[0]);
+                    switch (method.getName()) {
+                        case "onComplete":
+                            if (args != null && args.length == 1) {
+                                cb.onComplete(args[0]);
+                            }
+                            return null;
+                        case "toString":
+                            return "CloudStorage.OnCompleteListener";
+                        case "hashCode":
+                            return System.identityHashCode(p);
+                        case "equals":
+                            return args != null && args.length == 1 && p == args[0];
+                        default:
+                            return null;
                     }
-                    return null;
                 });
         task.getClass().getMethod("addOnCompleteListener", listenerClass).invoke(task, proxy);
     }

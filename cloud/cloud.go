@@ -11,6 +11,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -52,7 +53,57 @@ type Conflict = core.CloudConflict
 var (
 	errInvalidKey  = errors.New("cloud: key must not be empty")
 	errInvalidName = errors.New("cloud: invalid file name")
+
+	// Platform operation hooks, overridden only by tests in package cloud.
+	cloudGet        = platformGet
+	cloudSet        = platformSet
+	cloudDelete     = platformDelete
+	cloudKeys       = platformKeys
+	cloudReadFile   = platformReadFile
+	cloudWriteFile  = platformWriteFile
+	cloudDeleteFile = platformDeleteFile
+	cloudListFiles  = platformListFiles
+
+	platformMutations mutationQueue
 )
+
+// mutationQueue runs platform cloud mutations (Set, Delete, WriteFile,
+// DeleteFile) one at a time in FIFO call order so back-to-back writes to the
+// same key or file cannot land out of order.
+type mutationQueue struct {
+	mu      sync.Mutex
+	pending []func()
+	running bool
+}
+
+func (q *mutationQueue) enqueue(fn func()) {
+	q.mu.Lock()
+	q.pending = append(q.pending, fn)
+	if !q.running {
+		q.running = true
+		go q.run()
+	}
+	q.mu.Unlock()
+}
+
+func (q *mutationQueue) run() {
+	for {
+		q.mu.Lock()
+		if len(q.pending) == 0 {
+			q.running = false
+			q.mu.Unlock()
+			return
+		}
+		fn := q.pending[0]
+		q.pending[0] = nil
+		q.pending = q.pending[1:]
+		if len(q.pending) == 0 {
+			q.pending = nil
+		}
+		q.mu.Unlock()
+		fn()
+	}
+}
 
 func validateKey(key string) error {
 	if key == "" {
@@ -103,7 +154,7 @@ func Get(cx *core.Scope, key string, done func(value []byte, err error)) {
 		return
 	}
 	go func() {
-		val, err := platformGet(key)
+		val, err := cloudGet(key)
 		cx.Post(func() {
 			if done != nil {
 				done(val, err)
@@ -136,14 +187,14 @@ func Set(cx *core.Scope, key string, value []byte, done func(err error)) {
 		})
 		return
 	}
-	go func() {
-		err := platformSet(key, copied)
+	platformMutations.enqueue(func() {
+		err := cloudSet(key, copied)
 		cx.Post(func() {
 			if done != nil {
 				done(err)
 			}
 		})
-	}()
+	})
 }
 
 // Delete removes key from the cloud key-value store and delivers the result to done on the engine goroutine. Deleting a missing key succeeds when cloud storage is available; an unavailable store returns ErrUnavailable.
@@ -169,14 +220,14 @@ func Delete(cx *core.Scope, key string, done func(err error)) {
 		})
 		return
 	}
-	go func() {
-		err := platformDelete(key)
+	platformMutations.enqueue(func() {
+		err := cloudDelete(key)
 		cx.Post(func() {
 			if done != nil {
 				done(err)
 			}
 		})
-	}()
+	})
 }
 
 // Keys lists all keys currently present in the cloud key-value store, sorted, and delivers them to done on the engine goroutine.
@@ -195,7 +246,7 @@ func Keys(cx *core.Scope, done func(keys []string, err error)) {
 		return
 	}
 	go func() {
-		keys, err := platformKeys()
+		keys, err := cloudKeys()
 		cx.Post(func() {
 			if done != nil {
 				done(keys, err)
@@ -229,7 +280,7 @@ func ReadFile(cx *core.Scope, name string, done func(data []byte, err error)) {
 		return
 	}
 	go func() {
-		data, err := platformReadFile(clean)
+		data, err := cloudReadFile(clean)
 		cx.Post(func() {
 			if done != nil {
 				done(data, err)
@@ -263,14 +314,14 @@ func WriteFile(cx *core.Scope, name string, data []byte, done func(err error)) {
 		})
 		return
 	}
-	go func() {
-		err := platformWriteFile(clean, copied)
+	platformMutations.enqueue(func() {
+		err := cloudWriteFile(clean, copied)
 		cx.Post(func() {
 			if done != nil {
 				done(err)
 			}
 		})
-	}()
+	})
 }
 
 // DeleteFile removes the cloud file or snapshot named name and delivers the result to done on the engine goroutine. Deleting a missing file succeeds when cloud storage is available; an unavailable store returns ErrUnavailable.
@@ -297,14 +348,14 @@ func DeleteFile(cx *core.Scope, name string, done func(err error)) {
 		})
 		return
 	}
-	go func() {
-		err := platformDeleteFile(clean)
+	platformMutations.enqueue(func() {
+		err := cloudDeleteFile(clean)
 		cx.Post(func() {
 			if done != nil {
 				done(err)
 			}
 		})
-	}()
+	})
 }
 
 // ListFiles lists all cloud files or snapshots currently stored, sorted, and delivers them to done on the engine goroutine.
@@ -323,7 +374,7 @@ func ListFiles(cx *core.Scope, done func(names []string, err error)) {
 		return
 	}
 	go func() {
-		names, err := platformListFiles()
+		names, err := cloudListFiles()
 		cx.Post(func() {
 			if done != nil {
 				done(names, err)

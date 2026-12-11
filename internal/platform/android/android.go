@@ -464,8 +464,8 @@ func connect(opts Options) *surface {
 	})
 	driver.ConnectCloudStorage(func(msg []byte) {
 		err := s.sendExtended(extCloudStorage, func(w *writer) { w.buf = append(w.buf, msg...) })
-		// A runtime that reads no extended messages has no cloud storage: the command's caller hears it is unavailable rather than waiting for a reply that never comes.
-		if errors.Is(err, errNoExtendedMessages) {
+		// If the runtime reads no extended messages or writing fails, answer unavailable immediately rather than leaving package cloud waiting for a reply that never comes.
+		if err != nil {
 			driver.ReportCloudStorage(cloudStorageUnavailable(msg))
 		}
 	})
@@ -517,6 +517,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.folders.close()
 			s.downloads.close()
 			s.secrets.close()
+			driver.ConnectCloudStorage(nil)
 			s.closeAudioOutputs()
 			s.out.Close()
 			s.envMu.Lock()

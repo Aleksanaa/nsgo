@@ -2,40 +2,46 @@ package driver
 
 import "sync"
 
-// cloudBridge is how package cloud reaches the Android runtime's Google Play Games saved games bridge outside any surface, mirroring Recordings and LiveUpdates: JSON commands wait until the backend connects, and reports wait for package cloud's handler.
+// cloudBridge is how package cloud reaches the Android runtime's Google Play Games saved games bridge outside any surface, mirroring Recordings and LiveUpdates: JSON commands go to the connected backend, reports wait for package cloud's handler, and disconnecting wakes pending cloud calls.
 var cloudBridge struct {
 	sync.Mutex
-	send    func([]byte)
-	queue   [][]byte
-	hear    func([]byte)
-	reports [][]byte
+	send         func([]byte)
+	hear         func([]byte)
+	reports      [][]byte
+	onDisconnect func()
 }
 
-// SendCloudStorage sends package cloud's msg to the connected Android runtime.
-func SendCloudStorage(msg []byte) {
+// SendCloudStorage sends package cloud's msg to the connected Android runtime. It reports false without sending when no bridge is connected.
+func SendCloudStorage(msg []byte) bool {
 	cloudBridge.Lock()
 	send := cloudBridge.send
-	if send == nil {
-		cloudBridge.queue = append(cloudBridge.queue, msg)
-	}
 	cloudBridge.Unlock()
-	if send != nil {
-		send(msg)
+	if send == nil {
+		return false
 	}
+	send(msg)
+	return true
 }
 
-// ConnectCloudStorage registers the Android backend's sender for package cloud messages, draining any queued messages first. A nil send disconnects it.
+// ConnectCloudStorage registers the Android backend's sender for package cloud messages. A nil send disconnects it and notifies package cloud so pending requests fail instead of blocking.
 func ConnectCloudStorage(send func([]byte)) {
 	cloudBridge.Lock()
-	var queue [][]byte
-	if send != nil {
-		queue, cloudBridge.queue = cloudBridge.queue, nil
+	var onDisconnect func()
+	if send == nil {
+		onDisconnect = cloudBridge.onDisconnect
 	}
 	cloudBridge.send = send
 	cloudBridge.Unlock()
-	for _, msg := range queue {
-		send(msg)
+	if onDisconnect != nil {
+		onDisconnect()
 	}
+}
+
+// OnCloudStorageDisconnect registers package cloud's handler for bridge disconnects.
+func OnCloudStorageDisconnect(fn func()) {
+	cloudBridge.Lock()
+	cloudBridge.onDisconnect = fn
+	cloudBridge.Unlock()
 }
 
 // CloudStorageConnected reports whether a cloud storage runtime bridge is connected.
@@ -48,8 +54,11 @@ func CloudStorageConnected() bool {
 // HearCloudStorage registers package cloud's handler for runtime reports, delivering any queued reports first.
 func HearCloudStorage(fn func([]byte)) {
 	cloudBridge.Lock()
-	reports := cloudBridge.reports
-	cloudBridge.hear, cloudBridge.reports = fn, nil
+	var reports [][]byte
+	if fn != nil {
+		reports, cloudBridge.reports = cloudBridge.reports, nil
+	}
+	cloudBridge.hear = fn
 	cloudBridge.Unlock()
 	for _, r := range reports {
 		fn(r)

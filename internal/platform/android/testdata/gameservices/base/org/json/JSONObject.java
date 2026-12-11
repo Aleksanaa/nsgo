@@ -84,6 +84,36 @@ public class JSONObject {
         return Boolean.TRUE.equals(map.get(key));
     }
 
+    public boolean has(String key) {
+        return map.containsKey(key);
+    }
+
+    public String getString(String key) throws JSONException {
+        if (!map.containsKey(key)) {
+            throw new JSONException("no value for " + key);
+        }
+        Object v = map.get(key);
+        if (v == null || v == NULL) {
+            throw new JSONException("null value for " + key);
+        }
+        return v.toString();
+    }
+
+    public Object remove(String key) {
+        return map.remove(key);
+    }
+
+    public JSONArray names() {
+        if (map.isEmpty()) {
+            return null;
+        }
+        JSONArray arr = new JSONArray();
+        for (String k : map.keySet()) {
+            arr.put(k);
+        }
+        return arr;
+    }
+
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder("{");
