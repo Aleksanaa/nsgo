@@ -51,41 +51,41 @@ func metalTimestampCounterSet() objc.ID {
 		if mtlDevice == 0 {
 			return
 		}
-		pool := poolPush()
-		defer poolPop(pool)
-		if !objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("supportsCounterSampling:")) ||
-			!objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("counterSets")) ||
-			!objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("newCounterSampleBufferWithDescriptor:error:")) ||
-			!objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("sampleTimestamps:gpuTimestamp:")) {
-			return
-		}
-		if !objc.Send[bool](mtlDevice, sel("supportsCounterSampling:"), uint(mtlCounterSamplingPointAtStageBoundary)) {
-			return
-		}
-		sets := mtlDevice.Send(sel("counterSets"))
-		if sets == 0 {
-			return
-		}
-		var found objc.ID
-		n := uint(sets.Send(sel("count")))
-		for i := range n {
-			cs := sets.Send(sel("objectAtIndex:"), i)
-			if cs != 0 && GoString(cs.Send(sel("name"))) == "timestamp" {
-				found = cs
-				break
+		WithPool(func() {
+			if !objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("supportsCounterSampling:")) ||
+				!objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("counterSets")) ||
+				!objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("newCounterSampleBufferWithDescriptor:error:")) ||
+				!objc.Send[bool](mtlDevice, sel("respondsToSelector:"), sel("sampleTimestamps:gpuTimestamp:")) {
+				return
 			}
-		}
-		if found == 0 {
-			return
-		}
-		// Verify the device can actually allocate a shared sample buffer; some virtualized or simulator GPUs advertise the counter set but fail allocation.
-		probe := newMetalTimestampBuffer(found, mtlTimestampSamplesPerPass)
-		if probe == 0 {
-			return
-		}
-		probe.Send(selRelease)
-		found.Send(sel("retain"))
-		metalTimestampCounterObj = found
+			if !objc.Send[bool](mtlDevice, sel("supportsCounterSampling:"), uint(mtlCounterSamplingPointAtStageBoundary)) {
+				return
+			}
+			sets := mtlDevice.Send(sel("counterSets"))
+			if sets == 0 {
+				return
+			}
+			var found objc.ID
+			n := uint(sets.Send(sel("count")))
+			for i := range n {
+				cs := sets.Send(sel("objectAtIndex:"), i)
+				if cs != 0 && GoString(cs.Send(sel("name"))) == "timestamp" {
+					found = cs
+					break
+				}
+			}
+			if found == 0 {
+				return
+			}
+			// Verify the device can actually allocate a shared sample buffer; some virtualized or simulator GPUs advertise the counter set but fail allocation.
+			probe := newMetalTimestampBuffer(found, mtlTimestampSamplesPerPass)
+			if probe == 0 {
+				return
+			}
+			probe.Send(selRelease)
+			found.Send(sel("retain"))
+			metalTimestampCounterObj = found
+		})
 	})
 	return metalTimestampCounterObj
 }

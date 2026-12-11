@@ -2315,10 +2315,11 @@ func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, ti
 			return
 		}
 		if status == mtlCommandBufferStatusCompleted && sampleBuf.buf != 0 && len(timedPasses) > 0 {
-			pool := poolPush()
-			nowCPU, nowGPU := sampleMetalTimestamps()
-			timings := resolveMetalPassTimings(sampleBuf, timedPasses, baseCPU, baseGPU, nowCPU, nowGPU)
-			poolPop(pool)
+			var timings []driver.GPUPassTiming
+			WithPool(func() {
+				nowCPU, nowGPU := sampleMetalTimestamps()
+				timings = resolveMetalPassTimings(sampleBuf, timedPasses, baseCPU, baseGPU, nowCPU, nowGPU)
+			})
 			if len(timings) > 0 {
 				emit(&driver.GPUEvent{Kind: driver.GPUEventPassTimings, Generation: gen, PassTimings: timings})
 			}

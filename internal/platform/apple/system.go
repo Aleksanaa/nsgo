@@ -174,9 +174,7 @@ func runMainStep() {
 	if more {
 		scheduleMain()
 	}
-	pool := poolPush()
-	defer poolPop(pool)
-	fn()
+	WithPool(fn)
 }
 
 // runMain drains all currently queued main-thread closures inline. Unit tests

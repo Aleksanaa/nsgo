@@ -259,6 +259,7 @@ func (l *ShaderLayer) Draw(animated func(lanes []float64)) {
 // a drawable is free, until the layer is released, then lets the layer go.
 func (r *shaderRender) loop() {
 	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	// last is the command buffer of the frame drawn last, which may still read the textures pixels are written into.
 	var last objc.ID
 	defer func() {

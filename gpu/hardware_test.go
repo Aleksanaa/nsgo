@@ -1,11 +1,15 @@
 package gpu_test
 
 import (
+	"context"
 	"errors"
 	"image"
 	"image/color"
+	"os"
+	"os/exec"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -721,4 +725,109 @@ func TestSoftwareRendererAdapterAPI(t *testing.T) {
 	if api := r.Device().Adapter().API; api != gpu.APISoftware {
 		t.Errorf("software renderer Adapter.API = %q, want %q", api, gpu.APISoftware)
 	}
+}
+
+// TestHardwareRendererFirstFromGoroutine verifies that creating the process's
+// first hardware renderer from a background goroutine while other goroutines
+// keep the scheduler busy never crashes across many fresh processes (regression
+// for #3918: Metal timestamp probe popping an autorelease pool after migrating
+// OS threads).
+func TestHardwareRendererFirstFromGoroutine(t *testing.T) {
+	const childEnv = "NSGO_TEST_FIRST_HW_RENDERER_CHILD"
+	if os.Getenv(childEnv) == "1" {
+		procs := max(runtime.GOMAXPROCS(0), 4)
+		runtime.GOMAXPROCS(procs)
+
+		var stop atomic.Bool
+		var started sync.WaitGroup
+		var busyWG sync.WaitGroup
+		numBusy := procs * 4
+		started.Add(numBusy)
+		for i := range numBusy {
+			id := i
+			busyWG.Go(func() {
+				started.Done()
+				for !stop.Load() {
+					switch id % 4 {
+					case 0:
+						runtime.GC()
+					case 1:
+						runtime.LockOSThread()
+						runtime.Gosched()
+						runtime.UnlockOSThread()
+					case 2:
+						_ = make([]byte, 4096)
+						runtime.Gosched()
+					default:
+						runtime.Gosched()
+					}
+				}
+			})
+		}
+		started.Wait()
+		time.Sleep(time.Millisecond)
+
+		// Create the first hardware renderer from a fresh goroutine while the
+		// scheduler is saturated so any unlocked syscall/purego sequence is
+		// likely to migrate OS threads.
+		errCh := make(chan error, 1)
+		go func() {
+			r, err := gpu.NewHardwareRenderer(64, 64, gpu.FormatUndefined)
+			if err != nil {
+				errCh <- err
+				return
+			}
+			r.Close()
+			errCh <- nil
+		}()
+
+		err := <-errCh
+		stop.Store(true)
+		busyWG.Wait()
+		if errors.Is(err, gpu.ErrUnsupported) {
+			t.Skipf("no hardware GPU: %v", err)
+		}
+		if err != nil {
+			t.Fatalf("NewHardwareRenderer: %v", err)
+		}
+		return
+	}
+
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" || runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
+		t.Skip("subprocess test unsupported on this target")
+	}
+	// Skip cleanly if this host has no hardware GPU at all.
+	newHardwareRenderer(t, 4, 4)
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	const totalProcesses = 40
+	const maxParallel = 4
+	sem := make(chan struct{}, maxParallel)
+	var wg sync.WaitGroup
+	var failed atomic.Int32
+	for i := range totalProcesses {
+		sem <- struct{}{}
+		idx := i
+		wg.Go(func() {
+			defer func() { <-sem }()
+			if failed.Load() > 0 {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, exe, "-test.run=^TestHardwareRendererFirstFromGoroutine$")
+			cmd.Env = append(os.Environ(), childEnv+"=1")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				if failed.Add(1) == 1 {
+					t.Errorf("child process %d failed: %v\n%s", idx, err, string(out))
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
