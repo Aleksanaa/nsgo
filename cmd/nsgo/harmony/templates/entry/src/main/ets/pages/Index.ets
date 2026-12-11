@@ -16,6 +16,7 @@ import { userAuth } from '@kit.UserAuthenticationKit';
 import MeasureText, { MeasureOptions } from '@ohos.measure';
 import { SandboxFiles } from './SandboxFiles';
 import { SpanBackgroundPaint, SpanRectangle, backgroundBand, spanLineRange, joinSpanBoxes } from './SpanBackground';
+import { CoalescingDispatcher, MeasureTextRequest, MeasureTextSize, measureTextJSON } from './HostBridge';
 import {
   WebHeaderPair,
   WebConfigOp,
@@ -1236,31 +1237,35 @@ class Bridge {
   }
 
   measure(text: string, size: number, weight: number, italic: boolean, family: string, width: number): string {
-    const opts = {
-      textContent: text,
-      fontSize: size,
-      fontWeight: weight,
-      fontStyle: italic ? FontStyle.Italic : FontStyle.Normal
-    } as MeasureOptions;
-    if (width > 0) {
-      const wrapped = {
-        textContent: text,
-        fontSize: size,
-        fontWeight: weight,
-        fontStyle: italic ? FontStyle.Italic : FontStyle.Normal,
-        constraintWidth: width
-      } as MeasureOptions;
-      // measureTextSize answers the constraint's width rather than the
-      // text's own, so a label measured for its line's room came back as wide
-      // as the room and every centering it sat in started at the left edge.
-      // The call without a constraint says which width is the text's.
-      const sw = MeasureText.measureTextSize(wrapped);
-      const own = MeasureText.measureTextSize(opts);
-      const w = Math.min(Number(sw.width), Number(own.width));
-      return '[' + px2vp(w) + ',' + px2vp(Number(sw.height)) + ']';
-    }
-    const s = MeasureText.measureTextSize(opts);
-    return '[' + px2vp(Number(s.width)) + ',' + px2vp(Number(s.height)) + ']';
+    // Measure unwrapped first with fontFamily so text that already fits width
+    // skips the second measureTextSize call; when it wraps, measureTextSize
+    // answers the constraint's width rather than the text's own, so the
+    // unwrapped width keeps centering tight.
+    return measureTextJSON(
+      text,
+      size,
+      weight,
+      italic,
+      family,
+      width,
+      (px: number): number => px2vp(px),
+      (req: MeasureTextRequest): MeasureTextSize => {
+        const mo = {
+          textContent: req.textContent,
+          fontSize: req.fontSize,
+          fontWeight: req.fontWeight,
+          fontStyle: req.italic ? FontStyle.Italic : FontStyle.Normal
+        } as MeasureOptions;
+        if (req.fontFamily !== undefined) {
+          mo.fontFamily = req.fontFamily;
+        }
+        if (req.constraintWidth !== undefined) {
+          mo.constraintWidth = req.constraintWidth;
+        }
+        const sz = MeasureText.measureTextSize(mo);
+        return { width: Number(sz.width), height: Number(sz.height) };
+      }
+    );
   }
 }
 
@@ -1292,6 +1297,10 @@ struct Index {
   private sync: displaySync.DisplaySync | undefined = undefined;
   // framePending is a frame the page has not finished. The display clock fires every vsync whether or not the engine kept up, and each runJavaScript queues behind the last, so a frame slower than the vsync let dozens queue in the page (over a hundred at launch on a phone) and every touch waited behind them. A vsync that finds a frame pending is skipped; the engine's clock reads the time, so the next frame catches up.
   private framePending: boolean = false;
+  // inputDispatch serializes input/event runJavaScript calls so continuous
+  // TouchMove, scroll, and zoom bursts coalesce to one pending evaluation
+  // while discrete Down/Up/Cancel and lifecycle events stay lossless and ordered.
+  private inputDispatch: CoalescingDispatcher | undefined = undefined;
   // pinchState is the pinch in progress over a zoomable scroll view.
   private pinchState: PinchState | undefined = undefined;
   private ticking: boolean = false;
@@ -2327,7 +2336,12 @@ struct Index {
         parts.push('{"i":' + t.id + ',"x":' + t.x + ',"y":' + t.y + ',"c":true}');
       }
     }
-    this.controller.runJavaScript(`nsgoTouches(${phase},${Date.now()},'[` + parts.join(',') + `]')`);
+    const script = `nsgoTouches(${phase},${Date.now()},'[` + parts.join(',') + `]')`;
+    if (phase === 2) {
+      this.dispatcher().enqueueCoalesced('touchmove', script);
+    } else {
+      this.dispatcher().enqueue(script);
+    }
   }
 
   // applyAppearance shows the app in the appearance it asks for, which the
@@ -2458,15 +2472,24 @@ struct Index {
     }
   }
 
+  private dispatcher(): CoalescingDispatcher {
+    if (this.inputDispatch === undefined) {
+      this.inputDispatch = new CoalescingDispatcher((script: string): Promise<string> => {
+        return this.controller.runJavaScript(script);
+      });
+    }
+    return this.inputDispatch;
+  }
+
   // scrolled reports where a scroll view is, as the user left it.
   scrolled(id: number, x: number, y: number): void {
-    this.send('scroll', id, x, y, '');
+    this.dispatcher().enqueueCoalesced('scroll:' + id, 'nsgoEvent("scroll",' + id + ',' + x + ',' + y + ')');
   }
 
   // zoomed reports a scroll view's scale and the offset a pinch left it
   // at.
   zoomed(id: number, z: number, x: number, y: number): void {
-    this.controller.runJavaScript('nsgoEvent("zoom",' + id + ',' + z + ',' + x + ',' + y + ')');
+    this.dispatcher().enqueueCoalesced('zoom:' + id, 'nsgoEvent("zoom",' + id + ',' + z + ',' + x + ',' + y + ')');
   }
 
   send(name: string, id: number, x: number, y: number, text: string, detail: string = ''): void {
@@ -2478,7 +2501,7 @@ struct Index {
       js += ',' + JSON.stringify(detail);
     }
     js += ')';
-    this.controller.runJavaScript(js);
+    this.dispatcher().enqueue(js);
   }
 
   serve(url: string): WebResourceResponse {
