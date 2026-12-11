@@ -275,7 +275,7 @@ Start: func(ctx context.Context, _ json.RawMessage, reply func(any, error)) {
 },
 ```
 
-Tools exist only in `dev -automation` and tests. In tests, call them with `automation.Call`.
+Tools exist only in `dev -automation` and tests. In tests, call them with `automation.Call`. When a process runs multiple engines, `nsgo dev -automation` merges tools from every live graph; a name registered by more than one graph is omitted from the list and rejected as ambiguous on call.
 
 ### App-defined MCP resources
 
@@ -295,7 +295,7 @@ func registerSceneResource(cx *core.Scope, sceneID *core.Signal[string]) error {
 }
 ```
 
-Set `Blob` instead of `Text` on `automation.ResourceContent` for binary data. `Read` runs on the owning scope's graph goroutine, and the resource is removed when that scope cleans up. Resources exist only in `dev -automation` and tests; in tests, read them with `automation.ReadResource`.
+Set `Blob` instead of `Text` on `automation.ResourceContent` for binary data. `Read` runs on the owning scope's graph goroutine, and the resource is removed when that scope cleans up. Resources exist only in `dev -automation` and tests; in tests, read them with `automation.ReadResource`. Across multiple engines in one process, resources from every live graph are merged; a URI registered by more than one graph is omitted from the list and rejected as ambiguous on read.
 
 ## Flags of every build
 

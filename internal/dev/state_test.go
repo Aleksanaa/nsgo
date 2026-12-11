@@ -350,3 +350,89 @@ func TestDevMultiWindowStateSnapshotOverHTTP(t *testing.T) {
 		t.Fatalf("restored secondary window = %+v, want frame %+v maximized=true", opened[1], wantPalette)
 	}
 }
+
+func TestDevStateDeletePropagatesToServer(t *testing.T) {
+	var (
+		mu    sync.Mutex
+		state = map[string]json.RawMessage{}
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-NSGo-Token") != "del-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path != "/_nsgo/state" {
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			mu.Lock()
+			snap := make(map[string]json.RawMessage, len(state))
+			for k, v := range state {
+				snap[k] = append(json.RawMessage(nil), v...)
+			}
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(snap)
+		case http.MethodPost:
+			var incoming map[string]json.RawMessage
+			if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			for k, v := range incoming {
+				state[k] = append(json.RawMessage(nil), v...)
+			}
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		case http.MethodDelete:
+			var keys []string
+			if err := json.NewDecoder(r.Body).Decode(&keys); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			for _, k := range keys {
+				delete(state, k)
+			}
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer server.Close()
+
+	prevToken := devtools.ServerToken
+	devtools.ServerToken = "del-token"
+	devtools.LoadState(nil)
+	t.Cleanup(func() {
+		devtools.ServerToken = prevToken
+		devtools.SetStateWriter(nil, nil)
+		devtools.LoadState(nil)
+	})
+
+	startDevState(server.URL)
+	root := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer root.Dispose()
+	c1 := root.Child()
+	nav1 := base.NewNav(c1, "a")
+	nav1.Push("b")
+	devtools.FlushState()
+
+	mu.Lock()
+	before := len(state)
+	mu.Unlock()
+	if before != 1 {
+		t.Fatalf("server keys while nav is live = %d, want 1", before)
+	}
+
+	c1.Dispose()
+	devtools.FlushState()
+
+	mu.Lock()
+	after := len(state)
+	mu.Unlock()
+	if after != 0 {
+		t.Fatalf("server keys after nav disposal = %d (%v), want 0", after, state)
+	}
+}

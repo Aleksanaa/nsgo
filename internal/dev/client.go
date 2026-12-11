@@ -4,6 +4,7 @@ package dev
 
 import (
 	"bufio"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -79,9 +80,17 @@ func Wrap(app engine.App) engine.App {
 			return core.Func(app)
 		}
 	}
+	devEvents.ensure(server)
 	return func(cx *core.Scope) core.Node {
+		devEvents.ensure(server)
 		failure := core.NewSignal(cx, devFailure{})
-		go listenDev(server, func(f devFailure) { cx.Post(func() { failure.Set(f) }) })
+		initial, unsub := devEvents.subscribe(func(f devFailure) {
+			cx.Post(func() { failure.Set(f) })
+		})
+		if initial != (devFailure{}) {
+			failure.Set(initial)
+		}
+		cx.Cleanup(unsub)
 		reload := reloadFunc(server)
 		// Command or Control+R builds and starts the app again, as the overlay's Reload button does, from every window and panel of the app, over the overlay and the app's own modals too. It leaves the key to the app: bound before the app renders, and in every other window before that window's own bindings, it yields to the app's own binding of the key while that one may fire, and to an enabled item of the application menu with the key as its shortcut.
 		cx.OnKeyWith("mod+r", core.KeyOptions{OverModals: true, YieldsToMenu: true, AllSurfaces: true}, reload)
@@ -106,7 +115,7 @@ func WrapApp(app func(*core.Scope)) func(*core.Scope) {
 		return app
 	}
 	Start()
-	go listenDev(server, nil)
+	devEvents.ensure(server)
 	return func(cx *core.Scope) {
 		cx.OnKeyWith("mod+r", core.KeyOptions{OverModals: true, YieldsToMenu: true, AllSurfaces: true}, reloadFunc(server))
 		app(cx)
@@ -137,37 +146,169 @@ type devFailure struct {
 	Text string
 }
 
+// devEventHub maintains at most one /_nsgo/events SSE listener per process,
+// broadcasting build failures to currently mounted Wrap scopes and delivering
+// handoff events once per process.
+type devEventSub struct {
+	fn func(devFailure)
+}
+
+type devEventHub struct {
+	mu         sync.Mutex
+	server     string
+	stop       chan struct{}
+	activeBody io.ReadCloser
+	failure    devFailure
+	subs       map[*devEventSub]struct{}
+}
+
+var devEvents devEventHub
+
+func (h *devEventHub) ensure(server string) {
+	if server == "" {
+		return
+	}
+	h.mu.Lock()
+	if h.server == server && h.stop != nil {
+		h.mu.Unlock()
+		return
+	}
+	prevStop := h.stop
+	prevBody := h.activeBody
+	stop := make(chan struct{})
+	h.server = server
+	h.stop = stop
+	h.activeBody = nil
+	h.failure = devFailure{}
+	h.mu.Unlock()
+
+	if prevStop != nil {
+		close(prevStop)
+	}
+	if prevBody != nil {
+		_ = prevBody.Close()
+	}
+	go h.listen(server, stop)
+}
+
+func (h *devEventHub) stopAll() {
+	h.mu.Lock()
+	prevStop := h.stop
+	prevBody := h.activeBody
+	h.server = ""
+	h.stop = nil
+	h.activeBody = nil
+	h.failure = devFailure{}
+	h.subs = nil
+	h.mu.Unlock()
+
+	if prevStop != nil {
+		close(prevStop)
+	}
+	if prevBody != nil {
+		_ = prevBody.Close()
+	}
+}
+
+func (h *devEventHub) subscribe(fn func(devFailure)) (devFailure, func()) {
+	sub := &devEventSub{fn: fn}
+	h.mu.Lock()
+	if h.subs == nil {
+		h.subs = map[*devEventSub]struct{}{}
+	}
+	h.subs[sub] = struct{}{}
+	current := h.failure
+	h.mu.Unlock()
+	return current, func() {
+		h.mu.Lock()
+		delete(h.subs, sub)
+		h.mu.Unlock()
+	}
+}
+
+func (h *devEventHub) publish(f devFailure) {
+	h.mu.Lock()
+	h.failure = f
+	subs := make([]*devEventSub, 0, len(h.subs))
+	for sub := range h.subs {
+		subs = append(subs, sub)
+	}
+	h.mu.Unlock()
+	for _, sub := range subs {
+		sub.fn(f)
+	}
+}
+
+func (h *devEventHub) listen(server string, stop chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		resp, err := devtools.Fetch("GET", server+"/_nsgo/events", "", nil)
+		if err == nil {
+			h.mu.Lock()
+			if h.stop != stop {
+				h.mu.Unlock()
+				_ = resp.Body.Close()
+				return
+			}
+			h.activeBody = resp.Body
+			h.mu.Unlock()
+
+			scanDevEvents(server, resp.Body, h.publish)
+
+			h.mu.Lock()
+			if h.activeBody == resp.Body {
+				h.activeBody = nil
+			}
+			h.mu.Unlock()
+			_ = resp.Body.Close()
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 // listenDev follows the server's events, reconnecting while it runs: a
 // failed build's output, and its clearing.
 func listenDev(server string, report func(devFailure)) {
 	for {
 		resp, err := devtools.Fetch("GET", server+"/_nsgo/events", "", nil)
 		if err == nil {
-			sc := bufio.NewScanner(resp.Body)
-			sc.Buffer(make([]byte, 1<<16), 16<<20)
-			for sc.Scan() {
-				data, ok := strings.CutPrefix(sc.Text(), "data: ")
-				if !ok {
-					continue
-				}
-				switch kind, rest, _ := strings.Cut(data, " "); kind {
-				case "error":
-					if report != nil {
-						if text, err := strconv.Unquote(rest); err == nil {
-							report(devFailure{kind: devBuildFailed, Text: text})
-						}
-					}
-				case "ok":
-					if report != nil {
-						report(devFailure{})
-					}
-				case "handoff":
-					go ackHandoff(server, rest)
-				}
-			}
-			resp.Body.Close()
+			scanDevEvents(server, resp.Body, report)
+			_ = resp.Body.Close()
 		}
 		time.Sleep(time.Second)
+	}
+}
+
+func scanDevEvents(server string, body io.Reader, report func(devFailure)) {
+	sc := bufio.NewScanner(body)
+	sc.Buffer(make([]byte, 1<<16), 16<<20)
+	for sc.Scan() {
+		data, ok := strings.CutPrefix(sc.Text(), "data: ")
+		if !ok {
+			continue
+		}
+		switch kind, rest, _ := strings.Cut(data, " "); kind {
+		case "error":
+			if report != nil {
+				if text, err := strconv.Unquote(rest); err == nil {
+					report(devFailure{kind: devBuildFailed, Text: text})
+				}
+			}
+		case "ok":
+			if report != nil {
+				report(devFailure{})
+			}
+		case "handoff":
+			go ackHandoff(server, rest)
+		}
 	}
 }
 

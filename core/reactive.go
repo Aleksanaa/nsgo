@@ -287,6 +287,7 @@ type runtime struct {
 	activeWork        *workObserver
 	automation        automationToolRegistry
 	aborted           bool // fault recovery must never schedule another computation
+	disposing         bool // true while root.Dispose tears down the entire graph
 	checkCommits      bool
 	authoredFontSizes bool
 	classCache        parse.Cache[classSource, *classList]
@@ -507,6 +508,9 @@ func (cx *Scope) Dispose() {
 		}
 	}()
 	disp := rt.beginExplicitDisposal(cx)
+	if cx == rt.root {
+		rt.disposing = true
+	}
 	cx.disposeOwned()
 	rt.endDisposal(disp)
 	cx.disposed.Store(true)

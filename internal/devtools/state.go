@@ -10,10 +10,20 @@ import (
 
 var (
 	stateMu      sync.Mutex
+	stateGen     uint64
 	stateValues  map[string]json.RawMessage
 	stateOnWrite func(key string, raw json.RawMessage)
 	stateFlush   func()
 )
+
+// StateGeneration returns a counter incremented whenever LoadState replaces
+// the dev state snapshot (once on startup, and on simulated restarts in tests).
+func StateGeneration() uint64 {
+	stateMu.Lock()
+	gen := stateGen
+	stateMu.Unlock()
+	return gen
+}
 
 // WindowStateEnabled reports whether an active dev state writer is installed,
 // meaning window state snapshots should be recorded and restored via /_nsgo/state.
@@ -28,6 +38,7 @@ func WindowStateEnabled() bool {
 // server on startup. Passing nil or an empty map clears stored values.
 func LoadState(values map[string]json.RawMessage) {
 	stateMu.Lock()
+	stateGen++
 	if len(values) == 0 {
 		stateValues = nil
 	} else {
@@ -90,6 +101,22 @@ func WriteState(key string, raw json.RawMessage) {
 	stateMu.Unlock()
 	if w != nil {
 		w(key, cp)
+	}
+}
+
+// DeleteState removes key from the in-memory dev state map and notifies the
+// dev client writer with a nil payload so the dev server drops it too.
+func DeleteState(key string) {
+	stateMu.Lock()
+	if _, ok := stateValues[key]; !ok {
+		stateMu.Unlock()
+		return
+	}
+	delete(stateValues, key)
+	w := stateOnWrite
+	stateMu.Unlock()
+	if w != nil {
+		w(key, nil)
 	}
 }
 

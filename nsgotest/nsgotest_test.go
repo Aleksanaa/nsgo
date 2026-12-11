@@ -2394,3 +2394,42 @@ func TestLocaleOptionChangesOnlyTheLocale(t *testing.T) {
 		t.Errorf("Environment reused after Locale = %s, want %s", got, want)
 	}
 }
+
+func TestStartRemovesAppDataDirAfterSubtestCleanup(t *testing.T) {
+	var (
+		dataDir  string
+		writeErr error
+		cleaned  bool
+	)
+	t.Run("subtest", func(t *testing.T) {
+		app := Start(t, func(cx *core.Scope) core.Node {
+			dataDir = cx.DataDir()
+			cx.Cleanup(func() {
+				cleaned = true
+				if dataDir != "" {
+					writeErr = os.WriteFile(filepath.Join(dataDir, "shutdown.txt"), []byte("ok"), 0o600)
+				}
+			})
+			return core.Text{Content: "hello"}
+		})
+		app.Settle()
+	})
+	if !cleaned {
+		t.Fatal("app cleanup did not run when subtest finished")
+	}
+	if writeErr != nil {
+		t.Fatalf("writing DataDir during shutdown failed: %v", writeErr)
+	}
+	if dataDir == "" {
+		return
+	}
+	if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
+		t.Fatalf("DataDir %q still exists after subtest cleanup: %v", dataDir, err)
+	}
+	parent := filepath.Dir(dataDir)
+	if strings.HasPrefix(filepath.Base(parent), "nsgo-test-") {
+		if _, err := os.Stat(parent); !os.IsNotExist(err) {
+			t.Fatalf("nsgo-test directory %q still exists after subtest cleanup: %v", parent, err)
+		}
+	}
+}

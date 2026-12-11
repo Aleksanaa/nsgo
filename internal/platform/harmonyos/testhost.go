@@ -60,9 +60,13 @@ func (host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testho
 		Observe: o.Observe, Event: o.Event, FrameRate: o.FrameRate, TransitionEnds: o.TransitionEnds, StepFrame: o.StepFrame,
 	}
 	if dir, err := os.MkdirTemp("", "nsgo-test-"); err == nil {
+		engineOpts.TestTempDir = dir
 		engineOpts.DataDir = filepath.Join(dir, "data")
 		engineOpts.CacheDir = filepath.Join(dir, "cache")
 		engineOpts.LogsDir = filepath.Join(dir, "logs")
+		if o.Cleanup != nil {
+			o.Cleanup(func() { _ = os.RemoveAll(dir) })
+		}
 	}
 	s.engine = engine.Start(s, app, engineOpts)
 	s.install()

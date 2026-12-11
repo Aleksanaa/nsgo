@@ -8,11 +8,13 @@ type devWindowSnapshot struct{}
 
 type devWindowTrack struct{}
 
-func (*runtime) restoreDevWindowState(*WindowOptions, bool) (string, devWindowSnapshot) {
-	return "", devWindowSnapshot{}
+func (*runtime) restoreDevWindowState(*WindowOptions, bool) (devWindowTrack, devWindowSnapshot) {
+	return devWindowTrack{}, devWindowSnapshot{}
 }
 
-func (*Window) attachDevWindowState(string, devWindowSnapshot, bool) {}
+func (*Window) attachDevWindowState(devWindowTrack, devWindowSnapshot, bool) {}
+
+func (*Window) releaseDevWindowState() {}
 
 func (*Tree) recordDevWindowState(Environment) {}
 

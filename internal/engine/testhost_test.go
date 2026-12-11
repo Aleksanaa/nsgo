@@ -84,3 +84,80 @@ func TestUseTestObservesFrameRates(t *testing.T) {
 		t.Errorf("window surface %d frame rate = %+v, want %+v", winID, got, want)
 	}
 }
+
+func TestUseTestRemovesTempDirAfterCleanup(t *testing.T) {
+	var (
+		dataDir  string
+		tempRoot string
+		writeErr error
+		cleaned  bool
+	)
+	t.Run("subtest", func(t *testing.T) {
+		var opts Options
+		opts.UseTest(testhost.Options{Cleanup: t.Cleanup}, &TestPin{})
+		tempRoot = opts.TestTempDir
+		if tempRoot == "" {
+			t.Fatal("UseTest did not record TestTempDir")
+		}
+		app := &recorder{mounted: make(chan struct{}, 1)}
+		e := Start(app, func(cx *core.Scope) core.Node {
+			dataDir = cx.DataDir()
+			cx.Cleanup(func() {
+				cleaned = true
+				// Shutdown cleanup must still be able to write into DataDir before removal.
+				writeErr = os.WriteFile(filepath.Join(dataDir, "shutdown.txt"), []byte("ok"), 0o600)
+			})
+			return core.View{}
+		}, opts)
+		e.Sync()
+		if _, err := os.Stat(tempRoot); err != nil {
+			t.Fatalf("temp dir %q missing while app runs: %v", tempRoot, err)
+		}
+	})
+	if !cleaned {
+		t.Fatal("app cleanup did not run on subtest teardown")
+	}
+	if writeErr != nil {
+		t.Fatalf("writing DataDir during shutdown raced temp dir removal: %v", writeErr)
+	}
+	if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
+		t.Fatalf("DataDir %q still exists after subtest cleanup: %v", dataDir, err)
+	}
+	if _, err := os.Stat(tempRoot); !os.IsNotExist(err) {
+		t.Fatalf("nsgo-test temp root %q still exists after subtest cleanup: %v", tempRoot, err)
+	}
+}
+
+func TestUseTestRemovesTempDirOnEngineClose(t *testing.T) {
+	var opts Options
+	opts.UseTest(testhost.Options{}, &TestPin{})
+	tempRoot := opts.TestTempDir
+	if tempRoot == "" {
+		t.Fatal("UseTest did not record TestTempDir")
+	}
+	var (
+		dataDir  string
+		writeErr error
+		cleaned  bool
+	)
+	app := &recorder{mounted: make(chan struct{}, 1)}
+	e := Start(app, func(cx *core.Scope) core.Node {
+		dataDir = cx.DataDir()
+		cx.Cleanup(func() {
+			cleaned = true
+			writeErr = os.WriteFile(filepath.Join(dataDir, "close.txt"), []byte("ok"), 0o600)
+		})
+		return core.View{}
+	}, opts)
+	e.Sync()
+	e.Close()
+	if !cleaned {
+		t.Fatal("app cleanup did not run on engine Close")
+	}
+	if writeErr != nil {
+		t.Fatalf("writing DataDir during Close raced temp dir removal: %v", writeErr)
+	}
+	if _, err := os.Stat(tempRoot); !os.IsNotExist(err) {
+		t.Fatalf("nsgo-test temp root %q still exists after Close: %v", tempRoot, err)
+	}
+}

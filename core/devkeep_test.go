@@ -4,6 +4,8 @@ package core
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/devtools"
@@ -139,15 +141,16 @@ func TestDevSecondaryWindowStateSnapshotRoundTrip(t *testing.T) {
 	preview1.t.SetEnvironment(driver.Environment{WindowFrame: WindowFrame{X: 0, Y: 0, Width: 1920, Height: 1080, Move: true}, FullScreen: true})
 
 	snap := devtools.SnapshotState()
-	if _, ok := snap["nsgo:win:main"]; !ok {
-		t.Fatalf("missing primary window snapshot nsgo:win:main in %v", snap)
+	if _, ok := snap["nsgo:win:g0:main"]; !ok {
+		t.Fatalf("missing primary window snapshot nsgo:win:g0:main in %v", snap)
 	}
-	if _, ok := snap["nsgo:win:key:inspector"]; !ok {
+	if _, ok := snap["nsgo:win:g0:key:inspector"]; !ok {
 		t.Fatalf("missing keyed secondary window snapshot in %v", snap)
 	}
-	if _, ok := snap["nsgo:win:title:Preview#0"]; !ok {
+	if _, ok := snap["nsgo:win:g0:title:Preview#0"]; !ok {
 		t.Fatalf("missing titled secondary window snapshot in %v", snap)
 	}
+	w1.root.Dispose()
 
 	// Simulated restart: clear and reload snapshot from dev server.
 	devtools.LoadState(nil)
@@ -163,6 +166,7 @@ func TestDevSecondaryWindowStateSnapshotRoundTrip(t *testing.T) {
 			return View{}
 		})
 	})
+	defer w2.root.Dispose()
 
 	opened := w2.take(0, driver.ItemOpenSurface)
 	if len(opened) != 3 {
@@ -186,5 +190,207 @@ func TestDevSecondaryWindowStateSnapshotRoundTrip(t *testing.T) {
 	}
 	if !foundFS {
 		t.Fatalf("restored fullscreen preview emitted commands %+v, want WindowSetFullScreen(true)", previewCmds)
+	}
+}
+
+func TestDevUnkeyedWindowReopenRestoresLastPositionAndBoundsKeys(t *testing.T) {
+	devtools.LoadState(nil)
+	devtools.SetStateWriter(func(string, json.RawMessage) {}, func() {})
+	t.Cleanup(func() {
+		devtools.SetStateWriter(nil, nil)
+		devtools.LoadState(nil)
+	})
+
+	var appScope *Scope
+	var settings *Window
+	w1 := newWindows(t, func(cx *Scope) {
+		appScope = cx
+		cx.SetMainView(func(*Scope) Node { return View{} })
+		settings = cx.OpenWindow(WindowOptions{Title: "Settings", Width: 320, Height: 240}, func(*Scope) Node {
+			return View{}
+		})
+	})
+
+	// Move initial Settings window to Frame A, close it, reopen and move through several frames.
+	frameA := WindowFrame{X: 10, Y: 20, Width: 360, Height: 280, Move: true}
+	settings.t.SetEnvironment(driver.Environment{WindowFrame: frameA})
+	settings.Close()
+	w1.commit()
+
+	// Closing the only Settings window must drop its dead key.
+	for k := range devtools.SnapshotState() {
+		if strings.Contains(k, "title:Settings") {
+			t.Fatalf("closed unkeyed window kept stale key %q", k)
+		}
+	}
+
+	var lastFrame WindowFrame
+	for i := range 5 {
+		reopened := appScope.OpenWindow(WindowOptions{Title: "Settings", Width: 320, Height: 240}, func(*Scope) Node {
+			return View{}
+		})
+		w1.commit()
+		lastFrame = WindowFrame{X: Points(100 + i*40), Y: Points(80 + i*25), Width: Points(400 + i*10), Height: Points(300 + i*10), Move: true}
+		reopened.t.SetEnvironment(driver.Environment{WindowFrame: lastFrame})
+		if i < 4 {
+			reopened.Close()
+			w1.commit()
+		}
+	}
+
+	// Open two more simultaneous unkeyed windows, then close them; stored keys must stay bounded by live windows.
+	extra1 := appScope.OpenWindow(WindowOptions{Title: "Settings", Width: 320, Height: 240}, func(*Scope) Node { return View{} })
+	extra2 := appScope.OpenWindow(WindowOptions{Title: "Settings", Width: 320, Height: 240}, func(*Scope) Node { return View{} })
+	w1.commit()
+	extra1.t.SetEnvironment(driver.Environment{WindowFrame: WindowFrame{X: 500, Y: 500, Width: 300, Height: 200, Move: true}})
+	extra2.t.SetEnvironment(driver.Environment{WindowFrame: WindowFrame{X: 600, Y: 600, Width: 300, Height: 200, Move: true}})
+	extra1.Close()
+	extra2.Close()
+	w1.commit()
+
+	snap := devtools.SnapshotState()
+	settingsKeys := 0
+	for k := range snap {
+		if strings.Contains(k, "title:Settings") {
+			settingsKeys++
+		}
+	}
+	if settingsKeys != 1 {
+		t.Fatalf("stored Settings window keys = %d (%v), want 1", settingsKeys, snap)
+	}
+	w1.root.Dispose()
+
+	// Simulated restart: first Settings window must restore lastFrame, not frameA.
+	devtools.LoadState(nil)
+	devtools.LoadState(snap)
+
+	w2 := newWindows(t, func(cx *Scope) {
+		cx.SetMainView(func(*Scope) Node { return View{} })
+		cx.OpenWindow(WindowOptions{Title: "Settings", Width: 320, Height: 240}, func(*Scope) Node {
+			return View{}
+		})
+	})
+	defer w2.root.Dispose()
+
+	opened := w2.take(0, driver.ItemOpenSurface)
+	if len(opened) != 2 {
+		t.Fatalf("opened surfaces = %d, want 2", len(opened))
+	}
+	cfg := opened[1].Surface()
+	if cfg.Frame != lastFrame || cfg.Width != lastFrame.Width || cfg.Height != lastFrame.Height {
+		t.Fatalf("restored Settings window = %+v, want last frame %+v (not stale %+v)", cfg, lastFrame, frameA)
+	}
+}
+
+func TestDevNavRemountRestoresLastStackAndBoundsKeys(t *testing.T) {
+	devtools.LoadState(nil)
+	t.Cleanup(func() { devtools.LoadState(nil) })
+
+	root1 := NewRoot(RootOptions{Post: func(func()) {}})
+	// Mount and unmount a nav several times; each disposal must free its slot and drop its key.
+	for i := range 4 {
+		child := root1.Child()
+		routes := NewSignalFunc(child, []string{"root"}, nil)
+		DevKeepNav(child, routes.Get, routes.Set)
+		routes.Set([]string{"root", "old-" + string(rune('a'+i))})
+		child.Dispose()
+		if snap := devtools.SnapshotState(); len(snap) != 0 {
+			t.Fatalf("after unmount %d, stale nav keys remained: %v", i, snap)
+		}
+	}
+
+	// Final live mount before restart.
+	live := root1.Child()
+	liveRoutes := NewSignalFunc(live, []string{"root"}, nil)
+	DevKeepNav(live, liveRoutes.Get, liveRoutes.Set)
+	liveRoutes.Set([]string{"root", "latest", "detail"})
+
+	snap := devtools.SnapshotState()
+	if len(snap) != 1 {
+		t.Fatalf("stored nav keys = %d (%v), want 1", len(snap), snap)
+	}
+	root1.Dispose()
+
+	// Simulated restart: fresh nav must restore ["root", "latest", "detail"].
+	devtools.LoadState(nil)
+	devtools.LoadState(snap)
+
+	root2 := NewRoot(RootOptions{Post: func(func()) {}})
+	defer root2.Dispose()
+	restored := NewSignalFunc(root2, []string{"root"}, nil)
+	DevKeepNav(root2, restored.Get, restored.Set)
+	if got, want := restored.Get(), []string{"root", "latest", "detail"}; !slices.Equal(got, want) {
+		t.Fatalf("restored nav stack = %v, want %v", got, want)
+	}
+}
+
+func TestDevTwoGraphsKeepSeparateWindowAndNavStateAcrossRestart(t *testing.T) {
+	devtools.LoadState(nil)
+	devtools.SetStateWriter(func(string, json.RawMessage) {}, func() {})
+	t.Cleanup(func() {
+		devtools.SetStateWriter(nil, nil)
+		devtools.LoadState(nil)
+	})
+
+	// Run 1: two live graphs in the same process, each with an unkeyed "Settings" window and a string nav.
+	var winA1, winB1 *Window
+	var navA1, navB1 *Signal[[]string]
+	gA1 := newWindows(t, func(cx *Scope) {
+		cx.SetMainView(func(*Scope) Node { return View{} })
+		winA1 = cx.OpenWindow(WindowOptions{Title: "Settings", Width: 300, Height: 200}, func(*Scope) Node { return View{} })
+		navA1 = NewSignalFunc(cx, []string{"a-home"}, nil)
+		DevKeepNav(cx, navA1.Get, navA1.Set)
+	})
+	gB1 := newWindows(t, func(cx *Scope) {
+		cx.SetMainView(func(*Scope) Node { return View{} })
+		winB1 = cx.OpenWindow(WindowOptions{Title: "Settings", Width: 300, Height: 200}, func(*Scope) Node { return View{} })
+		navB1 = NewSignalFunc(cx, []string{"b-home"}, nil)
+		DevKeepNav(cx, navB1.Get, navB1.Set)
+	})
+
+	frameA := WindowFrame{X: 111, Y: 122, Width: 410, Height: 310, Move: true}
+	frameB := WindowFrame{X: 777, Y: 288, Width: 520, Height: 420, Move: true}
+	winA1.t.SetEnvironment(driver.Environment{WindowFrame: frameA})
+	winB1.t.SetEnvironment(driver.Environment{WindowFrame: frameB})
+	navA1.Set([]string{"a-home", "a-settings"})
+	navB1.Set([]string{"b-home", "b-profile", "b-edit"})
+
+	snap := devtools.SnapshotState()
+	gA1.root.Dispose()
+	gB1.root.Dispose()
+
+	// Simulated restart: two graphs start again and must restore their own state without colliding.
+	devtools.LoadState(nil)
+	devtools.LoadState(snap)
+
+	var navA2, navB2 *Signal[[]string]
+	gA2 := newWindows(t, func(cx *Scope) {
+		cx.SetMainView(func(*Scope) Node { return View{} })
+		cx.OpenWindow(WindowOptions{Title: "Settings", Width: 300, Height: 200}, func(*Scope) Node { return View{} })
+		navA2 = NewSignalFunc(cx, []string{"a-home"}, nil)
+		DevKeepNav(cx, navA2.Get, navA2.Set)
+	})
+	defer gA2.root.Dispose()
+	gB2 := newWindows(t, func(cx *Scope) {
+		cx.SetMainView(func(*Scope) Node { return View{} })
+		cx.OpenWindow(WindowOptions{Title: "Settings", Width: 300, Height: 200}, func(*Scope) Node { return View{} })
+		navB2 = NewSignalFunc(cx, []string{"b-home"}, nil)
+		DevKeepNav(cx, navB2.Get, navB2.Set)
+	})
+	defer gB2.root.Dispose()
+
+	cfgA := gA2.take(0, driver.ItemOpenSurface)[1].Surface()
+	cfgB := gB2.take(0, driver.ItemOpenSurface)[1].Surface()
+	if cfgA.Frame != frameA {
+		t.Fatalf("graph A restored frame = %+v, want %+v", cfgA.Frame, frameA)
+	}
+	if cfgB.Frame != frameB {
+		t.Fatalf("graph B restored frame = %+v, want %+v", cfgB.Frame, frameB)
+	}
+	if got, want := navA2.Get(), []string{"a-home", "a-settings"}; !slices.Equal(got, want) {
+		t.Fatalf("graph A restored nav = %v, want %v", got, want)
+	}
+	if got, want := navB2.Get(), []string{"b-home", "b-profile", "b-edit"}; !slices.Equal(got, want) {
+		t.Fatalf("graph B restored nav = %v, want %v", got, want)
 	}
 }

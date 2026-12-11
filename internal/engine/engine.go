@@ -290,6 +290,9 @@ type Options struct {
 	StepFrame func(step func() bool)
 	// TestCleanup registers teardown of the graph without running quit handlers.
 	TestCleanup func(func())
+	// TestTempDir is the per-app temporary directory created for a test engine,
+	// removed after the engine has shut down so shutdown cleanups never race removal.
+	TestTempDir string
 	// Storage keeps the app's entries; in memory for the engine's life
 	// when nil. Platforms pass OpenFileStorage in the data directory.
 	Storage *core.Store
@@ -658,9 +661,13 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		}
 	}
 	// Always close e.exited and wake commit waiters, even if opts.CheckCommits
-	// re-panics during fault handling below.
+	// re-panics during fault handling below. Remove TestTempDir only after the
+	// graph has disposed or aborted so shutdown writes never race removal.
 	defer func() {
 		e.commits.closeAll()
+		if opts.TestTempDir != "" {
+			_ = os.RemoveAll(opts.TestTempDir)
+		}
 		close(e.exited)
 	}()
 	defer func() {

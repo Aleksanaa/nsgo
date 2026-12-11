@@ -5,8 +5,10 @@ package dev
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,14 +46,24 @@ type devStateWriter struct {
 	sendMu  sync.Mutex
 	mu      sync.Mutex
 	pending map[string]json.RawMessage
+	deleted map[string]struct{}
 }
 
 func (w *devStateWriter) write(key string, raw json.RawMessage) {
 	w.mu.Lock()
-	if w.pending == nil {
-		w.pending = map[string]json.RawMessage{}
+	if len(raw) == 0 {
+		delete(w.pending, key)
+		if w.deleted == nil {
+			w.deleted = map[string]struct{}{}
+		}
+		w.deleted[key] = struct{}{}
+	} else {
+		delete(w.deleted, key)
+		if w.pending == nil {
+			w.pending = map[string]json.RawMessage{}
+		}
+		w.pending[key] = raw
 	}
-	w.pending[key] = raw
 	w.mu.Unlock()
 	select {
 	case w.wake <- struct{}{}:
@@ -70,19 +82,29 @@ func (w *devStateWriter) flush() {
 	w.sendMu.Lock()
 	defer w.sendMu.Unlock()
 	w.mu.Lock()
-	if len(w.pending) == 0 {
+	if len(w.pending) == 0 && len(w.deleted) == 0 {
 		w.mu.Unlock()
 		return
 	}
 	batch := w.pending
 	w.pending = nil
+	deleted := w.deleted
+	w.deleted = nil
 	w.mu.Unlock()
-	body, err := json.Marshal(batch)
-	if err != nil {
-		return
+	if len(deleted) > 0 {
+		keys := slices.Sorted(maps.Keys(deleted))
+		if body, err := json.Marshal(keys); err == nil {
+			if resp, err := devtools.Fetch("DELETE", w.server+"/_nsgo/state", "application/json", bytes.NewReader(body)); err == nil {
+				resp.Body.Close()
+			}
+		}
 	}
-	if resp, err := devtools.Fetch("POST", w.server+"/_nsgo/state", "application/json", bytes.NewReader(body)); err == nil {
-		resp.Body.Close()
+	if len(batch) > 0 {
+		if body, err := json.Marshal(batch); err == nil {
+			if resp, err := devtools.Fetch("POST", w.server+"/_nsgo/state", "application/json", bytes.NewReader(body)); err == nil {
+				resp.Body.Close()
+			}
+		}
 	}
 }
 

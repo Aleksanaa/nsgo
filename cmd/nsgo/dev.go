@@ -940,8 +940,21 @@ func (s *devServer) serveState(w http.ResponseWriter, r *http.Request) {
 		s.stateWrites++
 		s.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
+	case http.MethodDelete:
+		var keys []string
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&keys); err != nil {
+			http.Error(w, "invalid state JSON", http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		for _, k := range keys {
+			delete(s.state, k)
+		}
+		s.stateWrites++
+		s.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	default:
-		http.Error(w, "GET or POST state", http.StatusMethodNotAllowed)
+		http.Error(w, "GET, POST or DELETE state", http.StatusMethodNotAllowed)
 	}
 }
 

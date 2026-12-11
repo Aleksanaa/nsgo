@@ -124,6 +124,22 @@ func TestDevReloadMetricsAndEndpoint(t *testing.T) {
 	if !strings.Contains(rollbackSummary, "rolled back") || !strings.Contains(rollbackSummary, "kept previous run") {
 		t.Errorf("unexpected rollback summary: %q", rollbackSummary)
 	}
+
+	// DELETE /_nsgo/state drops freed keys from the server store.
+	delReq, _ := http.NewRequest(http.MethodDelete, srv.url()+"/_nsgo/state", strings.NewReader(`["nsgo:nav:string#0"]`))
+	delReq.Header.Set(tokenHeader, srv.token)
+	delReq.Header.Set("Content-Type", "application/json")
+	delResp, err := http.DefaultClient.Do(delReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delResp.Body.Close()
+	if delResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("DELETE /_nsgo/state = %d, want 204", delResp.StatusCode)
+	}
+	if afterDel := srv.stateCounts(); afterDel != (devStateCounts{Total: 3, Window: 2, Nav: 0, Kept: 1}) {
+		t.Fatalf("stateCounts after DELETE = %+v, want {Total:3 Window:2 Nav:0 Kept:1}", afterDel)
+	}
 }
 
 func TestHandoffDevProcessStateMachine(t *testing.T) {

@@ -24,7 +24,10 @@ import (
 type Tool = core.AutomationTool
 
 // Register gives a tool to cx's graph until cx is cleaned up.
-// Names are unique on the graph and cannot replace built-in MCP tools.
+// Names are unique on the graph and cannot replace built-in MCP tools. When a
+// process runs multiple graphs under nsgo dev -automation, tools from every
+// live graph are merged; names registered by more than one graph are omitted
+// from listing and rejected as ambiguous on call.
 // Call it on the graph goroutine. Registration is active in automation and test builds.
 func Register(cx *core.Scope, tool Tool) error { return core.RegisterAutomationTool(cx, tool) }
 
@@ -59,7 +62,10 @@ type Resource = core.AutomationResource
 type ResourceContent = core.AutomationResourceContent
 
 // RegisterResource gives a read-only resource to cx's graph until cx is cleaned
-// up. URIs are unique on the graph. Call it on the graph goroutine.
+// up. URIs are unique on the graph. When a process runs multiple graphs under
+// nsgo dev -automation, resources from every live graph are merged; URIs
+// registered by more than one graph are omitted from listing and rejected as
+// ambiguous on read. Call it on the graph goroutine.
 // Registration is active in automation and test builds.
 func RegisterResource(cx *core.Scope, resource Resource) error {
 	return core.RegisterAutomationResource(cx, resource)

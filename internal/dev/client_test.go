@@ -605,3 +605,177 @@ func TestDevToolsCausalCommands(t *testing.T) {
 	defer mu.Unlock()
 	t.Fatalf("timed out waiting for causal replies; got %v", messages)
 }
+
+// Mounting the wrapped main view repeatedly (SetMainView switches, main window
+// close/reopen, alongside WrapApp) keeps at most one /_nsgo/events connection,
+// handles handoff once, delivers build failures only to live views, and clears
+// them on ok (#3997).
+func TestDevEventsSingleListenerAcrossRemounts(t *testing.T) {
+	var (
+		totalConns  atomic.Int32
+		openConns   atomic.Int32
+		handoffAcks atomic.Int32
+		connected   = make(chan struct{}, 8)
+		eventCh     = make(chan string, 16)
+		stopServer  = make(chan struct{})
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_nsgo/events":
+			if r.URL.Query().Has("devtools") {
+				return
+			}
+			totalConns.Add(1)
+			openConns.Add(1)
+			defer openConns.Add(-1)
+			w.Header().Set("Content-Type", "text/event-stream")
+			flusher, _ := w.(http.Flusher)
+			fmt.Fprint(w, "data: hello\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+			select {
+			case connected <- struct{}{}:
+			default:
+			}
+			for {
+				select {
+				case line := <-eventCh:
+					fmt.Fprintf(w, "data: %s\n\n", line)
+					if flusher != nil {
+						flusher.Flush()
+					}
+				case <-stopServer:
+					return
+				case <-r.Context().Done():
+					return
+				}
+			}
+		case "/_nsgo/handoff":
+			handoffAcks.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer func() {
+		devEvents.stopAll()
+		close(stopServer)
+		server.Close()
+	}()
+
+	prevServer, prevStart := devServer, start
+	t.Setenv("NSGO_DEV_SERVER", "")
+	devEvents.stopAll()
+	devServer = server.URL
+	start = sync.OnceFunc(func() {})
+	handoffMu.Lock()
+	lastHandoff = ""
+	handoffMu.Unlock()
+	t.Cleanup(func() {
+		devEvents.stopAll()
+		devServer, start = prevServer, prevStart
+		handoffMu.Lock()
+		lastHandoff = ""
+		handoffMu.Unlock()
+	})
+
+	var appScope *core.Scope
+	var viewNum atomic.Int32
+	makeView := func() engine.App {
+		id := viewNum.Add(1)
+		return Wrap(func(*core.Scope) core.Node {
+			return core.Text{Content: fmt.Sprintf("view-%d", id), TestID: "active-view"}
+		})
+	}
+	app := nsgotest.StartApp(t, WrapApp(func(cx *core.Scope) {
+		appScope = cx
+		cx.SetShutdownMode(core.ShutdownOnExplicit)
+		cx.SetMainView(makeView())
+	}), nsgotest.Environment(driver.Environment{OS: driver.OSMacOS, Idiom: driver.IdiomDesktop}))
+
+	select {
+	case <-connected:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for initial /_nsgo/events connection")
+	}
+
+	// Switch the main view several times, and close + reopen the main window.
+	for range 4 {
+		app.Post(func() { appScope.SetMainView(makeView()) })
+		app.Settle()
+	}
+	if !app.CloseWindow() {
+		t.Fatal("failed to close main window")
+	}
+	app.Settle()
+	devEvents.mu.Lock()
+	closedSubs := len(devEvents.subs)
+	devEvents.mu.Unlock()
+	if closedSubs != 0 {
+		t.Fatalf("active dev event subscribers after main window closed = %d, want 0", closedSubs)
+	}
+	app.Post(func() { appScope.SetMainView(makeView()) })
+	app.Settle()
+
+	// Allow any spurious reconnect goroutine time to dial if one had been started.
+	time.Sleep(100 * time.Millisecond)
+	if got := totalConns.Load(); got != 1 {
+		t.Fatalf("total /_nsgo/events connections = %d, want 1", got)
+	}
+	if got := openConns.Load(); got != 1 {
+		t.Fatalf("open /_nsgo/events connections = %d, want 1", got)
+	}
+
+	// Disposed views must have unsubscribed so only the currently mounted view stays subscribed.
+	devEvents.mu.Lock()
+	subCount := len(devEvents.subs)
+	devEvents.mu.Unlock()
+	if subCount != 1 {
+		t.Fatalf("active dev event subscribers = %d, want 1", subCount)
+	}
+
+	// A handoff event must be received and acknowledged once.
+	eventCh <- "handoff h-single"
+	for deadline := time.Now().Add(5 * time.Second); handoffAcks.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := handoffAcks.Load(); got != 1 {
+		t.Fatalf("handoff acknowledgments = %d, want 1", got)
+	}
+
+	// Build failures show in the currently mounted view and survive another remount until ok clears them.
+	eventCh <- `error "compile failed"`
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		app.Settle()
+		if app.Exists("nsgo-dev-overlay") && app.Exists("text:compile failed") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !app.Exists("nsgo-dev-overlay") || !app.Exists("text:compile failed") {
+		t.Fatalf("build failure overlay did not appear\n%s", app.Dump())
+	}
+
+	// Remounting while a build failure is active still shows the overlay and adds no new connection.
+	app.Post(func() { appScope.SetMainView(makeView()) })
+	app.Settle()
+	if !app.Exists("nsgo-dev-overlay") || !app.Exists("text:compile failed") {
+		t.Fatalf("build failure overlay did not persist across remount\n%s", app.Dump())
+	}
+	if got := totalConns.Load(); got != 1 {
+		t.Fatalf("total /_nsgo/events connections after remount = %d, want 1", got)
+	}
+
+	// Clearing with ok removes the overlay.
+	eventCh <- "ok"
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		app.Settle()
+		if !app.Exists("nsgo-dev-overlay") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if app.Exists("nsgo-dev-overlay") {
+		t.Fatalf("build failure overlay did not clear on ok\n%s", app.Dump())
+	}
+}

@@ -203,7 +203,7 @@ func (cx *Scope) openWindow(opts WindowOptions, content func(cx *Scope) Node, ma
 			return w
 		}
 	}
-	devKey, devSnap := rt.restoreDevWindowState(&opts, main)
+	devTrack, devSnap := rt.restoreDevWindowState(&opts, main)
 	if opts.Width <= 0 || opts.Height <= 0 {
 		opts.Width, opts.Height = rt.windows.Width, rt.windows.Height
 	}
@@ -230,7 +230,7 @@ func (cx *Scope) openWindow(opts WindowOptions, content func(cx *Scope) Node, ma
 		}
 		rt.keyed[opts.Key] = w
 	}
-	w.attachDevWindowState(devKey, devSnap, opts.Hidden)
+	w.attachDevWindowState(devTrack, devSnap, opts.Hidden)
 	return w
 }
 
@@ -396,6 +396,7 @@ func (w *Window) gone() {
 	if w.key != "" && rt.keyed[w.key] == w {
 		delete(rt.keyed, w.key)
 	}
+	w.releaseDevWindowState()
 	closes := w.closes
 	w.closes = nil
 	for _, h := range closes {

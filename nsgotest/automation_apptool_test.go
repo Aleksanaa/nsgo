@@ -585,3 +585,223 @@ func TestAppAutomationResourceAgent(t *testing.T) {
 		t.Fatalf("disposed resource remained readable: %+v", after)
 	}
 }
+
+func TestAppAutomationMultiGraphToolsAndResources(t *testing.T) {
+	if onTarget() {
+		t.Skip("exercises the agent directly against headless graphs")
+	}
+	g := newAgent()
+	t.Cleanup(g.close)
+	g.tick.Do(func() {})
+	enabled, prevAgent := devtools.Enabled, devtools.Automation
+	devtools.Enabled, devtools.Automation = true, g
+	t.Cleanup(func() { devtools.Enabled, devtools.Automation = enabled, prevAgent })
+
+	var cx1, cx2, dupOwner *core.Scope
+	app1 := Start(t, func(cx *core.Scope) core.Node {
+		cx1 = cx
+		if err := automation.Register(cx, automation.Tool{
+			Name:        "set_count",
+			Description: "Graph 1 tool",
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+			Handler: func(_ context.Context, _ json.RawMessage) (any, error) {
+				return "from-g1", nil
+			},
+		}); err != nil {
+			t.Error(err)
+		}
+		if err := automation.RegisterResource(cx, automation.Resource{
+			URI:      "app://g1",
+			Name:     "g1",
+			MIMEType: "text/plain",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Text: "res-g1"}, nil
+			},
+		}); err != nil {
+			t.Error(err)
+		}
+		return core.Text{Content: "graph1"}
+	})
+	app2 := Start(t, func(cx *core.Scope) core.Node {
+		cx2 = cx
+		if err := automation.Register(cx, automation.Tool{
+			Name:        "export_doc",
+			Description: "Graph 2 tool",
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+			Handler: func(_ context.Context, _ json.RawMessage) (any, error) {
+				return "from-g2", nil
+			},
+		}); err != nil {
+			t.Error(err)
+		}
+		if err := automation.RegisterResource(cx, automation.Resource{
+			URI:      "app://g2",
+			Name:     "g2",
+			MIMEType: "text/plain",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Text: "res-g2"}, nil
+			},
+		}); err != nil {
+			t.Error(err)
+		}
+		return core.Text{Content: "graph2"}
+	})
+	app1.Settle()
+	app2.Settle()
+
+	doReq := func(method string, params any) protocol.Answer {
+		t.Helper()
+		var raw json.RawMessage
+		if params != nil {
+			raw, _ = json.Marshal(params)
+		}
+		req, _ := json.Marshal(protocol.Request{ID: 17, Method: method, Params: raw})
+		done := make(chan []byte, 1)
+		go func() { done <- g.Do(req) }()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			app1.Settle()
+			app2.Settle()
+			select {
+			case resp := <-done:
+				var a protocol.Answer
+				if err := json.Unmarshal(resp, &a); err != nil || a.ID != 17 {
+					t.Fatalf("agent reply: %+v, %v", a, err)
+				}
+				return a
+			default:
+				if time.Now().After(deadline) {
+					t.Fatalf("%s timed out", method)
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+
+	// Repeated requests must return deterministic merged lists and always route to the owning graph.
+	for i := range 20 {
+		listTools := doReq(protocol.ListAppTools, nil)
+		if listTools.Error != nil {
+			t.Fatalf("iter %d list tools: %+v", i, listTools.Error)
+		}
+		var tools []protocol.AppTool
+		if err := json.Unmarshal(listTools.Result, &tools); err != nil {
+			t.Fatalf("iter %d unmarshal tools: %v", i, err)
+		}
+		if len(tools) != 2 || tools[0].Name != "export_doc" || tools[1].Name != "set_count" {
+			t.Fatalf("iter %d tools = %+v, want [export_doc set_count]", i, tools)
+		}
+
+		if r := doReq("set_count", map[string]any{}); r.Error != nil || string(r.Result) != `"from-g1"` {
+			t.Fatalf("iter %d set_count = %s, %+v", i, r.Result, r.Error)
+		}
+		if r := doReq("export_doc", map[string]any{}); r.Error != nil || string(r.Result) != `"from-g2"` {
+			t.Fatalf("iter %d export_doc = %s, %+v", i, r.Result, r.Error)
+		}
+
+		listRes := doReq(protocol.ListAppResources, nil)
+		if listRes.Error != nil {
+			t.Fatalf("iter %d list resources: %+v", i, listRes.Error)
+		}
+		var resources []protocol.AppResource
+		if err := json.Unmarshal(listRes.Result, &resources); err != nil {
+			t.Fatalf("iter %d unmarshal resources: %v", i, err)
+		}
+		if len(resources) != 2 || resources[0].URI != "app://g1" || resources[1].URI != "app://g2" {
+			t.Fatalf("iter %d resources = %+v, want [app://g1 app://g2]", i, resources)
+		}
+
+		var c1, c2 protocol.AppResourceContent
+		r1 := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://g1"})
+		if r1.Error != nil || json.Unmarshal(r1.Result, &c1) != nil || c1.Text != "res-g1" {
+			t.Fatalf("iter %d read app://g1 = %s, %+v", i, r1.Result, r1.Error)
+		}
+		r2 := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://g2"})
+		if r2.Error != nil || json.Unmarshal(r2.Result, &c2) != nil || c2.Text != "res-g2" {
+			t.Fatalf("iter %d read app://g2 = %s, %+v", i, r2.Result, r2.Error)
+		}
+	}
+
+	// Unknown tool/resource returns UnknownMethod / NoMatch.
+	if miss := doReq("no_such_tool", map[string]any{}); miss.Error == nil || miss.Error.Code != protocol.UnknownMethod {
+		t.Fatalf("unknown tool = %+v, want UnknownMethod", miss)
+	}
+	if miss := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://missing"}); miss.Error == nil || miss.Error.Code != protocol.NoMatch {
+		t.Fatalf("unknown resource = %+v, want NoMatch", miss)
+	}
+
+	// A name or URI registered by both graphs is omitted from listings and rejected deterministically.
+	app1.Post(func() {
+		dupOwner = cx1.Child()
+		if err := automation.Register(dupOwner, automation.Tool{
+			Name:        "shared_tool",
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+			Handler:     func(context.Context, json.RawMessage) (any, error) { return "dup-g1", nil },
+		}); err != nil {
+			t.Error(err)
+		}
+		if err := automation.RegisterResource(dupOwner, automation.Resource{
+			URI:  "app://shared",
+			Name: "shared",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Text: "dup-g1"}, nil
+			},
+		}); err != nil {
+			t.Error(err)
+		}
+	})
+	app2.Post(func() {
+		if err := automation.Register(cx2, automation.Tool{
+			Name:        "shared_tool",
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+			Handler:     func(context.Context, json.RawMessage) (any, error) { return "dup-g2", nil },
+		}); err != nil {
+			t.Error(err)
+		}
+		if err := automation.RegisterResource(cx2, automation.Resource{
+			URI:  "app://shared",
+			Name: "shared",
+			Read: func(context.Context) (automation.ResourceContent, error) {
+				return automation.ResourceContent{Text: "dup-g2"}, nil
+			},
+		}); err != nil {
+			t.Error(err)
+		}
+	})
+	app1.Settle()
+	app2.Settle()
+
+	var tools []protocol.AppTool
+	if err := json.Unmarshal(doReq(protocol.ListAppTools, nil).Result, &tools); err != nil {
+		t.Fatal(err)
+	}
+	if len(tools) != 2 || tools[0].Name != "export_doc" || tools[1].Name != "set_count" {
+		t.Fatalf("duplicate tool leaked into list: %+v", tools)
+	}
+	if dupCall := doReq("shared_tool", map[string]any{}); dupCall.Error == nil || dupCall.Error.Code != protocol.Failed || !strings.Contains(dupCall.Error.Message, "multiple graphs") {
+		t.Fatalf("duplicate tool call = %+v, want Failed mentioning multiple graphs", dupCall)
+	}
+
+	var resources []protocol.AppResource
+	if err := json.Unmarshal(doReq(protocol.ListAppResources, nil).Result, &resources); err != nil {
+		t.Fatal(err)
+	}
+	if len(resources) != 2 || resources[0].URI != "app://g1" || resources[1].URI != "app://g2" {
+		t.Fatalf("duplicate resource leaked into list: %+v", resources)
+	}
+	if dupRead := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://shared"}); dupRead.Error == nil || dupRead.Error.Code != protocol.Failed || !strings.Contains(dupRead.Error.Message, "multiple graphs") {
+		t.Fatalf("duplicate resource read = %+v, want Failed mentioning multiple graphs", dupRead)
+	}
+
+	// Once graph 1 disposes its duplicate, graph 2's tool and resource become unambiguous and callable.
+	app1.Post(dupOwner.Dispose)
+	app1.Settle()
+
+	if r := doReq("shared_tool", map[string]any{}); r.Error != nil || string(r.Result) != `"dup-g2"` {
+		t.Fatalf("unambiguous shared_tool = %s, %+v", r.Result, r.Error)
+	}
+	var c protocol.AppResourceContent
+	if r := doReq(protocol.ReadAppResource, protocol.ReadAppResourceParams{URI: "app://shared"}); r.Error != nil || json.Unmarshal(r.Result, &c) != nil || c.Text != "dup-g2" {
+		t.Fatalf("unambiguous app://shared = %s, %+v", r.Result, r.Error)
+	}
+}
