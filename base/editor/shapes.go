@@ -44,17 +44,10 @@ func (e *ed) shapesIn(line int) []shape {
 	l := r.line(line)
 	var hidden []byteSpan
 	var replaced []replSpan
-	for i := range e.marks {
-		m := &e.marks[i]
-		if m.from.line > line {
-			break
-		}
+	e.visitLineMarks(line, func(m *mark) {
 		d := m.deco
 		if d == nil || d.Block || d.Inlay != "" || !d.Hidden && d.Replace == nil {
-			continue
-		}
-		if m.to.line < line {
-			continue
+			return
 		}
 		from, to := 0, len(l)
 		if m.from.line == line {
@@ -64,7 +57,7 @@ func (e *ed) shapesIn(line int) []shape {
 			to = min(max(m.to.col, 0), len(l))
 		}
 		if from >= to {
-			continue
+			return
 		}
 		// A range across lines keeps its columns and hides its text without
 		// a view, as one line's box holds the view.
@@ -74,12 +67,12 @@ func (e *ed) shapesIn(line int) []shape {
 				deco = d
 			}
 			replaced = append(replaced, replSpan{from, to, deco})
-			continue
+			return
 		}
 		if d.Hidden {
 			hidden = append(hidden, byteSpan{from, to})
 		}
-	}
+	})
 	if len(replaced) == 0 && len(hidden) == 0 {
 		return nil
 	}

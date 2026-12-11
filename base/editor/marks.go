@@ -81,17 +81,6 @@ type rulerMark struct {
 	first, end int
 }
 
-// hasGutterMarks says a decoration has a gutter mark: the strip is reserved
-// while one has, so the text does not move as they come and go.
-func (e *ed) hasGutterMarks() bool {
-	for i := range e.marks {
-		if d := e.marks[i].deco; d != nil && d.Gutter != nil {
-			return true
-		}
-	}
-	return false
-}
-
 // stripWidth is the gutter's strip of marks, 0 without any.
 func (e *ed) stripWidth() float32 {
 	if !e.strip {
@@ -117,16 +106,15 @@ func lastLine(m *mark) int {
 func (e *ed) reach() int {
 	e.textRev.Get()
 	e.marksRev.Get()
-	n := 0
-	for i := range e.marks {
-		n = max(n, e.marks[i].to.line-e.marks[i].from.line)
-	}
-	return n
+	return e.markReach
 }
 
 // rowMarks are the gutter marks on display row. A row's lines are its
 // fold's when folded, so a mark inside a fold marks the fold's row.
 func (e *ed) rowMarks(row, reach int) []rowMark {
+	if !e.strip {
+		return nil
+	}
 	s := e.st
 	if row < 0 || row >= s.disp.count() {
 		return nil
@@ -190,6 +178,9 @@ func (e *ed) rowMarks(row, reach int) []rowMark {
 
 // rulerMarks are the overview ruler's marks.
 func (e *ed) rulerMarks() []rulerMark {
+	if !e.hasRuler {
+		return nil
+	}
 	var out []rulerMark
 	s := e.st
 	for i := range e.marks {

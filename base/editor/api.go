@@ -248,6 +248,14 @@ type Highlighter = syntax.Highlighter
 // number, title, attr, built, deletion).
 type Token = syntax.Token
 
+// StyledSpan is a styled run of a line returned by Editor.LineSpans: from
+// byte Start to End in the line's text, with Class under Style.
+type StyledSpan struct {
+	Start, End int
+	Class      string
+	Style      core.Style
+}
+
 // InlineCompletionRequest asks the app for text to show at the caret
 // once typing pauses: Offset is the caret's in UTF-16 units of the text.
 // The app answers with Ref.PresentInlineCompletion and ID.
@@ -516,6 +524,12 @@ type Editor struct {
 	// Highlighter gives the app's highlighter for a language's name, nil
 	// for the built-in one; it is asked for Language.
 	Highlighter func(language string) Highlighter
+	// LineSpans returns synchronous styled runs for a mounted line (0-based)
+	// without copying the whole document. Returned spans merge over built-in
+	// highlighting (set NoHighlighting to replace it) and under Decorations
+	// and Diagnostics; signals read inside LineSpans invalidate only the
+	// mounted rows when they change.
+	LineSpans func(line int, text string) []StyledSpan
 	// NoHighlighting drops the built-in highlighting; NoAutoClose and
 	// NoAutoIndent the closing of brackets and the indentation of new
 	// lines; NoActiveLine and NoIndentGuides those parts.

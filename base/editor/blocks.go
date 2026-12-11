@@ -645,6 +645,15 @@ func (e *ed) blockRowHeight(b *blockSpec) float32 {
 // needed) and row prefix-sum geometry. It returns whether display rows or
 // row geometry changed.
 func (e *ed) syncLayout(forceRelayout bool) bool {
+	if !forceRelayout && !e.hasBlocks && !e.hasLineMetrics && len(e.blocks) == 0 && len(e.lineMetrics) == 0 {
+		e.inlayCache = nil
+		if !e.uniform || e.tops != nil {
+			e.uniform = true
+			e.tops = nil
+			return true
+		}
+		return false
+	}
 	return e.syncLayoutImpl(nil, forceRelayout)
 }
 
@@ -652,7 +661,7 @@ func (e *ed) syncLayout(forceRelayout bool) bool {
 // incrementally after text changes, avoiding full O(N) relayout and geometry
 // rebuilds whenever possible.
 func (e *ed) syncLayoutAfterEdit(changes []change, forceRelayout bool) bool {
-	if !forceRelayout && len(e.marks) == 0 && len(e.blocks) == 0 && len(e.lineMetrics) == 0 {
+	if !forceRelayout && !e.hasBlocks && !e.hasLineMetrics && len(e.blocks) == 0 && len(e.lineMetrics) == 0 {
 		e.inlayCache = nil
 		e.st.lastRowEdit = rowEdit{}
 		if !e.uniform || e.tops != nil {

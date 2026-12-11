@@ -58,3 +58,27 @@ func TestMergeCoversEveryPart(t *testing.T) {
 		}
 	}
 }
+
+// TestEditorSupportsLineSpans verifies ui/editor.Editor forwards LineSpans.
+func TestEditorSupportsLineSpans(t *testing.T) {
+	kwColor := core.RGB(0x00aa66)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return Editor{
+			TestID:         "editor",
+			Language:       "go",
+			NoHighlighting: true,
+			DefaultValue:   "func main() {}\n",
+			LineSpans: func(line int, text string) []editor.StyledSpan {
+				if line == 0 {
+					return []editor.StyledSpan{{Start: 0, End: 4, Style: core.Style{Color: kwColor, FontWeight: core.FontWeightBold}}}
+				}
+				return nil
+			},
+			Style: core.Style{Width: core.Pt(400), Height: core.Pt(200)},
+		}
+	}, nsgotest.Size(600, 400))
+	app.Settle()
+	if got := app.SpanStyle("text:func main() {} >> nth=0").Color; got != kwColor {
+		t.Fatalf("LineSpans color = %#x, want %#x", got, kwColor)
+	}
+}

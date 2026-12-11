@@ -577,14 +577,16 @@ func (e *ed) lineRects() []rect {
 			emitLine(sel.head.line, &e.styles().ActiveLine, e.p.Classes.ActiveLine)
 		}
 	}
-	for i := range e.marks {
-		m := &e.marks[i]
-		if m.deco == nil || m.deco.Block || !hasLineBoxStyle(m.deco.LineStyle) && m.deco.LineClass == "" {
-			continue
-		}
-		toLine := lastLine(m)
-		for line := m.from.line; line <= toLine; line++ {
-			emitLine(line, &m.deco.LineStyle, m.deco.LineClass)
+	if e.hasLineBoxes {
+		for i := range e.marks {
+			m := &e.marks[i]
+			if m.deco == nil || m.deco.Block || !hasLineBoxStyle(m.deco.LineStyle) && m.deco.LineClass == "" {
+				continue
+			}
+			toLine := lastLine(m)
+			for line := m.from.line; line <= toLine; line++ {
+				emitLine(line, &m.deco.LineStyle, m.deco.LineClass)
+			}
 		}
 	}
 	return out
@@ -707,33 +709,54 @@ func (e *ed) rowSpans(row int) []core.Span {
 	if dark {
 		palette = &syntax.Dark
 	}
-	// The cuts: token bounds, marks' bounds and shapes' bounds within the
-	// row.
+	// The cuts: token bounds, line spans, marks' bounds and shapes' bounds
+	// within the row.
 	shapes := e.shapesIn(d.line)
-	cuts := []int{d.start, d.end}
+	var cutsBuf [32]int
+	cuts := append(cutsBuf[:0], d.start, d.end)
 	toks := e.hl.line(d.line)
 	if e.p.NoHighlighting {
 		toks = nil
 	}
 	for _, t := range toks {
-		cuts = append(cuts, t.Start, t.End)
-	}
-	var marks []mark
-	for _, m := range e.marks {
-		if m.from.line > d.line {
-			break
-		}
-		if m.to.line < d.line || m.diag == nil && (m.deco.Inlay != "" || m.deco.Style.IsZero() && m.deco.Class == "" && m.deco.Token == "") {
+		if t.End <= d.start || t.Start >= d.end {
 			continue
 		}
-		marks = append(marks, m)
+		cuts = append(cuts, max(t.Start, d.start), min(t.End, d.end))
+	}
+	type clampedSpan struct {
+		start, end int
+		sp         *StyledSpan
+	}
+	var lineSpansBuf [16]clampedSpan
+	lineSpans := lineSpansBuf[:0]
+	if e.p.LineSpans != nil {
+		raw := e.p.LineSpans(d.line, l)
+		for i := range raw {
+			sp := &raw[i]
+			a, b := max(sp.Start, 0), min(sp.End, len(l))
+			if a >= b || b <= d.start || a >= d.end || sp.Style.IsZero() && sp.Class == "" {
+				continue
+			}
+			a, b = max(a, d.start), min(b, d.end)
+			lineSpans = append(lineSpans, clampedSpan{start: a, end: b, sp: sp})
+			cuts = append(cuts, a, b)
+		}
+	}
+	var marksBuf [8]mark
+	marks := marksBuf[:0]
+	e.visitLineMarks(d.line, func(m *mark) {
+		if m.diag == nil && (m.deco.Inlay != "" || m.deco.Style.IsZero() && m.deco.Class == "" && m.deco.Token == "") {
+			return
+		}
+		marks = append(marks, *m)
 		if m.from.line == d.line {
 			cuts = append(cuts, m.from.col)
 		}
 		if m.to.line == d.line {
 			cuts = append(cuts, m.to.col)
 		}
-	}
+	})
 	for _, s := range shapes {
 		cuts = append(cuts, s.from, s.to)
 	}
@@ -791,6 +814,12 @@ func (e *ed) rowSpans(row int) []core.Span {
 		for _, t := range toks {
 			if t.Start <= a && b <= t.End {
 				style = palette[t.Kind]
+			}
+		}
+		for _, ls := range lineSpans {
+			if ls.start <= a && b <= ls.end {
+				style = merge(style, ls.sp.Style)
+				class = joinClasses(class, ls.sp.Class)
 			}
 		}
 		for _, m := range marks {

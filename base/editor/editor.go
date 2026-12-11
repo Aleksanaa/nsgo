@@ -109,10 +109,15 @@ type ed struct {
 	searchStop     func() bool
 	searchComplete bool
 	marks          []mark
+	multiMarks     []int // indices into marks where to.line > from.line, in marks order
+	markReach      int   // max(m.to.line - m.from.line) across marks
 	// strip says the gutter holds its strip of marks, hasShapes that a
 	// decoration hides or replaces its inline range, hasInlays that one
-	// has an Inlay.
-	strip, hasShapes, hasInlays bool
+	// has an Inlay, hasLineBoxes that one styles a line box, hasBlocks
+	// that one is a block decoration, hasLineMetrics that one overrides
+	// line text metrics, and hasRuler that one marks the overview ruler.
+	strip, hasShapes, hasInlays                       bool
+	hasLineBoxes, hasBlocks, hasLineMetrics, hasRuler bool
 	// inlayCache is each line's inlays, inlayText their texts' widths by
 	// font and inlayFixes the widths their views laid out at when their
 	// classes made them other than measured.
@@ -394,8 +399,9 @@ func (e *ed) changed(changes []change, report bool) {
 	e.selHist, e.selAt, e.grown = nil, 0, nil
 	e.recordSelections()
 	e.hideInline()
+	prevMarks := len(e.marks)
 	e.dropDeletedInlays(changes)
-	marksMoved := false
+	marksMoved := len(e.marks) != prevMarks
 	for i := 0; i < len(e.marks); i++ {
 		m := &e.marks[i]
 		before := true
@@ -409,10 +415,13 @@ func (e *ed) changed(changes []change, report bool) {
 			marksMoved = true
 		}
 	}
-	if e.hasInlays {
+	if e.hasInlays && marksMoved {
 		// Inlays after their places moved past marks inserted at them.
-		sort.SliceStable(e.marks, func(i, j int) bool { return e.marks[i].from.less(e.marks[j].from) })
+		slices.SortStableFunc(e.marks, func(a, b mark) int { return cmpPos(a.from, b.from) })
 		e.inlayCache = nil
+	}
+	if marksMoved {
+		e.indexMarks()
 	}
 	rowEditSnap := e.st.lastRowEdit
 	layoutChanged := e.syncLayoutAfterEdit(changes, e.hasInlays && e.p.SoftWrap)
@@ -1529,11 +1538,80 @@ func (e *ed) replaceAll(with string) int {
 	return n
 }
 
+func cmpPos(a, b pos) int {
+	if a.line != b.line {
+		return cmp.Compare(a.line, b.line)
+	}
+	return cmp.Compare(a.col, b.col)
+}
+
+// indexMarks records multi-line mark indices and the maximum line span of e.marks.
+func (e *ed) indexMarks() {
+	e.multiMarks = e.multiMarks[:0]
+	reach := 0
+	for i := range e.marks {
+		if span := e.marks[i].to.line - e.marks[i].from.line; span > 0 {
+			e.multiMarks = append(e.multiMarks, i)
+			if span > reach {
+				reach = span
+			}
+		}
+	}
+	e.markReach = reach
+}
+
+// visitLineMarks calls fn for every mark in e.marks that can cover line
+// (from.line <= line <= to.line), in e.marks order.
+func (e *ed) visitLineMarks(line int, fn func(m *mark)) {
+	if len(e.marks) == 0 {
+		return
+	}
+	if len(e.multiMarks) > 0 {
+		lo := sort.Search(len(e.multiMarks), func(i int) bool {
+			return e.marks[e.multiMarks[i]].from.line >= line-e.markReach
+		})
+		for i := lo; i < len(e.multiMarks); i++ {
+			m := &e.marks[e.multiMarks[i]]
+			if m.from.line >= line {
+				break
+			}
+			if m.to.line >= line {
+				fn(m)
+			}
+		}
+	}
+	from := sort.Search(len(e.marks), func(i int) bool {
+		return e.marks[i].from.line >= line
+	})
+	for i := from; i < len(e.marks) && e.marks[i].from.line == line; i++ {
+		m := &e.marks[i]
+		if m.to.line >= line {
+			fn(m)
+		}
+	}
+}
+
 // setMarks resolves the app's diagnostics and decorations.
 func (e *ed) setMarks(diags []Diagnostic, decos []Decoration) {
-	e.marks = e.marks[:0]
-	for i := range diags {
-		d := diags[i]
+	hadInlays := e.hasInlays
+	var oldInlays []inlayMark
+	if hadInlays {
+		oldInlays = e.inlayMarks()
+	}
+	total := len(diags) + len(decos)
+	if cap(e.marks) < total {
+		e.marks = make([]mark, 0, total)
+	} else {
+		clear(e.marks)
+		e.marks = e.marks[:0]
+	}
+	var diagStore []Diagnostic
+	if len(diags) > 0 {
+		diagStore = make([]Diagnostic, len(diags))
+		copy(diagStore, diags)
+	}
+	for i := range diagStore {
+		d := &diagStore[i]
 		from, to := e.pos(d.Range.Start), e.pos(d.Range.End)
 		if from == to {
 			// An empty range marks the character after it, or before it
@@ -1544,25 +1622,59 @@ func (e *ed) setMarks(diags []Diagnostic, decos []Decoration) {
 				from = e.st.prevChar(from)
 			}
 		}
-		e.marks = append(e.marks, mark{from: from, to: to, diag: &d})
+		e.marks = append(e.marks, mark{from: from, to: to, diag: d})
 	}
 	hasShapes, hasInlays := false, false
+	hasLineBoxes, hasBlocks, hasLineMetrics, hasRuler := false, false, false, false
+	strip := false
 	lines := e.st.r().lines()
-	oldInlays := e.inlayMarks()
-	for i := range decos {
-		d := decos[i]
+	var decoStore []Decoration
+	if len(decos) > 0 {
+		decoStore = make([]Decoration, len(decos))
+		copy(decoStore, decos)
+	}
+	for i := range decoStore {
+		d := &decoStore[i]
 		if d.Inlay != "" {
 			hasInlays = true
-		} else if !d.Block && (d.Hidden || d.Replace != nil) {
+		} else if d.Block {
+			if d.Replace != nil || d.Hidden {
+				hasBlocks = true
+			}
+		} else if d.Hidden || d.Replace != nil {
 			hasShapes = true
 		}
+		if !d.Block {
+			if d.LineClass != "" {
+				hasLineBoxes = true
+			}
+			if (!hasLineBoxes || !hasLineMetrics) && !d.LineStyle.IsZero() {
+				if !hasLineBoxes && hasLineBoxStyle(d.LineStyle) {
+					hasLineBoxes = true
+				}
+				if !hasLineMetrics && hasLineTextStyle(d.LineStyle) {
+					hasLineMetrics = true
+				}
+			}
+		}
+		if d.Gutter != nil {
+			strip = true
+		}
+		if d.OverviewRuler != nil {
+			hasRuler = true
+		}
 		after := d.Range.Start.Column > 0 || d.Range.Start.Line >= lines
-		e.marks = append(e.marks, mark{from: e.pos(d.Range.Start), to: e.pos(d.Range.End), after: after, deco: &d})
+		e.marks = append(e.marks, mark{from: e.pos(d.Range.Start), to: e.pos(d.Range.End), after: after, deco: d})
 	}
 	e.hasShapes, e.hasInlays = hasShapes, hasInlays
-	sort.SliceStable(e.marks, func(i, j int) bool { return e.marks[i].from.less(e.marks[j].from) })
-	strip := e.hasGutterMarks()
-	inlaysChanged := !slices.Equal(oldInlays, e.inlayMarks())
+	e.hasLineBoxes, e.hasBlocks, e.hasLineMetrics, e.hasRuler = hasLineBoxes, hasBlocks, hasLineMetrics, hasRuler
+	slices.SortStableFunc(e.marks, func(a, b mark) int { return cmpPos(a.from, b.from) })
+	e.indexMarks()
+	var newInlays []inlayMark
+	if hasInlays {
+		newInlays = e.inlayMarks()
+	}
+	inlaysChanged := (hadInlays || hasInlays) && !slices.Equal(oldInlays, newInlays)
 	e.inlayCache = nil
 	layoutChanged := e.syncLayout(inlaysChanged && e.p.SoftWrap)
 	if inlaysChanged {
@@ -1919,11 +2031,11 @@ func (e *ed) pointer(pt core.Point, page core.Point, mods core.Modifiers) {
 	}
 	e.hoverStop = e.cx.AfterFunc(hoverDelay, func() {
 		var diags []Diagnostic
-		for _, m := range e.marks {
+		e.visitLineMarks(p.line, func(m *mark) {
 			if m.diag != nil && !p.less(m.from) && p.less(m.to) {
 				diags = append(diags, *m.diag)
 			}
-		}
+		})
 		var bounds core.Bounds
 		if rs := e.rowRects(word.from, word.to, e.st.disp.rowOf(word.from), e.st.disp.rowOf(word.from)+1, nil, "", nil); len(rs) > 0 {
 			b, _ := e.boxOf(rs[0])
