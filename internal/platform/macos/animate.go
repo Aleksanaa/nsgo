@@ -299,9 +299,30 @@ func (s *surface) tick(period time.Duration, linked bool) {
 
 // animating reports whether something moves on the frame clock: the
 // animation graph, a layout animation, or a scroll view moving or fading
-// its indicator. Batches wait for the start of a frame meanwhile.
+// its indicator.
 func (s *surface) animating() bool {
-	return s.panelRepickAfter != 0 || s.panelMotion.Active() || s.animator.Running() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || len(s.live) > 0 || s.geometryAnimating()
+	return s.animatingWithoutScrolls() || len(s.live) > 0
+}
+
+// animatingWithoutScrolls reports whether something other than a scroll
+// view moves on the frame clock.
+func (s *surface) animatingWithoutScrolls() bool {
+	return s.panelRepickAfter != 0 || s.panelMotion.Active() || s.animator.Running() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || s.geometryAnimating()
+}
+
+// holdsBatches reports whether batches wait for the start of the next
+// display frame: anything moving on the frame clock except a scroll view
+// whose scrollbar thumb is dragged directly (onThumb).
+func (s *surface) holdsBatches() bool {
+	if s.animatingWithoutScrolls() {
+		return true
+	}
+	for v := range s.live {
+		if v.sc.phase.kind != onThumb || v.sc.resampled.Active() {
+			return true
+		}
+	}
+	return false
 }
 
 // held reports whether batches wait for a frame.

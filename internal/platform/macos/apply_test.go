@@ -276,3 +276,146 @@ func TestTickDispatchesScrollImmediatelyWhileFrameHeld(t *testing.T) {
 		}
 	})
 }
+
+// TestApplyQueuedDuringThumbDrag verifies that applyQueued applies incoming
+// mount batches immediately while a scroll view is in onThumb (even when
+// s.live[scroll] is true and s.pace == 0), while still deferring batches to
+// the display link during animating scroll phases or other active animations
+// (#4096).
+func TestApplyQueuedDuringThumbDrag(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		s := newSurface(Options{Width: 200, Height: 200}, false)
+		s.animator = driver.NewAnimator(func(driver.Event) {})
+		root := objc.ID(apple.Class("NSView")).Send(selNew)
+		defer root.Send(selRelease)
+
+		scroll := s.create(driver.KindScroll, 1)
+		scroll.frame.Size = driver.Size{Width: 200, Height: 200}
+		scroll.sc.content = driver.Size{Width: 200, Height: 1000}
+
+		other := s.create(driver.KindScroll, 2)
+		other.frame.Size = driver.Size{Width: 200, Height: 200}
+		other.sc.content = driver.Size{Width: 200, Height: 1000}
+
+		s.views = []*view{{native: root}, scroll, other}
+		defer func() {
+			s.stopTicking()
+			s.live = nil
+			s.delete(scroll, false)
+			s.delete(other, false)
+			s.views = nil
+			s.destroy()
+		}()
+
+		var applied []*driver.MountBatch
+		prev := driver.Applied
+		defer func() { driver.Applied = prev }()
+		driver.Applied = func(b *driver.MountBatch, _ time.Duration) {
+			applied = append(applied, b)
+		}
+
+		// During onThumb alone, s.live[scroll] is true (so s.animating() is true
+		// for display-link lifecycle and refresh rate), yet applyQueued applies
+		// incoming batches immediately instead of stalling for VSync.
+		scroll.sc.phase = scrollPhase{kind: onThumb}
+		s.live = map[*view]bool{scroll: true}
+		s.pace = 0
+		if !s.animating() {
+			t.Fatal("s.animating() = false while scroll is in s.live, want true")
+		}
+		if s.holdsBatches() {
+			t.Fatal("s.holdsBatches() = true during onThumb alone, want false")
+		}
+		bThumb := &driver.MountBatch{}
+		s.batches.Push(bThumb)
+		s.applyQueued()
+		if !slices.Equal(applied, []*driver.MountBatch{bThumb}) {
+			t.Fatalf("applyQueued during onThumb applied %d batches, want [bThumb]", len(applied))
+		}
+		if s.batches.Len() != 0 || len(s.waiting) != 0 {
+			t.Fatalf("batches left queued after onThumb applyQueued: batches=%d waiting=%d", s.batches.Len(), len(s.waiting))
+		}
+
+		// Real animating scroll phases still defer batches until the next tick.
+		for _, tc := range []struct {
+			name  string
+			phase scrollPhase
+		}{
+			{"wheeling", scrollPhase{kind: wheeling, last: mediaTime()}},
+			{"inMomentum", scrollPhase{kind: inMomentum}},
+			{"bouncing", scrollPhase{kind: bouncing, start: mediaTime(), velocity: 1}},
+			{"easing", scrollPhase{kind: easing, start: mediaTime(), duration: time.Second, to: 100}},
+		} {
+			applied = nil
+			scroll.sc.phase = tc.phase
+			s.live = map[*view]bool{scroll: true}
+			s.pace = 0
+			b := &driver.MountBatch{}
+			s.batches.Push(b)
+			s.applyQueued()
+			if len(applied) != 0 {
+				t.Fatalf("%s: applyQueued applied %d batches immediately, want deferred", tc.name, len(applied))
+			}
+			if s.batches.Len() != 1 {
+				t.Fatalf("%s: queued batches = %d, want 1", tc.name, s.batches.Len())
+			}
+			s.tick(time.Second/60, false)
+			if !slices.Equal(applied, []*driver.MountBatch{b}) {
+				t.Fatalf("%s: tick applied %d batches, want [b]", tc.name, len(applied))
+			}
+		}
+
+		// If another scroll view is animating alongside an onThumb drag, batches
+		// still defer so the animating scroll does not drop frames.
+		applied = nil
+		scroll.sc.phase = scrollPhase{kind: onThumb}
+		other.sc.phase = scrollPhase{kind: easing, start: mediaTime(), duration: time.Second, to: 100}
+		s.live = map[*view]bool{scroll: true, other: true}
+		s.pace = 0
+		if !s.holdsBatches() {
+			t.Fatal("s.holdsBatches() = false while another scroll eases, want true")
+		}
+		bConcurrent := &driver.MountBatch{}
+		s.batches.Push(bConcurrent)
+		s.applyQueued()
+		if len(applied) != 0 {
+			t.Fatalf("applyQueued with concurrent easing scroll applied %d batches immediately, want deferred", len(applied))
+		}
+		s.tick(time.Second/60, false)
+		if !slices.Equal(applied, []*driver.MountBatch{bConcurrent}) {
+			t.Fatalf("tick with concurrent easing scroll applied %d batches, want [bConcurrent]", len(applied))
+		}
+
+		// An active animation-graph animation alongside onThumb still holds batches
+		// when the clock runs at full rate (s.pace == 0).
+		applied = nil
+		scroll.sc.phase = scrollPhase{kind: onThumb}
+		s.live = map[*view]bool{scroll: true}
+		s.pace = 0
+		s.animator.Apply([]driver.AnimationOp{
+			{Kind: driver.AnimCreateValue, Node: 1},
+			{Kind: driver.AnimStart, ID: 1, Animation: &driver.Animation{
+				Kind: driver.AnimationTiming, Value: 1, To: 1,
+				Timing: driver.TimingConfig{Duration: 10 * time.Second},
+			}},
+		})
+		if !s.holdsBatches() {
+			t.Fatal("s.holdsBatches() = false while animator is running, want true")
+		}
+		bAnim := &driver.MountBatch{}
+		s.batches.Push(bAnim)
+		s.applyQueued()
+		if len(applied) != 0 {
+			t.Fatalf("applyQueued with running animator applied %d batches immediately, want deferred", len(applied))
+		}
+		s.tick(time.Second/60, false)
+		if !slices.Equal(applied, []*driver.MountBatch{bAnim}) {
+			t.Fatalf("tick with running animator applied %d batches, want [bAnim]", len(applied))
+		}
+		s.animator.Apply([]driver.AnimationOp{{Kind: driver.AnimStop, ID: 1}})
+	})
+}

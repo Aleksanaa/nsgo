@@ -680,7 +680,7 @@ func (v *view) reportScroll() {
 	}
 	s.report = false
 	v.updateAXBar(true)
-	if !v.events.Has(driver.EventScroll) {
+	if !v.events.Has(driver.EventScroll) || v.surface.engine == nil {
 		return
 	}
 	ev := driver.Event{Kind: driver.EventScroll, ID: v.id, Point: v.reported(), Value: v.zoomValue(), Count: s.applied}
@@ -1305,6 +1305,10 @@ func (v *view) thumbMove(moved driver.Point) {
 	start, end := v.restLimits()
 	lo, hi := v.limits()
 	v.moveTo(min(max(s.phase.from+v.main(moved)*(end-start)/travel, lo), hi))
+	// Report immediately rather than waiting for the next display-link tick:
+	// the drag already moved the layer translation, and the engine coalesces
+	// consecutive EventScroll updates in its queue.
+	v.reportScroll()
 }
 
 // thumbEnd lets the indicator go: it fades from now, and a snapping view

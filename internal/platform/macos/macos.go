@@ -4725,11 +4725,12 @@ func surfaceApply(self objc.ID, _ objc.SEL, _ objc.ID) {
 }
 
 // applyQueued applies the batches the engine has sent as they land,
-// unless something animates at the display's rate: then they wait for the
-// start of the next frame, which applies them first. A slowed clock's
-// frames are too far apart for input to wait for.
+// unless something animates at the display's rate (a scrollbar thumb
+// drag aside): then they wait for the start of the next frame, which
+// applies them first. A slowed clock's frames are too far apart for
+// input to wait for.
 func (s *surface) applyQueued() {
-	if s.animating() && s.pace == 0 {
+	if s.holdsBatches() && s.pace == 0 {
 		s.startTicking()
 		return
 	}

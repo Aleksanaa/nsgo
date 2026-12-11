@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
 func TestALongScrollCommitsOnlyWhenItEnds(t *testing.T) {
@@ -499,6 +500,128 @@ func TestVirtualScrollbarThumbDragSurvivesScrollTo(t *testing.T) {
 		v.thumbEnd()
 		if v.sc.phase.kind != atRest {
 			t.Fatalf("after thumbEnd: phase = %+v, want atRest", v.sc.phase)
+		}
+	})
+}
+
+// TestThumbMoveReportsScrollImmediatelyInWindow checks that dragging the
+// scrollbar thumb of a scroll view mounted in a window dispatches EventScroll
+// immediately instead of deferring it to the next CADisplayLink tick, without
+// duplicating the report when the display link later ticks (#4096).
+func TestThumbMoveReportsScrollImmediatelyInWindow(t *testing.T) {
+	got := make(chan driver.Event, 8)
+	eng := engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, e driver.Event) {
+			switch e.Kind {
+			case driver.EventScroll, driver.EventScrollDragStart, driver.EventScrollDragEnd:
+				got <- e
+			}
+		},
+	})
+	defer eng.Close()
+
+	nextEvent := func(what string) driver.Event {
+		t.Helper()
+		select {
+		case ev := <-got:
+			return ev
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: timed out waiting for event", what)
+			return driver.Event{}
+		}
+	}
+
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+
+		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 200, 200), uint(0), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		defer window.Send(selRelease)
+
+		s := newSurface(Options{Width: 200, Height: 200}, false)
+		s.window = window
+		s.engine = eng
+		window.Send(sel("setContentView:"), s.native)
+
+		v := s.create(driver.KindScroll, 1)
+		v.events = driver.EventMask(1<<driver.EventScroll | 1<<driver.EventScrollDragStart | 1<<driver.EventScrollDragEnd)
+		v.frame = driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}
+		v.sc.content = driver.Size{Width: 200, Height: 1000}
+		s.views = []*view{nil, v}
+		s.native.Send(selAddSubview, v.native)
+		defer func() {
+			s.stopTicking()
+			s.live = nil
+			s.delete(v, false)
+			s.views = nil
+			s.close()
+			window.Send(sel("setContentView:"), objc.ID(0))
+			delete(views, s.native)
+			s.native.Send(selRelease)
+		}()
+
+		if apple.Msg(v.native, selWindow) == 0 {
+			t.Fatal("scroll view is not mounted in a window")
+		}
+
+		v.thumbBegin()
+		if ev := nextEvent("thumbBegin"); ev.Kind != driver.EventScrollDragStart {
+			t.Fatalf("thumbBegin event = %v, want EventScrollDragStart", ev.Kind)
+		}
+
+		_, travel, ok := v.thumbRect()
+		if !ok || travel <= 0 {
+			t.Fatalf("thumbRect = travel %v ok %v", travel, ok)
+		}
+
+		// Dragging the thumb reports EventScroll right away without a tick, even
+		// though the view is mounted in a window and registered in s.live.
+		v.thumbMove(driver.Point{Y: travel / 4})
+		if !s.live[v] {
+			t.Fatal("thumbMove on windowed scroll view did not register view in s.live")
+		}
+		if s.holdsBatches() {
+			t.Fatal("s.holdsBatches() = true after thumbMove, want false")
+		}
+		if v.sc.report {
+			t.Fatal("thumbMove left scroll report deferred for display link")
+		}
+		ev := nextEvent("thumbMove")
+		if ev.Kind != driver.EventScroll {
+			t.Fatalf("thumbMove event = %v, want EventScroll", ev.Kind)
+		}
+		if abs(ev.Point.Y-200) > 1 {
+			t.Fatalf("thumbMove offset = %+v, want Y ~200", ev.Point)
+		}
+
+		// A subsequent display-link tick must not emit a duplicate EventScroll.
+		v.tickScroll(mediaTime())
+		select {
+		case dup := <-got:
+			t.Fatalf("display-link tick emitted duplicate event after thumbMove: %+v", dup)
+		default:
+		}
+
+		// Dragging past the bottom clamps and emits once; dragging further is a no-op.
+		v.thumbMove(driver.Point{Y: travel * 2})
+		ev = nextEvent("thumbMove clamped")
+		if ev.Kind != driver.EventScroll || ev.Point.Y != 800 {
+			t.Fatalf("clamped thumbMove event = %+v, want EventScroll at Y=800", ev)
+		}
+		v.thumbMove(driver.Point{Y: travel * 3})
+		select {
+		case extra := <-got:
+			t.Fatalf("unchanged clamped thumbMove emitted extra event: %+v", extra)
+		default:
+		}
+
+		// EventScroll arrives strictly before EventScrollDragEnd.
+		v.thumbEnd()
+		if ev := nextEvent("thumbEnd"); ev.Kind != driver.EventScrollDragEnd {
+			t.Fatalf("thumbEnd event = %v, want EventScrollDragEnd", ev.Kind)
 		}
 	})
 }
