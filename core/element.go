@@ -929,7 +929,7 @@ func (r *Ref) reportScrollDrag(kind driver.EventKind) {
 		return
 	}
 	if n := r.scroller(); n != nil {
-		r.t.dispatchScroll(n, driver.Event{Kind: kind, ID: n.id, Point: n.scroll.offset})
+		r.t.dispatchScroll(n, driver.Event{Kind: kind, ID: n.id, Point: n.scroll.Offset})
 	}
 }
 

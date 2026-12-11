@@ -123,7 +123,7 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 	button := gtkGestureSingleGetCurrentButton(gesture)
 	device := gtkGestureGetDevice(gesture)
 	if p == nil && w.beginWindowResize(button, device, at) {
-		w.lastPointer, w.pressConsumed, w.pressedDown, w.panning, w.windowMove, w.dragOut.from = at, true, false, nil, nil, nil
+		w.lastPointer, w.pressConsumed, w.pressedDown, w.pressFrom, w.panning, w.windowMove, w.dragOut.from = at, true, false, nil, nil, nil, nil
 		return
 	}
 	if p != nil {
@@ -136,7 +136,7 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 			w.engine.InputModality(driver.ModalityPointer)
 			w.pressOutside(at)
 			w.focusEntry(target)
-			w.pressConsumed, w.pressedDown, w.dragOut.from = true, false, nil
+			w.pressConsumed, w.pressedDown, w.pressFrom, w.dragOut.from = true, false, nil, nil
 			return
 		}
 	} else if w.nativeAt(gtkWidgetPick(w.surface, x, y, gtkPickDefault)) {
@@ -144,7 +144,7 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 		// theirs, even where they bubble up here; still notify open popups
 		// listening for presses outside them.
 		w.pressOutside(at)
-		w.pressConsumed, w.pressedDown, w.dragOut.from = true, false, nil
+		w.pressConsumed, w.pressedDown, w.pressFrom, w.dragOut.from = true, false, nil, nil
 		return
 	}
 	if w.embedded && w.focusedView() == nil {
@@ -1851,7 +1851,7 @@ func (w *window) shield(event uintptr) bool {
 		w.beginWindowResize(gdkButtonEventGetButton(event), gdkEventGetDevice(event), at) {
 		w.chrome.altAlone = false
 		w.hideMenuBar()
-		w.lastPointer, w.pressConsumed, w.pressedDown, w.panning, w.windowMove, w.dragOut.from = at, true, false, nil, nil, nil
+		w.lastPointer, w.pressConsumed, w.pressedDown, w.pressFrom, w.panning, w.windowMove, w.dragOut.from = at, true, false, nil, nil, nil, nil
 		return true
 	}
 	if !w.shielding && w.captionPointer(typ, at, gdkButtonEventButton(event, typ)) {

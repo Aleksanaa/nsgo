@@ -342,8 +342,19 @@ func (c *scrollbarCtl) pressThumb(core.ResponderEvent) {
 // user's, so the app holds off moving its content meanwhile.
 func (c *scrollbarCtl) grab() {
 	c.dragging.Set(true)
-	if c.held = core.Untracked(c.cx, c.s.Scroll); c.held != nil {
-		c.held.BeginScrollDrag()
+	if c.s.Scroll == nil {
+		return
+	}
+	r := core.Untracked(c.cx, c.s.Scroll)
+	if r == nil {
+		return
+	}
+	if c.held != nil && c.held != r {
+		c.letGo()
+	}
+	if c.held == nil {
+		c.held = r
+		r.BeginScrollDrag()
 	}
 }
 
