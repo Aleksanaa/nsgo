@@ -198,6 +198,9 @@ func (s *surface) tick() {
 	}
 	s.pipFramePending = s.drawPictureInPictures()
 	s.startImages()
+	if len(s.motions) > 0 {
+		s.revisit()
+	}
 	if wanted := s.frameWanted.Swap(false); wanted || len(s.borrowedFrames) != 0 {
 		at := apple.LinkFrameTime(s.link)
 		if wanted && s.engine != nil {
@@ -352,6 +355,7 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 	if v.layer == 0 {
 		v.layer = objc.ID(apple.Msg(v.native, selLayer))
 	}
+	wasBlocked := v.transformBlocksClip()
 	layer := v.layer
 	if added := bound &^ v.bound; added != 0 {
 		apple.ClearBoundAnimations(layer, added)
@@ -368,6 +372,12 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		v.drawn = &cp
 	}
 	v.styled = true
+	if drawn.Transform != (driver.Transform{}) || drawn.Animation.Active() {
+		v.transformed = true
+	}
+	if !wasBlocked && v.transformBlocksClip() {
+		v.unclipSubtree()
+	}
 }
 
 // layoutHost binds the surface's views, placement and clock to the layout animations apple shares with UIKit and AppKit.

@@ -29,7 +29,7 @@ type shaderOps struct {
 
 type canvasOps struct {
 	apply          func(*surface, *view, *driver.Drawing)
-	paint          func(*view, uintptr, bool)
+	paint          func(*view, uintptr, objc.ID, bool)
 	redrawAnimated func(*view)
 	releaseView    func(*view)
 }
@@ -117,25 +117,30 @@ func (*surface) EnableCanvas() {
 	}
 	canvases.Store(&canvasOps{
 		apply: func(s *surface, v *view, d *driver.Drawing) {
+			v.drawMu.Lock()
 			was := v.drawing
 			v.drawing = d
+			v.drawMu.Unlock()
 			v.played = v.played[:0] // drawn whole first
 			v.restretch(was)
+			v.canvasState().Set(d)
 			was.Release()
 			s.animator.BindCanvas(v.id, d.Slots)
 			v.setCanvasNodes(d.Nodes)
 			v.redraw()
 		},
-		paint: func(v *view, ctx uintptr, baseUp bool) {
-			ops := v.surface.animator.CanvasOps(v.id, v.drawing)
-			apple.Play(ctx, v.drawing, ops, apple.CanvasHost{
-				Ratio: v.contentScale(), Redraw: v.redraw, Owner: v, BaseUp: baseUp})
-			v.played = append(v.played[:0], ops...)
-		},
+		paint:          (*view).paintCanvas,
 		redrawAnimated: (*view).redrawAnimated,
 		releaseView: func(v *view) {
-			v.drawing.Release()
+			v.drawMu.Lock()
+			was := v.drawing
 			v.drawing = nil
+			v.drawMu.Unlock()
+			if cp, ok := v.canvas.(*apple.CanvasPaint); ok {
+				cp.Set(nil)
+				v.canvas = nil
+			}
+			was.Release()
 			v.releaseCanvasNodes()
 		},
 	})

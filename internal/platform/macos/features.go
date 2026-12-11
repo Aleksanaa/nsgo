@@ -119,12 +119,7 @@ func (*surface) EnableCanvas() {
 			v.drawMu.Unlock()
 			v.played = v.played[:0] // drawn whole first
 			v.restretch(was)
-			cp := v.canvasState()
-			if cp == nil {
-				cp = &canvasPaint{}
-				v.canvas = cp
-			}
-			cp.set(d)
+			v.canvasState().Set(d)
 			was.Release()
 			s.animator.BindCanvas(v.id, d.Slots)
 			v.setCanvasNodes(d.Nodes)
@@ -137,8 +132,8 @@ func (*surface) EnableCanvas() {
 			was := v.drawing
 			v.drawing = nil
 			v.drawMu.Unlock()
-			if cp := v.canvasState(); cp != nil {
-				cp.set(nil)
+			if cp, ok := v.canvas.(*apple.CanvasPaint); ok {
+				cp.Set(nil)
 				v.canvas = nil
 			}
 			was.Release()

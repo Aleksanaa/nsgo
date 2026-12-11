@@ -22,14 +22,8 @@ var (
 	// drawers maps content layers to their views.
 	drawers = map[objc.ID]*view{}
 
-	selContentsAreFlipped      = sel("contentsAreFlipped")
-	selSetNeedsDisplayL        = sel("setNeedsDisplay")
-	selSetActions              = sel("setActions:")
-	selSetDelegate             = sel("setDelegate:")
-	selSetNeedsDisplayOnResize = sel("setNeedsDisplayOnBoundsChange:")
-	selSetDrawsAsynchronously  = sel("setDrawsAsynchronously:")
-	selSetContentsScale        = sel("setContentsScale:")
-	selSetZPosition            = sel("setZPosition:")
+	selSetContentsScale      = sel("setContentsScale:")
+	selSetNeedsDisplayInRect = sel("setNeedsDisplayInRect:")
 )
 
 // contentZ puts a content layer below the view's other sublayers;
@@ -58,76 +52,223 @@ func registerContent() {
 
 // drawContent draws a view's text or canvas into its content layer, top
 // down.
+// nsgo:allow-duplicate The native view type belongs to its backend; top-down drawing and tinting live in apple.DrawContent.
 func drawContent(_ objc.ID, _ objc.SEL, layer objc.ID, ctx uintptr) {
 	v := drawers[layer]
-	if v == nil || ctx == 0 || (v.layout == nil && v.drawing == nil) {
+	if v == nil || ctx == 0 {
+		return
+	}
+	v.drawMu.Lock()
+	hasDrawing := v.drawing != nil
+	v.drawMu.Unlock()
+	if v.layout == nil && !hasDrawing {
 		return
 	}
 	// The layer holds the view and the ink of its text past it, and a
-	// text's may be larger still (sizeContent).
+	// text's may be larger still (sizeContent) or clipped to a visible slice.
 	h, f := float64(v.frame.Size.Height), v.contentFrame()
 	if v.layout != nil {
 		f = v.laidFrame
 	}
-	apple.DrawTopDown(ctx, f.Size.Height, !apple.MsgBool(layer, selContentsAreFlipped), func(baseUp bool) {
-		apple.TranslateCTM(ctx, -f.Origin.X, -f.Origin.Y)
-		if v.drawing != nil {
+	var paint func(bool)
+	if hasDrawing {
+		paint = func(baseUp bool) {
 			if ch := canvases.Load(); ch != nil {
-				ch.paint(v, ctx, baseUp)
+				ch.paint(v, ctx, layer, baseUp)
 			}
-			return
 		}
-		box := v.box
-		v.layout.Draw(ctx, h, apple.Rect(float64(box.Origin.X), float64(box.Origin.Y),
-			float64(box.Size.Width), float64(box.Size.Height)), baseUp)
-		if v.animated.Has(driver.PropTextColor) {
-			// A bound color paints over the whole text.
-			apple.Tint(ctx, f, v.animated.TextColor)
-		}
-	})
+	}
+	apple.DrawContent(layer, ctx, f, h, v.box, v.layout, v.animated, paint)
 }
 
-// newContent gives text or canvas view v its content layer.
-func (v *view) newContent() {
-	layer := objc.ID(apple.Msg(objc.ID(apple.Class("CALayer")), selNew))
-	apple.Msg(layer, selSetActions, uintptr(contentActions))
-	apple.Msg(layer, selSetDelegate, uintptr(contentDrawer))
-	apple.Msg(layer, selSetNeedsDisplayOnResize, 1)
-	// Canvases are drawn on Core Animation's threads: paths and gradients
-	// cost more than glyphs.
-	var async uintptr
-	if v.kind == driver.KindCanvas {
-		async = 1
+// redraw draws v's content again: now if some of v can be seen, else once it
+// shows (surface.revisit). Lists keep rows out of sight, and hidden tabs and
+// screens stay mounted.
+func (v *view) redraw() {
+	if v.contentLayer == 0 && v.layout == nil && v.drawing == nil {
+		return
 	}
-	apple.Msg(layer, selSetDrawsAsynchronously, async)
-	apple.MsgSetFloat64(layer, selSetContentsScale, v.contentScale())
-	if v.kind == driver.KindText {
-		apple.SetContentsFormatRGBA8(layer)
+	if v.canDisplay() {
+		v.display()
+		return
 	}
-	if v.drawing != nil {
-		apple.StretchCanvas(layer, v.drawing)
-	}
-	apple.MsgSetFloat64(layer, selSetZPosition, apple.Z(contentZ))
-	v.attachContentLayer(layer)
-	apple.Msg(layer, selRelease)
-	v.contentLayer, v.laidFrame, v.needFrame = layer, apple.CGRect{}, apple.CGRect{}
-	drawers[layer] = v
+	v.surface.content.Defer(v)
 }
 
 // redrawAnimated draws again what a canvas's animated arguments changed,
 // as on macOS: the area apple.Damaged finds, or all of it.
+// nsgo:allow-duplicate The native view type belongs to its backend; damage detection lives in apple.Damaged.
 func (v *view) redrawAnimated() {
-	if v.contentLayer == 0 || v.drawing == nil || len(v.played) == 0 {
+	if v.drawing == nil || len(v.played) == 0 || !v.surface.content.IsDisplayed(v) || v.surface.content.IsStale(v) || !v.shown() {
 		v.redraw()
 		return
 	}
 	area, whole := apple.Damaged(v.drawing, v.played, v.surface.animator.CanvasOps(v.id, v.drawing))
 	switch {
 	case whole:
-		v.redraw()
+		v.display()
 	case area.Size.Width > 0:
-		v.contentLayer.Send(sel("setNeedsDisplayInRect:"), area)
+		v.drawLayer().Send(selSetNeedsDisplayInRect, area)
 	}
+}
+
+// drawLayer returns v's content layer, made on first use at v's size.
+// nsgo:allow-duplicate The native view type belongs to its backend; layer creation lives in apple.NewContentLayer.
+func (v *view) drawLayer() objc.ID {
+	if v.contentLayer != 0 {
+		return v.contentLayer
+	}
+	frame, full, clipped, ok := v.planContentFrame(false)
+	if !ok {
+		frame = apple.CGRect{}
+	}
+	v.laidFrame = frame
+	v.needFrame = full
+	v.surface.content.SetClipped(v, ok && clipped)
+	layer := apple.NewContentLayer(
+		contentActions, contentDrawer, v.contentScale(),
+		v.kind == driver.KindText, v.drawing, apple.Z(contentZ),
+		v.laidFrame, v.attachContentLayer,
+	)
+	v.contentLayer = layer
+	drawers[layer] = v
+	return layer
+}
+
+// nsgo:allow-duplicate The native view type belongs to its backend.
+func contentParent(v *view) (*view, bool) {
+	if v.up == nil {
+		return nil, false
+	}
+	return v.up, true
+}
+
+func (v *view) contentNodeInfo() apple.ContentNodeInfo {
+	s := v.surface
+	vs := v.viewStyle()
+	zooms := v.sc != nil && (v.sc.config.Zooms() || v.sc.zoom != 0)
+	blocksEvict := v.transformBlocksClip() || zooms
+	var at driver.Point
+	if v.sc != nil {
+		at = v.sc.at
+	}
+	alive := false
+	root := false
+	hidden := vs.Hidden
+	if s != nil {
+		alive = int(v.id) < len(s.views) && s.views[v.id] == v
+		root = v.id == s.root || v.sheet != nil || v.headerWrap != 0 || v.pip != nil || s.accessories[v.id] != nil
+		if hidden && s.inSlide(v) {
+			hidden = false
+		}
+	}
+	return apple.ContentNodeInfo{
+		Alive:       alive,
+		Root:        root,
+		Hidden:      hidden,
+		Frame:       v.frame,
+		Shift:       v.shift,
+		Clip:        vs.Clip,
+		Scroll:      v.sc != nil,
+		ScrollAt:    at,
+		BlocksClip:  blocksEvict,
+		BlocksEvict: blocksEvict,
+	}
+}
+
+// shown reports whether some of v can be seen: in the tree, neither it nor an
+// ancestor hidden, and not outside what the scroll views around it show.
+func (v *view) shown() bool {
+	return apple.IsVisible(v, contentParent, (*view).contentNodeInfo)
+}
+
+func (v *view) visibleClipRect() (driver.Bounds, bool) {
+	return apple.VisiblePart(v, true, contentParent, (*view).contentNodeInfo)
+}
+
+func (v *view) transformBlocksClip() bool {
+	return v.transformed || v.bound&driver.AnimatedTransformMask != 0
+}
+
+func (v *view) hasAncestor(ancestor *view) bool {
+	return apple.HasAncestor(v, ancestor, contentParent)
+}
+
+// unclipSubtree restores full content layers (and wakes clip-deferred stale
+// layers) under v once v gains a transform or bound transform animation.
+// nsgo:allow-duplicate The native view type belongs to its backend; subtree unclipping lives in apple.ContentTracker.UnclipSubtree.
+func (v *view) unclipSubtree() {
+	s := v.surface
+	if s == nil {
+		return
+	}
+	s.content.UnclipSubtree(
+		func(w *view) bool { return w.hasAncestor(v) },
+		(*view).syncClippedContent,
+		func(w *view) bool { return int(w.id) < len(s.views) && s.views[w.id] == w },
+		(*view).canDisplay,
+		(*view).display,
+	)
+}
+
+// nsgo:allow-duplicate The native view type belongs to its backend; clip eligibility lives in apple.CanClipContent.
+func (v *view) canClipContent() bool {
+	if v.layout == nil {
+		return false
+	}
+	return apple.CanClipContent(v, contentParent, (*view).contentNodeInfo)
+}
+
+func (v *view) canDisplay() bool {
+	return apple.CanDisplayContent(
+		v.shown(), v.layout != nil, v.contentLayer != 0, v.oversizedText,
+		v.contentFrame, v.contentScale(), v.canClipContent(), v.visibleClipRect,
+	)
+}
+
+// nsgo:allow-duplicate The native view type belongs to its backend; frame planning lives in apple.PlanContentLayerFrame.
+func (v *view) planContentFrame(hasLaid bool) (frame, full apple.CGRect, clipped, ok bool) {
+	full = v.contentFrame()
+	frame, v.oversizedText, clipped, ok = apple.PlanContentLayerFrame(
+		full, v.frame.Size, v.contentScale(), v.layout != nil,
+		v.viewStyle().Rounded(), v.surface.content.IsClipped(v),
+		v.canClipContent(), hasLaid, v.laidFrame, v.visibleClipRect,
+	)
+	return frame, full, clipped, ok
+}
+
+// revisit frees the backing stores of content that left the viewport, shifts
+// viewport-clipped large text layers as they scroll, and schedules a draw for
+// views that show again after a batch, scroll or layout animation.
+func (s *surface) revisit() {
+	s.content.Revisit(apple.ContentRevisitOps[*view]{
+		Alive:      func(v *view) bool { return int(v.id) < len(s.views) && s.views[v.id] == v },
+		CanDisplay: (*view).canDisplay,
+		CanDiscard: (*view).canDiscardContent,
+		NeedsClipSync: func(v *view) bool {
+			return s.content.IsClipped(v) || v.oversizedText
+		},
+		Evict:       func(v *view) { apple.DiscardContentLayer(v.contentLayer) },
+		SyncClipped: (*view).syncClippedContent,
+		Display:     (*view).display,
+	})
+}
+
+func (v *view) syncClippedContent() {
+	apple.SyncClippedContentLayer(
+		v.contentLayer, v.layout != nil, &v.needFrame, &v.laidFrame,
+		v.planContentFrame, v.canDiscardContent,
+		func() {
+			v.surface.content.ClearDisplayed(v)
+			v.surface.content.SetClipped(v, false)
+			v.surface.content.Defer(v)
+		},
+		func(clipped bool) { v.surface.content.SetClipped(v, clipped) },
+	)
+}
+
+func (v *view) canDiscardContent() bool {
+	return apple.CanDiscardContent(v, contentParent, (*view).contentNodeInfo)
 }
 
 // nsgo:allow-duplicate The native view type belongs to its backend; span background grouping and layer sync live in apple.UpdateTextBackgroundLayers.
@@ -136,43 +277,44 @@ func (v *view) updateTextBackgrounds() {
 	apple.UpdateTextBackgroundLayers(&v.bgLayers, v.layout, boxRect(v.box), v.attachContentLayer, contentActions, textBgZ, v.contentScale)
 }
 
-// redraw draws v's content again.
-func (v *view) redraw() {
+// display draws v's content, which can be seen, when Core Animation next
+// displays.
+func (v *view) display() {
 	if v.layout != nil && (v.bgLayout != v.layout || v.bgBox != v.box) {
 		v.updateTextBackgrounds()
 	}
-	if v.contentLayer != 0 {
-		apple.Msg(v.contentLayer, selSetNeedsDisplayL)
-	}
-}
-
-// sizeContent fits v's content layer to its frame and its text's ink. A
-// frame as before is not sent: a table's cells keep theirs as their texts
-// change, and the CGRect costs purego a reflected call each time. A
-// text's layer keeps a larger frame (apple.KeptContent) and draws again
-// within it, unless its view is rounded: Core Animation then blends the
-// corners' edges a level apart.
-func (v *view) sizeContent() {
-	if v.contentLayer == 0 {
-		return
-	}
-	f := v.contentFrame()
-	keeps := v.layout != nil && !v.viewStyle().Rounded()
-	if f == v.needFrame && (keeps || f == v.laidFrame) {
-		return
-	}
-	v.needFrame = f
-	if keeps && v.laidFrame != (apple.CGRect{}) {
-		if f = apple.KeptContent(v.laidFrame, f); f == v.laidFrame {
-			v.redraw()
+	fresh := v.contentLayer == 0
+	layer := v.drawLayer()
+	displayed := v.surface.content.IsDisplayed(v)
+	if !fresh && v.layout != nil {
+		target, full, clipped, ok := v.planContentFrame(displayed)
+		v.needFrame = full
+		if !ok {
 			return
 		}
+		v.surface.content.SetClipped(v, clipped)
+		if target != v.laidFrame {
+			v.laidFrame = target
+			layer.Send(selSetFrame, target)
+		}
 	}
-	if f != v.laidFrame {
-		v.laidFrame = f
-		apple.WithoutAnimation(func() {
-			v.contentLayer.Send(selSetFrame, f)
-		})
+	if v.surface.content.MarkDisplayed(v) {
+		apple.MarkContentLayerDisplayed(layer)
+	}
+	apple.DisplayContentLayer(layer)
+}
+
+// sizeContent fits v's content layer to its frame and its text's ink, clipping
+// oversized text layers to a padded window around their visible slice.
+func (v *view) sizeContent() {
+	if apple.SizeContentLayer(
+		v.contentLayer, v.layout != nil, v.viewStyle().Rounded(),
+		v.surface.content.IsDisplayed(v), v.surface.content.IsClipped(v),
+		&v.needFrame, &v.laidFrame, &v.oversizedText,
+		func(clipped bool) { v.surface.content.SetClipped(v, clipped) },
+		v.contentFrame, v.planContentFrame,
+	) {
+		v.redraw()
 	}
 }
 
@@ -187,17 +329,82 @@ func (v *view) contentFrame() apple.CGRect {
 	return v.layout.ContentFrame(w, h, apple.Rect(float64(b.Origin.X), float64(b.Origin.Y), float64(b.Size.Width), float64(b.Size.Height)))
 }
 
+// rescale draws every content layer again at the surface's pixel scale.
+// nsgo:allow-duplicate The native view type belongs to its backend; shader, GPU, and content scale updates follow the same walk as macOS.
+func (s *surface) rescale() {
+	for _, v := range s.views {
+		if v != nil && v.shader != nil {
+			if sh := shaders.Load(); sh != nil {
+				sh.sizeShader(v)
+			}
+		}
+		if g := gpus.Load(); g != nil && v != nil && v.gpu != nil {
+			g.sizeView(v)
+		}
+		if v == nil {
+			continue
+		}
+		if v.selectionLayer != 0 {
+			v.selectionLayer.Send(selSetContentsScale, v.contentScale())
+		}
+		for _, l := range v.bgLayers {
+			l.Send(selSetContentsScale, v.contentScale())
+		}
+		if v.contentLayer == 0 {
+			continue
+		}
+		v.contentLayer.Send(selSetContentsScale, v.contentScale())
+		v.sizeContent()
+		v.redraw()
+	}
+}
+
 // forgetContent clears Go references to v's content, selection, and span
 // background layers, which stay attached to their native view and go with it
 // (including through exit ghosts and navigation pop transitions).
+// nsgo:allow-duplicate The native view type belongs to its backend; tracker cleanup lives in apple.ContentTracker.Forget.
 func (v *view) forgetContent() {
 	v.selectionLayer = 0
 	v.bgLayers = nil
 	v.bgLayout = nil
+	v.oversizedText = false
+	v.surface.content.Forget(v)
 	if v.contentLayer != 0 {
 		delete(drawers, v.contentLayer)
 		v.contentLayer = 0
 	}
+}
+
+// nsgo:allow-duplicate The native view type belongs to its backend; paint policy and static layer live in apple.CanvasPaint.
+func (v *view) canvasState() *apple.CanvasPaint {
+	cp, _ := v.canvas.(*apple.CanvasPaint)
+	if cp == nil {
+		cp = &apple.CanvasPaint{}
+		v.canvas = cp
+	}
+	return cp
+}
+
+// paintCanvas plays v's drawing into ctx, its content layer's top-down
+// context, over the layer of its static part where it keeps one, and
+// sets where the next paint happens.
+// nsgo:allow-duplicate The native view type belongs to its backend; painting and async gating live in apple.CanvasPaint.Paint.
+func (v *view) paintCanvas(ctx uintptr, layer objc.ID, baseUp bool) {
+	v.drawMu.Lock()
+	d := v.drawing
+	d.Retain()
+	v.drawMu.Unlock()
+	if d == nil {
+		return
+	}
+	defer d.Release()
+	c := v.canvasState()
+	ops := v.surface.animator.CanvasOps(v.id, d)
+	scale := v.contentScale()
+	host := apple.CanvasHost{Ratio: scale, Redraw: v.redraw, Owner: v, BaseUp: baseUp}
+	w, h := float64(v.frame.Size.Width), float64(v.frame.Size.Height)
+	c.Paint(ctx, layer, d, ops, w, h, scale, host)
+	v.played = append(v.played[:0], ops...)
 }
 
 // A view's backdrop is a UIVisualEffectView under its children with the

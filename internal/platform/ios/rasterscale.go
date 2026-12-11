@@ -59,7 +59,8 @@ func (v *view) followScale(vs *driver.ViewStyle) {
 				l.Send(sel("setContentsScale:"), w.contentScale())
 			}
 			if w.contentLayer != 0 {
-				w.contentLayer.Send(sel("setContentsScale:"), w.contentScale())
+				w.contentLayer.Send(selSetContentsScale, w.contentScale())
+				w.sizeContent()
 				w.redraw()
 			}
 		}

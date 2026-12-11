@@ -1176,9 +1176,21 @@ func (s *surface) slideWidth(sl *slide) float64 {
 	return w
 }
 
+// inSlide reports whether v is currently participating in an active navigation
+// slide transition (so UIKit has unhidden it even if style.Hidden is true).
+func (s *surface) inSlide(v *view) bool {
+	for _, sl := range s.slides {
+		if sl.top == v || sl.below == v {
+			return true
+		}
+	}
+	return false
+}
+
 // startSlide puts the dimming view under the top screen of sl.
 func (s *surface) startSlide(sl *slide) {
 	s.slides[sl.stack] = sl
+	s.revisit()
 	sl.link = s.fullRateLink(sl.stack.native, selKeepRate)
 	sl.dim = objc.ID(apple.Class("UIView")).Send(selNew)
 	sl.dim.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("blackColor")))
@@ -1278,6 +1290,7 @@ func (s *surface) endSlide(sl *slide) {
 				v.native.Send(selSetHidden, v.viewStyle().Hidden)
 			}
 		}
+		s.revisit()
 		s.scheduleWarmNavBar()
 		return
 	}
@@ -1292,6 +1305,7 @@ func (s *surface) endSlide(sl *slide) {
 		s.tops[sl.stack] = sl.below
 		s.engine.Dispatch(driver.Event{Kind: driver.EventBack, ID: sl.top.id})
 	} else {
+		s.revisit()
 		s.engine.Dispatch(driver.Event{Kind: driver.EventBackCancelled})
 	}
 	s.scheduleWarmNavBar()

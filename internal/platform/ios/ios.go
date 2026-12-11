@@ -59,8 +59,15 @@ type view struct {
 	bgBox          driver.Bounds
 	// laidFrame is the frame contentLayer was last given, and needFrame
 	// the frame its content last needed (contentFrame), which a text's
-	// may be smaller than.
+	// may be smaller than. oversizedText caches whether needFrame exceeds
+	// the unclipped pixel budget.
 	laidFrame, needFrame apple.CGRect
+	oversizedText        bool
+	// up is the view the batches inserted v in, nil while v is out of the tree.
+	up *view
+	// transformed is set once the layer has drawn a transform or keyframes,
+	// and stays set while a transition back to identity may still play.
+	transformed bool
 	// rasterStep is how many times its pixels the content inside v draws
 	// at, as v's scale has it (rasterscale.go); 0 is 1.
 	rasterStep float64
@@ -101,8 +108,10 @@ type view struct {
 	bar         *navBar // a screen's system header
 	// headerWrap holds a header view in its screen's bar.
 	headerWrap objc.ID
+	drawMu     sync.Mutex      // guards drawing between main thread and async CALayer draws
 	drawing    *driver.Drawing // a canvas's
 	played     []driver.DrawOp // the ops it last drew, its bound arguments' values in place
+	canvas     any             // *apple.CanvasPaint, how it paints (content.go)
 	shader     any             // *apple.ShaderLayer, a shader view's (shader.go)
 	gpu        *apple.GPULayer // a GPU view's (gpu.go)
 	container  objc.ID         // what holds its children under an effect or for its clip, once it has one
@@ -296,6 +305,9 @@ type surface struct {
 
 	// What a batch touched, finished once its frames are set.
 	images, presenting []*view
+	// content tracks live content layers, viewport-clipped text slices, and
+	// views deferred until visible.
+	content apple.ContentTracker[*view]
 	// shading are the shader views to draw once the batch or the frame
 	// is applied.
 	shading []*view
@@ -1132,8 +1144,13 @@ func (s *surface) refresh() {
 	}
 	if env := s.environmentLazy(); !env.Equal(s.env) {
 		darkChanged := env.Dark != s.env.Dark
+		rescale := env.PixelRatio != s.env.PixelRatio
 		s.env = env
 		s.engine.SetEnvironment(env)
+		if rescale {
+			s.rescale()
+			s.revisit()
+		}
 		if darkChanged && s.selecting != nil {
 			s.selecting.recolor()
 		}
@@ -1738,11 +1755,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 		v := s.views[it.ID]
 		switch it.Kind {
 		case driver.ItemDelete:
+			v.up = nil
 			if v.bar != nil {
 				s.touchStack(s.stackOf(v))
 			}
 			s.delete(v, s.keepScreen(v) || s.vanish(v, lb))
 		case driver.ItemRemove:
+			v.up = nil
 			if v.bar != nil {
 				s.touchStack(s.stackOf(v))
 			}
@@ -1753,6 +1772,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			apple.Msg(v.native, selRemoveFromSuperview)
 		case driver.ItemInsert:
+			v.up = s.views[it.Parent]
 			if v.kind == driver.KindModal && v.isSheet() {
 				// A sheet holds the modal's view, wherever the core puts it.
 				if v.sheet == nil {
@@ -1936,6 +1956,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			at := objc.Send[apple.CGPoint](v.native, selContentOffset)
 			v.native.Send(sel("setContentOffset:animated:"), to, it.Animated)
+			if !it.Animated && v.sc != nil {
+				v.sc.at = driver.Point{X: driver.Points(to.X), Y: driver.Points(to.Y)}
+			}
 			if flushedPrior && to == at && v.sc != nil {
 				v.scrollEvent(driver.EventScroll)
 			}
@@ -2063,6 +2086,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.stepMotions(s.clock())
 		}
 		s.pullBackResizedScrolls()
+		s.revisit()
 		s.applyAnimated()
 	})
 	if sh := shaders.Load(); sh != nil {
@@ -2153,8 +2177,6 @@ func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
 	}
 	apple.Msg(v.native, selSetOpaque, 0)
 	switch kind {
-	case driver.KindText, driver.KindCanvas:
-		v.newContent()
 	case driver.KindImage:
 		if newImage, ok := images.Get(); ok {
 			v.image = newImage(s, v)
@@ -2938,14 +2960,19 @@ func surfaceLayout(self objc.ID, cmd objc.SEL) {
 		}
 		if env := s.environmentLazy(); !env.Equal(s.env) {
 			darkChanged := env.Dark != s.env.Dark
+			rescale := env.PixelRatio != s.env.PixelRatio
 			s.env = env
 			s.engine.ResizeWithEnvironment(size, g, env)
+			if rescale {
+				s.rescale()
+			}
 			if darkChanged && s.selecting != nil {
 				s.selecting.recolor()
 			}
 		} else {
 			s.engine.Resize(size, g)
 		}
+		s.revisit()
 		if keyboardChanged {
 			s.keepFocusedClear()
 		}
@@ -3001,6 +3028,9 @@ func scrolled(self objc.ID, _ objc.SEL, _ objc.ID) {
 	}
 	o := objc.Send[apple.CGPoint](self, selContentOffset)
 	offset := driver.Point{X: driver.Points(o.X), Y: driver.Points(o.Y)}
+	if v.sc != nil {
+		v.sc.at = offset
+	}
 	scrolled := v.surface.animator.Scroll(v.id, offset)
 	if v.sc != nil && v.surface.animator.Pulls(v.id) && v.surface.animator.Pull(v.id, v.pulled()) {
 		scrolled = true
@@ -3017,6 +3047,7 @@ func scrolled(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if v.sc != nil {
 		v.updateHandle()
 	}
+	v.surface.revisit()
 	v.surface.followLargeTitle(v, offset.Y)
 	v.scrollEvent(driver.EventScroll)
 }

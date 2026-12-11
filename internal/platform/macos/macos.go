@@ -146,11 +146,10 @@ type view struct {
 	bgBox          driver.Bounds
 	// laidFrame is the frame contentLayer was last given, and needFrame
 	// the frame its content last needed (contentFrame), which a text's
-	// may be smaller than. clippedContent says contentLayer currently holds
-	// a viewport-clipped slice of an oversized text view; oversizedText
-	// caches whether needFrame exceeds the unclipped pixel budget.
-	laidFrame, needFrame          apple.CGRect
-	clippedContent, oversizedText bool
+	// may be smaller than. oversizedText caches whether needFrame exceeds
+	// the unclipped pixel budget.
+	laidFrame, needFrame apple.CGRect
+	oversizedText        bool
 	// rasterStep is how many times its pixels the content inside v draws
 	// at, as v's scale has it (rasterscale.go); 0 is 1.
 	rasterStep float64
@@ -158,7 +157,6 @@ type view struct {
 	// axBar a scroll view's bar (axscroll.go).
 	axNodes []objc.ID
 	axBar   objc.ID
-	stale   bool
 	// up is the view the batches inserted v in, nil while v is out of
 	// the tree.
 	up *view
@@ -172,7 +170,7 @@ type view struct {
 	drawMu    sync.Mutex            // guards drawing between main thread and async CALayer draws
 	drawing   *driver.Drawing       // a canvas's
 	played    []driver.DrawOp       // the ops it last drew, its bound arguments' values in place
-	canvas    any                   // *canvasPaint, how it paints (content.go)
+	canvas    any                   // *apple.CanvasPaint, how it paints (content.go)
 	shader    any                   // *apple.ShaderLayer, a shader view's (shader.go)
 	gpu       *apple.GPULayer       // a GPU view's (gpu.go)
 	web       *apple.Web            // a web view's
@@ -366,12 +364,9 @@ type surface struct {
 	modals             []*view // the modals shown, oldest first, for the keyboard focus
 	focusRequest       bool    // an explicit focus command may run during a click
 	fieldEditor        objc.ID // NSGo's field editor of the window, made as a field first edits
-	// displayedContent tracks layers with a backing store or a draw scheduled.
-	displayedContent map[*view]struct{}
-	// clipped tracks oversized text views currently showing a clipped slice.
-	clipped map[*view]struct{}
-	// stale are the views whose content needs a draw when it comes into sight.
-	stale []*view
+	// content tracks live content layers, viewport-clipped text slices, and
+	// views deferred until visible.
+	content apple.ContentTracker[*view]
 	// inputs are the text inputs, which AppKit draws only where its
 	// geometry shows them (scroll.go's drawInputsInSight).
 	inputs map[*view]struct{}

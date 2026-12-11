@@ -177,15 +177,15 @@ func TestDiscardedAnimatedCanvasFullRedrawsOnReturn(t *testing.T) {
 		// Scroll offscreen: backing store is discarded and v becomes stale while v.played stays populated.
 		scroll.sc.at.Y = 40
 		s.revisit()
-		if layer.Send(sel("contents")) != 0 || !v.stale {
-			t.Fatalf("offscreen canvas: contents=%v stale=%v, want 0 and true", layer.Send(sel("contents")), v.stale)
+		if layer.Send(sel("contents")) != 0 || !s.content.IsStale(v) {
+			t.Fatalf("offscreen canvas: contents=%v stale=%v, want 0 and true", layer.Send(sel("contents")), s.content.IsStale(v))
 		}
 
 		// Scroll back into view and invoke redrawAnimated before revisit() runs:
 		// must fall through to a full display, re-enabling needsDisplayOnBoundsChange and re-registering v.
 		scroll.sc.at.Y = 0
 		v.redrawAnimated()
-		if _, tracked := s.displayedContent[v]; !tracked {
+		if !s.content.IsDisplayed(v) {
 			t.Fatal("redrawAnimated did not re-register canvas in displayedContent")
 		}
 		if !apple.MsgBool(layer, sel("needsDisplayOnBoundsChange")) {
@@ -196,7 +196,7 @@ func TestDiscardedAnimatedCanvasFullRedrawsOnReturn(t *testing.T) {
 			t.Fatal("redrawAnimated did not restore backing store")
 		}
 		s.revisit()
-		if v.stale {
+		if s.content.IsStale(v) {
 			t.Fatal("revisit did not clear stale on visible canvas")
 		}
 	})
@@ -244,7 +244,7 @@ func TestLargeTextClipsBackingStoreAndFollowsScroll(t *testing.T) {
 		v.display()
 		layer := v.contentLayer
 		layer.Send(sel("displayIfNeeded"))
-		if !v.clippedContent {
+		if !s.content.IsClipped(v) {
 			t.Fatal("oversized text view did not enter clippedContent mode")
 		}
 		if layer.Send(sel("contents")) == 0 {
@@ -304,7 +304,7 @@ func TestLargeTextClipsBackingStoreAndFollowsScroll(t *testing.T) {
 		scroll.sc.config.MaxZoomScale = 2
 		scroll.sc.zoom = 1
 		s.revisit()
-		if v.clippedContent {
+		if s.content.IsClipped(v) {
 			t.Fatal("oversized text under zoomable scroll view remained clipped at 1x")
 		}
 		f4 := objc.Send[apple.CGRect](layer, sel("frame"))
@@ -347,7 +347,7 @@ func TestOverlayPanelOversizedTextPastOwnerWindowStaysUnclipped(t *testing.T) {
 		v.display()
 		layer := v.contentLayer
 		layer.Send(sel("displayIfNeeded"))
-		if v.clippedContent {
+		if s.content.IsClipped(v) {
 			t.Fatal("BeyondWindow overlay text entered clippedContent mode")
 		}
 		if layer.Send(sel("contents")) == 0 {
@@ -364,7 +364,7 @@ func TestOverlayPanelOversizedTextPastOwnerWindowStaysUnclipped(t *testing.T) {
 		if !v.canDisplay() {
 			t.Fatal("BeyondWindow overlay text outside owner window stopped being displayable")
 		}
-		if v.clippedContent {
+		if s.content.IsClipped(v) {
 			t.Fatal("BeyondWindow overlay text clipped after moving outside owner window")
 		}
 		if layer.Send(sel("contents")) == 0 {
@@ -417,11 +417,8 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 		v.display()
 		layer := v.contentLayer
 		layer.Send(sel("displayIfNeeded"))
-		if !v.clippedContent {
+		if !s.content.IsClipped(v) {
 			t.Fatal("initial untransformed oversized text did not clip")
-		}
-		if _, tracked := s.clipped[v]; !tracked {
-			t.Fatal("clipped text was not tracked in surface.clipped")
 		}
 
 		// Bind TranslateX starting at 0: applyAnimated alone (without revisit) must unclip the subtree.
@@ -433,11 +430,8 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 		if holder.transformed {
 			t.Fatal("zero-valued TranslateX binding unexpectedly set transformed")
 		}
-		if v.clippedContent {
+		if s.content.IsClipped(v) {
 			t.Fatal("oversized text stayed clipped after ancestor bound TranslateX at 0")
-		}
-		if _, tracked := s.clipped[v]; tracked {
-			t.Fatal("unclipped text remained in surface.clipped")
 		}
 		f1 := objc.Send[apple.CGRect](layer, sel("frame"))
 		if f1.Size.Width < float64(size.Width) || f1.Size.Height < float64(size.Height) {
@@ -458,7 +452,7 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 		})
 		apple.WithoutAnimation(s.applyAnimated)
 		s.revisit()
-		if !v.clippedContent {
+		if !s.content.IsClipped(v) {
 			t.Fatal("unbound untransformed oversized text did not re-clip on revisit")
 		}
 		layer.Send(sel("displayIfNeeded"))
@@ -468,8 +462,8 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 			{Kind: driver.AnimBind, View: holder.id, Prop: driver.PropTranslateX, Node: 10},
 		})
 		apple.WithoutAnimation(s.applyAnimated)
-		if !holder.transformed || v.clippedContent {
-			t.Fatalf("after TranslateX(-600): transformed=%v clipped=%v, want true/false", holder.transformed, v.clippedContent)
+		if !holder.transformed || s.content.IsClipped(v) {
+			t.Fatalf("after TranslateX(-600): transformed=%v clipped=%v, want true/false", holder.transformed, s.content.IsClipped(v))
 		}
 		f2 := objc.Send[apple.CGRect](layer, sel("frame"))
 		if f2.Size.Width < float64(size.Width) || f2.Size.Height < float64(size.Height) {
@@ -494,16 +488,16 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 		slider.frame = driver.Bounds{Origin: driver.Point{X: 300, Y: 0}, Size: size2}
 
 		v2.redraw()
-		if !v2.stale || v2.contentLayer != 0 {
-			t.Fatalf("clip-hidden oversized text: stale=%v contentLayer=%v, want true/0", v2.stale, v2.contentLayer)
+		if !s.content.IsStale(v2) || v2.contentLayer != 0 {
+			t.Fatalf("clip-hidden oversized text: stale=%v contentLayer=%v, want true/0", s.content.IsStale(v2), v2.contentLayer)
 		}
 		s.animator.Apply([]driver.AnimationOp{
 			{Kind: driver.AnimCreateValue, Node: 11, Value: -300},
 			{Kind: driver.AnimBind, View: slider.id, Prop: driver.PropTranslateX, Node: 11},
 		})
 		apple.WithoutAnimation(s.applyAnimated)
-		if v2.stale || v2.contentLayer == 0 || v2.clippedContent {
-			t.Fatalf("stale oversized text after TranslateX(-300): stale=%v layer=%v clipped=%v", v2.stale, v2.contentLayer, v2.clippedContent)
+		if s.content.IsStale(v2) || v2.contentLayer == 0 || s.content.IsClipped(v2) {
+			t.Fatalf("stale oversized text after TranslateX(-300): stale=%v layer=%v clipped=%v", s.content.IsStale(v2), v2.contentLayer, s.content.IsClipped(v2))
 		}
 		v2.contentLayer.Send(sel("displayIfNeeded"))
 		if v2.contentLayer.Send(sel("contents")) == 0 {

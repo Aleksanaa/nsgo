@@ -30,10 +30,11 @@ type scrollState struct {
 	edges   [4]edgeView
 	handle  scrollHandleView
 	config  driver.ScrollConfig
-	content driver.Size // unzoomed
-	zoom    objc.ID     // the zoom view, while it zooms
-	refresh objc.ID     // the UIRefreshControl, while refreshable
-	tap     objc.ID     // the keyboard's tap recognizer
+	content driver.Size  // unzoomed
+	at      driver.Point // last observed contentOffset
+	zoom    objc.ID      // the zoom view, while it zooms
+	refresh objc.ID      // the UIRefreshControl, while refreshable
+	tap     objc.ID      // the keyboard's tap recognizer
 
 	zoomPanYield objc.ID // the single-finger pan gate on iOS, while zoomable
 
@@ -67,7 +68,11 @@ func (v *view) scrollBy(d driver.Point) {
 		}
 	}
 	o := objc.Send[apple.CGPoint](v.native, selContentOffset)
-	v.native.Send(sel("setContentOffset:"), apple.CGPoint{X: o.X + float64(d.X), Y: o.Y + float64(d.Y)})
+	next := apple.CGPoint{X: o.X + float64(d.X), Y: o.Y + float64(d.Y)}
+	v.native.Send(sel("setContentOffset:"), next)
+	if v.sc != nil {
+		v.sc.at = driver.Point{X: driver.Points(next.X), Y: driver.Points(next.Y)}
+	}
 }
 
 func (v *view) pinSticky() {
@@ -186,6 +191,7 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 			at.X = float64(-in.Left)
 		}
 		n.Send(sel("setContentOffset:"), at)
+		s.at = driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}
 	}
 	n.Send(sel("setKeyboardDismissMode:"), int(b.KeyboardDismissMode))
 	own := b.RefreshIndicator > 0
@@ -411,6 +417,7 @@ func (s *surface) advanceScrollFollows() {
 		at := objc.Send[apple.CGPoint](n, selContentOffset)
 		if to != at {
 			n.Send(sel("setContentOffset:"), to)
+			v.sc.at = driver.Point{X: driver.Points(to.X), Y: driver.Points(to.Y)}
 		} else if appliedDelta > 0 {
 			v.scrollEvent(driver.EventScroll)
 		}
@@ -632,6 +639,7 @@ func scrollDidZoom(self objc.ID, _ objc.SEL, _ objc.ID) {
 		dy := max(seen.Height-float64(in.Top+in.Bottom)-h, 0)
 		v.sc.zoom.Send(sel("setCenter:"), apple.CGPoint{X: (w + dx) / 2, Y: (h + dy) / 2})
 	}
+	v.surface.revisit()
 	v.scrollEvent(driver.EventScroll)
 }
 

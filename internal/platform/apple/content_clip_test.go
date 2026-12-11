@@ -20,6 +20,9 @@ func TestNeedsClippedContentThresholds(t *testing.T) {
 		{"single ultra-wide line 3000x20 at 2x", driver.Size{Width: 3000, Height: 20}, 2, true},
 		{"exact 4096px dim at 2x", driver.Size{Width: 2048, Height: 20}, 2, false},
 		{"1x monitor below threshold", driver.Size{Width: 1500, Height: 1500}, 1, false},
+		{"3x iPhone short block below threshold", driver.Size{Width: 390, Height: 1000}, 3, false},
+		{"3x iPhone tall block over 4096px dim", driver.Size{Width: 390, Height: 1400}, 3, true},
+		{"3x iPhone text past Metal 16384px limit", driver.Size{Width: 390, Height: 5500}, 3, true},
 		{"zero size", driver.Size{}, 2, false},
 	}
 	for _, tc := range cases {
@@ -120,5 +123,54 @@ func TestPlanTextContentFrameSmallTextKeepsKeptContentBelowCap(t *testing.T) {
 	got, clipped, ok = PlanTextContentFrame(near, near.Size, 2, true, near, true, hugeLaid, true, true)
 	if !ok || clipped || got != near {
 		t.Fatalf("capped kept = (%+v, clipped=%v, ok=%v), want exact %+v", got, clipped, ok, near)
+	}
+}
+
+func TestPlanTextContentFrame3xTallTextScrollsWithinMetalLimit(t *testing.T) {
+	// 390x6000 pt at 3x scale = 1170x18000 px unclipped, which would exceed Metal's 16,384 px limit.
+	const scale = 3.0
+	const metalLimitPx = 16384.0
+	full := driver.Bounds{Size: driver.Size{Width: 390, Height: 6000}}
+
+	// Initial iPhone viewport [0, 844).
+	vis0 := driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 390, Height: 844}}
+	laid0, clipped, ok := PlanTextContentFrame(full, full.Size, scale, true, vis0, true, driver.Bounds{}, false, true)
+	if !ok || !clipped {
+		t.Fatalf("3x initial plan = (%+v, clipped=%v, ok=%v), want clipped+ok", laid0, clipped, ok)
+	}
+	want0 := driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 390, Height: 972}}
+	if laid0 != want0 {
+		t.Fatalf("3x initial clipped frame = %+v, want %+v", laid0, want0)
+	}
+	if float64(laid0.Size.Height)*scale >= metalLimitPx {
+		t.Fatalf("3x clipped height %v px >= Metal limit %v", float64(laid0.Size.Height)*scale, metalLimitPx)
+	}
+
+	// Small vertical scroll within the 128pt margin reuses laid0 without redraw.
+	vis1 := driver.Bounds{Origin: driver.Point{X: 0, Y: 100}, Size: driver.Size{Width: 390, Height: 844}}
+	laid1, clipped, ok := PlanTextContentFrame(full, full.Size, scale, true, vis1, true, laid0, true, true)
+	if !ok || !clipped || laid1 != laid0 {
+		t.Fatalf("3x within-margin scroll = (%+v, clipped=%v, ok=%v), want unchanged %+v", laid1, clipped, ok, laid0)
+	}
+
+	// Scrolling down to Y=2000 shifts the slice window around [2000, 2844).
+	vis2 := driver.Bounds{Origin: driver.Point{X: 0, Y: 2000}, Size: driver.Size{Width: 390, Height: 844}}
+	laid2, clipped, ok := PlanTextContentFrame(full, full.Size, scale, true, vis2, true, laid0, true, true)
+	want2 := driver.Bounds{Origin: driver.Point{X: 0, Y: 1872}, Size: driver.Size{Width: 390, Height: 1100}}
+	if !ok || !clipped || laid2 != want2 {
+		t.Fatalf("3x mid-scroll frame = (%+v, clipped=%v, ok=%v), want %+v", laid2, clipped, ok, want2)
+	}
+
+	// Scrolling to the bottom clamps to full height.
+	vis3 := driver.Bounds{Origin: driver.Point{X: 0, Y: 5156}, Size: driver.Size{Width: 390, Height: 844}}
+	laid3, clipped, ok := PlanTextContentFrame(full, full.Size, scale, true, vis3, true, laid2, true, true)
+	want3 := driver.Bounds{Origin: driver.Point{X: 0, Y: 5028}, Size: driver.Size{Width: 390, Height: 972}}
+	if !ok || !clipped || laid3 != want3 {
+		t.Fatalf("3x bottom-scroll frame = (%+v, clipped=%v, ok=%v), want %+v", laid3, clipped, ok, want3)
+	}
+
+	// Scrolling past the text signals eviction (ok=false).
+	if _, clipped, ok := PlanTextContentFrame(full, full.Size, scale, true, driver.Bounds{}, false, laid3, true, true); !clipped || ok {
+		t.Fatalf("3x offscreen plan = (clipped=%v, ok=%v), want clipped=true ok=false", clipped, ok)
 	}
 }
