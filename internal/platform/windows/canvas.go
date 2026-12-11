@@ -229,10 +229,45 @@ func (p *painter) canvasOffscreen(v *view, ops []driver.DrawOp, width, height, s
 	if failed(hr) {
 		return false
 	}
-	p.setTransform(p.m)
-	dst := rectF{0, 0, width, height}
+	drawM := p.m
+	snapped := false
+	if scale == p.scale {
+		drawM, snapped = snapOffscreenMatrix(p.m, scale)
+	}
+	p.setTransform(drawM)
+	dst := rectF{0, 0, float32(pw) / scale, float32(ph) / scale}
 	p.dc.callF(rtDrawBitmap, 0b100, off.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+	if snapped {
+		p.setTransform(p.m)
+	}
 	return true
+}
+
+// snapOffscreenMatrix snaps a pure 2D translation matrix onto the nearest
+// device pixel at scale pixels per DIP so Direct2D maps an offscreen canvas
+// bitmap 1:1 without bilinear resampling under fractional DPI scaling.
+func snapOffscreenMatrix(m matrix, scale float32) (matrix, bool) {
+	s := float64(scale)
+	if !(s > 0) || math.IsNaN(s) || math.IsInf(s, 0) {
+		return m, false
+	}
+	const tol = 1e-6
+	if math.Abs(m.a-1) > tol || math.Abs(m.b) > tol || math.Abs(m.c) > tol || math.Abs(m.d-1) > tol {
+		return m, false
+	}
+	dpx := math.Round(m.e*s) - m.e*s
+	dpy := math.Round(m.f*s) - m.f*s
+	const eps = 1e-4
+	if math.Abs(dpx) < eps {
+		dpx = 0
+	}
+	if math.Abs(dpy) < eps {
+		dpy = 0
+	}
+	if dpx == 0 && dpy == 0 {
+		return m, false
+	}
+	return matrix{a: m.a, b: m.b, c: m.c, d: m.d, e: m.e + dpx/s, f: m.f + dpy/s}, true
 }
 
 func (c *canvasPlayer) play(op *driver.DrawOp) {

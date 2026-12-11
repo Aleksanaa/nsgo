@@ -225,7 +225,73 @@ func (w *window) snapshotCanvas(v *view, snap uintptr, width, height float64) {
 	if r == nil || len(r.tiles) != tiles(pw, ph, r.textureSide()) {
 		return
 	}
-	appendTiles(snap, r, scale, v.drawing.ResolutionScale() < 1, v.drawing.Smooth())
+	stretched := v.drawing.ResolutionScale() < 1
+	dx, dy, snapped := w.canvasSnap(v, scale, stretched)
+	if snapped && snap != 0 {
+		gtkSnapshotSave(snap)
+		gtkSnapshotTranslate(snap, &graphenePoint{dx, dy})
+	}
+	appendTiles(snap, r, scale, stretched, v.drawing.Smooth())
+	if snapped && snap != 0 {
+		gtkSnapshotRestore(snap)
+	}
+}
+
+// canvasSnap returns the subpixel translation in logical points that aligns v's
+// canvas raster onto the nearest integer device pixel at scale, avoiding GSK
+// bilinear resampling under fractional scaling. It returns snapped == false
+// when the raster is stretched, zoomed past the display's pixel ratio, drawn
+// for a tray icon or backdrop, or affected by any non-translation transform.
+func (w *window) canvasSnap(v *view, scale float64, stretched bool) (dx, dy float32, snapped bool) {
+	if stretched || w.trayWalk || w.backdropStop != nil {
+		return 0, 0, false
+	}
+	pixelRatio := max(float64(w.env.PixelRatio), 1)
+	if math.Abs(scale-pixelRatio) > 1e-6 {
+		return 0, 0, false
+	}
+	var buf [16]canvasOriginStep
+	steps := buf[:0]
+	for cur := v; cur != nil; cur = cur.parent {
+		step := canvasOriginStep{}
+		if p := cur.parent; p != nil {
+			if p.kind == driver.KindScroll {
+				step.scrollZoom = p.zoomScale()
+			}
+			step.scrollX = float64(p.offset.X)
+			step.scrollY = float64(p.offset.Y)
+		}
+		if cur.hasTransform() {
+			ox := float32(math.Round(step.scrollX))
+			oy := float32(math.Round(step.scrollY))
+			step.hasTransform = true
+			step.matrix = cur.placement(ox, oy)
+		} else {
+			f := cur.shownFrame()
+			step.frameX = float64(f.Origin.X)
+			step.frameY = float64(f.Origin.Y)
+		}
+		steps = append(steps, step)
+	}
+	originX, originY, ok := accumulateCanvasOrigin(steps)
+	if !ok {
+		return 0, 0, false
+	}
+	if v.widget != 0 && gtkWidgetGetNative != nil && gtkWidgetComputePoint != nil && gtkNativeGetSurfaceTransform != nil {
+		if native := gtkWidgetGetNative(v.widget); native != 0 {
+			var pt graphenePoint
+			if gtkWidgetComputePoint(v.widget, native, &graphenePoint{}, &pt) != 0 {
+				var sx, sy float64
+				gtkNativeGetSurfaceTransform(native, &sx, &sy)
+				originX, originY = float64(pt.x)+sx, float64(pt.y)+sy
+			}
+		}
+	}
+	sx, sy, ok := canvasSnapOffset(originX, originY, scale)
+	if !ok {
+		return 0, 0, false
+	}
+	return float32(sx), float32(sy), true
 }
 
 // canvasPixels returns the pixels a side canvas view v, width × height
@@ -254,8 +320,8 @@ func appendTiles(snap uintptr, r *canvasRaster, scale float64, stretched, smooth
 	for y := 0; y < ph; y += side {
 		for x := 0; x < pw; x += side {
 			tw, th := min(side, pw-x), min(side, ph-y)
-			at := grapheneRect{float32(float64(x) / scale), float32(float64(y) / scale),
-				float32(float64(tw) / scale), float32(float64(th) / scale)}
+			rx, ry, rw, rh := canvasTileBounds(x, y, tw, th, scale)
+			at := grapheneRect{rx, ry, rw, rh}
 			if stretched {
 				gtkSnapshotAppendScaledTexture(snap, r.tiles[i], filter, &at)
 			} else {

@@ -150,11 +150,19 @@ func (p *painter) canvas(v *view, width, height float32) {
 		p.playCanvas(v, ops, width, height)
 		return
 	}
-	p.setTransform(p.m)
+	drawM := p.m
+	snapped := false
+	if c.mixes && scale == p.scale {
+		drawM, snapped = snapOffscreenMatrix(p.m, scale)
+	}
+	p.setTransform(drawM)
 	for _, list := range []*comObject{c.head, c.tail} {
 		if list != nil {
 			p.dc.call(dcDrawImage, list.ptr(), 0, 0, d2dInterpolationLinear, 0)
 		}
+	}
+	if snapped {
+		p.setTransform(p.m)
 	}
 }
 
