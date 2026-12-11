@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/i18n"
@@ -46,6 +47,7 @@ func TestDesktopLocalesKeyCompleteness(t *testing.T) {
 	}
 
 	required := []string{
+		"ok",
 		"keyEnter", "keyEscape", "keyTab", "keyBackspace",
 		"keyDelete", "keyHome", "keyEnd", "keyPageUp", "keyPageDown", "keySpace",
 	}
@@ -61,6 +63,7 @@ func TestDesktopLocalesKeyCompleteness(t *testing.T) {
 	en := locales.In("en")
 	xa := locales.In(i18n.PseudoAccents)
 	for name, pair := range map[string][2]string{
+		"Ok":           {en.Ok(), xa.Ok()},
 		"KeyEnter":     {en.KeyEnter(), xa.KeyEnter()},
 		"KeyEscape":    {en.KeyEscape(), xa.KeyEscape()},
 		"KeyTab":       {en.KeyTab(), xa.KeyTab()},
@@ -170,5 +173,62 @@ func TestKeyLabelUsesDesktopLocales(t *testing.T) {
 	app.Settle()
 	if !app.Exists("text:Space") || !app.Exists("text:Enter") {
 		t.Fatalf("expected English key labels after SetLocale\n%s", app.Dump())
+	}
+}
+
+func TestShowAlertEmptyActionsUsesDesktopLocales(t *testing.T) {
+	locales.Supply("de", locales.Translation{
+		Texts: map[string]string{"ok": "In Ordnung"},
+	})
+	i18n.SetApp(i18n.NewCatalog("en", "de", "zh-Hans"))
+	defer i18n.SetApp(nil)
+
+	var root *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		root = cx
+		return core.View{}
+	}, nsgotest.PendingAlerts(), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Locale: "en"}))
+
+	for _, tc := range []struct {
+		locale string
+		wantOK string
+	}{
+		{"en", "OK"},
+		{"zh-Hans", "好"},
+		{"de-DE", "In Ordnung"},
+		{i18n.PseudoAccents, locales.In(i18n.PseudoAccents).Ok()},
+	} {
+		root.SetLocale(tc.locale)
+		app.Settle()
+
+		gotIndex := 99
+		root.ShowAlert(core.AlertConfig{Title: "Saved"}, func(index int) { gotIndex = index })
+		app.Settle()
+		alerts := app.Alerts()
+		if len(alerts) != 1 {
+			t.Fatalf("%s: Alerts() = %d, want 1", tc.locale, len(alerts))
+		}
+		if len(alerts[0].Actions) != 1 || alerts[0].Actions[0].Label != tc.wantOK || !alerts[0].Cancelable {
+			t.Fatalf("%s: alert = %+v, want 1 action %q and Cancelable=true", tc.locale, alerts[0], tc.wantOK)
+		}
+		app.Answer(0)
+		if gotIndex != -1 {
+			t.Fatalf("%s: pressing default dismissal button called done(%d), want -1", tc.locale, gotIndex)
+		}
+	}
+
+	// base.ShowAlertDialog with no actions also shows a localized button and calls done("").
+	root.SetLocale("zh-Hans")
+	app.Settle()
+	gotLabel := "unset"
+	base.ShowAlertDialog(root, base.AlertDialog{Title: "Saved"}, func(label string) { gotLabel = label })
+	app.Settle()
+	alerts := app.Alerts()
+	if len(alerts) != 1 || len(alerts[0].Actions) != 1 || alerts[0].Actions[0].Label != "好" {
+		t.Fatalf("ShowAlertDialog alerts = %+v, want 1 action 好", alerts)
+	}
+	app.Answer(0)
+	if gotLabel != "" {
+		t.Fatalf("ShowAlertDialog with no actions answered %q, want empty string", gotLabel)
 	}
 }

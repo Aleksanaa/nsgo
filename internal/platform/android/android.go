@@ -2057,6 +2057,11 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	if nh := natives.Load(); nh != nil {
 		nativeItems = nh.track(s, v.id, b)
 	}
+	for i := range b.Items {
+		if b.Items[i].Kind == driver.ItemDirection {
+			v.language = b.Items[i].Language
+		}
+	}
 	first := !v.defaultsSent
 	v.defaultsSent = true
 	var sendErr error
@@ -2068,7 +2073,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeWith(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), requests, nativeItems, shaderItems, canvasesMap)
+			encodeBatch(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2119,6 +2124,9 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 type treeView struct {
 	// id is the surface's, 0 for the activity's view.
 	id uint32
+	// language is the app's language from driver.ItemDirection, used for any
+	// fallback dismissal action if an empty AlertConfig bypasses core.ShowAlert.
+	language string
 	// defaultsSent is set once a batch carried the defaults.
 	defaultsSent bool
 	detached     atomic.Bool
@@ -2593,6 +2601,10 @@ func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nati
 }
 
 func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+	encodeBatch(w, b, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential, "", requests, nativeItems, shaderItems, canvasesMap)
+}
+
+func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential bool, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
@@ -2700,17 +2712,7 @@ func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCh
 		case driver.ItemModal:
 			w.byte(byte(it.Modal().Animation))
 		case driver.ItemAlert:
-			a := it.Alert()
-			w.u32(a.ID)
-			w.str(a.Title)
-			w.str(a.Message)
-			w.u32(uint32(len(a.Actions)))
-			for _, act := range a.Actions {
-				w.str(act.Label)
-				w.byte(byte(act.Role))
-			}
-			w.flags(a.Sheet)
-			w.flags(a.Cancelable)
+			writeAlert(w, it.Alert(), lang)
 		case driver.ItemScrollTo:
 			w.points(it.Point.X)
 			w.points(it.Point.Y)

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -94,29 +95,62 @@ func InstallUpdate(cx *Scope, path string, done func(error)) {
 	})
 }
 
-// updateDownloadTimeout bounds InstallUpdateInBackground's download, which a stalled connection would otherwise hold forever.
-const updateDownloadTimeout = 10 * time.Minute
+// updateDownloadStallTimeout cancels InstallUpdateInBackground's download
+// when no bytes arrive for this duration. A slow download that keeps making
+// progress is never cancelled. Tests may override it.
+var (
+	updateDownloadStallMu      sync.RWMutex
+	updateDownloadStallTimeout = 60 * time.Second
+)
 
-// InstallUpdateInBackground is the core's part of the Update action of package updater's alert on Linux and Android: off the graph's goroutine it streams and verifies update's package into dir (DownloadUpdate), within updateDownloadTimeout, reporting download progress to UpdaterStatus and SetTaskProgress, then hands it to the platform's installer (InstallUpdate). The work belongs to the app's root scope rather than cx, so it finishes though the scope that offered the update is disposed meanwhile; done runs on the graph's goroutine under the root scope, which it is given, with the package's path and what failed, nil once Linux's installer finished or Android's installer started.
+func getUpdateDownloadStallTimeout() time.Duration {
+	updateDownloadStallMu.RLock()
+	d := updateDownloadStallTimeout
+	updateDownloadStallMu.RUnlock()
+	if d <= 0 {
+		return 60 * time.Second
+	}
+	return d
+}
+
+// InstallUpdateInBackground is the core's part of the Update action of package updater's alert on Linux and Android: off the graph's goroutine it streams and verifies update's package into dir (DownloadUpdate), cancelling only if no bytes arrive for updateDownloadStallTimeout, reporting download progress to UpdaterStatus and SetTaskProgress, then hands it to the platform's installer (InstallUpdate). The work belongs to the app's root scope rather than cx, so it finishes though the scope that offered the update is disposed meanwhile; done runs on the graph's goroutine under the root scope, which it is given, with the package's path and what failed, nil once Linux's installer finished or Android's installer started.
 func InstallUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done func(app *Scope, path string, err error)) {
 	app := cx.rt.root
 	app.rt.updateActive.Store(true)
 	initialTotal := max(update.Size, 0)
 	app.setUpdaterProgress(UpdateDownloading, 0, initialTotal)
 	app.SetTaskProgress(TaskProgress{State: TaskProgressIndeterminate})
+	stallTimeout := getUpdateDownloadStallTimeout()
 
 	go func() {
+		ctx, cancel := context.WithCancelCause(context.Background())
 		var (
-			mu       sync.Mutex
-			latest   UpdateDownloadProgress
-			posted   bool
-			finished bool
+			mu         sync.Mutex
+			latest     UpdateDownloadProgress
+			lastLoaded int64
+			posted     bool
+			finished   bool
+			stalled    bool
 		)
-		onProgress := func(p UpdateDownloadProgress) {
+		timer := time.AfterFunc(stallTimeout, func() {
 			mu.Lock()
 			if finished {
 				mu.Unlock()
 				return
+			}
+			stalled = true
+			mu.Unlock()
+			cancel(fmt.Errorf("core: update download stalled for %s", stallTimeout))
+		})
+		onProgress := func(p UpdateDownloadProgress) {
+			mu.Lock()
+			if finished || stalled {
+				mu.Unlock()
+				return
+			}
+			if p.Loaded > 0 && p.Loaded != lastLoaded {
+				lastLoaded = p.Loaded
+				timer.Reset(stallTimeout)
 			}
 			latest = p
 			if posted {
@@ -148,14 +182,21 @@ func InstallUpdateInBackground(cx *Scope, update UpdateCheck, dir string, done f
 			})
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), updateDownloadTimeout)
 		path, err := DownloadUpdate(ctx, update, dir, onProgress)
-		cancel()
+		timer.Stop()
 
 		mu.Lock()
 		finished = true
+		didStall := stalled
 		cur := latest
 		mu.Unlock()
+
+		if err != nil && didStall {
+			if cause := context.Cause(ctx); cause != nil {
+				err = cause
+			}
+		}
+		cancel(nil)
 
 		app.Post(func() {
 			if err != nil {

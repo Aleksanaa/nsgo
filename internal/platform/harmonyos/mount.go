@@ -61,6 +61,9 @@ type mounter struct {
 	packedAtlas bool
 	// clipboard mirrors the text last written to the system pasteboard by the app or the test host, since ordinary HarmonyOS HAPs cannot read back pasteboard.getData() without ohos.permission.READ_PASTEBOARD.
 	clipboard string
+	// language is the app's language from driver.ItemDirection, used for any
+	// fallback dismissal action if an empty AlertConfig bypasses core.ShowAlert.
+	language string
 	// cookieFilters tracks the filter of each in-flight WebCookiesList request so the host's reply can be filtered and ordered in Go.
 	cookieFilters map[uint32]driver.WebCookieFilter
 }
@@ -506,8 +509,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		m.o.op("ss", it.ID).num(float64(it.Size.Width)).num(float64(it.Size.Height))
 	case driver.ItemDirection:
 		// The core mirrors the frames for a right-to-left app, so the
-		// imperative tree has no global direction to set; alert labels
-		// arrive localized. Read on every first commit, applied nowhere.
+		// imperative tree has no global direction to set; keep the language
+		// for fallback alert labels.
+		m.language = it.Language
 	case driver.ItemOverflow:
 		// ArkUI hit-tests the whole node tree, so a child outside its
 		// parent's bounds still takes presses — a child of a 0x0 parent
@@ -874,22 +878,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 // alert hands a native alert to the host, which shows it as the system's
 // dialog and answers with EventAlert carrying the alert's ID and the button.
 func (m *mounter) alert(a *driver.AlertConfig) {
-	type action struct {
-		Label string `json:"l"`
-		Role  uint8  `json:"r"`
-	}
-	out := struct {
-		ID      uint32   `json:"id"`
-		Title   string   `json:"t"`
-		Message string   `json:"m"`
-		Sheet   bool     `json:"s"`
-		Cancel  bool     `json:"c"`
-		Actions []action `json:"a"`
-	}{ID: a.ID, Title: a.Title, Message: a.Message, Sheet: a.Sheet, Cancel: a.Cancelable}
-	for _, act := range a.Actions {
-		out.Actions = append(out.Actions, action{Label: act.Label, Role: uint8(act.Role)})
-	}
-	data, err := json.Marshal(out)
+	data, err := marshalAlert(a, m.language)
 	if err != nil {
 		log.Printf("nsgo harmony: alert %d: %v", a.ID, err)
 		return

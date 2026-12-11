@@ -129,10 +129,11 @@ type surface struct {
 	envPin func(driver.Environment) driver.Environment
 	// simulate is the OS the page runs as (Options.OS).
 	simulate driver.OS
-	// rtl is the app's direction (driver.ItemDirection), which alerts lay
-	// their buttons out in.
-	rtl  bool
-	root *view
+	// rtl and language are the app's direction and language (driver.ItemDirection),
+	// which alerts use for layout and fallback dismissal labels.
+	rtl      bool
+	language string
+	root     *view
 	// drawn is whether the root's first batch is in the page, which the loader hears to take its launch screen away (announceDrawn).
 	drawn bool
 	// scrollsDue are the scroll views whose moves wait for reportScrolls
@@ -1851,7 +1852,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.setAppearance(it.Appearance)
 			continue
 		case driver.ItemDirection:
-			s.rtl = it.RTL
+			s.rtl, s.language = it.RTL, it.Language
 			continue
 		case driver.ItemCheckForUpdates:
 			s.checkForUpdates(it)

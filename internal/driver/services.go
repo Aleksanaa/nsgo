@@ -34,6 +34,11 @@ type UpdateDownloadProgress struct{ Loaded, Total int64 }
 var UpdateDownload func(context.Context, Update, string, func(UpdateDownloadProgress)) (string, error)
 
 // AlertConfig is a native alert: a title, a message and its buttons.
+// When an app passes no Actions to core.Scope.ShowAlert, the core supplies
+// one localized dismissal action (in the app's language), sets Cancelable,
+// and maps choosing that synthetic action back to -1. Backends that receive
+// an empty Actions slice directly must still present a localized dismissal
+// action (never a hard-coded English literal or an undismissable dialog).
 type AlertConfig struct {
 	Title   string
 	Message string

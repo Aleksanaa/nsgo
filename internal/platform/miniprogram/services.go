@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall/js"
 
+	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -149,6 +150,8 @@ func (s *surface) service(it *driver.MountItem) {
 	case driver.ItemAppearance:
 		s.appearance = it.Appearance
 		s.navigationColors()
+	case driver.ItemDirection:
+		s.language = it.Language
 	case driver.ItemStatusBar:
 		s.statusBar(it.StatusBar())
 	case driver.ItemSensor:
@@ -208,7 +211,7 @@ func (s *surface) alert(c *driver.AlertConfig) {
 	}
 	actions := c.Actions
 	if len(actions) == 0 {
-		actions = []driver.AlertAction{{Label: "OK"}}
+		actions = []driver.AlertAction{{Label: locales.In(s.language).Ok()}}
 	}
 	if c.Sheet || len(actions) > 2 {
 		var labels []any

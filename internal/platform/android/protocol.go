@@ -489,6 +489,29 @@ func writeDirection(w *writer, it *driver.MountItem) {
 	w.str(forcedLanguage(it))
 }
 
+// writeAlert writes ItemAlert as NsgoView.alert reads it. When Actions is
+// empty (for example from a direct driver.AlertConfig that bypassed
+// core.ShowAlert), it supplies a localized dismissal action in lang and marks
+// the alert cancelable so Android never presents a buttonless modal dialog.
+func writeAlert(w *writer, a *driver.AlertConfig, lang string) {
+	w.u32(a.ID)
+	w.str(a.Title)
+	w.str(a.Message)
+	actions := a.Actions
+	cancelable := a.Cancelable
+	if len(actions) == 0 {
+		actions = []driver.AlertAction{{Label: locales.In(lang).Ok(), Role: driver.AlertDefault}}
+		cancelable = true
+	}
+	w.u32(uint32(len(actions)))
+	for _, act := range actions {
+		w.str(act.Label)
+		w.byte(byte(act.Role))
+	}
+	w.flags(a.Sheet)
+	w.flags(cancelable)
+}
+
 // writePermission writes ItemPermission as NsgoView.apply reads it: the request's count, its command (PermissionCheck, ...) and the permission's key.
 func writePermission(w *writer, count uint32, r *driver.PermissionRequest) {
 	w.u32(count)

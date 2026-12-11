@@ -34,6 +34,9 @@ enterFullScreen: "Enter Full Screen"
 exitFullScreen: "Exit Full Screen"
 close: "Close"
 cancel: "Cancel"
+ok:
+  message: "OK"
+  description: The default dismissal button of an alert shown with no actions.
 scanCode: "Scan Code"
 takePhoto:
   message: "Take Photo"

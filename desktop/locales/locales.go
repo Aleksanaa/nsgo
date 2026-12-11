@@ -7,6 +7,7 @@ import "github.com/nsgo-dev/nsgo/core"
 
 func init() {
 	core.SetKeyLabelLookup(keyLabel)
+	core.SetAlertDismissLabelLookup(func(lang string) string { return In(lang).Ok() })
 }
 
 func keyLabel(key, lang string) string {

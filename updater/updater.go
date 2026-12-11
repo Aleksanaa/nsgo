@@ -246,6 +246,38 @@ func discardStaged(cx *core.Scope) {
 	}
 }
 
+// discardCommittedStaged removes previously committed update packages and any
+// fallback temp directories while preserving resumable .part/.meta files in the
+// cache staging directory so an interrupted update retry can resume via Range.
+func discardCommittedStaged(cx *core.Scope) {
+	if !installs(cx) {
+		return
+	}
+	if cacheDir := cx.CacheDir(); cacheDir != "" {
+		dir := filepath.Join(cacheDir, stagingDir)
+		if entries, err := os.ReadDir(dir); err == nil {
+			for _, e := range entries {
+				name := e.Name()
+				if strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".meta") {
+					continue
+				}
+				if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+					log.Printf("updater: %v", err)
+				}
+			}
+		}
+	}
+	tempStagingMu.Lock()
+	dirs := tempStagingDirs
+	tempStagingDirs = nil
+	tempStagingMu.Unlock()
+	for _, d := range dirs {
+		if err := os.RemoveAll(d); err != nil {
+			log.Printf("updater: %v", err)
+		}
+	}
+}
+
 // installs reports whether the app downloads and installs packages itself: on Linux and Android, not a web build that runs as them (core.Env.Simulated).
 func installs(cx *core.Scope) bool {
 	sys := cx.Env().OS()
@@ -258,7 +290,7 @@ func downloadAndInstall(cx *core.Scope, c core.UpdateCheck) {
 		log.Printf("updater: an update is already downloading or installing")
 		return
 	}
-	discardStaged(cx)
+	discardCommittedStaged(cx)
 	dir, isTemp, err := prepareStaging(cx)
 	if err != nil {
 		log.Printf("updater: %v", err)

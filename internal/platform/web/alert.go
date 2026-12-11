@@ -7,6 +7,7 @@ import (
 	"slices"
 	"syscall/js"
 
+	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -77,7 +78,7 @@ func (s *surface) showAlert(c *driver.AlertConfig) {
 	// An alert without buttons still needs a way out: a dismissal.
 	actions, dismiss := c.Actions, len(c.Actions) == 0
 	if dismiss {
-		actions = []driver.AlertAction{{Label: "OK"}}
+		actions = []driver.AlertAction{{Label: locales.In(s.language).Ok()}}
 		a.cancelable = true
 	}
 	// order[i] is the action of button i: an action sheet's cancel

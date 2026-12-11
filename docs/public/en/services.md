@@ -7,7 +7,7 @@ order: 62
 
 ## Alerts and the clipboard
 
-`cx.ShowAlert` shows the system's alert or action sheet, and answers with the index of the action pressed:
+`cx.ShowAlert` shows the system's alert or action sheet, and answers with the index of the action pressed (or `-1` when dismissed). An alert with no `Actions` shows one localized dismissal button in the app's language and answers `-1`:
 
 ```go
 cx.ShowAlert(core.AlertConfig{

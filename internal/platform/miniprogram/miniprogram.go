@@ -90,6 +90,7 @@ type surface struct {
 	onImageLoad func()
 	// appearance is the one the app forces, AppearanceSystem for none.
 	appearance    driver.Appearance
+	language      string
 	updates       *miniUpdater
 	updateUnsub   js.Value
 	updateChanged js.Func

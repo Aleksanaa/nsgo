@@ -15,7 +15,30 @@ import (
 // Services the platform performs for the app, asked for with command
 // items and answered with events.
 
-// ShowAlert is the core's part of base.ShowAlertDialog, which apps use: it shows a native alert and calls done with the index of the button chosen, or -1 when it was dismissed without one. done runs even when the owner that showed the alert is gone, such as a closed menu. A confined owner shows one only as Scope.Confine allows, else done gets -1 at once.
+var alertDismissLabelLookup atomic.Pointer[func(lang string) string]
+
+// SetAlertDismissLabelLookup sets how ShowAlert looks up the localized label
+// for the default dismissal button of an alert shown with no actions in lang
+// (a BCP 47 tag, "" for English); nil resets to the built-in English "OK".
+// Package desktop/locales registers its catalog as it initializes.
+func SetAlertDismissLabelLookup(lookup func(lang string) string) {
+	if lookup == nil {
+		alertDismissLabelLookup.Store(nil)
+		return
+	}
+	alertDismissLabelLookup.Store(&lookup)
+}
+
+func alertDismissLabel(lang string) string {
+	if fn := alertDismissLabelLookup.Load(); fn != nil {
+		if label := (*fn)(lang); label != "" {
+			return label
+		}
+	}
+	return "OK"
+}
+
+// ShowAlert is the core's part of base.ShowAlertDialog, which apps use: it shows a native alert and calls done with the index of the button chosen, or -1 when it was dismissed without one. When a.Actions is empty, ShowAlert supplies one localized dismissal button in the app's language, sets Cancelable, and calls done with -1 whether that button is pressed or the alert is dismissed. done runs even when the owner that showed the alert is gone, such as a closed menu. A confined owner shows one only as Scope.Confine allows, else done gets -1 at once.
 func (cx *Scope) ShowAlert(a AlertConfig, done func(index int)) {
 	t := cx.tree()
 	if t == nil {
@@ -27,20 +50,26 @@ func (cx *Scope) ShowAlert(a AlertConfig, done func(index int)) {
 		}
 		return
 	}
+	synthetic := len(a.Actions) == 0
+	if synthetic {
+		a.Actions = []AlertAction{{Label: alertDismissLabel(t.shownLanguage()), Role: AlertDefault}}
+		a.Cancelable = true
+	}
 	t.alertID++
 	a.ID = t.alertID
 	if t.alerts == nil {
 		t.alerts = map[uint32]alertWait{}
 	}
-	t.alerts[a.ID] = alertWait{cx.current(), done}
+	t.alerts[a.ID] = alertWait{owner: cx.current(), done: done, synthetic: synthetic}
 	enableService(t, driver.AlertEnabler.EnableAlerts)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemAlert, Payload: &a})
 	t.changed = true
 }
 
 type alertWait struct {
-	owner *Scope
-	done  func(int)
+	owner     *Scope
+	done      func(int)
+	synthetic bool
 }
 
 func (t *Tree) answerAlert(id uint32, index int) {
@@ -49,6 +78,9 @@ func (t *Tree) answerAlert(id uint32, index int) {
 		return
 	}
 	delete(t.alerts, id)
+	if w.synthetic {
+		index = -1
+	}
 	owner := w.owner
 	if owner.Disposed() {
 		owner = t.root
@@ -1072,6 +1104,10 @@ func (cx *Scope) saveFile(o SaveOptions, done func(saved bool, path string, err 
 		path, _ := ev.Data.(string)
 		if denied != nil && !ev.Finished && path == deniedPath && ev.Text == denied.Error() {
 			answer(false, path, denied)
+			return
+		}
+		if ev.Text == driver.NoSaveDialog {
+			answer(false, path, Unavailable(ev.Text))
 			return
 		}
 		if ev.Text != "" {

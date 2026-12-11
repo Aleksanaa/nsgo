@@ -1264,3 +1264,35 @@ func TestReadModalAndScreenInsetsEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteAlertEmptyActionsSuppliesLocalizedDismissal(t *testing.T) {
+	for _, tc := range []struct {
+		lang      string
+		wantLabel string
+	}{
+		{"en", "OK"},
+		{"zh-Hans", "好"},
+	} {
+		var w writer
+		writeAlert(&w, &driver.AlertConfig{ID: 42, Title: "Saved", Message: "All changes written."}, tc.lang)
+		r := reader{w.buf}
+		if id := r.u32(); id != 42 {
+			t.Fatalf("%s: id = %d, want 42", tc.lang, id)
+		}
+		if title, msg := r.str(), r.str(); title != "Saved" || msg != "All changes written." {
+			t.Fatalf("%s: title=%q msg=%q", tc.lang, title, msg)
+		}
+		count := r.u32()
+		if count != 1 {
+			t.Fatalf("%s: action count = %d, want 1", tc.lang, count)
+		}
+		label, role := r.str(), r.byte()
+		if label != tc.wantLabel || role != byte(driver.AlertDefault) {
+			t.Fatalf("%s: action = (%q, %d), want (%q, %d)", tc.lang, label, role, tc.wantLabel, driver.AlertDefault)
+		}
+		sheet, cancelable := r.byte(), r.byte()
+		if sheet != 0 || cancelable != 1 || len(r.buf) != 0 {
+			t.Fatalf("%s: sheet=%d cancelable=%d leftover=%d", tc.lang, sheet, cancelable, len(r.buf))
+		}
+	}
+}

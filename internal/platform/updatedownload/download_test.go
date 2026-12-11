@@ -497,8 +497,17 @@ func TestDownloadCleansUpPartialFilesOnCancelAndErrors(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected error, got nil")
 			}
-			if tc.cancel && !errors.Is(err, context.Canceled) {
-				t.Fatalf("cancel error = %v, want context.Canceled", err)
+			if tc.cancel {
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("cancel error = %v, want context.Canceled", err)
+				}
+				// Interrupted downloads retain the non-empty .part file for resume
+				// and never commit a final package.
+				entries, _ := os.ReadDir(dir)
+				if len(entries) != 1 || !strings.HasSuffix(entries[0].Name(), ".part") {
+					t.Errorf("interrupted download dir entries = %v, want single .part file", entries)
+				}
+				return
 			}
 			if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 				t.Errorf("failed download left files in staging dir: %v", entries)
@@ -545,4 +554,274 @@ func TestDownloadRefusesUnsignedPackage(t *testing.T) {
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("an unsigned package left %v", entries)
 	}
+}
+
+func installHTTPTestToFileNoRedirect(t *testing.T) {
+	t.Helper()
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	imageload.HTTPToFileNoRedirect = func(ctx context.Context, rawURL string, header imageload.Header, dst string, progress imageload.Progress) (*imageload.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		for k, vs := range header {
+			for _, v := range vs {
+				req.Header.Add(k, v)
+			}
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		h := imageload.Header{}
+		for k, vs := range resp.Header {
+			for _, v := range vs {
+				h.Add(k, v)
+			}
+		}
+		out := &imageload.Response{Status: resp.StatusCode, Header: h}
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+			return out, nil
+		}
+		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+		if err != nil {
+			return out, err
+		}
+		var written int64
+		buf := make([]byte, 4096)
+		for {
+			n, rerr := resp.Body.Read(buf)
+			if n > 0 {
+				if _, werr := f.Write(buf[:n]); werr != nil {
+					_ = f.Close()
+					return out, werr
+				}
+				written += int64(n)
+				if progress != nil {
+					progress(written, max(resp.ContentLength, 0))
+				}
+			}
+			if rerr != nil {
+				_ = f.Close()
+				if errors.Is(rerr, io.EOF) {
+					return out, nil
+				}
+				return out, rerr
+			}
+		}
+	}
+}
+
+func TestDownloadResumesFromPartialWithRangeAndFallbacks(t *testing.T) {
+	body := bytes.Repeat([]byte("resumable-signed-update-payload!"), 1024) // 32 KiB
+	cut := 12 << 10
+
+	t.Run("resumes interrupted download with Range and If-Range", func(t *testing.T) {
+		saveHTTPGlobals(t)
+		t.Cleanup(imageload.AllowLoopbackHTTPForTest(true))
+		installHTTPTestToFileNoRedirect(t)
+
+		const etag = `"pkg-v2-strong"`
+		var seenRange, seenIfRange string
+		reqNum := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reqNum++
+			w.Header().Set("ETag", etag)
+			w.Header().Set("Accept-Ranges", "bytes")
+			if reqNum == 1 {
+				// Advertise full Content-Length, send only the first `cut` bytes,
+				// and hijack/close so the client observes an interrupted stream.
+				w.Header().Set("Content-Length", fmt.Sprintf("%d", len(body)))
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(body[:cut])
+				if fl, ok := w.(http.Flusher); ok {
+					fl.Flush()
+				}
+				if hj, ok := w.(http.Hijacker); ok {
+					if conn, _, err := hj.Hijack(); err == nil {
+						_ = conn.Close()
+					}
+				}
+				return
+			}
+			seenRange = r.Header.Get("Range")
+			seenIfRange = r.Header.Get("If-Range")
+			if seenRange != fmt.Sprintf("bytes=%d-", cut) {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			tail := body[cut:]
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", cut, len(body)-1, len(body)))
+			w.Header().Set("Content-Length", fmt.Sprintf("%d", len(tail)))
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(tail)
+		}))
+		defer srv.Close()
+
+		u := signedUpdateFixture(t, srv.URL+"/app-2.0.AppImage", body)
+		dir := t.TempDir()
+		if _, err := Download(context.Background(), u, dir, nil); err == nil {
+			t.Fatal("first interrupted attempt unexpectedly succeeded")
+		}
+		path, err := Download(context.Background(), u, dir, nil)
+		if err != nil {
+			t.Fatalf("resumed download failed: %v", err)
+		}
+		defer ForgetVerified(path)
+		if seenRange != fmt.Sprintf("bytes=%d-", cut) || seenIfRange != etag {
+			t.Fatalf("resume headers = Range:%q If-Range:%q, want Range:%q If-Range:%q",
+				seenRange, seenIfRange, fmt.Sprintf("bytes=%d-", cut), etag)
+		}
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, body) {
+			t.Fatalf("resumed bytes mismatch: err=%v len=%d want=%d", err, len(got), len(body))
+		}
+		entries, _ := os.ReadDir(dir)
+		if len(entries) != 1 || entries[0].Name() != filepath.Base(path) {
+			t.Fatalf("dir entries after resume commit = %v, want only %s", entries, filepath.Base(path))
+		}
+	})
+
+	t.Run("falls back cleanly when server returns 200 to Range request", func(t *testing.T) {
+		saveHTTPGlobals(t)
+		t.Cleanup(imageload.AllowLoopbackHTTPForTest(true))
+		installHTTPTestToFileNoRedirect(t)
+
+		var sawRange bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Range") != "" {
+				sawRange = true
+			}
+			w.Header().Set("Content-Length", fmt.Sprintf("%d", len(body)))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(body)
+		}))
+		defer srv.Close()
+
+		u := signedUpdateFixture(t, srv.URL+"/app-2.0.AppImage", body)
+		dir := t.TempDir()
+		_, partName, _ := partPaths(dir, u)
+		if err := os.WriteFile(partName, body[:cut], 0o600); err != nil {
+			t.Fatal(err)
+		}
+		path, err := Download(context.Background(), u, dir, nil)
+		if err != nil {
+			t.Fatalf("200 fallback failed: %v", err)
+		}
+		defer ForgetVerified(path)
+		if !sawRange {
+			t.Fatal("expected retry to send Range header")
+		}
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, body) {
+			t.Fatalf("200 fallback bytes mismatch: err=%v len=%d", err, len(got))
+		}
+	})
+
+	t.Run("falls back cleanly when validator changes or server returns 416", func(t *testing.T) {
+		for _, mode := range []string{"changed-etag-200", "changed-etag-206", "status-416"} {
+			t.Run(mode, func(t *testing.T) {
+				saveHTTPGlobals(t)
+				t.Cleanup(imageload.AllowLoopbackHTTPForTest(true))
+				installHTTPTestToFileNoRedirect(t)
+
+				requests := 0
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests++
+					rng := r.Header.Get("Range")
+					switch mode {
+					case "changed-etag-200":
+						if rng != "" && r.Header.Get("If-Range") != `"new-etag"` {
+							w.Header().Set("ETag", `"new-etag"`)
+							w.WriteHeader(http.StatusOK)
+							_, _ = w.Write(body)
+							return
+						}
+					case "changed-etag-206":
+						if rng != "" {
+							// Broken server returns 206 even though ETag changed.
+							tail := body[cut:]
+							w.Header().Set("ETag", `"different-etag"`)
+							w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", cut, len(body)-1, len(body)))
+							w.WriteHeader(http.StatusPartialContent)
+							_, _ = w.Write(tail)
+							return
+						}
+					case "status-416":
+						if rng != "" {
+							w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", len(body)))
+							w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+							return
+						}
+					}
+					w.Header().Set("ETag", `"new-etag"`)
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write(body)
+				}))
+				defer srv.Close()
+
+				u := signedUpdateFixture(t, srv.URL+"/app-2.0.AppImage", body)
+				dir := t.TempDir()
+				_, partName, metaName := partPaths(dir, u)
+				if err := os.WriteFile(partName, bytes.Repeat([]byte("X"), cut), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				writePartMeta(metaName, partMeta{ETag: `"old-etag"`})
+
+				path, err := Download(context.Background(), u, dir, nil)
+				if err != nil {
+					t.Fatalf("%s failed: %v", mode, err)
+				}
+				defer ForgetVerified(path)
+				if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, body) {
+					t.Fatalf("%s bytes mismatch: err=%v len=%d", mode, err, len(got))
+				}
+				if (mode == "changed-etag-206" || mode == "status-416") && requests != 2 {
+					t.Fatalf("%s requests = %d, want 2 (range + full fallback)", mode, requests)
+				}
+			})
+		}
+	})
+
+	t.Run("falls back cleanly when resumed partial file fails cryptographic verification", func(t *testing.T) {
+		saveHTTPGlobals(t)
+		t.Cleanup(imageload.AllowLoopbackHTTPForTest(true))
+		installHTTPTestToFileNoRedirect(t)
+
+		requests := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			if r.Header.Get("Range") != "" {
+				tail := body[cut:]
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", cut, len(body)-1, len(body)))
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = w.Write(tail)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(body)
+		}))
+		defer srv.Close()
+
+		u := signedUpdateFixture(t, srv.URL+"/app-2.0.AppImage", body)
+		dir := t.TempDir()
+		_, partName, _ := partPaths(dir, u)
+		// Corrupt prefix on disk with no validator; resume produces invalid hash,
+		// triggering a single clean full re-download.
+		if err := os.WriteFile(partName, bytes.Repeat([]byte("corrupt!"), cut/8), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		path, err := Download(context.Background(), u, dir, nil)
+		if err != nil {
+			t.Fatalf("verification fallback failed: %v", err)
+		}
+		defer ForgetVerified(path)
+		if requests != 2 {
+			t.Fatalf("requests = %d, want 2 (resumed + clean retry)", requests)
+		}
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, body) {
+			t.Fatalf("verified fallback bytes mismatch: err=%v len=%d", err, len(got))
+		}
+	})
 }

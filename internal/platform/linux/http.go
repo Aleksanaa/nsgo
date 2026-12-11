@@ -219,10 +219,12 @@ func httpGetToFileNoRedirect(ctx context.Context, url string, header imageload.H
 }
 
 func httpDoToFile(ctx context.Context, url string, header imageload.Header, dst string, noRedirect bool, progress imageload.Progress) (*imageload.Response, error) {
-	return httpDo(ctx, url, header, noRedirect, func(resp *imageload.Response, body io.Reader, length int64) error {
-		if resp.Status != 200 {
+	var partial *imageload.Response
+	resp, err := httpDo(ctx, url, header, noRedirect, func(resp *imageload.Response, body io.Reader, length int64) error {
+		if resp.Status != 200 && resp.Status != 206 {
 			return nil
 		}
+		partial = resp
 		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 		if err != nil {
 			return err
@@ -234,6 +236,10 @@ func httpDoToFile(ctx context.Context, url string, header imageload.Header, dst 
 		}
 		return closeErr
 	})
+	if err != nil && partial != nil {
+		return partial, err
+	}
+	return resp, err
 }
 
 // soupBody reads a response's stream.

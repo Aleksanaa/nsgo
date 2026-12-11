@@ -37,6 +37,10 @@ type (
 	// AlertAction is one button of an alert.
 	AlertAction = driver.AlertAction
 	// AlertConfig is a native alert: a title, a message and its buttons.
+	// When Actions is empty, Scope.ShowAlert supplies one localized dismissal
+	// button in the app's language (from desktop/locales), makes the alert
+	// cancelable, and calls done with -1 when that button is pressed or the
+	// alert is dismissed.
 	AlertConfig = driver.AlertConfig
 	// AlertRole says what an alert's button does.
 	AlertRole = driver.AlertRole

@@ -73,7 +73,7 @@ func (s *surface) httpGetToFile(ctx context.Context, url string, header imageloa
 	if err != nil {
 		return nil, err
 	}
-	if resp.Status == 200 {
+	if resp.Status == 200 || resp.Status == 206 {
 		if err := os.WriteFile(dst, resp.Body, 0o600); err != nil {
 			return nil, err
 		}

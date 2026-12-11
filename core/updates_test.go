@@ -1,9 +1,12 @@
 package core
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -70,5 +73,128 @@ func TestUpdaterStateFraction(t *testing.T) {
 		if got := tc.state.Fraction(); got != tc.want {
 			t.Errorf("Fraction(%+v) = %v, want %v", tc.state, got, tc.want)
 		}
+	}
+}
+
+func setUpdateDownloadStallTimeoutForTest(t *testing.T, d time.Duration) {
+	t.Helper()
+	updateDownloadStallMu.Lock()
+	prev := updateDownloadStallTimeout
+	updateDownloadStallTimeout = d
+	updateDownloadStallMu.Unlock()
+	t.Cleanup(func() {
+		updateDownloadStallMu.Lock()
+		updateDownloadStallTimeout = prev
+		updateDownloadStallMu.Unlock()
+	})
+}
+
+func TestInstallUpdateInBackgroundSlowProgressSucceedsPastStallTimeout(t *testing.T) {
+	setUpdateDownloadStallTimeoutForTest(t, 80*time.Millisecond)
+	prevDownload := driver.UpdateDownload
+	t.Cleanup(func() { driver.UpdateDownload = prevDownload })
+
+	dir := t.TempDir()
+	staged := filepath.Join(dir, "hello-2.0.AppImage")
+	if err := os.WriteFile(staged, []byte("verified package"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	driver.UpdateDownload = func(ctx context.Context, _ driver.Update, _ string, progress func(driver.UpdateDownloadProgress)) (string, error) {
+		const chunks = 6
+		const total = int64(chunks * 1024)
+		for i := 1; i <= chunks; i++ {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(30 * time.Millisecond):
+			}
+			progress(driver.UpdateDownloadProgress{Loaded: int64(i * 1024), Total: total})
+		}
+		return staged, nil
+	}
+
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.tree.SetEnvironment(Environment{OS: OSLinux})
+	h.commit()
+
+	var (
+		doneCalled bool
+		donePath   string
+		doneErr    error
+	)
+	InstallUpdateInBackground(cx, UpdateCheck{Version: "2.0", Size: 6 * 1024}, dir, func(_ *Scope, path string, err error) {
+		doneCalled = true
+		donePath = path
+		doneErr = err
+	})
+
+	deadline := time.Now().Add(3 * time.Second)
+	for !doneCalled && time.Now().Before(deadline) {
+		h.drain()
+		if it := command(h.commit(), driver.ItemInstallPackage); it != nil {
+			h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Finished: true})
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !doneCalled {
+		t.Fatal("InstallUpdateInBackground did not complete")
+	}
+	if doneErr != nil || donePath != staged {
+		t.Fatalf("InstallUpdateInBackground = (%q, %v), want (%q, nil)", donePath, doneErr, staged)
+	}
+	if cx.UpdateActive() {
+		t.Fatal("UpdateActive remained true after completion")
+	}
+}
+
+func TestInstallUpdateInBackgroundStallCancelsWithStallError(t *testing.T) {
+	setUpdateDownloadStallTimeoutForTest(t, 60*time.Millisecond)
+	prevDownload := driver.UpdateDownload
+	t.Cleanup(func() { driver.UpdateDownload = prevDownload })
+
+	driver.UpdateDownload = func(ctx context.Context, _ driver.Update, _ string, progress func(driver.UpdateDownloadProgress)) (string, error) {
+		progress(driver.UpdateDownloadProgress{Loaded: 1024, Total: 10240})
+		// Stop delivering bytes; duplicate zero-delta callbacks must not reset the stall watchdog.
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-ticker.C:
+				progress(driver.UpdateDownloadProgress{Loaded: 1024, Total: 10240})
+			}
+		}
+	}
+
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.tree.SetEnvironment(Environment{OS: OSLinux})
+	h.commit()
+
+	var (
+		doneCalled bool
+		doneErr    error
+	)
+	InstallUpdateInBackground(cx, UpdateCheck{Version: "2.0", Size: 10240}, t.TempDir(), func(_ *Scope, _ string, err error) {
+		doneCalled = true
+		doneErr = err
+	})
+
+	deadline := time.Now().Add(3 * time.Second)
+	for !doneCalled && time.Now().Before(deadline) {
+		h.drain()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !doneCalled {
+		t.Fatal("stalled InstallUpdateInBackground did not cancel")
+	}
+	if doneErr == nil || !strings.Contains(doneErr.Error(), "stalled") {
+		t.Fatalf("stall error = %v, want error naming the stall", doneErr)
+	}
+	if cx.UpdateActive() {
+		t.Fatal("UpdateActive remained true after stall failure")
 	}
 }

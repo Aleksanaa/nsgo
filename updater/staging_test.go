@@ -76,3 +76,39 @@ func TestEmptyCacheDirNeverUsesPredictableTmpStagingDir(t *testing.T) {
 		t.Fatalf("configured CacheDir staging = %q (isTemp=%v), want %q", dir3, isTemp3, filepath.Join(cacheRoot, stagingDir))
 	}
 }
+
+func TestDiscardCommittedStagedPreservesPartialFilesForResume(t *testing.T) {
+	cacheRoot := t.TempDir()
+	root := core.NewRoot(core.RootOptions{CacheDir: cacheRoot})
+	defer root.Dispose()
+	tree := core.NewTree(root, nil)
+	tree.SetEnvironment(core.Environment{OS: core.OSLinux})
+
+	dir := filepath.Join(cacheRoot, stagingDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	committed := filepath.Join(dir, "nsgo-update-old.AppImage")
+	part := filepath.Join(dir, ".nsgo-update-abc.part")
+	meta := filepath.Join(dir, ".nsgo-update-abc.meta")
+	for _, p := range []string{committed, part, meta} {
+		if err := os.WriteFile(p, []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	discardCommittedStaged(root)
+	if _, err := os.Stat(committed); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("committed package %q was not removed: %v", committed, err)
+	}
+	for _, p := range []string{part, meta} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("resumable file %q was removed by discardCommittedStaged: %v", p, err)
+		}
+	}
+
+	discardStaged(root)
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staging dir %q stayed after discardStaged: %v", dir, err)
+	}
+}

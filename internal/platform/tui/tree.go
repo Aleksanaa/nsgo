@@ -154,10 +154,49 @@ func (t *tree) apply(b *driver.MountBatch) {
 			if it.WebCommand == driver.WebSnapshotPage {
 				t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoWebSnapshot})
 			}
-		case driver.ItemPickFiles, driver.ItemPickDirectories, driver.ItemSaveFile, driver.ItemShare:
+		case driver.ItemPickFiles:
 			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count})
+		case driver.ItemPickDirectories:
+			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDirectoryPicker})
+		case driver.ItemPickImages:
+			t.emit(driver.Event{Kind: driver.EventPick, Count: it.Count})
+		case driver.ItemSaveFile:
+			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoSaveDialog})
+		case driver.ItemShare:
+			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoShareSheet})
+		case driver.ItemOpenFile:
+			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoFileOpener})
+		case driver.ItemRevealFile:
+			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoFileRevealer})
+		case driver.ItemTrashFile:
+			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoTrash})
+		case driver.ItemInstallPackage:
+			t.emit(driver.NoPackageInstaller(it.Count))
 		case driver.ItemOpenDirectory, driver.ItemReleaseDirectory:
 			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDirectoryPersistence})
+		case driver.ItemDiskSpace:
+			t.emit(driver.DiskSpaceEvent(it.Count, driver.DiskSpace{}, driver.ErrDiskSpaceUnavailable))
+		case driver.ItemPermission:
+			if p := it.Permission(); p != nil {
+				driver.AnswerPermission(it.Count, *p, func(string) int { return driver.PermissionUnavailable }, t.emit)
+			}
+		case driver.ItemSensor:
+			if s := it.Sensor(); s != nil && s.Command != driver.SensorStop {
+				t.emit(driver.NoSensor(&it))
+			}
+		case driver.ItemAuthSession:
+			if ev, ok := driver.NoAuthSession(&it); ok {
+				t.emit(ev)
+			}
+		case driver.ItemWebCookies:
+			t.emit(driver.NoWebCookies(&it))
+		case driver.ItemPopupMenu, driver.ItemTrayMenu:
+			t.emit(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
+		case driver.ItemCheckForUpdates:
+			if it.Count != 0 {
+				t.emit(driver.Event{Kind: driver.EventUpdate, Count: it.Count,
+					Data: &driver.Update{Err: "the terminal backend has no updater"}})
+			}
 		case driver.ItemOpenURL:
 			t.emit(driver.Event{Kind: driver.EventOpenURL, Count: it.Count})
 		case driver.ItemImageInfo:

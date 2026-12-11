@@ -21,7 +21,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
-	_ "github.com/nsgo-dev/nsgo/desktop/locales"
+	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/audiosession"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
@@ -228,10 +228,11 @@ type surface struct {
 	appearance driver.Appearance
 	// authoredFontSizes keeps the app's own font sizes as the iPhone baseline (Options.AuthoredFontSizes).
 	authoredFontSizes bool
-	// rtl is the app's direction (driver.ItemDirection), which its
-	// navigation slides and swipes back in and its UIKit views lay out in
-	// once directed.
+	// rtl and language are the app's direction and language (driver.ItemDirection),
+	// which its navigation slides and swipes back in and its UIKit views lay out
+	// in once directed.
 	rtl, directed bool
+	language      string
 	// stickyBound are the scroll views with sticky cells whose insets
 	// follow animated values.
 	stickyBound      scrollbar.StickyBindings[*view]
@@ -1453,7 +1454,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 		add(act.Label, style, i)
 	}
 	if len(a.Actions) == 0 {
-		add("OK", actionCancel, -1)
+		add(locales.In(s.language).Ok(), actionCancel, -1)
 	}
 	if pop := ctrl.Send(sel("popoverPresentationController")); pop != 0 {
 		// iPad: an action sheet is a popover, anchored at the bottom
@@ -1850,7 +1851,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemDirection:
-			s.rtl, s.directed = it.RTL, true
+			s.rtl, s.directed, s.language = it.RTL, true, it.Language
 			s.applyDirection()
 			// An embedding host owns its languages.
 			if !s.embedded {

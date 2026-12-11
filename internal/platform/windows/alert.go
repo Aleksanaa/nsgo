@@ -7,6 +7,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -75,8 +76,9 @@ func (w *window) showAlert() {
 		}
 	}
 	if len(s.labels) == 0 {
-		// The system's own OK, in the user's language.
-		ok := "OK"
+		// The system's own OK, in the user's language, falling back to
+		// desktop/locales in the app's language.
+		ok := locales.In(w.language).Ok()
 		if r, _, _ := mbGetString.Call(0); r != 0 {
 			p := *(**uint16)(unsafe.Pointer(&r))
 			ok = syscall.UTF16ToString(unsafe.Slice(p, wcslen(p)))

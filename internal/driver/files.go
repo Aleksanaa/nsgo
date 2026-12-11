@@ -304,6 +304,7 @@ const (
 	NoShareSheet   = "this platform has no share sheet"
 	NoFileRevealer = "this platform has no file manager"
 	NoTrash        = "the volume has no trash"
+	NoSaveDialog   = "this platform has no save dialog"
 	NoInstaller    = "core: update installer is unavailable"
 )
 

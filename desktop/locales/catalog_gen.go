@@ -92,6 +92,7 @@ const (
 	textExitFullScreen
 	textClose
 	textCancel
+	textOk
 	textScanCode
 	textTakePhoto
 	textGuideDragHint
@@ -181,6 +182,7 @@ var keyOfText = [numTexts]string{
 	"exitFullScreen",
 	"close",
 	"cancel",
+	"ok",
 	"scanCode",
 	"takePhoto",
 	"guideDragHint",
@@ -246,25 +248,25 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoCutCopyPasteDeleteSelect AllMinimizeZoomToggle Full ScreenEnter Full ScreenExit Full ScreenCloseCancelScan CodeTake PhotoDragAccessibilityDevice Control and Data AccessScreen RecordingScreen & System Audio RecordingInput MonitoringFull Disk AccessApp ManagementDeveloper ToolsBluetoothMedia & Apple MusicYou can close this page and return to the app.Paste and Match StyleStart SpeakingStop SpeakingBring All to FrontCheck for Updates…ServicesHelplinktabsearch boxstatusmenumenu itemdialogalerttablegridrowcolumn headercelltree gridrow headerspin buttonlist boxoptioncombo boxgroupregionnavigationtreetree itemtoolbarpartially checkedexpandedcollapsedpressedbusy, EnterEscTabBackspaceDelHomeEndPgUpPgDnSpace",
+var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoCutCopyPasteDeleteSelect AllMinimizeZoomToggle Full ScreenEnter Full ScreenExit Full ScreenCloseCancelOKScan CodeTake PhotoDragAccessibilityDevice Control and Data AccessScreen RecordingScreen & System Audio RecordingInput MonitoringFull Disk AccessApp ManagementDeveloper ToolsBluetoothMedia & Apple MusicYou can close this page and return to the app.Paste and Match StyleStart SpeakingStop SpeakingBring All to FrontCheck for Updates…ServicesHelplinktabsearch boxstatusmenumenu itemdialogalerttablegridrowcolumn headercelltree gridrow headerspin buttonlist boxoptioncombo boxgroupregionnavigationtreetree itemtoolbarpartially checkedexpandedcollapsedpressedbusy, EnterEscTabBackspaceDelHomeEndPgUpPgDnSpace",
 	[]uint16{
 		4, 6, 5, 4, 11, 8, 4, 4, 4, 3, 4, 5, 6, 10, 8, 4,
-		18, 17, 16, 5, 6, 9, 10, 4, 13, 30, 16, 31, 16, 16, 14, 15,
-		9, 19, 46, 21, 14, 13, 18, 20, 8, 4, 4, 3, 10, 6, 4, 9,
-		6, 5, 5, 4, 3, 13, 4, 9, 10, 11, 8, 6, 9, 5, 6, 10,
-		4, 9, 7, 17, 8, 9, 7, 4, 2, 5, 3, 3, 9, 3, 4, 3,
-		4, 4, 5,
+		18, 17, 16, 5, 6, 2, 9, 10, 4, 13, 30, 16, 31, 16, 16, 14,
+		15, 9, 19, 46, 21, 14, 13, 18, 20, 8, 4, 4, 3, 10, 6, 4,
+		9, 6, 5, 5, 4, 3, 13, 4, 9, 10, 11, 8, 6, 9, 5, 6,
+		10, 4, 9, 7, 17, 8, 9, 7, 4, 2, 5, 3, 3, 9, 3, 4,
+		3, 4, 4, 5,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消扫码拍照拖移辅助功能设备控制和数据访问录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助链接标签页搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，回车EscTab退格删除HomeEndPgUpPgDn空格",
+var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消好扫码拍照拖移辅助功能设备控制和数据访问录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助链接标签页搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，回车EscTab退格删除HomeEndPgUpPgDn空格",
 	[]uint16{
 		6, 6, 6, 6, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 9, 6,
-		15, 15, 15, 6, 6, 6, 6, 6, 12, 27, 6, 21, 12, 24, 9, 15,
-		6, 20, 45, 21, 12, 12, 18, 15, 6, 6, 6, 9, 9, 6, 6, 9,
-		9, 6, 6, 6, 3, 9, 9, 12, 9, 12, 9, 6, 9, 6, 6, 6,
-		12, 9, 9, 12, 9, 9, 9, 6, 3, 6, 3, 3, 6, 6, 4, 3,
-		4, 4, 6,
+		15, 15, 15, 6, 6, 3, 6, 6, 6, 12, 27, 6, 21, 12, 24, 9,
+		15, 6, 20, 45, 21, 12, 12, 18, 15, 6, 6, 6, 9, 9, 6, 6,
+		9, 9, 6, 6, 6, 3, 9, 9, 12, 9, 12, 9, 6, 9, 6, 6,
+		6, 12, 9, 9, 12, 9, 9, 9, 6, 3, 6, 3, 3, 6, 6, 4,
+		3, 4, 4, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -612,6 +614,15 @@ func Cancel(cx *core.Scope) string { return textFor(cx, textCancel) }
 
 // Cancel is the package's Cancel in the language of msgs.
 func (msgs Messages) Cancel() string { return msgs.text(textCancel) }
+
+// Ok says "OK"
+// in the language the app shows under cx.
+//
+// The default dismissal button of an alert shown with no actions.
+func Ok(cx *core.Scope) string { return textFor(cx, textOk) }
+
+// Ok is the package's Ok in the language of msgs.
+func (msgs Messages) Ok() string { return msgs.text(textOk) }
 
 // ScanCode says "Scan Code"
 // in the language the app shows under cx.
