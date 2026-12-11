@@ -147,8 +147,12 @@ func (s *surface) unlock() {
 }
 
 // RequestFrame implements engine.Platform.
-func (s *surface) RequestFrame()             { s.m.requestFrame() }
-func (s *surface) SubmitGPU(driver.GPUFrame) {}
+func (s *surface) RequestFrame() { s.m.requestFrame() }
+func (s *surface) SubmitGPU(frame driver.GPUFrame) {
+	if frame.OnComplete != nil {
+		frame.OnComplete()
+	}
+}
 
 func (s *surface) submit(ops []byte) { s.bridge.Call("submit", string(ops)) }
 

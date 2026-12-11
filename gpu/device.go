@@ -183,6 +183,37 @@ func (d *Device) setSuspended(v bool) {
 		return
 	}
 	d.suspended.Store(v)
+	if v {
+		d.signalAllFences(true)
+	}
+}
+
+func (d *Device) signalAllFences(clearSlots bool) {
+	if d == nil {
+		return
+	}
+	d.fenceMu.Lock()
+	active := d.activeFence
+	pendingFences := make([]*FrameFence, 0, len(d.fences)+len(d.slotFences)+1)
+	if active != nil {
+		pendingFences = append(pendingFences, active)
+	}
+	for id, f := range d.fences {
+		delete(d.fences, id)
+		pendingFences = append(pendingFences, f)
+	}
+	for i, f := range d.slotFences {
+		if f != nil {
+			pendingFences = append(pendingFences, f)
+			if clearSlots {
+				d.slotFences[i] = nil
+			}
+		}
+	}
+	d.fenceMu.Unlock()
+	for _, f := range pendingFences {
+		f.signal()
+	}
 }
 
 func (d *Device) invalidate(reason DeviceLostReason, msg string) {
@@ -203,23 +234,10 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 	d.opMu.Unlock()
 
 	d.inFrame = false
-	if d.activeFence != nil {
-		d.activeFence.signal()
-		d.activeFence = nil
-	}
+	d.signalAllFences(true)
 	d.fenceMu.Lock()
-	pendingFences := make([]*FrameFence, 0, len(d.fences))
-	for id, f := range d.fences {
-		delete(d.fences, id)
-		pendingFences = append(pendingFences, f)
-	}
+	d.activeFence = nil
 	d.fenceMu.Unlock()
-	for _, f := range pendingFences {
-		f.signal()
-	}
-	for _, f := range d.slotFences {
-		f.signal()
-	}
 	err := Error{Code: ErrDeviceLost, Message: msg}
 	for _, fn := range rbs {
 		if fn != nil {
@@ -265,6 +283,20 @@ func (d *Device) registerFence(f *FrameFence) {
 	}
 	d.fenceMu.Lock()
 	d.fences[f.id] = f
+	if f.slot >= 0 && f.slot < len(d.slotFences) {
+		d.slotFences[f.slot] = f
+	}
+	d.fenceMu.Unlock()
+}
+
+func (d *Device) setSlotFence(slot int, f *FrameFence) {
+	if d == nil {
+		return
+	}
+	d.fenceMu.Lock()
+	if slot >= 0 && slot < len(d.slotFences) {
+		d.slotFences[slot] = f
+	}
 	d.fenceMu.Unlock()
 }
 
@@ -431,8 +463,15 @@ func (d *Device) flushOpsOnly() {
 	})
 }
 
+func completeGPUFrame(f driver.GPUFrame) {
+	if f.OnComplete != nil {
+		f.OnComplete()
+	}
+}
+
 func (d *Device) dispatchFrame(f driver.GPUFrame) {
 	if !d.alive() || d.suspended.Load() {
+		completeGPUFrame(f)
 		return
 	}
 	if d.submitFn != nil {
@@ -441,7 +480,9 @@ func (d *Device) dispatchFrame(f driver.GPUFrame) {
 	}
 	if d.surf != nil {
 		d.surf.Submit(f)
+		return
 	}
+	completeGPUFrame(f)
 }
 
 // bindCleanup registers res's Close on cx's current owner, or the view's scope when cx is nil, as Scope.Cleanup does, and returns what takes it off again, which res's Close calls so a closed resource leaves nothing on the scope.
@@ -620,7 +661,12 @@ func (d *Device) FrameSlot() int {
 // SlotFence returns the most recent FrameFence submitted for ring slot, or nil
 // if slot has not yet been submitted.
 func (d *Device) SlotFence(slot int) *FrameFence {
-	if d == nil || slot < 0 || slot >= len(d.slotFences) {
+	if d == nil {
+		return nil
+	}
+	d.fenceMu.Lock()
+	defer d.fenceMu.Unlock()
+	if slot < 0 || slot >= len(d.slotFences) {
 		return nil
 	}
 	return d.slotFences[slot]
@@ -638,7 +684,10 @@ func (d *Device) WaitIdle() {
 	if d == nil {
 		return
 	}
-	for _, f := range d.slotFences {
+	d.fenceMu.Lock()
+	fences := slices.Clone(d.slotFences)
+	d.fenceMu.Unlock()
+	for _, f := range fences {
 		if f != nil {
 			f.Wait()
 		}
@@ -3708,9 +3757,12 @@ func (p *RenderPass) End() {
 func (d *Device) Submit(cmds ...*CommandBuffer) {
 	if !d.alive() || d.suspended.Load() {
 		if d != nil && d.inFrame {
-			if d.activeFence != nil {
-				d.activeFence.signal()
-				d.activeFence = nil
+			d.fenceMu.Lock()
+			active := d.activeFence
+			d.activeFence = nil
+			d.fenceMu.Unlock()
+			if active != nil {
+				active.signal()
 			}
 			d.inFrame = false
 		}
@@ -3724,9 +3776,11 @@ func (d *Device) Submit(cmds ...*CommandBuffer) {
 	if d.inFrame {
 		frameIdx = d.activeFrameIndex
 		frameSlot = d.activeFrameSlot
+		d.fenceMu.Lock()
 		fence = d.activeFence
-		d.inFrame = false
 		d.activeFence = nil
+		d.fenceMu.Unlock()
+		d.inFrame = false
 		d.frameIndex++
 	} else {
 		frameIdx = d.frameIndex
@@ -3763,18 +3817,13 @@ func (d *Device) Submit(cmds ...*CommandBuffer) {
 	}
 	if len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.Passes) == 0 && len(frame.DebugOps) == 0 {
 		fence.signal()
-		d.slotFences[frameSlot] = fence
+		d.setSlotFence(frameSlot, fence)
 		return
 	}
 	d.registerFence(fence)
-	d.slotFences[frameSlot] = fence
 	fid := fence.id
 	frame.OnComplete = func() {
 		d.completeFence(fid)
-	}
-	if d.submitFn == nil && d.surf == nil {
-		d.completeFence(fid)
-		return
 	}
 	d.dispatchFrame(frame)
 }
@@ -3931,7 +3980,9 @@ func (d *Device) BeginFrame(at time.Time) *Frame {
 	d.inFrame = true
 	d.activeFrameIndex = idx
 	d.activeFrameSlot = slot
+	d.fenceMu.Lock()
 	d.activeFence = fence
+	d.fenceMu.Unlock()
 	return &Frame{
 		dev:        d,
 		enc:        d.BeginEncoder(),
@@ -3951,22 +4002,25 @@ func (d *Device) EndFrame(f *Frame) {
 		return
 	}
 	if !f.submitted {
-		hasWork := len(f.enc.passes) > 0 || len(f.enc.copies) > 0 || len(d.pendingOps) > 0 || d.hasDirtyRingBuffers(f.frameSlot)
+		hasWork := len(f.enc.passes) > 0 || len(f.enc.copies) > 0 || d.hasPendingOps() || d.hasDirtyRingBuffers(f.frameSlot)
 		if hasWork {
 			f.Submit()
 			return
 		}
 		f.submitted = true
 		f.ended = true
-		if d.inFrame && d.activeFence == f.fence {
-			d.inFrame = false
+		d.fenceMu.Lock()
+		isActive := d.inFrame && d.activeFence == f.fence
+		if isActive {
 			d.activeFence = nil
+		}
+		d.fenceMu.Unlock()
+		if isActive {
+			d.inFrame = false
 			d.frameIndex++
 		}
 		f.fence.signal()
-		if f.frameSlot >= 0 && f.frameSlot < len(d.slotFences) {
-			d.slotFences[f.frameSlot] = f.fence
-		}
+		d.setSlotFence(f.frameSlot, f.fence)
 		return
 	}
 	f.ended = true

@@ -1985,11 +1985,25 @@ func (w *window) SubmitGPU(frame driver.GPUFrame) {
 		return
 	}
 	w.gpuMu.Lock()
+	if w.gpuClosed || w.hwnd == 0 {
+		w.gpuMu.Unlock()
+		completeGPUFrame(frame)
+		return
+	}
 	wake := len(w.gpuQueue) == 0
 	w.gpuQueue = append(w.gpuQueue, frame)
+	hwnd := w.hwnd
 	w.gpuMu.Unlock()
-	if wake && w.hwnd != 0 {
-		postMessageW.Call(w.hwnd, wmGPU, 0, 0)
+	if wake {
+		if ret, _, _ := postMessageW.Call(hwnd, wmGPU, 0, 0); ret == 0 {
+			w.gpuMu.Lock()
+			dropped := w.gpuQueue
+			w.gpuQueue = nil
+			w.gpuMu.Unlock()
+			for _, f := range dropped {
+				completeGPUFrame(f)
+			}
+		}
 	}
 }
 

@@ -244,6 +244,7 @@ type window struct {
 	gpuMu          sync.Mutex
 	gpuPending     map[driver.NodeID][]driver.GPUFrame
 	gpuPosted      bool
+	gpuClosed      bool
 	gpuSources     map[driver.NodeID]*gpuSourceSlot
 	gpuMaxTex      map[driver.NodeID]uint32
 
@@ -1121,6 +1122,9 @@ func (w *window) shutdown(forced bool) {
 	}
 	w.closePopups()
 	w.closing = true
+	if g := gpus.Load(); g != nil {
+		g.closeAll(w)
+	}
 	w.clearWaylandParent()
 	w.restoreMenuFocus()
 	w.shieldScroll.reset()

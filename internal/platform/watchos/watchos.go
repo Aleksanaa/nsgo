@@ -343,7 +343,11 @@ func (s *surface) RequestFrame() {
 	}
 }
 
-func (s *surface) SubmitGPU(driver.GPUFrame) {}
+func (s *surface) SubmitGPU(frame driver.GPUFrame) {
+	if frame.OnComplete != nil {
+		frame.OnComplete()
+	}
+}
 
 // tick starts or stops the host's display frames.
 func (s *surface) tick(on bool) {

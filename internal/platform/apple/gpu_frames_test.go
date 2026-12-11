@@ -172,3 +172,108 @@ func TestMetalFramesCompleteAndDrawInstanced(t *testing.T) {
 		}
 	}
 }
+
+func TestGPURenderCloseAndDroppedFramesAlwaysComplete(t *testing.T) {
+	t.Run("nil_layer_and_render", func(t *testing.T) {
+		var completed atomic.Int32
+		var nilLayer *GPULayer
+		nilLayer.Submit(driver.GPUFrame{OnComplete: func() { completed.Add(1) }})
+		var nilRender *gpuRender
+		nilRender.submit(driver.GPUFrame{OnComplete: func() { completed.Add(1) }})
+		if got := completed.Load(); got != 2 {
+			t.Fatalf("completed = %d, want 2", got)
+		}
+	})
+
+	t.Run("close_drains_pending_and_rejects_new_and_mismatch", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		r := &gpuRender{
+			generation:   7,
+			wake:         make(chan struct{}, 1),
+			done:         make(chan struct{}),
+			sourceCtx:    ctx,
+			sourceCancel: cancel,
+		}
+		var counts [5]atomic.Int32
+		// Mismatched generation completes immediately.
+		r.submit(driver.GPUFrame{Generation: 99, OnComplete: func() { counts[0].Add(1) }})
+		if counts[0].Load() != 1 {
+			t.Fatalf("mismatched generation completed %d times, want 1", counts[0].Load())
+		}
+		// Queue three pending frames while loop is not draining them, then close.
+		for i := 1; i <= 3; i++ {
+			idx := i
+			r.submit(driver.GPUFrame{Generation: 7, OnComplete: func() { counts[idx].Add(1) }})
+		}
+		r.close()
+		// Submit after close completes immediately.
+		r.submit(driver.GPUFrame{Generation: 7, OnComplete: func() { counts[4].Add(1) }})
+		for i := range counts {
+			if got := counts[i].Load(); got != 1 {
+				t.Fatalf("frame %d completed %d times, want 1", i, got)
+			}
+		}
+	})
+
+	t.Run("commit_zero_command_buffer_completes", func(t *testing.T) {
+		r := &gpuRender{}
+		var completed atomic.Int32
+		r.commit(0, func() { completed.Add(1) }, metalSampleBuf{}, nil, nil)
+		if got := completed.Load(); got != 1 {
+			t.Fatalf("commit(0) completed %d times, want 1", got)
+		}
+	})
+
+	t.Run("close_while_loop_holds_batch", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		r := &gpuRender{
+			generation:   11,
+			wake:         make(chan struct{}, 1),
+			done:         make(chan struct{}),
+			sourceCtx:    ctx,
+			sourceCancel: cancel,
+		}
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var counts [4]atomic.Int32
+
+		// Enqueue a blocker followed by two frames in the same batch so loop()
+		// takes all three into its local work slice, then enqueue two more
+		// frames into r.pending before calling close().
+		r.enqueue(gpuWork{fn: func(run bool) {
+			if run {
+				close(entered)
+				<-release
+			}
+		}})
+		r.submit(driver.GPUFrame{Generation: 11, OnComplete: func() { counts[0].Add(1) }})
+		r.submit(driver.GPUFrame{Generation: 11, OnComplete: func() { counts[1].Add(1) }})
+
+		go r.loop()
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("render loop did not start blocking work item")
+		}
+
+		// Queue two more frames into r.pending while loop is blocked on work[0].
+		r.submit(driver.GPUFrame{Generation: 11, OnComplete: func() { counts[2].Add(1) }})
+		r.submit(driver.GPUFrame{Generation: 11, OnComplete: func() { counts[3].Add(1) }})
+
+		// Close drops r.pending (counts[2], counts[3]) and signals loop to drop
+		// remaining work[1:] (counts[0], counts[1]) once release is closed.
+		r.close()
+		close(release)
+
+		select {
+		case <-r.done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("render loop did not exit after close")
+		}
+		for i := range counts {
+			if got := counts[i].Load(); got != 1 {
+				t.Fatalf("frame %d completed %d times, want 1", i, got)
+			}
+		}
+	})
+}

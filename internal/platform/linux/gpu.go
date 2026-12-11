@@ -706,9 +706,12 @@ type gpuSourceSlot struct {
 	cancel context.CancelFunc
 }
 
-func (w *window) gpuSourceContext(id driver.NodeID) (context.Context, uint32) {
+func (w *window) gpuSourceContext(id driver.NodeID) (context.Context, uint32, bool) {
 	w.gpuMu.Lock()
 	defer w.gpuMu.Unlock()
+	if w.gpuClosed {
+		return nil, 0, false
+	}
 	if w.gpuSources == nil {
 		w.gpuSources = map[driver.NodeID]*gpuSourceSlot{}
 	}
@@ -718,7 +721,24 @@ func (w *window) gpuSourceContext(id driver.NodeID) (context.Context, uint32) {
 		slot = &gpuSourceSlot{ctx: ctx, cancel: cancel}
 		w.gpuSources[id] = slot
 	}
-	return slot.ctx, w.gpuMaxTex[id]
+	return slot.ctx, w.gpuMaxTex[id], true
+}
+
+// closeAllGPU marks GPU submission closed on w during window teardown, canceling pending texture decodes and releasing every queued GPUFrame fence.
+func (w *window) closeAllGPU() {
+	w.gpuMu.Lock()
+	w.gpuClosed = true
+	pending := w.gpuPending
+	w.gpuPending = nil
+	w.gpuPosted = false
+	for id, slot := range w.gpuSources {
+		slot.cancel()
+		delete(w.gpuSources, id)
+	}
+	w.gpuMu.Unlock()
+	for _, frames := range pending {
+		completeGPUFrames(frames)
+	}
 }
 
 // closeGPU destroys all OpenGL resources for v and unhosts its GtkGLArea.
@@ -761,16 +781,17 @@ func (w *window) closeGPU(v *view) {
 func (w *window) SubmitGPU(frame driver.GPUFrame) {
 	frame, sources := imagedecode.SplitTextureSourceOps(frame)
 	if len(sources) > 0 {
-		srcCtx, maxDim := w.gpuSourceContext(frame.ViewID)
-		eng := w.engine
-		for _, op := range sources {
-			imagedecode.RunTextureSource(srcCtx, nil, frame.SurfaceID, frame.ViewID, frame.Generation, op, maxDim, func(ctx context.Context, src driver.ImageSource) ([]byte, error) {
-				return imageload.Load(ctx, src, nil)
-			}, w.SubmitGPU, func(ev *driver.GPUEvent) {
-				if srcCtx.Err() == nil && eng != nil {
-					eng.Dispatch(driver.Event{Kind: driver.EventGPU, ID: frame.ViewID, Data: ev})
-				}
-			})
+		if srcCtx, maxDim, ok := w.gpuSourceContext(frame.ViewID); ok {
+			eng := w.engine
+			for _, op := range sources {
+				imagedecode.RunTextureSource(srcCtx, nil, frame.SurfaceID, frame.ViewID, frame.Generation, op, maxDim, func(ctx context.Context, src driver.ImageSource) ([]byte, error) {
+					return imageload.Load(ctx, src, nil)
+				}, w.SubmitGPU, func(ev *driver.GPUEvent) {
+					if srcCtx.Err() == nil && eng != nil {
+						eng.Dispatch(driver.Event{Kind: driver.EventGPU, ID: frame.ViewID, Data: ev})
+					}
+				})
+			}
 		}
 	}
 	if len(sources) > 0 && len(frame.Ops) == 0 && len(frame.Copies) == 0 && len(frame.Passes) == 0 && !frame.Present {
@@ -778,6 +799,11 @@ func (w *window) SubmitGPU(frame driver.GPUFrame) {
 		return
 	}
 	w.gpuMu.Lock()
+	if w.gpuClosed {
+		w.gpuMu.Unlock()
+		completeGPUFrames([]driver.GPUFrame{frame})
+		return
+	}
 	if w.gpuPending == nil {
 		w.gpuPending = map[driver.NodeID][]driver.GPUFrame{}
 	}
@@ -791,8 +817,12 @@ func (w *window) SubmitGPU(frame driver.GPUFrame) {
 }
 
 func gpuFlushCallback(data uintptr) int32 {
-	if w := windowOf(data); w != nil && !w.closing {
-		w.flushGPU()
+	if w := windowOf(data); w != nil {
+		if w.closing {
+			w.closeAllGPU()
+		} else {
+			w.flushGPU()
+		}
 	}
 	return 0
 }
@@ -1060,6 +1090,9 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 	}
 	g := v.gpu
 	if msg := glAreaErrorString(area); msg != "" {
+		frames := g.frames
+		g.frames = nil
+		completeGPUFrames(frames)
 		if g.realized {
 			g.realized = false
 			if g.ctx != nil {
@@ -1084,6 +1117,9 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 	}
 	if !g.realized || g.ctx == nil {
 		if !w.initGPUContext(v, g, context) {
+			frames := g.frames
+			g.frames = nil
+			completeGPUFrames(frames)
 			return 0
 		}
 	}

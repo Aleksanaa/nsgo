@@ -200,7 +200,11 @@ func (w *surface) RequestFrame() {
 	})
 	w.mu.Unlock()
 }
-func (*surface) SubmitGPU(driver.GPUFrame) {}
+func (*surface) SubmitGPU(frame driver.GPUFrame) {
+	if frame.OnComplete != nil {
+		frame.OnComplete()
+	}
+}
 func (w *surface) post(fn func()) {
 	w.mu.Lock()
 	if w.closed {

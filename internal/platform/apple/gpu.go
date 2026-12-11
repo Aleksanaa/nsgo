@@ -460,9 +460,19 @@ func metalAdapterInfo(name, arch string) driver.GPUAdapterInfo {
 }
 
 // Submit queues frame for the render goroutine, from any goroutine. A frame recorded for another device is dropped.
-func (l *GPULayer) Submit(frame driver.GPUFrame) { l.render.submit(frame) }
+func (l *GPULayer) Submit(frame driver.GPUFrame) {
+	if l == nil || l.render == nil {
+		completeFrame(frame)
+		return
+	}
+	l.render.submit(frame)
+}
 
 func (r *gpuRender) submit(frame driver.GPUFrame) {
+	if r == nil {
+		completeFrame(frame)
+		return
+	}
 	if frame.Generation != 0 && frame.Generation != r.generation {
 		completeFrame(frame)
 		return
@@ -2028,21 +2038,39 @@ func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, ti
 		r.releaseSampleBuffer(sampleBuf)
 		sampleBuf = metalSampleBuf{}
 	}
+	if cb == 0 {
+		if sampleBuf.buf != 0 {
+			r.releaseSampleBuffer(sampleBuf)
+		}
+		if len(stagingChunks) > 0 {
+			r.releaseStagingChunks(stagingChunks)
+		}
+		if done != nil {
+			done()
+		}
+		return
+	}
 	cb.Send(sel("retain"))
 	gen, emit := r.generation, r.emit
 	baseCPU, baseGPU := r.calCPU, r.calGPU
 	r.inflight.Add(1)
-	completed := objcblock.New(func(_ objc.Block, buffer objc.ID) {
-		defer r.inflight.Done()
-		if done != nil {
-			defer done()
-		}
-		if len(stagingChunks) > 0 {
-			defer r.releaseStagingChunks(stagingChunks)
-		}
-		if sampleBuf.buf != 0 {
-			defer r.releaseSampleBuffer(sampleBuf)
-		}
+	var finishOnce sync.Once
+	finish := func() {
+		finishOnce.Do(func() {
+			if sampleBuf.buf != 0 {
+				r.releaseSampleBuffer(sampleBuf)
+			}
+			if len(stagingChunks) > 0 {
+				r.releaseStagingChunks(stagingChunks)
+			}
+			if done != nil {
+				done()
+			}
+			r.inflight.Done()
+		})
+	}
+	completed := objcblock.NewWithCleanup(func(_ objc.Block, buffer objc.ID) {
+		defer finish()
 		status := buffer.Send(sel("status"))
 		if status == mtlCommandBufferStatusError {
 			err := buffer.Send(sel("error"))
@@ -2062,7 +2090,7 @@ func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, ti
 				emit(&driver.GPUEvent{Kind: driver.GPUEventPassTimings, Generation: gen, PassTimings: timings})
 			}
 		}
-	})
+	}, finish)
 	cb.Send(sel("addCompletedHandler:"), completed)
 	completed.Release()
 	cb.Send(sel("commit"))

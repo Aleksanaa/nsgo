@@ -218,14 +218,23 @@ func (a *App) submitGPU(frame driver.GPUFrame) {
 	// Node IDs belong to a tree, so the surface selects the device map and the tree that must receive its errors and readbacks.
 	surface := owner.surfaceModels[frame.SurfaceID]
 	if surface == nil || surface.closed {
+		if frame.OnComplete != nil {
+			frame.OnComplete()
+		}
 		return
 	}
 	model := surface.model
 	st := model.gpuViews[frame.ViewID]
 	if st == nil || st.soft == nil || st.lost {
+		if frame.OnComplete != nil {
+			frame.OnComplete()
+		}
 		return
 	}
 	if frame.Generation != 0 && frame.Generation != st.generation {
+		if frame.OnComplete != nil {
+			frame.OnComplete()
+		}
 		return
 	}
 	st.frames = append(st.frames, rec)
