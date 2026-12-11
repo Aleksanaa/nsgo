@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -304,5 +305,130 @@ func TestViewDrawsItsLook(t *testing.T) {
 		if !allowed[k.color] || k.alpha != 1 {
 			t.Fatalf("painted %08x at %v; want the look's colors at alpha 1: strokes %v, fills %v", k.color, k.alpha, strokes, fills)
 		}
+	}
+}
+
+func TestViewMount500NodesLinearDataAndSingleLayout(t *testing.T) {
+	const n = 500
+	nodes := make([]Node, n)
+	edges := make([]Edge, 0, n-1)
+	for i := range n {
+		id := fmt.Sprintf("n%d", i)
+		nodes[i] = Node{
+			ID:      id,
+			Label:   id,
+			Width:   120,
+			Height:  48,
+			Content: core.Text{Content: id},
+		}
+		if i > 0 {
+			edges = append(edges, Edge{Source: fmt.Sprintf("n%d", (i-1)/3), Target: id})
+		}
+	}
+	var state State
+	var dataCalls int
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return View{
+			Label: "Large",
+			State: &state,
+			Data: func() Data {
+				dataCalls++
+				return Data{Nodes: nodes, Edges: edges}
+			},
+		}
+	}, nsgotest.Size(900, 700), nsgotest.Environment(driver.Environment{ReduceMotion: true, Idiom: driver.IdiomDesktop}))
+	app.Settle()
+	if !state.Ready() {
+		t.Fatal("500-node diagram did not become ready")
+	}
+	if dataCalls > 2 {
+		t.Fatalf("Data() called %d times while mounting %d nodes, want O(1) (<= 2)", dataCalls, n)
+	}
+	if state.v.layoutRuns != 1 {
+		t.Fatalf("initial mount ran full Sugiyama layout %d times, want 1", state.v.layoutRuns)
+	}
+	if len(state.sizes) != n {
+		t.Fatalf("state.sizes recorded %d entries, want %d", len(state.sizes), n)
+	}
+}
+
+func TestViewPostReadyMeasureCoalescingAndSizePruning(t *testing.T) {
+	makeGraph := func(start, count int) Data {
+		nodes := make([]Node, count)
+		edges := make([]Edge, 0, max(0, count-1))
+		for i := range count {
+			id := fmt.Sprintf("node-%d", start+i)
+			nodes[i] = Node{ID: id, Label: id, Content: card(id, 180)}
+			if i > 0 {
+				edges = append(edges, Edge{Source: fmt.Sprintf("node-%d", start+(i-1)/2), Target: id})
+			}
+		}
+		return Data{Nodes: nodes, Edges: edges}
+	}
+
+	var state State
+	var rev *core.Signal[int]
+	current := makeGraph(0, 10)
+	dataCalls := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		rev = core.NewSignal(cx, 0)
+		return View{
+			Label: "Dynamic",
+			State: &state,
+			Data: func() Data {
+				rev.Get()
+				dataCalls++
+				return current
+			},
+		}
+	}, nsgotest.Size(900, 700), nsgotest.Environment(driver.Environment{ReduceMotion: true, Idiom: driver.IdiomDesktop}))
+	app.Settle()
+	if !state.Ready() || len(state.sizes) != 10 {
+		t.Fatalf("initial state ready=%v sizes=%d", state.Ready(), len(state.sizes))
+	}
+	if dataCalls != 1 || state.v.layoutRuns != 1 {
+		t.Fatalf("initial mount dataCalls=%d layoutRuns=%d, want 1 and 1", dataCalls, state.v.layoutRuns)
+	}
+
+	// Add 40 new nodes while already ready: Data() is evaluated once and
+	// all 40 OnLayout measurements coalesce instead of running 40 layouts.
+	beforeCalls, beforeLayouts := dataCalls, state.v.layoutRuns
+	current = makeGraph(0, 50)
+	app.Post(func() { rev.Update(func(n int) int { return n + 1 }) })
+	app.Settle()
+	if got := dataCalls - beforeCalls; got != 1 {
+		t.Fatalf("adding 40 nodes called Data() %d times, want 1", got)
+	}
+	if got := state.v.layoutRuns - beforeLayouts; got > 2 {
+		t.Fatalf("adding 40 nodes ran layout %d times, want <= 2 coalesced passes", got)
+	}
+	if len(state.sizes) != 50 {
+		t.Fatalf("state.sizes has %d entries after growth, want 50", len(state.sizes))
+	}
+
+	// Replace with a smaller disjoint subset: removed node IDs must be pruned.
+	current = makeGraph(40, 15)
+	app.Post(func() { rev.Update(func(n int) int { return n + 1 }) })
+	app.Settle()
+	if len(state.sizes) != 15 {
+		t.Fatalf("state.sizes retained %d entries after pruning, want 15", len(state.sizes))
+	}
+	for i := range 40 {
+		if _, ok := state.sizes[fmt.Sprintf("node-%d", i)]; ok {
+			t.Fatalf("removed node-%d remained in state.sizes", i)
+		}
+	}
+	for i := 40; i < 55; i++ {
+		if _, ok := state.sizes[fmt.Sprintf("node-%d", i)]; !ok {
+			t.Fatalf("active node-%d missing from state.sizes", i)
+		}
+	}
+
+	// Switching to an empty graph prunes all retained sizes.
+	current = Data{}
+	app.Post(func() { rev.Update(func(n int) int { return n + 1 }) })
+	app.Settle()
+	if len(state.sizes) != 0 {
+		t.Fatalf("state.sizes retained %d entries after clearing graph, want 0", len(state.sizes))
 	}
 }

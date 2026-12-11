@@ -48,15 +48,18 @@ type view struct {
 	moveRun *core.AnimationRun
 	moves   int
 
-	// Signals: tick runs prepare again, laid out follows the result,
-	// moving the nodes' motion to a new layout.
-	tick     *core.Signal[int]
-	laidOut  *core.Signal[int]
-	measured *core.Signal[int]
-	ready    *core.Signal[bool]
-	moving   *core.Signal[bool]
-	hovered  *core.Signal[string]
-	focused  string
+	// Signals: laidOut follows the layout result, measured follows recorded
+	// node sizes, moving follows the nodes' motion to a new layout.
+	laidOut        *core.Signal[int]
+	measured       *core.Signal[int]
+	ready          *core.Signal[bool]
+	moving         *core.Signal[bool]
+	hovered        *core.Signal[string]
+	focused        string
+	unmeasured     int
+	measureDirty   bool
+	flushScheduled bool
+	layoutRuns     int
 	// lastPress is the node the last press reached, "" for empty space:
 	// a double press opens or zooms only where both presses went.
 	lastPress string
@@ -109,6 +112,15 @@ type nodeItem struct {
 	width, height core.Points
 }
 
+// dataSnapshot caches one evaluation of View.Data along with its O(1)
+// content index and deduplicated node items so mounting N nodes invokes
+// Data once instead of N times.
+type dataSnapshot struct {
+	data     Data
+	contents map[string]core.Node
+	items    []nodeItem
+}
+
 // Render implements core.Node.
 func (spec View) Render(cx *core.Scope) core.Node {
 	state := spec.State
@@ -116,7 +128,7 @@ func (spec View) Render(cx *core.Scope) core.Node {
 		state = &State{}
 	}
 	v := &view{cx: cx, s: state, spec: spec, anims: map[string]*nodeAnim{},
-		tick: core.NewSignal(cx, 0), laidOut: core.NewSignal(cx, 0), measured: core.NewSignal(cx, 0),
+		laidOut: core.NewSignal(cx, 0), measured: core.NewSignal(cx, 0),
 		ready: core.NewSignal(cx, false), moving: core.NewSignal(cx, false),
 		hovered: core.NewSignal(cx, "")}
 	if state.sizes == nil {
@@ -134,22 +146,28 @@ func (spec View) Render(cx *core.Scope) core.Node {
 		}
 		return spec.Data()
 	}
-	items := core.NewMemoFunc(cx, func() []nodeItem {
+	snap := core.NewMemoFunc(cx, func() dataSnapshot {
 		d := data()
-		seen := map[string]bool{}
-		out := make([]nodeItem, 0, len(d.Nodes))
+		contents := make(map[string]core.Node, len(d.Nodes))
+		items := make([]nodeItem, 0, len(d.Nodes))
 		for _, n := range d.Nodes {
-			if n.ID == "" || seen[n.ID] {
+			if n.ID == "" {
 				continue
 			}
-			seen[n.ID] = true
+			if _, ok := contents[n.ID]; ok {
+				continue
+			}
+			contents[n.ID] = n.Content
 			label := n.Label
 			if label == "" {
 				label = n.ID
 			}
-			out = append(out, nodeItem{id: n.ID, label: label, muted: n.Muted, width: max(0, n.Width), height: max(0, n.Height)})
+			items = append(items, nodeItem{id: n.ID, label: label, muted: n.Muted, width: max(0, n.Width), height: max(0, n.Height)})
 		}
-		return out
+		return dataSnapshot{data: d, contents: contents, items: items}
+	}, nil)
+	items := core.NewMemoFunc(cx, func() []nodeItem {
+		return snap.Get().items
 	}, func(a, b []nodeItem) bool {
 		if len(a) != len(b) {
 			return false
@@ -162,12 +180,11 @@ func (spec View) Render(cx *core.Scope) core.Node {
 		return true
 	})
 	cx.Effect(func() {
-		d := data()
+		d := snap.Get().data
 		direction := TopToBottom
 		if spec.Direction != nil {
 			direction = spec.Direction()
 		}
-		v.tick.Get()
 		cx.Untrack(func() {
 			v.update(d, direction)
 			v.prepare(cx.Now())
@@ -182,7 +199,7 @@ func (spec View) Render(cx *core.Scope) core.Node {
 			}
 			return core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)},
 				Children: []core.Node{content}}
-		}, Else: func(cx *core.Scope) core.Node { return v.diagram(cx, items) }}}}
+		}, Else: func(cx *core.Scope) core.Node { return v.diagram(cx, snap, items) }}}}
 }
 
 func (v *view) reduceMotion() bool { return core.Untracked(v.cx, v.cx.Env().ReduceMotion) }
@@ -214,7 +231,7 @@ func (v *view) look() inks {
 
 // diagram is the plane of edges and nodes, as large as the layout, which
 // shows once every node is measured.
-func (v *view) diagram(cx *core.Scope, items *core.Memo[[]nodeItem]) core.Node {
+func (v *view) diagram(cx *core.Scope, snap *core.Memo[dataSnapshot], items *core.Memo[[]nodeItem]) core.Node {
 	label := func() string {
 		if v.spec.LabelFunc != nil {
 			return v.spec.LabelFunc()
@@ -236,25 +253,18 @@ func (v *view) diagram(cx *core.Scope, items *core.Memo[[]nodeItem]) core.Node {
 		},
 		Children: []core.Node{v.edgeCanvas(),
 			core.Each(items.Get, func(n nodeItem) string { return n.id }, func(cx *core.Scope, item func() nodeItem, _ func() int) core.Node {
-				return v.nodeBox(cx, item)
+				return v.nodeBox(cx, snap, item)
 			})}}
 }
 
 // nodeBox places a node's content where the platform moves it, and takes
 // the keyboard and assistive technology's presses.
-func (v *view) nodeBox(cx *core.Scope, item func() nodeItem) core.Node {
+func (v *view) nodeBox(cx *core.Scope, snap *core.Memo[dataSnapshot], item func() nodeItem) core.Node {
 	id := core.Untracked(cx, item).id
 	a := v.anim(id)
 	var content core.Node = core.Group{}
-	if v.spec.Data != nil {
-		for _, n := range core.Untracked(cx, v.spec.Data).Nodes {
-			if n.ID == id {
-				if n.Content != nil {
-					content = n.Content
-				}
-				break
-			}
-		}
+	if c := snap.GetUntracked().contents[id]; c != nil {
+		content = c
 	}
 	measured := func() bool {
 		v.measured.Get()
@@ -356,7 +366,9 @@ func (v *view) anim(id string) *nodeAnim {
 }
 
 // measure records a node's laid out size, laying the diagram out again
-// when it changes.
+// when it changes. While the diagram is still hidden awaiting initial
+// measurements, layout waits until every node has reported its size; once
+// shown, measurements in the same pass coalesce into one layout.
 func (v *view) measure(id string, size core.Size) {
 	i, ok := v.index[id]
 	if !ok {
@@ -372,14 +384,36 @@ func (v *view) measure(id string, size core.Size) {
 	if old, ok := v.s.sizes[id]; ok && math.Abs(float64(old.Width-size.Width)) <= .25 && math.Abs(float64(old.Height-size.Height)) <= .25 {
 		return
 	}
+	wasMeasured := n.measured
 	v.s.sizes[id] = size
 	n.width, n.height, n.measured = float64(size.Width), float64(size.Height), true
-	v.measured.Update(func(n int) int { return n + 1 })
-	v.tick.Update(func(n int) int { return n + 1 })
+	if !wasMeasured && v.unmeasured > 0 {
+		v.unmeasured--
+	}
+	v.measureDirty = true
+	if !v.ready.GetUntracked() {
+		if v.unmeasured > 0 {
+			return
+		}
+		v.cx.Untrack(func() { v.prepare(v.cx.Now()) })
+		return
+	}
+	if !v.flushScheduled {
+		v.flushScheduled = true
+		v.cx.Post(v.flushMeasures)
+	}
+}
+
+func (v *view) flushMeasures() {
+	v.flushScheduled = false
+	if !v.ready.GetUntracked() && v.unmeasured > 0 {
+		return
+	}
+	v.cx.Untrack(func() { v.prepare(v.cx.Now()) })
 }
 
 // update reconciles application data with the retained nodes, keeping
-// measured sizes by ID; layout follows in prepare.
+// measured sizes by ID and pruning removed IDs; layout follows in prepare.
 func (v *view) update(data Data, direction Direction) {
 	v.direction = direction
 	v.gaps = spacing{node: defaultNodeGap, rank: defaultRankGap, edge: edgeGap}
@@ -390,7 +424,8 @@ func (v *view) update(data Data, direction Direction) {
 		v.gaps.rank = float64(v.spec.RankGap)
 	}
 	index := make(map[string]int, len(data.Nodes))
-	nodes := v.nodes[:0:0]
+	nodes := make([]renderNode, 0, len(data.Nodes))
+	unmeasured := 0
 	for _, n := range data.Nodes {
 		if _, ok := index[n.ID]; ok || n.ID == "" {
 			continue
@@ -404,11 +439,18 @@ func (v *view) update(data Data, direction Direction) {
 		}
 		if size, ok := v.s.sizes[n.ID]; ok {
 			rn.width, rn.height, rn.measured = float64(size.Width), float64(size.Height), true
+		} else {
+			unmeasured++
 		}
 		if rn.label == "" {
 			rn.label = n.ID
 		}
 		nodes = append(nodes, rn)
+	}
+	for id := range v.s.sizes {
+		if _, ok := index[id]; !ok {
+			delete(v.s.sizes, id)
+		}
 	}
 	for id, a := range v.anims {
 		if _, ok := index[id]; !ok {
@@ -425,7 +467,7 @@ func (v *view) update(data Data, direction Direction) {
 		}
 		edges = append(edges, renderEdge{source: s, target: d, label: e.Label, dashed: e.Dashed, color: e.Color, width: float64(e.Width)})
 	}
-	v.nodes, v.edges, v.index = nodes, edges, index
+	v.nodes, v.edges, v.index, v.unmeasured = nodes, edges, index, unmeasured
 }
 
 // prepare lays the diagram out again when its topology, node sizes or
@@ -467,6 +509,9 @@ func (v *view) prepare(now time.Time) {
 			v.structureAt = now
 		}
 	}
+	if !ready && !all {
+		return
+	}
 	changed := false
 	if h.sum != v.layoutKey || len(v.result.x) != len(v.nodes) {
 		v.layoutKey = h.sum
@@ -481,11 +526,16 @@ func (v *view) prepare(now time.Time) {
 			edges[i] = layoutEdge{e.source, e.target, e.dashed}
 		}
 		v.result = layout(nodes, edges, v.direction, v.gaps)
+		v.layoutRuns++
 		v.place(ready, snap)
 		changed = true
 	}
 	if !ready && all {
 		v.ready.Set(true)
+	}
+	if v.measureDirty {
+		v.measureDirty = false
+		v.measured.Update(func(n int) int { return n + 1 })
 	}
 	if changed {
 		v.laidOut.Update(func(n int) int { return n + 1 })

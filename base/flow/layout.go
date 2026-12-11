@@ -318,9 +318,9 @@ func order(vertices []vertex) [][]int {
 	}
 	best := cloneLayers(layers)
 	bestCrossings := crossings(vertices, layers)
+	centers := make([]float64, len(vertices))
 	sweep := func(r int, neighbours func(*vertex) []int) {
 		layer := layers[r]
-		centers := make(map[int]float64, len(layer))
 		for _, v := range layer {
 			adjacent := neighbours(&vertices[v])
 			if len(adjacent) == 0 {
@@ -367,24 +367,44 @@ func cloneLayers(layers [][]int) [][]int {
 	return out
 }
 
-// crossings counts the pairs of edges that cross between adjacent ranks.
+// crossings counts the pairs of edges that cross between adjacent ranks
+// using a Fenwick tree (Barth–Jünger–Mutzel) in O(E log V) time.
 func crossings(vertices []vertex, layers [][]int) int {
 	total := 0
-	type pair struct{ a, b int }
-	var pairs []pair
-	for _, layer := range layers {
-		pairs = pairs[:0]
-		for _, u := range layer {
-			for _, v := range vertices[u].down {
-				pairs = append(pairs, pair{vertices[u].index, vertices[v].index})
-			}
+	var tree []int
+	for r := 0; r+1 < len(layers); r++ {
+		upper, lower := layers[r], layers[r+1]
+		m := len(lower)
+		if len(upper) <= 1 || m <= 1 {
+			continue
 		}
-		for i := range pairs {
-			for j := i + 1; j < len(pairs); j++ {
-				p, q := pairs[i], pairs[j]
-				if (p.a < q.a && p.b > q.b) || (p.a > q.a && p.b < q.b) {
-					total++
+		if cap(tree) < m+1 {
+			tree = make([]int, m+1)
+		} else {
+			tree = tree[:m+1]
+			clear(tree)
+		}
+		inserted := 0
+		for _, u := range upper {
+			down := vertices[u].down
+			if len(down) == 0 {
+				continue
+			}
+			if inserted > 0 {
+				for _, v := range down {
+					b := vertices[v].index
+					sum := 0
+					for idx := b + 1; idx > 0; idx &= idx - 1 {
+						sum += tree[idx]
+					}
+					total += inserted - sum
 				}
+			}
+			for _, v := range down {
+				for idx := vertices[v].index + 1; idx <= m; idx += idx & -idx {
+					tree[idx]++
+				}
+				inserted++
 			}
 		}
 	}

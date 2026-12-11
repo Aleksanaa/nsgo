@@ -2,6 +2,7 @@ package flow
 
 import (
 	"math"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -246,4 +247,170 @@ func TestLayoutLarge(t *testing.T) {
 	}
 	r := layout(nodes, edges, TopToBottom, testGaps)
 	checkLayout(t, nodes, edges, r)
+}
+
+// bruteCrossings is the O(E_layer^2) reference crossing count used to verify
+// exact parity of the O(E_layer log V_layer) Fenwick-tree implementation.
+func bruteCrossings(vertices []vertex, layers [][]int) int {
+	total := 0
+	type pair struct{ a, b int }
+	var pairs []pair
+	for _, layer := range layers {
+		pairs = pairs[:0]
+		for _, u := range layer {
+			for _, v := range vertices[u].down {
+				pairs = append(pairs, pair{vertices[u].index, vertices[v].index})
+			}
+		}
+		for i := range pairs {
+			for j := i + 1; j < len(pairs); j++ {
+				p, q := pairs[i], pairs[j]
+				if (p.a < q.a && p.b > q.b) || (p.a > q.a && p.b < q.b) {
+					total++
+				}
+			}
+		}
+	}
+	return total
+}
+
+func TestCrossingsMatchesBruteForce(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3876, 95))
+	for trial := range 100 {
+		numRanks := 1 + rng.IntN(7)
+		layers := make([][]int, numRanks)
+		var vertices []vertex
+		for r := range numRanks {
+			width := rng.IntN(14)
+			for k := range width {
+				id := len(vertices)
+				vertices = append(vertices, vertex{rank: r, index: k})
+				layers[r] = append(layers[r], id)
+			}
+		}
+		// Add random edges between adjacent ranks, including parallel edges,
+		// fan-out from the same upper vertex, and fan-in to the same lower vertex.
+		for r := 0; r+1 < numRanks; r++ {
+			upper, lower := layers[r], layers[r+1]
+			if len(upper) == 0 || len(lower) == 0 {
+				continue
+			}
+			numEdges := rng.IntN(len(upper)*len(lower) + 8)
+			for range numEdges {
+				u := upper[rng.IntN(len(upper))]
+				v := lower[rng.IntN(len(lower))]
+				vertices[u].down = append(vertices[u].down, v)
+				vertices[v].up = append(vertices[v].up, u)
+			}
+		}
+		got := crossings(vertices, layers)
+		want := bruteCrossings(vertices, layers)
+		if got != want {
+			t.Fatalf("trial %d: crossings() = %d, brute-force = %d", trial, got, want)
+		}
+		// Shuffle each layer, reindex, and verify again.
+		for _, layer := range layers {
+			rng.Shuffle(len(layer), func(i, j int) { layer[i], layer[j] = layer[j], layer[i] })
+			for k, v := range layer {
+				vertices[v].index = k
+			}
+		}
+		got = crossings(vertices, layers)
+		want = bruteCrossings(vertices, layers)
+		if got != want {
+			t.Fatalf("trial %d (shuffled): crossings() = %d, brute-force = %d", trial, got, want)
+		}
+	}
+}
+
+// multiRankGraph builds a deterministic 500-node / 1,500-edge multi-rank DAG
+// with both adjacent-rank and multi-rank spanning edges.
+func multiRankGraph() ([]layoutNode, []layoutEdge) {
+	const (
+		numNodes = 500
+		numEdges = 1500
+		numRanks = 20
+	)
+	rng := rand.New(rand.NewPCG(3876, 1500))
+	nodes := cards(numNodes)
+	perRank := numNodes / numRanks
+	edges := make([]layoutEdge, 0, numEdges)
+	// Backbone chain across ranks so the graph actually spans all 20 ranks.
+	for r := 0; r+1 < numRanks; r++ {
+		edges = append(edges, layoutEdge{source: r * perRank, target: (r + 1) * perRank})
+	}
+	for len(edges) < numEdges {
+		r1 := rng.IntN(numRanks - 1)
+		span := 1 + rng.IntN(min(4, numRanks-1-r1))
+		r2 := r1 + span
+		u := r1*perRank + rng.IntN(perRank)
+		v := r2*perRank + rng.IntN(perRank)
+		edges = append(edges, layoutEdge{source: u, target: v, dashed: len(edges)%7 == 0})
+	}
+	return nodes, edges
+}
+
+func TestLayout500Nodes1500Edges(t *testing.T) {
+	nodes, edges := multiRankGraph()
+	r := layout(nodes, edges, TopToBottom, testGaps)
+	checkLayout(t, nodes, edges, r)
+}
+
+func BenchmarkLayout500Nodes1500Edges(b *testing.B) {
+	nodes, edges := multiRankGraph()
+	b.ResetTimer()
+	for b.Loop() {
+		layout(nodes, edges, TopToBottom, testGaps)
+	}
+}
+
+func BenchmarkCrossings500Nodes1500Edges(b *testing.B) {
+	nodes, edges := multiRankGraph()
+	n := len(nodes)
+	valid := make([]bool, len(edges))
+	for i := range valid {
+		valid[i] = true
+	}
+	reversed := breakCycles(n, edges, valid)
+	from := func(i int) (int, int) {
+		if reversed[i] {
+			return edges[i].target, edges[i].source
+		}
+		return edges[i].source, edges[i].target
+	}
+	ranks := rank(n, edges, valid, from)
+	vertices := make([]vertex, n)
+	for i := range nodes {
+		vertices[i] = vertex{rank: ranks[i]}
+	}
+	for i := range edges {
+		u, v := from(i)
+		prev := u
+		for r := ranks[u] + 1; r < ranks[v]; r++ {
+			vertices = append(vertices, vertex{rank: r, dummy: true})
+			d := len(vertices) - 1
+			vertices[prev].down = append(vertices[prev].down, d)
+			vertices[d].up = append(vertices[d].up, prev)
+			prev = d
+		}
+		vertices[prev].down = append(vertices[prev].down, v)
+		vertices[v].up = append(vertices[v].up, prev)
+	}
+	numRanks := 0
+	for _, v := range vertices {
+		numRanks = max(numRanks, v.rank+1)
+	}
+	layers := make([][]int, numRanks)
+	for i, v := range vertices {
+		layers[v.rank] = append(layers[v.rank], i)
+	}
+	for _, layer := range layers {
+		for k, v := range layer {
+			vertices[v].index = k
+		}
+	}
+	b.ResetTimer()
+	for b.Loop() {
+		crossings(vertices, layers)
+	}
 }
