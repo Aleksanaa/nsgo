@@ -860,6 +860,13 @@ func (a *App) BlurWindow() {
 			}
 		}
 	}
+	if a.owner != nil && a.tree != nil {
+		if s := a.owner.surfaceModels[a.tree.ID()]; s != nil && s.config.Kind == SurfacePanel && s.config.HideOnBlur && !s.config.NoActivate {
+			if w := a.tree.Window(); w != nil && core.Untracked(a.root, w.Visible) {
+				a.tree.Dispatch(driver.Event{Kind: driver.EventWindowHidden})
+			}
+		}
+	}
 	a.done()
 }
 

@@ -96,6 +96,9 @@ type PanelDock struct {
 type PanelOptions struct {
 	// Width and Height are the content's size in points, 360 by 420 when either is zero; with FitContent, its largest.
 	Width, Height Points
+	// Key, when set, finds a panel or window opened with the same key and still
+	// open: OpenPanel returns it instead of opening another.
+	Key string
 	// Frame, when it moves, places the panel at that exact screen rectangle (as desktop.SetWindowFrame takes it) when Show, Focus or Toggle shows it, without clamping into a display's visible frame, so an overlay can cover a whole display, menu bar and Dock included. Positive Width and Height in Frame override Width and Height. Dock, ShowAt, MoveTo and tray clicks override it.
 	Frame WindowFrame
 	// FitContent sizes the panel to its content, as an overlay sizes, up to Width and Height: before it first shows, and again as the content grows or shrinks, keeping the edge it is placed by, the side of what ShowAt placed it beside, the top under a tray icon or elsewhere.
@@ -105,6 +108,9 @@ type PanelOptions struct {
 	// HideOnBlur hides the panel as it loses the focus, as a tray icon's
 	// panel or a launcher does.
 	HideOnBlur bool
+	// CloseOnBlur closes the panel as it loses the focus, as a transient popup
+	// window does. Like HideOnBlur, it does nothing when NoActivate is set.
+	CloseOnBlur bool
 	// NoActivate keeps the panel from ever taking the keyboard or activating the app, shown, focused or clicked, so the app the user types in keeps its focus and caret, as an input method's candidate window or an on-screen keyboard needs. Focus and Toggle then only bring it to the front, and HideOnBlur never hides it, as it never has the focus to lose. Linux supports this on X11 and on a Wayland panel with Dock and layer-shell; an ordinary Wayland toplevel may take focus as it shows.
 	NoActivate bool
 	// NoAnimation turns off the platform's show and hide transition for the panel (NSWindowAnimationBehaviorNone on macOS, DWM transitions disabled on Windows), so an overlay appears and disappears on the first frame without fading.
@@ -123,23 +129,31 @@ type PanelOptions struct {
 // opens for a root view. Its methods do nothing on a nil Window, which
 // OpenWindow returns where the platform opens no windows, or once it closed.
 type Window struct {
-	t          *Tree
-	scope      *Scope
-	kind       driver.SurfaceKind
-	edgeDocked bool
-	key        string
-	visible    *Signal[bool]
-	parent     *Window
-	children   []*Window
-	// contentOpen keeps the first window's view mounted independently of
-	// app-level work the root function owns.
+	t           *Tree
+	scope       *Scope
+	kind        driver.SurfaceKind
+	edgeDocked  bool
+	closeOnBlur bool
+	key         string
+	visible     *Signal[bool]
+	parent      *Window
+	children    []*Window
+	// contentRegion and contentScope hold the view mounted in an opened surface
+	// (t.id != 0) so Window.Mount can mount, replace or unmount it without
+	// disturbing surface-level overlays.
+	contentRegion *node
+	contentScope  *Scope
+	// contentOpen and contentView keep the first window's view mounted
+	// independently of app-level work the root function owns.
 	contentOpen *Signal[bool]
+	contentView *Signal[func(*Scope) Node]
 	// anchorBounds, placement and align are where ShowAt or MoveTo last asked a panel to go, placement WindowPlaceDefault for none: every later show, focus and toggle keeps them.
 	anchorBounds    Bounds
 	placement       driver.WindowPlacement
 	align           driver.WindowAlign
 	closed          bool
 	closing         []*closingHandler
+	closes          []*closeHandler
 	placementErrors []*placementErrorHandler
 	// onEnd hears that the platform ended an overlay (OverlayOptions.OnEnd), under endOwner.
 	onEnd    func(OverlayEnd)
@@ -150,6 +164,11 @@ type Window struct {
 type closingHandler struct {
 	owner *Scope
 	fn    func(*WindowClosing)
+}
+
+type closeHandler struct {
+	owner *Scope
+	fn    func()
 }
 
 type placementErrorHandler struct {
@@ -223,6 +242,11 @@ func (cx *Scope) OpenPanel(opts PanelOptions, content func(cx *Scope) Node) *Win
 	if rt.windows == nil || cx.Disposed() {
 		return nil
 	}
+	if opts.Key != "" {
+		if w := rt.keyed[opts.Key]; w != nil && !w.closed {
+			return w
+		}
+	}
 	docked := opts.Dock.Edge >= PlaceBottom && opts.Dock.Edge <= PlaceRight
 	if !docked && opts.Frame.Move {
 		if opts.Frame.Width > 0 {
@@ -240,7 +264,7 @@ func (cx *Scope) OpenPanel(opts PanelOptions, content func(cx *Scope) Node) *Win
 		frame = WindowFrame{X: opts.Frame.X, Y: opts.Frame.Y, Move: true, Width: opts.Width, Height: opts.Height}
 	}
 	cfg := driver.SurfaceConfig{Kind: driver.SurfacePanel, Width: opts.Width, Height: opts.Height, Frame: frame, Hidden: true,
-		HideOnBlur: opts.HideOnBlur, NoActivate: opts.NoActivate, NoAnimation: opts.NoAnimation, Material: opts.Material,
+		HideOnBlur: opts.HideOnBlur || opts.CloseOnBlur, NoActivate: opts.NoActivate, NoAnimation: opts.NoAnimation, Material: opts.Material,
 		PointerEvents: cx.windowPointer(opts.PointerEvents), Transparent: opts.Transparent, ExcludeFromCapture: opts.ExcludeFromCapture}
 	if docked {
 		margin := opts.Dock.Margin
@@ -250,6 +274,14 @@ func (cx *Scope) OpenPanel(opts PanelOptions, content func(cx *Scope) Node) *Win
 		cfg.Dock = driver.PanelDock{Edge: windowPlacement(opts.Dock.Edge), Display: opts.Dock.Display, Margin: max(margin, 0)}
 	}
 	w := rt.openSurface(cx, nil, cfg, content)
+	w.closeOnBlur = opts.CloseOnBlur
+	if opts.Key != "" {
+		w.key = opts.Key
+		if rt.keyed == nil {
+			rt.keyed = map[string]*Window{}
+		}
+		rt.keyed[opts.Key] = w
+	}
 	if opts.FitContent {
 		// Its first commit, which lays it out, sizes it before anything shows it.
 		w.t.fitContent(Size{Width: opts.Width, Height: opts.Height})
@@ -291,7 +323,7 @@ func (rt *runtime) openSurface(owner *Scope, parent *Window, cfg driver.SurfaceC
 	app.changed = true
 	s.annotateSurfaceCleanup(s.addCleanup(w.gone), cfg.Kind)
 	if content != nil {
-		t.Mount(content)
+		w.Mount(content)
 	}
 	return w
 }
@@ -313,18 +345,23 @@ func (rt *runtime) openScene(scene uint32) {
 func (w *Window) platformRoot(app func(*Scope) Node) func(*Scope) Node {
 	return func(cx *Scope) Node {
 		n := app(cx)
-		if w.closed || n == nil {
+		if w.closed {
 			return nil
 		}
-		open := NewSignal(cx, true)
+		open := NewSignal(cx, n != nil)
+		mounted := NewSignalFunc[func(*Scope) Node](cx, nil, func(a, b func(*Scope) Node) bool { return false })
 		w.contentOpen = open
+		w.contentView = mounted
 		return Dynamic(func(*Scope) Node {
 			view := n
 			n = nil // mount the root view once, without retaining its description
-			if open.Get() {
-				return view
+			if !open.Get() {
+				return nil
 			}
-			return nil
+			if fn := mounted.Get(); fn != nil {
+				return Func(fn)
+			}
+			return view
 		})
 	}
 }
@@ -345,11 +382,11 @@ func (w *Window) gone() {
 	for _, child := range children {
 		child.Close()
 	}
+	w.visible.Set(false)
 	t := w.t
 	if t.id == 0 {
 		// Only the window ends; the first tree is still the app's surface.
 		t.window = nil
-		w.visible.Set(false)
 		w.command(driver.WindowCommand{Action: driver.WindowRetireMain})
 	} else {
 		t.closed = true
@@ -358,6 +395,14 @@ func (w *Window) gone() {
 	rt := t.rt
 	if w.key != "" && rt.keyed[w.key] == w {
 		delete(rt.keyed, w.key)
+	}
+	closes := w.closes
+	w.closes = nil
+	for _, h := range closes {
+		if h.owner.Disposed() {
+			continue
+		}
+		rt.run(h.owner, h.fn)
 	}
 	if w.kind != driver.SurfaceWindow || rt.root.Disposed() {
 		return
@@ -371,6 +416,7 @@ func (w *Window) gone() {
 	} else if w.contentOpen != nil {
 		w.contentOpen.Set(false)
 		w.contentOpen = nil
+		w.contentView = nil
 	}
 }
 
@@ -570,6 +616,77 @@ func (w *Window) Visible() bool { return w != nil && !w.closed && w.visible.Get(
 // Closed reports whether the window is closed.
 func (w *Window) Closed() bool { return w == nil || w.closed }
 
+// Scope returns the window's surface scope, or nil on a nil or closed window.
+// Callers in another scope can use w.Scope().Run to execute code in this
+// surface (so core.NewElement and reactive registrations target it) or pass it
+// to desktop functions that act on a window's scope.
+func (w *Window) Scope() *Scope {
+	if w == nil || w.closed {
+		return nil
+	}
+	return w.scope
+}
+
+// Mount mounts content in the window from any scope, replacing any content
+// previously mounted in it. Passing nil unmounts the current content while
+// keeping the window open. Inside content, the running owner belongs to this
+// window's surface, so elements created with core.NewElement target this window
+// even when called with a scope from another surface. It does nothing on a nil
+// or closed window.
+func (w *Window) Mount(content func(cx *Scope) Node) {
+	if w == nil || w.closed {
+		return
+	}
+	t := w.t
+	if t.id == 0 {
+		if w.contentOpen == nil || w.contentView == nil {
+			return
+		}
+		w.scope.Batch(func() {
+			if content == nil {
+				w.contentOpen.Set(false)
+				w.contentView.Set(nil)
+				return
+			}
+			w.contentView.Set(content)
+			w.contentOpen.Set(true)
+		})
+		return
+	}
+	t.within(w.scope, func() {
+		if w.contentScope != nil {
+			w.contentScope.Dispose()
+			w.contentScope = nil
+		}
+		if w.contentRegion != nil {
+			t.clear(w.contentRegion)
+		}
+		if content == nil {
+			return
+		}
+		t.mountDevOverlay()
+		if w.contentRegion == nil {
+			w.contentRegion = t.newRegion(t.view, w.scope)
+		}
+		cs := &Scope{}
+		w.scope.adopt(cs)
+		w.contentScope = cs
+		t.within(cs, func() {
+			t.mount(cs, w.contentRegion, Func(content))
+		})
+	})
+}
+
+// SetFrame moves and sizes the window or panel from any scope, as
+// desktop.SetWindowFrame does on the window's own scope. It does nothing on a
+// nil or closed window.
+func (w *Window) SetFrame(f WindowFrame) {
+	if w == nil || w.closed {
+		return
+	}
+	w.scope.SetWindowFrame(f)
+}
+
 // Frame returns where the window or panel is and how large, in desktop screen points, tracked, as desktop.Frame returns it for the window a scope is in: it updates as the window moves, resizes or is placed by ShowAt, MoveTo, Show or PanelOptions.Dock. It is zero on a nil or closed window, and before the platform reports its frame; Move is false when the platform reports no position, as on Wayland.
 func (w *Window) Frame() WindowFrame {
 	if w == nil || w.closed {
@@ -603,6 +720,22 @@ func (w *Window) OnClosing(cx *Scope, fn func(*WindowClosing)) {
 	h := &closingHandler{owner: cx.current(), fn: fn}
 	w.closing = append(w.closing, h)
 	h.owner.addCleanup(func() { w.closing = slices.DeleteFunc(w.closing, func(o *closingHandler) bool { return o == h }) })
+}
+
+// OnClose runs fn, under the current owner of cx, when the window closes —
+// whether by Window.Close, a user close, a blur close, its parent closing or
+// its owner scope disposing — while that owner still lives.
+func (w *Window) OnClose(cx *Scope, fn func()) {
+	if w == nil || w.closed || cx == nil || fn == nil {
+		return
+	}
+	owner := cx.current()
+	if owner.Disposed() {
+		return
+	}
+	h := &closeHandler{owner: owner, fn: fn}
+	w.closes = append(w.closes, h)
+	owner.addCleanup(func() { w.closes = slices.DeleteFunc(w.closes, func(o *closeHandler) bool { return o == h }) })
 }
 
 // requestClose asks the OnClosing handlers, then asks OnQuitRequest if
@@ -1129,6 +1262,9 @@ func (t *Tree) surfaceEvent(ev driver.Event) bool {
 	case driver.EventWindowHidden:
 		if w := t.window; w != nil && !w.closed {
 			t.within(w.scope, func() { w.visible.Set(false) })
+			if w.closeOnBlur {
+				w.Close()
+			}
 		}
 	case driver.EventWindowPlacementFailed:
 		if w := t.window; w != nil && !w.closed {

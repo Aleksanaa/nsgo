@@ -316,7 +316,8 @@ func NormalizeShortcut(key string, apple bool) string {
 }
 
 func (cx *Scope) bindKey(strokes []string, opts KeyOptions, fn func()) func() {
-	t := cx.tree()
+	owner := cx.current()
+	t := owner.tree()
 	if t == nil || len(strokes) == 0 {
 		return func() {}
 	}
@@ -333,7 +334,6 @@ func (cx *Scope) bindKey(strokes []string, opts KeyOptions, fn func()) func() {
 	if opts.When == KeyAuto {
 		yields = driver.KeyUsedBy(first)
 	}
-	owner := cx.current()
 	removed := false
 	if opts.AllSurfaces && opts.FocusWithin == nil {
 		rt := cx.rt
@@ -562,11 +562,11 @@ type BackOptions struct {
 
 // OnBackPressWith is OnBackPress taking back as opts say.
 func (cx *Scope) OnBackPressWith(fn func() bool, opts BackOptions) {
-	t := cx.tree()
+	owner := cx.current()
+	t := owner.tree()
 	if t == nil {
 		return
 	}
-	owner := cx.current()
 	if (opts.Preview == nil) != (opts.Previewed == nil) {
 		panic("core: BackOptions needs Preview and Previewed together")
 	}

@@ -23,8 +23,13 @@ type Element struct {
 // Text, a Scroll, an Input or an Image. Its functions are read when it is made and on each Set, never
 // bound: the renderer binds what changes itself. With nil props it is
 // a region, whose children lay out as its parent's.
+//
+// The element belongs to the running owner (cx.current()) and its surface tree,
+// so a renderer holding one scope creates elements in whichever window or panel
+// Window.Mount or Scope.Run is running in.
 func NewElement(cx *Scope, props Node) *Element {
-	t, owner := cx.tree(), cx.current()
+	owner := cx.current()
+	t := owner.tree()
 	var n *node
 	switch props.(type) {
 	case nil:
@@ -87,6 +92,12 @@ func (e *Element) Set(props Node) {
 // Insert puts child among e's children before before, at the end when
 // before is nil or not e's, moving it from where it was.
 func (e *Element) Insert(child, before *Element) {
+	if e == nil || child == nil {
+		return
+	}
+	if e.t != child.t {
+		panic("core: cannot insert an element from another surface")
+	}
 	var at *node
 	if before != nil && before.n.parent == e.n {
 		at = before.n
@@ -107,6 +118,9 @@ func (e *Element) Mount(node Node) {
 
 // Remove takes child out of e's children; it stays until released.
 func (e *Element) Remove(child *Element) {
+	if e == nil || child == nil || e.t != child.t {
+		return
+	}
 	if child.n.parent == e.n {
 		e.t.detach(child.n)
 	}

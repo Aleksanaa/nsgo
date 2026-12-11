@@ -301,7 +301,8 @@ type Tree struct {
 	lastShared  bool
 	sharedBatch driver.MountBatch
 	// highlights, while an UpdateHighlights is mounted, outlines what each commit changed.
-	highlights *highlights
+	highlights     *highlights
+	overlayMounted bool
 	// devSurface is this tree's devtools.Surface, shared between devtools.Register and devtools.MountOverlay.
 	devSurface *devSurface
 	// record, while DevTools record a test, hears what the user does; devScrolls holds each scroll view's offset until the scroll is a step (devFlushScrolls).
@@ -1014,26 +1015,32 @@ func (t *Tree) Mount(app func(cx *Scope) Node) {
 		}
 	}
 	t.within(t.root, func() {
-		if devtools.Available {
-			if fn := devtools.MountOverlay; fn != nil && t.root.rt.post != nil && t.listed() && t.highlights == nil {
-				if t.devSurface == nil {
-					t.devSurface = &devSurface{t}
-				}
-				if raw, mounted, cleanup := fn(t.devSurface); raw != nil {
-					if n, ok := raw.(Node); ok {
-						t.mount(t.root, t.view, n)
-					}
-					if mounted != nil {
-						mounted()
-					}
-					if cleanup != nil {
-						t.root.addCleanup(cleanup)
-					}
-				}
-			}
-		}
+		t.mountDevOverlay()
 		t.mount(t.root, t.view, Func(app))
 	})
+}
+
+func (t *Tree) mountDevOverlay() {
+	if !devtools.Available || t.overlayMounted {
+		return
+	}
+	if fn := devtools.MountOverlay; fn != nil && t.root.rt.post != nil && t.listed() && t.highlights == nil {
+		t.overlayMounted = true
+		if t.devSurface == nil {
+			t.devSurface = &devSurface{t}
+		}
+		if raw, mounted, cleanup := fn(t.devSurface); raw != nil {
+			if n, ok := raw.(Node); ok {
+				t.mount(t.root, t.view, n)
+			}
+			if mounted != nil {
+				mounted()
+			}
+			if cleanup != nil {
+				t.root.addCleanup(cleanup)
+			}
+		}
+	}
 }
 
 // Resize sets the surface size the root fills and the fold geometry measured at it (Env.Geometry), in one batch, so what reads either sees both new. A geometry without regions is divided at size; the zero Geometry is a surface without a fold. A new geometry at the same size still applies.

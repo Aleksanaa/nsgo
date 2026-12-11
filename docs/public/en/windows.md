@@ -23,7 +23,8 @@ func App(app *core.Scope) {
 ## Size and placement
 
 - `desktop.SetWindowConstraints` limits the size and turns off resizing, minimizing or maximizing.
-- `desktop.SetWindowFrame` moves and sizes a window; `desktop.Frame` reads it. Wayland places windows itself, so check `desktop.CanPlaceWindows` inside a window or `desktop.Capabilities(cx).Place` before opening one.
+- `desktop.SetWindowFrame` moves and sizes the current window; `Window.SetFrame` moves and sizes any open window handle from another scope, and `desktop.Frame` or `Window.Frame` reads it. Wayland places windows itself, so check `desktop.CanPlaceWindows` inside a window or `desktop.Capabilities(cx).Place` before opening one.
+- `Window.Scope` returns an open window's surface scope, `Window.Mount` mounts, replaces or unmounts its content from any scope while sharing the same reactive graph, `Window.OnClose` runs when the window closes, and `Window.Visible` tracks visibility across `Show`, `Hide`, `Focus`, blur and `Close`.
 - `desktop.SetMaximized` maximizes; `nsgo.WindowMaximized()` opens the main window that way.
 - `desktop.SetWindowLevel` floats a window above others; `desktop.SetWindowWorkspaces` keeps it on every workspace, as for a timer.
 - `WindowOptions.Parent` makes a child window that closes with its parent.
@@ -90,7 +91,8 @@ desktop.RegisterHotKey(cx, "alt+space", lookup.Toggle)
 ```
 
 - `Transparent` panels show only what you draw, so a card's rounded corners and shadow are all that shows. `FitContent` sizes the panel to its content.
-- `HideOnBlur` hides it when it loses focus; `NoActivate` leaves the keyboard where it was.
+- `Key` deduplicates open panels by key (returning the existing open panel instead of opening another).
+- `HideOnBlur` hides it when it loses focus; `CloseOnBlur` closes it instead; `NoActivate` leaves the keyboard where it was.
 - `Frame` (with `Move: true`) places a panel at exact screen coordinates when `Show`, `Focus` or `Toggle` runs, without clamping into a display's visible frame — so an overlay can cover a whole display, menu bar and Dock included. Calling `desktop.SetWindowFrame` with `Move: true` before `Show` keeps that exact frame as well. `NoAnimation` turns off the platform's show and hide transition (`NSWindowAnimationBehaviorNone` on macOS, DWM transitions disabled on Windows).
 - To let a user drag a panel by a view inside it, handle `View.OnPan` and move the panel from `PanEvent.ScreenPosition` with `desktop.SetWindowFrame`, recording the starting `desktop.Frame` and `ScreenPosition` on `GestureBegan` so moving the window does not feed back into the drag's coordinates.
 - On macOS, a backdrop material frosts the desktop behind a transparent panel:
