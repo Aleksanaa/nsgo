@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/updater"
 )
@@ -212,5 +213,49 @@ func TestStoreCheckFailureIsNotHiddenByManagement(t *testing.T) {
 	alerts := app.Alerts()
 	if len(alerts) != 1 || !strings.Contains(alerts[0].Message, "Try again later") || strings.Contains(alerts[0].Message, "com.android.vending") {
 		t.Fatalf("failed store check alerts = %+v", alerts)
+	}
+}
+
+func TestUpdatePromptsInJapanese(t *testing.T) {
+	i18n.SetApp(i18n.NewCatalog("en", "ja", "zh-Hans"))
+	defer i18n.SetApp(nil)
+
+	startJa := func(found core.UpdateCheck) *nsgotest.App {
+		t.Helper()
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return base.Button{
+				OnPress: func(core.PressEvent) { updater.Check(cx) },
+				Style:   core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+				Children: []core.Node{
+					core.Text{Content: "Check"},
+				},
+			}
+		}, nsgotest.Size(300, 120), nsgotest.Environment(core.Environment{Locale: "ja-JP"}))
+		app.Update = func(bool) core.UpdateCheck { return found }
+		return app
+	}
+
+	app := startJa(newer)
+	app.Press("text:Check")
+	a := app.Alerts()
+	if len(a) != 1 ||
+		a[0].Title != "Hello の新しいバージョンが利用可能です" ||
+		a[0].Message != "Hello 1.1 が利用可能です。現在のバージョンは 1.0 です。" {
+		t.Fatalf("Japanese update alert = %+v", a)
+	}
+	if labels := []string{a[0].Actions[0].Label, a[0].Actions[1].Label}; !slices.Equal(labels, []string{"アップデート", "後で"}) {
+		t.Errorf("Japanese update buttons = %v, want [アップデート 後で]", labels)
+	}
+
+	app = startJa(core.UpdateCheck{App: "Hello", Current: "1.0"})
+	app.Press("text:Check")
+	if a := app.Alerts(); len(a) != 1 || a[0].Title != "最新の状態です" || a[0].Message != "Hello 1.0 は現在利用可能な最新バージョンです。" {
+		t.Fatalf("Japanese up-to-date alert = %+v", a)
+	}
+
+	app = startJa(core.UpdateCheck{Err: errors.New("offline")})
+	app.Press("text:Check")
+	if a := app.Alerts(); len(a) != 1 || a[0].Title != "アップデートを確認できません" {
+		t.Fatalf("Japanese error alert = %+v", a)
 	}
 }

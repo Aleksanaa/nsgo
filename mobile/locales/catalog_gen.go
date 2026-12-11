@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -85,6 +85,12 @@ var textsEn = i18n.NewTexts("NewThis is too much to share at once. Share fewer o
 		3, 64, 4, 6,
 	})
 
+// textsJa are the messages without arguments in ja.
+var textsJa = i18n.NewTexts("新着一度に共有する内容が多すぎます。項目を減らすか、サイズを小さくして共有してください。完了キャンセル",
+	[]uint16{
+		6, 126, 6, 15,
+	})
+
 // textsZhHans are the messages without arguments in zh-Hans.
 var textsZhHans = i18n.NewTexts("有新内容一次分享的内容太多。请分享更少或更小的项目。完成取消",
 	[]uint16{
@@ -97,6 +103,8 @@ func texts(lang string) *i18n.Texts {
 	switch lang {
 	case "en":
 		return textsEn
+	case "ja":
+		return textsJa
 	case "zh-Hans":
 		return textsZhHans
 	}
@@ -221,6 +229,8 @@ func (msgs Messages) ShareSaved(app string) string {
 		switch lang {
 		case "", "en":
 			return "Saved. Open " + msgs.arg(app) + " to continue."
+		case "ja":
+			return "保存しました。続けるには" + app + "を開いてください。"
 		case "zh-Hans":
 			return "已保存。打开" + app + "即可继续。"
 		}
@@ -248,6 +258,8 @@ func (msgs Messages) ShareFailed(app string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(app) + " couldn't receive this. Try sharing it again."
+		case "ja":
+			return app + "で受け取れませんでした。もう一度共有してみてください。"
 		case "zh-Hans":
 			return app + "没能收到这些内容，请再分享一次。"
 		}

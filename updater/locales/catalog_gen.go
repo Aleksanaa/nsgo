@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -105,6 +105,12 @@ var textsEn = i18n.NewTexts("UpdateLaterYou’re up to dateCan’t check for upd
 		6, 5, 19, 25, 65, 26, 9, 2, 55, 69,
 	})
 
+// textsJa are the messages without arguments in ja.
+var textsJa = i18n.NewTexts("アップデート後で最新の状態ですアップデートを確認できませんアップデートの確認中にエラーが発生しました。後でもう一度お試しください。アップデートをインストールできませんページを開くOKこれは開発ビルドのため、自動アップデートは行われません。このビルドは配布チャネル経由でアップデートされるため、アプリ内からはアップデートできません。",
+	[]uint16{
+		18, 6, 21, 42, 108, 54, 18, 2, 84, 138,
+	})
+
 // textsZhHans are the messages without arguments in zh-Hans.
 var textsZhHans = i18n.NewTexts("更新稍后已是最新版本无法检查更新检查更新时出错，请稍后再试。无法安装更新打开页面好这是开发版本，不会自行更新。此版本由其分发渠道更新，无法在应用内更新。",
 	[]uint16{
@@ -117,6 +123,8 @@ func texts(lang string) *i18n.Texts {
 	switch lang {
 	case "en":
 		return textsEn
+	case "ja":
+		return textsJa
 	case "zh-Hans":
 		return textsZhHans
 	}
@@ -244,6 +252,8 @@ func (msgs Messages) UpdateAvailable(app string) string {
 		switch lang {
 		case "", "en":
 			return "A new version of " + msgs.arg(app) + " is available"
+		case "ja":
+			return app + " の新しいバージョンが利用可能です"
 		case "zh-Hans":
 			return app + " 有新版本可用"
 		}
@@ -273,6 +283,8 @@ func (msgs Messages) UpdateAvailableMessage(app string, version string, current 
 		switch lang {
 		case "", "en":
 			return msgs.arg(app) + " " + msgs.arg(version) + " is available. You have " + msgs.arg(current) + "."
+		case "ja":
+			return app + " " + version + " が利用可能です。現在のバージョンは " + current + " です。"
 		case "zh-Hans":
 			return app + " " + version + " 现已推出，你的版本是 " + current + "。"
 		}
@@ -300,6 +312,8 @@ func (msgs Messages) UpdateReadyMessage(app string) string {
 		switch lang {
 		case "", "en":
 			return "A new build of " + msgs.arg(app) + " is ready. Restart to use it."
+		case "ja":
+			return app + " の新しいビルドの準備ができました。使用するには再起動してください。"
 		case "zh-Hans":
 			return app + " 的新版本已准备好，重启即可使用。"
 		}
@@ -356,6 +370,8 @@ func (msgs Messages) UpToDateMessage(app string, version string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(app) + " " + msgs.arg(version) + " is the newest version available."
+		case "ja":
+			return app + " " + version + " は現在利用可能な最新バージョンです。"
 		case "zh-Hans":
 			return app + " " + version + " 是目前最新的版本。"
 		}
@@ -410,6 +426,8 @@ func (msgs Messages) InstallErrorMessage(app string, version string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(app) + " " + msgs.arg(version) + " couldn’t be downloaded or installed. You can get it from its page instead."
+		case "ja":
+			return app + " " + version + " をダウンロードまたはインストールできませんでした。配布ページから入手できます。"
 		case "zh-Hans":
 			return app + " " + version + " 下载或安装失败，你可以从它的页面获取。"
 		}
@@ -465,6 +483,8 @@ func (msgs Messages) UpdateStore(store string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(store) + " installed this app and manages its updates."
+		case "ja":
+			return "このアプリは " + store + " によってインストールされ、アップデートも管理されています。"
 		case "zh-Hans":
 			return "此应用由 " + store + " 安装并负责更新。"
 		}

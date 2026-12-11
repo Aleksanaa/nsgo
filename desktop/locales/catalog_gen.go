@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -258,6 +258,17 @@ var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoC
 		3, 4, 4, 5,
 	})
 
+// textsJa are the messages without arguments in ja.
+var textsJa = i18n.NewTexts("編集ウィンドウこのアプリについて隠すほかを隠すすべてを表示終了取り消すやり直すカットコピーペースト削除すべてを選択しまう拡大/縮小フルスクリーンの切り替えフルスクリーンにするフルスクリーンを解除閉じるキャンセルOKコードをスキャン写真を撮るドラッグアクセシビリティデバイスコントロールとデータアクセス画面収録画面収録とシステムオーディオ録音入力監視フルディスクアクセスアプリ管理デベロッパツールBluetoothメディアとApple Musicこのページを閉じてアプリに戻ることができます。ペーストしてスタイルを合わせる読み上げを開始読み上げを停止すべてを手前に移動アップデートを確認…サービスヘルプリンクタブ検索ボックスステータスメニューメニュー項目ダイアログアラート表グリッド行列見出しセルツリーグリッド行見出しスピンボタンリストボックスオプションコンボボックスグループ領域ナビゲーションツリーツリー項目ツールバー一部選択済み展開済み折りたたみ済み押下状態処理中、EnterEscTabBackspaceDelHomeEndPgUpPgDnスペース",
+	[]uint16{
+		6, 15, 27, 6, 15, 18, 6, 12, 12, 9, 9, 12, 6, 18, 9, 13,
+		36, 30, 30, 9, 15, 2, 24, 15, 12, 24, 54, 12, 48, 12, 30, 15,
+		24, 9, 26, 69, 45, 21, 21, 27, 30, 12, 9, 9, 6, 18, 15, 12,
+		18, 15, 12, 3, 12, 3, 12, 6, 21, 12, 18, 21, 15, 21, 12, 6,
+		21, 9, 15, 15, 18, 12, 21, 12, 9, 3, 5, 3, 3, 9, 3, 4,
+		3, 4, 4, 12,
+	})
+
 // textsZhHans are the messages without arguments in zh-Hans.
 var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消好扫码拍照拖移辅助功能设备控制和数据访问录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助链接标签页搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，回车EscTab退格删除HomeEndPgUpPgDn空格",
 	[]uint16{
@@ -275,6 +286,8 @@ func texts(lang string) *i18n.Texts {
 	switch lang {
 	case "en":
 		return textsEn
+	case "ja":
+		return textsJa
 	case "zh-Hans":
 		return textsZhHans
 	}
@@ -427,6 +440,8 @@ func (msgs Messages) AboutApp(app string) string {
 		switch lang {
 		case "", "en":
 			return "About " + msgs.arg(app)
+		case "ja":
+			return app + "について"
 		case "zh-Hans":
 			return "关于 " + app
 		}
@@ -461,6 +476,8 @@ func (msgs Messages) HideApp(app string) string {
 		switch lang {
 		case "", "en":
 			return "Hide " + msgs.arg(app)
+		case "ja":
+			return app + "を隠す"
 		case "zh-Hans":
 			return "隐藏 " + app
 		}
@@ -509,6 +526,8 @@ func (msgs Messages) QuitApp(app string) string {
 		switch lang {
 		case "", "en":
 			return "Quit " + msgs.arg(app)
+		case "ja":
+			return app + "を終了"
 		case "zh-Hans":
 			return "退出 " + app
 		}
@@ -663,6 +682,8 @@ func (msgs Messages) GuideDrag(app string, permission string) string {
 		switch lang {
 		case "", "en":
 			return "Drag " + msgs.arg(app) + " to the list above to allow " + msgs.arg(permission) + "."
+		case "ja":
+			return permission + "を許可するには、" + app + "を上のリストにドラッグしてください。"
 		case "zh-Hans":
 			return "将 " + app + " 拖到上方列表以允许“" + permission + "”。"
 		}
@@ -1017,6 +1038,8 @@ func (msgs Messages) RoleHeadingLevel(level string) string {
 		switch lang {
 		case "", "en":
 			return "heading level " + msgs.arg(level)
+		case "ja":
+			return "見出しレベル " + level
 		case "zh-Hans":
 			return level + " 级标题"
 		}
@@ -1044,6 +1067,8 @@ func (msgs Messages) StateLevel(level string) string {
 		switch lang {
 		case "", "en":
 			return "level " + msgs.arg(level)
+		case "ja":
+			return "レベル " + level
 		case "zh-Hans":
 			return "第 " + level + " 级"
 		}

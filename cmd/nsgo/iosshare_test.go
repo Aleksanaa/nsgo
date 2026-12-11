@@ -352,7 +352,7 @@ func TestIOSShareStringsFollowTheAppsCatalogs(t *testing.T) {
 		"en.yaml":      "appName: Clips\n",
 		"zh-Hans.yaml": "appName: 剪辑\n",
 		"ja.yaml":      "appName: クリップ\n" + shareCatalog + ":\n  shareSaved: \"保存しました。{app}を開いて続けます。\"\n  shareDone: 完了\n",
-		"ko.yaml":      "appName: 클립\n",
+		"ko.yaml":      "appName: 클립\n" + shareCatalog + ":\n  shareDone: 완료\n",
 	})
 	p := &project{ID: "dev.example.clips", Name: "Clips"}
 	p.I18n.Dir, p.I18n.Source = dir, "en"
@@ -367,8 +367,8 @@ func TestIOSShareStringsFollowTheAppsCatalogs(t *testing.T) {
 	for lang, want := range map[string][]string{
 		"en":      {`"appName" = "Clips";`, `"shareSaved" = "Saved. Open Clips to continue.";`, `"shareDone" = "Done";`, `"shareTooLarge" = "This is too much`},
 		"zh-Hans": {`"appName" = "剪辑";`, `"shareSaved" = "已保存。打开剪辑即可继续。";`, `"shareCancel" = "取消";`, `"shareFailed" = "剪辑没能收到`},
-		"ja":      {`"appName" = "クリップ";`, `"shareSaved" = "保存しました。クリップを開いて続けます。";`, `"shareDone" = "完了";`, `"shareCancel" = "Cancel";`},
-		"ko":      {`"appName" = "클립";`, `"shareSaved" = "Saved. Open 클립 to continue.";`},
+		"ja":      {`"appName" = "クリップ";`, `"shareSaved" = "保存しました。クリップを開いて続けます。";`, `"shareDone" = "完了";`, `"shareCancel" = "キャンセル";`},
+		"ko":      {`"appName" = "클립";`, `"shareDone" = "완료";`, `"shareSaved" = "Saved. Open 클립 to continue.";`, `"shareCancel" = "Cancel";`},
 	} {
 		data, err := os.ReadFile(filepath.Join(appex, lang+".lproj", "Localizable.strings"))
 		if err != nil {

@@ -15,8 +15,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -204,6 +204,15 @@ var textsEn = i18n.NewTexts("Expand allStageDiscard Changes…Collapse MergeExpa
 		15, 10, 7, 7, 5,
 	})
 
+// textsJa are the messages without arguments in ja.
+var textsJa = i18n.NewTexts("すべて展開ステージ変更を破棄…マージを折りたたむマージを展開色相不透明度彩度と明度16進数カラー画面から色を取得カラー形式色をコピー赤緑青色相（度）彩度（パーセント）明度（パーセント）輝度（パーセント）不透明度（パーセント）前の月次の月クリア見つかりません検索コマンドを検索コマンドを検索…一致するコマンドがありません読み込み中…コマンドその他絵文字ピッカー絵文字を検索絵文字を検索…一致する絵文字がありません絵文字のカテゴリスキントーンデフォルトのスキントーン明るいスキントーンやや明るいスキントーン中間のスキントーンやや濃いスキントーン濃いスキントーン最近使った項目スマイリーと感情人と体動物と自然食べ物と飲み物旅行と場所アクティビティオブジェクト記号旗",
+	[]uint16{
+		15, 12, 18, 27, 18, 6, 12, 15, 17, 24, 15, 15, 3, 3, 3, 15,
+		27, 27, 27, 33, 9, 9, 9, 21, 6, 21, 24, 42, 18, 12, 9, 21,
+		18, 21, 39, 24, 18, 36, 27, 33, 27, 30, 24, 21, 24, 9, 15, 21,
+		15, 21, 18, 6, 3,
+	})
+
 // textsZhHans are the messages without arguments in zh-Hans.
 var textsZhHans = i18n.NewTexts("全部展开暂存还原更改…折叠合并展开合并色相不透明度饱和度和亮度十六进制颜色从屏幕取色颜色格式复制颜色红色绿色蓝色色相角度饱和度百分比亮度百分比明度百分比不透明度百分比上个月下个月清除未找到结果搜索搜索命令搜索命令…没有匹配的命令正在加载…命令更多表情选择器搜索表情搜索表情…没有匹配的表情表情分类肤色默认肤色浅肤色较浅肤色中等肤色较深肤色深肤色最近使用笑脸与情感人物与身体动物与自然食物与饮料旅行与地点活动物品符号旗帜",
 	[]uint16{
@@ -219,6 +228,8 @@ func texts(lang string) *i18n.Texts {
 	switch lang {
 	case "en":
 		return textsEn
+	case "ja":
+		return textsJa
 	case "zh-Hans":
 		return textsZhHans
 	}
@@ -358,6 +369,8 @@ func (msgs Messages) SortBy(column string) string {
 		switch lang {
 		case "", "en":
 			return "Sort by " + msgs.arg(column)
+		case "ja":
+			return column + "で並べ替え"
 		case "zh-Hans":
 			return "按" + column + "排序"
 		}
@@ -394,6 +407,8 @@ func (msgs Messages) DiffUnchangedLines(n int) string {
 				b.WriteString(" unchanged lines")
 			}
 			return b.String()
+		case "ja":
+			return "未変更の " + i18n.FormatNumber("ja", float64(n)) + " 行"
 		case "zh-Hans":
 			return i18n.FormatNumber("zh-Hans", float64(n)) + " 行未修改"
 		}
@@ -699,6 +714,8 @@ func (msgs Messages) CalendarMonth(d time.Time) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(i18n.FormatDate(msgs.dated("en"), d, i18n.DateOptions{Skeleton: "yMMMM"}))
+		case "ja":
+			return i18n.FormatDate(msgs.dated("ja"), d, i18n.DateOptions{Skeleton: "yMMMM"})
 		case "zh-Hans":
 			return i18n.FormatDate(msgs.dated("zh-Hans"), d, i18n.DateOptions{Skeleton: "yMMMM"})
 		}
@@ -726,6 +743,8 @@ func (msgs Messages) CalendarMonthName(d time.Time) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(i18n.FormatDate(msgs.dated("en"), d, i18n.DateOptions{Skeleton: "MMM"}))
+		case "ja":
+			return i18n.FormatDate(msgs.dated("ja"), d, i18n.DateOptions{Skeleton: "MMM"})
 		case "zh-Hans":
 			return i18n.FormatDate(msgs.dated("zh-Hans"), d, i18n.DateOptions{Skeleton: "MMM"})
 		}
@@ -753,6 +772,8 @@ func (msgs Messages) CalendarWeekday(d time.Time) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(i18n.FormatDate(msgs.dated("en"), d, i18n.DateOptions{Skeleton: "EEEEE"}))
+		case "ja":
+			return i18n.FormatDate(msgs.dated("ja"), d, i18n.DateOptions{Skeleton: "EEEEE"})
 		case "zh-Hans":
 			return i18n.FormatDate(msgs.dated("zh-Hans"), d, i18n.DateOptions{Skeleton: "EEEEE"})
 		}
@@ -780,6 +801,8 @@ func (msgs Messages) CalendarWeekdayName(d time.Time) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(i18n.FormatDate(msgs.dated("en"), d, i18n.DateOptions{Skeleton: "EEEE"}))
+		case "ja":
+			return i18n.FormatDate(msgs.dated("ja"), d, i18n.DateOptions{Skeleton: "EEEE"})
 		case "zh-Hans":
 			return i18n.FormatDate(msgs.dated("zh-Hans"), d, i18n.DateOptions{Skeleton: "EEEE"})
 		}
@@ -807,6 +830,8 @@ func (msgs Messages) CalendarDay(d time.Time) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(i18n.FormatDate(msgs.dated("en"), d, i18n.DateOptions{Skeleton: "yMMMMEEEEd"}))
+		case "ja":
+			return i18n.FormatDate(msgs.dated("ja"), d, i18n.DateOptions{Skeleton: "yMMMMEEEEd"})
 		case "zh-Hans":
 			return i18n.FormatDate(msgs.dated("zh-Hans"), d, i18n.DateOptions{Skeleton: "yMMMMEEEEd"})
 		}
@@ -861,6 +886,8 @@ func (msgs Messages) FlowLabel(nodes int, edges int) string {
 				b.WriteString(" edges")
 			}
 			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(nodes)) + " 個のノード、" + i18n.FormatNumber("ja", float64(edges)) + " 本のエッジ"
 		case "zh-Hans":
 			return i18n.FormatNumber("zh-Hans", float64(nodes)) + " 个节点，" + i18n.FormatNumber("zh-Hans", float64(edges)) + " 条边"
 		}
@@ -1092,6 +1119,8 @@ func (msgs Messages) RatingValue(value string, max_ int) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(value) + " of " + msgs.arg(i18n.FormatNumber("en", float64(max_))) + " stars"
+		case "ja":
+			return i18n.FormatNumber("ja", float64(max_)) + " つ星のうち " + value
 		case "zh-Hans":
 			return value + " 星（满分 " + i18n.FormatNumber("zh-Hans", float64(max_)) + " 星）"
 		}
@@ -1130,6 +1159,19 @@ func (msgs Messages) ListResults(n int) string {
 				default:
 					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(n))))
 					b.WriteString(" results")
+				}
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch {
+			case n == 0:
+				b.WriteString("結果なし")
+			default:
+				switch i18n.Cardinal("ja", float64(n)) {
+				default:
+					b.WriteString(i18n.FormatNumber("ja", float64(n)))
+					b.WriteString(" 件の結果")
 				}
 			}
 			return b.String()

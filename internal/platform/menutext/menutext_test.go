@@ -28,6 +28,23 @@ func TestLabel(t *testing.T) {
 		{lang: "zh-Hans", role: driver.MenuWindowMenu, want: "窗口"},
 		{lang: "zh-Hans", role: driver.MenuHelpMenu, want: "帮助"},
 		{lang: "zh-Hans", role: driver.MenuHelpMenu, label: "Hilfe", want: "Hilfe"},
+		{lang: "ja", role: driver.MenuAbout, app: "Neorio", want: "Neorioについて"},
+		{lang: "ja", role: driver.MenuHide, app: "Neorio", want: "Neorioを隠す"},
+		{lang: "ja", role: driver.MenuHideOthers, want: "ほかを隠す"},
+		{lang: "ja", role: driver.MenuShowAll, want: "すべてを表示"},
+		{lang: "ja", role: driver.MenuQuit, app: "Neorio", want: "Neorioを終了"},
+		{lang: "ja", role: driver.MenuUndo, want: "取り消す"},
+		{lang: "ja", role: driver.MenuRedo, want: "やり直す"},
+		{lang: "ja", role: driver.MenuCut, want: "カット"},
+		{lang: "ja", role: driver.MenuCopy, want: "コピー"},
+		{lang: "ja", role: driver.MenuPaste, want: "ペースト"},
+		{lang: "ja", role: driver.MenuSelectAll, want: "すべてを選択"},
+		{lang: "ja", role: driver.MenuMinimize, want: "しまう"},
+		{lang: "ja", role: driver.MenuZoom, want: "拡大/縮小"},
+		{lang: "ja", role: driver.MenuWindowMenu, want: "ウィンドウ"},
+		{lang: "ja", role: driver.MenuHelpMenu, want: "ヘルプ"},
+		{lang: "ja", role: driver.MenuServices, want: "サービス"},
+		{lang: "ja", role: driver.MenuBringAllToFront, want: "すべてを手前に移動"},
 	} {
 		e := driver.MenuEntry{Label: c.label, Role: c.role}
 		if got := Label(c.lang, &e, c.app); got != c.want {
@@ -44,8 +61,10 @@ func TestEveryRoleIsSaid(t *testing.T) {
 			t.Errorf("Label(en, %v) = %q, want %q", r, got, r.Label())
 		}
 		e.Label = r.Label()
-		if got := Label("zh-Hans", &e, ""); got == "" || got == r.Label() {
-			t.Errorf("Label(zh-Hans, %v) = %q, want a translation", r, got)
+		for _, lang := range []string{"ja", "zh-Hans"} {
+			if got := Label(lang, &e, ""); got == "" || got == r.Label() {
+				t.Errorf("Label(%s, %v) = %q, want a translation", lang, r, got)
+			}
 		}
 	}
 }

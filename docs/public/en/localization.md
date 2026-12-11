@@ -40,4 +40,4 @@ Any build takes `--nsgo-lang=en-XA` too.
 
 ## NSGo's own words
 
-NSGo's components are translated already. For another language, add a key naming the package, such as `github.com/nsgo-dev/nsgo/base/locales`, with its messages in your file. `nsgo` warns when a dependency lacks one of your languages; `i18n: { coverage: off }` in `nsgo.yaml` turns that off.
+NSGo's own catalogs ship English (`en`), Japanese (`ja`) and Simplified Chinese (`zh-Hans`). For another language, add a key naming the package, such as `github.com/nsgo-dev/nsgo/base/locales`, with its messages in your file. `nsgo` warns when a dependency lacks one of your languages; `i18n: { coverage: off }` in `nsgo.yaml` turns that off.

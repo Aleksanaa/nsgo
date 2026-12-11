@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -78,6 +78,12 @@ var textsEn = i18n.NewTexts("The app failedBuild failedCopyReload",
 		14, 12, 4, 6,
 	})
 
+// textsJa are the messages without arguments in ja.
+var textsJa = i18n.NewTexts("アプリの実行に失敗しましたビルドに失敗しましたコピー再読み込み",
+	[]uint16{
+		39, 30, 9, 15,
+	})
+
 // textsZhHans are the messages without arguments in zh-Hans.
 var textsZhHans = i18n.NewTexts("应用运行失败构建失败复制重新加载",
 	[]uint16{
@@ -90,6 +96,8 @@ func texts(lang string) *i18n.Texts {
 	switch lang {
 	case "en":
 		return textsEn
+	case "ja":
+		return textsJa
 	case "zh-Hans":
 		return textsZhHans
 	}

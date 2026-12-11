@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base/locales"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func TestSupplyConcurrent(t *testing.T) {
@@ -59,6 +62,49 @@ func TestSupplyConcurrent(t *testing.T) {
 		}
 		if got := msgs.DiffExpandAll(); got == "Expand all" {
 			t.Errorf("In(%q).DiffExpandAll() fell back to source after Supply", lang)
+		}
+	}
+}
+
+func TestJapaneseCatalogResolution(t *testing.T) {
+	i18n.SetApp(i18n.NewCatalog("en", "ja", "zh-Hans"))
+	defer i18n.SetApp(nil)
+
+	var (
+		sortBy, unchanged, expandAll, cmdPlaceholder string
+		flow, rating, resultsZero, resultsMany       string
+		smileys, eyeDropper                          string
+	)
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		sortBy = locales.SortBy(cx, "名前")
+		unchanged = locales.DiffUnchangedLines(cx, 5)
+		expandAll = locales.DiffExpandAll(cx)
+		cmdPlaceholder = locales.CommandSearchPlaceholder(cx)
+		flow = locales.FlowLabel(cx, 3, 2)
+		rating = locales.RatingValue(cx, "4.5", 5)
+		resultsZero = locales.ListResults(cx, 0)
+		resultsMany = locales.ListResults(cx, 12)
+		smileys = locales.EmojiCategorySmileys(cx)
+		eyeDropper = locales.ColorEyeDropper(cx)
+		return core.View{}
+	}, nsgotest.Environment(core.Environment{Locale: "ja-JP"}))
+
+	for _, c := range []struct {
+		name, got, want string
+	}{
+		{"SortBy", sortBy, "名前で並べ替え"},
+		{"DiffUnchangedLines", unchanged, "未変更の 5 行"},
+		{"DiffExpandAll", expandAll, "すべて展開"},
+		{"CommandSearchPlaceholder", cmdPlaceholder, "コマンドを検索…"},
+		{"FlowLabel", flow, "3 個のノード、2 本のエッジ"},
+		{"RatingValue", rating, "5 つ星のうち 4.5"},
+		{"ListResults(0)", resultsZero, "結果なし"},
+		{"ListResults(12)", resultsMany, "12 件の結果"},
+		{"EmojiCategorySmileys", smileys, "スマイリーと感情"},
+		{"ColorEyeDropper", eyeDropper, "画面から色を取得"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s in ja-JP = %q, want %q", c.name, c.got, c.want)
 		}
 	}
 }

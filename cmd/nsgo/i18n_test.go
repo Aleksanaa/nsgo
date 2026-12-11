@@ -144,10 +144,20 @@ extra: "Mehr"
 	}
 }
 
-// TestCatalogsUpToDate checks the code of NSGo's own catalogs against
-// what nsgo i18n writes.
+// TestCatalogsUpToDate checks the code of every built-in NSGo catalog against
+// what nsgo i18n writes and ensures none emit warnings.
 func TestCatalogsUpToDate(t *testing.T) {
-	for _, dir := range []string{"../../base/locales", "../../base/textview/locales", "../../desktop/locales"} {
+	dirs := []string{
+		"../../base/locales",
+		"../../base/terminal/locales",
+		"../../base/textview/locales",
+		"../../desktop/locales",
+		"../../internal/dev/locales",
+		"../../mobile/locales",
+		"../../ui/chat/locales",
+		"../../updater/locales",
+	}
+	for _, dir := range dirs {
 		source, app, ok := generatedCatalog(dir)
 		if !ok {
 			t.Errorf("%s: no generated catalog", dir)
@@ -158,6 +168,11 @@ func TestCatalogsUpToDate(t *testing.T) {
 		if err := ds.err(); err != nil {
 			t.Fatal(err)
 		}
+		for _, d := range ds {
+			if d.warn {
+				t.Errorf("%s: unexpected catalog warning: %s", dir, d)
+			}
+		}
 		code, err := c.generate()
 		if err != nil {
 			t.Fatal(err)
@@ -166,6 +181,41 @@ func TestCatalogsUpToDate(t *testing.T) {
 		if string(old) != string(code) {
 			t.Errorf("%s is out of date: run go generate ./...", filepath.Join(dir, genFile))
 		}
+	}
+}
+
+// TestNSGoCatalogsJapaneseZeroWarnings verifies that an app with en, ja and
+// zh-Hans catalogs runs catalog coverage checks across all built-in NSGo
+// packages without any "has no ja" or fallback warnings (#4073).
+func TestNSGoCatalogsJapaneseZeroWarnings(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":               "module example.com/jaapp\n",
+		"locales/en.yaml":      "title: Example\n",
+		"locales/ja.yaml":      "title: 例\n",
+		"locales/zh-Hans.yaml": "title: 示例\n",
+	})
+	p := &project{Dir: dir}
+	p.I18n.Dir, p.I18n.Source = filepath.Join(dir, "locales"), "en"
+	pkgs := []goPackage{
+		{importPath: "example.com/jaapp/locales", dir: filepath.Join(dir, "locales"), main: true},
+		{importPath: nsgoModule + "/base/locales", dir: "../../base/locales"},
+		{importPath: nsgoModule + "/base/terminal/locales", dir: "../../base/terminal/locales"},
+		{importPath: nsgoModule + "/base/textview/locales", dir: "../../base/textview/locales"},
+		{importPath: nsgoModule + "/desktop/locales", dir: "../../desktop/locales"},
+		{importPath: nsgoModule + "/internal/dev/locales", dir: "../../internal/dev/locales"},
+		{importPath: nsgoModule + "/mobile/locales", dir: "../../mobile/locales"},
+		{importPath: nsgoModule + "/ui/chat/locales", dir: "../../ui/chat/locales"},
+		{importPath: nsgoModule + "/updater/locales", dir: "../../updater/locales"},
+	}
+	var err error
+	out := captureStderr(t, func() { _, err = p.writeCatalogs(ctx, pkgs, false) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "has no ja") || strings.Contains(out, "falls back to en") || strings.Contains(out, "the app's catalogs can supply") {
+		t.Fatalf("unexpected coverage warning for en/ja/zh-Hans app:\n%s", out)
 	}
 }
 

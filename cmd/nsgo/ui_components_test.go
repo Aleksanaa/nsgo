@@ -277,13 +277,13 @@ func TestUISubpackageComponentsCopyIntoScratchModule(t *testing.T) {
 		"find.go",
 		"locales/catalog_gen.go",
 		"locales/en.yaml",
+		"locales/ja.yaml",
 		"locales/locales.go",
 		"locales/zh-Hans.yaml",
 		"native_test.go",
 		"nsgo-copy.yaml",
 		"reasoning.go",
 		"reasoning_test.go",
-		"tokeneditor.go",
 		"tokens_test.go",
 	}
 	if !slices.Equal(gotChatFiles, wantChatFiles) {

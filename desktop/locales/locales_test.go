@@ -34,15 +34,17 @@ func TestDesktopLocalesKeyCompleteness(t *testing.T) {
 	}
 
 	enKeys := readKeys("en.yaml")
-	zhKeys := readKeys("zh-Hans.yaml")
-	for k := range enKeys {
-		if !zhKeys[k] {
-			t.Errorf("desktop/locales/zh-Hans.yaml is missing key %q", k)
+	for _, lang := range []string{"ja", "zh-Hans"} {
+		keys := readKeys(lang + ".yaml")
+		for k := range enKeys {
+			if !keys[k] {
+				t.Errorf("desktop/locales/%s.yaml is missing key %q", lang, k)
+			}
 		}
-	}
-	for k := range zhKeys {
-		if !enKeys[k] {
-			t.Errorf("desktop/locales/zh-Hans.yaml has extra key %q not in en.yaml", k)
+		for k := range keys {
+			if !enKeys[k] {
+				t.Errorf("desktop/locales/%s.yaml has extra key %q not in en.yaml", lang, k)
+			}
 		}
 	}
 
@@ -51,9 +53,14 @@ func TestDesktopLocalesKeyCompleteness(t *testing.T) {
 		"keyEnter", "keyEscape", "keyTab", "keyBackspace",
 		"keyDelete", "keyHome", "keyEnd", "keyPageUp", "keyPageDown", "keySpace",
 	}
+	jaKeys := readKeys("ja.yaml")
+	zhKeys := readKeys("zh-Hans.yaml")
 	for _, k := range required {
 		if !enKeys[k] {
 			t.Errorf("desktop/locales/en.yaml is missing key %q", k)
+		}
+		if !jaKeys[k] {
+			t.Errorf("desktop/locales/ja.yaml is missing key %q", k)
 		}
 		if !zhKeys[k] {
 			t.Errorf("desktop/locales/zh-Hans.yaml is missing key %q", k)
@@ -107,9 +114,12 @@ func TestKeyLabelUsesDesktopLocales(t *testing.T) {
 		lang  string
 		want  string
 	}{
-		// Built-in English and Simplified Chinese.
+		// Built-in English, Japanese and Simplified Chinese.
 		{"space", core.OSMacOS, true, "en", "Space"},
 		{"space", core.OSWindows, false, "en", "Space"},
+		{"space", core.OSMacOS, true, "ja", "スペース"},
+		{"mod+space", core.OSMacOS, true, "ja-JP", "⌘スペース"},
+		{"enter", core.OSWindows, false, "ja", "Enter"},
 		{"space", core.OSMacOS, true, "zh-Hans", "空格"},
 		{"mod+space", core.OSMacOS, true, "zh-CN", "⌘空格"},
 		{"enter", core.OSWindows, false, "zh-Hans", "回车"},

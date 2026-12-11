@@ -18,7 +18,7 @@ const shareCatalog = nsgoModule + "/mobile/locales"
 // TestIOSShareStringsMatchMobileLocales checks them against mobile/locales/*.yaml.
 const shareCatalogSource = "en"
 
-var shareDefaultLanguages = []string{"en", "zh-Hans"}
+var shareDefaultLanguages = []string{"en", "ja", "zh-Hans"}
 
 var shareDefaultMessages = map[string]map[string]string{
 	"en": {
@@ -27,6 +27,13 @@ var shareDefaultMessages = map[string]map[string]string{
 		"shareTooLarge": "This is too much to share at once. Share fewer or smaller items.",
 		"shareDone":     "Done",
 		"shareCancel":   "Cancel",
+	},
+	"ja": {
+		"shareSaved":    "保存しました。続けるには{app}を開いてください。",
+		"shareFailed":   "{app}で受け取れませんでした。もう一度共有してみてください。",
+		"shareTooLarge": "一度に共有する内容が多すぎます。項目を減らすか、サイズを小さくして共有してください。",
+		"shareDone":     "完了",
+		"shareCancel":   "キャンセル",
 	},
 	"zh-Hans": {
 		"shareSaved":    "已保存。打开{app}即可继续。",

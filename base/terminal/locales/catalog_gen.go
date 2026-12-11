@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -112,6 +112,13 @@ var textsEn = i18n.NewTexts("[Process exited][Disconnected]EscTabCtrlAltLeft arr
 		10, 5,
 	})
 
+// textsJa are the messages without arguments in ja.
+var textsJa = i18n.NewTexts("[プロセスが完了しました][接続が解除されました]EscTabCtrlAlt左矢印右矢印上矢印下矢印HomeEndページアップページダウンコピーペーストすべてを選択クリア",
+	[]uint16{
+		35, 32, 3, 3, 4, 3, 9, 9, 9, 9, 4, 3, 18, 18, 9, 12,
+		18, 9,
+	})
+
 // textsZhHans are the messages without arguments in zh-Hans.
 var textsZhHans = i18n.NewTexts("[进程已退出][连接已断开]EscTabCtrlAlt左方向键右方向键上方向键下方向键HomeEnd向上翻页向下翻页复制粘贴全选清空",
 	[]uint16{
@@ -125,6 +132,8 @@ func texts(lang string) *i18n.Texts {
 	switch lang {
 	case "en":
 		return textsEn
+	case "ja":
+		return textsJa
 	case "zh-Hans":
 		return textsZhHans
 	}
@@ -248,6 +257,8 @@ func (msgs Messages) ProcessExitedWithCode(code int) string {
 		switch lang {
 		case "", "en":
 			return "[Process exited with code " + msgs.arg(i18n.FormatNumber("en", float64(code))) + "]"
+		case "ja":
+			return "[プロセスが終了コード " + i18n.FormatNumber("ja", float64(code)) + " で終了しました]"
 		case "zh-Hans":
 			return "[进程已退出，退出码 " + i18n.FormatNumber("zh-Hans", float64(code)) + "]"
 		}

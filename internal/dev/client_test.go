@@ -88,7 +88,7 @@ func TestDevClientStartsDevToolsOnceBeforeTheGraph(t *testing.T) {
 
 // The overlay's title and buttons are the dev client's catalog's, in the language the app shows: nsgo dev -lang zh-Hans's, as a device's set to Chinese.
 func TestDevOverlayUsesCatalogLanguage(t *testing.T) {
-	appSpeaks(t, "en", "zh-Hans")
+	appSpeaks(t, "en", "ja", "zh-Hans")
 	for _, tc := range []struct {
 		locale string
 		kind   devFailureKind
@@ -96,6 +96,8 @@ func TestDevOverlayUsesCatalogLanguage(t *testing.T) {
 	}{
 		{"en-US", devAppFailed, []string{"The app failed", "Copy", "Reload"}},
 		{"en-US", devBuildFailed, []string{"Build failed", "Copy", "Reload"}},
+		{"ja-JP", devAppFailed, []string{"アプリの実行に失敗しました", "コピー", "再読み込み"}},
+		{"ja", devBuildFailed, []string{"ビルドに失敗しました", "コピー", "再読み込み"}},
 		{"zh-CN", devAppFailed, []string{"应用运行失败", "复制", "重新加载"}},
 		{"zh-Hans", devBuildFailed, []string{"构建失败", "复制", "重新加载"}},
 	} {

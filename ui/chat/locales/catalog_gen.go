@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -103,6 +103,12 @@ var textsEn = i18n.NewTexts("CopyCopiedRetryEditThinking…ThoughtsWorkedFindPre
 		4, 6, 5, 4, 11, 8, 6, 4, 8, 4, 5, 10,
 	})
 
+// textsJa are the messages without arguments in ja.
+var textsJa = i18n.NewTexts("コピーコピー済み再試行編集思考中…思考プロセス作業内容検索前へ次へ閉じる結果なし",
+	[]uint16{
+		9, 15, 9, 6, 12, 18, 12, 6, 6, 6, 9, 12,
+	})
+
 // textsZhHans are the messages without arguments in zh-Hans.
 var textsZhHans = i18n.NewTexts("拷贝已拷贝重试编辑思考中…思考过程工作过程查找上一个下一个关闭无结果",
 	[]uint16{
@@ -115,6 +121,8 @@ func texts(lang string) *i18n.Texts {
 	switch lang {
 	case "en":
 		return textsEn
+	case "ja":
+		return textsJa
 	case "zh-Hans":
 		return textsZhHans
 	}
@@ -269,6 +277,8 @@ func (msgs Messages) Thinking(seconds int) string {
 		switch lang {
 		case "", "en":
 			return "Thinking… " + msgs.arg(i18n.FormatNumber("en", float64(seconds))) + " s"
+		case "ja":
+			return "思考中… " + i18n.FormatNumber("ja", float64(seconds)) + " 秒"
 		case "zh-Hans":
 			return "思考中… " + i18n.FormatNumber("zh-Hans", float64(seconds)) + " 秒"
 		}
@@ -296,6 +306,8 @@ func (msgs Messages) ThoughtFor(seconds int) string {
 		switch lang {
 		case "", "en":
 			return "Thought for " + msgs.arg(i18n.FormatNumber("en", float64(seconds))) + " s"
+		case "ja":
+			return i18n.FormatNumber("ja", float64(seconds)) + " 秒間思考しました"
 		case "zh-Hans":
 			return "思考了 " + i18n.FormatNumber("zh-Hans", float64(seconds)) + " 秒"
 		}
@@ -395,6 +407,8 @@ func (msgs Messages) Matches(selected int, count int) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(i18n.FormatNumber("en", float64(selected))) + " of " + msgs.arg(i18n.FormatNumber("en", float64(count)))
+		case "ja":
+			return i18n.FormatNumber("ja", float64(selected)) + " / " + i18n.FormatNumber("ja", float64(count))
 		case "zh-Hans":
 			return i18n.FormatNumber("zh-Hans", float64(selected)) + " / " + i18n.FormatNumber("zh-Hans", float64(count))
 		}

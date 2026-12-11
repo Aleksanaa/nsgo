@@ -1,0 +1,4 @@
+appFailed: "アプリの実行に失敗しました"
+buildFailed: "ビルドに失敗しました"
+copy: "コピー"
+reload: "再読み込み"

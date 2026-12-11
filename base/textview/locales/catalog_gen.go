@@ -13,8 +13,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
 
 // Messages say the messages in one language, their times in the hour
 // cycle hc the user set; with mark, the source's with their arguments
@@ -80,6 +80,12 @@ var textsEn = i18n.NewTexts("NoteTipImportantWarningCaution",
 		4, 3, 9, 7, 7,
 	})
 
+// textsJa are the messages without arguments in ja.
+var textsJa = i18n.NewTexts("注記ヒント重要警告注意",
+	[]uint16{
+		6, 9, 6, 6, 6,
+	})
+
 // textsZhHans are the messages without arguments in zh-Hans.
 var textsZhHans = i18n.NewTexts("备注提示重要警告注意",
 	[]uint16{
@@ -92,6 +98,8 @@ func texts(lang string) *i18n.Texts {
 	switch lang {
 	case "en":
 		return textsEn
+	case "ja":
+		return textsJa
 	case "zh-Hans":
 		return textsZhHans
 	}

@@ -1,0 +1,6 @@
+tabBadgeNew: 新着
+shareSaved: "保存しました。続けるには{app}を開いてください。"
+shareFailed: "{app}で受け取れませんでした。もう一度共有してみてください。"
+shareTooLarge: "一度に共有する内容が多すぎます。項目を減らすか、サイズを小さくして共有してください。"
+shareDone: 完了
+shareCancel: キャンセル
