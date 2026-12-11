@@ -67,6 +67,7 @@ var (
 	cgColorCreateSRGB          func(r, g, b, a float64) uintptr
 	keyCallBacks, valueCBs     uintptr
 	cfArrayCreate              func(alloc uintptr, values *uintptr, n int, cb uintptr) uintptr
+	cfDataCreate               func(alloc uintptr, bytes *byte, n int) uintptr
 	arrayCallBacks             uintptr
 	contentsFormatRGBA8        uintptr
 )
@@ -161,6 +162,7 @@ func init() {
 	keyCallBacks = symbol(cf, "kCFTypeDictionaryKeyCallBacks")
 	valueCBs = symbol(cf, "kCFTypeDictionaryValueCallBacks")
 	purego.RegisterLibFunc(&cfArrayCreate, cf, "CFArrayCreate")
+	purego.RegisterLibFunc(&cfDataCreate, cf, "CFDataCreate")
 	arrayCallBacks = symbol(cf, "kCFTypeArrayCallBacks")
 	purego.RegisterLibFunc(&cgColorCreateSRGB, cg, "CGColorCreateSRGB")
 	loadText(cf, cg)

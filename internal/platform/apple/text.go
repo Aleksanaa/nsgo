@@ -41,6 +41,8 @@ var (
 	ctFontGetAscent               func(uintptr) float64
 	ctFontGetDescent              func(uintptr) float64
 	ctFontGetLeading              func(uintptr) float64
+	ctFontGetSymbolicTraits       func(uintptr) uint32
+	ctFontGetMatrix               func(uintptr) affine
 	ctParagraphStyleCreate        func(settings unsafe.Pointer, n uintptr) uintptr
 	ctFramesetterCreate           func(str uintptr) uintptr
 	ctFramesetterSuggestSize      func(fs uintptr, loc, length int, attrs uintptr, width, height float64, fit uintptr) CGSize
@@ -80,11 +82,13 @@ var (
 	attrFeatureSettings, attrFeatureTag, attrFeatureValue       uintptr
 	attrVariation                                               uintptr
 	attrCascadeList, attrFamilyName, attrWidth, attrLanguage    uintptr
+	attrMatrix                                                  uintptr
 	attrHidden, attrTruncToken, hiddenAttrVal                   uintptr
+	syntheticObliqueData                                        uintptr
 
 	ctFontDescriptorCreateWithAttrs func(attrs uintptr) uintptr
 	ctFontDescriptorCopyAttr        func(desc, attr uintptr) uintptr
-	ctFontCreateCopyWithAttrs       func(font uintptr, size float64, matrix, desc uintptr) uintptr
+	ctFontCreateCopyWithAttrs       func(font uintptr, size float64, matrix *affine, desc uintptr) uintptr
 )
 
 // A CFRange or CGSize argument above is declared as its two fields: both
@@ -118,6 +122,8 @@ func loadText(cf, cg uintptr) {
 	reg(&ctFontGetAscent, ct, "CTFontGetAscent")
 	reg(&ctFontGetDescent, ct, "CTFontGetDescent")
 	reg(&ctFontGetLeading, ct, "CTFontGetLeading")
+	reg(&ctFontGetSymbolicTraits, ct, "CTFontGetSymbolicTraits")
+	reg(&ctFontGetMatrix, ct, "CTFontGetMatrix")
 	reg(&ctParagraphStyleCreate, ct, "CTParagraphStyleCreate")
 	registerSyscall(&ctFramesetterCreate, ct, "CTFramesetterCreateWithAttributedString")
 	reg(&ctFramesetterSuggestSize, ct, "CTFramesetterSuggestFrameSizeWithConstraints")
@@ -166,11 +172,13 @@ func loadText(cf, cg uintptr) {
 	attrFamilyName = constant(ct, "kCTFontFamilyNameAttribute")
 	attrWidth = constant(ct, "kCTFontWidthTrait")
 	attrLanguage = constant(ct, "kCTLanguageAttributeName")
+	attrMatrix = constant(ct, "kCTFontMatrixAttribute")
 	attrFeatureTag = constant(ct, "kCTFontOpenTypeFeatureTag")
 	attrFeatureValue = constant(ct, "kCTFontOpenTypeFeatureValue")
 	attrHidden = CFString("NSGoHidden")
 	attrTruncToken = CFString("NSGoTruncToken")
 	hiddenAttrVal = int32Number(1)
+	syntheticObliqueData = cfDataCreate(0, (*byte)(unsafe.Pointer(&syntheticObliqueMatrix)), int(unsafe.Sizeof(syntheticObliqueMatrix)))
 	reg(&ctFontDescriptorCreateWithAttrs, ct, "CTFontDescriptorCreateWithAttributes")
 	reg(&ctFontDescriptorCopyAttr, ct, "CTFontDescriptorCopyAttribute")
 	reg(&ctFontCreateCopyWithAttrs, ct, "CTFontCreateCopyWithAttributes")
@@ -179,6 +187,14 @@ func loadText(cf, cg uintptr) {
 
 // CoreText weights of CSS's 100 to 900, from UIFontWeight.
 var weights = [...]float64{-0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62}
+
+const ctFontItalicTrait uint32 = 1 << 0
+
+// syntheticObliqueMatrix shears upright glyphs right by 14 degrees
+// (CSS Fonts 4's default oblique angle, matching WebKit/Skia) when a font
+// family lacks a native italic face, since CoreText does not synthesize
+// oblique glyphs on its own.
+var syntheticObliqueMatrix = affine{A: 1, C: math.Tan(14 * math.Pi / 180), D: 1}
 
 // fontKey identifies a font by everything that chooses one. A table
 // of numbers has two or three of these for the whole screen, and asks for
@@ -318,7 +334,7 @@ func withVariationsAndFeatures(font uintptr, axes []driver.FontAxis, features []
 	}
 	attrs := dictionary(keys, values)
 	desc := ctFontDescriptorCreateWithAttrs(attrs)
-	out := ctFontCreateCopyWithAttrs(font, 0, 0, desc)
+	out := ctFontCreateCopyWithAttrs(font, 0, nil, desc)
 	for _, ref := range append(owned, attrs, desc, font) {
 		Release(ref)
 	}
@@ -351,30 +367,49 @@ func listedFont(f driver.Font) uintptr {
 	list := cfArray(descriptors)
 	attrs := dictionary([]uintptr{attrCascadeList}, []uintptr{list})
 	desc := ctFontDescriptorCreateWithAttrs(attrs)
-	out := ctFontCreateCopyWithAttrs(first, 0, 0, desc)
+	out := ctFontCreateCopyWithAttrs(first, 0, nil, desc)
 	for _, ref := range append(descriptors, list, attrs, desc, first) {
 		Release(ref)
 	}
 	return out
 }
 
-// styledCascade returns a new cascade list of cascade's families with traits, the weight and slant asked for: listedFont's entries name the regular faces they were made from, which CoreText would otherwise use for every character the first family lacks.
-func styledCascade(cascade, traits uintptr) uintptr {
+// styledCascade returns a new cascade list of cascade's families with traits,
+// the weight and slant asked for: listedFont's entries name the regular faces
+// they were made from, which CoreText would otherwise use for every character
+// the first family lacks. When synthesizeOblique is true (an italic request
+// whose primary face is natively italic and keeps an identity matrix), fallback
+// entries lacking a native italic face take syntheticObliqueMatrix on their
+// descriptor.
+func styledCascade(cascade, traits uintptr, synthesizeOblique bool, size driver.Points) uintptr {
 	descriptors := make([]uintptr, cfArrayGetCount(cascade))
 	for i := range descriptors {
 		old := cfArrayGetValueAtIndex(cascade, i)
 		family := ctFontDescriptorCopyAttr(old, attrFamilyName)
-		var attrs uintptr
+		var attrs, d uintptr
 		if family == 0 || strings.HasPrefix(GoString(objc.ID(family)), ".") {
 			// The system's UI fonts take the traits onto their own descriptor, as buildFace does.
 			attrs = dictionary([]uintptr{attrTraits}, []uintptr{traits})
-			descriptors[i] = ctFontDescriptorCopyAttrs(old, attrs)
+			d = ctFontDescriptorCopyAttrs(old, attrs)
 		} else {
 			attrs = dictionary([]uintptr{attrFamilyName, attrTraits}, []uintptr{family, traits})
-			descriptors[i] = ctFontDescriptorCreateWithAttrs(attrs)
+			d = ctFontDescriptorCreateWithAttrs(attrs)
 		}
 		Release(attrs)
 		Release(family)
+		if synthesizeOblique && d != 0 {
+			probe := ctFontCreateWithDescriptor(d, float64(size), 0)
+			needsOblique := probe != 0 && (ctFontGetSymbolicTraits(probe)&ctFontItalicTrait) == 0
+			Release(probe)
+			if needsOblique {
+				matAttrs := dictionary([]uintptr{attrMatrix}, []uintptr{syntheticObliqueData})
+				slanted := ctFontDescriptorCopyAttrs(d, matAttrs)
+				Release(matAttrs)
+				Release(d)
+				d = slanted
+			}
+		}
+		descriptors[i] = d
 	}
 	list := cfArray(descriptors)
 	for _, descriptor := range descriptors {
@@ -440,41 +475,57 @@ func buildFace(f driver.Font) uintptr {
 	weight := float64Number(weights[i])
 	var symbolic int32
 	if f.Italic {
-		const italicTrait = 1 << 0
-		symbolic = italicTrait
+		symbolic = int32(ctFontItalicTrait)
 	}
 	sym := int32Number(symbolic)
 	width := float64Number(0)
 	traits := dictionary([]uintptr{attrWeight, attrSymbolic, attrWidth}, []uintptr{weight, sym, width})
 	desc := ctFontCopyFontDescriptor(base)
 	family := ctFontCopyFamilyName(base)
-	// A list's later families take the weight and slant too.
-	var cascade uintptr
-	if list := ctFontDescriptorCopyAttr(desc, attrCascadeList); list != 0 {
-		cascade = styledCascade(list, traits)
-		Release(list)
-	}
-	var styled, attrs uintptr
+	var primaryDesc, primaryAttrs uintptr
 	if strings.HasPrefix(GoString(objc.ID(family)), ".") {
 		// The system's UI fonts take the traits onto their own descriptor.
-		keys, values := []uintptr{attrTraits}, []uintptr{traits}
-		if cascade != 0 {
-			keys, values = append(keys, attrCascadeList), append(values, cascade)
-		}
-		attrs = dictionary(keys, values)
-		styled = ctFontDescriptorCopyAttrs(desc, attrs)
+		primaryAttrs = dictionary([]uintptr{attrTraits}, []uintptr{traits})
+		primaryDesc = ctFontDescriptorCopyAttrs(desc, primaryAttrs)
 	} else {
 		// A named face's descriptor keeps its face over the traits, so the
-		// face is matched in its family, its fallbacks kept.
-		keys, values := []uintptr{attrFamilyName, attrTraits}, []uintptr{family, traits}
-		if cascade != 0 {
-			keys, values = append(keys, attrCascadeList), append(values, cascade)
-		}
-		attrs = dictionary(keys, values)
-		styled = ctFontDescriptorCreateWithAttrs(attrs)
+		// face is matched in its family.
+		primaryAttrs = dictionary([]uintptr{attrFamilyName, attrTraits}, []uintptr{family, traits})
+		primaryDesc = ctFontDescriptorCreateWithAttrs(primaryAttrs)
 	}
-	font := ctFontCreateWithDescriptor(styled, float64(f.Size), 0)
-	for _, ref := range []uintptr{weight, sym, width, traits, family, cascade, attrs, desc, styled, base} {
+	font := ctFontCreateWithDescriptor(primaryDesc, float64(f.Size), 0)
+	primarySlanted := font != 0 && f.Italic && (ctFontGetSymbolicTraits(font)&ctFontItalicTrait) == 0
+	// A list's later families take the weight and slant too.
+	var cascade, cascadeAttrs, cascadeDesc uintptr
+	if list := ctFontDescriptorCopyAttr(desc, attrCascadeList); list != 0 {
+		cascadeTraits := traits
+		var uprightSym, uprightTraits uintptr
+		if primarySlanted {
+			// CoreText applies a non-identity primary font matrix onto every
+			// cascaded fallback run, ignoring per-descriptor matrices. Request
+			// upright faces for fallback families so families with a native
+			// italic face are not double-slanted.
+			uprightSym = int32Number(0)
+			uprightTraits = dictionary([]uintptr{attrWeight, attrSymbolic, attrWidth}, []uintptr{weight, uprightSym, width})
+			cascadeTraits = uprightTraits
+		}
+		cascade = styledCascade(list, cascadeTraits, f.Italic && !primarySlanted, f.Size)
+		Release(list)
+		Release(uprightTraits)
+		Release(uprightSym)
+		cascadeAttrs = dictionary([]uintptr{attrCascadeList}, []uintptr{cascade})
+		cascadeDesc = ctFontDescriptorCreateWithAttrs(cascadeAttrs)
+	}
+	if font != 0 && (primarySlanted || cascadeDesc != 0) {
+		var matrix *affine
+		if primarySlanted {
+			matrix = &syntheticObliqueMatrix
+		}
+		styled := ctFontCreateCopyWithAttrs(font, 0, matrix, cascadeDesc)
+		Release(font)
+		font = styled
+	}
+	for _, ref := range []uintptr{weight, sym, width, traits, family, primaryAttrs, primaryDesc, cascade, cascadeAttrs, cascadeDesc, desc, base} {
 		Release(ref)
 	}
 	return font

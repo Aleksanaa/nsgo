@@ -23,7 +23,6 @@ import (
 )
 
 var (
-	cfDataCreate                    func(alloc uintptr, bytes *byte, n int) uintptr
 	cfDictionaryGetValue            func(dict, key uintptr) uintptr
 	cfNumberGetValue                func(num uintptr, kind int, value unsafe.Pointer) bool
 	cgImageGetWidth                 func(uintptr) int
@@ -70,7 +69,6 @@ var (
 
 func loadImage(cf, cg uintptr) {
 	reg := purego.RegisterLibFunc
-	reg(&cfDataCreate, cf, "CFDataCreate")
 	reg(&cfDictionaryGetValue, cf, "CFDictionaryGetValue")
 	reg(&cfNumberGetValue, cf, "CFNumberGetValue")
 	reg(&cgImageGetWidth, cg, "CGImageGetWidth")
