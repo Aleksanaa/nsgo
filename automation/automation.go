@@ -1,4 +1,7 @@
 // Package automation exposes tools and read-only resources from a Go app or library to nsgo mcp.
+//
+// Experimental: this package's API may change without a deprecation window
+// while the MCP automation surface settles (see api-stability.yaml).
 package automation
 
 import (

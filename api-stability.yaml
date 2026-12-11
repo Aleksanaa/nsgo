@@ -1,0 +1,69 @@
+# Public API stability tiers for github.com/nsgo-dev/nsgo.
+# Every non-internal library package in this module must appear here.
+# See docs/architecture/api-stability.md for tier guarantees, deprecation rules,
+# and how tools/apidiff validates breaking changes against changelog.d/.
+version: 1
+packages:
+  ".": stable
+  apple: stable
+  attest: stable
+  attest/appattest: stable
+  audio: stable
+  audio/sequence: stable
+  audio/stream: stable
+  automation: experimental
+  base: stable
+  base/camera: stable
+  base/commitgraph: stable
+  base/datatable: stable
+  base/diff: stable
+  base/dock: stable
+  base/dragdrop: stable
+  base/editor: stable
+  base/flow: stable
+  base/locales: stable
+  base/plot: stable
+  base/richeditor: stable
+  base/terminal: stable
+  base/terminal/locales: stable
+  base/textview: stable
+  base/textview/highlight: stable
+  base/textview/locales: stable
+  base/toast: stable
+  cloud: stable
+  core: stable
+  desktop: stable
+  desktop/locales: stable
+  gamepad: stable
+  gameservices: stable
+  gameservices/verify: stable
+  gpu: experimental
+  gpu/headless: experimental
+  i18n: stable
+  icons/lucide: stable
+  keyboard: experimental
+  microphone: stable
+  miniprogram: experimental
+  mobile: stable
+  mobile/locales: stable
+  nativeext: experimental
+  nsgotest: stable
+  project: stable
+  screencapture: experimental
+  targets: stable
+  toolplugin: stable
+  ui: stable
+  ui/chat: stable
+  ui/chat/locales: stable
+  ui/commitgraph: stable
+  ui/diff: stable
+  ui/editor: stable
+  ui/filepicker: stable
+  ui/flow: stable
+  ui/richeditor: stable
+  ui/terminal: stable
+  updater: stable
+  updater/locales: stable
+  updater/updatekey: stable
+  web: stable
+  widget: stable

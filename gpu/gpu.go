@@ -5,6 +5,9 @@
 // BindGroupLayout, BindGroup, Pipeline) are scoped to a *core.Scope and
 // released automatically on disposal. Per-frame command recording submits
 // directly to the platform render thread with zero UI view-tree commits.
+//
+// Experimental: this package's API may change without a deprecation window
+// while multi-backend 3D rendering support settles (see api-stability.yaml).
 package gpu
 
 import (

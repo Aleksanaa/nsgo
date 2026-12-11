@@ -7,6 +7,9 @@
 // host API table only and do not sandbox OS calls. Trust roots, integrity
 // policy, user consent, and application-specific permissions remain the host
 // application's responsibility.
+//
+// Experimental: this package's API may change without a deprecation window
+// while desktop native extension support settles (see api-stability.yaml).
 package nativeext
 
 import (

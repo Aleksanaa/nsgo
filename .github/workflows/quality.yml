@@ -1,6 +1,6 @@
 name: Repository quality
 
-# Checks workflows, dependencies and backend duplication in the merge queue, which gates every change on them, and by hand. A pull request runs none of its jobs, so it takes no runner the organization's repositories share; it still starts the workflow, as the required check Workflow validation would otherwise never report and the pull request could not reach the queue, while a skipped job counts as passed. pr-triage.yml warns about the Android runtime's binaries.
+# Checks workflows, dependencies, backend duplication and public API stability in the merge queue, which gates every change on them, and by hand. A pull request runs none of its jobs, so it takes no runner the organization's repositories share; it still starts the workflow, as the required check Workflow validation would otherwise never report and the pull request could not reach the queue, while a skipped job counts as passed. pr-triage.yml warns about the Android runtime's binaries.
 
 on:
   pull_request:
@@ -59,6 +59,27 @@ jobs:
         env:
           NSGO_PLATFORM_DUPLICATES_BASE: ${{ github.event.merge_group.base_sha }}
         run: go tool nsgo test -run '^TestPlatformFunctionDuplicates$' ./internal/moduletest
+
+  api-diff:
+    name: Public API stability
+    # It compares the merge group with its base, the whole batch's change.
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the merge group's base
+        env:
+          BASE: ${{ github.event.merge_group.base_sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE"
+      - name: Set up Go
+        uses: ./.github/actions/setup-go
+      - name: Check public API stability and breaking changelog entries
+        env:
+          NSGO_APIDIFF_BASE: ${{ github.event.merge_group.base_sha }}
+        run: go tool nsgo test -run '^TestRepositoryAPIDiff$' ./tools/apidiff
 
   dependencies:
     name: Dependency review

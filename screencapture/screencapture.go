@@ -11,6 +11,9 @@
 // Other targets report ErrUnsupported until their platform capture backends
 // land. Headless tests drive the package through nsgotest's fake screen
 // capture backend.
+//
+// Experimental: this package's API may change without a deprecation window
+// while cross-platform screen capture support settles (see api-stability.yaml).
 package screencapture
 
 import (

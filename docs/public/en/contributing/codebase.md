@@ -22,7 +22,7 @@ NSGo is one Go module. Apps import its packages from the top; each platform's ba
 | `cmd/nsgo` | The `nsgo` tool |
 | `examples/` | The gallery and other apps |
 
-Packages import only downward; `internal/moduletest/layering_test.go` checks it.
+Packages import only downward; `internal/moduletest/layering_test.go` checks it. Every public library package's stability tier (`stable` or `experimental`) is declared in [`api-stability.yaml`](https://github.com/nsgo-dev/nsgo/blob/main/api-stability.yaml) ([API stability](https://github.com/nsgo-dev/nsgo/blob/main/docs/architecture/api-stability.md)).
 
 ## Design documents
 

@@ -13,6 +13,9 @@
 //
 // Other targets (Windows, Android, HarmonyOS, Web, tvOS, watchOS and terminal
 // builds) return ErrUnsupported from nsgo.RunKeyboard.
+//
+// Experimental: this package's API may change without a deprecation window
+// while cross-platform keyboard extension support settles (see api-stability.yaml).
 package keyboard
 
 import (
