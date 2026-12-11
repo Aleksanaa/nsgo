@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 
@@ -232,9 +231,7 @@ func (e *ed) gutter() core.Node {
 						if folded() {
 							return "›"
 						}
-						if _, ok := slices.BinarySearchFunc(e.st.foldCandidates(), l, func(f foldRange, line int) int {
-							return cmp.Compare(f.start, line)
-						}); ok {
+						if e.st.canFoldLine(l) {
 							return "⌄"
 						}
 						return ""
@@ -326,6 +323,17 @@ func (e *ed) textArea() core.Node {
 		e.layer(func() []rect { return e.selectionRects() }),
 		e.layer(func() []rect { return e.bracketRects() }),
 		core.Each(e.textRows, func(r int) int { return r }, func(cx *core.Scope, row func() int, _ func() int) core.Node {
+			key := row()
+			rev := core.NewSignal(cx, 0)
+			if e.rowRevs == nil {
+				e.rowRevs = make(map[int]*core.Signal[int], 128)
+			}
+			e.rowRevs[key] = rev
+			cx.Cleanup(func() {
+				if e.rowRevs[key] == rev {
+					delete(e.rowRevs, key)
+				}
+			})
 			return core.View{
 				Class: c.Line,
 				StyleFunc: func() core.Style {
@@ -336,8 +344,11 @@ func (e *ed) textArea() core.Node {
 						Top: core.Pt(core.Points(e.rowTop(r))), Height: core.Pt(core.Points(e.rowHeight(r)))}, s().Line)
 				},
 				Children: []core.Node{core.Text{
-					MaxLines:  1,
-					SpansFunc: func() []core.Span { return e.rowSpans(row()) },
+					MaxLines: 1,
+					SpansFunc: func() []core.Span {
+						rev.Get()
+						return e.rowSpans(row())
+					},
 					StyleFunc: func() core.Style {
 						e.textRev.Get()
 						e.marksRev.Get()
@@ -509,7 +520,7 @@ func (e *ed) lineRects() []rect {
 }
 
 func (e *ed) matchRects() []rect {
-	e.marksRev.Get()
+	e.matchRev.Get()
 	e.selRev.Get()
 	if len(e.matches) == 0 || e.st.disp.count() == 0 {
 		return nil

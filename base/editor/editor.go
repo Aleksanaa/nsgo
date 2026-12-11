@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -29,6 +30,9 @@ const (
 	// inlineDelay is how long typing pauses before an inline completion
 	// is asked for.
 	inlineDelay = 300 * time.Millisecond
+	// searchDebounce is how long typing pauses on large files before a full
+	// background search restarts when incremental match patching cannot apply.
+	searchDebounce = 50 * time.Millisecond
 	// edgeInner is how far inside the viewport's edges a drag starts
 	// scrolling; edgeTick how often it scrolls, from edgeMin to edgeMax
 	// points a tick over edgeRamp points past the edge.
@@ -66,35 +70,43 @@ type ed struct {
 	looks *core.Memo[*Styles]
 	st    *state
 	hl    *highlighter
-	// textRev counts changes of the text or its layout, selRev of the
-	// selections, hlRev of highlighting, marksRev of diagnostics,
-	// decorations and matches, compRev of the completion list.
-	textRev, selRev, hlRev, marksRev, compRev *core.Signal[int]
-	scrollX, scrollY                          *core.Signal[core.Points]
-	viewport                                  *core.Signal[core.Size]
-	focused                                   *core.Signal[bool]
-	composing                                 *core.Signal[string]
-	sink                                      *core.Signal[string]
-	typed                                     string // the sink's text the editor has
-	link                                      *core.Signal[span]
-	hasLink                                   *core.Signal[bool]
-	sinkRef, vs, hs, box                      *core.Ref
-	win                                       *window.Rows
-	font                                      core.Font
-	charW, lh                                 float32
-	widest                                    int
-	widestPx                                  float32
-	// The last text OnChange reported, to know its echo.
-	reported string
-	langName string
+	// textRev counts structural text or layout changes, editRev counts any
+	// text edit (for background highlighting), selRev counts selection changes,
+	// hlRev counts highlighting results, marksRev counts diagnostics and
+	// decorations, matchRev counts search matches, and compRev counts the
+	// completion list. rowRevs invalidates only edited mounted rows on
+	// row-local edits.
+	textRev, editRev, selRev, hlRev, marksRev, matchRev, compRev *core.Signal[int]
+	rowRevs                                                      map[int]*core.Signal[int]
+	scrollX, scrollY                                             *core.Signal[core.Points]
+	viewport                                                     *core.Signal[core.Size]
+	focused                                                      *core.Signal[bool]
+	composing                                                    *core.Signal[string]
+	sink                                                         *core.Signal[string]
+	typed                                                        string // the sink's text the editor has
+	link                                                         *core.Signal[span]
+	hasLink                                                      *core.Signal[bool]
+	sinkRef, vs, hs, box                                         *core.Ref
+	win                                                          *window.Rows
+	font                                                         core.Font
+	charW, lh                                                    float32
+	widest                                                       int
+	widestPx                                                     float32
+	// The last text OnChange/Value synced, to know its echo when Value != nil.
+	reported        string
+	reportedVersion int
+	langName        string
 	// Search.
-	search Search
-	re     *regexp.Regexp
-	// searchErr is why the search's query is no expression.
-	searchErr string
-	matches   []span
-	scope     []span
-	marks     []mark
+	search         Search
+	re             *regexp.Regexp
+	searchErr      string
+	matches        []span
+	scope          []span
+	searchGen      int
+	searchCancel   *atomic.Bool
+	searchStop     func() bool
+	searchComplete bool
+	marks          []mark
 	// strip says the gutter holds its strip of marks, hasShapes that a
 	// decoration hides or replaces its inline range, hasInlays that one
 	// has an Inlay.
@@ -106,13 +118,13 @@ type ed struct {
 	inlayText  map[inlayKey]float32
 	inlayFixes map[inlayKey]inlayFix
 	// Variable row geometry: block decorations, per-line font/height metrics,
-	// measured block heights and prefix-sum row tops (nil while uniform).
+	// measured block heights and chunked prefix-sum row tops (nil while uniform).
 	blocks      []blockSpec
 	blockH      map[*Decoration]float32
 	blockPosH   map[blockPosKey]float32
 	lineMetrics map[int]lineMetric
 	fontWidths  []fontWidthEntry
-	tops        []float32
+	tops        *rowGeo
 	uniform     bool
 	comp        completion
 	compSel     int
@@ -152,18 +164,22 @@ type ed struct {
 
 func newEd(cx *core.Scope, p Editor) *ed {
 	text := p.DefaultValue
+	reported := ""
 	if p.Value != nil {
 		text = core.Untracked(cx, p.Value)
+		reported = text
 	}
-	e := &ed{p: p, cx: cx, st: newState(text), reported: text, looks: stylesMemo(cx, p.Under, p.Styles, p.StylesFunc),
-		textRev: core.NewSignal(cx, 0), selRev: core.NewSignal(cx, 0), hlRev: core.NewSignal(cx, 0),
-		marksRev: core.NewSignal(cx, 0), compRev: core.NewSignal(cx, 0),
+	e := &ed{p: p, cx: cx, st: newState(text), reported: reported, looks: stylesMemo(cx, p.Under, p.Styles, p.StylesFunc),
+		textRev: core.NewSignal(cx, 0), editRev: core.NewSignal(cx, 0), selRev: core.NewSignal(cx, 0), hlRev: core.NewSignal(cx, 0),
+		marksRev: core.NewSignal(cx, 0), matchRev: core.NewSignal(cx, 0), compRev: core.NewSignal(cx, 0),
 		scrollX: core.NewSignal(cx, core.Points(0)), scrollY: core.NewSignal(cx, core.Points(0)),
 		viewport: core.NewSignal(cx, core.Size{}), focused: core.NewSignal(cx, false),
 		composing: core.NewSignal(cx, ""), sink: core.NewSignal(cx, ""),
 		link: core.NewSignalFunc(cx, span{}, func(a, b span) bool { return a == b }), hasLink: core.NewSignal(cx, false),
 		inline:  core.NewSignal(cx, ""),
-		sinkRef: &core.Ref{}, vs: &core.Ref{}, hs: &core.Ref{}, box: &core.Ref{}, win: window.New(4, 16), uniform: true}
+		sinkRef: &core.Ref{}, vs: &core.Ref{}, hs: &core.Ref{}, box: &core.Ref{}, win: window.New(4, 16), uniform: true,
+		searchComplete: true}
+	cx.Cleanup(e.cancelSearch)
 	initialLang := p.Language
 	if p.LanguageFunc != nil {
 		cx.Untrack(func() { initialLang = p.LanguageFunc() })
@@ -208,7 +224,7 @@ func (e *ed) setLanguage(name string, notify bool) {
 	e.hl = nil
 	if e.p.Highlighter != nil {
 		if app := e.p.Highlighter(name); app != nil {
-			e.hl = &highlighter{app: app, tokens: make([][]tok, e.st.r().lines()), fresh: make([]bool, e.st.r().lines())}
+			e.hl = newHighlighterWith(nil, app, e.st.r().lines())
 		}
 	}
 	if e.hl == nil && !e.p.NoHighlighting {
@@ -245,12 +261,13 @@ func (e *ed) follow() {
 		e.cx.Effect(func() {
 			v := e.p.Value()
 			e.cx.Untrack(func() {
-				if v == e.reported {
+				if v == e.reported && e.st.buf.version == e.reportedVersion {
 					return
 				}
 				e.reported = v
 				// The app's text is not the user's edit: undo keeps its own steps.
 				e.changed(e.st.replaceText(v, false), false)
+				e.reportedVersion = e.st.buf.version
 			})
 		})
 	}
@@ -312,6 +329,7 @@ func (e *ed) follow() {
 	if e.hl != nil || (e.p.LanguageFunc != nil && (!e.p.NoHighlighting || e.p.Highlighter != nil)) {
 		e.cx.Effect(func() {
 			e.textRev.Get()
+			e.editRev.Get()
 			s, end := e.windowRows()
 			e.cx.Untrack(func() { e.highlight(s, end) })
 		})
@@ -373,6 +391,7 @@ func (e *ed) changed(changes []change, report bool) {
 	e.recordSelections()
 	e.hideInline()
 	e.dropDeletedInlays(changes)
+	marksMoved := false
 	for i := 0; i < len(e.marks); i++ {
 		m := &e.marks[i]
 		before := true
@@ -380,36 +399,78 @@ func (e *ed) changed(changes []change, report bool) {
 			// What is typed at an inlay after its place goes before it.
 			before = false
 		}
-		m.from, m.to = mapThrough(changes, m.from, before), mapThrough(changes, m.to, false)
+		nf, nt := mapThrough(changes, m.from, before), mapThrough(changes, m.to, false)
+		if nf != m.from || nt != m.to {
+			m.from, m.to = nf, nt
+			marksMoved = true
+		}
 	}
 	if e.hasInlays {
 		// Inlays after their places moved past marks inserted at them.
 		sort.SliceStable(e.marks, func(i, j int) bool { return e.marks[i].from.less(e.marks[j].from) })
 		e.inlayCache = nil
 	}
-	e.syncLayout(e.hasInlays && e.p.SoftWrap)
+	rowEditSnap := e.st.lastRowEdit
+	layoutChanged := e.syncLayoutAfterEdit(changes, e.hasInlays && e.p.SoftWrap)
 	if len(e.scope) > 0 {
 		for i := range e.scope {
 			e.scope[i] = span{mapThrough(changes, e.scope[i].from, true), mapThrough(changes, e.scope[i].to, false)}
 		}
 	}
-	e.measureChanged(changes)
-	e.findMatches()
+	widestChanged := e.measureChanged(changes)
+	matchesChanged := e.updateSearchAfterEdit(changes)
+	rowLocal := len(changes) == 1 &&
+		changes[0].from.line == changes[0].oldEnd.line &&
+		changes[0].oldEnd.line == changes[0].newEnd.line &&
+		rowEditSnap.empty() && !layoutChanged &&
+		(e.p.SoftWrap || !widestChanged) &&
+		!marksMoved && !e.hasShapes && !e.hasInlays &&
+		!e.p.ShowWhitespaces &&
+		(e.p.Placeholder == "" || e.st.r().lines() > 1) &&
+		((e.p.NoFolding && e.p.NoIndentGuides) || hasNonSpaceBefore(e.st.line(changes[0].from.line), changes[0].from.col))
 	e.cx.Batch(func() {
-		e.textRev.Update(inc)
+		e.editRev.Update(inc)
+		if rowLocal {
+			e.bumpLineRowRevs(changes[0].from.line)
+		} else {
+			e.textRev.Update(inc)
+		}
 		e.selRev.Update(inc)
-		e.marksRev.Update(inc)
+		if marksMoved || len(e.marks) > 0 && !rowLocal {
+			e.marksRev.Update(inc)
+		}
+		if matchesChanged {
+			e.matchRev.Update(inc)
+		}
 	})
 	e.hideLink()
+	if report && e.p.OnEdit != nil {
+		e.p.OnEdit(e.editEvent(changes))
+	}
 	if report && e.p.OnChange != nil {
 		text := e.st.r().text()
-		e.reported = text
+		if e.p.Value != nil {
+			e.reported = text
+			e.reportedVersion = e.st.buf.version
+		}
 		e.p.OnChange(text)
-	} else if !report {
-		e.reported = e.st.r().text()
 	}
 	e.reportSelection()
 	e.reportSearch()
+}
+
+func (e *ed) editEvent(changes []change) EditEvent {
+	out := make([]Change, len(changes))
+	for i, c := range changes {
+		start := Position{Line: c.from.line, Column: c.fromCol16}
+		out[i] = Change{
+			Range:   Range{Start: start, End: advanceUTF16(start, c.old)},
+			NewEnd:  advanceUTF16(start, c.text),
+			OldText: c.old,
+			Text:    c.text,
+		}
+	}
+	return EditEvent{Version: e.st.buf.version, Changes: out}
 }
 
 func (e *ed) reportSelection() {
@@ -477,11 +538,40 @@ func (e *ed) measure() {
 	}
 }
 
-func (e *ed) measureChanged(changes []change) {
+func hasNonSpaceBefore(line string, col int) bool {
+	end := min(col, len(line))
+	for i := range end {
+		if line[i] != ' ' && line[i] != '\t' {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *ed) bumpLineRowRevs(line int) {
+	if len(e.rowRevs) == 0 || e.st.disp.count() == 0 {
+		return
+	}
+	n := e.st.disp.count()
 	r := e.st.r()
+	first := e.st.disp.lineRow(line)
+	for row := first; row < n; row++ {
+		d := e.st.disp.row(row, r)
+		if d.block != nil || d.line != line {
+			break
+		}
+		if sig, ok := e.rowRevs[row]; ok {
+			sig.Update(inc)
+		}
+	}
+}
+
+func (e *ed) measureChanged(changes []change) bool {
+	r := e.st.r()
+	oldW, oldPx := e.widest, e.widestPx
 	if r.lines() <= measureAll {
 		e.measure()
-		return
+		return e.widest != oldW || e.widestPx != oldPx
 	}
 	for _, c := range changes {
 		for l := c.from.line; l <= c.newEnd.line && l < r.lines(); l++ {
@@ -490,6 +580,7 @@ func (e *ed) measureChanged(changes []change) {
 			e.widestPx = max(e.widestPx, float32(cols)*e.lineCharW(l))
 		}
 	}
+	return e.widest != oldW || e.widestPx != oldPx
 }
 
 // edit runs a command that edits, unless the editor is read-only.
@@ -1177,26 +1268,167 @@ func (e *ed) reportSearch() {
 	}
 }
 
-func (e *ed) findMatches() {
-	e.matches = nil
-	if e.re != nil {
-		e.matches = findAll(e.st.r(), e.re, e.scope)
+func (e *ed) cancelSearch() {
+	e.searchGen++
+	if e.searchCancel != nil {
+		e.searchCancel.Store(true)
+		e.searchCancel = nil
 	}
-	e.marksRev.Update(inc)
+	if e.searchStop != nil {
+		e.searchStop()
+		e.searchStop = nil
+	}
+}
+
+func (e *ed) findMatches() {
+	e.cancelSearch()
+	e.matches = nil
+	if e.re == nil {
+		e.searchComplete = true
+		e.matchRev.Update(inc)
+		return
+	}
+	if e.st.r().lines() <= syncSearchLines {
+		e.matches = findAll(e.st.r(), e.re, e.scope)
+		e.searchComplete = true
+		e.matchRev.Update(inc)
+		return
+	}
+	e.searchComplete = false
+	e.matchRev.Update(inc)
+	e.startAsyncSearch(false)
+}
+
+// updateSearchAfterEdit updates search matches after an edit and reports
+// whether matchRev needs to be bumped inside the caller's batch.
+func (e *ed) updateSearchAfterEdit(changes []change) bool {
+	if e.re == nil {
+		if len(e.matches) > 0 {
+			e.matches = nil
+			return true
+		}
+		return false
+	}
+	if e.st.r().lines() <= syncSearchLines {
+		e.cancelSearch()
+		e.matches = findAll(e.st.r(), e.re, e.scope)
+		e.searchComplete = true
+		return true
+	}
+	if patched, changed := e.patchMatches(changes); patched {
+		return changed
+	}
+	e.cancelSearch()
+	e.searchComplete = false
+	e.startAsyncSearch(true)
+	return false
+}
+
+func (e *ed) patchMatches(changes []change) (patched, changed bool) {
+	if !e.searchComplete || len(e.matches) >= maxMatches || len(e.scope) > 0 || len(changes) != 1 {
+		return false, false
+	}
+	c := changes[0]
+	oldFrom, oldTo := c.from.line, c.oldEnd.line+1
+	newFrom, newTo := c.from.line, c.newEnd.line+1
+	if newTo-newFrom > 64 {
+		return false, false
+	}
+	lineDelta := (newTo - newFrom) - (oldTo - oldFrom)
+	r := e.st.r()
+	var freshBuf [8]span
+	fresh := freshBuf[:0]
+	for line := newFrom; line < newTo && line < r.lines(); line++ {
+		fresh = findLineMatchesAppend(fresh, line, r.line(line), e.re)
+	}
+	lo := sort.Search(len(e.matches), func(i int) bool { return e.matches[i].from.line >= oldFrom })
+	hi := lo
+	for hi < len(e.matches) && e.matches[hi].from.line < oldTo {
+		hi++
+	}
+	if len(e.matches)-(hi-lo)+len(fresh) >= maxMatches {
+		return false, false
+	}
+	if lineDelta == 0 && len(fresh) == hi-lo {
+		if slices.Equal(e.matches[lo:hi], fresh) {
+			return true, false
+		}
+		copy(e.matches[lo:hi], fresh)
+		return true, true
+	}
+	e.matches = slices.Replace(e.matches, lo, hi, fresh...)
+	if lineDelta != 0 {
+		for i := lo + len(fresh); i < len(e.matches); i++ {
+			e.matches[i].from.line += lineDelta
+			e.matches[i].to.line += lineDelta
+		}
+	}
+	return true, true
+}
+
+func (e *ed) startAsyncSearch(debounce bool) {
+	if e.re == nil {
+		return
+	}
+	gen := e.searchGen
+	run := func() {
+		e.searchStop = nil
+		if e.searchGen != gen || e.re == nil {
+			return
+		}
+		cancel := &atomic.Bool{}
+		e.searchCancel = cancel
+		snap := e.st.r().snapshot()
+		re := e.re
+		scope := slices.Clone(e.scope)
+		version := e.st.buf.version
+		go func() {
+			found, ok := findAllCancelable(snap, re, scope, cancel)
+			if !ok {
+				return
+			}
+			e.cx.Post(func() {
+				if e.searchGen != gen || e.st.buf.version != version {
+					return
+				}
+				e.searchCancel = nil
+				e.matches = found
+				e.searchComplete = true
+				e.matchRev.Update(inc)
+				e.reportSearch()
+			})
+		}()
+	}
+	if debounce {
+		e.searchStop = e.cx.AfterFunc(searchDebounce, run)
+		return
+	}
+	run()
+}
+
+func (e *ed) ensureMatchesSync() {
+	if e.re == nil || e.searchComplete {
+		return
+	}
+	e.cancelSearch()
+	e.matches = findAll(e.st.r(), e.re, e.scope)
+	e.searchComplete = true
+	e.matchRev.Update(inc)
 }
 
 // currentMatch is the match the primary selection is on, -1 for none.
 func (e *ed) currentMatch() int {
 	p := e.st.primary()
-	for i, m := range e.matches {
-		if m.from == p.start() && m.to == p.end() {
-			return i
-		}
+	start, end := p.start(), p.end()
+	i := sort.Search(len(e.matches), func(i int) bool { return !e.matches[i].from.less(start) })
+	if i < len(e.matches) && e.matches[i].from == start && e.matches[i].to == end {
+		return i
 	}
 	return -1
 }
 
 func (e *ed) findStep(next bool) {
+	e.ensureMatchesSync()
 	if len(e.matches) == 0 {
 		return
 	}
@@ -1212,6 +1444,7 @@ func (e *ed) findStep(next bool) {
 
 // replace replaces the current match with with and selects the next.
 func (e *ed) replace(with string) {
+	e.ensureMatchesSync()
 	i := e.currentMatch()
 	if i < 0 {
 		e.findStep(true)
@@ -1226,6 +1459,7 @@ func (e *ed) replace(with string) {
 
 // replaceAll replaces every match as one edit.
 func (e *ed) replaceAll(with string) int {
+	e.ensureMatchesSync()
 	if len(e.matches) == 0 || e.p.ReadOnly {
 		return 0
 	}

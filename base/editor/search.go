@@ -3,10 +3,16 @@ package editor
 import (
 	"regexp"
 	"sort"
+	"sync/atomic"
 )
 
-// maxMatches is the most matches a search finds.
-const maxMatches = 10_000
+const (
+	// maxMatches is the most matches a search finds.
+	maxMatches = 10_000
+	// syncSearchLines is the largest line count searched synchronously on the
+	// engine goroutine; larger files search incrementally or off-engine.
+	syncSearchLines = 2000
+)
 
 // span is a range of the text.
 type span struct{ from, to pos }
@@ -29,8 +35,19 @@ func compile(q Search) (*regexp.Regexp, error) {
 
 // findAll is the matches of re line by line, within scope when it is set.
 func findAll(r *rope, re *regexp.Regexp, scope []span) []span {
+	out, _ := findAllCancelable(r, re, scope, nil)
+	return out
+}
+
+// findAllCancelable runs findAll while periodically checking cancel. It returns
+// ok=false when canceled before completing.
+func findAllCancelable(r *rope, re *regexp.Regexp, scope []span, cancel *atomic.Bool) ([]span, bool) {
 	var out []span
-	for line := range r.lines() {
+	n := r.lines()
+	for line := range n {
+		if cancel != nil && line&255 == 0 && cancel.Load() {
+			return nil, false
+		}
 		l := r.line(line)
 		for _, m := range re.FindAllStringIndex(l, -1) {
 			if m[0] == m[1] {
@@ -42,9 +59,20 @@ func findAll(r *rope, re *regexp.Regexp, scope []span) []span {
 			}
 			out = append(out, sp)
 			if len(out) >= maxMatches {
-				return out
+				return out, true
 			}
 		}
+	}
+	return out, true
+}
+
+// findLineMatchesAppend appends matches of re on line to out.
+func findLineMatchesAppend(out []span, line int, text string, re *regexp.Regexp) []span {
+	for _, m := range re.FindAllStringIndex(text, -1) {
+		if m[0] == m[1] {
+			continue
+		}
+		out = append(out, span{pos{line, m[0]}, pos{line, m[1]}})
 	}
 	return out
 }

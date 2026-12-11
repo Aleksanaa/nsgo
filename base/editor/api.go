@@ -124,6 +124,25 @@ type Edit struct {
 	Text  string
 }
 
+// Change is one applied text edit reported by OnEdit: Range is the span in the
+// document before the edit (in UTF-16 columns), NewEnd is where the inserted
+// Text ends after it, and OldText is the text that was replaced.
+type Change struct {
+	Range   Range
+	NewEnd  Position
+	OldText string
+	Text    string
+}
+
+// EditEvent reports incremental changes applied to the document without
+// materializing the whole text. Version increments on each edit, matching
+// Ref.Version, and Changes lists the edits in the order they were applied
+// (each in the document left by the ones before it).
+type EditEvent struct {
+	Version int
+	Changes []Change
+}
+
 // Bounds is a box of the text in two spaces: Frame in the editor's box, its
 // scrolling applied, and Page in the root view, which an Overlay anchors to.
 type Bounds struct{ Frame, Page core.Bounds }
@@ -468,6 +487,11 @@ type Editor struct {
 	Value        func() string
 	DefaultValue string
 	OnChange     func(text string)
+	// OnEdit receives each edit incrementally with its version and affected
+	// ranges without materializing the whole text into a string. Use it with
+	// DefaultValue (or Ref.Edit / Ref.Value) on large files to avoid O(N)
+	// string joins on every keystroke.
+	OnEdit func(EditEvent)
 	// Language is a language's name, alias, extension or file name ("go",
 	// "rs", "main.ts", "Dockerfile"): its comments, brackets, indentation
 	// and colors. Plain text without one.

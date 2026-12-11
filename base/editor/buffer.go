@@ -7,8 +7,12 @@ import (
 	"unicode/utf8"
 )
 
-// maxUndo is the most steps undo keeps.
-const maxUndo = 1000
+// maxUndo is the most steps undo keeps, and defaultMaxUndoBytes is the byte
+// budget across retained undo steps (at least the newest step is always kept).
+const (
+	maxUndo             = 1000
+	defaultMaxUndoBytes = 32 << 20
+)
 
 // edit replaces the text from from to to with text.
 type edit struct {
@@ -18,10 +22,21 @@ type edit struct {
 
 // change is an edit as it was applied: in the text as the changes before
 // it in its list left it, with the text it replaced and where the new text
-// ends.
+// ends. fromCol16 is from.col in UTF-16 code units at the time of application.
 type change struct {
 	from, oldEnd, newEnd pos
+	fromCol16            int
 	old, text            string
+}
+
+func changeBytes(c change) int { return len(c.old) + len(c.text) }
+
+func changesBytes(changes []change) int {
+	n := 0
+	for _, c := range changes {
+		n += changeBytes(c)
+	}
+	return n
 }
 
 // mapPos carries p through c: before it it stays, after it it moves with
@@ -66,17 +81,41 @@ type undoStep struct {
 	changes       []change
 	before, after []selection
 	kind          editKind
+	bytes         int
 }
 
 // buffer is the text, its version and its undo history.
 type buffer struct {
-	r       *rope
-	version int
-	undo    []undoStep
-	redo    []undoStep
+	r            *rope
+	version      int
+	undo         []undoStep
+	redo         []undoStep
+	undoBytes    int
+	maxUndoBytes int
 	// open lets the next step merge into the last one; a move, a press or
 	// a selection set by the app closes it.
 	open bool
+}
+
+func (b *buffer) undoByteLimit() int {
+	if b.maxUndoBytes > 0 {
+		return b.maxUndoBytes
+	}
+	return defaultMaxUndoBytes
+}
+
+func (b *buffer) trimUndo() {
+	limit := b.undoByteLimit()
+	drop := 0
+	for len(b.undo)-drop > maxUndo || (len(b.undo)-drop > 1 && b.undoBytes > limit) {
+		b.undoBytes -= b.undo[drop].bytes
+		drop++
+	}
+	if drop > 0 {
+		n := copy(b.undo, b.undo[drop:])
+		clear(b.undo[n:])
+		b.undo = b.undo[:n]
+	}
 }
 
 func newBuffer(text string) *buffer { return &buffer{r: newRope(normalize(text))} }
@@ -119,6 +158,7 @@ func (b *buffer) apply(edits []edit) []change {
 func (b *buffer) replace(from, to pos, text string) change {
 	old := b.r.slice(from, to)
 	first, last := b.r.line(from.line), b.r.line(to.line)
+	fromCol16 := utf16Col(first, from.col)
 	parts := strings.Split(text, "\n")
 	lines := make([]string, len(parts))
 	copy(lines, parts)
@@ -126,7 +166,7 @@ func (b *buffer) replace(from, to pos, text string) change {
 	end := pos{from.line + len(parts) - 1, len(lines[len(lines)-1])}
 	lines[len(lines)-1] += last[to.col:]
 	b.r.splice(from.line, to.line+1, lines)
-	return change{from: from, oldEnd: to, newEnd: end, old: old, text: text}
+	return change{from: from, oldEnd: to, newEnd: end, fromCol16: fromCol16, old: old, text: text}
 }
 
 // record keeps changes as an undo step, merged into the last one when
@@ -137,18 +177,19 @@ func (b *buffer) record(changes []change, before, after []selection, kind editKi
 	}
 	clear(b.redo)
 	b.redo = b.redo[:0]
+	addedBytes := changesBytes(changes)
 	if n := len(b.undo); n > 0 && b.open && kind != kindOther && b.undo[n-1].kind == kind && b.merges(b.undo[n-1], changes, kind) {
 		last := &b.undo[n-1]
 		last.changes = append(last.changes, changes...)
 		last.after = after
+		last.bytes += addedBytes
+		b.undoBytes += addedBytes
+		b.trimUndo()
 		return
 	}
-	b.undo = append(b.undo, undoStep{changes: changes, before: before, after: after, kind: kind})
-	if len(b.undo) > maxUndo {
-		copy(b.undo, b.undo[1:])
-		b.undo[len(b.undo)-1] = undoStep{}
-		b.undo = b.undo[:len(b.undo)-1]
-	}
+	b.undo = append(b.undo, undoStep{changes: changes, before: before, after: after, kind: kind, bytes: addedBytes})
+	b.undoBytes += addedBytes
+	b.trimUndo()
 	b.open = kind != kindOther
 }
 
@@ -238,6 +279,11 @@ func (b *buffer) rebase(changes []change) {
 	}
 	b.undo = rebaseSteps(b.undo, changes, true)
 	b.redo = rebaseSteps(b.redo, changes, false)
+	b.undoBytes = 0
+	for i := range b.undo {
+		b.undo[i].bytes = changesBytes(b.undo[i].changes)
+		b.undoBytes += b.undo[i].bytes
+	}
 	b.open = false
 }
 
@@ -316,6 +362,7 @@ func isSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }
 func (b *buffer) clearHistory() {
 	b.undo = nil
 	b.redo = nil
+	b.undoBytes = 0
 	b.open = false
 }
 
@@ -327,7 +374,9 @@ func (b *buffer) takeUndo() ([]change, []selection, bool) {
 		return nil, nil, false
 	}
 	step := b.undo[n-1]
+	b.undo[n-1] = undoStep{}
 	b.undo = b.undo[:n-1]
+	b.undoBytes -= step.bytes
 	out := b.invert(step.changes)
 	b.redo = append(b.redo, step)
 	b.open = false
@@ -341,6 +390,7 @@ func (b *buffer) takeRedo() ([]change, []selection, bool) {
 		return nil, nil, false
 	}
 	step := b.redo[n-1]
+	b.redo[n-1] = undoStep{}
 	b.redo = b.redo[:n-1]
 	out := make([]change, 0, len(step.changes))
 	for _, c := range step.changes {
@@ -348,6 +398,8 @@ func (b *buffer) takeRedo() ([]change, []selection, bool) {
 	}
 	b.version++
 	b.undo = append(b.undo, step)
+	b.undoBytes += step.bytes
+	b.trimUndo()
 	b.open = false
 	return out, step.after, true
 }
@@ -389,4 +441,17 @@ func byteCol(line string, u int) int {
 		}
 	}
 	return len(line)
+}
+
+// utf16Len is the length of s in UTF-16 code units.
+func utf16Len(s string) int {
+	return utf16Col(s, len(s))
+}
+
+// advanceUTF16 returns where s ends in UTF-16 coordinates when starting at p.
+func advanceUTF16(p Position, s string) Position {
+	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
+		return Position{Line: p.Line + strings.Count(s, "\n"), Column: utf16Len(s[i+1:])}
+	}
+	return Position{Line: p.Line, Column: p.Column + utf16Len(s)}
 }

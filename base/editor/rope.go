@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -182,4 +183,14 @@ func startsRune(b byte) bool { return b&0xc0 != 0x80 }
 func (r *rope) end() pos {
 	last := r.lines() - 1
 	return pos{last, len(r.line(last))}
+}
+
+// snapshot returns a read-only shallow copy of r in O(chunks) time and memory.
+// Safe to read concurrently while r is edited because splice replaces touched
+// chunks with fresh slices and never mutates existing inner chunk slices.
+func (r *rope) snapshot() *rope {
+	return &rope{
+		chunks: slices.Clone(r.chunks),
+		starts: slices.Clone(r.starts),
+	}
 }

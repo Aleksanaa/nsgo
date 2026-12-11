@@ -42,6 +42,36 @@ func (r *Ref) ClearHistory() {
 	}
 }
 
+// Version returns the document's monotonic edit version, incremented on every
+// text change and matching EditEvent.Version.
+func (r *Ref) Version() int {
+	if r.e == nil {
+		return 0
+	}
+	return r.e.st.buf.version
+}
+
+// LineCount returns the number of lines in the document in O(1) time.
+func (r *Ref) LineCount() int {
+	if r.e == nil {
+		return 0
+	}
+	return r.e.st.r().lines()
+}
+
+// Line returns line (0-based, without its trailing newline) without
+// materializing the whole document, or "" when out of range.
+func (r *Ref) Line(line int) string {
+	if r.e == nil {
+		return ""
+	}
+	rd := r.e.st.r()
+	if line < 0 || line >= rd.lines() {
+		return ""
+	}
+	return rd.line(line)
+}
+
 func (e *ed) applyEdits(edits []Edit, recorded bool) {
 	list := make([]edit, len(edits))
 	for i, x := range edits {

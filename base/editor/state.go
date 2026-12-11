@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"strings"
@@ -34,6 +35,7 @@ type state struct {
 	autoClose, autoIndent bool
 	sels                  []selection
 	disp                  *display
+	lastRowEdit           rowEdit
 	wrap                  int
 	blocks                []blockSpec
 	lineWrap              func(int) int
@@ -61,6 +63,25 @@ func (s *state) primary() selection { return s.sels[len(s.sels)-1] }
 // relayout lays the text out again.
 func (s *state) relayout() {
 	s.disp = layout(s.r(), outermost(s.folded), s.blocks, s.wrap, s.tab, s.lineWrap, s.lineInlays)
+	s.lastRowEdit = rowEdit{full: true}
+}
+
+// canFoldLine reports whether a fold can start at line without computing the
+// full document's indentation fold list on every keystroke.
+func (s *state) canFoldLine(line int) bool {
+	if s.appFolds != nil {
+		_, ok := slices.BinarySearchFunc(s.appFolds, line, func(f foldRange, l int) int {
+			return cmp.Compare(f.start, l)
+		})
+		return ok
+	}
+	if s.candOK {
+		_, ok := slices.BinarySearchFunc(s.candidates, line, func(f foldRange, l int) int {
+			return cmp.Compare(f.start, l)
+		})
+		return ok
+	}
+	return indentFoldStartsAt(s.r(), s.tab, line)
 }
 
 // foldCandidates is where folds can start.
@@ -431,7 +452,7 @@ func advance(p pos, text string) pos {
 	return pos{p.line, p.col + len(text)}
 }
 
-// afterEdit carries the folds through changes and lays out again.
+// afterEdit carries the folds through changes and patches display incrementally.
 func (s *state) afterEdit(changes []change) {
 	kept := s.folded[:0]
 	for _, f := range s.folded {
@@ -449,8 +470,40 @@ func (s *state) afterEdit(changes []change) {
 		}
 		s.appFolds = app
 	}
+	if len(s.blocks) > 0 {
+		if shifted, ok := shiftBlocks(s.blocks, changes); ok {
+			s.blocks = shifted
+		}
+	}
 	s.candOK = false
-	s.relayout()
+	s.disp, s.lastRowEdit = s.disp.patch(s.r(), changes, outermost(s.folded), s.blocks, s.wrap, s.tab, s.lineWrap, s.lineInlays)
+}
+
+// shiftBlocks shifts non-overlapping block line numbers through changes when
+// no block intersects any change.
+func shiftBlocks(blocks []blockSpec, changes []change) ([]blockSpec, bool) {
+	if len(changes) != 1 {
+		return nil, false
+	}
+	c := changes[0]
+	lineDelta := c.newEnd.line - c.oldEnd.line
+	if lineDelta == 0 {
+		return blocks, true
+	}
+	out := make([]blockSpec, len(blocks))
+	for i, b := range blocks {
+		switch {
+		case b.endLine < c.from.line:
+			out[i] = b
+		case b.startLine > c.oldEnd.line:
+			b.startLine += lineDelta
+			b.endLine += lineDelta
+			out[i] = b
+		default:
+			return nil, false
+		}
+	}
+	return out, true
 }
 
 // indentUnit is one level of indentation.

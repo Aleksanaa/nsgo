@@ -45,6 +45,26 @@ func indentFolds(r *rope, tab int) []foldRange {
 	return out
 }
 
+// indentFoldStartsAt reports whether line starts an indentation fold without
+// scanning the entire rope. It matches indentFolds: a non-blank line followed
+// by a deeper-indented non-blank line starts a fold.
+func indentFoldStartsAt(r *rope, tab, line int) bool {
+	n := r.lines()
+	if line < 0 || line+1 >= n {
+		return false
+	}
+	ind := indentOf(r.line(line), tab)
+	if ind < 0 {
+		return false
+	}
+	for k := line + 1; k < n; k++ {
+		if next := indentOf(r.line(k), tab); next >= 0 {
+			return next > ind
+		}
+	}
+	return false
+}
+
 // indentOf is text's indentation in columns, -1 for a blank line.
 func indentOf(text string, tab int) int {
 	col := 0
@@ -63,6 +83,9 @@ func indentOf(text string, tab int) int {
 
 // outermost is the folds of all not inside another, sorted.
 func outermost(all []foldRange) []foldRange {
+	if len(all) <= 1 {
+		return all
+	}
 	sorted := append([]foldRange(nil), all...)
 	sort.Slice(sorted, func(i, j int) bool {
 		if sorted[i].start != sorted[j].start {
