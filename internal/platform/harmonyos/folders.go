@@ -63,7 +63,7 @@ func folderHostError(msg string, code int) error {
 		return fmt.Errorf("%w: %s", fs.ErrPermission, base)
 	case 17, 13900015: // EEXIST
 		return fmt.Errorf("%w: %s", fs.ErrExist, base)
-	case 22, 13900020: // EINVAL
+	case 22, 401, 13900020: // EINVAL / OHOS parameter error
 		return fmt.Errorf("%w: %s", fs.ErrInvalid, base)
 	}
 	switch {
@@ -94,10 +94,12 @@ func (f *folderSource) List(name string, e driver.FolderEntry) ([]driver.FolderE
 			return nil, folderHostError(reply.Err, reply.Code)
 		}
 		in = reply.Entries
-	} else {
+	} else if strings.HasPrefix(raw, "[") {
 		if err := json.Unmarshal([]byte(raw), &in); err != nil {
 			return nil, err
 		}
+	} else {
+		return nil, errors.New("harmonyos: malformed listdir response")
 	}
 	out := make([]driver.FolderEntry, 0, len(in))
 	for _, x := range in {

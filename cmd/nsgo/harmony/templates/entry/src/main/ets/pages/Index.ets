@@ -3,6 +3,7 @@ import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { i18n, resourceManager } from '@kit.LocalizationKit';
 import { deviceInfo, pasteboard, settings } from '@kit.BasicServicesKit';
+import type { BusinessError } from '@kit.BasicServicesKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { camera, cameraPicker } from '@kit.CameraKit';
 import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
@@ -15,6 +16,14 @@ import type { Permissions, PermissionRequestResult } from '@kit.AbilityKit';
 import { userAuth } from '@kit.UserAuthenticationKit';
 import MeasureText, { MeasureOptions } from '@ohos.measure';
 import { SandboxFiles } from './SandboxFiles';
+import {
+  FolderItem,
+  OHOS_EISDIR,
+  folderListOk,
+  folderDataOk,
+  folderError,
+  checkFolderReadSize
+} from './FolderBridge';
 import { SpanBackgroundPaint, SpanRectangle, backgroundBand, spanLineRange, joinSpanBoxes } from './SpanBackground';
 import { CoalescingDispatcher, MeasureTextRequest, MeasureTextSize, measureTextJSON } from './HostBridge';
 import {
@@ -76,11 +85,16 @@ interface WidgetData {
   title: string;
 }
 
-// FolderItem is one entry the host lists in a folder the user picked.
-interface FolderItem {
-  n: string;
-  d: boolean;
-  s: number;
+// folderCatchError turns a caught @ohos.file.fs BusinessError or JS Error into
+// a JSON error envelope carrying its message and numeric error code.
+function folderCatchError(e: Error): string {
+  if (e === null || e === undefined) {
+    return folderError('harmonyos folder error', 0);
+  }
+  const be = e as BusinessError;
+  const errCode: number = Number.isFinite(be.code) ? be.code : 0;
+  const msg: string = typeof be.message === 'string' && be.message !== '' ? be.message : ('' + e);
+  return folderError(msg, errCode);
 }
 
 // PickedFolderInfo is a folder the folder picker gave: its name and the
@@ -1131,11 +1145,11 @@ class Bridge {
   }
 
   listdir(uri: string, name: string): string {
-    return this.host === undefined ? '[]' : this.host.listdir(uri, name);
+    return this.host === undefined ? folderError('harmonyos host unavailable', 0) : this.host.listdir(uri, name);
   }
 
   readfile(uri: string, name: string): string {
-    return this.host === undefined ? '' : this.host.readfile(uri, name);
+    return this.host === undefined ? folderError('harmonyos host unavailable', 0) : this.host.readfile(uri, name);
   }
 
   pickdirectories(id: number, limit: number): void {
@@ -2052,25 +2066,61 @@ struct Index {
           // A vanished entry is simply left out of the listing.
         }
       }
-      return JSON.stringify(out);
+      return folderListOk(out);
     } catch (e) {
       console.error('NSGO harmony: list folder: ' + e);
-      return '[]';
+      return folderCatchError(e as Error);
     }
   }
 
-  // readfile gives the Go side a picked folder's file as base64.
+  // readfile gives the Go side a picked folder's file as base64 inside a JSON
+  // envelope, or an error envelope when the file cannot be read or exceeds the
+  // bridge size cap.
   readfile(uri: string, name: string): string {
     try {
       const f = fs.openSync(uri + '/' + name, fs.OpenMode.READ_ONLY);
-      const st = fs.statSync(f.fd);
-      const buf = new ArrayBuffer(st.size);
-      fs.readSync(f.fd, buf);
-      fs.closeSync(f);
-      return new util.Base64Helper().encodeToStringSync(new Uint8Array(buf));
+      try {
+        const st = fs.statSync(f.fd);
+        if (st.isDirectory()) {
+          return folderError('is a directory', OHOS_EISDIR);
+        }
+        const sizeErr = checkFolderReadSize(st.size);
+        if (sizeErr !== '') {
+          return sizeErr;
+        }
+        if (st.size === 0) {
+          return folderDataOk('');
+        }
+        const buf = new ArrayBuffer(st.size);
+        let total: number = fs.readSync(f.fd, buf);
+        if (total < st.size) {
+          const out = new Uint8Array(buf);
+          const chunkSize: number = Math.min(st.size - total, 256 * 1024);
+          const chunk = new ArrayBuffer(chunkSize);
+          const chunkView = new Uint8Array(chunk);
+          while (total < st.size) {
+            const want: number = Math.min(chunkSize, st.size - total);
+            const n: number = fs.readSync(f.fd, chunk, { offset: total, length: want });
+            if (n <= 0) {
+              break;
+            }
+            out.set(chunkView.subarray(0, n), total);
+            total += n;
+          }
+        }
+        if (total === 0) {
+          return folderDataOk('');
+        }
+        return folderDataOk(new util.Base64Helper().encodeToStringSync(new Uint8Array(buf, 0, total)));
+      } finally {
+        try {
+          fs.closeSync(f);
+        } catch (_e) {
+        }
+      }
     } catch (e) {
       console.error('NSGO harmony: read folder file: ' + e);
-      return '';
+      return folderCatchError(e as Error);
     }
   }
 

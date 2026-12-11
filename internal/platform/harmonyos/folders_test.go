@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -127,5 +128,107 @@ func TestPickedFolderReportsReadAndListErrors(t *testing.T) {
 	}
 	if _, err := fs.ReadDir(fsys, "blank-list"); err == nil {
 		t.Fatal("ReadDir(blank-list) err = nil, want error for empty response")
+	}
+}
+
+func TestPickedFolderEnvelopeEdgeCases(t *testing.T) {
+	src := &folderSource{uri: "file://docs/tree/3", read: func(method, uri, name string) string {
+		switch method + ":" + name {
+		case "listdir:.":
+			return `{"ok":true,"entries":[` +
+				`{"n":"emptydir","d":true,"s":0},` +
+				`{"n":"bad-json-dir","d":true,"s":0},` +
+				`{"n":"null-dir","d":true,"s":0},` +
+				`{"n":"huge.flac","d":false,"s":41943040},` +
+				`{"n":"bad-json.txt","d":false,"s":4},` +
+				`{"n":"bad-b64.txt","d":false,"s":4},` +
+				`{"n":"code-only.txt","d":false,"s":4},` +
+				`{"n":"invalid.txt","d":false,"s":4},` +
+				`{"n":"generic-fail.txt","d":false,"s":4}` +
+				`]}`
+		case "listdir:emptydir":
+			return `{"ok":true,"entries":[]}`
+		case "listdir:bad-json-dir":
+			return `{"ok":true`
+		case "listdir:null-dir":
+			return `null`
+		case "readfile:huge.flac":
+			return `{"ok":false,"err":"file too large: 41943040 bytes exceeds 16777216 byte limit","code":13900024}`
+		case "readfile:bad-json.txt":
+			return `{"ok":true`
+		case "readfile:bad-b64.txt":
+			return `{"ok":true,"data":"not!base64!"}`
+		case "readfile:code-only.txt":
+			return `{"ok":false,"err":"","code":13900002}`
+		case "readfile:invalid.txt":
+			return `{"ok":false,"err":"invalid file size: -1","code":13900020}`
+		case "readfile:generic-fail.txt":
+			return `{"ok":false}`
+		}
+		t.Fatalf("unexpected %s %q", method, name)
+		return ""
+	}}
+	fsys := driver.FolderFS(src, driver.FolderEntry{})
+
+	// Genuine empty directory succeeds with zero entries.
+	entries, err := fs.ReadDir(fsys, "emptydir")
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("ReadDir(emptydir) = %v, %v; want [], nil", entries, err)
+	}
+
+	// Malformed listdir responses return *fs.PathError rather than an empty listing.
+	for _, dir := range []string{"bad-json-dir", "null-dir"} {
+		_, err := fs.ReadDir(fsys, dir)
+		if pe, ok := errors.AsType[*fs.PathError](err); !ok || pe.Op != "readdir" || pe.Path != dir {
+			t.Fatalf("ReadDir(%s) err = %v, want *fs.PathError(readdir, %s)", dir, err, dir)
+		}
+	}
+
+	// Oversized file refusal surfaces as *fs.PathError without misclassifying as ErrNotExist/ErrPermission.
+	_, err = fs.ReadFile(fsys, "huge.flac")
+	if pe, ok := errors.AsType[*fs.PathError](err); !ok || pe.Op != "open" || pe.Path != "huge.flac" {
+		t.Fatalf("ReadFile(huge.flac) err = %v, want *fs.PathError(open, huge.flac)", err)
+	}
+	if !strings.Contains(err.Error(), "file too large") {
+		t.Fatalf("ReadFile(huge.flac) err = %v, want file too large message", err)
+	}
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("ReadFile(huge.flac) err = %v, must not match ErrNotExist or ErrPermission", err)
+	}
+
+	// Malformed and generic error readfile responses return errors.
+	for _, name := range []string{"bad-json.txt", "bad-b64.txt", "generic-fail.txt"} {
+		if _, err := fs.ReadFile(fsys, name); err == nil {
+			t.Fatalf("ReadFile(%s) = nil, want error", name)
+		}
+	}
+
+	// Code-only ENOENT and EINVAL envelopes map to standard fs sentinels.
+	if _, err := fsys.Open("code-only.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Open(code-only.txt) err = %v, want fs.ErrNotExist", err)
+	}
+	if _, err := fsys.Open("invalid.txt"); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("Open(invalid.txt) err = %v, want fs.ErrInvalid", err)
+	}
+}
+
+func TestPickedFolderRootListFailure(t *testing.T) {
+	src := &folderSource{uri: "file://docs/tree/revoked", read: func(method, uri, name string) string {
+		if method == "listdir" && name == "." {
+			return `{"ok":false,"err":"Permission verification failed","code":201}`
+		}
+		t.Fatalf("unexpected %s %q", method, name)
+		return ""
+	}}
+	fsys := driver.FolderFS(src, driver.FolderEntry{})
+
+	if _, err := fs.ReadDir(fsys, "."); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("ReadDir(.) err = %v, want fs.ErrPermission", err)
+	}
+	if _, err := fs.Stat(fsys, "song.flac"); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("Stat(song.flac) err = %v, want fs.ErrPermission", err)
+	}
+	if _, err := fsys.Open("song.flac"); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("Open(song.flac) err = %v, want fs.ErrPermission", err)
 	}
 }
