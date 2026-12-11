@@ -505,15 +505,15 @@ type window struct {
 	alertRestore *textInput
 	// alertWindow is set while a hidden root window shows as an app-level alert's own window.
 	alertWindow bool
-	// The open and save dialogs and context menus waiting for a message
-	// of their own, and whether one shows.
-	dialogs  []func()
-	inDialog bool
+	// dialogThread identifies the UI thread whose modal dialog queue holds
+	// this window's open/save dialogs (system.go).
+	dialogThread uint32
 	// folderPick is the folder dialog showing, which wmFolderChange
 	// corrects (system.go).
 	folderPick    *comObject
 	popups        []popupRequest
 	popupTracking bool
+	popupEnding   bool
 	// popupChoice is the item a test chose in the menu tracking, which
 	// ends its tracking (testhost.go).
 	popupChoice *uint32
@@ -3640,9 +3640,8 @@ func (w *window) destroySecondaryWindows() {
 		}
 		other.destroying = true
 		other.visible = false
-		if other.popupTracking {
-			endMenu.Call()
-		}
+		other.endPopupForDestroy()
+		other.cancelDialogs()
 		hwnd := other.hwnd
 		destroyWindowFn(hwnd)
 		if !other.destroyed {
@@ -3660,6 +3659,10 @@ func (w *window) onDestroy(hwnd uintptr) {
 	}
 	w.destroyed = true
 	w.destroying = true
+	w.endPopupForDestroy()
+	w.popups = nil
+	w.popupChoice = nil
+	w.cancelDialogs()
 	if w.testID != 0 && w.opts.test != nil {
 		delete(w.opts.test.windows, w.testID)
 	}

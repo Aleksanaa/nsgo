@@ -327,7 +327,11 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		untrackLiveWindow(w.surfaceID, w)
 		w.destroying = true
 		w.visible = false
-		destroyWindow.Call(w.hwnd)
+		w.endPopupForDestroy()
+		w.cancelDialogs()
+		if w.hwnd != 0 {
+			destroyWindowFn(w.hwnd)
+		}
 	case driver.WindowSetTitleBar:
 		if c.TitleBar != w.chrome.titleBar || c.Height != w.chrome.height {
 			w.chrome.titleBar, w.chrome.height = c.TitleBar, c.Height
@@ -354,7 +358,11 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		w.cancelPanelFrame()
 		w.destroying = true
 		w.visible = false
-		postMessageW.Call(w.hwnd, wmClose, 0, 0)
+		w.endPopupForDestroy()
+		w.cancelDialogs()
+		if w.hwnd != 0 {
+			postMessageW.Call(w.hwnd, wmClose, 0, 0)
+		}
 	case driver.WindowShow:
 		w.visible, w.focused = true, false
 		if !w.parentVisible() {
@@ -1155,6 +1163,9 @@ func (w *window) menuPopups() bool {
 
 // popupApplicationMenu shows entries of the application menu as a popup from the window's top leading corner, where a menu bar's menus drop from, with its first item selected, as the keys that open it open a bar's menu. It replaces a context menu tracking, as popupMenu does.
 func (w *window) popupApplicationMenu(entries []driver.MenuEntry) {
+	if !w.modalAlive() {
+		return
+	}
 	var at driver.Point
 	if w.rtl {
 		var client rect
@@ -1162,10 +1173,10 @@ func (w *window) popupApplicationMenu(entries []driver.MenuEntry) {
 		at = w.point(client.Right, 0)
 	}
 	if w.popupTracking {
-		endMenu.Call()
+		endMenuFn()
 	}
 	w.popups = append(w.popups, popupRequest{entries: entries, at: at, keyboard: true})
-	postMessageW.Call(w.hwnd, wmPopup, 0, 0)
+	modalPostMessageFn(w.hwnd, wmPopup, 0, 0)
 }
 
 // menuChar takes the character of Alt with a key (WM_SYSCHAR) in a window whose menu pops up: the top-level menu it is the mnemonic of opens, or a command there is chosen, as a menu bar's would. It reports whether one was; DefWindowProc keeps the others, such as Alt+Space's window menu. WM_SYSCHAR is the keyboard layout's character, so a label in any script matches.

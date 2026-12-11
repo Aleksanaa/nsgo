@@ -31,10 +31,11 @@ func (w *window) finishQuit() {
 		return
 	}
 	w.destroying = true
-	if w.popupTracking {
-		endMenu.Call()
+	w.endPopupForDestroy()
+	w.cancelDialogs()
+	if w.hwnd != 0 {
+		postMessageW.Call(w.hwnd, wmClose, 0, 0)
 	}
-	postMessageW.Call(w.hwnd, wmClose, 0, 0)
 }
 
 func (w *window) endSession() {

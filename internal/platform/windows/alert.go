@@ -53,6 +53,10 @@ type shownAlert struct {
 
 // showAlert shows the first queued alert unless one is showing.
 func (w *window) showAlert() {
+	if !w.modalAlive() {
+		w.alerts = nil
+		return
+	}
 	if w.alerting || len(w.alerts) == 0 {
 		return
 	}
@@ -117,7 +121,12 @@ func (w *window) answerAlert(index int) {
 		releaseAll(&s.buttonLayouts[i])
 	}
 	w.alert, w.alerting = nil, false
-	w.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: s.config.ID, Index: index})
+	w.dispatchModalEvent(driver.Event{Kind: driver.EventAlert, Count: s.config.ID, Index: index})
+	if !w.modalAlive() {
+		w.alertRestore = nil
+		w.alerts = nil
+		return
+	}
 	if in := w.alertRestore; in != nil {
 		w.alertRestore = nil
 		if !in.v.deleted {

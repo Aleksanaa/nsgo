@@ -40,6 +40,9 @@ type saveDialogPreflight struct {
 
 func (p *saveDialogPreflight) fileOK(dialog *comObject) uintptr {
 	const sFalse = 1 // keep the dialog open
+	if p.closed || !p.w.modalAlive() {
+		return sFalse
+	}
 	path, err := saveDialogPath(dialog)
 	if p.approved != "" {
 		if err == nil && path == p.approved {
@@ -60,10 +63,18 @@ func (p *saveDialogPreflight) fileOK(dialog *comObject) uintptr {
 	p.customize.call(fileDialogSetState, saveRefusalControl, 0)
 	p.attempt++
 	attempt := p.attempt
+	eng := p.w.engine
 	go func() {
-		approved, reason := p.w.saves.Check(p.id, attempt, path, p.w.engine.Dispatch)
+		approved, reason := p.w.saves.Check(p.id, attempt, path, func(ev driver.Event) {
+			if !p.w.isClosed() && eng != nil {
+				eng.Dispatch(ev)
+			}
+		})
+		if p.w.isClosed() {
+			return
+		}
 		p.w.post(func() {
-			if p.closed {
+			if p.closed || !p.w.modalAlive() {
 				return
 			}
 			p.pending = false
