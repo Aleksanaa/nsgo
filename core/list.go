@@ -675,7 +675,7 @@ func (t *Tree) outer(ln *listNode) (outerInput, bool) {
 	in := outerInput{view: o, start: start, viewport: ln.main(o.frame.Size), settled: true}
 	if sc := o.scroll; sc != nil {
 		in.scrolls = true
-		at := sc.main(sc.offset)
+		at := sc.main(sc.Offset)
 		if sc.to != nil && !sc.to.Animated {
 			at = sc.main(sc.to.Point)
 		}
@@ -1373,7 +1373,7 @@ func (t *Tree) listCommand(ln *listNode, c listCommand) {
 
 // scrollTo sends scroll view n to p, counting the scroll.
 func (t *Tree) scrollTo(n *node, p Point, animated bool) {
-	n.scroll.issue(true, animated, p)
+	n.scroll.Issue(true, animated, p)
 	if devtools.Available && t.devDrawn != nil {
 		t.devDrawnScroll(n, p)
 	}
@@ -1391,11 +1391,11 @@ func (t *Tree) scrollTo(n *node, p Point, animated bool) {
 // lists that scroll with it.
 func (t *Tree) scrolled(n *node, ev driver.Event) {
 	sc := n.scroll
-	if !sc.report(ev.Point, ev.Count) {
+	if !sc.Report(ev.Point, ev.Count) {
 		return
 	}
 	if ln := n.list; ln != nil && !ln.st.parent {
-		ln.st.movedTo(sc.main(sc.offset), sc.settled())
+		ln.st.movedTo(sc.main(sc.Offset), sc.settled())
 		t.changed = true
 	}
 	if len(sc.dependents) > 0 {
@@ -1423,15 +1423,10 @@ func (t *Tree) emitScrollBy(n *node, before bool) {
 		if c := &t.commands[i]; c.Kind == driver.ItemScrollTo && c.ID == n.id {
 			c.Point.X += d.X
 			c.Point.Y += d.Y
-			for k := len(sc.pending) - 1; k >= 0; k-- {
-				if sc.pending[k].to {
-					sc.pending[k].p = c.Point
-					break
-				}
-			}
+			sc.UpdateLastTo(c.Point)
 			if !c.Animated {
-				sc.offset.X += d.X
-				sc.offset.Y += d.Y
+				sc.Offset.X += d.X
+				sc.Offset.Y += d.Y
 				if t.overlayOps != nil {
 					t.overlayOps.followAnchoredOverlays(t)
 				}
@@ -1439,7 +1434,7 @@ func (t *Tree) emitScrollBy(n *node, before bool) {
 			return
 		}
 	}
-	sc.issue(false, false, d)
+	sc.Issue(false, false, d)
 	t.items = append(t.items, driver.MountItem{Kind: driver.ItemScrollBy, ID: n.id, Point: d})
 	if t.overlayOps != nil {
 		t.overlayOps.followAnchoredOverlays(t)
@@ -1460,7 +1455,7 @@ func (t *Tree) emitScrollTo(n *node) {
 	} else {
 		it.Point.Y = min(max(it.Point.Y, lo), hi)
 	}
-	sc.issue(true, it.Animated, it.Point)
+	sc.Issue(true, it.Animated, it.Point)
 	t.commands = append(t.commands, it)
 	if !it.Animated && t.overlayOps != nil {
 		t.overlayOps.followAnchoredOverlays(t)

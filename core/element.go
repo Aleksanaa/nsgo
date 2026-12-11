@@ -898,7 +898,7 @@ func (r *Ref) ScrollToEnd(animated bool) {
 		return
 	}
 	if in := r.n.input; in != nil && in.config.Multiline {
-		content := r.t.inputScrollEvent(r.n, in.scroll.offset).ContentSize
+		content := r.t.inputScrollEvent(r.n, in.scroll.Offset).ContentSize
 		end := Point{Y: max(content.Height-r.n.frame.Size.Height, 0)}
 		r.t.scrollInputTo(r.n, end, animated)
 	}

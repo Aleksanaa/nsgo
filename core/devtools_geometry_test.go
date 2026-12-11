@@ -154,7 +154,7 @@ func TestDevGeometryIncludesNestedStickyOffsets(t *testing.T) {
 	h.commit()
 	header, child, scroll := h.find("header"), h.find("child"), h.find("scroll")
 	for _, step := range []struct{ offset, top Points }{{0, 130}, {200, 10}, {590, -10}} {
-		scroll.scroll.offset.Y = step.offset
+		scroll.scroll.Offset.Y = step.offset
 		bounds := h.tree.devGeometry()
 		if got := bounds[header.id].Origin.Y; got != step.top {
 			t.Fatalf("sticky offset %v: header y=%v, want %v", step.offset, got, step.top)

@@ -1,4 +1,7 @@
-package core
+// Package text holds core's internal text measurement cache and layout-hash
+// helpers. It belongs to core's text subsystem and depends only on
+// internal/driver, with no package initializers.
+package text
 
 import (
 	"hash/maphash"
@@ -7,18 +10,20 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// measureCache is what texts measured, per engine, as NSH's MeasureCache:
+// MeasureCacheSize is the maximum number of entries kept in each generation
+// of a MeasureCache.
+const MeasureCacheSize = 1024
+
+// MeasureCache is what texts measured, per engine, as NSH's MeasureCache:
 // sizes keyed by a hash of what lays a text out (its colors left out) and
 // the width it wraps at, so identical texts, such as a list's rows or a
 // value that comes back, measure once. It keeps two generations of at
-// most measureCacheSize entries: a full one becomes the old one, and an
+// most MeasureCacheSize entries: a full one becomes the old one, and an
 // old entry used again moves back.
-type measureCache struct {
+type MeasureCache struct {
 	seed     maphash.Seed
-	now, old map[measureKey]Size
+	now, old map[measureKey]driver.Size
 }
-
-const measureCacheSize = 1024
 
 // measureKey is a text's layout hash and a width; Auto is a NaN, which no
 // map can key on, so it has a flag of its own.
@@ -28,13 +33,23 @@ type measureKey struct {
 	auto  bool
 }
 
-func newMeasureCache() measureCache {
-	return measureCache{seed: maphash.MakeSeed(), now: map[measureKey]Size{}, old: map[measureKey]Size{}}
+// NewMeasureCache returns an empty MeasureCache with a fresh hash seed.
+func NewMeasureCache() MeasureCache {
+	return MeasureCache{
+		seed: maphash.MakeSeed(),
+		now:  map[measureKey]driver.Size{},
+		old:  map[measureKey]driver.Size{},
+	}
 }
 
-// size returns what p, prepared from a text of layout hash text, measures
+// Len returns the total number of cached measurements across both generations.
+func (c *MeasureCache) Len() int {
+	return len(c.now) + len(c.old)
+}
+
+// Size returns what p, prepared from a text of layout hash text, measures
 // wrapped at width.
-func (c *measureCache) size(text uint64, p driver.PreparedText, width Points) Size {
+func (c *MeasureCache) Size(text uint64, p driver.PreparedText, width driver.Points) driver.Size {
 	k := measureKey{text: text}
 	if width.IsAuto() {
 		k.auto = true
@@ -52,19 +67,19 @@ func (c *measureCache) size(text uint64, p driver.PreparedText, width Points) Si
 	return s
 }
 
-func (c *measureCache) put(k measureKey, s Size) {
-	if len(c.now) >= measureCacheSize {
+func (c *MeasureCache) put(k measureKey, s driver.Size) {
+	if len(c.now) >= MeasureCacheSize {
 		c.old, c.now = c.now, c.old
 		clear(c.now)
 	}
 	c.now[k] = s
 }
 
-// word returns how wide word is in style, unwrapped, preparing it only
+// Word returns how wide word is in style, unwrapped, preparing it only
 // when the cache has not measured it.
-func (c *measureCache) word(engine driver.TextEngine, word string, style driver.TextStyle) Points {
+func (c *MeasureCache) Word(engine driver.TextEngine, word string, style driver.TextStyle) driver.Points {
 	at := driver.AttributedText{Text: word, Style: style}
-	h := c.hash(&at)
+	h := c.Hash(&at)
 	k := measureKey{text: h, auto: true}
 	if s, ok := c.now[k]; ok {
 		return s.Width
@@ -72,16 +87,16 @@ func (c *measureCache) word(engine driver.TextEngine, word string, style driver.
 	s, ok := c.old[k]
 	if !ok {
 		p := engine.Prepare(&at)
-		s = p.Measure(Auto)
+		s = p.Measure(driver.Auto)
 		p.Release()
 	}
 	c.put(k, s)
 	return s.Width
 }
 
-// hash is the layout hash of at: what measuring it depends on, which is
+// Hash is the layout hash of at: what measuring it depends on, which is
 // all of it but its colors and shadow.
-func (c *measureCache) hash(at *driver.AttributedText) uint64 {
+func (c *MeasureCache) Hash(at *driver.AttributedText) uint64 {
 	var h maphash.Hash
 	h.SetSeed(c.seed)
 	h.WriteString(at.Text)

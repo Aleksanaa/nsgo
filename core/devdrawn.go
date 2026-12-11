@@ -367,8 +367,8 @@ func (t *Tree) drawnViewSurfaceBounds(v *drawnView) Bounds {
 		b.Origin.X += o.X
 		b.Origin.Y += o.Y
 		if pn := t.node(pid); pn != nil && pn.scroll != nil {
-			b.Origin.X -= pn.scroll.offset.X
-			b.Origin.Y -= pn.scroll.offset.Y
+			b.Origin.X -= pn.scroll.Offset.X
+			b.Origin.Y -= pn.scroll.Offset.Y
 		}
 		pid = pv.parent
 	}
@@ -389,8 +389,8 @@ func (t *Tree) drawnContentSurfaceOrigin(parentID NodeID) Point {
 		at.X += o.X
 		at.Y += o.Y
 		if pn := t.node(pid); pn != nil && pn.scroll != nil {
-			at.X -= pn.scroll.offset.X
-			at.Y -= pn.scroll.offset.Y
+			at.X -= pn.scroll.Offset.X
+			at.Y -= pn.scroll.Offset.Y
 		}
 		pid = pv.parent
 	}
@@ -595,9 +595,9 @@ func (t *Tree) stickyShift(n *node) Point {
 			for _, c := range p.scroll.sticky {
 				if c.Cell == n.id {
 					if p.scroll.config.Horizontal {
-						return Point{X: anim.StickyShift(c, p.scroll.offset.X)}
+						return Point{X: anim.StickyShift(c, p.scroll.Offset.X)}
 					}
-					return Point{Y: anim.StickyShift(c, p.scroll.offset.Y)}
+					return Point{Y: anim.StickyShift(c, p.scroll.Offset.Y)}
 				}
 			}
 			return Point{}
@@ -675,8 +675,8 @@ func (t *Tree) drawnPointerMatrix(n *node, frame Bounds) driver.Matrix3D {
 		if depth := t.drawnStyle(parent).ChildPerspective; depth > 0 {
 			at := frame.Origin
 			if parent.scroll != nil {
-				at.X -= parent.scroll.offset.X
-				at.Y -= parent.scroll.offset.Y
+				at.X -= parent.scroll.Offset.X
+				at.Y -= parent.scroll.Offset.Y
 			}
 			m = driver.ChildPerspective(depth, t.drawnFrame(parent).Size, at).Mul(m)
 		}
@@ -688,7 +688,7 @@ func scrollContentMatrix(p *node) driver.Matrix3D {
 	if p == nil || p.scroll == nil {
 		return driver.Identity3D
 	}
-	m := driver.Translate3D(-float64(p.scroll.offset.X), -float64(p.scroll.offset.Y), 0)
+	m := driver.Translate3D(-float64(p.scroll.Offset.X), -float64(p.scroll.Offset.Y), 0)
 	if z := float64(p.scroll.zoom); z > 0 && z != 1 {
 		m = m.Mul(driver.Matrix3D{z, 0, 0, 0, 0, z, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1})
 	}
@@ -784,8 +784,8 @@ func (t *Tree) hitDrawnWith(n *node, p Point, ok func(*node) bool) (NodeID, Poin
 	}
 	at := local
 	if n.scroll != nil {
-		local.X += n.scroll.offset.X
-		local.Y += n.scroll.offset.Y
+		local.X += n.scroll.Offset.X
+		local.Y += n.scroll.Offset.Y
 		if z := n.scroll.zoom; z > 0 && z != 1 {
 			local.X /= Points(z)
 			local.Y /= Points(z)

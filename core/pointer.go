@@ -234,8 +234,8 @@ func (n *node) pointerMatrixAt(frame Bounds) driver.Matrix3D {
 	if parent := n.nativeParent(); parent != nil {
 		at := frame.Origin
 		if parent.scroll != nil {
-			at.X -= parent.scroll.offset.X
-			at.Y -= parent.scroll.offset.Y
+			at.X -= parent.scroll.Offset.X
+			at.Y -= parent.scroll.Offset.Y
 		}
 		m = driver.ChildPerspective(parent.sent.viewStyle.ChildPerspective, parent.frame.Size, at).Mul(m)
 	}
@@ -246,8 +246,8 @@ func (n *node) surfacePoint(p Point) Point {
 	if parent := n.nativeParent(); parent != nil {
 		p = parent.surfacePoint(p)
 		if parent.scroll != nil {
-			p.X += parent.scroll.offset.X
-			p.Y += parent.scroll.offset.Y
+			p.X += parent.scroll.Offset.X
+			p.Y += parent.scroll.Offset.Y
 		}
 	}
 	local, _ := driver.IntoView(n.frame, n.pointerMatrix(), p)

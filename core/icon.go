@@ -228,12 +228,12 @@ func (t *Tree) mountIcon(cx *Scope, parent *node, v Icon) {
 		var d *driver.Drawing
 		if svg != nil && !svg.HasText() {
 			key := iconDrawingKey{svg: svg, size: size, color: color}
-			if cached, ok := t.rt.iconDrawings.get(key); ok {
+			if cached, ok := t.rt.iconDrawings.Get(key); ok {
 				d = cached
 			} else {
 				d = driver.NewDrawing(nil)
 				svg.Draw(d, size, color)
-				t.rt.iconDrawings.put(key, d)
+				t.rt.iconDrawings.Put(key, d)
 			}
 		} else {
 			d = driver.NewDrawing(t.text)

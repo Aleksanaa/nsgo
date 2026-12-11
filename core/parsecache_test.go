@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/core/internal/parse"
 )
 
 func TestClassNamesBelongToTheirTheme(t *testing.T) {
@@ -69,7 +71,7 @@ func TestGraphParseCachesAreBounded(t *testing.T) {
 	defer b.Dispose()
 	theme := a.rt.defaultTheme()
 	kept := b.rt.parseClasses(&classEnv{theme: theme}, "p-4")
-	for i := range 4 * parseCacheSize {
+	for i := range 4 * parse.MaxGenSize {
 		class := fmt.Sprintf("w-[%dpx]", i)
 		l := a.rt.parseClasses(&classEnv{theme: theme}, class)
 		if len(l.unknown) != 0 {
@@ -78,13 +80,13 @@ func TestGraphParseCachesAreBounded(t *testing.T) {
 		if _, err := a.rt.parseTemplate(GridTracks(fmt.Sprintf("%dpx 1fr", i))); err != nil {
 			t.Fatal(err)
 		}
-		a.rt.reported.put(class, true)
+		a.rt.reported.Put(class, true)
 		for name, size := range map[string]int{
-			"classes": len(a.rt.classCache.now) + len(a.rt.classCache.old),
-			"grids":   len(a.rt.templates.now) + len(a.rt.templates.old),
-			"reports": len(a.rt.reported.now) + len(a.rt.reported.old),
+			"classes": a.rt.classCache.Len(),
+			"grids":   a.rt.templates.Len(),
+			"reports": a.rt.reported.Len(),
 		} {
-			if size > 2*parseCacheSize {
+			if size > 2*parse.MaxGenSize {
 				t.Fatalf("%s cache grew to %d entries", name, size)
 			}
 		}
@@ -92,27 +94,27 @@ func TestGraphParseCachesAreBounded(t *testing.T) {
 	if b.rt.parseClasses(&classEnv{theme: theme}, "p-4") != kept {
 		t.Error("another graph's eviction discarded the cached class")
 	}
-	if _, ok := a.rt.classCache.get(classSource{theme.tailwind(), theme, 0, "w-[0px]"}); ok {
+	if _, ok := a.rt.classCache.Get(classSource{theme.tailwind(), theme, 0, "w-[0px]"}); ok {
 		t.Error("the oldest generated class was never evicted")
 	}
-	if _, ok := a.rt.templates.get("0px 1fr"); ok {
+	if _, ok := a.rt.templates.Get("0px 1fr"); ok {
 		t.Error("the oldest grid template was never evicted")
 	}
 }
 
 func TestParseCachePromotesOldEntries(t *testing.T) {
-	var cache parseCache[int, int]
-	cache.put(-1, 42)
-	for i := range parseCacheSize {
-		cache.put(i, i)
+	var cache parse.Cache[int, int]
+	cache.Put(-1, 42)
+	for i := range parse.MaxGenSize {
+		cache.Put(i, i)
 	}
-	if v, ok := cache.get(-1); !ok || v != 42 {
+	if v, ok := cache.Get(-1); !ok || v != 42 {
 		t.Fatal("an old entry was lost before promotion")
 	}
-	for i := parseCacheSize; i < 2*parseCacheSize; i++ {
-		cache.put(i, i)
+	for i := parse.MaxGenSize; i < 2*parse.MaxGenSize; i++ {
+		cache.Put(i, i)
 	}
-	if v, ok := cache.get(-1); !ok || v != 42 {
+	if v, ok := cache.Get(-1); !ok || v != 42 {
 		t.Fatal("a promoted entry did not survive generation rotation")
 	}
 }

@@ -33,17 +33,17 @@ func TestRefScrollBySendsItemScrollBy(t *testing.T) {
 		t.Fatalf("items = %+v, want one ItemScrollBy of 7", items)
 	}
 	sc := ref.n.scroll
-	if sc.offset.Y != 7 || sc.settled() {
-		t.Fatalf("offset %v settled %v, want 7 and pending", sc.offset, sc.settled())
+	if sc.Offset.Y != 7 || sc.settled() {
+		t.Fatalf("offset %v settled %v, want 7 and pending", sc.Offset, sc.settled())
 	}
 	// A report from before the scroll keeps it; one counting it settles.
 	h.tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: id, Point: Point{Y: 20}})
-	if sc.offset.Y != 27 {
-		t.Fatalf("offset after a stale report %v, want 27", sc.offset.Y)
+	if sc.Offset.Y != 27 {
+		t.Fatalf("offset after a stale report %v, want 27", sc.Offset.Y)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: id, Point: Point{Y: 27}, Count: 1})
-	if sc.offset.Y != 27 || !sc.settled() {
-		t.Fatalf("offset %v settled %v, want 27 and settled", sc.offset.Y, sc.settled())
+	if sc.Offset.Y != 27 || !sc.settled() {
+		t.Fatalf("offset %v settled %v, want 27 and settled", sc.Offset.Y, sc.settled())
 	}
 
 	// No clamping: past the end goes to the platform as is.

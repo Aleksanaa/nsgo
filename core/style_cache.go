@@ -732,11 +732,11 @@ func (rt *runtime) internViewStyle(vs driver.ViewStyle) *driver.ViewStyle {
 		cp := vs
 		return &cp
 	}
-	if cached, ok := rt.viewStyles.get(vs); ok {
+	if cached, ok := rt.viewStyles.Get(vs); ok {
 		return cached
 	}
 	cp := vs
-	rt.viewStyles.put(vs, &cp)
+	rt.viewStyles.Put(vs, &cp)
 	return &cp
 }
 
@@ -745,10 +745,10 @@ func (rt *runtime) internTextFields(tf textFields) *textFields {
 		cp := tf
 		return &cp
 	}
-	if cached, ok := rt.textFieldCache.get(tf); ok {
+	if cached, ok := rt.textFieldCache.Get(tf); ok {
 		return cached
 	}
 	cp := tf
-	rt.textFieldCache.put(tf, &cp)
+	rt.textFieldCache.Put(tf, &cp)
 	return &cp
 }

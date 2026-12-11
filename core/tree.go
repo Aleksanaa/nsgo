@@ -11,6 +11,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/nsgo-dev/nsgo/core/internal/scroll"
+	coretext "github.com/nsgo-dev/nsgo/core/internal/text"
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/layout"
@@ -184,7 +186,7 @@ type Tree struct {
 	boundaries    []*node
 	canvases      []*node
 	offscreens    map[uint64]*OffscreenImage
-	measures      measureCache
+	measures      coretext.MeasureCache
 	canvasMetrics driver.TextMetricsCache
 	// fonts counts unscoped font invalidations: text prepared with fewer is
 	// prepared again. fontsSeq counts every font change (scoped or unscoped)
@@ -659,7 +661,7 @@ type textNode struct {
 	ratio float32
 	// hash is text's layout hash, which measures keys its sizes by.
 	hash     uint64
-	measures *measureCache
+	measures *coretext.MeasureCache
 }
 
 func (tn *textNode) ensureFitState() *textFitState {
@@ -674,7 +676,7 @@ func (tn *textNode) size(width Points) Size {
 	if tn.measures == nil {
 		return tn.prepared.Measure(width)
 	}
-	return tn.measures.size(tn.hash, tn.prepared, width)
+	return tn.measures.Size(tn.hash, tn.prepared, width)
 }
 
 // minContent returns the text's min-content width: its widest word,
@@ -695,7 +697,7 @@ func (tn *textNode) minContent() Points {
 		seen[word] = true
 		var w Points
 		if tn.measures != nil {
-			w = tn.measures.word(tn.engine, word, tn.text.Style)
+			w = tn.measures.Word(tn.engine, word, tn.text.Style)
 		} else {
 			p := tn.engine.Prepare(&driver.AttributedText{Text: word, Style: tn.text.Style})
 			w = p.Measure(Auto).Width
@@ -855,173 +857,11 @@ type inputNode struct {
 	hideIndicator     bool
 	barHost           *node
 	bar               *Signal[ScrollbarMaker]
-	scroll            scrollTracker
+	scroll            scroll.Tracker
 	platformScroll    Size // non-zero when platform reported its exact scrollable content size
 	onScroll          func(ScrollEvent)
 	deferredSelection *TextRange // selection queued while hidden before first creation
 }
-
-const (
-	// maxPendingScrolls bounds unacknowledged programmatic scrolls retained
-	// per scrollable view when a backend drops or delays acknowledgements.
-	maxPendingScrolls = 64
-	// scrollPendingCompactCap is the backing-array capacity above which
-	// drained or mostly drained pending slices are released/shrunk.
-	scrollPendingCompactCap = 16
-)
-
-// scrollSeqBefore reports whether serial a precedes b in modular uint32 space.
-func scrollSeqBefore(a, b uint32) bool { return int32(a-b) < 0 }
-
-// scrollSeqAtMost reports whether serial a precedes or equals b in modular uint32 space.
-func scrollSeqAtMost(a, b uint32) bool { return int32(a-b) <= 0 }
-
-// scrollSeqAfter reports whether serial a follows b in modular uint32 space.
-func scrollSeqAfter(a, b uint32) bool { return int32(a-b) > 0 }
-
-// mergePendingScroll composes two consecutive unacknowledged scroll commands
-// (a followed by b) into one entry with identical replay semantics over any
-// platform-reported base offset, keeping a.before and b.n.
-func mergePendingScroll(a, b pendingScroll) pendingScroll {
-	out := pendingScroll{n: b.n, before: a.before}
-	switch {
-	case b.to && !b.animated:
-		out.to = true
-		out.p = b.p
-	case !b.to:
-		switch {
-		case !a.to:
-			out.p = Point{X: a.p.X + b.p.X, Y: a.p.Y + b.p.Y}
-		case !a.animated:
-			out.to = true
-			out.p = Point{X: a.p.X + b.p.X, Y: a.p.Y + b.p.Y}
-		default:
-			out.p = b.p
-		}
-	default:
-		// b is an animated ScrollTo (a replay no-op): preserve a's replay effect.
-		out.to = a.to
-		out.animated = a.animated
-		if a.to && a.animated {
-			out.p = b.p
-		} else {
-			out.p = a.p
-		}
-	}
-	return out
-}
-
-// scrollTracker tracks a scrollable view's offset and unapplied scroll commands.
-type scrollTracker struct {
-	// offset is the reported offset with the scrolls the platform had not applied yet replayed over it.
-	offset Point
-	// issued counts the ItemScrollTo and ItemScrollBy items sent, and pending holds those a report has not shown applied, oldest first.
-	issued  uint32
-	applied uint32
-	pending []pendingScroll
-}
-
-// issue records a scroll sent to the platform.
-func (st *scrollTracker) issue(to, animated bool, p Point) {
-	st.issued++
-	cmd := pendingScroll{n: st.issued, to: to, animated: animated, p: p, before: st.offset}
-	if len(st.pending) >= maxPendingScrolls {
-		st.pending[0] = mergePendingScroll(st.pending[0], st.pending[1])
-		copy(st.pending[1:], st.pending[2:])
-		st.pending[len(st.pending)-1] = cmd
-		// Keep the unacknowledged window well inside modular int32 half-space.
-		if uint32(st.issued-st.applied) >= 1<<30 {
-			st.applied = st.pending[0].n - 1
-		}
-	} else {
-		st.pending = append(st.pending, cmd)
-	}
-	switch {
-	case !to:
-		st.offset.X += p.X
-		st.offset.Y += p.Y
-	case !animated:
-		st.offset = p
-	}
-}
-
-// cancelLast undoes the most recently issued pending scroll when its unsent
-// command is dropped before commit.
-func (st *scrollTracker) cancelLast() {
-	last := len(st.pending) - 1
-	if last < 0 {
-		return
-	}
-	st.offset = st.pending[last].before
-	st.pending[last] = pendingScroll{}
-	st.pending = st.pending[:last]
-	st.issued--
-	if len(st.pending) == 0 && cap(st.pending) > scrollPendingCompactCap {
-		st.pending = nil
-	}
-}
-
-// reset clears pending commands and resets sequence counters for a fresh native view epoch (e.g. Remount).
-func (st *scrollTracker) reset() {
-	clear(st.pending)
-	st.pending = nil
-	st.issued = 0
-	st.applied = 0
-}
-
-// compactPending drops the first k acknowledged entries, zeroing vacated slots
-// and shrinking oversized backing arrays so peak memory does not linger.
-func (st *scrollTracker) compactPending(k int) {
-	if k <= 0 {
-		return
-	}
-	if k >= len(st.pending) {
-		clear(st.pending)
-		if cap(st.pending) > scrollPendingCompactCap {
-			st.pending = nil
-		} else {
-			st.pending = st.pending[:0]
-		}
-		return
-	}
-	n := copy(st.pending, st.pending[k:])
-	clear(st.pending[n:])
-	st.pending = st.pending[:n]
-	if cap(st.pending) > scrollPendingCompactCap && n <= scrollPendingCompactCap/2 {
-		shrunk := make([]pendingScroll, n)
-		copy(shrunk, st.pending)
-		st.pending = shrunk
-	}
-}
-
-// report records an offset the platform reported after applying applied scrolls: those it had not applied yet still count, so a report that predates them does not move the content back. Animated ScrollTo targets are not applied ahead of platform reports because the view has not reached them yet. Out-of-order reports preceding st.applied or stale reports exceeding st.issued are ignored.
-func (st *scrollTracker) report(p Point, applied uint32) bool {
-	if scrollSeqBefore(applied, st.applied) || scrollSeqAfter(applied, st.issued) {
-		return false
-	}
-	st.applied = applied
-	k := 0
-	for k < len(st.pending) && scrollSeqAtMost(st.pending[k].n, st.applied) {
-		k++
-	}
-	st.compactPending(k)
-	for i := range st.pending {
-		s := &st.pending[i]
-		s.before = p
-		switch {
-		case !s.to:
-			p.X += s.p.X
-			p.Y += s.p.Y
-		case !s.animated:
-			p = s.p
-		}
-	}
-	st.offset = p
-	return true
-}
-
-// settled reports whether every scroll sent so far has been applied.
-func (st *scrollTracker) settled() bool { return len(st.pending) == 0 }
 
 // preparedInput is text of a field prepared in its style.
 type preparedInput struct {
@@ -1047,7 +887,7 @@ type scrollNode struct {
 	contentEnd Points
 	config     driver.ScrollConfig
 	content    Size
-	scrollTracker
+	scroll.Tracker
 	// start is the ContentOffset it was sent before it first showed.
 	start  Point
 	zoom   float32 // the last reported
@@ -1079,19 +919,9 @@ type scrollNode struct {
 	deferredZoomAnim   bool
 }
 
-// pendingScroll is a scroll the core sent and the platform has not shown
-// applied.
-type pendingScroll struct {
-	n        uint32
-	to       bool // an ItemScrollTo; else an ItemScrollBy
-	animated bool
-	p        Point
-	before   Point // predicted offset before this command, for cancellation
-}
-
 // settled reports whether every scroll the core asked for was applied.
 func (sc *scrollNode) settled() bool {
-	return sc.scrollTracker.settled() && sc.by == (Point{}) && sc.to == nil
+	return sc.Tracker.Settled() && sc.by == (Point{}) && sc.to == nil
 }
 
 // main is p along the scroll view's axis.
@@ -1137,9 +967,14 @@ func NewTree(root *Scope, text driver.TextEngine) *Tree {
 	return t
 }
 
+// resetMeasureCache replaces the tree's text measurement cache with a fresh one.
+func (t *Tree) resetMeasureCache() {
+	t.measures = coretext.NewMeasureCache()
+}
+
 // newTree returns an empty tree under root, numbered id, which becomes the graph's first unless one is.
 func newTree(root *Scope, text driver.TextEngine, id uint32) *Tree {
-	t := &Tree{root: root, rt: root.rt, id: id, text: text, nodes: []*node{nil}, measures: newMeasureCache(), ratio: 1}
+	t := &Tree{root: root, rt: root.rt, id: id, text: text, nodes: []*node{nil}, measures: coretext.NewMeasureCache(), ratio: 1}
 	t.anim.t = t
 	if root.rt.tree != nil {
 		root.surf = t
@@ -3659,7 +3494,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 				t.changed = true
 			}
 		} else if in := n.input; in != nil && in.config.Multiline {
-			in.scroll.report(ev.Point, ev.Count)
+			in.scroll.Report(ev.Point, ev.Count)
 			if in.value != "" && ev.Size.Height > 0 {
 				in.platformScroll = ev.Size
 			}
@@ -3789,8 +3624,8 @@ func hitWith(n *node, p Point, ok func(*node) bool) (NodeID, Point) {
 	}
 	at := local
 	if n.scroll != nil {
-		local.X += n.scroll.offset.X
-		local.Y += n.scroll.offset.Y
+		local.X += n.scroll.Offset.X
+		local.Y += n.scroll.Offset.Y
 	}
 	if inside {
 		kids := n.nativeChildren()

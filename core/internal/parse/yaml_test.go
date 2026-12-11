@@ -1,8 +1,8 @@
-package core
+package parse
 
 import "testing"
 
-func TestParseYAML(t *testing.T) {
+func TestYAML(t *testing.T) {
 	t.Run("block_and_flow", func(t *testing.T) {
 		doc := `---
 # leading comment
@@ -22,9 +22,9 @@ list:
   - [true, false, null]
 ...
 `
-		got, err := parseYAML([]byte(doc))
+		got, err := YAML([]byte(doc))
 		if err != nil {
-			t.Fatalf("parseYAML: %v", err)
+			t.Fatalf("YAML: %v", err)
 		}
 		m, ok := got.(map[string]any)
 		if !ok {
@@ -58,9 +58,9 @@ list:
 	})
 
 	t.Run("json_escapes", func(t *testing.T) {
-		got, err := parseYAML([]byte(`{"a": "hi\n\"there\"\u0021\uD83D\uDE00", "": "empty-key"}`))
+		got, err := YAML([]byte(`{"a": "hi\n\"there\"\u0021\uD83D\uDE00", "": "empty-key"}`))
 		if err != nil {
-			t.Fatalf("parseYAML: %v", err)
+			t.Fatalf("YAML: %v", err)
 		}
 		m := got.(map[string]any)
 		if m["a"] != "hi\n\"there\"!😀" || m[""] != "empty-key" {
@@ -68,8 +68,20 @@ list:
 		}
 	})
 
+	t.Run("empty_and_bom", func(t *testing.T) {
+		got, err := YAML([]byte("\uFEFF# comment only\n"))
+		if err != nil || got != nil {
+			t.Fatalf("YAML empty = %#v, %v; want nil, nil", got, err)
+		}
+		got, err = YAML([]byte("---\n...\n"))
+		if err != nil || got != nil {
+			t.Fatalf("YAML empty doc = %#v, %v; want nil, nil", got, err)
+		}
+	})
+
 	t.Run("errors", func(t *testing.T) {
 		for _, bad := range []string{
+			"\xff\xfe",
 			`{"a": `,
 			`{"a": [1, 2}`,
 			`"unterminated`,
@@ -77,9 +89,34 @@ list:
 			"a: 1\n  b: 2\n",
 			"a: \"ok\" trailing",
 		} {
-			if _, err := parseYAML([]byte(bad)); err == nil {
-				t.Errorf("parseYAML(%q): expected error", bad)
+			if _, err := YAML([]byte(bad)); err == nil {
+				t.Errorf("YAML(%q): expected error", bad)
 			}
 		}
 	})
+}
+
+func TestStringMap(t *testing.T) {
+	got, err := StringMap(map[string]any{
+		"color": "#fff",
+		"size":  14,
+		"ratio": 1.5,
+		"flag":  true,
+		"empty": nil,
+	}, "tokens")
+	if err != nil {
+		t.Fatalf("StringMap: %v", err)
+	}
+	if got["color"] != "#fff" || got["size"] != "14" || got["ratio"] != "1.5" || got["flag"] != "true" || got["empty"] != "" {
+		t.Fatalf("StringMap = %#v", got)
+	}
+	if got, err := StringMap(nil, "nil"); err != nil || got != nil {
+		t.Fatalf("StringMap(nil) = %#v, %v", got, err)
+	}
+	if _, err := StringMap([]any{1}, "bad"); err == nil {
+		t.Fatal("StringMap(slice): expected error")
+	}
+	if _, err := StringMap(map[string]any{"nested": map[string]any{}}, "bad"); err == nil {
+		t.Fatal("StringMap(nested map): expected error")
+	}
 }

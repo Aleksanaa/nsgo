@@ -3,7 +3,10 @@ package moduletest
 import (
 	"bytes"
 	"errors"
+	"go/ast"
 	"go/build"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/fs"
 	"os"
@@ -67,7 +70,13 @@ var layers = []struct {
 	{"internal/shaderir/", []string{"internal/shaderir"}},
 	{"internal/shader", []string{"internal/shaderir"}},
 	{"internal/shader/wgsl", []string{"internal/shaderir"}},
-	{"core", []string{"internal/crashreport", "internal/devtools", "internal/driver", "internal/layout", "internal/logging", "internal/processstart", "internal/shader", "internal/shader/wgsl", "internal/shaderir"}},
+	// Core internal subsystems (docs/architecture/layers.md, Inside core): each
+	// must be portable, acyclic, initializer-free, and private to core.
+	{"core/internal/parse", nil},
+	{"core/internal/scheduler", nil},
+	{"core/internal/scroll", []string{"internal/driver"}},
+	{"core/internal/text", []string{"internal/driver"}},
+	{"core", []string{"core/internal/parse", "core/internal/scheduler", "core/internal/scroll", "core/internal/text", "internal/crashreport", "internal/devtools", "internal/driver", "internal/layout", "internal/logging", "internal/processstart", "internal/shader", "internal/shader/wgsl", "internal/shaderir"}},
 	{"automation", []string{"core"}},
 	{"internal/engine", []string{"core", "internal/driver", "internal/filelock", "internal/logging", "internal/testhost"}},
 	{"internal/testhost", []string{"core", "internal/driver"}},
@@ -189,7 +198,7 @@ var owned = map[string][]string{
 
 // portable lists the packages that build unchanged for every target: no
 // purego, syscall or unsafe.
-var portable = []string{"core", "attest/appattest", "internal/automation", "internal/appstartup", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
+var portable = []string{"core", "core/internal/", "attest/appattest", "internal/automation", "internal/appstartup", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
 	"internal/testhost", "internal/cldr", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "gameservices/verify", "gpu", "desktop", "desktop/locales", "icons/", "nsgotest", "updater", "updater/locales", "updater/updatekey"}
 
 // unportable are the packages among portable's that reach the system: the
@@ -491,4 +500,113 @@ func platformImport(imp string) bool {
 		return true
 	}
 	return imp == "github.com/ebitengine/purego" || strings.HasPrefix(imp, "github.com/ebitengine/purego/")
+}
+
+// TestCoreInternalDAG enforces the package-level internal boundary rules for
+// core/internal/* subsystems (docs/architecture/layers.md, Inside core):
+//   - Every core/internal/* package has an explicit rule in layers.
+//   - No package outside core/ imports any core/internal/* package.
+//   - Dependencies among core/internal/* packages form a strict DAG and never
+//     import core or any higher layer.
+//   - No core/internal/* package declares a package init() function, keeping
+//     unused subsystems out of minimal app binaries.
+func TestCoreInternalDAG(t *testing.T) {
+	snap, err := loadModuleSnapshot()
+	if err != nil {
+		t.Fatalf("load module snapshot: %v", err)
+	}
+	internalPkgs := map[string]modulePkgDir{}
+	for _, d := range snap.dirs {
+		rel, ok := inModule(d.importPath)
+		if !ok || !strings.HasPrefix(rel, "core/internal/") {
+			continue
+		}
+		internalPkgs[rel] = d
+		if _, ruled := layerImports(rel, ""); !ruled {
+			t.Errorf("%s has no explicit rule in layers; add it to layering_test.go and docs/architecture/layers.md", rel)
+		}
+	}
+	if len(internalPkgs) == 0 {
+		t.Fatal("found no core/internal/* packages")
+	}
+
+	// Verify dependency graph across targets and check no package outside core
+	// imports core/internal/*.
+	adj := map[string]map[string]bool{}
+	for pkg := range internalPkgs {
+		adj[pkg] = map[string]bool{}
+	}
+	for _, p := range listPackages(t, layerTargets[0][0], layerTargets[0][1], "") {
+		rel, ok := inModule(p.ImportPath)
+		if !ok {
+			continue
+		}
+		for _, imp := range p.Imports {
+			dep, ok := inModule(imp)
+			if !ok {
+				continue
+			}
+			if strings.HasPrefix(dep, "core/internal/") && rel != "core" && !strings.HasPrefix(rel, "core/") {
+				t.Errorf("%s imports %s; core/internal/* is private to core", rel, dep)
+			}
+			if _, isCoreInternal := internalPkgs[rel]; isCoreInternal {
+				if dep == "core" {
+					t.Errorf("%s imports core; core/internal/* must not depend upward on core", rel)
+				}
+				if _, depIsCoreInternal := internalPkgs[dep]; depIsCoreInternal {
+					adj[rel][dep] = true
+				}
+			}
+		}
+	}
+
+	// Cycle check over core/internal/* adjacency graph (0=unvisited, 1=visiting, 2=done).
+	state := map[string]int{}
+	var dfs func(pkg string, stack []string)
+	dfs = func(pkg string, stack []string) {
+		state[pkg] = 1
+		stack = append(stack, pkg)
+		for dep := range adj[pkg] {
+			switch state[dep] {
+			case 1:
+				t.Errorf("core/internal dependency cycle: %s -> %s", strings.Join(stack, " -> "), dep)
+			case 0:
+				dfs(dep, stack)
+			}
+		}
+		state[pkg] = 2
+	}
+	var sorted []string
+	for pkg := range internalPkgs {
+		sorted = append(sorted, pkg)
+	}
+	slices.Sort(sorted)
+	for _, pkg := range sorted {
+		if state[pkg] == 0 {
+			dfs(pkg, nil)
+		}
+	}
+
+	// Verify no core/internal/* non-test file declares an init() function.
+	fset := token.NewFileSet()
+	for _, pkg := range sorted {
+		dir := internalPkgs[pkg].dir
+		for _, info := range snap.entries[dir] {
+			name := info.Name()
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			full := filepath.Join(dir, name)
+			f, err := parser.ParseFile(fset, full, snap.files[full], 0)
+			if err != nil {
+				t.Fatalf("parse %s: %v", full, err)
+			}
+			for _, decl := range f.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if ok && fn.Recv == nil && fn.Name.Name == "init" {
+					t.Errorf("%s declares init(); core/internal/* packages must have no package initializers", filepath.ToSlash(filepath.Join(pkg, name)))
+				}
+			}
+		}
+	}
 }

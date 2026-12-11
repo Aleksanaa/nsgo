@@ -189,8 +189,8 @@ func (t *Tree) focusStops() []focusStop {
 
 		childOrigin := rect.Origin
 		if n.kind == driver.KindScroll && n.scroll != nil {
-			childOrigin.X -= n.scroll.offset.X
-			childOrigin.Y -= n.scroll.offset.Y
+			childOrigin.X -= n.scroll.Offset.X
+			childOrigin.Y -= n.scroll.Offset.Y
 		}
 		for _, c := range n.nativeChildren() {
 			nextOrigin := childOrigin

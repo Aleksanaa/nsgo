@@ -61,7 +61,7 @@ func TestInternViewStyleSkipsPointerEffects(t *testing.T) {
 			t.Fatal("internViewStyle altered Effects pointer")
 		}
 	}
-	if n := len(rt.viewStyles.now) + len(rt.viewStyles.old); n != 0 {
+	if n := rt.viewStyles.Len(); n != 0 {
 		t.Fatalf("internViewStyle retained %d pointer-bearing ViewStyle entries, want 0", n)
 	}
 }

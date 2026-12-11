@@ -479,7 +479,7 @@ func (t *Tree) fontsChangedFor(families []string) {
 			off.Invalidate()
 		}
 	}
-	t.measures = newMeasureCache()
+	t.resetMeasureCache()
 	t.canvasMetrics.Reset()
 	t.fontsSeq++
 	if t.fontsRead != nil {
@@ -517,7 +517,7 @@ func (t *Tree) FontsChanged() {
 	for _, off := range t.offscreens {
 		off.Invalidate()
 	}
-	t.measures = newMeasureCache()
+	t.resetMeasureCache()
 	t.canvasMetrics.Reset()
 	t.markAll()
 	if t.fontsRead != nil {

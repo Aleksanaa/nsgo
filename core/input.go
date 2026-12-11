@@ -252,13 +252,13 @@ func (t *Tree) inputScrollEvent(n *node, p Point) ScrollEvent {
 		ContentSize: content,
 		Size:        n.frame.Size,
 		ZoomScale:   1,
-		Stale:       !in.scroll.settled(),
+		Stale:       !in.scroll.Settled(),
 	}
 }
 
 // scrollInputTo sends multiline input n to offset p, counting the scroll.
 func (t *Tree) scrollInputTo(n *node, p Point, animated bool) {
-	n.input.scroll.issue(true, animated, p)
+	n.input.scroll.Issue(true, animated, p)
 	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemScrollTo, ID: n.id, Point: p, Animated: animated})
 	t.changed = true
 }

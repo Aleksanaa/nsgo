@@ -557,7 +557,7 @@ func (t *Tree) commitFastTexts() bool {
 					tn.prepared.Release()
 				}
 				tn.text = at
-				h := t.measures.hash(&tn.text)
+				h := t.measures.Hash(&tn.text)
 				same := tn.prepared != nil && h == tn.hash && !fontChanged
 				tn.hash, tn.fonts, tn.fontStale = h, t.fonts, false
 				tn.prepared = t.text.Prepare(&tn.text)
@@ -837,7 +837,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 				// lines change. Attachments are placed by them.
 				// Prepared from tn.text, at stays on the stack.
 				tn.text = at
-				h := t.measures.hash(&tn.text)
+				h := t.measures.Hash(&tn.text)
 				same := tn.prepared != nil && h == tn.hash && !fontChanged
 				tn.hash, tn.fonts, tn.fontStale = h, t.fonts, false
 				tn.prepared = t.text.Prepare(&tn.text)
@@ -1470,7 +1470,7 @@ func (t *Tree) emitParts(n *node) bool {
 				p := sc.deferredOffset
 				sc.deferredScroll, sc.deferredScrollAnim = false, false
 				if sc.to == nil {
-					sc.issue(true, anim, p)
+					sc.Issue(true, anim, p)
 					t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemScrollTo, ID: n.id, Point: p, Animated: anim})
 				}
 			}

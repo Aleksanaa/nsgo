@@ -98,7 +98,7 @@ func TestRefCommandsInUnplacedHolder(t *testing.T) {
 				}
 				// A command queued while placed must not survive its removal.
 				sc := scroll.n.scroll
-				issued, pending, offset := sc.issued, len(sc.pending), sc.offset
+				issued, pending, offset := sc.Issued(), sc.PendingLen(), sc.Offset
 				input.Focus()
 				input.Blur()
 				scroll.ScrollToEnd(false)
@@ -107,8 +107,8 @@ func TestRefCommandsInUnplacedHolder(t *testing.T) {
 				if n := refCommands(commit()); n != 0 {
 					t.Fatalf("removal sent %d queued commands", n)
 				}
-				if sc.issued != issued || len(sc.pending) != pending || sc.offset != offset {
-					t.Fatalf("dropped scroll changed count, pending or offset: %d, %d, %v", sc.issued, len(sc.pending), sc.offset)
+				if sc.Issued() != issued || sc.PendingLen() != pending || sc.Offset != offset {
+					t.Fatalf("dropped scroll changed count, pending or offset: %d, %d, %v", sc.Issued(), sc.PendingLen(), sc.Offset)
 				}
 				shown.Set(true)
 				if n := refCommands(commit()); n != 0 {
@@ -224,8 +224,8 @@ func TestDroppedScrollKeepsLatestPlatformReport(t *testing.T) {
 	shown.Set(false)
 	h.commit()
 	sc := ref.n.scroll
-	if sc.offset.Y != 440 || sc.issued != 1 || len(sc.pending) != 0 {
-		t.Fatalf("cancelled scroll: offset %v, count %d, pending %v", sc.offset, sc.issued, sc.pending)
+	if sc.Offset.Y != 440 || sc.Issued() != 1 || sc.PendingLen() != 0 {
+		t.Fatalf("cancelled scroll: offset %v, count %d, pending %d", sc.Offset, sc.Issued(), sc.PendingLen())
 	}
 }
 

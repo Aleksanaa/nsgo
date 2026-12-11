@@ -87,16 +87,9 @@ func (n *node) fittedContent(c *driver.ScrollConfig) Size {
 // Zoom and refresh can give the platform different bounds from the layout.
 func (t *Tree) visibleScrollOffset(n *node) Point {
 	sc := n.scroll
-	if len(sc.pending) == 0 {
-		return sc.offset
-	}
-	p := sc.pending[0].before
-	for _, cmd := range sc.pending {
-		switch {
-		case !cmd.to:
-			p.X += cmd.p.X
-			p.Y += cmd.p.Y
-		case !cmd.animated && !sc.config.Zooms() && !sc.config.Refreshing:
+	var clamp func(current, target Point) Point
+	if !sc.config.Zooms() && !sc.config.Refreshing {
+		clamp = func(current, target Point) Point {
 			c := sc.config
 			if t.nav != nil {
 				c.Behavior.ContentInset.Top += t.nav.headerInset(t, n)
@@ -104,13 +97,14 @@ func (t *Tree) visibleScrollOffset(n *node) Point {
 			in := c.Behavior.ContentInset
 			content := n.fittedContent(&c)
 			if c.Horizontal {
-				p.X = min(max(cmd.p.X, -in.Left), max(-in.Left, content.Width+in.Right-n.frame.Size.Width))
+				current.X = min(max(target.X, -in.Left), max(-in.Left, content.Width+in.Right-n.frame.Size.Width))
 			} else {
-				p.Y = min(max(cmd.p.Y, -in.Top), max(-in.Top, content.Height+in.Bottom-n.frame.Size.Height))
+				current.Y = min(max(target.Y, -in.Top), max(-in.Top, content.Height+in.Bottom-n.frame.Size.Height))
 			}
+			return current
 		}
 	}
-	return p
+	return sc.ReplayVisible(clamp)
 }
 
 // bindScrollSpec configures scroll view n from s: its ScrollConfig, kept

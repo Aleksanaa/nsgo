@@ -91,7 +91,7 @@ func (t *Tree) revealNode(n *node, box Bounds, opts RevealOptions) {
 		}
 		// box is in p's content: scroll p so it shows, then follow it
 		// into p's own box.
-		to := sc.offset
+		to := sc.Offset
 		in := sc.config.Behavior.ContentInset
 		size, content := p.frame.Size, sc.content
 		shown := box
@@ -101,14 +101,14 @@ func (t *Tree) revealNode(n *node, box Bounds, opts RevealOptions) {
 				Size: Size{Width: box.Size.Width + m.Left + m.Right, Height: box.Size.Height + m.Top + m.Bottom}}
 		}
 		if sc.config.Horizontal || sc.config.Zooms() {
-			to.X = revealAt(shown.Origin.X, shown.Size.Width, sc.offset.X, size.Width, content.Width, in.Left, in.Right,
+			to.X = revealAt(shown.Origin.X, shown.Size.Width, sc.Offset.X, size.Width, content.Width, in.Left, in.Right,
 				orDefault(opts.Horizontal, ScrollAlignNearest))
 		}
 		if !sc.config.Horizontal || sc.config.Zooms() {
-			to.Y = revealAt(shown.Origin.Y, shown.Size.Height, sc.offset.Y, size.Height, content.Height, in.Top, in.Bottom,
+			to.Y = revealAt(shown.Origin.Y, shown.Size.Height, sc.Offset.Y, size.Height, content.Height, in.Top, in.Bottom,
 				orDefault(opts.Vertical, ScrollAlignStart))
 		}
-		if to != sc.offset {
+		if to != sc.Offset {
 			t.scrollTo(p, to, opts.Animated)
 		}
 		if len(t.scrollAnchors) > 0 {

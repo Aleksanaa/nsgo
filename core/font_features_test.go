@@ -3,6 +3,7 @@ package core
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core/internal/text"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -61,7 +62,7 @@ func TestStyleFontAxesAndFeaturesInheritAndClear(t *testing.T) {
 }
 
 func TestMeasureCacheDifferentiatesFontAxesAndFeatures(t *testing.T) {
-	mc := newMeasureCache()
+	mc := text.NewMeasureCache()
 	base := &driver.AttributedText{
 		Text:  "0123456789",
 		Style: driver.TextStyle{Font: driver.Font{Size: 16, Weight: FontWeightNormal}},
@@ -78,7 +79,7 @@ func TestMeasureCacheDifferentiatesFontAxesAndFeatures(t *testing.T) {
 		Text:  "0123456789",
 		Style: driver.TextStyle{Font: driver.Font{Size: 16, Weight: FontWeightNormal, Features: map[string]int{"zero": 1}}},
 	}
-	if mc.hash(base) == mc.hash(narrow) || mc.hash(narrow) == mc.hash(wide) || mc.hash(base) == mc.hash(slashed) {
+	if mc.Hash(base) == mc.Hash(narrow) || mc.Hash(narrow) == mc.Hash(wide) || mc.Hash(base) == mc.Hash(slashed) {
 		t.Fatal("measureCache hash must differentiate Font.Axes and Font.Features")
 	}
 }

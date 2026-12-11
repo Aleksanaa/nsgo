@@ -620,11 +620,11 @@ func (rt *runtime) parseClasses(env *classEnv, s string) *classList {
 	}
 	t := env.theme.tailwind()
 	key := classSource{t, env.theme, env.hostColors.id, s}
-	if l, ok := rt.classCache.get(key); ok {
+	if l, ok := rt.classCache.Get(key); ok {
 		return l
 	}
 	l := t.parseFor(s, env.theme, env.hostColors)
-	rt.classCache.put(key, l)
+	rt.classCache.Put(key, l)
 	return l
 }
 

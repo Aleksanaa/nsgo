@@ -94,6 +94,11 @@ nsgo
 │
 ├── Core
 │   ├── core                             Elements, styles, reactive graph, shadow tree
+│   │   └── internal/
+│   │       ├── parse                    Theme/Tailwind YAML parser and bounded generational parse cache
+│   │       ├── scheduler                Adaptive-shrinking reactive flush queue and display-frame cadence
+│   │       ├── scroll                   Bounded programmatic scroll command tracker
+│   │       └── text                     Layout-hash text measurement cache
 │   ├── internal/layout                  Block, flexbox and grid layout
 │   ├── internal/logging                 Leveled diagnostics and the platform log sink
 │   └── internal/shader, shader/wgsl     The shader compilers
@@ -159,7 +164,7 @@ A line means "imports". `internal/moduletest/layering_test.go` checks the graph 
 
 - Apps may import any public package directly, `core` included. `core`, or the public package itself, aliases each internal type a public package's API reaches; `TestPublicAPINamesNoInternalType` lists the public packages with `go list`, every package outside `internal/`, `cmd/`, `tools/` and `examples/`, so a new one is checked without a list to edit. The test also forbids protocol types that have been removed from the public API, including the window and share messages.
 - `internal/driver` imports `internal/shaderir` for shader programs, `internal/mimeinfo` for file types and `internal/keystroke` for splitting a shortcut stroke into modifiers and key. The latter two hold only fixed tables and standard-library helpers, so the build tool and `base/terminal` share them without linking the runtime.
-- `core` imports `internal/driver`, `internal/devtools`, `internal/crashreport`, `internal/layout` and the shader compilers (`internal/shader`, `internal/shader/wgsl`, `internal/shaderir`). The public `automation` package imports only `core`, which imports `internal/automation` for the tool registry under `nsgoautomation`, `nsgotest` or `nsgocheck`. `internal/devtools` imports only `internal/driver`, for the batches and events it hands `nsgo dev -automation`'s agent, so DevTools' overlay, the layout audit's included, lives in `core` (`UpdateHighlights`).
+- `core` imports its private subsystems under `core/internal/` (`parse`, `scheduler`, `scroll`, `text`), `internal/driver`, `internal/devtools`, `internal/crashreport`, `internal/layout`, `internal/logging`, `internal/processstart` and the shader compilers (`internal/shader`, `internal/shader/wgsl`, `internal/shaderir`). The public `automation` package imports only `core`, which imports `internal/automation` for the tool registry under `nsgoautomation`, `nsgotest` or `nsgocheck`. `internal/devtools` imports only `internal/driver`, for the batches and events it hands `nsgo dev -automation`'s agent, so DevTools' overlay, the layout audit's included, lives in `core` (`UpdateHighlights`).
 - Backends import `internal/driver`, `internal/engine`, `desktop/locales`, `mobile/locales`, their shared packages and the shader writers, never the compilers, which only `core` links.
 - Only a backend's test host, built with the `nsgotest` tag, imports `core`; its surface (`testsurface.go`) also builds with `nsgoautomation`, for `nsgo dev -automation`'s live windows. The release, embed, watch and mini-program backend builds are checked separately so a test-only import cannot leak into an app.
 - The root starts the dev client (`internal/dev`), which imports `internal/devtools` and `internal/driver` only in dev builds, to write `-trace`'s batches and DevTools' commits, its catalog `internal/dev/locales`, of `core` and `i18n` alone, for its failure overlay's words, and `nsgotest` only in `nsgo dev -automation`'s (`internal/dev/automation.go`, the `nsgodev` and `nsgoautomation` tags), whose agent `nsgotest` and the tool reach through `internal/automation`, which imports nothing of NSGo's; `TestLayering` lists that build too, and `TestMinimalAppLinks` fails a release app that links `testing`, `nsgotest` or the protocol.
@@ -171,6 +176,49 @@ A line means "imports". `internal/moduletest/layering_test.go` checks the graph 
 - `updater` imports only `core` and its catalogs; `internal/backend` imports it, to check as the app starts where the platform's updater keeps no schedule. `updater/updatekey`, the text form of update keys, imports nothing of NSGo's, so the tool and `project` link it.
 - `ui` imports `base`, `core`, `mobile`, `desktop` and the icons; `base` never imports it.
 - `base/terminal` is the package of `base` that is not portable (`unportable` in `layering_test.go`): `base/terminal` loads native libghostty-vt through purego (using NSGo's cgo-free bionic `internal/purego` subset on Android arm64 until upstream purego ships it) or an embedded browser WebAssembly module, runs programs on desktops and remote sessions there, on iOS, Android arm64 and in the browser, and elsewhere builds to report that it cannot.
+
+## Inside core
+
+`core` serves as both the public API facade and the portable runtime. Internally, its responsibilities are partitioned into seven logical subsystems arranged in an acyclic dependency graph:
+
+| Subsystem | Owns | Extracted packages | Allowed subsystem dependencies |
+| --- | --- | --- | --- |
+| `scheduler` | Clocks (`Clock`, `ManualClock`), display-frame cadence (`RequestAnimationFrame`), reactive flush queues, work attribution (`ObserveWork`), deferred scheduling, view pacing | `core/internal/scheduler` | — |
+| `reactive` | `Signal`, `Memo`, `Effect`, `Batch`, `Untracked`, reactive ownership (`Scope`), cycle detection, causal tracking, reactive collections | — | `scheduler` |
+| `lifecycle` | Explicit resource lifetime (`Holder`, `Resource`, `Suspense`, `Persisted`), goroutine ownership checks, multi-window/surface lifecycle, app/host shutdown, `Environment`, crash reports | — | `reactive`, `scheduler` |
+| `text` | `Text`, `Span`, layout-hash measurement caching, attachment text fitting, `TextSelection` geometry and Markdown/HTML serialization | `core/internal/text` | `reactive` |
+| `layout` | `Style`, `Theme`, Tailwind/CSS/selector parsing, style interning, grid templates, `internal/layout` adapter, layout audit and highlights | `core/internal/parse` | `reactive`, `text` |
+| `reconciler` | Shadow tree (`Tree`, `node`, `Ref`), commit pipeline, elements, hoisting/overlays, virtual lists, scroll tracking, navigation, focus, hit testing, input/pointer/keys | `core/internal/scroll` | `reactive`, `scheduler`, `lifecycle`, `layout`, `text` |
+| `services` | Platform services, audio/video/camera, shaders/canvas/GPU, storage/secrets, permissions, notifications, auth, DevTools/automation bridges | — | `reactive`, `scheduler`, `lifecycle`, `reconciler` |
+
+```text
+          services     reconciler
+          /  |  \      /   |   \
+         /   |   \    /    |    \
+        v    |    v  v     v     v
+   lifecycle |   layout   text   |
+        \    |    /  \    /      |
+         \   |   /    \  /       |
+          v  v  v      v         |
+          reactive <─────────────┘
+             │
+             v
+         scheduler
+```
+
+### `Scope` ownership vs. explicit resource lifetime
+
+`*Scope` carries two distinct lifetime contracts:
+
+- **Reactive owner (`cx.current()` / `rt.owner`)**: Dynamic and scoped to the innermost running computation (`Effect`, `Memo`, `renderEffect`), or switched explicitly via `Scope.Run`. Governs reactive primitives (`Effect`, `Memo`, `Cleanup`, `AfterFunc`, `Context`, `Child`, `Key.Provide`, `RequestAnimationFrame`, and reactive event registrations). Re-running a computation disposes everything its previous run created before running again.
+- **Explicit resource lifetime (receiver `cx`)**: Bound directly to the `Scope` value passed by the caller, ignoring `rt.owner`. Governs long-lived surfaces and handles (`OpenWindow`, `OpenPanel`, `NewTray`, `OpenOverlay`, `NewAudioPlayer`, `LoadSound`, `NewHolder`, and `Post`) so passing an app or window scope from inside a transient handler or `Effect` keeps the resource alive past that handler's scope.
+
+`Scope.Dispose` tears down owned state strictly LIFO: child scopes newest-first, then cleanups newest-first, then pending timers stopped, then `context.Context` cancelled, then the atomic `Disposed` flag set, then unlinking from parent and reactive sources.
+
+### Enforcement
+
+- `internal/moduletest/layering_test.go` (`TestLayering`, `TestCoreInternalDAG`) verifies that every `core/internal/*` package has an explicit layer rule, stays portable and private to `core`, forms an acyclic graph with no upward imports to `core`, and declares no package `init()` function.
+- `core/subsystems_test.go` (`TestCoreSubsystemDAG`, `TestCoreSubsystemBoundaries`) verifies that the seven-subsystem DAG is acyclic, every non-test Go file in `core/` is assigned to a subsystem, and every file's module imports stay within its subsystem's allowed set.
 
 ## Why core and backends do not meet
 
@@ -192,7 +240,7 @@ Backends exchange view and service messages with `core` through the engine, so `
 - `ScopeCleanup`, which `core` sets, registers a cleanup on a scope's running owner, as `Scope.Cleanup` does, and returns what takes it off again, so a `gpu` resource's `Close` leaves nothing on the scope it was created under.
 - `UpdateDownload` lets `core.DownloadUpdate` use the platform HTTP client without a surface. It verifies and stages the package before installation is requested through the engine.
 
-Portable packages build unchanged for every target, with no purego, `syscall` or `unsafe`: `core`, `base` but for `base/terminal`, `ui`, `i18n`, `mobile`, `web`, `audio`, `desktop`, `icons`, `nsgotest`, `internal/automation`, `internal/driver`, `internal/appstartup`, `internal/keystroke`, `internal/mimeinfo`, `internal/layout`, `internal/testhost`, the shader compilers and `internal/engine`. No package has cgo files or hand-written C.
+Portable packages build unchanged for every target, with no purego, `syscall` or `unsafe`: `core`, `core/internal/*`, `base` but for `base/terminal`, `ui`, `i18n`, `mobile`, `web`, `audio`, `desktop`, `icons`, `nsgotest`, `internal/automation`, `internal/driver`, `internal/appstartup`, `internal/keystroke`, `internal/mimeinfo`, `internal/layout`, `internal/testhost`, the shader compilers and `internal/engine`. No package has cgo files or hand-written C.
 
 ## Backends
 

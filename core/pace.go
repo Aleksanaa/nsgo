@@ -177,7 +177,7 @@ func sight(n *node) float32 {
 			if sc.config.Zooms() {
 				return float32(far)
 			}
-			off = sc.offset
+			off = sc.Offset
 			far = max(far, gap(r, [4]Points{off.X, off.Y, off.X + p.frame.Size.Width, off.Y + p.frame.Size.Height}))
 		}
 		dx, dy := p.frame.Origin.X-off.X, p.frame.Origin.Y-off.Y
@@ -219,7 +219,7 @@ func (t *Tree) makeCommanded() {
 		n := t.nodes[it.ID]
 		if n != nil && (n.deleted || t.detached(n) || t.deferHidden(n)) && n.scroll != nil &&
 			(it.Kind == driver.ItemScrollTo || it.Kind == driver.ItemScrollBy) {
-			n.scroll.cancelLast()
+			n.scroll.CancelLast()
 		}
 	}
 	for _, it := range t.commands {
@@ -248,21 +248,21 @@ func (t *Tree) makeCommanded() {
 						sc.deferredScrollAnim = it.Animated
 						sc.deferredOffset = it.Point
 						if !it.Animated {
-							sc.offset = it.Point
+							sc.Offset = it.Point
 						}
 					}
 					continue
 				case driver.ItemScrollBy:
 					if sc := n.scroll; sc != nil {
 						if !sc.deferredScroll {
-							sc.deferredOffset = sc.offset
+							sc.deferredOffset = sc.Offset
 						}
 						sc.deferredOffset.X += it.Point.X
 						sc.deferredOffset.Y += it.Point.Y
 						sc.deferredScroll = true
 						sc.deferredScrollAnim = false
-						sc.offset.X += it.Point.X
-						sc.offset.Y += it.Point.Y
+						sc.Offset.X += it.Point.X
+						sc.Offset.Y += it.Point.Y
 					}
 					continue
 				case driver.ItemZoomTo:

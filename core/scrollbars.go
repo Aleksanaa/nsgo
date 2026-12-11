@@ -269,12 +269,12 @@ func (t *Tree) reportWatches() {
 		var e ScrollEvent
 		switch {
 		case n.scroll != nil:
-			e = n.scrollEvent(n.scroll.offset)
+			e = n.scrollEvent(n.scroll.Offset)
 			if r.virtualBar && n.scroll.config.VirtualTotal > 0 {
 				e = virtualBarScrollEvent(n, e)
 			}
 		case n.input != nil && n.input.config.Multiline:
-			e = t.inputScrollEvent(n, n.input.scroll.offset)
+			e = t.inputScrollEvent(n, n.input.scroll.Offset)
 		default:
 			continue
 		}

@@ -112,7 +112,7 @@ func TestDisplayNoneSubtreeDefersNativeViewCreation(t *testing.T) {
 	if f, ok := panelRef.Frame(); !ok || f != (Bounds{}) {
 		t.Fatalf("hidden panelRef.Frame() = (%v, %v), want (empty, true)", f, ok)
 	}
-	if got := h.find("p3-scroll").scroll.issued; got != 0 {
+	if got := h.find("p3-scroll").scroll.Issued(); got != 0 {
 		t.Fatalf("deferred hidden scroll issued = %d, want 0", got)
 	}
 	if k := kinds(b1); k[driver.ItemScrollTo] != 0 || k[driver.ItemSelection] != 0 || k[driver.ItemCanvas] != 0 {
@@ -380,8 +380,8 @@ func TestDisplayNoneRefCommandsAndFocusInvariants(t *testing.T) {
 	if created(bHidden) != 0 || refCommands(bHidden) != 0 {
 		t.Fatalf("commands on DisplayNone subtree created %d views and sent %d ref commands", created(bHidden), refCommands(bHidden))
 	}
-	if sc := scrollRef.n.scroll; sc.issued != 0 || len(sc.pending) != 0 {
-		t.Fatalf("deferred scroll left issued=%d pending=%d", sc.issued, len(sc.pending))
+	if sc := scrollRef.n.scroll; sc.Issued() != 0 || sc.PendingLen() != 0 {
+		t.Fatalf("deferred scroll left issued=%d pending=%d", sc.Issued(), sc.PendingLen())
 	}
 
 	// MoveFocus skips DisplayNone stops.

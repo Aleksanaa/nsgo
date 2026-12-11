@@ -3,6 +3,8 @@ package core
 import (
 	"math"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/core/internal/scheduler"
 )
 
 // frameCallback is one call waiting for the next display frame.
@@ -20,23 +22,8 @@ type FrameRateRange struct {
 }
 
 func (r FrameRateRange) normalized() (FrameRateRange, bool) {
-	if r == (FrameRateRange{}) {
-		return r, true
-	}
-	if r.Preferred == 0 {
-		r.Preferred = max(r.Minimum, r.Maximum)
-	}
-	if r.Minimum == 0 {
-		r.Minimum = r.Preferred
-	}
-	if r.Maximum == 0 {
-		r.Maximum = r.Preferred
-	}
-	if r.Minimum <= 0 || r.Minimum > r.Preferred || r.Preferred > r.Maximum ||
-		math.IsInf(float64(r.Maximum), 0) || math.IsNaN(float64(r.Minimum+r.Maximum+r.Preferred)) {
-		return FrameRateRange{}, false
-	}
-	return r, true
+	norm, ok := scheduler.NormalizeRate(scheduler.RateRange(r))
+	return FrameRateRange(norm), ok
 }
 
 // SetPreferredFrameRate changes the rate wanted by RequestAnimationFrame
@@ -44,28 +31,20 @@ func (r FrameRateRange) normalized() (FrameRateRange, bool) {
 // The platform may deliver a slower rate. An invalid range is ignored.
 func (cx *Scope) SetPreferredFrameRate(rate FrameRateRange) {
 	rt := cx.rt
-	rate, ok := rate.normalized()
-	if !ok {
-		return
-	}
 	id, q := cx.current().frameQueue()
-	if q.rate == rate {
+	norm, changed := q.cadence.SetRate(scheduler.RateRange(rate))
+	if !changed {
 		return
 	}
-	q.rate = rate
-	q.rateChanged = true
 	if rt.setFrameRate != nil {
-		rt.setFrameRate(id, rate)
+		rt.setFrameRate(id, FrameRateRange(norm))
 	}
 }
 
 type frameQueue struct {
-	waiting     []*frameCallback
-	requested   bool
-	rate        FrameRateRange
-	rateChanged bool
-	at          time.Time // last display timestamp, which the next never precedes
-	delivered   time.Time // last callback delivery at this preference
+	waiting   []*frameCallback
+	requested bool
+	cadence   scheduler.FrameCadence
 }
 
 func (cx *Scope) frameQueue() (uint32, *frameQueue) {
@@ -83,7 +62,9 @@ func (t *Tree) frameQueue() *frameQueue {
 }
 
 // PreferredFrameRate gives the host the rate requested for this surface.
-func (t *Tree) PreferredFrameRate() FrameRateRange { return t.frameQueue().rate }
+func (t *Tree) PreferredFrameRate() FrameRateRange {
+	return FrameRateRange(t.frameQueue().cadence.Rate())
+}
 
 // FramePending reports whether the surface awaits its first or next
 // display frame, so an attaching host can start its clock.
@@ -166,39 +147,14 @@ func (rt *runtime) takeFrame(id uint32, q *frameQueue, at time.Time) frameRun {
 	if len(q.waiting) == 0 {
 		return frameRun{}
 	}
-	if at.Before(q.at) {
-		at = q.at
-	}
-	q.at = at
-	if !q.due(at) {
+	clamped, due := q.cadence.Take(at)
+	if !due {
 		rt.wantFrame(id, q)
 		return frameRun{}
 	}
-	q.rateChanged = false
-	q.delivered = at
-	run := frameRun{at: at, waiting: q.waiting}
+	run := frameRun{at: clamped, waiting: q.waiting}
 	q.waiting = nil
 	return run
-}
-
-func (q *frameQueue) due(at time.Time) bool {
-	if q.delivered.IsZero() {
-		return true
-	}
-	const tolerance = 500 * time.Microsecond
-	gap := at.Sub(q.delivered)
-	if q.rateChanged {
-		// A retuned Apple link can predict the same presentation time
-		// twice. Take the next distinct frame at the new rate.
-		return gap >= tolerance
-	}
-	if q.rate.Preferred == 0 {
-		return true
-	}
-	// Anchor to the last delivered display time. A display at 59.94 Hz
-	// or with small timestamp errors does not accumulate a phase error.
-	interval := float64(time.Second) / float64(q.rate.Preferred)
-	return float64(gap) >= interval-min(interval/8, float64(tolerance))
 }
 
 // runFrames runs the callbacks taken for one display frame. Every callback in it sees the same frame sequence number, so package gamepad's snapshot holds for the whole pass (FrameState).

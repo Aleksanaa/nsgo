@@ -46,13 +46,13 @@ func (rt *runtime) memoryPressure(t *Tree, level MemoryPressure) {
 }
 
 func (rt *runtime) trimMemory(level MemoryPressure) {
-	rt.classCache.clear()
-	rt.templates.clear()
+	rt.classCache.Clear()
+	rt.templates.Clear()
 	rt.styles.clear()
 	rt.layoutStyles.clear()
-	rt.viewStyles.clear()
-	rt.textFieldCache.clear()
-	rt.iconDrawings.clear()
+	rt.viewStyles.Clear()
+	rt.textFieldCache.Clear()
+	rt.iconDrawings.Clear()
 	rt.audio.trimMemory()
 	item := driver.MountItem{Kind: driver.ItemTrimMemory, Count: uint32(level)}
 	if rt.tree != nil {

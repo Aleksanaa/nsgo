@@ -50,8 +50,8 @@ func TestUncreatedNodeCommandsDoNotReachReplacement(t *testing.T) {
 			}
 			if scroll {
 				for _, n := range []*node{old.n, next.n} {
-					if sc := n.scroll; sc != nil && (sc.offset != (Point{}) || sc.issued != 0 || len(sc.pending) != 0) {
-						t.Errorf("view %d kept an unsent scroll: offset %v, issued %d, pending %v", n.id, sc.offset, sc.issued, sc.pending)
+					if sc := n.scroll; sc != nil && (sc.Offset != (Point{}) || sc.Issued() != 0 || sc.PendingLen() != 0) {
+						t.Errorf("view %d kept an unsent scroll: offset %v, issued %d, pending %d", n.id, sc.Offset, sc.Issued(), sc.PendingLen())
 					}
 				}
 				nextRef.ScrollTo(Point{Y: 10}, false)

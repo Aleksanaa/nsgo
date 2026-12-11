@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/core/internal/parse"
 )
 
 // Tailwind is Tailwind CSS 4's default theme extended for the classes of
@@ -34,7 +36,7 @@ type Tailwind struct{ t *tailwindTheme }
 // Lengths are points; an unknown key is an error. JSON is YAML, so
 // NSH's tailwind object reads as it is.
 func ParseTailwind(data []byte) (*Tailwind, error) {
-	raw, err := parseYAML(data)
+	raw, err := parse.YAML(data)
 	if err != nil {
 		return nil, fmt.Errorf("core: tailwind: %w", err)
 	}

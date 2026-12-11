@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core/internal/parse"
+	"github.com/nsgo-dev/nsgo/core/internal/scheduler"
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -187,13 +189,13 @@ const (
 
 	// flushQueueShrinkMinCap is the backing capacity above which a flush
 	// queue becomes eligible to shrink after sustained low utilization.
-	flushQueueShrinkMinCap = 1024
+	flushQueueShrinkMinCap = scheduler.QueueShrinkMinCap
 	// flushQueueShrinkFloor is the minimum retained capacity after shrinking,
 	// so steady-state flushes do not reallocate.
-	flushQueueShrinkFloor = 256
+	flushQueueShrinkFloor = scheduler.QueueShrinkFloor
 	// flushQueueShrinkStreak is the number of consecutive low-utilization
 	// flushes required before shrinking an oversized flush queue.
-	flushQueueShrinkStreak = 64
+	flushQueueShrinkStreak = scheduler.QueueShrinkStreak
 
 	// cycleTraceCap bounds the stack-allocated ring buffer of recent
 	// computations captured once a computation nears the cycle threshold.
@@ -232,8 +234,8 @@ type FlushStats struct {
 func (cx *Scope) FlushStats() FlushStats {
 	rt := cx.rt
 	s := rt.flushStats
-	s.RenderCap = cap(rt.render)
-	s.UserCap = cap(rt.user)
+	s.RenderCap = rt.render.Cap()
+	s.UserCap = rt.user.Cap()
 	return s
 }
 
@@ -287,37 +289,31 @@ type runtime struct {
 	aborted           bool // fault recovery must never schedule another computation
 	checkCommits      bool
 	authoredFontSizes bool
-	classCache        parseCache[classSource, *classList]
-	templates         parseCache[GridTracks, *gridTemplate]
-	reported          parseCache[string, bool]
+	classCache        parse.Cache[classSource, *classList]
+	templates         parse.Cache[GridTracks, *gridTemplate]
+	reported          parse.Cache[string, bool]
 	styles            styleIntern
 	layoutStyles      layoutStyleIntern
-	viewStyles        parseCache[driver.ViewStyle, *driver.ViewStyle]
-	textFieldCache    parseCache[textFields, *textFields]
-	iconDrawings      parseCache[iconDrawingKey, *driver.Drawing]
+	viewStyles        parse.Cache[driver.ViewStyle, *driver.ViewStyle]
+	textFieldCache    parse.Cache[textFields, *textFields]
+	iconDrawings      parse.Cache[iconDrawingKey, *driver.Drawing]
 	tokenSets         uint64 // the host token sets given so far, which number them
 
-	owner      *Scope       // the owner of what running code creates
-	observer   *computation // the computation reads subscribe
-	batch      int
-	flushing   bool
-	committing bool
-	render     []*computation
-	user       []*computation
-	// renderAt and userAt are the next in each queue flush runs.
-	renderAt, userAt int
-	runs             int
-	maxCompRuns      int
-	maxFlushRuns     int
-	flushGen         uint64
-	flushStats       FlushStats
-	renderLowStreak  int
-	userLowStreak    int
-	renderLowMax     int
-	userLowMax       int
-	post             func(func())
-	clock            Clock
-	report           func(error)
+	owner        *Scope       // the owner of what running code creates
+	observer     *computation // the computation reads subscribe
+	batch        int
+	flushing     bool
+	committing   bool
+	render       scheduler.Queue[*computation]
+	user         scheduler.Queue[*computation]
+	runs         int
+	maxCompRuns  int
+	maxFlushRuns int
+	flushGen     uint64
+	flushStats   FlushStats
+	post         func(func())
+	clock        Clock
+	report       func(error)
 
 	// firstFrames serves the first tree and scopes with no tree. Every
 	// other surface keeps its own queue and cadence.
@@ -1192,9 +1188,9 @@ func (rt *runtime) enqueue(c *computation) {
 	}
 	c.queued = true
 	if c.kind == userEffect {
-		rt.user = append(rt.user, c)
+		rt.user.Push(c)
 	} else {
-		rt.render = append(rt.render, c)
+		rt.render.Push(c)
 	}
 }
 
@@ -1219,7 +1215,7 @@ func (rt *runtime) flushRunLimit() int {
 }
 
 func (rt *runtime) flush() {
-	if rt.aborted || (rt.renderAt >= len(rt.render) && rt.userAt >= len(rt.user)) {
+	if rt.aborted || (!rt.render.HasPending() && !rt.user.HasPending()) {
 		return
 	}
 	rt.flushing = true
@@ -1233,18 +1229,11 @@ func (rt *runtime) flush() {
 	traceHead, traceLen := 0, 0
 	defer func() { rt.flushing = false }()
 	for {
-		var c *computation
-		// Taken by index, so the queues keep what they grew to.
-		switch {
-		case rt.renderAt < len(rt.render):
-			c = rt.render[rt.renderAt]
-			rt.render[rt.renderAt] = nil
-			rt.renderAt++
-		case rt.userAt < len(rt.user):
-			c = rt.user[rt.userAt]
-			rt.user[rt.userAt] = nil
-			rt.userAt++
-		default:
+		c, ok := rt.render.Pop()
+		if !ok {
+			c, ok = rt.user.Pop()
+		}
+		if !ok {
 			rt.finishFlush(began)
 			return
 		}
@@ -1290,12 +1279,10 @@ func (rt *runtime) recordFlushStats(began time.Time, aborted bool) {
 	if dur > s.MaxDuration {
 		s.MaxDuration = dur
 	}
-	if c := cap(rt.render); c > s.PeakRenderCap {
-		s.PeakRenderCap = c
-	}
-	if c := cap(rt.user); c > s.PeakUserCap {
-		s.PeakUserCap = c
-	}
+	rt.render.RecordPeak()
+	rt.user.RecordPeak()
+	s.PeakRenderCap = rt.render.PeakCap()
+	s.PeakUserCap = rt.user.PeakCap()
 	if aborted {
 		s.CycleAborts++
 	}
@@ -1303,52 +1290,30 @@ func (rt *runtime) recordFlushStats(began time.Time, aborted bool) {
 
 func (rt *runtime) finishFlush(began time.Time) {
 	rt.recordFlushStats(began, false)
-	rt.shrinkQueue(&rt.render, &rt.renderLowStreak, &rt.renderLowMax)
-	rt.shrinkQueue(&rt.user, &rt.userLowStreak, &rt.userLowMax)
-	rt.renderAt, rt.userAt = 0, 0
-	rt.runs = 0
-}
-
-func (rt *runtime) shrinkQueue(q *[]*computation, streak, lowMax *int) {
-	used := len(*q)
-	c := cap(*q)
-	*q = (*q)[:0]
-	if c > flushQueueShrinkMinCap && used*4 < c {
-		if used > *lowMax {
-			*lowMax = used
-		}
-		*streak++
-		if *streak >= flushQueueShrinkStreak {
-			target := max(flushQueueShrinkFloor, *lowMax*2)
-			if target < c {
-				*q = make([]*computation, 0, target)
-				rt.flushStats.Shrinks++
-			}
-			*streak = 0
-			*lowMax = 0
-		}
-		return
+	if rt.render.FinishFlush() {
+		rt.flushStats.Shrinks++
 	}
-	*streak = 0
-	*lowMax = 0
+	if rt.user.FinishFlush() {
+		rt.flushStats.Shrinks++
+	}
+	rt.runs = 0
 }
 
 func (rt *runtime) abortFlush(culprit *computation, began time.Time, err error) {
 	rt.recordFlushStats(began, true)
 	rt.resetAbortedComputation(culprit)
-	for _, q := range rt.render[rt.renderAt:] {
+	for _, q := range rt.render.Remaining() {
 		if q != nil {
 			rt.resetAbortedComputation(q)
 		}
 	}
-	for _, q := range rt.user[rt.userAt:] {
+	for _, q := range rt.user.Remaining() {
 		if q != nil {
 			rt.resetAbortedComputation(q)
 		}
 	}
-	rt.render, rt.user, rt.renderAt, rt.userAt = nil, nil, 0, 0
-	rt.renderLowStreak, rt.userLowStreak = 0, 0
-	rt.renderLowMax, rt.userLowMax = 0, 0
+	rt.render.AbortReset()
+	rt.user.AbortReset()
 	rt.runs = 0
 	// Clear flushing before reporting so Catch's failure signal flushes
 	// immediately and disposes the failing Try subtree.

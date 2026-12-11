@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core/internal/text"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -112,12 +113,12 @@ func TestAColorChangeLaysNothingOut(t *testing.T) {
 }
 
 func TestTheMeasureCacheIsBounded(t *testing.T) {
-	c := newMeasureCache()
+	c := text.NewMeasureCache()
 	p := ApproxTextEngine{}.Prepare(&driver.AttributedText{Text: "x", Style: driver.TextStyle{Font: Font{Size: 10}}})
-	for i := range measureCacheSize * 3 {
-		c.size(c.hash(&driver.AttributedText{Text: fmt.Sprint(i)}), p, 100)
+	for i := range text.MeasureCacheSize * 3 {
+		c.Size(c.Hash(&driver.AttributedText{Text: fmt.Sprint(i)}), p, 100)
 	}
-	if n := len(c.now) + len(c.old); n > 2*measureCacheSize {
+	if n := c.Len(); n > 2*text.MeasureCacheSize {
 		t.Errorf("the cache holds %d sizes", n)
 	}
 }

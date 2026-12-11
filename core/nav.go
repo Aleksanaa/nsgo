@@ -720,7 +720,7 @@ func (t *Tree) markHeaderScrolls() {
 				if !sc.config.Horizontal && c.created && t.headerInset(c) != c.scroll.sent.HeaderInset {
 					t.mark(c)
 				}
-				inner -= sc.offset.Y
+				inner -= sc.Offset.Y
 			}
 			walk(c, inner)
 		}

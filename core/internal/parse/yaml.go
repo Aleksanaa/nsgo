@@ -1,4 +1,8 @@
-package core
+// Package parse holds core's self-contained configuration YAML/JSON parser and
+// bounded generational parse cache. It belongs to core's layout subsystem and
+// imports only the Go standard library with no package initializers so apps
+// that never parse themes or Tailwind configs link none of the YAML parser.
+package parse
 
 import (
 	"fmt"
@@ -9,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-// parseYAML reads the YAML a theme or a Tailwind file writes (or JSON)
+// YAML reads the YAML a theme or a Tailwind file writes (or JSON)
 // into plain Go values: map[string]any, []any, string, int, float64,
 // bool, or nil. It reads block and flow mappings and sequences, quoted and
 // plain scalars, and comments. It does not read a mapping or sequence on
@@ -18,7 +22,7 @@ import (
 // It avoids go.yaml.in/yaml/v3 (whose init pulls regexp into every app)
 // and has no package initializer, so apps that never call ParseTheme or
 // ParseTailwind link none of it.
-func parseYAML(data []byte) (any, error) {
+func YAML(data []byte) (any, error) {
 	if !utf8.Valid(data) {
 		return nil, fmt.Errorf("invalid UTF-8")
 	}
@@ -48,6 +52,35 @@ func parseYAML(data []byte) (any, error) {
 		return nil, p.errorf("unexpected trailing content")
 	}
 	return val, nil
+}
+
+// StringMap converts a parsed YAML mapping value into map[string]string,
+// turning nil entries into empty strings and scalar numbers/booleans into
+// their string form.
+func StringMap(v any, what string) (map[string]string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be a map", what)
+	}
+	out := make(map[string]string, len(m))
+	for k, val := range m {
+		if val == nil {
+			out[k] = ""
+			continue
+		}
+		switch s := val.(type) {
+		case string:
+			out[k] = s
+		case int, float64, bool:
+			out[k] = fmt.Sprint(s)
+		default:
+			return nil, fmt.Errorf("%s.%s must be a string", what, k)
+		}
+	}
+	return out, nil
 }
 
 type yamlParser struct {
@@ -713,30 +746,4 @@ func parsePlainScalar(s string) any {
 		return f
 	}
 	return s
-}
-
-func yamlStringMap(v any, what string) (map[string]string, error) {
-	if v == nil {
-		return nil, nil
-	}
-	m, ok := v.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("%s must be a map", what)
-	}
-	out := make(map[string]string, len(m))
-	for k, val := range m {
-		if val == nil {
-			out[k] = ""
-			continue
-		}
-		switch s := val.(type) {
-		case string:
-			out[k] = s
-		case int, float64, bool:
-			out[k] = fmt.Sprint(s)
-		default:
-			return nil, fmt.Errorf("%s.%s must be a string", what, k)
-		}
-	}
-	return out, nil
 }

@@ -518,8 +518,8 @@ func (rt *runtime) reportClassesWithoutPeers(l *classList, where string) {
 			continue
 		}
 		key := where + "\x00" + token
-		if _, seen := rt.reported.get(key); !seen {
-			rt.reported.put(key, true)
+		if _, seen := rt.reported.Get(key); !seen {
+			rt.reported.Put(key, true)
 			logging.Warnf("core: class %q is unsupported in %s: peer variants require sibling views", token, where)
 		}
 	}
@@ -528,8 +528,8 @@ func (rt *runtime) reportClassesWithoutPeers(l *classList, where string) {
 // reportUnknown logs unknown classes once while this graph caches them.
 func (rt *runtime) reportUnknown(l *classList) {
 	for _, u := range l.unknown {
-		if _, seen := rt.reported.get(u); !seen {
-			rt.reported.put(u, true)
+		if _, seen := rt.reported.Get(u); !seen {
+			rt.reported.Put(u, true)
 			logging.Warnf("core: unknown class %q", u)
 		}
 	}

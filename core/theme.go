@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/core/internal/parse"
 )
 
 // Palette is a theme's colors in one appearance. Its roles are NSGo's;
@@ -259,7 +261,7 @@ func defaultShadcnDark() map[string]Color {
 // Tokens, radius and font-sans and font-mono setting Radius, Sans and
 // Mono too.
 func ParseTheme(data []byte) (*Theme, error) {
-	raw, err := parseYAML(data)
+	raw, err := parse.YAML(data)
 	if err != nil {
 		return nil, fmt.Errorf("core: theme: %w", err)
 	}
@@ -300,7 +302,7 @@ func ParseTheme(data []byte) (*Theme, error) {
 		p    *Palette
 		name string
 	}{{&t.Light, "light"}, {&t.Dark, "dark"}} {
-		colors, err := yamlStringMap(root[m.name], m.name)
+		colors, err := parse.StringMap(root[m.name], m.name)
 		if err != nil {
 			return nil, fmt.Errorf("core: theme: %w", err)
 		}
@@ -317,15 +319,15 @@ func ParseTheme(data []byte) (*Theme, error) {
 		if !ok {
 			return nil, fmt.Errorf("core: theme: cssVars must be a map")
 		}
-		themeVars, err := yamlStringMap(vars["theme"], "cssVars.theme")
+		themeVars, err := parse.StringMap(vars["theme"], "cssVars.theme")
 		if err != nil {
 			return nil, fmt.Errorf("core: theme: %w", err)
 		}
-		lightVars, err := yamlStringMap(vars["light"], "cssVars.light")
+		lightVars, err := parse.StringMap(vars["light"], "cssVars.light")
 		if err != nil {
 			return nil, fmt.Errorf("core: theme: %w", err)
 		}
-		darkVars, err := yamlStringMap(vars["dark"], "cssVars.dark")
+		darkVars, err := parse.StringMap(vars["dark"], "cssVars.dark")
 		if err != nil {
 			return nil, fmt.Errorf("core: theme: %w", err)
 		}
