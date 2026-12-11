@@ -1482,7 +1482,7 @@ func (t *Tree) emitParts(n *node) bool {
 		}
 		t.emitScrollTo(n)
 	}
-	if sc := n.screen; sc != nil && sc.native && t.nav != nil {
+	if sc := n.screen; sc != nil && (sc.native || sc.searchActive) && t.nav != nil {
 		t.nav.emitScreen(t, n)
 	}
 	t.emitFx(n)

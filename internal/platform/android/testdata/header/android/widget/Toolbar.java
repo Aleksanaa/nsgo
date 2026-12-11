@@ -2,6 +2,7 @@ package android.widget;
 
 import android.content.Context;
 import android.graphics.drawable.Drawable;
+import android.view.Menu;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -14,8 +15,10 @@ public class Toolbar extends ViewGroup {
 
     private Drawable navIcon;
     private int navButtonWidth;
+    private final Menu menu = new Menu();
 
     public Toolbar(Context context) { super(context); }
+    public Menu getMenu() { return menu; }
     public void setNavButtonWidth(int px) { this.navButtonWidth = px; }
     public void setNavigationOnClickListener(View.OnClickListener l) {}
     public void setNavigationIcon(Drawable icon) { this.navIcon = icon; }

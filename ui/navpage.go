@@ -18,12 +18,25 @@ func NavPage(cx *core.Scope, p base.NavPage, header NavHeader) base.NavPage {
 		}
 		return s
 	}
+	search := p.Search
+	if search == nil {
+		search = header.Search
+	}
 	if systemHeader(cx) {
+		p.Search = search
+		header.Search = nil
 		if p.Header != nil {
 			p.HeaderTitle = p.Header
 			header = NavHeader{Scroll: header.Scroll, ScrollFunc: header.ScrollFunc}
 		}
 		return systemNavPage(cx, p, header)
+	}
+	if nativeHeaderSearch(cx) {
+		p.Search = search
+		header.Search = nil
+	} else if p.Header == nil {
+		header.Search = search
+		p.Search = nil
 	}
 	if p.Header == nil {
 		if header.Title == "" {

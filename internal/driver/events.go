@@ -357,6 +357,20 @@ const (
 	// scroll bar over its virtual range (ScrollConfig.VirtualTotal > 0),
 	// asking for the logical offset in VirtualOffset. It has no EventMask bit.
 	EventVirtualScroll
+	// EventScreenSearch reports an interaction with screen ID's native header
+	// search field: Index is ScreenSearchChange (Text is the query),
+	// ScreenSearchSubmit (Text is the submitted query), ScreenSearchCancel,
+	// or ScreenSearchScope (Count is the selected scope index). It has no
+	// EventMask bit.
+	EventScreenSearch
+)
+
+// EventScreenSearch Index values.
+const (
+	ScreenSearchChange = iota
+	ScreenSearchSubmit
+	ScreenSearchCancel
+	ScreenSearchScope
 )
 
 // EventFullScreenError and EventOrientationError Index values.

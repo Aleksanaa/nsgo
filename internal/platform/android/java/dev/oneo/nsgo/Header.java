@@ -12,13 +12,18 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.SearchView;
 import android.widget.TextView;
 import android.widget.Toolbar;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.function.IntFunction;
 
 /**
@@ -74,11 +79,34 @@ final class Header {
     /** Resolved ARGB title color before collapse alpha, and the last color applied to the toolbar title. */
     private int resolvedTitleColor, lastToolbarTitleColor;
     private boolean titleColorApplied;
+    /** Callbacks from the Material top app bar's expandable SearchView and optional scope chips. */
+    interface SearchListener {
+        void onChange(String text);
+        void onSubmit(String text);
+        void onCancel();
+        void onScopeChange(int index);
+    }
+
+    private static final int MENU_SEARCH_ID = 0x4e534701;
+
     /** Last accessibility mode applied: -1 unset, 0 regular, 1 large title shown, 2 collapsed toolbar title shown. */
     private int a11yState = -1;
+    private final SearchListener searchListener;
+    private MenuItem searchMenuItem;
+    private SearchView searchView;
+    private SearchIcon searchIcon;
+    private LinearLayout scopeBar;
+    private boolean hasSearch, searchExpanded, searchSyncing;
+    private String[] searchScopes = new String[0];
+    private int selectedScope;
 
     Header(Context context, float density, Runnable back) {
+        this(context, density, back, null);
+    }
+
+    Header(Context context, float density, Runnable back, SearchListener searchListener) {
         this.density = density;
+        this.searchListener = searchListener;
         view = new FrameLayout(context) {
             @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                 super.onLayout(changed, left, top, right, bottom);
@@ -117,6 +145,15 @@ final class Header {
                 Gravity.BOTTOM | Gravity.START));
         view.addView(largeBand, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.TOP));
+
+        scopeBar = new LinearLayout(context);
+        scopeBar.setOrientation(LinearLayout.HORIZONTAL);
+        scopeBar.setVisibility(View.GONE);
+        int scopePadH = Math.round(12 * density);
+        int scopePadV = Math.round(6 * density);
+        scopeBar.setPaddingRelative(scopePadH, scopePadV, scopePadH, scopePadV);
+        view.addView(scopeBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
     }
 
     /** Whether the header is hidden or transparent. */
@@ -133,7 +170,10 @@ final class Header {
         int themeFill = themeColor(context, android.R.attr.colorBackground, dark ? 0xff000000 : 0xffffffff);
         int customFill = background != 0 ? Text.argb(background) : 0;
         view.setBackgroundColor(HeaderLayout.backgroundColor(customFill, transparent, themeFill));
-        arrow.setColor(tint != 0 ? Text.argb(tint) : text);
+        int actionColor = tint != 0 ? Text.argb(tint) : text;
+        arrow.setColor(actionColor);
+        if (searchIcon != null) searchIcon.setColor(actionColor);
+        styleScopeChips(resolvedTitleColor, actionColor);
         titleColorApplied = false;
         applyTitleState();
     }
@@ -150,13 +190,31 @@ final class Header {
         boolean canGoBack = Protocol.flag(flags, 3), backHidden = Protocol.flag(flags, 4);
         rightWithLargeTitle = Protocol.flag(flags, 7);
         // A second flags byte follows the first, which is full.
-        titleFills = Protocol.flag(in.readUnsignedByte(), 0);
+        int flags2 = in.readUnsignedByte();
+        titleFills = Protocol.flag(flags2, 0);
+        boolean searchPresent = Protocol.flag(flags2, 1);
         String backTitle = Protocol.readString(in);
         int background = in.readInt(), titleColor = in.readInt(), tint = in.readInt();
         int left = in.readInt(), right = in.readInt(), titleView = in.readInt();
         float height = in.readFloat();
         titleFont = HeaderFont.read(in);
         largeTitleFont = HeaderFont.read(in);
+        String searchText = "", searchPlaceholder = "", searchTestID = "";
+        boolean searchHideWhenScrolling = false;
+        String[] scopes = new String[0];
+        int scopeIdx = 0;
+        if (searchPresent) {
+            searchText = Protocol.readString(in);
+            searchPlaceholder = Protocol.readString(in);
+            searchHideWhenScrolling = Protocol.flag(in.readUnsignedByte(), 0);
+            int scopeCount = Math.max(0, in.readInt());
+            scopes = new String[scopeCount];
+            for (int i = 0; i < scopeCount; i++) {
+                scopes[i] = Protocol.readString(in);
+            }
+            scopeIdx = in.readInt();
+            searchTestID = Protocol.readString(in);
+        }
 
         this.background = background;
         this.titleColor = titleColor;
@@ -206,9 +264,132 @@ final class Header {
                 Math.max(Math.round(HeaderLayout.LARGE_PADDING_HORIZONTAL * density), reserved),
                 Math.round(HeaderLayout.LARGE_PADDING_BOTTOM * density));
 
+        configureSearch(searchPresent, searchText, searchPlaceholder, searchHideWhenScrolling, scopes, scopeIdx, searchTestID);
+
         a11yState = -1;
         colors(dark);
         collapse();
+    }
+
+    /** Configures or removes the Toolbar's expandable SearchView action and optional scope chips. */
+    private void configureSearch(boolean present, String text, String placeholder, boolean hideWhenScrolling,
+            String[] scopes, int scopeIdx, String testID) {
+        hasSearch = present;
+        Menu menu = toolbar.getMenu();
+        if (!present) {
+            if (menu != null && searchMenuItem != null) {
+                menu.removeItem(MENU_SEARCH_ID);
+            }
+            searchMenuItem = null;
+            searchView = null;
+            searchExpanded = false;
+            searchScopes = new String[0];
+            selectedScope = 0;
+            scopeBar.removeAllViews();
+            scopeBar.setVisibility(View.GONE);
+            return;
+        }
+        if (searchMenuItem == null && menu != null) {
+            if (searchIcon == null) searchIcon = new SearchIcon(density);
+            searchView = new SearchView(view.getContext());
+            searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
+                @Override public boolean onQueryTextSubmit(String query) {
+                    searchView.clearFocus();
+                    if (searchListener != null) searchListener.onSubmit(query != null ? query : "");
+                    return true;
+                }
+                @Override public boolean onQueryTextChange(String newText) {
+                    if (!searchSyncing && searchListener != null) {
+                        searchListener.onChange(newText != null ? newText : "");
+                    }
+                    return true;
+                }
+            });
+            searchMenuItem = menu.add(Menu.NONE, MENU_SEARCH_ID, Menu.NONE, placeholder.isEmpty() ? "Search" : placeholder);
+            searchMenuItem.setIcon(searchIcon);
+            searchMenuItem.setActionView(searchView);
+            searchMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS | MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW);
+            searchMenuItem.setOnActionExpandListener(new MenuItem.OnActionExpandListener() {
+                @Override public boolean onMenuItemActionExpand(MenuItem item) {
+                    searchExpanded = true;
+                    updateScopeBarVisibility();
+                    return true;
+                }
+                @Override public boolean onMenuItemActionCollapse(MenuItem item) {
+                    searchExpanded = false;
+                    if (searchView != null && searchView.getQuery() != null && searchView.getQuery().length() > 0) {
+                        searchSyncing = true;
+                        searchView.setQuery("", false);
+                        searchSyncing = false;
+                    }
+                    updateScopeBarVisibility();
+                    if (searchListener != null) searchListener.onCancel();
+                    return true;
+                }
+            });
+        }
+        if (searchView != null) {
+            searchView.setQueryHint(placeholder.isEmpty() ? "Search" : placeholder);
+            searchView.setContentDescription(placeholder.isEmpty() ? "Search" : placeholder);
+            searchView.setTag(testID.isEmpty() ? null : testID);
+            CharSequence cur = searchView.getQuery();
+            String curText = cur != null ? cur.toString() : "";
+            if (!curText.equals(text)) {
+                searchSyncing = true;
+                searchView.setQuery(text, false);
+                searchSyncing = false;
+            }
+            if (!text.isEmpty() && searchMenuItem != null && !searchMenuItem.isActionViewExpanded()) {
+                searchMenuItem.expandActionView();
+            }
+        }
+        if (!Arrays.equals(searchScopes, scopes)) {
+            searchScopes = scopes;
+            rebuildScopeChips();
+        }
+        selectedScope = scopes.length == 0 ? 0 : Math.max(0, Math.min(scopeIdx, scopes.length - 1));
+        updateScopeBarVisibility();
+    }
+
+    private void rebuildScopeChips() {
+        scopeBar.removeAllViews();
+        int padH = Math.round(12 * density);
+        int padV = Math.round(4 * density);
+        int gap = Math.round(6 * density);
+        for (int i = 0; i < searchScopes.length; i++) {
+            final int idx = i;
+            TextView chip = new TextView(view.getContext());
+            chip.setText(searchScopes[i]);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            chip.setSingleLine(true);
+            chip.setPaddingRelative(padH, padV, padH, padV);
+            chip.setOnClickListener(v -> {
+                selectedScope = idx;
+                styleScopeChips(resolvedTitleColor, tint != 0 ? Text.argb(tint) : resolvedTitleColor);
+                if (searchListener != null) searchListener.onScopeChange(idx);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lp.setMarginStart(gap);
+            scopeBar.addView(chip, lp);
+        }
+    }
+
+    private void styleScopeChips(int textColor, int accentColor) {
+        for (int i = 0; i < scopeBar.getChildCount(); i++) {
+            View child = scopeBar.getChildAt(i);
+            if (child instanceof TextView) {
+                TextView chip = (TextView) child;
+                boolean sel = i == selectedScope;
+                chip.setTextColor(sel ? (dark ? 0xff000000 : 0xffffffff) : textColor);
+                chip.setBackgroundColor(sel ? accentColor : (dark ? 0x26ffffff : 0x14000000));
+            }
+        }
+    }
+
+    private void updateScopeBarVisibility() {
+        boolean show = hasSearch && searchScopes.length > 0 && (searchExpanded || (searchView != null && searchView.getQuery() != null && searchView.getQuery().length() > 0));
+        scopeBar.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     /** Collapses a large title as the scroll view at the top of the screen moves its content scrolled points under the header, as Material's large top app bar does: the bar shrinks with the content, so the core keeps the expanded height and the content's inset. */
@@ -255,6 +436,14 @@ final class Header {
             if (largeBand.getVisibility() != View.VISIBLE) largeBand.setVisibility(View.VISIBLE);
         } else if (largeBand.getVisibility() != View.GONE) {
             largeBand.setVisibility(View.GONE);
+        }
+        if (scopeBar.getVisibility() == View.VISIBLE) {
+            FrameLayout.LayoutParams sp = (FrameLayout.LayoutParams) scopeBar.getLayoutParams();
+            int scopeTop = barTop + barPx + bandHeight;
+            if (sp.topMargin != scopeTop) {
+                sp.topMargin = scopeTop;
+                scopeBar.setLayoutParams(sp);
+            }
         }
 
         applyTitleState();
@@ -526,5 +715,51 @@ final class Header {
         public int getOpacity() {
             return PixelFormat.TRANSLUCENT;
         }
+    }
+
+    /** Material magnifying glass icon for the Toolbar's expandable search action. */
+    private static final class SearchIcon extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int size;
+        private final float density;
+
+        SearchIcon(float density) {
+            this.density = density;
+            this.size = Math.round(24 * density);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2f * density);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        void setColor(int color) {
+            paint.setColor(color);
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            canvas.save();
+            canvas.translate(getBounds().left, getBounds().top);
+            float cx = 10.5f * density, cy = 10.5f * density, r = 6.5f * density;
+            canvas.drawCircle(cx, cy, r, paint);
+            canvas.drawLine(15.2f * density, 15.2f * density, 20f * density, 20f * density, paint);
+            canvas.restore();
+        }
+
+        @Override
+        public int getIntrinsicWidth() { return size; }
+
+        @Override
+        public int getIntrinsicHeight() { return size; }
+
+        @Override
+        public void setAlpha(int alpha) {}
+
+        @Override
+        public void setColorFilter(ColorFilter filter) {}
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }

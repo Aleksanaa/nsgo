@@ -271,6 +271,13 @@ func (a *App) shownWith(unsized bool) []*View {
 		var extra []driver.NodeID
 		if !v.Screen.Equal(ScreenConfig{}) && !v.Screen.HeaderHidden {
 			extra = append(extra, v.Screen.Left, v.Screen.Right, v.Screen.TitleView)
+			if v.searchField != nil {
+				out = append(out, v.searchField)
+				if v.searchCancel != nil && (v.searchField.Focused || v.searchField.Text != "") {
+					out = append(out, v.searchCancel)
+				}
+				out = append(out, v.searchScopes...)
+			}
 		}
 		if v.Focused && v.Kind == KindInput {
 			extra = append(extra, v.Input.Accessory)
@@ -369,6 +376,15 @@ func (a *App) mounted() []*View {
 	slices.SortFunc(loose, func(x, y *View) int { return int(x.ID) - int(y.ID) })
 	for _, v := range loose {
 		visit(v)
+	}
+	for _, v := range append([]*View(nil), out...) {
+		if v.searchField != nil {
+			out = append(out, v.searchField)
+			if v.searchCancel != nil {
+				out = append(out, v.searchCancel)
+			}
+			out = append(out, v.searchScopes...)
+		}
 	}
 	return out
 }

@@ -1,9 +1,37 @@
 package nsgotest
 
 import (
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
+
+// ScreenSearchConfig records the native header search configuration of a mounted screen.
+type ScreenSearchConfig struct {
+	Text              string
+	Placeholder       string
+	HideWhenScrolling bool
+	Scopes            []string
+	SelectedScope     int
+	TestID            string
+}
+
+// Equal reports whether a and b describe the same header search configuration.
+func (a *ScreenSearchConfig) Equal(b *ScreenSearchConfig) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Text == b.Text &&
+		a.Placeholder == b.Placeholder &&
+		a.HideWhenScrolling == b.HideWhenScrolling &&
+		a.SelectedScope == b.SelectedScope &&
+		a.TestID == b.TestID &&
+		slices.Equal(a.Scopes, b.Scopes)
+}
 
 // ScreenConfig records the header and navigation settings of a mounted screen.
 type ScreenConfig struct {
@@ -52,6 +80,8 @@ type ScreenConfig struct {
 	RightWithLargeTitle bool
 	// TitleFills lets TitleView expand to fill the room between the bar's ends.
 	TitleFills bool
+	// Search records the screen's native header search field configuration, if set.
+	Search *ScreenSearchConfig
 }
 
 // Equal reports whether a and b describe the same mounted screen configuration.
@@ -67,10 +97,22 @@ func (a ScreenConfig) Equal(b ScreenConfig) bool {
 		a.RightSystemItem == b.RightSystemItem && a.RightSymbols == b.RightSymbols &&
 		a.HeaderHeight == b.HeaderHeight && a.Animation == b.Animation &&
 		a.TitleFont.Equal(b.TitleFont) && a.LargeTitleFont.Equal(b.LargeTitleFont) &&
-		a.RightWithLargeTitle == b.RightWithLargeTitle && a.TitleFills == b.TitleFills
+		a.RightWithLargeTitle == b.RightWithLargeTitle && a.TitleFills == b.TitleFills &&
+		a.Search.Equal(b.Search)
 }
 
 func screenConfig(c driver.ScreenConfig) ScreenConfig {
+	var search *ScreenSearchConfig
+	if c.Search != nil {
+		search = &ScreenSearchConfig{
+			Text:              c.Search.Text,
+			Placeholder:       c.Search.Placeholder,
+			HideWhenScrolling: c.Search.HideWhenScrolling,
+			Scopes:            slices.Clone(c.Search.Scopes),
+			SelectedScope:     c.Search.SelectedScope,
+			TestID:            c.Search.TestID,
+		}
+	}
 	return ScreenConfig{
 		Title:               c.Title,
 		HeaderHidden:        c.HeaderHidden,
@@ -97,5 +139,6 @@ func screenConfig(c driver.ScreenConfig) ScreenConfig {
 		LargeTitleFont:      c.LargeTitleFont,
 		RightWithLargeTitle: c.RightWithLargeTitle,
 		TitleFills:          c.TitleFills,
+		Search:              search,
 	}
 }

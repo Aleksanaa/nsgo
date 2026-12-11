@@ -424,6 +424,8 @@ final class Protocol {
     static final int CAP_IMAGE_STILL = 16;
     /** The environment's sixth capability byte's bit for a runtime that reads the trailing flags byte on ITEM_BIOMETRIC_AVAILABILITY and ITEM_BIOMETRIC_AUTHENTICATE for device-credential queries and fallback (capDeviceCredential in protocol.go). */
     static final int CAP_DEVICE_CREDENTIAL = 32;
+    /** The environment's sixth capability byte's bit for a runtime that reads bit 1 of ITEM_SCREEN's second flags byte and the trailing header search configuration (capHeaderSearch in protocol.go). */
+    static final int CAP_HEADER_SEARCH = 64;
     /** The environment's accessibility preferences byte, after interface orientation (a11y* in protocol.go). */
     static final int A11Y_CAPTIONS = 1;
     static final int A11Y_MONO_AUDIO = 2;
@@ -947,6 +949,13 @@ final class Protocol {
     static final int EVENT_SAVE_PREFLIGHT = 116;
     static final int EVENT_SHARED = 119;
     static final int EVENT_EDIT_ACTION = 123;
+    static final int EVENT_SCREEN_SEARCH = 139;
+
+    // Actions carried in EVENT_SCREEN_SEARCH's index, as driver's ScreenSearch* constants.
+    static final int SCREEN_SEARCH_CHANGE = 0;
+    static final int SCREEN_SEARCH_SUBMIT = 1;
+    static final int SCREEN_SEARCH_CANCEL = 2;
+    static final int SCREEN_SEARCH_SCOPE = 3;
 
     // Reasons carried in EVENT_VIDEO_PAUSE's index, as core.VideoPauseReason.
     static final int VIDEO_PAUSE_INTERRUPTION = 0;

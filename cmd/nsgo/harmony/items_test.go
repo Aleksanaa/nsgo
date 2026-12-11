@@ -69,7 +69,7 @@ var unsupportedEvents = map[string]string{
 	"loading, media and animation": `EventLoadEnd
 		EventAnimation EventBuffer EventVideoPause EventVideoPlay`,
 	"overlays, navigation and windows": `EventRequestClose EventModalSize
-		EventScreenHeader EventOverlayArea EventOverlayPlaced
+		EventScreenHeader EventScreenSearch EventOverlayArea EventOverlayPlaced
 		EventMenu EventMenuClosed
 		EventBackStarted EventBackCancelled EventWindowClose
 		EventWindowHidden EventReopen EventOpenFiles

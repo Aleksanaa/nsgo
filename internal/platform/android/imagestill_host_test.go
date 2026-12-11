@@ -19,7 +19,7 @@ func TestImageStillEncodeAndTrackImages(t *testing.T) {
 			},
 		}
 		var w writer
-		encodeWith(&w, b, false, false, false, sendImageStill, false, []uint32{7}, nil, nil, nil)
+		encodeWith(&w, b, false, false, false, sendImageStill, false, false, []uint32{7}, nil, nil, nil)
 		// Layout: root(4) + layoutAnim(1) + first(1) + itemCount(4) + kind(1) + id(4) + request(4) + mode(1) + blur(4) + fade(4) = 28 bytes before flags.
 		const flagsOffset = 4 + 1 + 1 + 4 + 1 + 4 + 4 + 1 + 4 + 4
 		if len(w.buf) <= flagsOffset {

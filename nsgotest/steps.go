@@ -211,6 +211,29 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 		a.target.press(at, 0, mods)
 		return
 	}
+	if v.searchScreenID != 0 {
+		switch {
+		case v.Kind == KindInput:
+			for _, o := range a.views {
+				if o.Focused {
+					a.setFocus(o, false)
+				}
+				if o.searchField != nil && o.searchField != v && o.searchField.Focused {
+					a.setFocus(o.searchField, false)
+				}
+			}
+			a.setFocus(v, true)
+			a.Settle()
+		case v.searchAction == driver.ScreenSearchCancel:
+			if scr := a.views[v.searchScreenID]; scr != nil && scr.searchField != nil {
+				a.setFocus(scr.searchField, false)
+			}
+			a.dispatch(driver.Event{Kind: driver.EventScreenSearch, ID: v.searchScreenID, Index: driver.ScreenSearchCancel})
+		case v.searchAction == driver.ScreenSearchScope:
+			a.dispatch(driver.Event{Kind: driver.EventScreenSearch, ID: v.searchScreenID, Index: driver.ScreenSearchScope, Count: uint32(v.searchScopeIdx)})
+		}
+		return
+	}
 	if v.Kind == KindNative && v.Component == driver.SwitchComponent {
 		// The system switch takes the press itself, as on a target, and reports the value it flips to.
 		if v.NativeProps["disabled"] == true || v.disabled(nil) {
@@ -535,6 +558,9 @@ func (a *App) inputStep(selector, step string) *View {
 				if o != v {
 					a.setFocus(o, false)
 				}
+				if o.searchField != nil && o.searchField != v {
+					a.setFocus(o.searchField, false)
+				}
 			}
 			a.setFocus(v, true)
 			a.Settle()
@@ -581,6 +607,9 @@ func (a *App) Focus(selector string) {
 			for _, o := range a.views {
 				if o != v {
 					a.setFocus(o, false)
+				}
+				if o.searchField != nil && o.searchField != v {
+					a.setFocus(o.searchField, false)
 				}
 			}
 			a.setFocus(v, true)
@@ -763,6 +792,10 @@ func (a *App) key(v *View, c rune) {
 
 // returnKey is Return in field v, as its SubmitBehavior resolves.
 func (a *App) returnKey(v *View) {
+	if v.searchScreenID != 0 {
+		a.dispatch(driver.Event{Kind: driver.EventScreenSearch, ID: v.searchScreenID, Index: driver.ScreenSearchSubmit, Text: v.Text})
+		return
+	}
 	switch v.Input.Submit() {
 	case driver.SubmitBehaviorNewline:
 		a.key(v, '\n')
@@ -785,6 +818,12 @@ func (a *App) edit(v *View, text string) {
 
 // editTo is edit with the caret at caret, in UTF-16 units.
 func (a *App) editTo(v *View, text string, caret int) {
+	if v.searchScreenID != 0 {
+		v.Text = text
+		v.Selection = driver.TextRange{Start: caret, End: caret}
+		a.dispatch(driver.Event{Kind: driver.EventScreenSearch, ID: v.searchScreenID, Index: driver.ScreenSearchChange, Text: text})
+		return
+	}
 	a.edits[v.ID]++
 	v.Text = text
 	a.syncInputContent(v)
@@ -1192,6 +1231,31 @@ func (a *App) press(key, code string) {
 					}
 					return
 				}
+			}
+		}
+	}
+	// A focused native header search field takes Escape to cancel and editing keys to filter.
+	for _, scr := range a.views {
+		sf := scr.searchField
+		if sf == nil || !sf.Focused {
+			continue
+		}
+		if k == "escape" {
+			a.setFocus(sf, false)
+			a.dispatch(driver.Event{Kind: driver.EventScreenSearch, ID: sf.searchScreenID, Index: driver.ScreenSearchCancel})
+			return
+		}
+		switch keyName {
+		case "enter":
+			a.returnKey(sf)
+			return
+		case "backspace":
+			a.typeKey(sf, "Backspace")
+			return
+		default:
+			if len(keyMods) == 0 && len(keyName) == 1 {
+				a.typeKey(sf, keyName)
+				return
 			}
 		}
 	}

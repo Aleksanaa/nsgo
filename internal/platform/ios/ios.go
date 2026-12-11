@@ -1998,6 +1998,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if p := s.views[it.Parent]; p.bar != nil {
 				// The header stays over the screen's content.
 				parent.Send(sel("bringSubviewToFront:"), p.bar.bar)
+				if p.bar.searchBar != 0 {
+					parent.Send(sel("bringSubviewToFront:"), p.bar.searchBar)
+				}
 			}
 			s.appear(v, lb, it.Parent)
 		case driver.ItemOverflow:
@@ -2433,6 +2436,7 @@ func (s *surface) delete(v *view, kept bool) {
 	}
 	delete(s.tops, v)
 	if b := v.bar; b != nil {
+		s.clearSearch(v)
 		if tw := titleWraps[b.titleWrap]; tw != nil && tw.screen == v {
 			tw.screen = nil
 		}

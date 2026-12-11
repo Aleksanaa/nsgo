@@ -58,6 +58,14 @@ type navBar struct {
 	// again only as they change.
 	symbols      objc.ID
 	shownSymbols string
+	// search is the screen's UISearchController when ScreenConfig.Search is set.
+	searchController objc.ID
+	searchBar        objc.ID
+	searchHeight     driver.Points
+	searchCollapsed  bool
+	searchEditing    bool
+	searchSyncing    bool
+	searchScopes     []string
 }
 
 // sheet is a modal presented as a UIKit sheet.
@@ -85,15 +93,16 @@ type titleWrapState struct {
 }
 
 var (
-	classNavDelegate, classSheet, classTitleView objc.Class
-	navDelegate                                  objc.ID // one delegate for every bar
-	defaultBarAppearance                         objc.ID // shared default UINavigationBarAppearance
-	bars                                         = map[objc.ID]*view{}
-	sheets                                       = map[objc.ID]*view{}
-	titleWraps                                   = map[objc.ID]*titleWrapState{}
-	selEdgeSwipe                                 = sel("nsgoEdgeSwipe:")
-	selKeepRate                                  = sel("nsgoKeepRate:")
-	selHeaderItem                                = sel("nsgoHeaderItem:")
+	classNavDelegate, classSearchDelegate, classSheet, classTitleView objc.Class
+	navDelegate, searchDelegate                                       objc.ID // one delegate for every bar / search bar
+	defaultBarAppearance                                              objc.ID // shared default UINavigationBarAppearance
+	bars                                                              = map[objc.ID]*view{}
+	searchBars                                                        = map[objc.ID]*view{}
+	sheets                                                            = map[objc.ID]*view{}
+	titleWraps                                                        = map[objc.ID]*titleWrapState{}
+	selEdgeSwipe                                                      = sel("nsgoEdgeSwipe:")
+	selKeepRate                                                       = sel("nsgoKeepRate:")
+	selHeaderItem                                                     = sel("nsgoHeaderItem:")
 )
 
 // UIInterfaceOrientationMask of each core orientation.
@@ -123,6 +132,89 @@ func registerNav() {
 			}},
 		})
 	navDelegate = objc.ID(classNavDelegate).Send(selNew)
+	classSearchDelegate = register("NsgoSearchDelegate", apple.Class("NSObject"),
+		[]*objc.Protocol{objc.GetProtocol("UISearchBarDelegate")}, []objc.MethodDef{
+			{Cmd: sel("searchBar:textDidChange:"), Fn: func(_ objc.ID, _ objc.SEL, bar, text objc.ID) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil || v.bar.searchSyncing {
+					return
+				}
+				v.surface.engine.Dispatch(driver.Event{
+					Kind:  driver.EventScreenSearch,
+					ID:    v.id,
+					Index: driver.ScreenSearchChange,
+					Text:  apple.GoString(text),
+				})
+			}},
+			{Cmd: sel("searchBarSearchButtonClicked:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil {
+					return
+				}
+				q := apple.GoString(bar.Send(sel("text")))
+				bar.Send(sel("resignFirstResponder"))
+				v.surface.engine.Dispatch(driver.Event{
+					Kind:  driver.EventScreenSearch,
+					ID:    v.id,
+					Index: driver.ScreenSearchSubmit,
+					Text:  q,
+				})
+			}},
+			{Cmd: sel("searchBarCancelButtonClicked:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil {
+					return
+				}
+				b := v.bar
+				b.searchSyncing = true
+				bar.Send(sel("setText:"), apple.NSString(""))
+				b.searchSyncing = false
+				b.searchEditing = false
+				bar.Send(sel("setShowsCancelButton:animated:"), false, true)
+				bar.Send(sel("resignFirstResponder"))
+				v.surface.engine.Dispatch(driver.Event{
+					Kind:  driver.EventScreenSearch,
+					ID:    v.id,
+					Index: driver.ScreenSearchCancel,
+				})
+			}},
+			{Cmd: sel("searchBar:selectedScopeButtonIndexDidChange:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID, idx int) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil || v.bar.searchSyncing {
+					return
+				}
+				v.surface.engine.Dispatch(driver.Event{
+					Kind:  driver.EventScreenSearch,
+					ID:    v.id,
+					Index: driver.ScreenSearchScope,
+					Count: uint32(idx),
+				})
+			}},
+			{Cmd: sel("searchBarTextDidBeginEditing:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil {
+					return
+				}
+				b := v.bar
+				b.searchEditing = true
+				bar.Send(sel("setShowsCancelButton:animated:"), true, true)
+				if b.searchCollapsed {
+					b.searchCollapsed = false
+					v.surface.layoutBar(v)
+				}
+			}},
+			{Cmd: sel("searchBarTextDidEndEditing:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) {
+				v := searchBars[bar]
+				if v == nil || v.bar == nil {
+					return
+				}
+				v.bar.searchEditing = false
+				if apple.GoString(bar.Send(sel("text"))) == "" {
+					bar.Send(sel("setShowsCancelButton:animated:"), false, true)
+				}
+			}},
+		})
+	searchDelegate = objc.ID(classSearchDelegate).Send(selNew)
 	classTitleView = register("NsgoTitleView", apple.Class("UIView"), nil, []objc.MethodDef{
 		{Cmd: sel("intrinsicContentSize"), Fn: func(self objc.ID, _ objc.SEL) apple.CGSize {
 			tw := titleWraps[self]
@@ -423,10 +515,109 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	if !b.styled || b.styledCollapsed != b.collapsed || barStyleChanged(old, *c) {
 		s.styleBar(b, c)
 	}
+	s.configureSearch(v, c)
 	b.refit = true
 	s.layoutBar(v)
 	v.native.Send(sel("bringSubviewToFront:"), b.bar)
+	if b.searchBar != 0 {
+		v.native.Send(sel("bringSubviewToFront:"), b.searchBar)
+	}
 	s.setSwipeBack(v)
+}
+
+// configureSearch attaches, updates, or tears down screen v's UISearchController
+// and its UISearchBar beneath the screen's navigation bar.
+func (s *surface) configureSearch(v *view, c *driver.ScreenConfig) {
+	b := v.bar
+	if onTV() || c.Search == nil {
+		s.clearSearch(v)
+		return
+	}
+	sc := c.Search
+	if b.searchController == 0 {
+		ctrl := objc.ID(apple.Class("UISearchController")).Send(selAlloc).Send(sel("initWithSearchResultsController:"), objc.ID(0))
+		ctrl.Send(sel("setObscuresBackgroundDuringPresentation:"), false)
+		ctrl.Send(sel("setHidesNavigationBarDuringPresentation:"), false)
+		bar := ctrl.Send(sel("searchBar"))
+		bar.Send(sel("setDelegate:"), searchDelegate)
+		const minimalStyle = 2
+		bar.Send(sel("setSearchBarStyle:"), minimalStyle)
+		if apple.MsgBool(b.item, sel("respondsToSelector:"), uintptr(sel("setSearchController:"))) {
+			b.item.Send(sel("setSearchController:"), ctrl)
+		}
+		if bar.Send(selSuperview) == 0 {
+			apple.Msg(v.native, selAddSubview, uintptr(bar))
+		}
+		s.directTree(bar)
+		searchBars[bar] = v
+		b.searchController = ctrl
+		b.searchBar = bar
+	}
+	if apple.MsgBool(b.item, sel("respondsToSelector:"), uintptr(sel("setHidesSearchBarWhenScrolling:"))) {
+		b.item.Send(sel("setHidesSearchBarWhenScrolling:"), sc.HideWhenScrolling)
+	}
+	if !sc.HideWhenScrolling {
+		b.searchCollapsed = false
+	}
+	bar := b.searchBar
+	bar.Send(sel("setPlaceholder:"), apple.NSString(sc.Placeholder))
+	bar.Send(sel("setAccessibilityIdentifier:"), apple.NSString(sc.TestID))
+	tint := objc.ID(0)
+	if c.TintColor != 0 {
+		tint = uiColor(c.TintColor)
+	}
+	bar.Send(sel("setTintColor:"), tint)
+	if apple.GoString(bar.Send(sel("text"))) != sc.Text {
+		b.searchSyncing = true
+		bar.Send(sel("setText:"), apple.NSString(sc.Text))
+		b.searchSyncing = false
+	}
+	if !slices.Equal(b.searchScopes, sc.Scopes) {
+		b.searchScopes = slices.Clone(sc.Scopes)
+		if len(sc.Scopes) == 0 {
+			bar.Send(sel("setShowsScopeBar:"), false)
+			bar.Send(sel("setScopeButtonTitles:"), objc.ID(0))
+		} else {
+			arr := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+			for _, title := range sc.Scopes {
+				arr.Send(sel("addObject:"), apple.NSString(title))
+			}
+			bar.Send(sel("setScopeButtonTitles:"), arr)
+			bar.Send(sel("setShowsScopeBar:"), true)
+			arr.Send(selRelease)
+		}
+	}
+	if idx := clampSearchScope(sc.SelectedScope, sc.Scopes); idx >= 0 {
+		if objc.Send[int](bar, sel("selectedScopeButtonIndex")) != idx {
+			b.searchSyncing = true
+			bar.Send(sel("setSelectedScopeButtonIndex:"), idx)
+			b.searchSyncing = false
+		}
+	}
+	bar.Send(selSetHidden, c.HeaderHidden || b.searchCollapsed)
+}
+
+// clearSearch detaches and releases screen v's UISearchController, if any.
+func (s *surface) clearSearch(v *view) {
+	b := v.bar
+	if b == nil || b.searchController == 0 {
+		return
+	}
+	if apple.MsgBool(b.item, sel("respondsToSelector:"), uintptr(sel("setSearchController:"))) {
+		b.item.Send(sel("setSearchController:"), objc.ID(0))
+	}
+	if b.searchBar != 0 {
+		delete(searchBars, b.searchBar)
+		b.searchBar.Send(sel("setDelegate:"), objc.ID(0))
+		b.searchBar.Send(selRemoveFromSuperview)
+		b.searchBar = 0
+	}
+	b.searchController.Send(selRelease)
+	b.searchController = 0
+	b.searchHeight = 0
+	b.searchCollapsed = false
+	b.searchEditing = false
+	b.searchScopes = nil
 }
 
 func fontEqual(a, b driver.Font) bool {
@@ -561,7 +752,22 @@ func (s *surface) layoutBar(v *view) {
 		}
 	}
 	top := s.barTop(v)
-	b.bar.Send(selSetFrame, apple.Rect(0, float64(top), w, float64(s.barHeight(v))))
+	navH := s.barHeight(v)
+	b.bar.Send(selSetFrame, apple.Rect(0, float64(top), w, float64(navH)))
+	if b.searchBar != 0 {
+		if fit := objc.Send[apple.CGSize](b.searchBar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
+			b.searchHeight = driver.Points(fit.Height)
+		} else if b.searchHeight == 0 {
+			b.searchHeight = defaultSearchBarHeight
+		}
+		hidden := b.config.HeaderHidden || b.searchCollapsed
+		b.searchBar.Send(selSetHidden, hidden)
+		h := float64(b.searchHeight)
+		if b.searchCollapsed {
+			h = 0
+		}
+		b.searchBar.Send(selSetFrame, apple.Rect(0, float64(top+navH), w, h))
+	}
 	if bar := s.expandedBar(v); !b.config.HeaderHidden && bar != b.reported {
 		b.reported = bar
 		s.engine.Dispatch(driver.Event{Kind: driver.EventScreenHeader, ID: v.id, Value: float32(bar)})
@@ -616,8 +822,29 @@ func (s *surface) reportTitleWidth(v *view, width driver.Points) {
 	})
 }
 
-// expandedBar is screen v's bar's height with its large title shown.
+// expandedBar is screen v's bar's height with its large title and search bar shown.
 func (s *surface) expandedBar(v *view) driver.Points {
+	var h driver.Points
+	switch {
+	case v.bar.config.LargeTitle:
+		h = s.headers[1]
+	case v.bar.fit > 0:
+		h = v.bar.fit
+	default:
+		h = s.headers[0]
+	}
+	if v.bar.searchBar != 0 {
+		h += searchExpandedHeight(true, v.bar.config.HeaderHidden, v.bar.searchHeight)
+	}
+	return h
+}
+
+// barHeight is screen v's navigation bar's own height now (excluding the
+// search bar placed beneath it), barTop how much of the status bar is above it.
+func (s *surface) barHeight(v *view) driver.Points {
+	if v.bar.collapsed {
+		return s.headers[0]
+	}
 	switch {
 	case v.bar.config.LargeTitle:
 		return s.headers[1]
@@ -625,15 +852,6 @@ func (s *surface) expandedBar(v *view) driver.Points {
 		return v.bar.fit
 	}
 	return s.headers[0]
-}
-
-// barHeight is screen v's bar's height now, barTop how much of the
-// status bar is above it.
-func (s *surface) barHeight(v *view) driver.Points {
-	if v.bar.collapsed {
-		return s.headers[0]
-	}
-	return s.expandedBar(v)
 }
 
 func (s *surface) barTop(v *view) driver.Points {
@@ -655,20 +873,36 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 			break
 		}
 	}
-	// An Apple TV has no large titles to collapse.
-	if screen == nil || !screen.bar.config.LargeTitle || onTV() {
+	// An Apple TV has no large titles or header search bars to collapse.
+	if screen == nil || onTV() {
+		return
+	}
+	b := screen.bar
+	hasLarge := b.config.LargeTitle
+	hasHideSearch := b.searchBar != 0 && b.config.Search != nil && b.config.Search.HideWhenScrolling
+	if !hasLarge && !hasHideSearch {
 		return
 	}
 	scrolled := offset + sv.sc.config.Behavior.ContentInset.Top
-	collapsed := scrolled > (s.headers[1]-s.headers[0])/2
-	b := screen.bar
-	if collapsed == b.collapsed {
+	collapsed := b.collapsed
+	if hasLarge {
+		collapsed = scrolled > (s.headers[1]-s.headers[0])/2
+	}
+	searchCollapsed := b.searchCollapsed
+	if hasHideSearch {
+		text := apple.GoString(b.searchBar.Send(sel("text")))
+		searchCollapsed = searchBarCollapsed(true, b.searchEditing, text, scrolled, b.searchHeight)
+	}
+	if collapsed == b.collapsed && searchCollapsed == b.searchCollapsed {
 		return
 	}
 	b.collapsed = collapsed
+	b.searchCollapsed = searchCollapsed
 	animations := objcblock.New(func(objc.Block) {
-		s.showLargeTitle(b)
-		s.styleBar(b, &b.config)
+		if hasLarge {
+			s.showLargeTitle(b)
+			s.styleBar(b, &b.config)
+		}
 		s.layoutBar(screen)
 		b.bar.Send(sel("layoutIfNeeded"))
 	})

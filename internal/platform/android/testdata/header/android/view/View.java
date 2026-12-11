@@ -33,11 +33,22 @@ public class View {
     private int paddingLeft, paddingTop, paddingRight, paddingBottom;
     protected int measuredWidth, measuredHeight;
 
+    private Object tag;
+    private CharSequence contentDescription;
+    private OnClickListener clickListener;
+
     public View(Context context) { this.context = context; }
     public Context getContext() { return context; }
     public ViewGroup getParent() { return parent; }
     public ViewGroup.LayoutParams getLayoutParams() { return layoutParams; }
     public void setLayoutParams(ViewGroup.LayoutParams p) { this.layoutParams = p; }
+    public void setTag(Object tag) { this.tag = tag; }
+    public Object getTag() { return tag; }
+    public void setContentDescription(CharSequence desc) { this.contentDescription = desc; }
+    public CharSequence getContentDescription() { return contentDescription; }
+    public void setOnClickListener(OnClickListener l) { this.clickListener = l; }
+    public void performClick() { if (clickListener != null) clickListener.onClick(this); }
+    public void clearFocus() {}
     public void setOutlineProvider(Object o) {}
     public void setTranslationZ(float z) {}
     public void setTranslationY(float y) {}

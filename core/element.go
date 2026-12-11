@@ -1194,6 +1194,27 @@ func (s Stack) Render(*Scope) Node { return s }
 
 func (s Stack) mountIn(t *Tree, cx *Scope, parent *node) { t.mountStack(cx, parent, s) }
 
+// HeaderSearch configures a search field hosted in a Screen's navigation
+// header: a UISearchController on iOS, an NSSearchToolbarItem in the window
+// toolbar on macOS, an expandable search bar in Android's top app bar, and an
+// inline search input in ui.NavHeader elsewhere.
+type HeaderSearch struct {
+	Text              string
+	TextFunc          func() string
+	Placeholder       string
+	PlaceholderFunc   func() string
+	OnChange          func(string)
+	OnSubmit          func(string)
+	OnCancel          func()
+	HideWhenScrolling bool
+	Scopes            []string
+	ScopesFunc        func() []string
+	SelectedScope     int
+	SelectedScopeFunc func() int
+	OnScopeChange     func(int)
+	TestID            string
+}
+
 // Screen is one page of a Stack, filling it: the core's part of
 // base.NavPage, which apps use.
 //
@@ -1206,6 +1227,11 @@ type Screen struct {
 	Title     string
 	TitleFunc func() string
 	Header    Node
+	// Search puts a native search field in the page header: a
+	// UISearchController on iOS, an NSSearchToolbarItem in the window's
+	// toolbar on macOS, an expandable search field in Android's top app bar,
+	// and an inline search input in ui.NavHeader elsewhere.
+	Search *HeaderSearch
 	// HeaderLeft, HeaderRight and HeaderTitle are views the system header shows at its start, at its end and in place of the title. HeaderLeft and HeaderRight take their content's size; HeaderTitle fills the room the bar leaves between its ends when its views grow or take a percentage width, and otherwise takes its content's size bounded by that room.
 	HeaderLeft, HeaderRight, HeaderTitle Node
 	// IOS and Android hold what only their platform's header has.

@@ -707,6 +707,7 @@ func readAudioEnvironmentTail(r *reader) bool {
 // capScrollTarget is the sixth capability byte's bit for a runtime that reads ViewProps.ScrollTarget after Level and forwards touch drags on Group to the target scroll view (Protocol.CAP_SCROLL_TARGET).
 // capImageStill is the sixth capability byte's bit for a runtime that reads bit 1 of ITEM_IMAGE's flags byte as ImageConfig.Still and decodes only frame 0 when set (Protocol.CAP_IMAGE_STILL).
 // capDeviceCredential is the sixth capability byte's bit for a runtime that reads the trailing flags byte on ITEM_BIOMETRIC_AVAILABILITY (device-credential availability) and ITEM_BIOMETRIC_AUTHENTICATE (allow device credential fallback) (Protocol.CAP_DEVICE_CREDENTIAL).
+// capHeaderSearch is the sixth capability byte's bit for a runtime that reads bit 1 of ITEM_SCREEN's second flags byte and the trailing header search configuration for Header.java's expandable Material SearchView (Protocol.CAP_HEADER_SEARCH).
 const (
 	capCompressedETC2   = 1
 	capCompressedASTC   = 2
@@ -714,6 +715,7 @@ const (
 	capScrollTarget     = 8
 	capImageStill       = 16
 	capDeviceCredential = 32
+	capHeaderSearch     = 64
 )
 
 // filterDeviceCredentials keeps device-credential availability requests from a
@@ -752,6 +754,48 @@ func writeBiometricAuthenticate(w *writer, count uint32, reason string, allowDev
 	w.str(reason)
 	if sendDeviceCredential {
 		w.flags(allowDeviceCredential)
+	}
+}
+
+// writeHeaderFont keeps zero fields for the native header's defaults.
+func writeHeaderFont(w *writer, f driver.Font) {
+	w.str(firstFamily(f.Family))
+	w.points(f.Size)
+	w.u16(uint16(f.Weight))
+	w.flags(f.Italic)
+}
+
+// writeScreenConfig encodes an ItemScreen payload as Header.java's configure
+// reads it. Older runtimes without capHeaderSearch do not read the trailing
+// search fields, so bit 1 of the second flags byte and the search payload are
+// written only when sendHeaderSearch is true and c.Search is non-nil.
+func writeScreenConfig(w *writer, c *driver.ScreenConfig, sendHeaderSearch bool) {
+	w.str(c.Title)
+	w.flags(c.HeaderHidden, c.HeaderTransparent, c.LargeTitle, c.CanGoBack, c.BackHidden, c.NoPopOnSwipe, c.NoPopOnBack, c.RightWithLargeTitle)
+	hasSearch := sendHeaderSearch && c.Search != nil
+	// The first byte is full: a second carries the flags added since.
+	w.flags(c.TitleFills, hasSearch)
+	w.str(c.BackTitle)
+	w.u32(uint32(c.Background))
+	w.u32(uint32(c.TitleColor))
+	w.u32(uint32(c.TintColor))
+	w.u32(uint32(c.Left))
+	w.u32(uint32(c.Right))
+	w.u32(uint32(c.TitleView))
+	w.points(c.HeaderHeight)
+	writeHeaderFont(w, c.TitleFont)
+	writeHeaderFont(w, c.LargeTitleFont)
+	if hasSearch {
+		sc := c.Search
+		w.str(sc.Text)
+		w.str(sc.Placeholder)
+		w.flags(sc.HideWhenScrolling)
+		w.u32(uint32(len(sc.Scopes)))
+		for _, title := range sc.Scopes {
+			w.str(title)
+		}
+		w.u32(uint32(sc.SelectedScope))
+		w.str(sc.TestID)
 	}
 }
 

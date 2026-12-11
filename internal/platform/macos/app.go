@@ -508,6 +508,7 @@ func (s *surface) destroy() {
 		return
 	}
 	if window != 0 {
+		s.clearWindowSearch()
 		s.closePopup()
 		// The window does not retain its delegate (setWindowDelegate).
 		d := window.Send(sel("delegate"))

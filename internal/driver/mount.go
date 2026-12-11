@@ -3,6 +3,7 @@ package driver
 import (
 	"fmt"
 	"image"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1144,6 +1145,37 @@ type ScreenConfig struct {
 	HeaderHeight Points
 	// Animation is how the screen enters and leaves.
 	Animation ScreenAnimation
+	// Search, when non-nil, configures a native search field hosted in the
+	// screen's header (UISearchController on iOS, NSSearchToolbarItem on macOS,
+	// expandable SearchView in Android's top app bar).
+	Search *ScreenSearchConfig
+}
+
+// ScreenSearchConfig configures a native search field hosted in a screen's
+// navigation header (core.HeaderSearch).
+type ScreenSearchConfig struct {
+	Text              string
+	Placeholder       string
+	HideWhenScrolling bool
+	Scopes            []string
+	SelectedScope     int
+	TestID            string
+}
+
+// Equal reports whether a and b describe the same header search configuration.
+func (a *ScreenSearchConfig) Equal(b *ScreenSearchConfig) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Text == b.Text &&
+		a.Placeholder == b.Placeholder &&
+		a.HideWhenScrolling == b.HideWhenScrolling &&
+		a.SelectedScope == b.SelectedScope &&
+		a.TestID == b.TestID &&
+		slices.Equal(a.Scopes, b.Scopes)
 }
 
 // Equal reports whether a and b describe the same screen header configuration.
@@ -1159,7 +1191,8 @@ func (a ScreenConfig) Equal(b ScreenConfig) bool {
 		a.Left == b.Left && a.Right == b.Right && a.TitleView == b.TitleView &&
 		a.TitleFills == b.TitleFills && a.Header == b.Header &&
 		a.RightSystemItem == b.RightSystemItem && a.RightSymbols == b.RightSymbols &&
-		a.HeaderHeight == b.HeaderHeight && a.Animation == b.Animation
+		a.HeaderHeight == b.HeaderHeight && a.Animation == b.Animation &&
+		a.Search.Equal(b.Search)
 }
 
 // HeaderSystemItem is a button iOS draws in a navigation bar in UIKit's

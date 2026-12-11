@@ -3018,6 +3018,11 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			}
 		}
 		return
+	case driver.EventScreenSearch:
+		if n := t.node(ev.ID); n != nil && n.screen != nil {
+			t.screenSearch(n, ev)
+		}
+		return
 	case driver.EventRequestClose, driver.EventModalSize, driver.EventModalShown:
 		if n := t.node(ev.ID); n != nil && n.hoist != nil && n.hoist.modal != nil && t.modalOps != nil {
 			t.modalOps.modalEvent(t, n, ev)

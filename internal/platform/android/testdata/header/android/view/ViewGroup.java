@@ -17,6 +17,7 @@ public class ViewGroup extends View {
         public int leftMargin, topMargin, rightMargin, bottomMargin;
         private int marginEnd;
         public MarginLayoutParams(int w, int h) { super(w, h); }
+        public void setMarginStart(int start) { this.leftMargin = start; }
         public void setMarginEnd(int end) { this.marginEnd = end; this.rightMargin = end; }
         public int getMarginEnd() { return marginEnd; }
     }
@@ -37,6 +38,10 @@ public class ViewGroup extends View {
     public void removeViewAt(int i) {
         View v = children.remove(i);
         if (v != null) v.parent = null;
+    }
+    public void removeAllViews() {
+        for (View v : children) v.parent = null;
+        children.clear();
     }
     public void setClipChildren(boolean clip) {}
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {}

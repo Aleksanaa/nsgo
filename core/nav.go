@@ -36,6 +36,12 @@ type screenNode struct {
 	left, right, view           *node  // the header views
 	bar                         *node  // Header, unused under a native header
 	titleStyle, largeTitleStyle Style
+	// HeaderSearch state, tracked reactively from Screen.Search.
+	searchActive      bool
+	searchText        string
+	searchPlaceholder string
+	searchScopes      []string
+	searchScope       int
 
 	// header is the area the system header covers from the top; pad what
 	// the content is laid out below.
@@ -173,6 +179,33 @@ func (t *Tree) mountScreen(cx *Scope, parent *node, s Screen) {
 			sn.headerClass = mergeStyles(normal, important)
 			t.touch(n)
 		})
+	}
+	if s.Search != nil {
+		hs := *s.Search
+		hs.Scopes = slices.Clone(hs.Scopes)
+		spec.Search = &hs
+		sn.searchActive = true
+		sn.searchText = hs.Text
+		sn.searchPlaceholder = hs.Placeholder
+		sn.searchScopes = slices.Clone(hs.Scopes)
+		sn.searchScope = hs.SelectedScope
+		if hs.TextFunc != nil || hs.PlaceholderFunc != nil || hs.ScopesFunc != nil || hs.SelectedScopeFunc != nil {
+			cx.renderEffect(func() {
+				if hs.TextFunc != nil {
+					sn.searchText = hs.TextFunc()
+				}
+				if hs.PlaceholderFunc != nil {
+					sn.searchPlaceholder = hs.PlaceholderFunc()
+				}
+				if hs.ScopesFunc != nil {
+					sn.searchScopes = slices.Clone(hs.ScopesFunc())
+				}
+				if hs.SelectedScopeFunc != nil {
+					sn.searchScope = hs.SelectedScopeFunc()
+				}
+				t.touch(n)
+			})
+		}
 	}
 	t.bindStatusBar(cx, n, s.StatusBar, s.StatusBarFunc)
 	header := false
@@ -530,6 +563,16 @@ func (t *Tree) screenConfig(n *node) driver.ScreenConfig {
 		LargeTitleFont:      headerFont(sn.largeTitleStyle),
 		RightWithLargeTitle: s.Android.HeaderRightWithLargeTitle,
 	}
+	if sn.searchActive && s.Search != nil {
+		c.Search = &driver.ScreenSearchConfig{
+			Text:              sn.searchText,
+			Placeholder:       sn.searchPlaceholder,
+			HideWhenScrolling: s.Search.HideWhenScrolling,
+			Scopes:            slices.Clone(sn.searchScopes),
+			SelectedScope:     sn.searchScope,
+			TestID:            s.Search.TestID,
+		}
+	}
 	if c.Right != 0 {
 		c.RightSystemItem = s.IOS.HeaderRightSystemItem
 		c.RightSymbols = sn.symbols
@@ -685,11 +728,58 @@ func (t *Tree) emitHistory() {
 func (t *Tree) markScreens(n *node) {
 	for _, c := range n.flatChildren() {
 		sn := c.screen
-		if sn == nil || !sn.native || c.deleted {
+		if sn == nil || (!sn.native && !sn.searchActive) || c.deleted {
 			continue
 		}
 		if !sn.sentOK || !t.screenConfig(c).Equal(sn.sent) {
 			t.mark(c)
+		}
+	}
+}
+
+// screenSearch handles an EventScreenSearch for screen n's native header search field.
+func (t *Tree) screenSearch(n *node, ev driver.Event) {
+	sn := n.screen
+	if sn == nil || !sn.searchActive || sn.screen.Search == nil {
+		return
+	}
+	hs := sn.screen.Search
+	switch ev.Index {
+	case driver.ScreenSearchChange:
+		if hs.TextFunc == nil {
+			sn.searchText = ev.Text
+			t.mark(n)
+		}
+		if hs.OnChange != nil {
+			t.within(n.owner, func() { hs.OnChange(ev.Text) })
+		}
+	case driver.ScreenSearchSubmit:
+		if hs.OnSubmit != nil {
+			t.within(n.owner, func() { hs.OnSubmit(ev.Text) })
+		}
+	case driver.ScreenSearchCancel:
+		hadText := sn.searchText != ""
+		if hs.TextFunc == nil && hadText {
+			sn.searchText = ""
+			t.mark(n)
+		}
+		if hadText && hs.OnChange != nil {
+			t.within(n.owner, func() { hs.OnChange("") })
+		}
+		if hs.OnCancel != nil {
+			t.within(n.owner, hs.OnCancel)
+		}
+	case driver.ScreenSearchScope:
+		idx := int(ev.Count)
+		if idx < 0 || (len(sn.searchScopes) > 0 && idx >= len(sn.searchScopes)) {
+			return
+		}
+		if hs.SelectedScopeFunc == nil {
+			sn.searchScope = idx
+			t.mark(n)
+		}
+		if hs.OnScopeChange != nil {
+			t.within(n.owner, func() { hs.OnScopeChange(idx) })
 		}
 	}
 }

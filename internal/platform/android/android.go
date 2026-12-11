@@ -297,6 +297,7 @@ type surface struct {
 	scrollTargetCap     atomic.Bool
 	imageStillCap       atomic.Bool
 	deviceCredentialCap atomic.Bool
+	headerSearchCap     atomic.Bool
 	nowPlaying          nowPlayingState
 	// perf measures the surface when an app or test asks (-fps).
 	perf *performance
@@ -765,6 +766,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.scrollTargetCap.Store(sixth&capScrollTarget != 0)
 			s.imageStillCap.Store(sixth&capImageStill != 0)
 			s.deviceCredentialCap.Store(sixth&capDeviceCredential != 0)
+			s.headerSearchCap.Store(sixth&capHeaderSearch != 0)
 			env.WideColor = sixth&capWideColor != 0
 			// The bulk hello waits for the first environment, which says whether the runtime reads extended messages: one that does not keeps both sides on complete messages (errNoExtendedMessages).
 			if s.extendedMessages.Load() && s.bulkHello.CompareAndSwap(false, true) {
@@ -2073,7 +2075,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeBatch(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			encodeBatch(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2597,14 +2599,14 @@ func defaults(sendScrollTarget bool) []byte {
 
 // encode writes a batch in the format NsgoView.mount reads, after the surface's ID mount writes: each item is its kind, its ID and the fields of that kind; requests numbers its ItemImage items in order, and natives says what its ItemNative items send. Kinds it does not know, ItemBackUnhandled and the desktop-only ItemMenu, which Java ignores, have no fields, and ItemWindow only an overlay's (writeWindow). The batch's layout animation comes before its items, and the first batch's defaults after it.
 func encode(w *writer, b *driver.MountBatch, first bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
-	encodeWith(w, b, first, false, false, false, false, requests, nativeItems, shaderItems, canvasesMap)
+	encodeWith(w, b, first, false, false, false, false, false, requests, nativeItems, shaderItems, canvasesMap)
 }
 
-func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
-	encodeBatch(w, b, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential, "", requests, nativeItems, shaderItems, canvasesMap)
+func encodeWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+	encodeBatch(w, b, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, "", requests, nativeItems, shaderItems, canvasesMap)
 }
 
-func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential bool, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
@@ -2948,21 +2950,7 @@ func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendC
 		case driver.ItemOverflow:
 			w.bounds(it.Frame)
 		case driver.ItemScreen:
-			c := it.Screen()
-			w.str(c.Title)
-			w.flags(c.HeaderHidden, c.HeaderTransparent, c.LargeTitle, c.CanGoBack, c.BackHidden, c.NoPopOnSwipe, c.NoPopOnBack, c.RightWithLargeTitle)
-			// The first byte is full: a second carries the flags added since.
-			w.flags(c.TitleFills)
-			w.str(c.BackTitle)
-			w.u32(uint32(c.Background))
-			w.u32(uint32(c.TitleColor))
-			w.u32(uint32(c.TintColor))
-			w.u32(uint32(c.Left))
-			w.u32(uint32(c.Right))
-			w.u32(uint32(c.TitleView))
-			w.points(c.HeaderHeight)
-			writeHeaderFont(w, c.TitleFont)
-			writeHeaderFont(w, c.LargeTitleFont)
+			writeScreenConfig(w, it.Screen(), sendHeaderSearch)
 		case driver.ItemWeb:
 			if wh := webViews.Load(); wh != nil {
 				wh.writeWeb(w, it.Web(), sendCheckpoint)
@@ -3257,14 +3245,6 @@ func writeViewStyle(w *writer, v *driver.ViewStyle) {
 	w.byte(byte(tn.Properties))
 	w.flags(v.Clip, v.Hidden, v.ContinuousCorners, v.BackfaceHidden)
 	writeDecor(w, v)
-}
-
-// writeHeaderFont keeps zero fields for the native header's defaults.
-func writeHeaderFont(w *writer, f driver.Font) {
-	w.str(firstFamily(f.Family))
-	w.points(f.Size)
-	w.u16(uint16(f.Weight))
-	w.flags(f.Italic)
 }
 
 func fillDeviceHints(env *driver.Environment) {

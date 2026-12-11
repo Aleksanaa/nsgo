@@ -83,9 +83,16 @@ type View struct {
 	held      *driver.MountItem
 	// Screen is a screen's system header, sent where the environment
 	// has HeaderHeight; Modal a modal's config.
-	Screen         ScreenConfig
-	hasScreen      bool
-	screenInsets   *driver.Edges
+	Screen       ScreenConfig
+	hasScreen    bool
+	screenInsets *driver.Edges
+	// Synthetic views exposing a native header search field (Screen.Search) to headless selectors and steps.
+	searchField    *View
+	searchCancel   *View
+	searchScopes   []*View
+	searchScreenID driver.NodeID
+	searchAction   int
+	searchScopeIdx int
 	Modal          ModalConfig
 	modalInsets    *driver.Edges
 	presented      bool
@@ -1413,6 +1420,7 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemScreen:
 			v.Screen = screenConfig(*it.Screen())
 			v.hasScreen = true
+			v.syncScreenSearch()
 			screensChanged = true
 		case driver.ItemModal:
 			v.Modal = modalConfig(*it.Modal())
@@ -2164,6 +2172,11 @@ func (a *App) setFocus(v *View, on bool) {
 	if v.Focused == on {
 		return
 	}
+	if v.searchScreenID != 0 {
+		v.Focused = on
+		a.keyMatcher.Reset()
+		return
+	}
 	if !on {
 		a.commitComposingOnEnd(v)
 	}
@@ -2177,6 +2190,73 @@ func (a *App) setFocus(v *View, on bool) {
 		kind = driver.EventFocus
 	}
 	a.post(driver.Event{Kind: kind, ID: v.ID})
+}
+
+// syncScreenSearch keeps screen v's synthetic native header search views aligned with v.Screen.Search.
+func (v *View) syncScreenSearch() {
+	sc := v.Screen.Search
+	if sc == nil || v.Screen.HeaderHidden {
+		v.searchField = nil
+		v.searchCancel = nil
+		v.searchScopes = nil
+		return
+	}
+	label := sc.Placeholder
+	if label == "" {
+		label = "Search"
+	}
+	if v.searchField == nil {
+		v.searchField = &View{
+			Kind:           KindInput,
+			Frame:          driver.Bounds{Size: driver.Size{Width: 200, Height: 36}},
+			searchScreenID: v.ID,
+		}
+	}
+	v.searchField.Props = ViewProps{
+		Role:      core.RoleSearchField,
+		Label:     label,
+		TestID:    sc.TestID,
+		Focusable: true,
+	}
+	v.searchField.Input = InputConfig{
+		Placeholder: sc.Placeholder,
+	}
+	if v.searchField.Text != sc.Text {
+		v.searchField.Text = sc.Text
+		n := driver.UTF16Len(sc.Text)
+		v.searchField.Selection = driver.TextRange{Start: n, End: n}
+	}
+	if v.searchCancel == nil {
+		v.searchCancel = &View{
+			Kind:           KindView,
+			Props:          ViewProps{Role: core.RoleButton, Label: "Cancel"},
+			Events:         1 << driver.EventPress,
+			Frame:          driver.Bounds{Origin: driver.Point{X: 204}, Size: driver.Size{Width: 60, Height: 36}},
+			searchScreenID: v.ID,
+			searchAction:   driver.ScreenSearchCancel,
+		}
+	}
+	if len(sc.Scopes) == 0 {
+		v.searchScopes = nil
+	} else {
+		scopes := make([]*View, len(sc.Scopes))
+		for i, title := range sc.Scopes {
+			scopes[i] = &View{
+				Kind: KindView,
+				Props: ViewProps{
+					Role:     core.RoleTab,
+					Label:    title,
+					Selected: i == sc.SelectedScope,
+				},
+				Events:         1 << driver.EventPress,
+				Frame:          driver.Bounds{Origin: driver.Point{X: driver.Points(i * 80), Y: 40}, Size: driver.Size{Width: 76, Height: 28}},
+				searchScreenID: v.ID,
+				searchAction:   driver.ScreenSearchScope,
+				searchScopeIdx: i,
+			}
+		}
+		v.searchScopes = scopes
+	}
 }
 
 func (v *View) detach() {

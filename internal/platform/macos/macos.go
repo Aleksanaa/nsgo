@@ -225,6 +225,10 @@ type view struct {
 	selStart, selEnd int // UTF-16
 	area             bool
 	selActions       []driver.SelectionAction
+	// hasScreen and screenSearch track ItemScreen's native toolbar search config.
+	hasScreen          bool
+	screenHeaderHidden bool
+	screenSearch       *driver.ScreenSearchConfig
 }
 
 type surface struct {
@@ -364,6 +368,8 @@ type surface struct {
 	stopWebFocus             func() // ends first-responder observation in the current window
 	// excludedFromCapture keeps the window's contents from other processes, so screenshots and recordings leave it out, and Scope.Capture refuses it (look.go).
 	excludedFromCapture bool
+	toolbarSearch       *windowToolbarSearch
+	searchDirty         bool
 	// keysHeld are the keys whose down was reported, by AppKit key code: the view the down went to, 0 for none, and the name it reported, which the key's up reports wherever the focus has gone since.
 	keysHeld map[uint16]heldKey
 	// mouseHeld are the mouse buttons whose down was reported, by button: the view the down went to (nil/0 for none).
@@ -3072,6 +3078,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 		v := s.views[it.ID]
 		switch it.Kind {
 		case driver.ItemDelete:
+			if v.hasScreen {
+				s.searchDirty = true
+			}
 			v.up = nil
 			if p := overlayPanelOf(v); p != nil {
 				p.close()
@@ -3120,6 +3129,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if prev.Cursor != it.ViewStyle.Cursor || !prev.CursorImage.Equal(it.ViewStyle.CursorImage) || prev.Hidden != it.ViewStyle.Hidden {
 				s.repick = true
 			}
+			if prev.Hidden != it.ViewStyle.Hidden && (v.hasScreen || s.toolbarSearch != nil) {
+				s.searchDirty = true
+			}
 			v.style = it.ViewStyle
 			if v.layout != nil {
 				// A rounded text's layer takes its exact frame (sizeContent).
@@ -3146,6 +3158,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 				v.image.Configure(it.Image())
 				s.images = append(s.images, v)
 			}
+		case driver.ItemScreen:
+			sc := it.Screen()
+			v.hasScreen = true
+			v.screenHeaderHidden = sc.HeaderHidden
+			v.screenSearch = cloneScreenSearch(sc.Search)
+			s.searchDirty = true
 		case driver.ItemModal:
 			v.animation = it.Modal().Animation
 		case driver.ItemWeb:
@@ -3306,6 +3324,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 	}
 	s.revisit()
 	s.refreshSelection()
+	if s.searchDirty {
+		s.searchDirty = false
+		s.syncWindowSearch()
+	}
 	if s.repick {
 		s.repick = false
 		if !s.panelRepick && s.panelRepickAfter == 0 {

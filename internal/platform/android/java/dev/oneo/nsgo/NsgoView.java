@@ -2109,14 +2109,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | (switchControl ? Protocol.A11Y_SWITCH_CONTROL : 0));
             // Optional trailing audio state byte: whether another app's music is active (AudioManager.isMusicActive).
             d.writeByte(Audio.otherAudioPlaying(getContext()) ? 1 : 0);
-            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC, Protocol.CAP_WIDE_COLOR, Protocol.CAP_SCROLL_TARGET, Protocol.CAP_IMAGE_STILL and Protocol.CAP_DEVICE_CREDENTIAL.
+            // The fifth capability byte's bits are all taken: a sixth follows the trailing audio state byte. Its bits: Protocol.CAP_COMPRESSED_ETC2, Protocol.CAP_COMPRESSED_ASTC, Protocol.CAP_WIDE_COLOR, Protocol.CAP_SCROLL_TARGET, Protocol.CAP_IMAGE_STILL, Protocol.CAP_DEVICE_CREDENTIAL and Protocol.CAP_HEADER_SEARCH.
             boolean wideColor = Build.VERSION.SDK_INT >= 26 && config.isScreenWideColorGamut();
             d.writeByte((GpuView.available(getContext()) ? Protocol.CAP_COMPRESSED_ETC2 : 0)
                     | (CompressedCanvasBlitter.supportsASTC(getContext()) ? Protocol.CAP_COMPRESSED_ASTC : 0)
                     | (wideColor ? Protocol.CAP_WIDE_COLOR : 0)
                     | Protocol.CAP_SCROLL_TARGET
                     | Protocol.CAP_IMAGE_STILL
-                    | Protocol.CAP_DEVICE_CREDENTIAL);
+                    | Protocol.CAP_DEVICE_CREDENTIAL
+                    | Protocol.CAP_HEADER_SEARCH);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
@@ -5486,7 +5487,22 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      */
     private void screen(Node n, DataInputStream in) throws IOException {
         if (n.header == null) {
-            n.header = new Header(getContext(), density, () -> event(Protocol.EVENT_BACK, n.id, 0, 0, 0, ""));
+            n.header = new Header(getContext(), density,
+                    () -> event(Protocol.EVENT_BACK, n.id, 0, 0, 0, ""),
+                    new Header.SearchListener() {
+                        @Override public void onChange(String text) {
+                            event(Protocol.EVENT_SCREEN_SEARCH, n.id, 0, 0, 0, text, 0, 0, Protocol.SCREEN_SEARCH_CHANGE);
+                        }
+                        @Override public void onSubmit(String text) {
+                            event(Protocol.EVENT_SCREEN_SEARCH, n.id, 0, 0, 0, text, 0, 0, Protocol.SCREEN_SEARCH_SUBMIT);
+                        }
+                        @Override public void onCancel() {
+                            event(Protocol.EVENT_SCREEN_SEARCH, n.id, 0, 0, 0, "", 0, 0, Protocol.SCREEN_SEARCH_CANCEL);
+                        }
+                        @Override public void onScopeChange(int index) {
+                            event(Protocol.EVENT_SCREEN_SEARCH, n.id, index, 0, 0, "", 0, 0, Protocol.SCREEN_SEARCH_SCOPE);
+                        }
+                    });
             n.header.colors(dark());
             n.children.addView(n.header.view);
             headerNodes.add(n);
