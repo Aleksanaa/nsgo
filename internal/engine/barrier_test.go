@@ -38,6 +38,10 @@ func (p *asyncMountPlatform) Mount(b *driver.MountBatch) {
 	p.mu.Unlock()
 }
 
+func (p *asyncMountPlatform) BarrierCapabilities() BarrierCapabilities {
+	return BarrierCapabilities{Applied: true, Presented: true}
+}
+
 func (p *asyncMountPlatform) RequestFrame()             {}
 func (p *asyncMountPlatform) SubmitGPU(driver.GPUFrame) {}
 
@@ -113,9 +117,14 @@ func (s *sequencedRecorder) lastSeq() uint64 {
 
 type sharedRecorder struct {
 	recorder
+	presented bool
 }
 
 func (*sharedRecorder) MountsAtOnce() {}
+
+func (s *sharedRecorder) BarrierCapabilities() BarrierCapabilities {
+	return BarrierCapabilities{Applied: true, Presented: s.presented}
+}
 
 func TestSyncVsWaitAppliedAndPresentedWithDelayedMount(t *testing.T) {
 	p := &asyncMountPlatform{surface: 0}
@@ -213,8 +222,8 @@ func TestSyncVsWaitAppliedAndPresentedWithDelayedMount(t *testing.T) {
 
 func TestSequencedMounterMultiSurfaceAndSharedMounterBarriers(t *testing.T) {
 	// 1. SharedMounter automatically marks commits applied upon Mount return,
-	// while still keeping WaitPresented explicit.
-	sp := &sharedRecorder{}
+	// while still keeping WaitPresented explicit when supported.
+	sp := &sharedRecorder{presented: true}
 	var sharedSig *core.Signal[string]
 	var sharedScope *core.Scope
 	se := Start(sp, func(cx *core.Scope) core.Node {
@@ -305,8 +314,18 @@ func TestSequencedMounterMultiSurfaceAndSharedMounterBarriers(t *testing.T) {
 	}
 }
 
+type barrierRecorder struct {
+	recorder
+	caps BarrierCapabilities
+}
+
+func (b *barrierRecorder) BarrierCapabilities() BarrierCapabilities { return b.caps }
+
 func TestWaitAppliedAndPresentedCancelAndLifecycle(t *testing.T) {
-	app := &recorder{mounted: make(chan struct{}, 8)}
+	app := &barrierRecorder{
+		recorder: recorder{mounted: make(chan struct{}, 8)},
+		caps:     BarrierCapabilities{Applied: true, Presented: true},
+	}
 	e := Start(app, core.AppRoot(func(cx *core.Scope) {
 		cx.SetMainView(func(*core.Scope) core.Node { return core.Text{Content: "win1"} })
 	}), Options{Windows: &core.WindowOptions{Width: 200, Height: 100}})
@@ -315,7 +334,7 @@ func TestWaitAppliedAndPresentedCancelAndLifecycle(t *testing.T) {
 		return len(app.items(driver.ItemOpenSurface)) == 1
 	})
 	id := app.items(driver.ItemOpenSurface)[0].Surface().ID
-	w1 := e.Attach(id, &recorder{})
+	w1 := e.Attach(id, &barrierRecorder{caps: BarrierCapabilities{Applied: true, Presented: true}})
 	e.Sync()
 
 	// 1. Context timeout returns DeadlineExceeded cleanly.
@@ -358,5 +377,155 @@ func TestWaitAppliedAndPresentedCancelAndLifecycle(t *testing.T) {
 	}
 	if err := e.WaitApplied(context.Background(), 0); !errors.Is(err, ErrEngineStopped) {
 		t.Fatalf("post-close WaitApplied = %v, want ErrEngineStopped", err)
+	}
+}
+
+type plainSharedRecorder struct {
+	recorder
+}
+
+func (*plainSharedRecorder) MountsAtOnce() {}
+
+type sequencedFalliblePlatform struct {
+	recorder
+	mu       sync.Mutex
+	eng      *Engine
+	failErr  error
+	lastSeq  uint64
+	bindSeen bool
+}
+
+func (p *sequencedFalliblePlatform) BindEngine(e *Engine) {
+	p.mu.Lock()
+	p.eng = e
+	p.bindSeen = true
+	p.mu.Unlock()
+}
+
+func (p *sequencedFalliblePlatform) BarrierCapabilities() BarrierCapabilities {
+	return BarrierCapabilities{Applied: true, Presented: true}
+}
+
+func (p *sequencedFalliblePlatform) MountCommitErr(seq uint64, b *driver.MountBatch) error {
+	p.mu.Lock()
+	err := p.failErr
+	eng := p.eng
+	p.lastSeq = seq
+	p.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	p.recorder.Mount(b)
+	if eng != nil && seq > 0 {
+		eng.MarkApplied(eng.SurfaceID(), seq)
+		eng.MarkPresented(eng.SurfaceID(), seq)
+	}
+	return nil
+}
+
+func TestWaitBarriersReturnUnsupportedInsteadOfBlocking(t *testing.T) {
+	// 1. Plain Platform (neither SequencedMounter, SharedMounter, nor BarrierReporter):
+	// both WaitApplied and WaitPresented fail fast with ErrBarrierUnsupported.
+	plain := &recorder{}
+	ePlain := Start(plain, func(*core.Scope) core.Node { return core.Text{Content: "plain"} }, Options{Size: driver.Size{Width: 100, Height: 80}})
+	t.Cleanup(ePlain.Close)
+	if err := ePlain.WaitApplied(context.Background(), 0); !errors.Is(err, ErrBarrierUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("plain Platform WaitApplied = %v, want ErrBarrierUnsupported", err)
+	}
+	if err := ePlain.WaitPresented(context.Background(), 0); !errors.Is(err, ErrBarrierUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("plain Platform WaitPresented = %v, want ErrBarrierUnsupported", err)
+	}
+
+	// 2. SharedMounter without BarrierReporter supports WaitApplied and fails fast on WaitPresented.
+	shared := &plainSharedRecorder{}
+	eShared := Start(shared, func(*core.Scope) core.Node { return core.Text{Content: "shared"} }, Options{Size: driver.Size{Width: 100, Height: 80}})
+	t.Cleanup(eShared.Close)
+	if err := eShared.WaitApplied(context.Background(), 0); err != nil {
+		t.Fatalf("SharedMounter WaitApplied = %v, want nil", err)
+	}
+	if err := eShared.WaitPresented(context.Background(), 0); !errors.Is(err, ErrBarrierUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("SharedMounter WaitPresented = %v, want ErrBarrierUnsupported", err)
+	}
+
+	// 3. SequencedMounter without BarrierReporter supports WaitApplied and fails fast on WaitPresented.
+	seqRec := &sequencedRecorder{}
+	eSeq := Start(seqRec, func(*core.Scope) core.Node { return core.Text{Content: "seq"} }, Options{Size: driver.Size{Width: 100, Height: 80}})
+	t.Cleanup(eSeq.Close)
+	eSeq.Sync()
+	if err := eSeq.WaitPresented(context.Background(), 0); !errors.Is(err, ErrBarrierUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("SequencedMounter WaitPresented = %v, want ErrBarrierUnsupported", err)
+	}
+	eSeq.MarkApplied(0, seqRec.lastSeq())
+	if err := eSeq.WaitApplied(context.Background(), 0); err != nil {
+		t.Fatalf("SequencedMounter WaitApplied = %v, want nil", err)
+	}
+}
+
+func TestEngineBinderAndSequencedFallibleMounter(t *testing.T) {
+	app := &sequencedFalliblePlatform{recorder: recorder{mounted: make(chan struct{}, 8)}}
+	var scope *core.Scope
+	var label *core.Signal[string]
+	errorsSeen := make(chan error, 4)
+	e := Start(app, core.AppRoot(func(cx *core.Scope) {
+		scope = cx
+		label = core.NewSignal(cx, "v1")
+		view := func(*core.Scope) core.Node { return core.Text{ContentFunc: label.Get} }
+		cx.SetMainView(view)
+		cx.OpenWindow(core.WindowOptions{Width: 200, Height: 100}, view)
+	}), Options{
+		Windows: &core.WindowOptions{Width: 200, Height: 100},
+		Host: HostOptions{
+			Channel: NewHost(),
+			OnError: func(err error) { errorsSeen <- err },
+		},
+	})
+	t.Cleanup(e.Close)
+
+	app.wait(t, "two surfaces to open", func() bool {
+		return len(app.items(driver.ItemOpenSurface)) == 2
+	})
+	var ids []uint32
+	for _, it := range app.items(driver.ItemOpenSurface) {
+		ids = append(ids, it.Surface().ID)
+	}
+	p1 := &sequencedFalliblePlatform{recorder: recorder{mounted: make(chan struct{}, 8)}}
+	p2 := &sequencedFalliblePlatform{recorder: recorder{mounted: make(chan struct{}, 8)}}
+	w1 := e.Attach(ids[0], p1)
+	w2 := e.Attach(ids[1], p2)
+	w1.Resize(driver.Size{Width: 200, Height: 100}, driver.Geometry{})
+	w2.Resize(driver.Size{Width: 200, Height: 100}, driver.Geometry{})
+
+	if err := e.WaitPresented(context.Background(), ids[0]); err != nil {
+		t.Fatalf("surface 1 WaitPresented = %v, want nil", err)
+	}
+	if err := e.WaitPresented(context.Background(), ids[1]); err != nil {
+		t.Fatalf("surface 2 WaitPresented = %v, want nil", err)
+	}
+	p1.mu.Lock()
+	bound1 := p1.bindSeen
+	p1.mu.Unlock()
+	if !bound1 {
+		t.Fatal("BindEngine was not called before first commit on attached surface")
+	}
+
+	// Inject a recoverable mount error on surface 1: only surface 1 isolates, surface 2 keeps presenting.
+	p1.mu.Lock()
+	p1.failErr = errors.New("lost native window")
+	p1.mu.Unlock()
+	scope.Post(func() { label.Set("v2") })
+	if err := e.WaitPresented(context.Background(), ids[1]); err != nil {
+		t.Fatalf("sibling surface WaitPresented after peer fault = %v, want nil", err)
+	}
+	if err := e.WaitApplied(context.Background(), ids[0]); !errors.Is(err, ErrSurfaceClosed) {
+		t.Fatalf("isolated surface WaitApplied = %v, want ErrSurfaceClosed", err)
+	}
+	select {
+	case err := <-errorsSeen:
+		var sf *SurfaceFault
+		if !errors.As(err, &sf) || sf.Surface != ids[0] {
+			t.Fatalf("OnError got %v, want *SurfaceFault for surface %d", err, ids[0])
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected SurfaceFault on OnError")
 	}
 }

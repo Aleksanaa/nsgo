@@ -590,6 +590,7 @@ func bind() {
 	purego.RegisterLibFunc(&gtkWidgetRemoveTickCallback, gtkLib, "gtk_widget_remove_tick_callback")
 	bindSyscall(&gtkWidgetQueueAllocate, gtkLib, "gtk_widget_queue_allocate")
 	bindSyscall(&gtkWidgetGetMapped, gtkLib, "gtk_widget_get_mapped")
+	purego.RegisterLibFunc(&gtkWidgetGetFrameClock, gtkLib, "gtk_widget_get_frame_clock")
 	purego.RegisterLibFunc(&gtkWidgetGrabFocus, gtkLib, "gtk_widget_grab_focus")
 	bindSyscall(&gtkWidgetGetRoot, gtkLib, "gtk_widget_get_root")
 	bindSyscall(&gtkWidgetSetFocusable, gtkLib, "gtk_widget_set_focusable")

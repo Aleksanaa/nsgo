@@ -455,6 +455,10 @@ type window struct {
 	skipChar     bool
 	skipSysChar  bool
 	engine       *engine.Engine
+	boundEngine  atomic.Pointer[engine.Engine]
+	windowLost   atomic.Bool
+	appliedSeq   uint64
+	presentedSeq uint64
 	audio        *windowAudio
 	nowPlaying   *windowNowPlaying
 	batches      queue.Batches
@@ -1417,12 +1421,76 @@ func (w *window) owner() uintptr {
 	return r
 }
 
+var errNativeWindowLost = errors.New("windows: native window lost")
+
+func isWindowDestroyBatch(b *driver.MountBatch) bool {
+	return b != nil && len(b.Items) == 1 && b.Items[0].Kind == driver.ItemWindow &&
+		b.Items[0].Window() != nil && b.Items[0].Window().Action == driver.WindowDestroy
+}
+
+func (w *window) surfaceEngine() *engine.Engine {
+	if eng := w.boundEngine.Load(); eng != nil {
+		return eng
+	}
+	return w.engine
+}
+
+func (w *window) markApplied(seq uint64) {
+	if seq > w.appliedSeq {
+		w.appliedSeq = seq
+	}
+	if seq == 0 {
+		return
+	}
+	if eng := w.surfaceEngine(); eng != nil {
+		eng.MarkApplied(eng.SurfaceID(), seq)
+	}
+}
+
+func (w *window) markPresented(seq uint64) {
+	if seq == 0 || seq <= w.presentedSeq {
+		return
+	}
+	w.presentedSeq = seq
+	if eng := w.surfaceEngine(); eng != nil {
+		eng.MarkPresented(eng.SurfaceID(), seq)
+	}
+}
+
+// BindEngine implements engine.EngineBinder.
+func (w *window) BindEngine(e *engine.Engine) {
+	w.boundEngine.Store(e)
+}
+
+// BarrierCapabilities implements engine.BarrierReporter.
+func (w *window) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: true}
+}
+
 // Mount implements engine.Platform.
 func (w *window) Mount(b *driver.MountBatch) {
+	w.MountCommit(0, b)
+}
+
+// MountCommit implements engine.SequencedMounter.
+func (w *window) MountCommit(seq uint64, b *driver.MountBatch) {
+	_ = w.MountCommitErr(seq, b)
+}
+
+// MountCommitErr implements engine.SequencedFallibleMounter.
+func (w *window) MountCommitErr(seq uint64, b *driver.MountBatch) error {
+	if !w.primary && w.kind != driver.SurfaceTrayIcon && w.windowLost.Load() && !isWindowDestroyBatch(b) {
+		var id uint32
+		if eng := w.surfaceEngine(); eng != nil {
+			id = eng.SurfaceID()
+		}
+		return &engine.SurfaceFault{Surface: id, Op: "mount", Err: errNativeWindowLost}
+	}
 	driver.RetainBatchDrawings(b)
-	if w.batches.Push(b) {
+	if w.batches.PushCommit(seq, b) {
 		postMessageW.Call(w.hwnd, wmApply, 0, 0)
 	}
+	return nil
 }
 
 // RequestFrame implements engine.Platform: the app waits for the next
@@ -1446,12 +1514,25 @@ func (w *window) applyBatches() {
 	w.reapply = false
 	defer func() { w.applying = false }()
 	done := w.measuring(true)
-	for batches := w.batches.Drain(); len(batches) > 0; batches = w.batches.Drain() {
-		for _, b := range batches {
+	for commits := w.batches.DrainCommits(); len(commits) > 0; commits = w.batches.DrainCommits() {
+		for i, c := range commits {
+			b := c.Batch
+			if !w.primary && w.kind != driver.SurfaceTrayIcon && !w.destroying && !w.destroyed && w.hwnd == 0 && !isWindowDestroyBatch(b) {
+				w.windowLost.Store(true)
+				for ; i < len(commits); i++ {
+					driver.ReleaseBatchDrawings(commits[i].Batch)
+				}
+				done()
+				if eng := w.surfaceEngine(); eng != nil {
+					eng.ReportSurfaceError(&engine.SurfaceFault{Surface: eng.SurfaceID(), Op: "mount", Err: errNativeWindowLost})
+				}
+				return
+			}
 			if w.hud != nil && !b.Sent.IsZero() {
 				w.hud.monitor.RecordLatency(time.Since(b.Sent))
 			}
 			driver.Apply(b, w.apply)
+			w.markApplied(c.Seq)
 		}
 		if !w.reapply {
 			break
@@ -1461,6 +1542,18 @@ func (w *window) applyBatches() {
 	// Overlays shown, moved or gone past the window: their popups follow.
 	w.syncPopups()
 	done()
+	// When no visual damage was queued or the window is hidden/headless so no
+	// WM_PAINT will fire for this commit, report presentation now; visible
+	// damaged windows report presentation after swap-chain Present/Present1.
+	if w.appliedSeq > w.presentedSeq && !w.destroying && !w.destroyed {
+		visible := uintptr(0)
+		if w.hwnd != 0 {
+			visible, _, _ = isWindowVisible.Call(w.hwnd)
+		}
+		if w.damage.idle() || visible == 0 {
+			w.markPresented(w.appliedSeq)
+		}
+	}
 }
 
 // resizeWait is the longest the main thread waits for the layout at a new

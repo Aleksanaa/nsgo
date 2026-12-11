@@ -4,6 +4,7 @@ package linux
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -823,7 +824,17 @@ func (t *testSurface) PointerDelta(dx, dy float64) {
 	})
 }
 
-func (t *testSurface) Sync() { t.w.engine.Sync() }
+func (t *testSurface) Sync() { t.w.surfaceEngine().Sync() }
+
+func (t *testSurface) WaitApplied(ctx context.Context) error {
+	eng := t.w.surfaceEngine()
+	return eng.WaitApplied(ctx, eng.SurfaceID())
+}
+
+func (t *testSurface) WaitPresented(ctx context.Context) error {
+	eng := t.w.surfaceEngine()
+	return eng.WaitPresented(ctx, eng.SurfaceID())
+}
 
 // Animating counts transitions, layout animations and animated values that end; endless images do not count.
 func (t *testSurface) Animating() bool {

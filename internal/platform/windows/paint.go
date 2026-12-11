@@ -558,6 +558,7 @@ func (w *window) frame() {
 	}
 	if w.damage.idle() && !fresh && !w.layeredComposition() && len(w.hosts) == 0 {
 		// The system's paint: DWM has what was presented.
+		w.markPresented(w.appliedSeq)
 		return
 	}
 	scale := float32(w.scale)
@@ -646,6 +647,7 @@ func (w *window) frame() {
 	}
 	if !failed(presentHR) {
 		deviceLostSucceeded()
+		w.markPresented(w.appliedSeq)
 	}
 	if wh := webViews.Load(); wh != nil {
 		wh.composedPlaced(w, p.composed, layers)

@@ -88,6 +88,14 @@ type FallibleMounter interface {
 	MountErr(batch *driver.MountBatch) error
 }
 
+// SequencedFallibleMounter combines SequencedMounter and FallibleMounter for
+// platforms that both track per-commit sequence numbers and return recoverable
+// synchronous mount errors on opened surfaces.
+type SequencedFallibleMounter interface {
+	Platform
+	MountCommitErr(seq uint64, batch *driver.MountBatch) error
+}
+
 // ClassifyFault classifies a recovered panic value or error occurring on
 // surfaceID into FaultDomainSurface or FaultDomainCore.
 //

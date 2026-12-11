@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -15,7 +16,38 @@ var (
 	// ErrSurfaceClosed is returned when a surface barrier cannot complete
 	// because the surface closed, detached, or was fault-isolated first.
 	ErrSurfaceClosed = errors.New("engine: surface closed")
+	// ErrBarrierUnsupported is returned by WaitApplied or WaitPresented when
+	// the surface's platform does not report that barrier stage. It wraps
+	// errors.ErrUnsupported so callers outside internal/engine can check it.
+	ErrBarrierUnsupported = fmt.Errorf("engine: barrier unsupported: %w", errors.ErrUnsupported)
 )
+
+// BarrierCapabilities reports which commit-progress barriers a Platform
+// signals via Engine.MarkApplied and Engine.MarkPresented.
+type BarrierCapabilities struct {
+	Applied   bool
+	Presented bool
+}
+
+// BarrierReporter is an optional Platform interface declaring which commit
+// barriers the backend reports. Platforms implementing SharedMounter,
+// SequencedMounter, or SequencedFallibleMounter default to Applied: true and
+// Presented: false unless they declare otherwise here. Platforms that cannot
+// observe presentation (or neither stage) fail fast with ErrBarrierUnsupported
+// instead of blocking WaitApplied / WaitPresented until timeout.
+type BarrierReporter interface {
+	Platform
+	BarrierCapabilities() BarrierCapabilities
+}
+
+// EngineBinder is an optional Platform interface invoked synchronously before
+// the engine goroutine starts (in Start) or before an opened surface attaches
+// (in Attach). Backends use it to retain the surface's *Engine handle without
+// racing against Start/Attach return assignment on the first commit.
+type EngineBinder interface {
+	Platform
+	BindEngine(e *Engine)
+}
 
 // SequencedMounter is an optional Platform interface that receives each
 // commit's monotonically increasing per-surface sequence number alongside its
@@ -27,18 +59,38 @@ type SequencedMounter interface {
 	MountCommit(seq uint64, batch *driver.MountBatch)
 }
 
+func platformBarrierCapabilities(p Platform) BarrierCapabilities {
+	p = unwrapPlatform(p)
+	if br, ok := p.(BarrierReporter); ok {
+		return br.BarrierCapabilities()
+	}
+	var caps BarrierCapabilities
+	if _, ok := p.(SharedMounter); ok {
+		caps.Applied = true
+	}
+	if _, ok := p.(SequencedMounter); ok {
+		caps.Applied = true
+	}
+	if _, ok := p.(SequencedFallibleMounter); ok {
+		caps.Applied = true
+	}
+	return caps
+}
+
 type seqWaiter struct {
 	seq  uint64
 	done chan struct{}
 }
 
 type surfaceProgress struct {
-	committed        uint64
-	applied          uint64
-	presented        uint64
-	closed           bool
-	appliedWaiters   []seqWaiter
-	presentedWaiters []seqWaiter
+	committed         uint64
+	applied           uint64
+	presented         uint64
+	closed            bool
+	supportsApplied   bool
+	supportsPresented bool
+	appliedWaiters    []seqWaiter
+	presentedWaiters  []seqWaiter
 }
 
 // commitTracker records per-surface commit, native-apply, and screen-presentation
@@ -61,10 +113,12 @@ func (t *commitTracker) surfaceLocked(id uint32) *surfaceProgress {
 	return sp
 }
 
-func (t *commitTracker) openSurface(id uint32) {
+func (t *commitTracker) openSurface(id uint32, caps BarrierCapabilities) {
 	t.mu.Lock()
 	sp := t.surfaceLocked(id)
 	sp.closed = false
+	sp.supportsApplied = caps.Applied
+	sp.supportsPresented = caps.Presented
 	t.mu.Unlock()
 }
 
@@ -184,6 +238,14 @@ func (t *commitTracker) wait(ctx context.Context, id uint32, presented bool, exi
 		t.mu.Unlock()
 		return nil
 	}
+	if presented && !sp.supportsPresented {
+		t.mu.Unlock()
+		return ErrBarrierUnsupported
+	}
+	if !presented && !sp.supportsApplied {
+		t.mu.Unlock()
+		return ErrBarrierUnsupported
+	}
 	target := sp.committed
 	if target == 0 {
 		closed := sp.closed
@@ -251,6 +313,15 @@ func (t *commitTracker) wait(ctx context.Context, id uint32, presented bool, exi
 		}
 		return ErrEngineStopped
 	}
+}
+
+// SurfaceID returns the surface ID associated with this Engine handle (0 for
+// the root/app surface, or the opened surface's ID for handles returned by Attach).
+func (e *Engine) SurfaceID() uint32 {
+	if e == nil {
+		return 0
+	}
+	return e.surface
 }
 
 // CommitSeq returns the latest commit sequence number handed to the platform
@@ -329,9 +400,11 @@ func (e *Engine) SyncContext(ctx context.Context) error {
 // through that surface's latest commit sequence number.
 //
 // Returns nil once satisfied (including when no commit has been issued for
-// surfaceID), ctx.Err() if ctx ends first, ErrSurfaceClosed if the surface
-// closed or fault-isolated before reaching that sequence, or ErrEngineStopped
-// if the engine exited first. It must not be called from the engine goroutine.
+// surfaceID), ErrBarrierUnsupported if surfaceID's platform does not report
+// applied progress, ctx.Err() if ctx ends first, ErrSurfaceClosed if the
+// surface closed or fault-isolated before reaching that sequence, or
+// ErrEngineStopped if the engine exited first. It must not be called from the
+// engine goroutine.
 func (e *Engine) WaitApplied(ctx context.Context, surfaceID uint32) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -347,7 +420,9 @@ func (e *Engine) WaitApplied(ctx context.Context, surfaceID uint32) error {
 // through that surface's latest commit sequence number.
 //
 // Returns nil once satisfied (including when no commit has been issued for
-// surfaceID), ctx.Err() if ctx ends first, ErrSurfaceClosed if the surface
+// surfaceID), ErrBarrierUnsupported if surfaceID's platform cannot observe
+// on-screen presentation (such as Android, HarmonyOS, page-based mini programs,
+// or watchOS), ctx.Err() if ctx ends first, ErrSurfaceClosed if the surface
 // closed or fault-isolated before reaching that sequence, or ErrEngineStopped
 // if the engine exited first. It must not be called from the engine goroutine.
 func (e *Engine) WaitPresented(ctx context.Context, surfaceID uint32) error {

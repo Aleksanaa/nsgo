@@ -221,6 +221,10 @@ type fallibleSurfacePlatform struct {
 	failFrame any
 }
 
+func (p *fallibleSurfacePlatform) BarrierCapabilities() BarrierCapabilities {
+	return BarrierCapabilities{Applied: true, Presented: true}
+}
+
 func (p *fallibleSurfacePlatform) MountErr(b *driver.MountBatch) error {
 	p.mu.Lock()
 	err := p.failErr

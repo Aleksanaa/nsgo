@@ -119,4 +119,5 @@ func (w *window) drawTray() {
 		data.Version = notifyIconVersion
 		shellNotifyIcon.Call(nimSetVersion, uintptr(unsafe.Pointer(&data)))
 	}
+	w.markPresented(w.appliedSeq)
 }

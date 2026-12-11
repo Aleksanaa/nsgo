@@ -20,8 +20,9 @@ import (
 type overlay struct {
 	s *surface
 	// engine is the tree's once attached, and ended set once Java reported its end or the tree closed; under s.omu.
-	engine *engine.Engine
-	ended  bool
+	engine      *engine.Engine
+	boundEngine atomic.Pointer[engine.Engine]
+	ended       bool
 	// clientScene is true for an independent NsgoView surface attached via surfaceAttach (SurfaceScene).
 	clientScene bool
 	treeID      uint32
@@ -133,18 +134,60 @@ func (s *surface) overlayFrame(id uint32, at time.Time) {
 	}
 }
 
+func (o *overlay) surfaceEngine() *engine.Engine {
+	if eng := o.boundEngine.Load(); eng != nil {
+		return eng
+	}
+	o.s.omu.Lock()
+	eng := o.engine
+	o.s.omu.Unlock()
+	return eng
+}
+
+// BindEngine implements engine.EngineBinder.
+func (o *overlay) BindEngine(e *engine.Engine) {
+	o.boundEngine.Store(e)
+}
+
+// BarrierCapabilities implements engine.BarrierReporter.
+func (o *overlay) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: false}
+}
+
 // Mount implements engine.Platform: an overlay that ended takes nothing more, and the batch that destroys its window lets go of what Go kept of its tree, as a closed tree deletes none of its views.
 func (o *overlay) Mount(b *driver.MountBatch) {
+	_ = o.MountCommitErr(0, b)
+}
+
+// MountCommit implements engine.SequencedMounter.
+func (o *overlay) MountCommit(seq uint64, b *driver.MountBatch) {
+	_ = o.MountCommitErr(seq, b)
+}
+
+// MountCommitErr implements engine.SequencedFallibleMounter.
+func (o *overlay) MountCommitErr(seq uint64, b *driver.MountBatch) error {
 	s := o.s
 	s.omu.Lock()
 	ended := o.ended
 	s.omu.Unlock()
+	destroying := len(b.Items) == 1 && b.Items[0].Kind == driver.ItemWindow && b.Items[0].Window() != nil && b.Items[0].Window().Action == driver.WindowDestroy
+	var sendErr error
 	if !ended {
-		s.mount(&o.view, b)
+		sendErr = s.mount(&o.view, b)
 	}
-	if len(b.Items) == 1 && b.Items[0].Kind == driver.ItemWindow && b.Items[0].Window().Action == driver.WindowDestroy {
+	if destroying {
 		s.forget(o)
+		return nil
 	}
+	if sendErr != nil {
+		return &engine.SurfaceFault{Surface: o.view.id, Op: "mount", Err: sendErr}
+	}
+	if seq > 0 && !ended {
+		if eng := o.surfaceEngine(); eng != nil {
+			eng.MarkApplied(eng.SurfaceID(), seq)
+		}
+	}
+	return nil
 }
 
 // forget lets go of overlay o as its tree closes, on the engine goroutine: its image loads, shader programs and native components; Java drops its views with its window.

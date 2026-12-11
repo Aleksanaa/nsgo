@@ -3,6 +3,7 @@
 package ios
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -1595,6 +1596,16 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 // Animating counts finite Core Animation animations (a screen pushed, a
 // sheet presented, an alert fading in) and scroll views gliding.
 func (t *testSurface) Sync() { t.s.engine.Sync() }
+
+func (t *testSurface) WaitApplied(ctx context.Context) error {
+	eng := t.s.surfaceEngine()
+	return eng.WaitApplied(ctx, eng.SurfaceID())
+}
+
+func (t *testSurface) WaitPresented(ctx context.Context) error {
+	eng := t.s.surfaceEngine()
+	return eng.WaitPresented(ctx, eng.SurfaceID())
+}
 
 func (t *testSurface) Animating() bool {
 	var busy bool

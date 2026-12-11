@@ -32,6 +32,9 @@ type Options struct {
 type surface struct {
 	textEngine
 	engine        *engine.Engine
+	boundEngine   atomic.Pointer[engine.Engine]
+	appliedSeq    uint64
+	presentedSeq  uint64
 	tree          *tree
 	screen        tcell.Screen
 	batches       queue.Batches
@@ -175,8 +178,52 @@ func (w *surface) notify() {
 	default:
 	}
 }
+func (w *surface) surfaceEngine() *engine.Engine {
+	if eng := w.boundEngine.Load(); eng != nil {
+		return eng
+	}
+	return w.engine
+}
+
+func (w *surface) markApplied(seq uint64) {
+	if seq > w.appliedSeq {
+		w.appliedSeq = seq
+	}
+	if seq == 0 {
+		return
+	}
+	if eng := w.surfaceEngine(); eng != nil {
+		eng.MarkApplied(eng.SurfaceID(), seq)
+	}
+}
+
+func (w *surface) markPresented(seq uint64) {
+	if seq == 0 || seq <= w.presentedSeq {
+		return
+	}
+	w.presentedSeq = seq
+	if eng := w.surfaceEngine(); eng != nil {
+		eng.MarkPresented(eng.SurfaceID(), seq)
+	}
+}
+
+// BindEngine implements engine.EngineBinder.
+func (w *surface) BindEngine(e *engine.Engine) {
+	w.boundEngine.Store(e)
+}
+
+// BarrierCapabilities implements engine.BarrierReporter.
+func (w *surface) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: true}
+}
+
 func (w *surface) Mount(b *driver.MountBatch) {
-	if w.batches.Push(b) {
+	w.MountCommit(0, b)
+}
+
+// MountCommit implements engine.SequencedMounter.
+func (w *surface) MountCommit(seq uint64, b *driver.MountBatch) {
+	if w.batches.PushCommit(seq, b) {
 		w.notify()
 	}
 }
@@ -216,8 +263,9 @@ func (w *surface) post(fn func()) {
 	w.notify()
 }
 func (w *surface) drain() {
-	for _, b := range w.batches.Drain() {
-		w.tree.apply(b)
+	for _, c := range w.batches.DrainCommits() {
+		w.tree.apply(c.Batch)
+		w.markApplied(c.Seq)
 		if w.stopped() {
 			return
 		}
@@ -305,6 +353,9 @@ func (w *surface) paint() {
 		w.screen.Show()
 	}
 	w.previous = g
+	if w.appliedSeq > w.presentedSeq {
+		w.markPresented(w.appliedSeq)
+	}
 }
 
 func modifiers(m tcell.ModMask) driver.Modifiers {

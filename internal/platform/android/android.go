@@ -235,6 +235,7 @@ type surface struct {
 	textCache   *textCache
 	textKeyPool sync.Pool
 	engine      *engine.Engine
+	boundEngine atomic.Pointer[engine.Engine]
 	started     chan struct{}      // closed once engine is set
 	envMu       sync.Mutex         // guards env, which the battery watcher also reads
 	env         driver.Environment // the last reported, on the reader goroutine
@@ -1929,15 +1930,43 @@ func (s *surface) setFrameRate(id uint32, rate driver.FrameRateRange) {
 	})
 }
 
+func (s *surface) surfaceEngine() *engine.Engine {
+	if eng := s.boundEngine.Load(); eng != nil {
+		return eng
+	}
+	return s.engine
+}
+
+// BindEngine implements engine.EngineBinder.
+func (s *surface) BindEngine(e *engine.Engine) {
+	s.boundEngine.Store(e)
+}
+
+// BarrierCapabilities implements engine.BarrierReporter: WaitApplied completes
+// once the batch has been written to the Java runtime pipe; WaitPresented is
+// unsupported until the Java runtime emits a Choreographer presentation ack.
+func (s *surface) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: false}
+}
+
 // Mount implements engine.Platform: the commit and any follow-up shader
 // pixel batches, then the loads of the image sources it changed.
 func (s *surface) Mount(b *driver.MountBatch) {
+	s.MountCommit(0, b)
+}
+
+// MountCommit implements engine.SequencedMounter.
+func (s *surface) MountCommit(seq uint64, b *driver.MountBatch) {
 	b = s.openOverlays(b)
-	s.mount(&s.main, b)
+	if err := s.mount(&s.main, b); err == nil && seq > 0 {
+		if eng := s.surfaceEngine(); eng != nil {
+			eng.MarkApplied(0, seq)
+		}
+	}
 }
 
 // mount sends the batch of v's tree to Java, which names its surface, and loads the image sources it changed.
-func (s *surface) mount(v *treeView, b *driver.MountBatch) {
+func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 	if v.detached.Load() {
 		// Services keep running while the native tree is absent. A root of zero marks a control-only batch, safe for a detached runtime.
 		control := &driver.MountBatch{}
@@ -1947,7 +1976,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 			}
 		}
 		if len(control.Items) == 0 {
-			return
+			return nil
 		}
 		b = control
 	}
@@ -2060,6 +2089,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 	}
 	first := !v.defaultsSent
 	v.defaultsSent = true
+	var sendErr error
 	for batch := b; ; {
 		var shaderItems []shaderItem
 		var pending []driver.MountItem
@@ -2070,7 +2100,11 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 			w.u32(v.id)
 			encodeWith(w, batch, first, s.scrollTargetCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), requests, nativeItems, shaderItems, canvasesMap)
 		})
-		if err != nil || len(pending) == 0 {
+		if err != nil {
+			sendErr = err
+			break
+		}
+		if len(pending) == 0 {
 			break
 		}
 		// A fresh budget can send at least one deferred copy per batch.
@@ -2108,6 +2142,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) {
 			}
 		}
 	}
+	return sendErr
 }
 
 // treeView is what Go keeps of a tree a view of the runtime shows, on the engine goroutine: the activity's, the first surface, or an overlay's.

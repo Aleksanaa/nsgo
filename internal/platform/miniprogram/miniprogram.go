@@ -50,12 +50,13 @@ type surface struct {
 	later  []func()
 	bridge js.Value
 	// api is the platform's APIs, with WeChat's names and options.
-	api     js.Value
-	m       *mounter
-	text    *TextEngine
-	engine  *engine.Engine
-	env     driver.Environment
-	started time.Time
+	api         js.Value
+	m           *mounter
+	text        *TextEngine
+	engine      *engine.Engine
+	boundEngine atomic.Pointer[engine.Engine]
+	env         driver.Environment
+	started     time.Time
 	// canvas is the offscreen canvas drawings are drawn on, one at a time, and images what they draw, bounded by count and byte budget.
 	canvas js.Value
 	images canvasImageCache[*canvasImage]
@@ -121,12 +122,36 @@ func (m measurer) Metrics(font, language string) (ascent, descent, xHeight, capH
 // Prepare implements engine.Platform.
 func (s *surface) Prepare(t *driver.AttributedText) driver.PreparedText { return s.text.Prepare(t) }
 
+func (s *surface) surfaceEngine() *engine.Engine {
+	if eng := s.boundEngine.Load(); eng != nil {
+		return eng
+	}
+	return s.engine
+}
+
+// BindEngine implements engine.EngineBinder.
+func (s *surface) BindEngine(e *engine.Engine) {
+	s.boundEngine.Store(e)
+}
+
+// BarrierCapabilities implements engine.BarrierReporter: Mount applies
+// synchronously via SharedMounter, while page-based mini programs receive no
+// post-present frame acknowledgment from the render layer.
+func (s *surface) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: false}
+}
+
 // MountsAtOnce implements engine.SharedMounter: Mount applies a batch
 // before it returns, as the engine shares the logic layer's one thread.
 func (s *surface) MountsAtOnce() {}
 
 // Mount implements engine.Platform.
 func (s *surface) Mount(b *driver.MountBatch) {
+	s.MountCommit(0, b)
+}
+
+// MountCommit implements engine.SequencedMounter.
+func (s *surface) MountCommit(_ uint64, b *driver.MountBatch) {
 	s.mu.Lock()
 	defer s.unlock()
 	driver.Apply(b, s.m.mount)

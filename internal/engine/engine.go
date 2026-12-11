@@ -233,6 +233,9 @@ func mountPlatform(p Platform, seq uint64, b *driver.MountBatch) error {
 	case observedFonts:
 		return v.mountCommit(seq, b)
 	}
+	if sfm, ok := p.(SequencedFallibleMounter); ok {
+		return sfm.MountCommitErr(seq, b)
+	}
 	if sm, ok := p.(SequencedMounter); ok {
 		sm.MountCommit(seq, b)
 		return nil
@@ -595,6 +598,9 @@ func Start(p Platform, app App, opts Options) *Engine {
 	if observe := opts.Observe; driver.DevToolsAvailable && observe != nil {
 		p = observed{Platform: p, surface: 0, observe: observe, clipboard: opts.Clipboard, takePhoto: opts.TakePhoto, scanCode: opts.ScanCode, diskSpace: opts.DiskSpace, answer: opts.Answer, dispatch: e.Dispatch}.platform()
 	}
+	if binder, ok := unwrapPlatform(p).(EngineBinder); ok {
+		binder.BindEngine(e)
+	}
 	go e.run(p, app, opts, tokens)
 	if opts.LogPerf && opts.Perf != nil {
 		go e.logPerf(opts.Perf)
@@ -624,8 +630,12 @@ func (e *Engine) logPerf(m *PerfMonitor) {
 // reports to as the first surface's platform does: its size and
 // environment first. Closing it detaches p.
 func (e *Engine) Attach(id uint32, p Platform) *Engine {
+	sub := &Engine{runner: e.runner, surface: id}
+	if binder, ok := unwrapPlatform(p).(EngineBinder); ok {
+		binder.BindEngine(sub)
+	}
 	e.push(message{surface: id, attach: p})
-	return &Engine{runner: e.runner, surface: id}
+	return sub
 }
 
 // surface is an attached surface: its tree and platform.
@@ -889,7 +899,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			t.SetViewPacing(false)
 		}
 		surfaces[t.ID()] = s
-		e.commits.openSurface(t.ID())
+		e.commits.openSurface(t.ID(), platformBarrierCapabilities(p))
 		if rate := t.PreferredFrameRate(); rate != (core.FrameRateRange{}) {
 			runSurfaceOp(s, "set_frame_rate", func() error {
 				setPreferredFrameRate(p, driver.FrameRateRange(rate))
@@ -1772,8 +1782,12 @@ func (e *Engine) Graph() int {
 // goroutine to the platform, not that an asynchronous platform has finished
 // applying the batch to native views, laid them out, or presented them on
 // screen. Callers that need confirmation of native mounting or presentation
-// should use WaitApplied or WaitPresented instead. It must not be called from
-// the engine goroutine.
+// should use WaitApplied or WaitPresented instead: macOS, iOS/tvOS, Windows,
+// Linux, web, TUI, and mini games support both WaitApplied and WaitPresented;
+// Android, HarmonyOS, and page-based mini programs support WaitApplied and
+// return ErrBarrierUnsupported for WaitPresented; watchOS currently returns
+// ErrBarrierUnsupported for both. It must not be called from the engine
+// goroutine.
 func (e *Engine) Sync() {
 	done := make(chan struct{})
 	e.push(message{synced: done})

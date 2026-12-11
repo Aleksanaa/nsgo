@@ -3,6 +3,7 @@
 package web
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -241,7 +242,17 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 
 func (t *testSurface) PointerDelta(dx, dy float64) { t.s.pointerMotion(dx, dy) }
 
-func (t *testSurface) Sync() { t.s.engine.Sync() }
+func (t *testSurface) Sync() { t.s.surfaceEngine().Sync() }
+
+func (t *testSurface) WaitApplied(ctx context.Context) error {
+	eng := t.s.surfaceEngine()
+	return eng.WaitApplied(ctx, eng.SurfaceID())
+}
+
+func (t *testSurface) WaitPresented(ctx context.Context) error {
+	eng := t.s.surfaceEngine()
+	return eng.WaitPresented(ctx, eng.SurfaceID())
+}
 
 // Animating counts the page's own finite animations too: transitions and a screen sliding in.
 func (t *testSurface) Animating() bool {

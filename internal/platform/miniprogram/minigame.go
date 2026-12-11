@@ -23,7 +23,9 @@ type game struct {
 	// dirty is set when the screen shows something no longer so.
 	dirty bool
 	// drawn is set while the views' 2D drawing is as the screen last painted it: a game drawing through WebGL then draws its GL items again over the 2D drawing it kept, without walking the views (minigame_gl.go).
-	drawn bool
+	drawn        bool
+	appliedSeq   uint64
+	presentedSeq uint64
 	// kb is the host's keyboard over the text fields (keyboard.go).
 	kb fieldKeyboard
 	// speaker plays the app's sounds, players and PCM outputs (minigame_audio.go).
@@ -88,6 +90,30 @@ func Run(app engine.App, opts Options) {
 	gm.invalidate()
 	s.unlock()
 	select {}
+}
+
+// BarrierCapabilities implements engine.BarrierReporter: mini games paint
+// directly onto the screen canvas on each display frame.
+func (gm *game) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: true}
+}
+
+// MountCommit implements engine.SequencedMounter.
+func (gm *game) MountCommit(seq uint64, b *driver.MountBatch) {
+	gm.mu.Lock()
+	defer gm.unlock()
+	driver.Apply(b, gm.m.mount)
+	if seq > gm.appliedSeq {
+		gm.appliedSeq = seq
+	}
+	// If the batch made no visual change so paintScreen will not be scheduled,
+	// report presentation immediately.
+	if !gm.dirty && gm.appliedSeq > gm.presentedSeq {
+		gm.presentedSeq = gm.appliedSeq
+		if eng := gm.surfaceEngine(); eng != nil {
+			eng.MarkPresented(eng.SurfaceID(), gm.presentedSeq)
+		}
+	}
 }
 
 // submit takes the mounter's operations, which no render layer draws: the screen paints again.
@@ -197,6 +223,12 @@ func (gm *game) paintScreen() {
 		gm.painter.paint(gm.m.viewport, background)
 	}
 	gm.images.endPass()
+	if gm.appliedSeq > gm.presentedSeq {
+		gm.presentedSeq = gm.appliedSeq
+		if eng := gm.surfaceEngine(); eng != nil {
+			eng.MarkPresented(eng.SurfaceID(), gm.presentedSeq)
+		}
+	}
 	if gm.painter.animating || gm.sharedShown {
 		gm.invalidate()
 	}

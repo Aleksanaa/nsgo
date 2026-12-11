@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 	"unicode"
@@ -163,6 +164,11 @@ type surface struct {
 	measureLang      string        // measure's lang attribute
 	metrics          js.Value      // a canvas's 2D context, for fonts' metrics
 	engine           *engine.Engine
+	boundEngine      atomic.Pointer[engine.Engine]
+	pendingPresent   uint64
+	presentScheduled bool
+	presentRAFID     js.Value
+	presentRAFFn     js.Func
 	updates          webUpdates
 	audio            *webAudio
 	audioGesture     bool
@@ -1599,6 +1605,23 @@ type scrollTo struct {
 	relative bool
 }
 
+func (s *surface) surfaceEngine() *engine.Engine {
+	if eng := s.boundEngine.Load(); eng != nil {
+		return eng
+	}
+	return s.engine
+}
+
+// BindEngine implements engine.EngineBinder.
+func (s *surface) BindEngine(e *engine.Engine) {
+	s.boundEngine.Store(e)
+}
+
+// BarrierCapabilities implements engine.BarrierReporter.
+func (s *surface) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: true}
+}
+
 // MountsAtOnce implements engine.SharedMounter: Mount applies a batch
 // before it returns.
 func (s *surface) MountsAtOnce() {}
@@ -1606,6 +1629,13 @@ func (s *surface) MountsAtOnce() {}
 // Mount implements engine.Platform; the page has one thread, so it
 // applies the batch right away.
 func (s *surface) Mount(b *driver.MountBatch) {
+	s.MountCommit(0, b)
+}
+
+// MountCommit implements engine.SequencedMounter: applies synchronously on the
+// page thread (WaitApplied completes on return via SharedMounter) and schedules
+// MarkPresented on the next requestAnimationFrame callback.
+func (s *surface) MountCommit(seq uint64, b *driver.MountBatch) {
 	if s.closed {
 		return
 	}
@@ -1616,6 +1646,44 @@ func (s *surface) Mount(b *driver.MountBatch) {
 	driver.Apply(b, s.mount)
 	done()
 	s.announceDrawn()
+	if seq > 0 && !s.closed {
+		s.schedulePresent(seq)
+	}
+}
+
+func (s *surface) schedulePresent(seq uint64) {
+	if seq > s.pendingPresent {
+		s.pendingPresent = seq
+	}
+	if s.presentScheduled {
+		return
+	}
+	g := js.Global()
+	if g.Get("requestAnimationFrame").Type() != js.TypeFunction {
+		doneSeq := s.pendingPresent
+		s.pendingPresent = 0
+		if eng := s.surfaceEngine(); eng != nil && doneSeq > 0 {
+			eng.MarkPresented(eng.SurfaceID(), doneSeq)
+		}
+		return
+	}
+	if s.presentRAFFn.IsUndefined() {
+		s.presentRAFFn = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+			s.presentScheduled = false
+			s.presentRAFID = js.Undefined()
+			if s.closed {
+				return nil
+			}
+			doneSeq := s.pendingPresent
+			s.pendingPresent = 0
+			if eng := s.surfaceEngine(); eng != nil && doneSeq > 0 {
+				eng.MarkPresented(eng.SurfaceID(), doneSeq)
+			}
+			return nil
+		})
+	}
+	s.presentScheduled = true
+	s.presentRAFID = g.Call("requestAnimationFrame", s.presentRAFFn)
 }
 
 // announceDrawn tells nsgo.js, the loader, once the app's first frame is in the page, so the page's launch screen fades away over it rather than leaving before the app draws.
@@ -3232,6 +3300,15 @@ func (s *surface) closeResources() {
 	}
 	s.stopPerf()
 	s.stopTicking()
+	if s.presentScheduled && s.presentRAFID.Truthy() && js.Global().Get("cancelAnimationFrame").Type() == js.TypeFunction {
+		js.Global().Call("cancelAnimationFrame", s.presentRAFID)
+	}
+	s.presentScheduled = false
+	s.presentRAFID = js.Undefined()
+	if !s.presentRAFFn.IsUndefined() {
+		s.presentRAFFn.Release()
+		s.presentRAFFn = js.Func{}
+	}
 	if !s.frame.IsUndefined() {
 		s.frame.Release()
 		s.frame = js.Func{}

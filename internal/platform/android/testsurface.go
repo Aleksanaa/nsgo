@@ -3,6 +3,7 @@
 package android
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -216,9 +217,19 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 }
 
 func (t *testSurface) Sync() {
-	if t.s.engine != nil {
-		t.s.engine.Sync()
+	if eng := t.s.surfaceEngine(); eng != nil {
+		eng.Sync()
 	}
+}
+
+func (t *testSurface) WaitApplied(ctx context.Context) error {
+	eng := t.s.surfaceEngine()
+	return eng.WaitApplied(ctx, 0)
+}
+
+func (t *testSurface) WaitPresented(ctx context.Context) error {
+	eng := t.s.surfaceEngine()
+	return eng.WaitPresented(ctx, 0)
 }
 
 // Animating compares where every view is, how far it scrolled and how opaque it is with the last look: anything that moved animates.

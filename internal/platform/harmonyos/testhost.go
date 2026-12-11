@@ -3,6 +3,7 @@
 package harmonyos
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -520,5 +521,18 @@ func (t *testSurface) Sync() {
 	for t.s.m.keyRunning {
 		time.Sleep(time.Millisecond)
 	}
-	t.s.engine.Sync()
+	t.s.surfaceEngine().Sync()
+}
+
+func (t *testSurface) WaitApplied(ctx context.Context) error {
+	for t.s.m.keyRunning {
+		time.Sleep(time.Millisecond)
+	}
+	eng := t.s.surfaceEngine()
+	return eng.WaitApplied(ctx, eng.SurfaceID())
+}
+
+func (t *testSurface) WaitPresented(ctx context.Context) error {
+	eng := t.s.surfaceEngine()
+	return eng.WaitPresented(ctx, eng.SurfaceID())
 }

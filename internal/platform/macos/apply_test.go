@@ -107,7 +107,7 @@ func TestTickHoldsFrameWhileBatchesWait(t *testing.T) {
 		if !slices.Equal(applied, []*driver.MountBatch{slow}) {
 			t.Fatalf("first tick applied %d batches, want 1", len(applied))
 		}
-		if len(s.waiting) != 1 || s.waiting[0] != arrived {
+		if len(s.waiting) != 1 || s.waiting[0].Batch != arrived {
 			t.Fatalf("after over-budget tick, waiting = %d batches, want [arrived]", len(s.waiting))
 		}
 		if !s.frameWanted.Load() {
@@ -258,7 +258,7 @@ func TestTickDispatchesScrollImmediatelyWhileFrameHeld(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatal("OnScroll did not wake engine while FrameAt was held")
 		}
-		if len(s.waiting) != 1 || s.waiting[0] != arrived {
+		if len(s.waiting) != 1 || s.waiting[0].Batch != arrived {
 			t.Fatalf("waiting after over-budget tick = %d, want [arrived]", len(s.waiting))
 		}
 		if frames.Load() != 0 {

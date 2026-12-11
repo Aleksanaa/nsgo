@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -823,9 +824,19 @@ func (t *testSurface) PointerDelta(dx, dy float64) {
 
 // Sync returns once the window's engine has handed its commits to the platform.
 func (t *testSurface) Sync() {
-	if t.w.engine != nil {
-		t.w.engine.Sync()
+	if eng := t.w.surfaceEngine(); eng != nil {
+		eng.Sync()
 	}
+}
+
+func (t *testSurface) WaitApplied(ctx context.Context) error {
+	eng := t.w.surfaceEngine()
+	return eng.WaitApplied(ctx, eng.SurfaceID())
+}
+
+func (t *testSurface) WaitPresented(ctx context.Context) error {
+	eng := t.w.surfaceEngine()
+	return eng.WaitPresented(ctx, eng.SurfaceID())
 }
 
 // Animating counts transitions, layout animations and animated values that end.

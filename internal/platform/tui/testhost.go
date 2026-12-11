@@ -4,6 +4,7 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	imagecolor "image/color"
@@ -208,7 +209,17 @@ func (t *testSurface) SetEnvironment(pin testhost.EnvironmentPin) error {
 	t.w.engine.Repin()
 	return nil
 }
-func (t *testSurface) Sync() { t.w.engine.Sync(); _ = t.onLoop(func() {}) }
+func (t *testSurface) Sync() { t.w.surfaceEngine().Sync(); _ = t.onLoop(func() {}) }
+
+func (t *testSurface) WaitApplied(ctx context.Context) error {
+	eng := t.w.surfaceEngine()
+	return eng.WaitApplied(ctx, eng.SurfaceID())
+}
+
+func (t *testSurface) WaitPresented(ctx context.Context) error {
+	eng := t.w.surfaceEngine()
+	return eng.WaitPresented(ctx, eng.SurfaceID())
+}
 
 func pixelColor(c driver.Color, fallback imagecolor.RGBA) imagecolor.RGBA {
 	if c&255 == 0 {

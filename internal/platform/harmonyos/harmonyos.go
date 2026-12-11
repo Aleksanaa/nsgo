@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"log"
 	"path/filepath"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 
@@ -40,13 +41,14 @@ type Options struct {
 
 // surface is the app's surface: the engine's platform.
 type surface struct {
-	bridge js.Value
-	m      *mounter
-	text   *textEngine
-	engine *engine.Engine
-	env    driver.Environment
-	size0  driver.Size
-	anim   *driver.Animator
+	bridge      js.Value
+	m           *mounter
+	text        *textEngine
+	engine      *engine.Engine
+	boundEngine atomic.Pointer[engine.Engine]
+	env         driver.Environment
+	size0       driver.Size
+	anim        *driver.Animator
 	// clock times the frames the display shows; perf measures them when
 	// --nsgo-fps asks, and lastPerf times its readings. dirty records that
 	// a batch was applied since the last frame: only a frame that changed
@@ -195,12 +197,36 @@ func (s *surface) touches(args []js.Value) {
 // Prepare implements engine.Platform.
 func (s *surface) Prepare(t *driver.AttributedText) driver.PreparedText { return s.text.prepare(t) }
 
+func (s *surface) surfaceEngine() *engine.Engine {
+	if eng := s.boundEngine.Load(); eng != nil {
+		return eng
+	}
+	return s.engine
+}
+
+// BindEngine implements engine.EngineBinder.
+func (s *surface) BindEngine(e *engine.Engine) {
+	s.boundEngine.Store(e)
+}
+
+// BarrierCapabilities implements engine.BarrierReporter: Mount applies
+// synchronously via SharedMounter, while ArkTS does not yet report post-present
+// frame completion back to Go.
+func (s *surface) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: false}
+}
+
 // MountsAtOnce implements engine.SharedMounter: the batch is applied before
 // Mount returns, as the engine and the host share one thread.
 func (s *surface) MountsAtOnce() {}
 
 // Mount implements engine.Platform.
 func (s *surface) Mount(b *driver.MountBatch) {
+	s.MountCommit(0, b)
+}
+
+// MountCommit implements engine.SequencedMounter.
+func (s *surface) MountCommit(_ uint64, b *driver.MountBatch) {
 	s.dirty = true
 	s.m.mount(b)
 }

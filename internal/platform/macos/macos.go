@@ -4,6 +4,7 @@
 package macos
 
 import (
+	"errors"
 	"runtime"
 	"slices"
 	"strings"
@@ -316,6 +317,10 @@ type surface struct {
 	// host sets, which an embedded surface shows in.
 	appearance, host driver.Appearance
 	engine           *engine.Engine
+	boundEngine      atomic.Pointer[engine.Engine]
+	windowLost       atomic.Bool
+	pendingPresent   uint64
+	presentScheduled bool
 	awake            awakeState
 	scanner          *scanner
 	audio            audioHost // the engine's sounds and players, made with its first ItemAudio and closed with the surface
@@ -397,7 +402,7 @@ type surface struct {
 	// waiting are the batches a frame did not get to; live the scroll
 	// views on the frame clock, armed those whose offsets wait to be
 	// committed to their bounds.
-	waiting []*driver.MountBatch
+	waiting []queue.Commit
 	live    map[*view]bool
 	armed   map[*view]struct{}
 	// What the wheel and the trackpad scroll, the indicator the mouse
@@ -2613,8 +2618,46 @@ func (s *surface) NextWord(text string, offset int, dir int) int {
 	return apple.NextWord(text, offset, dir)
 }
 
+var errNativeWindowLost = errors.New("macos: native window lost")
+
+func isWindowDestroyBatch(b *driver.MountBatch) bool {
+	return b != nil && len(b.Items) == 1 && b.Items[0].Kind == driver.ItemWindow &&
+		b.Items[0].Window() != nil && b.Items[0].Window().Action == driver.WindowDestroy
+}
+
+func (s *surface) surfaceEngine() *engine.Engine {
+	if eng := s.boundEngine.Load(); eng != nil {
+		return eng
+	}
+	return s.engine
+}
+
+// BindEngine implements engine.EngineBinder so the surface retains its Engine
+// handle before the first commit without racing against Start/Attach assignment.
+func (s *surface) BindEngine(e *engine.Engine) {
+	s.boundEngine.Store(e)
+}
+
+// BarrierCapabilities implements engine.BarrierReporter.
+func (s *surface) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: true}
+}
+
 // Mount implements engine.Platform.
 func (s *surface) Mount(b *driver.MountBatch) {
+	s.MountCommit(0, b)
+}
+
+// MountCommit implements engine.SequencedMounter.
+func (s *surface) MountCommit(seq uint64, b *driver.MountBatch) {
+	_ = s.MountCommitErr(seq, b)
+}
+
+// MountCommitErr implements engine.SequencedFallibleMounter.
+func (s *surface) MountCommitErr(seq uint64, b *driver.MountBatch) error {
+	if s.id != 0 && s.kind != driver.SurfaceTrayIcon && s.windowLost.Load() && !isWindowDestroyBatch(b) {
+		return &engine.SurfaceFault{Surface: s.id, Op: "mount", Err: errNativeWindowLost}
+	}
 	// AppKit waits for its save delegate on the main thread. Deliver its
 	// decision here so the delegate can return before that thread applies
 	// the batch.
@@ -2626,9 +2669,10 @@ func (s *surface) Mount(b *driver.MountBatch) {
 		}
 	}
 	driver.RetainBatchDrawings(b)
-	if s.batches.Push(b) {
+	if s.batches.PushCommit(seq, b) {
 		apple.OnMain(s.applyFn)
 	}
+	return nil
 }
 
 // SetPreferredFrameRate updates the surface's display link on the main thread.
@@ -4682,7 +4726,7 @@ func (s *surface) applyBatches(budget time.Duration, alone bool) {
 		s.reapply = true
 		return
 	}
-	s.waiting = append(s.waiting, s.batches.Drain()...)
+	s.waiting = append(s.waiting, s.batches.DrainCommits()...)
 	if len(s.waiting) == 0 {
 		return
 	}
@@ -4690,21 +4734,45 @@ func (s *surface) applyBatches(budget time.Duration, alone bool) {
 	defer func() { s.applying = false }()
 	start := time.Now()
 	n := 0
+	var maxApplied uint64
+	eng := s.surfaceEngine()
 	for n < len(s.waiting) {
-		b := s.waiting[n]
+		c := s.waiting[n]
+		b := c.Batch
 		n++
+		if s.id != 0 && s.kind != driver.SurfaceTrayIcon && !s.closed && (s.native == 0 || s.window == 0) && !isWindowDestroyBatch(b) {
+			s.windowLost.Store(true)
+			driver.ReleaseBatchDrawings(b)
+			for ; n < len(s.waiting); n++ {
+				driver.ReleaseBatchDrawings(s.waiting[n].Batch)
+			}
+			clear(s.waiting)
+			s.waiting = s.waiting[:0]
+			if eng != nil {
+				eng.ReportSurfaceError(&engine.SurfaceFault{Surface: s.id, Op: "mount", Err: errNativeWindowLost})
+			}
+			return
+		}
 		if s.perf != nil && !b.Sent.IsZero() {
 			s.perf.RecordLatency(time.Since(b.Sent))
 		}
 		driver.Apply(b, s.apply)
+		if c.Seq > 0 {
+			if c.Seq > maxApplied {
+				maxApplied = c.Seq
+			}
+			if eng != nil {
+				eng.MarkApplied(s.id, c.Seq)
+			}
+		}
 		if s.reapply {
 			s.reapply = false
-			s.waiting = append(s.waiting, s.batches.Drain()...)
+			s.waiting = append(s.waiting, s.batches.DrainCommits()...)
 		}
 		if budget > 0 && time.Since(start) >= budget {
 			s.reapply = false
 			if s.batches.Len() > 0 {
-				s.waiting = append(s.waiting, s.batches.Drain()...)
+				s.waiting = append(s.waiting, s.batches.DrainCommits()...)
 			}
 			break
 		}
@@ -4712,6 +4780,9 @@ func (s *surface) applyBatches(budget time.Duration, alone bool) {
 	rest := copy(s.waiting, s.waiting[n:])
 	clear(s.waiting[rest:])
 	s.waiting = s.waiting[:rest]
+	if maxApplied > 0 && !s.closed {
+		s.schedulePresent(maxApplied)
+	}
 	if s.perf != nil {
 		if alone {
 			s.perf.RecordWork(time.Since(start), true)
@@ -4726,6 +4797,41 @@ func (s *surface) applyBatches(budget time.Duration, alone bool) {
 	if s.frameWanted.Load() && !s.ticking || len(s.waiting) > 0 {
 		s.startTicking()
 	}
+}
+
+// schedulePresent reports MarkPresented on the main thread once Core Animation
+// commits the current transaction (or immediately for a windowless surface).
+func (s *surface) schedulePresent(seq uint64) {
+	eng := s.surfaceEngine()
+	if eng == nil || seq == 0 {
+		return
+	}
+	if seq > s.pendingPresent {
+		s.pendingPresent = seq
+	}
+	if s.presentScheduled {
+		return
+	}
+	if s.native == 0 || apple.Msg(s.native, selWindow) == 0 {
+		doneSeq := s.pendingPresent
+		s.pendingPresent = 0
+		eng.MarkPresented(s.id, doneSeq)
+		return
+	}
+	s.presentScheduled = true
+	tx := objc.ID(apple.Class("CATransaction"))
+	tx.Send(sel("begin"))
+	block := objcblock.New(func(objc.Block) {
+		s.presentScheduled = false
+		doneSeq := s.pendingPresent
+		s.pendingPresent = 0
+		if doneSeq > 0 && !s.closed {
+			eng.MarkPresented(s.id, doneSeq)
+		}
+	})
+	tx.Send(sel("setCompletionBlock:"), block)
+	tx.Send(sel("commit"))
+	block.Release()
 }
 
 // motionReduced uses a test's pinned preference for the renderer too; the system's environment is kept intact for future preference changes.

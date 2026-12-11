@@ -7,6 +7,7 @@
 package ios
 
 import (
+	"errors"
 	"math"
 	"runtime"
 	"slices"
@@ -233,21 +234,25 @@ type surface struct {
 	rtl, directed bool
 	// stickyBound are the scroll views with sticky cells whose insets
 	// follow animated values.
-	stickyBound     scrollbar.StickyBindings[*view]
-	app             engine.App
-	id              string
-	native          objc.ID
-	engine          *engine.Engine
-	audio           audioHost // the engine's sounds and players, made with its first ItemAudio and closed with the surface
-	batches         queue.Batches
-	views           []*view // index is NodeID
-	pips            []*view // the views of mobile.PictureInPicture trees, which draw into their sessions' frames
-	videos          []*view
-	pipTimer        *time.Timer
-	pipFramePending bool
-	fingers         fingers // the touches reported
-	env             driver.Environment
-	envPin          func(driver.Environment) driver.Environment
+	stickyBound      scrollbar.StickyBindings[*view]
+	app              engine.App
+	id               string
+	native           objc.ID
+	engine           *engine.Engine
+	boundEngine      atomic.Pointer[engine.Engine]
+	surfaceLost      atomic.Bool
+	pendingPresent   uint64
+	presentScheduled bool
+	audio            audioHost // the engine's sounds and players, made with its first ItemAudio and closed with the surface
+	batches          queue.Batches
+	views            []*view // index is NodeID
+	pips             []*view // the views of mobile.PictureInPicture trees, which draw into their sessions' frames
+	videos           []*view
+	pipTimer         *time.Timer
+	pipFramePending  bool
+	fingers          fingers // the touches reported
+	env              driver.Environment
+	envPin           func(driver.Environment) driver.Environment
 
 	// resizedScrolls are checked after the current batch or animation step;
 	// scrollFollows are scroll views finishing a deferred ItemScrollTo across a shrinking layout motion.
@@ -1540,12 +1545,50 @@ func (s *surface) NextWord(text string, offset int, dir int) int {
 	return apple.NextWord(text, offset, dir)
 }
 
+var errNativeSurfaceLost = errors.New("ios: native surface lost")
+
+func isWindowDestroyBatch(b *driver.MountBatch) bool {
+	return b != nil && len(b.Items) == 1 && b.Items[0].Kind == driver.ItemWindow &&
+		b.Items[0].Window() != nil && b.Items[0].Window().Action == driver.WindowDestroy
+}
+
+func (s *surface) surfaceEngine() *engine.Engine {
+	if eng := s.boundEngine.Load(); eng != nil {
+		return eng
+	}
+	return s.engine
+}
+
+// BindEngine implements engine.EngineBinder.
+func (s *surface) BindEngine(e *engine.Engine) {
+	s.boundEngine.Store(e)
+}
+
+// BarrierCapabilities implements engine.BarrierReporter.
+func (s *surface) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: true}
+}
+
 // Mount implements engine.Platform.
 func (s *surface) Mount(b *driver.MountBatch) {
+	s.MountCommit(0, b)
+}
+
+// MountCommit implements engine.SequencedMounter.
+func (s *surface) MountCommit(seq uint64, b *driver.MountBatch) {
+	_ = s.MountCommitErr(seq, b)
+}
+
+// MountCommitErr implements engine.SequencedFallibleMounter.
+func (s *surface) MountCommitErr(seq uint64, b *driver.MountBatch) error {
+	if s.tree != 0 && s.surfaceLost.Load() && !isWindowDestroyBatch(b) {
+		return &engine.SurfaceFault{Surface: s.tree, Op: "mount", Err: errNativeSurfaceLost}
+	}
 	driver.RetainBatchDrawings(b)
-	if s.batches.Push(b) {
+	if s.batches.PushCommit(seq, b) {
 		apple.OnMain(s.applyFn)
 	}
+	return nil
 }
 
 // SetPreferredFrameRate updates the surface's display link on the main thread.
@@ -3146,16 +3189,42 @@ func surfaceApply(self objc.ID, _ objc.SEL, _ objc.ID) {
 
 func (s *surface) applyQueued() {
 	done := s.measuring(true)
-	for _, b := range s.batches.Drain() {
+	eng := s.surfaceEngine()
+	var maxApplied uint64
+	commits := s.batches.DrainCommits()
+	for i, c := range commits {
+		b := c.Batch
+		if s.tree != 0 && !s.closed && !s.ending && s.native == 0 && !isWindowDestroyBatch(b) {
+			s.surfaceLost.Store(true)
+			for ; i < len(commits); i++ {
+				driver.ReleaseBatchDrawings(commits[i].Batch)
+			}
+			done()
+			if eng != nil {
+				eng.ReportSurfaceError(&engine.SurfaceFault{Surface: s.tree, Op: "mount", Err: errNativeSurfaceLost})
+			}
+			return
+		}
 		if s.perf != nil && !b.Sent.IsZero() {
 			s.perf.RecordLatency(time.Since(b.Sent))
 		}
 		driver.Apply(b, s.apply)
+		if c.Seq > 0 {
+			if c.Seq > maxApplied {
+				maxApplied = c.Seq
+			}
+			if eng != nil {
+				eng.MarkApplied(eng.SurfaceID(), c.Seq)
+			}
+		}
 	}
 	done()
 	if s.ending {
 		s.endScene()
 		return
+	}
+	if maxApplied > 0 && !s.closed {
+		s.schedulePresent(maxApplied)
 	}
 	if s.hud != nil {
 		s.native.Send(sel("bringSubviewToFront:"), s.hud.panel)
@@ -3165,6 +3234,41 @@ func (s *surface) applyQueued() {
 	if s.frameWanted.Load() && !s.ticking {
 		s.startTicking()
 	}
+}
+
+// schedulePresent reports MarkPresented on the main thread once Core Animation
+// commits the current UIKit transaction.
+func (s *surface) schedulePresent(seq uint64) {
+	eng := s.surfaceEngine()
+	if eng == nil || seq == 0 {
+		return
+	}
+	if seq > s.pendingPresent {
+		s.pendingPresent = seq
+	}
+	if s.presentScheduled {
+		return
+	}
+	if s.native == 0 || s.window == 0 {
+		doneSeq := s.pendingPresent
+		s.pendingPresent = 0
+		eng.MarkPresented(eng.SurfaceID(), doneSeq)
+		return
+	}
+	s.presentScheduled = true
+	tx := objc.ID(apple.Class("CATransaction"))
+	tx.Send(sel("begin"))
+	block := objcblock.New(func(objc.Block) {
+		s.presentScheduled = false
+		doneSeq := s.pendingPresent
+		s.pendingPresent = 0
+		if doneSeq > 0 && !s.closed {
+			eng.MarkPresented(eng.SurfaceID(), doneSeq)
+		}
+	})
+	tx.Send(sel("setCompletionBlock:"), block)
+	tx.Send(sel("commit"))
+	block.Release()
 }
 
 func scrolled(self objc.ID, _ objc.SEL, _ objc.ID) {

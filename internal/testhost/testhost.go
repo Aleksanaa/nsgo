@@ -5,6 +5,7 @@
 package testhost
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -139,6 +140,15 @@ type Surface interface {
 	SetEnvironment(pin EnvironmentPin) error
 	// Sync returns once the app's engine ran what was posted to it before and handed the resulting commits to the platform.
 	Sync()
+}
+
+// BarrierSurface is an optional Surface interface exposing the engine's
+// native-apply (WaitApplied) and on-screen presentation (WaitPresented)
+// barriers for this surface. Targets that cannot observe a stage return an
+// error matching errors.ErrUnsupported immediately instead of blocking.
+type BarrierSurface interface {
+	WaitApplied(ctx context.Context) error
+	WaitPresented(ctx context.Context) error
 }
 
 // WindowSurfaces resolves the native test surface an app opened. It is

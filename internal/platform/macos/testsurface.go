@@ -4,6 +4,7 @@ package macos
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -1489,6 +1490,16 @@ func (s *surface) fallbackScreenshot() []byte {
 }
 
 func (t *testSurface) Sync() { t.s.engine.Sync() }
+
+func (t *testSurface) WaitApplied(ctx context.Context) error {
+	t.follow()
+	return t.s.surfaceEngine().WaitApplied(ctx, t.s.id)
+}
+
+func (t *testSurface) WaitPresented(ctx context.Context) error {
+	t.follow()
+	return t.s.surfaceEngine().WaitPresented(ctx, t.s.id)
+}
 
 func (t *testSurface) Animating() bool {
 	t.follow()

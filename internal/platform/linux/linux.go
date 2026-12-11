@@ -234,11 +234,16 @@ type window struct {
 	env    driver.Environment
 	envPin func(driver.Environment) driver.Environment
 
-	engine  *engine.Engine
-	batches queue.Batches
-	chrome  chrome
-	caption captionState
-	limits  windowLimits
+	engine       *engine.Engine
+	boundEngine  atomic.Pointer[engine.Engine]
+	windowLost   atomic.Bool
+	appliedSeq   uint64
+	presentedSeq uint64
+	presentClock uintptr
+	batches      queue.Batches
+	chrome       chrome
+	caption      captionState
+	limits       windowLimits
 
 	// The engine goroutine hands these to the main thread.
 	mu          sync.Mutex
@@ -1042,13 +1047,77 @@ func settingsToWatch(colorScheme bool) []string {
 	return names
 }
 
+var errNativeWindowLost = errors.New("linux: native window lost")
+
+func isWindowDestroyBatch(b *driver.MountBatch) bool {
+	return b != nil && len(b.Items) == 1 && b.Items[0].Kind == driver.ItemWindow &&
+		b.Items[0].Window() != nil && b.Items[0].Window().Action == driver.WindowDestroy
+}
+
+func (w *window) surfaceEngine() *engine.Engine {
+	if eng := w.boundEngine.Load(); eng != nil {
+		return eng
+	}
+	return w.engine
+}
+
+func (w *window) markApplied(seq uint64) {
+	if seq > w.appliedSeq {
+		w.appliedSeq = seq
+	}
+	if seq == 0 {
+		return
+	}
+	if eng := w.surfaceEngine(); eng != nil {
+		eng.MarkApplied(eng.SurfaceID(), seq)
+	}
+}
+
+func (w *window) markPresented(seq uint64) {
+	if seq == 0 || seq <= w.presentedSeq {
+		return
+	}
+	w.presentedSeq = seq
+	if eng := w.surfaceEngine(); eng != nil {
+		eng.MarkPresented(eng.SurfaceID(), seq)
+	}
+}
+
+// BindEngine implements engine.EngineBinder.
+func (w *window) BindEngine(e *engine.Engine) {
+	w.boundEngine.Store(e)
+}
+
+// BarrierCapabilities implements engine.BarrierReporter.
+func (w *window) BarrierCapabilities() engine.BarrierCapabilities {
+	return engine.BarrierCapabilities{Applied: true, Presented: true}
+}
+
 // Mount implements engine.Platform: it queues the batch and wakes the
 // main loop once.
 func (w *window) Mount(b *driver.MountBatch) {
+	w.MountCommit(0, b)
+}
+
+// MountCommit implements engine.SequencedMounter.
+func (w *window) MountCommit(seq uint64, b *driver.MountBatch) {
+	_ = w.MountCommitErr(seq, b)
+}
+
+// MountCommitErr implements engine.SequencedFallibleMounter.
+func (w *window) MountCommitErr(seq uint64, b *driver.MountBatch) error {
+	if !w.primary && w.kind != driver.SurfaceTrayIcon && w.windowLost.Load() && !isWindowDestroyBatch(b) {
+		var id uint32
+		if eng := w.surfaceEngine(); eng != nil {
+			id = eng.SurfaceID()
+		}
+		return &engine.SurfaceFault{Surface: id, Op: "mount", Err: errNativeWindowLost}
+	}
 	driver.RetainBatchDrawings(b)
-	if w.batches.Push(b) {
+	if w.batches.PushCommit(seq, b) {
 		gIdleApply(cbApply, w.handle)
 	}
+	return nil
 }
 
 // RequestFrame implements engine.Platform: the app waits for the next
@@ -1116,6 +1185,43 @@ func applyCallback(data uintptr) int32 {
 	return 0
 }
 
+func presentPaintedCallback(clock, data uintptr) {
+	w := windowOf(data)
+	if w == nil || w.closing.Load() {
+		return
+	}
+	if w.appliedSeq > w.presentedSeq {
+		w.markPresented(w.appliedSeq)
+	}
+}
+
+// schedulePresent connects the surface's GdkFrameClock after-paint signal so
+// WaitPresented resolves once GTK finishes painting the applied commit. When
+// the surface is unmapped or has no frame clock, presentation completes
+// immediately so callers never block indefinitely.
+func (w *window) schedulePresent() {
+	if w.appliedSeq <= w.presentedSeq || w.closing.Load() || w.destroyPending {
+		return
+	}
+	if w.surface == 0 || gtkWidgetGetMapped == nil || gtkWidgetGetFrameClock == nil || gtkWidgetGetMapped(w.surface) == 0 {
+		w.markPresented(w.appliedSeq)
+		return
+	}
+	clock := gtkWidgetGetFrameClock(w.surface)
+	if clock == 0 {
+		w.markPresented(w.appliedSeq)
+		return
+	}
+	if w.presentClock != clock {
+		w.presentClock = clock
+		gSignalConnect(clock, "after-paint", cbPresentPainted, w.handle)
+	}
+	// Ensure a paint phase runs even if the commit only mutated non-visual state.
+	if gtkWidgetQueueDraw != nil {
+		gtkWidgetQueueDraw(w.surface)
+	}
+}
+
 // applyBatches applies every mount batch currently queued for the window. A resize may call this from GTK's allocation callback while it waits for the engine's matching commit, so keep the drain re-entrancy safe.
 func (w *window) applyBatches() {
 	if w.applying {
@@ -1126,16 +1232,32 @@ func (w *window) applyBatches() {
 	w.reapply = false
 	defer func() { w.applying = false }()
 	done := w.measuring(true)
-	for batches := w.batches.Drain(); len(batches) > 0; batches = w.batches.Drain() {
-		for _, b := range batches {
+	for commits := w.batches.DrainCommits(); len(commits) > 0; commits = w.batches.DrainCommits() {
+		for i, c := range commits {
+			b := c.Batch
 			if w.destroyPending {
 				// Nothing follows the surface's last item.
+				for ; i < len(commits); i++ {
+					driver.ReleaseBatchDrawings(commits[i].Batch)
+				}
 				break
+			}
+			if !w.primary && w.kind != driver.SurfaceTrayIcon && !w.closing.Load() && w.win == 0 && !isWindowDestroyBatch(b) {
+				w.windowLost.Store(true)
+				for ; i < len(commits); i++ {
+					driver.ReleaseBatchDrawings(commits[i].Batch)
+				}
+				done()
+				if eng := w.surfaceEngine(); eng != nil {
+					eng.ReportSurfaceError(&engine.SurfaceFault{Surface: eng.SurfaceID(), Op: "mount", Err: errNativeWindowLost})
+				}
+				return
 			}
 			if w.hud != nil && !b.Sent.IsZero() {
 				w.hud.monitor.RecordLatency(time.Since(b.Sent))
 			}
 			driver.Apply(b, w.apply)
+			w.markApplied(c.Seq)
 		}
 		if !w.reapply || w.destroyPending {
 			break
@@ -1146,6 +1268,7 @@ func (w *window) applyBatches() {
 	w.syncPopups()
 	done()
 	w.queueTrayDraw()
+	w.schedulePresent()
 }
 
 func closeRequestCallback(win uintptr, data uintptr) int32 {
