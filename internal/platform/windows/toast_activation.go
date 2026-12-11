@@ -220,14 +220,32 @@ var toastClassFactoryVtbl = [5]uintptr{
 	syscall.NewCallback(toastClassFactoryLock),
 }
 
+var toastFactories struct {
+	sync.Mutex
+	items map[*toastClassFactory]struct{}
+}
+
 func newToastClassFactory() *toastClassFactory {
 	f := &toastClassFactory{vtbl: &toastClassFactoryVtbl}
 	f.refs.Store(1)
+	toastFactories.Lock()
+	if toastFactories.items == nil {
+		toastFactories.items = map[*toastClassFactory]struct{}{}
+	}
+	toastFactories.items[f] = struct{}{}
+	toastFactories.Unlock()
 	return f
 }
 func (f *toastClassFactory) ptr() uintptr { return uintptr(unsafe.Pointer(f)) }
 func (f *toastClassFactory) release()     { toastClassFactoryRelease(f) }
 func toastClassFactoryQueryInterface(f *toastClassFactory, iid *guid, out *unsafe.Pointer) uintptr {
+	if out == nil {
+		return ePointer
+	}
+	if iid == nil {
+		*out = nil
+		return ePointer
+	}
 	if *iid != iidUnknown && *iid != iidClassFactory {
 		*out = nil
 		return eNoInterface
@@ -236,9 +254,25 @@ func toastClassFactoryQueryInterface(f *toastClassFactory, iid *guid, out *unsaf
 	toastClassFactoryAddRef(f)
 	return sOK
 }
-func toastClassFactoryAddRef(f *toastClassFactory) uintptr { return uintptr(f.refs.Add(1)) }
+func toastClassFactoryAddRef(f *toastClassFactory) uintptr {
+	toastFactories.Lock()
+	n := f.refs.Add(1)
+	if n == 1 {
+		if toastFactories.items == nil {
+			toastFactories.items = map[*toastClassFactory]struct{}{}
+		}
+		toastFactories.items[f] = struct{}{}
+	}
+	toastFactories.Unlock()
+	return uintptr(n)
+}
 func toastClassFactoryRelease(f *toastClassFactory) uintptr {
+	toastFactories.Lock()
 	n := f.refs.Add(-1)
+	if n <= 0 {
+		delete(toastFactories.items, f)
+	}
+	toastFactories.Unlock()
 	return uintptr(n)
 }
 func toastClassFactoryCreate(f *toastClassFactory, outer uintptr, iid *guid, out *unsafe.Pointer) uintptr {

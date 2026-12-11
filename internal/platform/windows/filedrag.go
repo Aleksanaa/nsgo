@@ -47,7 +47,9 @@ func (w *window) dragFilesOut(v *view) {
 	}
 	defer data.release()
 	// OLE drags need the thread in a single-threaded apartment, as drops do (updateDrop).
-	oleInitialize.Call(0)
+	if !w.ensureOLE() {
+		return
+	}
 	allowed := uint32(dropEffectCopy | dropEffectLink)
 	if v.props.DragFilesMove {
 		allowed |= dropEffectMove

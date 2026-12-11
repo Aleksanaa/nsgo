@@ -575,10 +575,12 @@ type window struct {
 	hosts      map[*component]bool
 	missing    map[string]bool
 	// drop is the window's file drop target while views take dropped
-	// files: drops holds those views.
-	drop    *dropTarget
-	drops   map[*view]bool
-	sharing *shareState
+	// files: drops holds those views. oleInitialized tracks the paired
+	// OleInitialize/OleUninitialize lifecycle for this window.
+	drop           *dropTarget
+	drops          map[*view]bool
+	oleInitialized bool
+	sharing        *shareState
 
 	// composition is the window's while it has web views or a material
 	// behind its content, and composed the web views the last frame drew.
@@ -714,7 +716,9 @@ func (w *window) launched(args launch) {
 // Run opens a window showing app and runs the message loop. Call it from
 // main; it does not return until the window closes.
 func Run(app engine.App, opts Options) {
-	comApartment()
+	if hr := callOleInitialize(); !failed(hr) {
+		defer callOleUninitialize()
+	}
 	refreshTimeZone()
 	if opts.test == nil {
 		opts.LaunchedAtLogin = opts.LaunchedAtLogin || packagedLoginLaunch()
@@ -3615,6 +3619,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			fn(w)
 		}
 		// Clients let the window's providers go.
+		w.forgetUIA()
 		if uiaReturnRawElementProvider.Find() == nil {
 			uiaReturnRawElementProvider.Call(hwnd, 0, 0, 0)
 		}
@@ -3641,6 +3646,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.clock = nil
 		}
 		if w.primary {
+			w.uninitOLE()
 			postQuitMessage.Call(0)
 			return 0
 		}
@@ -3662,6 +3668,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.swap.release()
 			w.swap = nil
 		}
+		w.uninitOLE()
 		delete(windows, hwnd)
 		w.hwnd = 0
 		w.updateAppSurface()

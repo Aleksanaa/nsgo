@@ -4,7 +4,10 @@ package windows
 
 import (
 	"cmp"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -184,10 +187,46 @@ type uiaIface struct {
 type uiaElement struct {
 	simple, fragment, root, invoke, toggle, rangeValue, expand, selection, selectionProvider, value uiaIface
 
-	refs atomic.Int32
-	w    *window
-	id   driver.NodeID
-	part int
+	refs         atomic.Int32
+	disconnected atomic.Bool
+	w            *window
+	id           driver.NodeID
+	part         int
+}
+
+var (
+	uiaElementsMu sync.Mutex
+	uiaElements   = map[*uiaElement]struct{}{}
+
+	disconnectUIAProvider = func(e *uiaElement) {
+		if uiaDisconnectProvider.Find() == nil {
+			uiaDisconnectProvider.Call(uintptr(unsafe.Pointer(&e.simple)))
+		}
+		runtime.KeepAlive(e)
+	}
+)
+
+// addRef increments e's COM reference count and pins e on the 0 -> 1
+// transition so GC cannot reclaim it after w.uia drops its lookup entry.
+func (e *uiaElement) addRef() int32 {
+	uiaElementsMu.Lock()
+	n := e.refs.Add(1)
+	if n == 1 {
+		uiaElements[e] = struct{}{}
+	}
+	uiaElementsMu.Unlock()
+	return n
+}
+
+// release decrements e's COM reference count and unpins e when it reaches 0.
+func (e *uiaElement) release() int32 {
+	uiaElementsMu.Lock()
+	n := e.refs.Add(-1)
+	if n <= 0 {
+		delete(uiaElements, e)
+	}
+	uiaElementsMu.Unlock()
+	return n
 }
 
 // uiaKey is an element's key among the window's.
@@ -222,12 +261,16 @@ func (w *window) getObject(wParam, lParam uintptr) (uintptr, bool) {
 	}
 	root := w.element(0, 0)
 	r, _, _ := uiaReturnRawElementProvider.Call(w.hwnd, wParam, lParam, uintptr(unsafe.Pointer(&root.simple)))
+	runtime.KeepAlive(root)
 	return r, true
 }
 
 // alive returns the element's view, nil for the root, and whether the
 // element still stands for something.
 func (e *uiaElement) alive() (*view, bool) {
+	if e.disconnected.Load() || e.w == nil {
+		return nil, false
+	}
 	if e.id == 0 {
 		return nil, e.w.hwnd != 0
 	}
@@ -245,6 +288,13 @@ func (e *uiaElement) alive() (*view, bool) {
 // element's interfaces, with IUnknown its simple provider.
 
 func uiaQueryInterface(i *uiaIface, iid *guid, out *unsafe.Pointer) uintptr {
+	if out == nil {
+		return ePointer
+	}
+	if iid == nil {
+		*out = nil
+		return ePointer
+	}
 	e := i.el
 	var to *uiaIface
 	switch *iid {
@@ -266,15 +316,14 @@ func uiaQueryInterface(i *uiaIface, iid *guid, out *unsafe.Pointer) uintptr {
 		return eNoInterface
 	}
 	*out = unsafe.Pointer(to)
-	e.refs.Add(1)
+	e.addRef()
 	return sOK
 }
 
-func uiaAddRef(i *uiaIface) uintptr { return uintptr(i.el.refs.Add(1)) }
+func uiaAddRef(i *uiaIface) uintptr { return uintptr(i.el.addRef()) }
 
-// uiaRelease counts down; the window keeps its elements while they stand
-// for a view.
-func uiaRelease(i *uiaIface) uintptr { return uintptr(i.el.refs.Add(-1)) }
+// uiaRelease counts down and unpins the element once COM holds no references.
+func uiaRelease(i *uiaIface) uintptr { return uintptr(i.el.release()) }
 
 // pattern returns the interface of pattern iid when the element has it.
 func (e *uiaElement) pattern(iid guid) *uiaIface {
@@ -642,7 +691,7 @@ func uiaGetPatternProvider(i *uiaIface, id uintptr, out *unsafe.Pointer) uintptr
 	*out = nil
 	if iid, ok := patternIID(id); ok {
 		if p := i.el.pattern(iid); p != nil {
-			p.el.refs.Add(1)
+			p.el.addRef()
 			*out = unsafe.Pointer(p)
 		}
 	}
@@ -784,7 +833,7 @@ func uiaNavigate(i *uiaIface, dir uintptr, out *unsafe.Pointer) uintptr {
 		}
 	}
 	if to != nil {
-		to.refs.Add(1)
+		to.addRef()
 		*out = unsafe.Pointer(&to.fragment)
 	}
 	return sOK
@@ -845,7 +894,7 @@ func uiaSetFocus(i *uiaIface) uintptr {
 
 func uiaFragmentRoot(i *uiaIface, out *unsafe.Pointer) uintptr {
 	root := i.el.w.element(0, 0)
-	root.refs.Add(1)
+	root.addRef()
 	*out = unsafe.Pointer(&root.root)
 	return sOK
 }
@@ -890,7 +939,7 @@ func (w *window) fromPoint(x, y float64) *uiaElement {
 func uiaElementFromPoint(i *uiaIface, x, y float64, out *unsafe.Pointer) uintptr {
 	*out = nil
 	if e := i.el.w.fromPoint(x, y); e != nil {
-		e.refs.Add(1)
+		e.addRef()
 		*out = unsafe.Pointer(&e.fragment)
 	}
 	return sOK
@@ -902,7 +951,7 @@ func uiaGetFocus(i *uiaIface, out *unsafe.Pointer) uintptr {
 	if w.axFocusView != 0 && w.axFocusPart > 0 {
 		e := w.element(w.axFocusView, w.axFocusPart)
 		if _, ok := e.alive(); ok {
-			e.refs.Add(1)
+			e.addRef()
 			*out = unsafe.Pointer(&e.fragment)
 			return sOK
 		}
@@ -910,7 +959,7 @@ func uiaGetFocus(i *uiaIface, out *unsafe.Pointer) uintptr {
 	}
 	if v := w.focusedView(); v != nil {
 		e := w.element(v.id, 0)
-		e.refs.Add(1)
+		e.addRef()
 		*out = unsafe.Pointer(&e.fragment)
 	}
 	return sOK
@@ -1089,7 +1138,7 @@ func uiaIsSelected(i *uiaIface, out *int32) uintptr {
 func uiaSelectionContainer(i *uiaIface, out *unsafe.Pointer) uintptr {
 	*out = nil
 	if p := i.el.parent(); p != nil {
-		p.refs.Add(1)
+		p.addRef()
 		*out = unsafe.Pointer(&p.simple)
 	}
 	return sOK
@@ -1123,7 +1172,7 @@ func uiaGetSelection(i *uiaIface, out *uintptr) uintptr {
 	}
 	slots := unsafe.Slice(slotsPtr, len(selected))
 	for n, child := range selected {
-		child.refs.Add(1)
+		child.addRef()
 		slots[n] = uintptr(unsafe.Pointer(&child.simple))
 	}
 	safeArrayUnaccessData.Call(arr)
@@ -1444,7 +1493,7 @@ func (w *window) forgetElements(v *view) {
 	w.forgetParts(v.id, 0, len(v.canvasNodes()))
 }
 
-// forgetParts disconnects the providers of view id's parts from through to: a deleted view's, or the canvas parts a new drawing no longer has. The last go first, as disconnecting a part asks for the view's element, which would come back once gone.
+// forgetParts disconnects the providers of view id's parts from through to: a deleted view's, or the canvas parts a new drawing no longer has. The last go first, as disconnecting a part asks for the view's element, which would come back once gone. Providers with outstanding COM references remain pinned in uiaElements until uiaRelease drops their count to 0.
 func (w *window) forgetParts(id driver.NodeID, from, to int) {
 	if w.uia == nil {
 		return
@@ -1452,10 +1501,38 @@ func (w *window) forgetParts(id driver.NodeID, from, to int) {
 	for part := to; part >= from; part-- {
 		k := uiaKey(id, part)
 		if e := w.uia[k]; e != nil {
-			if uiaDisconnectProvider.Find() == nil {
-				uiaDisconnectProvider.Call(uintptr(unsafe.Pointer(&e.simple)))
-			}
+			e.disconnected.Store(true)
+			disconnectUIAProvider(e)
 			delete(w.uia, k)
 		}
 	}
+}
+
+// forgetUIA disconnects all providers still cached on the window, including
+// the root provider (key 0), and clears w.uia. Providers with outstanding COM
+// references remain pinned in uiaElements until uiaRelease drops their count to 0.
+func (w *window) forgetUIA() {
+	if len(w.uia) == 0 {
+		return
+	}
+	keys := make([]uint64, 0, len(w.uia))
+	for k := range w.uia {
+		if k != uiaKey(0, 0) {
+			keys = append(keys, k)
+		}
+	}
+	slices.SortFunc(keys, func(a, b uint64) int { return cmp.Compare(b, a) })
+	for _, k := range keys {
+		if e := w.uia[k]; e != nil {
+			e.disconnected.Store(true)
+			disconnectUIAProvider(e)
+			delete(w.uia, k)
+		}
+	}
+	if root := w.uia[uiaKey(0, 0)]; root != nil {
+		root.disconnected.Store(true)
+		disconnectUIAProvider(root)
+		delete(w.uia, uiaKey(0, 0))
+	}
+	w.uia = nil
 }

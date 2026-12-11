@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -28,6 +29,7 @@ import (
 
 var (
 	oleInitialize    = ole32.NewProc("OleInitialize")
+	oleUninitialize  = ole32.NewProc("OleUninitialize")
 	registerDragDrop = ole32.NewProc("RegisterDragDrop")
 	revokeDragDrop   = ole32.NewProc("RevokeDragDrop")
 	releaseStgMedium = ole32.NewProc("ReleaseStgMedium")
@@ -35,6 +37,17 @@ var (
 	dragQueryFileW   = shell32.NewProc("DragQueryFileW")
 
 	iidDropTarget = parseGUID("00000122-0000-0000-c000-000000000046")
+
+	callOleInitialize    = func() uintptr { hr, _, _ := oleInitialize.Call(0); return hr }
+	callOleUninitialize  = func() { oleUninitialize.Call() }
+	callRegisterDragDrop = func(hwnd, target uintptr) uintptr {
+		hr, _, _ := registerDragDrop.Call(hwnd, target)
+		return hr
+	}
+	callRevokeDragDrop = func(hwnd uintptr) uintptr {
+		hr, _, _ := revokeDragDrop.Call(hwnd)
+		return hr
+	}
 )
 
 const (
@@ -79,21 +92,59 @@ type dropTarget struct {
 	target  *view
 }
 
+var (
+	dropTargetsMu sync.Mutex
+	dropTargets   = map[*dropTarget]struct{}{}
+)
+
+func newDropTarget(w *window) *dropTarget {
+	t := &dropTarget{vtbl: &dropVtbl, w: w}
+	t.refs.Store(1)
+	dropTargetsMu.Lock()
+	dropTargets[t] = struct{}{}
+	dropTargetsMu.Unlock()
+	return t
+}
+
+func (t *dropTarget) release() { dropRelease(t) }
+
 func dropQueryInterface(t *dropTarget, iid *guid, out *unsafe.Pointer) uintptr {
+	if out == nil {
+		return ePointer
+	}
+	if iid == nil {
+		*out = nil
+		return ePointer
+	}
 	if *iid == iidUnknown || *iid == iidDropTarget {
 		*out = unsafe.Pointer(t)
-		t.refs.Add(1)
+		dropAddRef(t)
 		return sOK
 	}
 	*out = nil
 	return eNoInterface
 }
 
-func dropAddRef(t *dropTarget) uintptr { return uintptr(t.refs.Add(1)) }
+func dropAddRef(t *dropTarget) uintptr {
+	dropTargetsMu.Lock()
+	n := t.refs.Add(1)
+	if n == 1 {
+		dropTargets[t] = struct{}{}
+	}
+	dropTargetsMu.Unlock()
+	return uintptr(n)
+}
 
-// dropRelease counts down; the window keeps the target alive while it is
-// registered, so nothing is freed here.
-func dropRelease(t *dropTarget) uintptr { return uintptr(t.refs.Add(-1)) }
+// dropRelease counts down and unpins the target once COM holds no references.
+func dropRelease(t *dropTarget) uintptr {
+	dropTargetsMu.Lock()
+	n := t.refs.Add(-1)
+	if n <= 0 {
+		delete(dropTargets, t)
+	}
+	dropTargetsMu.Unlock()
+	return uintptr(n)
+}
 
 func dropLeave(t *dropTarget) uintptr {
 	t.offered = false
@@ -118,7 +169,7 @@ func (t *dropTarget) over(at point, effect *uint32) uintptr {
 		return sOK
 	}
 	var dest *view
-	if t.offered && *effect&dropEffectCopy != 0 {
+	if t.offered && *effect&dropEffectCopy != 0 && t.w != nil && t.w.drop == t && t.w.hwnd != 0 {
 		screenToClient.Call(t.w.hwnd, uintptr(unsafe.Pointer(&at)))
 		dest = t.w.dropTargetAt(t.w.point(at.X, at.Y))
 	}
@@ -244,20 +295,46 @@ func (w *window) dropGone(v *view) {
 	}
 }
 
+// ensureOLE initializes OLE on the window's thread once per window lifecycle,
+// paired with uninitOLE in wmDestroy.
+func (w *window) ensureOLE() bool {
+	if w.oleInitialized {
+		return true
+	}
+	const rpcEChangedMode = 0x80010106
+	hr := callOleInitialize()
+	if uint32(hr) == rpcEChangedMode {
+		log.Print("nsgo: file drops need a single-threaded COM apartment on the UI thread")
+		return false
+	}
+	if failed(hr) {
+		log.Print(hresultError("nsgo: OLE initialization failed", hr))
+		return false
+	}
+	w.oleInitialized = true
+	return true
+}
+
+// uninitOLE balances ensureOLE once when the window is destroyed.
+func (w *window) uninitOLE() {
+	if w.oleInitialized {
+		w.oleInitialized = false
+		callOleUninitialize()
+	}
+}
+
 // updateDrop registers the window as a drop target while views take
 // drops, and revokes it when none does.
 func (w *window) updateDrop() {
 	switch {
 	case len(w.drops) > 0 && w.drop == nil:
-		const rpcEChangedMode = 0x80010106
-		if hr, _, _ := oleInitialize.Call(0); uint32(hr) == rpcEChangedMode {
-			log.Print("nsgo: file drops need a single-threaded COM apartment on the UI thread")
+		if !w.ensureOLE() {
 			return
 		}
-		t := &dropTarget{vtbl: &dropVtbl, w: w}
-		t.refs.Store(1)
-		if hr, _, _ := registerDragDrop.Call(w.hwnd, uintptr(unsafe.Pointer(t))); failed(hr) {
+		t := newDropTarget(w)
+		if hr := callRegisterDragDrop(w.hwnd, uintptr(unsafe.Pointer(t))); failed(hr) {
 			log.Print(hresultError("nsgo: the window cannot take file drops", hr))
+			t.release()
 			return
 		}
 		w.drop = t
@@ -266,11 +343,15 @@ func (w *window) updateDrop() {
 	}
 }
 
-// revokeDrop stops taking drops.
+// revokeDrop stops taking drops and drops Go's own reference while leaving
+// the target pinned until any outstanding COM references are released.
 func (w *window) revokeDrop() {
 	if t := w.drop; t != nil {
 		t.setTarget(nil)
-		revokeDragDrop.Call(w.hwnd)
+		if w.hwnd != 0 {
+			callRevokeDragDrop(w.hwnd)
+		}
 		w.drop = nil
+		t.release()
 	}
 }
