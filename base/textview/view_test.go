@@ -448,6 +448,46 @@ func TestTextViewReportsImagePressesAndOpensLinksThatLeave(t *testing.T) {
 	}
 }
 
+func TestTextViewOpenLinksAllowlistsSchemes(t *testing.T) {
+	md := "See [site](https://nsgo.dev), [upper](HTTPS://example.com), [mail](mailto:x@nsgo.dev), [phone](tel:+15550100), " +
+		"[invoice](search-ms:query=invoice&crumb=location:\\\\attacker.example\\share), [office](ms-officecmd:foo), " +
+		"[diag](ms-msdt:/id), [share](smb://attacker.example/share/x), [script](javascript:alert(1)) and [chat](slack://channel)."
+
+	var pressed []string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return textview.TextView{
+			Markdown:    md,
+			OpenLinks:   true,
+			OnLinkPress: func(e textview.LinkPressEvent) { pressed = append(pressed, e.URL) },
+		}
+	})
+	for _, label := range []string{"site", "upper", "mail", "phone", "invoice", "office", "diag", "share", "script", "chat"} {
+		app.Press("text:" + label)
+	}
+	if len(pressed) != 10 {
+		t.Fatalf("OnLinkPress received %d links (%v), want 10", len(pressed), pressed)
+	}
+	wantDefault := "https://nsgo.dev|HTTPS://example.com|mailto:x@nsgo.dev|tel:+15550100"
+	if got := strings.Join(app.OpenedURLs, "|"); got != wantDefault {
+		t.Errorf("default OpenedURLs = %q, want %q", got, wantDefault)
+	}
+
+	// Opting into an extra scheme opens only that scheme beside the defaults; refused schemes stay blocked.
+	app2 := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return textview.TextView{
+			Markdown:    md,
+			OpenLinks:   true,
+			LinkSchemes: []string{"slack", "search-ms", "javascript"},
+		}
+	})
+	for _, label := range []string{"invoice", "share", "script", "chat"} {
+		app2.Press("text:" + label)
+	}
+	if got := strings.Join(app2.OpenedURLs, "|"); got != "slack://channel" {
+		t.Errorf("LinkSchemes OpenedURLs = %q, want %q", got, "slack://channel")
+	}
+}
+
 func TestTextViewAlertTitleFollowsLanguage(t *testing.T) {
 	i18n.SetApp(i18n.NewCatalog("en", "zh-Hans", "de"))
 	defer i18n.SetApp(nil)

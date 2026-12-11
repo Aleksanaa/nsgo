@@ -489,9 +489,9 @@ func TestLayoutFlag(t *testing.T) {
 }
 
 func TestIdentityLdflags(t *testing.T) {
-	p := &project{Name: "App", ID: "com.example.app", Version: "1.2.0", BuildNumber: 12}
+	p := &project{Name: "App", ID: "com.example.app", Version: "1.2.0", BuildNumber: 12, URLSchemes: []string{"myapp", "myapp-dev"}}
 	flags := p.ldflags()
-	for _, want := range []string{"core.appName=App'", "core.appID=com.example.app'", "core.appVersion=1.2.0'", "core.appBuild=12'"} {
+	for _, want := range []string{"core.appName=App'", "core.appID=com.example.app'", "core.appVersion=1.2.0'", "core.appBuild=12'", "core.appURLSchemes=myapp,myapp-dev'"} {
 		if !strings.Contains(flags, want) {
 			t.Errorf("ldflags %s lack %s", flags, want)
 		}

@@ -3,7 +3,6 @@
 package web
 
 import (
-	"strings"
 	"syscall/js"
 	"time"
 
@@ -149,18 +148,22 @@ func blobOf(data []byte, mime string) js.Value {
 // other link to the app that handles it. The browser tells only whether
 // a tab opened, and a popup blocker answers no.
 func (s *surface) openURL(u string, id uint32) {
+	openURLWith(s.doc, u, id, s.engine.Dispatch)
+}
+
+func openURLWith(doc js.Value, u string, id uint32, dispatch func(driver.Event)) {
 	opened := true
-	if scheme, _, _ := strings.Cut(u, ":"); scheme == "http" || scheme == "https" {
+	if opensInNewTab(u) {
 		w := js.Global().Call("open", u, "_blank")
 		if opened = w.Truthy(); opened {
 			w.Set("opener", js.Null())
 		}
 	} else {
-		a := s.doc.Call("createElement", "a")
+		a := doc.Call("createElement", "a")
 		a.Set("href", u)
 		a.Call("click")
 	}
-	s.engine.Dispatch(driver.Event{Kind: driver.EventOpenURL, Count: id, Finished: opened})
+	dispatch(driver.Event{Kind: driver.EventOpenURL, Count: id, Finished: opened})
 }
 
 // pickImages shows the browser's file chooser for images and prepares

@@ -540,3 +540,55 @@ func TestLinkHrefValidationAndSafeReaders(t *testing.T) {
 		}
 	})
 }
+
+func TestLinkOpenRefusesDisallowedSchemes(t *testing.T) {
+	clickHref := func(href string, protocols []string) (clicked bool, opened []string) {
+		exts := StarterKit(StarterOptions{
+			Link: LinkOptions{
+				Protocols: protocols,
+				Open:      func(u string) { opened = append(opened, u) },
+			},
+		})
+		s, err := NewSession(SessionConfig{Extensions: exts, HTML: `<p><a href="` + href + `">hi</a></p>`})
+		if err != nil {
+			t.Fatalf("NewSession(%q): %v", href, err)
+		}
+		for _, p := range s.State().Plugins {
+			if p.HandleClick != nil && p.HandleClick(s, 1, 1, true) {
+				clicked = true
+				break
+			}
+		}
+		return clicked, opened
+	}
+
+	for _, bad := range []string{
+		"search-ms:query=invoice",
+		"ms-msdt:/id",
+		"ms-officecmd:foo",
+		"smb://attacker.example/share",
+		"javascript:alert(1)",
+		"JavaScript:alert(1)",
+		"file:///etc/passwd",
+		"slack://open",
+	} {
+		if clicked, opened := clickHref(bad, nil); clicked || len(opened) != 0 {
+			t.Errorf("Mod-click on %q: clicked=%v opened=%v, want blocked", bad, clicked, opened)
+		}
+	}
+
+	for _, good := range []string{
+		"https://nsgo.dev",
+		"HTTPS://nsgo.dev/docs",
+		"mailto:ada@nsgo.dev",
+		"tel:+15550100",
+	} {
+		if clicked, opened := clickHref(good, nil); !clicked || len(opened) != 1 || opened[0] != good {
+			t.Errorf("Mod-click on %q: clicked=%v opened=%v, want [%q]", good, clicked, opened, good)
+		}
+	}
+
+	if clicked, opened := clickHref("slack://open", []string{"slack"}); !clicked || len(opened) != 1 || opened[0] != "slack://open" {
+		t.Errorf("Mod-click on opt-in slack://open: clicked=%v opened=%v", clicked, opened)
+	}
+}

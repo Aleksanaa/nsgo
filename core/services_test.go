@@ -149,8 +149,8 @@ func TestWriteClipboardFiles(t *testing.T) {
 }
 
 func TestCheckURL(t *testing.T) {
-	for _, u := range []string{"https://example.com/a?b=c#d", "http://localhost:8080", "mailto:ada@example.com?subject=Hi%20there",
-		"tel:+1-555-0100", "sms:+15550100", "maps://?q=Paris", "lb://router/stock/700.HK"} {
+	for _, u := range []string{"https://example.com/a?b=c#d", "HTTPS://example.com", "http://localhost:8080", "mailto:ada@example.com?subject=Hi%20there",
+		"tel:+1-555-0100", "sms:+15550100", "maps://?q=Paris", "ms-settings:notifications", "lb://router/stock/700.HK"} {
 		if err := CheckURL(u); err != nil {
 			t.Errorf("%s: %v", u, err)
 		}
@@ -158,10 +158,59 @@ func TestCheckURL(t *testing.T) {
 	long := "https://example.com/" + string(make([]byte, MaxURLLength))
 	for _, u := range []string{"", "example.com", "/relative/path", "javascript:alert(1)", "JavaScript:alert(1)",
 		"data:text/html,<b>x</b>", "file:///etc/passwd", "blob:https://example.com/1", "about:blank", "asset:/logo.png",
+		"search-ms:query=x&crumb=location:\\\\host\\share", "SEARCH-MS:query=x", "search:query=x", "ms-msdt:/id", "ms-officecmd:x",
 		"https://exa mple.com", "https://example.com/\n", "https:///path", long} {
 		if CheckURL(u) == nil {
 			t.Errorf("%.40q is opened", u)
 		}
+	}
+}
+
+func TestCheckLinkURL(t *testing.T) {
+	defer func(prev string) { appURLSchemes = prev }(appURLSchemes)
+	appURLSchemes = "myapp,my-app"
+
+	for _, u := range []string{
+		"https://nsgo.dev",
+		"HTTPS://nsgo.dev",
+		"Http://example.com",
+		"mailto:ada@example.com",
+		"MAILTO:ada@example.com",
+		"tel:+15550100",
+		"myapp://settings",
+		"MY-APP://doc/1",
+	} {
+		if err := CheckLinkURL(u); err != nil {
+			t.Errorf("CheckLinkURL(%q) = %v, want nil", u, err)
+		}
+	}
+
+	for _, u := range []string{
+		"",
+		"/relative",
+		"#anchor",
+		"https:///nohost",
+		"search-ms:query=x",
+		"ms-msdt:/id",
+		"ms-officecmd:x",
+		"smb://attacker.example/share",
+		"slack://open",
+		"javascript:alert(1)",
+		"file:///etc/passwd",
+	} {
+		if CheckLinkURL(u) == nil {
+			t.Errorf("CheckLinkURL(%q) = nil, want error", u)
+		}
+	}
+
+	if err := CheckLinkURL("slack://open", "slack"); err != nil {
+		t.Errorf("CheckLinkURL with extra scheme failed: %v", err)
+	}
+	if err := CheckLinkURL("myapp://settings", "slack"); err != nil {
+		t.Errorf("CheckLinkURL lost app url_schemes when extra schemes passed: %v", err)
+	}
+	if CheckLinkURL("javascript:alert(1)", "javascript") == nil {
+		t.Error("CheckLinkURL allowed refused scheme via extra")
 	}
 }
 

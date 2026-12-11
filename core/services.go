@@ -243,8 +243,27 @@ const MaxURLLength = driver.MaxURLLength
 // CheckURL reports why OpenURL would refuse u: it must be absolute, at
 // most MaxURLLength bytes, without spaces or control characters, a web
 // address with a host, and of a scheme that opens another app, not
-// javascript:, data:, blob:, file:, about: or asset:.
+// javascript:, vbscript:, data:, blob:, file:, about:, asset:, search-ms:,
+// search:, ms-msdt: or ms-officecmd:.
 func CheckURL(u string) error { return driver.CheckURL(u) }
+
+// CheckLinkURL reports why u is refused as a link from untrusted content:
+// u must satisfy CheckURL and its scheme (compared case-insensitively) must
+// be http, https, mailto, tel, one of the app's nsgo.yaml url_schemes, or
+// listed in extra.
+func CheckLinkURL(u string, extra ...string) error {
+	schemes := appSchemes()
+	if len(schemes) == 0 {
+		return driver.CheckLinkURL(u, extra...)
+	}
+	if len(extra) == 0 {
+		return driver.CheckLinkURL(u, schemes...)
+	}
+	all := make([]string, 0, len(schemes)+len(extra))
+	all = append(all, schemes...)
+	all = append(all, extra...)
+	return driver.CheckLinkURL(u, all...)
+}
 
 // RegisterFont registers the font file data (TrueType, OpenType or a collection) with the platform, so text finds its families as a Style's FontFamily names them, as nsgo.Fonts' are, and prepares the text shown and records the canvases shown again once the font is available: call it before the text that uses it shows. When the file's family names can be read, only views referencing those families or relying on fallback fonts are invalidated; otherwise every tree falls back to full invalidation. Without a platform that registers fonts as the app runs (a headless test's) it does nothing.
 func (cx *Scope) RegisterFont(data []byte) error {
@@ -527,10 +546,12 @@ func (t *Tree) FontsChanged() {
 }
 
 // OpenURL opens u outside the app: a web page in the browser, a mailto:
-// or tel: link in its app, any scheme another app registered. An
-// embedding host's handler (Host.HandleOpenURL) takes it first. done,
-// when not nil, learns whether it opened: false for a URL CheckURL
-// refuses, or one no app handles.
+// or tel: link in its app, or any registered scheme CheckURL allows when
+// the app itself chooses the URL. Links from untrusted content should be
+// filtered with CheckLinkURL first so arbitrary registered protocol
+// handlers cannot be invoked. An embedding host's handler
+// (Host.HandleOpenURL) takes it first. done, when not nil, learns whether
+// it opened: false for a URL CheckURL refuses, or one no app handles.
 func (cx *Scope) OpenURL(u string, done func(opened bool)) {
 	answer := func(ok bool) {
 		if done != nil {

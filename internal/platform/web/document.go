@@ -38,7 +38,7 @@ func (s *surface) setDocumentProps(v *view, p *driver.ViewProps) {
 	href := ""
 	if v.el.Get("tagName").String() == "A" && !p.Disabled {
 		if base, err := url.Parse(s.doc.Get("baseURI").String()); err == nil {
-			if address, err := base.Parse(p.Href); err == nil && driver.CheckURL(address.String()) == nil {
+			if address, err := base.Parse(p.Href); err == nil && driver.CheckLinkURL(address.String()) == nil {
 				href = p.Href
 			}
 		}

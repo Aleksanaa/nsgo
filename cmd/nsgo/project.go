@@ -257,10 +257,18 @@ func (p *project) appLdflags() string {
 // corePath is package core's, which holds the app's identity (core.App).
 const corePath = "github.com/nsgo-dev/nsgo/core"
 
-// identityLdflags are the -X flags building nsgo.yaml's name, ID, version and build number into core.App, which the app and its commands take.
+// identityLdflags are the -X flags building nsgo.yaml's name, ID, version, build number and url_schemes into core, which the app and its commands take.
 func (p *project) identityLdflags() string {
-	return strings.Join([]string{xflag(corePath+".appName", p.Name), xflag(corePath+".appID", p.ID),
-		xflag(corePath+".appVersion", p.Version), xflag(corePath+".appBuild", p.BundleVersion())}, " ")
+	flags := []string{
+		xflag(corePath+".appName", p.Name),
+		xflag(corePath+".appID", p.ID),
+		xflag(corePath+".appVersion", p.Version),
+		xflag(corePath+".appBuild", p.BundleVersion()),
+	}
+	if len(p.URLSchemes) > 0 {
+		flags = append(flags, xflag(corePath+".appURLSchemes", strings.Join(p.URLSchemes, ",")))
+	}
+	return strings.Join(flags, " ")
 }
 
 // ldflags builds nsgo.yaml's name, ID, version and build number into

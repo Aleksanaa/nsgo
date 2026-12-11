@@ -3,7 +3,6 @@ package textview
 import (
 	"cmp"
 	"fmt"
-	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -69,10 +68,15 @@ type TextView struct {
 	// "#<anchor>", a footnote reference "#footnote-<label>". Nothing opens
 	// a URL unless OpenLinks; the app decides.
 	OnLinkPress func(LinkPressEvent)
-	// OpenLinks also opens a pressed link to another site or app (a URL
-	// with a scheme: https:, mailto:) outside the app with Scope.OpenURL,
-	// after OnLinkPress; anchors are only reported.
+	// OpenLinks also opens a pressed link outside the app with Scope.OpenURL,
+	// after OnLinkPress, when its URL passes core.CheckLinkURL: http, https,
+	// mailto, tel, the app's nsgo.yaml url_schemes, and any LinkSchemes.
+	// Relative links, anchors, and other schemes are only reported to
+	// OnLinkPress.
 	OpenLinks bool
+	// LinkSchemes are additional URL schemes OpenLinks opens beyond http,
+	// https, mailto, tel, and the app's url_schemes.
+	LinkSchemes []string
 	// OnImagePress receives an image pressed that is in no link, for the
 	// app to show it larger.
 	OnImagePress func(image Image)
@@ -1571,9 +1575,9 @@ func (r *renderer) spans(out []core.Span, content []Inline, c inlineContext, kee
 }
 
 // press returns what a press on a link to url does, if anything: report
-// it, then with OpenLinks open a URL that leaves the document.
+// it, then with OpenLinks open a URL allowed by core.CheckLinkURL.
 func (r *renderer) press(link string) func(core.PressEvent) {
-	open := r.tv.OpenLinks && leaves(link)
+	open := r.tv.OpenLinks && core.CheckLinkURL(link, r.tv.LinkSchemes...) == nil
 	if r.tv.OnLinkPress == nil && !open {
 		return nil
 	}
@@ -1585,13 +1589,6 @@ func (r *renderer) press(link string) func(core.PressEvent) {
 			r.cx.OpenURL(link, nil)
 		}
 	}
-}
-
-// leaves reports whether link names another site or app: it has a
-// scheme.
-func leaves(link string) bool {
-	u, err := url.Parse(link)
-	return err == nil && u.Scheme != ""
 }
 
 // imagePress returns what a press on an image in no link does: report it

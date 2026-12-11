@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 // LinkOptions tune Link.
@@ -13,7 +15,8 @@ type LinkOptions struct {
 	// NoAutolink keeps URLs typed from becoming links, and NoOpenOnClick
 	// presses from opening them.
 	NoAutolink, NoOpenOnClick bool
-	// Open opens a link pressed with Mod, or in a read-only editor.
+	// Open opens a link pressed with Mod, or in a read-only editor, when
+	// IsAllowedURI (with Protocols) or core.CheckLinkURL accepts its href.
 	Open func(href string)
 	// Protocols are allowed beside http, https, ftp, mailto and tel.
 	Protocols []string
@@ -64,17 +67,19 @@ func FindLinks(text string) []FoundLink {
 
 // IsAllowedURI is Tiptap's check of a link's address.
 func IsAllowedURI(href string, protocols []string) bool {
-	for _, p := range protocols {
-		if strings.HasPrefix(strings.ToLower(href), strings.ToLower(p)+":") {
-			return true
-		}
-	}
-	return href == "" || allowedURI.MatchString(strings.Map(func(r rune) rune {
+	clean := strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || unicode.IsControl(r) {
 			return -1
 		}
 		return r
-	}, href))
+	}, href)
+	for _, p := range protocols {
+		p = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(p)), ":")
+		if p != "" && strings.HasPrefix(strings.ToLower(clean), p+":") {
+			return true
+		}
+	}
+	return clean == "" || allowedURI.MatchString(clean)
 }
 
 // SetLink links the selection.
@@ -117,7 +122,7 @@ func Link(o LinkOptions) Extension {
 						return false
 					}
 					href, ok := m.Attrs["href"].(string)
-					if !ok {
+					if !ok || href == "" || (!IsAllowedURI(href, o.Protocols) && core.CheckLinkURL(href) != nil) {
 						return false
 					}
 					if o.Open != nil {

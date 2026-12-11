@@ -46,10 +46,10 @@ cx.WriteClipboardFiles([]string{exported}, func(err error) {
 
 ## Opening links and files
 
-`cx.OpenURL` opens a link in the browser or the app for it. `core.CheckURL` says whether a URL is acceptable:
+`cx.OpenURL` opens a link in the browser or the app for it. `core.CheckURL` says whether `OpenURL` accepts a URL chosen by the app's code, and `core.CheckLinkURL` filters links from untrusted content to `http`, `https`, `mailto`, `tel`, the app's `nsgo.yaml` `url_schemes`, and any extra schemes you pass:
 
 ```go
-if err := core.CheckURL(url); err == nil {
+if err := core.CheckLinkURL(url); err == nil {
 	cx.OpenURL(url, func(opened bool) {
 		if !opened {
 			status.Set("No app opens that link.")

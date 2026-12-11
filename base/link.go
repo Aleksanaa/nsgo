@@ -6,9 +6,10 @@ import "github.com/nsgo-dev/nsgo/core"
 type LinkOpenWith uint8
 
 const (
-	// LinkOpenSystem opens a URL of another app or site outside the app
-	// (core.Scope.OpenURL); any other Href, a path of the app's, is only
-	// reported.
+	// LinkOpenSystem opens a URL outside the app (core.Scope.OpenURL) when
+	// core.CheckLinkURL accepts it: http, https, mailto, tel, the app's
+	// nsgo.yaml url_schemes, and any LinkSchemes. Relative paths and other
+	// schemes are only reported to OnOpen.
 	LinkOpenSystem LinkOpenWith = iota
 	// LinkOpenApp opens nothing: OnOpen is how it opens.
 	LinkOpenApp
@@ -24,7 +25,10 @@ type Link struct {
 	HrefFunc func() string
 	// OpenWith says who opens Href on a press; OnOpen hears it either way.
 	OpenWith LinkOpenWith
-	Disabled func() bool
+	// LinkSchemes are additional URL schemes LinkOpenSystem opens beyond
+	// http, https, mailto, tel, and the app's url_schemes.
+	LinkSchemes []string
+	Disabled    func() bool
 	// OnOpen hears it open its Href, before OnPress.
 	OnOpen func(href string)
 	// OnPress hears the press, after it opened its Href.
@@ -60,7 +64,7 @@ func (l Link) Render(cx *core.Scope) core.Node {
 				if l.OnOpen != nil {
 					l.OnOpen(to)
 				}
-				if l.OpenWith == LinkOpenSystem && core.CheckURL(to) == nil {
+				if l.OpenWith == LinkOpenSystem && core.CheckLinkURL(to, l.LinkSchemes...) == nil {
 					cx.OpenURL(to, nil)
 				}
 			}

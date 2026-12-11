@@ -90,10 +90,9 @@ textview.TextView{
 	Markdown: "## NSGo\n\nNative views from **Go**.",
 	Styles:   ui.TextViewStyles(cx),
 	OnLinkPress: func(e textview.LinkPressEvent) {
-		if strings.HasPrefix(e.URL, "#") {
-			return
+		if core.CheckLinkURL(e.URL) == nil {
+			cx.OpenURL(e.URL, nil)
 		}
-		cx.OpenURL(e.URL, nil)
 	},
 }
 ```

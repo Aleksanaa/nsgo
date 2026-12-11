@@ -11,7 +11,10 @@ type Link struct {
 	Text     string
 	Href     string
 	OpenWith base.LinkOpenWith
-	Disabled func() bool
+	// LinkSchemes are additional URL schemes LinkOpenSystem opens beyond
+	// http, https, mailto, tel, and the app's url_schemes.
+	LinkSchemes []string
+	Disabled    func() bool
 	// OnOpen hears it open its Href, before OnPress.
 	OnOpen  func(href string)
 	OnPress func()
@@ -29,7 +32,7 @@ func (l Link) Render(cx *core.Scope) core.Node {
 	if l.Label != "" {
 		label = l.Label
 	}
-	return base.Link{Href: l.Href, OpenWith: l.OpenWith, Disabled: l.Disabled, OnOpen: l.OnOpen, Label: label, TestID: l.TestID,
+	return base.Link{Href: l.Href, OpenWith: l.OpenWith, LinkSchemes: l.LinkSchemes, Disabled: l.Disabled, OnOpen: l.OnOpen, Label: label, TestID: l.TestID,
 		OnPress: func(core.PressEvent) {
 			if l.OnPress != nil {
 				l.OnPress()
