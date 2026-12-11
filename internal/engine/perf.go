@@ -30,6 +30,7 @@ package engine
 import (
 	"fmt"
 	"math"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -58,13 +59,24 @@ type CommitTiming struct {
 	Items int
 }
 
-// Stat is the mean, median, 95th percentile and maximum of a set of
-// durations.
+// Stat is the mean, median, 95th percentile, 99th percentile and maximum of a
+// set of durations.
 type Stat struct {
 	Mean time.Duration
 	P50  time.Duration
 	P95  time.Duration
+	P99  time.Duration
 	Max  time.Duration
+}
+
+// GCStats summarizes Go garbage collection pauses and cycle frequency.
+type GCStats struct {
+	// CyclesPerSec is GC cycles completed per second since the previous
+	// snapshot (or monitor start on the first snapshot).
+	CyclesPerSec float32
+	// Pause summarizes recent GC stop-the-world pauses recorded since the
+	// monitor started.
+	Pause Stat
 }
 
 // statOf returns the statistics of samples.
@@ -89,6 +101,7 @@ func statOf(samples []time.Duration) Stat {
 		Mean: sum / time.Duration(len(sorted)),
 		P50:  sorted[at(0.5)],
 		P95:  sorted[at(0.95)],
+		P99:  sorted[at(0.99)],
 		Max:  sorted[len(sorted)-1],
 	}
 }
@@ -157,6 +170,8 @@ type PerfSnapshot struct {
 	Frames []time.Duration
 	// Process is the process' resource use, as last given to SetProcess.
 	Process ProcessSample
+	// GC is Go garbage collection pause distribution and cycle rate.
+	GC GCStats
 }
 
 // frame is one shown frame: when it was closed and what it cost.
@@ -206,11 +221,69 @@ type perfInner struct {
 	// Engine wake-ups: when they ended, and how long they were busy.
 	busy    []busy
 	process ProcessSample
+	// GC sampling state, read on Snapshot (never on the per-frame hot path).
+	gcStartedAt time.Time
+	gcLastAt    time.Time
+	gcLastNum   int64
+	gcBuf       debug.GCStats
+	gcPauses    []time.Duration
 }
 
 // NewPerfMonitor returns an empty monitor.
 func NewPerfMonitor() *PerfMonitor {
-	return &PerfMonitor{inner: perfInner{frameWarmup: perfWarmup, commitWarmup: perfWarmup}}
+	now := time.Now()
+	var initGC debug.GCStats
+	debug.ReadGCStats(&initGC)
+	return &PerfMonitor{inner: perfInner{
+		frameWarmup:  perfWarmup,
+		commitWarmup: perfWarmup,
+		gcStartedAt:  now,
+		gcLastAt:     now,
+		gcLastNum:    initGC.NumGC,
+		gcBuf: debug.GCStats{
+			Pause:    make([]time.Duration, 0, perfCapacity),
+			PauseEnd: make([]time.Time, 0, perfCapacity),
+		},
+		gcPauses: make([]time.Duration, 0, perfCapacity),
+	}}
+}
+
+func (inner *perfInner) sampleGC(now time.Time) GCStats {
+	if cap(inner.gcBuf.Pause) == 0 {
+		inner.gcBuf.Pause = make([]time.Duration, 0, perfCapacity)
+		inner.gcBuf.PauseEnd = make([]time.Time, 0, perfCapacity)
+	}
+	inner.gcBuf.Pause = inner.gcBuf.Pause[:cap(inner.gcBuf.Pause)]
+	inner.gcBuf.PauseEnd = inner.gcBuf.PauseEnd[:cap(inner.gcBuf.PauseEnd)]
+	debug.ReadGCStats(&inner.gcBuf)
+
+	if inner.gcStartedAt.IsZero() {
+		inner.gcStartedAt = now
+		inner.gcLastAt = now
+		inner.gcLastNum = inner.gcBuf.NumGC
+		return GCStats{}
+	}
+
+	var cyclesPerSec float32
+	if dt := now.Sub(inner.gcLastAt); dt > 0 {
+		if delta := inner.gcBuf.NumGC - inner.gcLastNum; delta > 0 {
+			cyclesPerSec = float32(float64(delta) / dt.Seconds())
+		}
+		inner.gcLastAt = now
+		inner.gcLastNum = inner.gcBuf.NumGC
+	}
+
+	inner.gcPauses = inner.gcPauses[:0]
+	n := min(len(inner.gcBuf.Pause), len(inner.gcBuf.PauseEnd))
+	for i := range n {
+		if !inner.gcBuf.PauseEnd[i].IsZero() && !inner.gcBuf.PauseEnd[i].Before(inner.gcStartedAt) {
+			inner.gcPauses = append(inner.gcPauses, inner.gcBuf.Pause[i])
+		}
+	}
+	return GCStats{
+		CyclesPerSec: cyclesPerSec,
+		Pause:        statOf(inner.gcPauses),
+	}
 }
 
 // push appends value to queue, dropping the oldest sample when it is full.
@@ -429,6 +502,7 @@ func (m *PerfMonitor) Snapshot() PerfSnapshot {
 		text = &stat
 	}
 	process := inner.process
+	gcStats := inner.sampleGC(now)
 	return PerfSnapshot{
 		FPS:           fps,
 		MaxFPS:        maxFPS,
@@ -447,6 +521,7 @@ func (m *PerfMonitor) Snapshot() PerfSnapshot {
 		Passes:        float32(passes),
 		Frames:        frames,
 		Process:       process,
+		GC:            gcStats,
 	}
 }
 
@@ -499,9 +574,13 @@ func milliseconds(d time.Duration) float64 {
 // String is the snapshot as one line, as nsgo test -fps logs it.
 func (s PerfSnapshot) String() string {
 	ms := func(d time.Duration) string { return fmt.Sprintf("%.2fms", float64(d.Microseconds())/1000) }
-	line := fmt.Sprintf("fps %.0f (max %.0f) frame %s p95 %s max %s dropped %.0f%% commits %.0f/s app %s core %s items %.0f latency %s engine %.0f%% passes %.0f/s",
-		s.FPS, s.MaxFPS, ms(s.Frame.Mean), ms(s.Frame.P95), ms(s.Frame.Max), s.Dropped*100, s.Commits, ms(s.App.Mean), ms(s.Core.Mean),
-		s.Items, ms(s.Latency.Mean), s.EngineBusy, s.Passes)
+	line := fmt.Sprintf("fps %.0f (max %.0f) frame %s p50 %s p95 %s p99 %s max %s interval p50 %s p95 %s p99 %s dropped %.0f%% commits %.0f/s app %s core %s items %.0f latency %s p95 %s engine %.0f%% passes %.0f/s gc %.2f/s pause p95 %s p99 %s",
+		s.FPS, s.MaxFPS,
+		ms(s.Frame.Mean), ms(s.Frame.P50), ms(s.Frame.P95), ms(s.Frame.P99), ms(s.Frame.Max),
+		ms(s.FrameInterval.P50), ms(s.FrameInterval.P95), ms(s.FrameInterval.P99),
+		s.Dropped*100, s.Commits, ms(s.App.Mean), ms(s.Core.Mean),
+		s.Items, ms(s.Latency.Mean), ms(s.Latency.P95), s.EngineBusy, s.Passes,
+		s.GC.CyclesPerSec, ms(s.GC.Pause.P95), ms(s.GC.Pause.P99))
 	if s.TextRoundTrip != nil {
 		line += fmt.Sprintf(" text round trip %s p95 %s", ms(s.TextRoundTrip.Mean), ms(s.TextRoundTrip.P95))
 	}

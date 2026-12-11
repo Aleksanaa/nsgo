@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,12 +14,12 @@ import (
 func ms(n int64) time.Duration { return time.Duration(n) * time.Millisecond }
 
 func TestStatOfSamples(t *testing.T) {
-	samples := make([]time.Duration, 0, 20)
-	for i := int64(1); i <= 20; i++ {
+	samples := make([]time.Duration, 0, 100)
+	for i := int64(1); i <= 100; i++ {
 		samples = append(samples, ms(i))
 	}
 	stat := statOf(samples)
-	if stat.Mean != 10500*time.Microsecond || stat.P50 != ms(10) || stat.P95 != ms(19) || stat.Max != ms(20) {
+	if stat.Mean != 50500*time.Microsecond || stat.P50 != ms(50) || stat.P95 != ms(95) || stat.P99 != ms(99) || stat.Max != ms(100) {
 		t.Fatalf("stat = %+v", stat)
 	}
 	if statOf(nil) != (Stat{}) {
@@ -254,5 +255,39 @@ func TestAWakeWithNothingQueuedMakesNoPass(t *testing.T) {
 	e.Sync()
 	if passes := monitor.Snapshot().Passes - before; passes > 2 {
 		t.Errorf("three empty wakes and two syncs made %.0f passes, want the syncs' at most", passes)
+	}
+}
+
+func TestPerfSnapshotIncludesP99IntervalsAndGC(t *testing.T) {
+	monitor := NewPerfMonitor()
+	start := time.Now()
+	period := 8333 * time.Microsecond
+	for i := range perfWarmup + 100 {
+		cost := ms(1)
+		if i >= perfWarmup+95 {
+			cost = ms(6)
+		}
+		if i == perfWarmup+99 {
+			cost = ms(11)
+		}
+		monitor.RecordWork(cost, true)
+		monitor.Vsync(start.Add(period*time.Duration(i)), period)
+	}
+	runtime.GC()
+	snap := monitor.Snapshot()
+	if snap.Frame.P50 != ms(1) || snap.Frame.P95 != ms(1) || snap.Frame.P99 != ms(6) || snap.Frame.Max != ms(11) {
+		t.Fatalf("frame stat = %+v, want p50=1ms p95=1ms p99=6ms max=11ms", snap.Frame)
+	}
+	if snap.FrameInterval.P50 != period || snap.FrameInterval.P95 != period || snap.FrameInterval.P99 != period {
+		t.Fatalf("frame interval stat = %+v, want %v", snap.FrameInterval, period)
+	}
+	if snap.GC.CyclesPerSec <= 0 {
+		t.Errorf("expected positive GC cycles/s after runtime.GC(), got %v", snap.GC.CyclesPerSec)
+	}
+	line := snap.String()
+	for _, want := range []string{"p50 1.00ms p95 1.00ms p99 6.00ms max 11.00ms", "interval p50 8.33ms p95 8.33ms p99 8.33ms", "gc ", "pause p95 "} {
+		if !strings.Contains(line, want) {
+			t.Errorf("snapshot string missing %q: %s", want, line)
+		}
 	}
 }

@@ -23,7 +23,7 @@ Expensive capability probes, framework loads and system-service IPCs stay off th
 - A batch carries `MountBatch.Sent` while a monitor measures, so the platform can report how long it waited between the engine goroutine and the main thread with `RecordLatency`.
 - The process' CPU, memory and (on macOS) GPU arrive with `SetProcess` from the platform's sampler.
 
-`Snapshot` turns what was recorded into `PerfSnapshot`: rates over the last second, distributions over the last 120 frames and commits (mean, p50, p95, max), the share of frames over one refresh, the engine's busy share and the process' resources. The first 4 frames and commits are cold and are not counted.
+`Snapshot` turns what was recorded into `PerfSnapshot`: rates over the last second, distributions over the last 120 frames and commits (mean, p50, p95, p99, max), the share of frames over one refresh, the engine's busy share, Go GC pause percentiles and cycle rate, and the process' resources. The first 4 frames and commits are cold and are not counted.
 
 ## The panel
 
@@ -270,6 +270,80 @@ A configured run checks each steady-state interval against the nearest whole num
 On Pixel, each early run included one startup gap around 18.2 ms. The diagnostic read 18.190459 ms directly from Choreographer and 18.190615 ms after conversion. On macOS one launch repeated a timestamp before the display link settled, and the 120 Hz sample followed the link.
 
 On Linux, GTK 4.14 under Xvfb delivered increasing frame times. Sway 1.9 in the arm64 VM advertised a virtual 120 Hz output. The median app interval was 18.979 ms with frame requests alone and 9.782 ms while repainting. A physical 120 Hz Linux display and HarmonyOS remain to be measured.
+
+## Baselines and regression budgets
+
+[`perf-budgets.yaml`](../../perf-budgets.yaml) defines NSGo's machine-readable performance baselines and regression budgets for Linux GTK, Windows DWM, and Android (emulator plus physical 60 Hz and 120 Hz devices), and [`tools/perfcheck`](../../tools/perfcheck) validates the manifest, ingests raw traces into a normalized JSON report (`schema: 1`), enforces budgets, and compares NSGo against comparators such as NSH and native `RecyclerView`.
+
+### Fixed workloads and profiles
+
+Each budget entry pairs a fixed workload (`workloads` in `perf-budgets.yaml`) with a target hardware and refresh-rate profile (`profiles`):
+
+| Workload | Scenario | Mark / phases | Focus |
+| --- | --- | --- | --- |
+| `datatable-tick` | `TestPerfDataTable` (`examples/gallery/perf_test.go`) | `DataTable ticking` | Steady-state cell updates without scrolling |
+| `datatable-scroll` | `TestPerfDataTable` (`examples/gallery/perf_test.go`) | `DataTable scrolling` | 6,000 pt down/back × 3 while ticking |
+| `stack-slides` | `TestPerfStack` (`examples/gallery/perf_test.go`) | `Stack slides` | Deep NavStack push 4 / pop back × 3 |
+| `list-variable-fling` | `TestPerfVariableHeightListFling` (`examples/gallery/perf_list_test.go`) | `list-variable-fling` (`fling-down`, `reversal`, `fling-up`) | 1,000 recycled variable-height text rows (1–6 wrapped clauses), rapid flings and direction reversals |
+| `animations` | `TestPerfAnimations` (`examples/gallery/perf_test.go`) | `Animations` | Continuous 6 s animated layer cadence |
+
+Target profiles pin OS, architecture, backend, build mode (`release`), refresh rate (`60 Hz`, `120 Hz`, `260 Hz`), viewport, and quiet-machine environment (`linux-gtk-60hz`, `windows-dwm-60hz`, `windows-dwm-high-hz`, `android-emulator-60hz`, `android-device-60hz`, `android-device-120hz`). Nominal refresh periods are `16.667 ms` at 60 Hz, `8.333 ms` at 120 Hz, and `3.846 ms` at 260 Hz.
+
+### Subsystem attribution and budgeted metrics
+
+Every budget entry specifies ceilings across:
+
+- **Frame time & pacing**: `frame_time_ms` (`p50`, `p95`, `p99`), `frame_interval_ms` (`p50`, `p95`, `p99`, `jitter_p95` relative to `1000 / refresh_hz`), `dropped_frames_pct`, and `jank_pct`.
+- **Responsiveness**: `input_to_display_ms` (`p50`, `p95`, `p99`).
+- **Subsystem breakdown** (CPU % of one core in `cpu_pct`, per-frame wall time in `stage_time_ms`): `engine` (Go app + core commit), `ipc` (batch hop latency + Android pipe/text round trips), `native_render` (GTK snapshot/paint, Win32/D2D, or Android Java UI thread), `gpu`, and `go_gc`.
+- **Memory, GC, and commit size**: `rss_mb`, `gc` (`pause_p95_ms`, `pause_p99_ms`, `cycles_per_sec`), and `commit` (`items_mean`, `items_p95`, `bytes_mean`).
+
+Entries carry `baseline_status: pending_hardware_capture` until a paired physical-hardware run on HEAD populates them; historical readings cited from `docs/roadmap.md` stay informational and are not treated as current HEAD baselines.
+
+### Capturing traces and verifying budgets
+
+Validate the manifest at any time:
+
+```sh
+go run ./tools/perfcheck validate
+```
+
+Capture and evaluate a Linux, Windows, or Android `-fps` run:
+
+```sh
+# Linux (quiet Wayland/X11 desktop session, 60 Hz)
+NSGO_GALLERY_PERF=1 go tool nsgo test -target linux -fps -run '^TestPerfDataTable$' ./examples/gallery | tee /tmp/linux-dt.log
+go run ./tools/perfcheck ingest -profile linux-gtk-60hz -workload datatable-scroll -input /tmp/linux-dt.log -out /tmp/linux-dt.json
+go run ./tools/perfcheck check -report /tmp/linux-dt.json
+
+# Windows (signed-in desktop session)
+NSGO_GALLERY_PERF=1 go tool nsgo test -target windows -fps -run '^TestPerfDataTable$' ./examples/gallery | tee windows-dt.log
+go run ./tools/perfcheck ingest -profile windows-dwm-60hz -workload datatable-scroll -input windows-dt.log -out windows-dt.json
+go run ./tools/perfcheck check -report windows-dt.json
+```
+
+Capture and evaluate Android 60 Hz or 120 Hz list scroll frame pacing on a connected physical device (`adb`):
+
+```sh
+# 1. Reset gfxinfo counters and run the fixed variable-height list fling scenario
+adb -s <serial> shell dumpsys gfxinfo <pkg> reset
+go tool nsgo test -target android -device <serial> -fps -env NSGO_GALLERY_PERF=1 \
+  -run '^TestPerfVariableHeightListFling$' ./examples/gallery | tee /tmp/android-fling.log
+
+# 2. Capture dumpsys gfxinfo framestats (or export Perfetto FrameTimeline CSV/JSON)
+adb -s <serial> shell dumpsys gfxinfo <pkg> framestats > /tmp/android-gfxinfo.txt
+
+# 3. Ingest and verify against the 120 Hz (or 60 Hz) real-device budget
+go run ./tools/perfcheck ingest -profile android-device-120hz -workload list-variable-fling \
+  -input /tmp/android-gfxinfo.txt -out /tmp/android-120hz.json
+go run ./tools/perfcheck check -report /tmp/android-120hz.json -format markdown
+
+# 4. Compare NSGo side-by-side against NSH and native RecyclerView traces
+go run ./tools/perfcheck compare -nsgo /tmp/android-120hz.json \
+  -nsh /tmp/nsh-120hz.json -recyclerview /tmp/recyclerview-120hz.json -format markdown -fail-on-budget
+```
+
+For Perfetto `FrameTimeline` traces exported via SQL (`actual_frame_timeline_slice` joined with `expected_frame_timeline_slice` and optional stage columns `go_engine_ms`, `ipc_ms`, `java_ui_ms`, `gpu_ms`, `go_gc_ms`, `phase`), pass the CSV or JSON file directly to `perfcheck ingest -format frametimeline` (or `-format auto`), which computes overall and per-phase (`fling-down`, `reversal`, `fling-up`) frame intervals, pacing jitter, and jank percentages.
 
 ## Where Go departs from NSH
 

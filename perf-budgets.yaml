@@ -1,0 +1,355 @@
+# Reproducible performance baselines and regression budgets for github.com/nsgo-dev/nsgo.
+# Covers Linux GTK, Windows DWM, and Android (emulator + physical 60/120 Hz devices).
+# See docs/architecture/performance.md#baselines-and-regression-budgets and tools/perfcheck.
+#
+# Notes:
+# - CPU percentages follow NSGo's convention where 100% equals one full CPU core.
+# - Baseline status is explicitly tracked per budget entry; historical notes from
+#   docs/roadmap.md are informational only and must not be treated as current HEAD runs.
+version: 1
+
+workloads:
+  datatable-tick:
+    description: "Gallery DataTable ticking for 5 s at steady state without scrolling."
+    test: "TestPerfDataTable"
+    package: "./examples/gallery"
+    mark: "DataTable ticking"
+    duration_seconds: 5
+    warmup_seconds: 2
+    comparators: ["nsh"]
+
+  datatable-scroll:
+    description: "Gallery DataTable scrolling 6,000 pt down and back three times while ticking."
+    test: "TestPerfDataTable"
+    package: "./examples/gallery"
+    mark: "DataTable scrolling"
+    duration_seconds: 10
+    warmup_seconds: 2
+    comparators: ["nsh"]
+
+  stack-slides:
+    description: "Gallery NavStack deep stack pushing 4 pages and popping back to index three times."
+    test: "TestPerfStack"
+    package: "./examples/gallery"
+    mark: "Stack slides"
+    duration_seconds: 8
+    warmup_seconds: 1
+    comparators: ["nsh"]
+
+  list-variable-fling:
+    description: "Fixed 1,000-row recycled variable-height text list with fast downward flings, immediate direction reversals, and upward flings."
+    test: "TestPerfVariableHeightListFling"
+    package: "./examples/gallery"
+    mark: "list-variable-fling"
+    phases: ["fling-down", "reversal", "fling-up"]
+    dataset: "1000 deterministic variable-height text rows (1-6 wrapped lines, EstimatedSize=88pt)"
+    duration_seconds: 10
+    warmup_seconds: 1
+    comparators: ["nsh", "recyclerview"]
+
+  animations:
+    description: "Gallery Animations page running continuously at steady state for 6 s."
+    test: "TestPerfAnimations"
+    package: "./examples/gallery"
+    mark: "Animations"
+    duration_seconds: 6
+    warmup_seconds: 2
+    comparators: ["nsh"]
+
+profiles:
+  linux-gtk-60hz:
+    os: linux
+    arch: amd64
+    backend: gtk4
+    build: release
+    refresh_hz: 60
+    viewport: "1200x800"
+    real_device: true
+    environment: "Desktop Wayland/Hyprland or X11 session, quiet machine, no background compositor load"
+    hardware_reference: "AMD Ryzen 9 6900HX / Radeon 680M (60 Hz)"
+
+  windows-dwm-60hz:
+    os: windows
+    arch: amd64
+    backend: win32-d2d-dwm
+    build: release
+    refresh_hz: 60
+    viewport: "1200x800"
+    real_device: true
+    environment: "Signed-in Windows 11 desktop session, display awake, quiet machine"
+    hardware_reference: "Windows 11 x64 desktop (60 Hz)"
+
+  windows-dwm-high-hz:
+    os: windows
+    arch: amd64
+    backend: win32-d2d-dwm
+    build: release
+    refresh_hz: 260
+    viewport: "1200x800"
+    real_device: true
+    environment: "Signed-in Windows 11 desktop session at 260 Hz, display awake, quiet machine"
+    hardware_reference: "Intel Core Ultra 9 285K / RTX 5080 (260 Hz)"
+
+  android-emulator-60hz:
+    os: android
+    arch: arm64
+    backend: android-view-pipe
+    build: release
+    refresh_hz: 60
+    viewport: "device"
+    real_device: false
+    environment: "Android API 35 emulator (arm64/x86_64) in CI or local AVD"
+    hardware_reference: "Android API 35 emulator (60 Hz)"
+
+  android-device-60hz:
+    os: android
+    arch: arm64
+    backend: android-view-pipe
+    build: release
+    refresh_hz: 60
+    viewport: "device"
+    real_device: true
+    environment: "Physical Android phone locked to 60 Hz refresh rate, quiet thermal state"
+    hardware_reference: "Pixel 10 Pro / Pixel class (60 Hz)"
+
+  android-device-120hz:
+    os: android
+    arch: arm64
+    backend: android-view-pipe
+    build: release
+    refresh_hz: 120
+    viewport: "device"
+    real_device: true
+    environment: "Physical Android phone locked to 120 Hz refresh rate, quiet thermal state"
+    hardware_reference: "Pixel 10 Pro (120 Hz)"
+
+budgets:
+  # --- Linux GTK (60 Hz, 16.67 ms nominal refresh period) ---
+  - profile: linux-gtk-60hz
+    workload: datatable-tick
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md (2026-11-24): 17-21% CPU vs NSH 0.5.0's 8-10%."
+    frame_time_ms: { p50: 2.5, p95: 5.0, p99: 8.0 }
+    frame_interval_ms: { p50: 17.5, p95: 19.0, p99: 22.0, jitter_p95: 2.5 }
+    dropped_frames_pct: 1.0
+    jank_pct: 1.0
+    input_to_display_ms: { p50: 16.7, p95: 25.0, p99: 33.4 }
+    cpu_pct: { total: 22.0, engine: 6.0, ipc: 1.0, native_render: 12.0, gpu: 4.0, go_gc: 2.0 }
+    stage_time_ms: { engine: 1.0, ipc: 0.2, native_render: 3.0, gpu: 2.0, go_gc: 0.5 }
+    rss_mb: 160.0
+    gc: { pause_p95_ms: 1.0, pause_p99_ms: 2.5, cycles_per_sec: 1.5 }
+    commit: { items_mean: 40.0, items_p95: 80.0, bytes_mean: 16384 }
+
+  - profile: linux-gtk-60hz
+    workload: datatable-scroll
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md (2026-11-24): 5.5-6.2 ms frame / 59-61% CPU vs NSH 0.5.0's 1.6 ms / 22-23%."
+    frame_time_ms: { p50: 4.5, p95: 8.5, p99: 14.0 }
+    frame_interval_ms: { p50: 17.5, p95: 20.0, p99: 25.0, jitter_p95: 3.5 }
+    dropped_frames_pct: 2.0
+    jank_pct: 2.0
+    input_to_display_ms: { p50: 18.0, p95: 28.0, p99: 36.0 }
+    cpu_pct: { total: 60.0, engine: 15.0, ipc: 2.0, native_render: 38.0, gpu: 10.0, go_gc: 4.0 }
+    stage_time_ms: { engine: 2.0, ipc: 0.3, native_render: 6.5, gpu: 3.0, go_gc: 1.0 }
+    rss_mb: 220.0
+    gc: { pause_p95_ms: 1.5, pause_p99_ms: 4.0, cycles_per_sec: 3.0 }
+    commit: { items_mean: 120.0, items_p95: 260.0, bytes_mean: 65536 }
+
+  - profile: linux-gtk-60hz
+    workload: stack-slides
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md (2026-11-24): 10% CPU vs NSH 0.5.0's 7%."
+    frame_time_ms: { p50: 3.0, p95: 7.0, p99: 12.0 }
+    frame_interval_ms: { p50: 17.5, p95: 20.0, p99: 25.0, jitter_p95: 3.5 }
+    dropped_frames_pct: 2.0
+    jank_pct: 2.0
+    input_to_display_ms: { p50: 18.0, p95: 28.0, p99: 36.0 }
+    cpu_pct: { total: 15.0, engine: 4.0, ipc: 1.0, native_render: 9.0, gpu: 4.0, go_gc: 2.0 }
+    stage_time_ms: { engine: 1.5, ipc: 0.2, native_render: 4.5, gpu: 2.5, go_gc: 0.8 }
+    rss_mb: 180.0
+    gc: { pause_p95_ms: 1.0, pause_p99_ms: 3.0, cycles_per_sec: 2.0 }
+    commit: { items_mean: 160.0, items_p95: 450.0, bytes_mean: 65536 }
+
+  - profile: linux-gtk-60hz
+    workload: list-variable-fling
+    baseline_status: pending_hardware_capture
+    historical_note: "Variable-height recycled text list rapid fling and reversal workload."
+    frame_time_ms: { p50: 4.0, p95: 8.5, p99: 13.5 }
+    frame_interval_ms: { p50: 17.5, p95: 20.0, p99: 25.0, jitter_p95: 3.5 }
+    dropped_frames_pct: 2.0
+    jank_pct: 2.0
+    input_to_display_ms: { p50: 18.0, p95: 28.0, p99: 35.0 }
+    cpu_pct: { total: 40.0, engine: 12.0, ipc: 2.0, native_render: 24.0, gpu: 8.0, go_gc: 3.0 }
+    stage_time_ms: { engine: 2.0, ipc: 0.3, native_render: 5.5, gpu: 2.5, go_gc: 1.0 }
+    rss_mb: 180.0
+    gc: { pause_p95_ms: 1.5, pause_p99_ms: 3.5, cycles_per_sec: 2.5 }
+    commit: { items_mean: 80.0, items_p95: 220.0, bytes_mean: 49152 }
+
+  # --- Windows DWM (60 Hz & 260 Hz) ---
+  - profile: windows-dwm-60hz
+    workload: datatable-scroll
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md: signed-in desktop session capture against NSH 0.5.0 pending."
+    frame_time_ms: { p50: 4.0, p95: 8.0, p99: 13.0 }
+    frame_interval_ms: { p50: 17.5, p95: 20.0, p99: 25.0, jitter_p95: 3.5 }
+    dropped_frames_pct: 2.0
+    jank_pct: 2.0
+    input_to_display_ms: { p50: 18.0, p95: 28.0, p99: 36.0 }
+    cpu_pct: { total: 42.0, engine: 12.0, ipc: 2.0, native_render: 24.0, gpu: 8.0, go_gc: 3.0 }
+    stage_time_ms: { engine: 2.0, ipc: 0.3, native_render: 5.0, gpu: 2.5, go_gc: 1.0 }
+    rss_mb: 220.0
+    gc: { pause_p95_ms: 1.5, pause_p99_ms: 4.0, cycles_per_sec: 3.0 }
+    commit: { items_mean: 120.0, items_p95: 260.0, bytes_mean: 65536 }
+
+  - profile: windows-dwm-60hz
+    workload: stack-slides
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md: signed-in desktop session capture against NSH 0.5.0 pending."
+    frame_time_ms: { p50: 3.0, p95: 7.0, p99: 12.0 }
+    frame_interval_ms: { p50: 17.5, p95: 20.0, p99: 25.0, jitter_p95: 3.5 }
+    dropped_frames_pct: 2.0
+    jank_pct: 2.0
+    input_to_display_ms: { p50: 18.0, p95: 28.0, p99: 36.0 }
+    cpu_pct: { total: 28.0, engine: 8.0, ipc: 1.0, native_render: 16.0, gpu: 6.0, go_gc: 2.0 }
+    stage_time_ms: { engine: 1.5, ipc: 0.2, native_render: 4.5, gpu: 2.5, go_gc: 0.8 }
+    rss_mb: 180.0
+    gc: { pause_p95_ms: 1.0, pause_p99_ms: 3.0, cycles_per_sec: 2.0 }
+    commit: { items_mean: 160.0, items_p95: 450.0, bytes_mean: 65536 }
+
+  - profile: windows-dwm-high-hz
+    workload: datatable-scroll
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md (2026-11-09, 260 Hz): 41-44% CPU vs NSH 0.4.0's 30-32%."
+    frame_time_ms: { p50: 2.0, p95: 3.5, p99: 6.0 }
+    frame_interval_ms: { p50: 4.2, p95: 5.5, p99: 8.5, jitter_p95: 2.0 }
+    dropped_frames_pct: 3.0
+    jank_pct: 3.0
+    input_to_display_ms: { p50: 8.0, p95: 12.0, p99: 16.0 }
+    cpu_pct: { total: 45.0, engine: 14.0, ipc: 2.0, native_render: 25.0, gpu: 10.0, go_gc: 3.5 }
+    stage_time_ms: { engine: 1.2, ipc: 0.2, native_render: 2.2, gpu: 1.5, go_gc: 0.8 }
+    rss_mb: 240.0
+    gc: { pause_p95_ms: 1.5, pause_p99_ms: 4.0, cycles_per_sec: 4.0 }
+    commit: { items_mean: 120.0, items_p95: 260.0, bytes_mean: 65536 }
+
+  - profile: windows-dwm-high-hz
+    workload: stack-slides
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md (2026-11-09, 260 Hz): 28-29% CPU vs NSH 0.4.0's 20-22%."
+    frame_time_ms: { p50: 1.8, p95: 3.5, p99: 6.5 }
+    frame_interval_ms: { p50: 4.2, p95: 5.5, p99: 8.5, jitter_p95: 2.0 }
+    dropped_frames_pct: 3.0
+    jank_pct: 3.0
+    input_to_display_ms: { p50: 8.0, p95: 12.0, p99: 16.0 }
+    cpu_pct: { total: 30.0, engine: 9.0, ipc: 1.5, native_render: 17.0, gpu: 8.0, go_gc: 2.5 }
+    stage_time_ms: { engine: 1.0, ipc: 0.2, native_render: 2.0, gpu: 1.5, go_gc: 0.8 }
+    rss_mb: 200.0
+    gc: { pause_p95_ms: 1.2, pause_p99_ms: 3.0, cycles_per_sec: 3.0 }
+    commit: { items_mean: 160.0, items_p95: 450.0, bytes_mean: 65536 }
+
+  # --- Android Emulator (60 Hz, coarse CI regression guard) ---
+  - profile: android-emulator-60hz
+    workload: datatable-tick
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md (2026-11-24, emulator Java+Go): 137-142% CPU vs NSH 0.5.0's 78-80%."
+    frame_time_ms: { p50: 8.0, p95: 15.0, p99: 24.0 }
+    frame_interval_ms: { p50: 18.0, p95: 24.0, p99: 36.0, jitter_p95: 8.0 }
+    dropped_frames_pct: 5.0
+    jank_pct: 5.0
+    input_to_display_ms: { p50: 25.0, p95: 42.0, p99: 60.0 }
+    cpu_pct: { total: 145.0, engine: 55.0, ipc: 18.0, native_render: 95.0, gpu: 20.0, go_gc: 8.0 }
+    stage_time_ms: { engine: 3.5, ipc: 2.0, native_render: 9.0, gpu: 4.0, go_gc: 1.5 }
+    rss_mb: 260.0
+    gc: { pause_p95_ms: 2.5, pause_p99_ms: 6.0, cycles_per_sec: 3.0 }
+    commit: { items_mean: 40.0, items_p95: 80.0, bytes_mean: 16384 }
+
+  - profile: android-emulator-60hz
+    workload: datatable-scroll
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md (2026-11-24, emulator Java+Go): 223% CPU (Java 124%) vs NSH 0.5.0's 114-128%."
+    frame_time_ms: { p50: 11.0, p95: 20.0, p99: 32.0 }
+    frame_interval_ms: { p50: 18.5, p95: 28.0, p99: 42.0, jitter_p95: 12.0 }
+    dropped_frames_pct: 8.0
+    jank_pct: 8.0
+    input_to_display_ms: { p50: 30.0, p95: 50.0, p99: 75.0 }
+    cpu_pct: { total: 225.0, engine: 85.0, ipc: 30.0, native_render: 130.0, gpu: 30.0, go_gc: 12.0 }
+    stage_time_ms: { engine: 5.0, ipc: 3.5, native_render: 12.0, gpu: 5.0, go_gc: 2.0 }
+    rss_mb: 300.0
+    gc: { pause_p95_ms: 3.0, pause_p99_ms: 8.0, cycles_per_sec: 4.5 }
+    commit: { items_mean: 120.0, items_p95: 260.0, bytes_mean: 65536 }
+
+  - profile: android-emulator-60hz
+    workload: list-variable-fling
+    baseline_status: pending_hardware_capture
+    historical_note: "Emulator smoke guard for variable-height list fling; real pacing requires physical 60/120 Hz hardware (#3822)."
+    frame_time_ms: { p50: 10.0, p95: 18.0, p99: 30.0 }
+    frame_interval_ms: { p50: 18.0, p95: 26.0, p99: 40.0, jitter_p95: 10.0 }
+    dropped_frames_pct: 8.0
+    jank_pct: 8.0
+    input_to_display_ms: { p50: 28.0, p95: 48.0, p99: 70.0 }
+    cpu_pct: { total: 170.0, engine: 65.0, ipc: 25.0, native_render: 100.0, gpu: 25.0, go_gc: 10.0 }
+    stage_time_ms: { engine: 4.0, ipc: 3.0, native_render: 10.0, gpu: 4.5, go_gc: 2.0 }
+    rss_mb: 260.0
+    gc: { pause_p95_ms: 3.0, pause_p99_ms: 7.0, cycles_per_sec: 4.0 }
+    commit: { items_mean: 80.0, items_p95: 220.0, bytes_mean: 49152 }
+
+  # --- Physical Android Device (60 Hz, 16.67 ms refresh period) ---
+  - profile: android-device-60hz
+    workload: datatable-scroll
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md: Pixel 10 Pro target ~3 ms median / 7 ms p90 commit; real-device capture open."
+    frame_time_ms: { p50: 5.5, p95: 11.0, p99: 15.5 }
+    frame_interval_ms: { p50: 17.0, p95: 18.5, p99: 22.0, jitter_p95: 2.0 }
+    dropped_frames_pct: 1.5
+    jank_pct: 1.5
+    input_to_display_ms: { p50: 22.0, p95: 33.4, p99: 45.0 }
+    cpu_pct: { total: 95.0, engine: 35.0, ipc: 12.0, native_render: 45.0, gpu: 18.0, go_gc: 5.0 }
+    stage_time_ms: { engine: 3.0, ipc: 1.5, native_render: 5.5, gpu: 3.5, go_gc: 1.0 }
+    rss_mb: 220.0
+    gc: { pause_p95_ms: 1.5, pause_p99_ms: 3.5, cycles_per_sec: 2.5 }
+    commit: { items_mean: 120.0, items_p95: 260.0, bytes_mean: 65536 }
+
+  - profile: android-device-60hz
+    workload: list-variable-fling
+    baseline_status: pending_hardware_capture
+    historical_note: "Issue #3822: real-device 60 Hz recycled variable-height list fling & reversal pacing vs RecyclerView and NSH."
+    frame_time_ms: { p50: 5.0, p95: 10.5, p99: 15.0 }
+    frame_interval_ms: { p50: 17.0, p95: 18.0, p99: 21.0, jitter_p95: 1.5 }
+    dropped_frames_pct: 1.0
+    jank_pct: 1.0
+    input_to_display_ms: { p50: 20.0, p95: 33.4, p99: 42.0 }
+    cpu_pct: { total: 75.0, engine: 25.0, ipc: 10.0, native_render: 38.0, gpu: 15.0, go_gc: 4.0 }
+    stage_time_ms: { engine: 2.5, ipc: 1.2, native_render: 5.0, gpu: 3.0, go_gc: 1.0 }
+    rss_mb: 200.0
+    gc: { pause_p95_ms: 1.5, pause_p99_ms: 3.0, cycles_per_sec: 2.0 }
+    commit: { items_mean: 80.0, items_p95: 220.0, bytes_mean: 49152 }
+
+  # --- Physical Android Device (120 Hz, 8.33 ms refresh period) ---
+  - profile: android-device-120hz
+    workload: datatable-scroll
+    baseline_status: pending_hardware_capture
+    historical_note: "docs/roadmap.md: Pixel 10 Pro 120 Hz target; real-device FrameTimeline capture open."
+    frame_time_ms: { p50: 3.5, p95: 7.0, p99: 10.0 }
+    frame_interval_ms: { p50: 8.6, p95: 9.8, p99: 16.7, jitter_p95: 1.5 }
+    dropped_frames_pct: 2.0
+    jank_pct: 2.0
+    input_to_display_ms: { p50: 14.0, p95: 20.0, p99: 28.0 }
+    cpu_pct: { total: 130.0, engine: 48.0, ipc: 18.0, native_render: 60.0, gpu: 25.0, go_gc: 6.0 }
+    stage_time_ms: { engine: 2.0, ipc: 1.0, native_render: 3.5, gpu: 2.5, go_gc: 0.8 }
+    rss_mb: 220.0
+    gc: { pause_p95_ms: 1.2, pause_p99_ms: 3.0, cycles_per_sec: 3.0 }
+    commit: { items_mean: 120.0, items_p95: 260.0, bytes_mean: 65536 }
+
+  - profile: android-device-120hz
+    workload: list-variable-fling
+    baseline_status: pending_hardware_capture
+    historical_note: "Issue #3822: real-device 120 Hz recycled variable-height list fling & reversal pacing vs RecyclerView and NSH."
+    frame_time_ms: { p50: 3.2, p95: 6.8, p99: 9.5 }
+    frame_interval_ms: { p50: 8.6, p95: 9.5, p99: 16.7, jitter_p95: 1.2 }
+    dropped_frames_pct: 1.5
+    jank_pct: 1.5
+    input_to_display_ms: { p50: 13.0, p95: 18.0, p99: 25.0 }
+    cpu_pct: { total: 110.0, engine: 38.0, ipc: 14.0, native_render: 52.0, gpu: 20.0, go_gc: 5.0 }
+    stage_time_ms: { engine: 1.8, ipc: 0.9, native_render: 3.2, gpu: 2.2, go_gc: 0.8 }
+    rss_mb: 200.0
+    gc: { pause_p95_ms: 1.2, pause_p99_ms: 2.8, cycles_per_sec: 2.5 }
+    commit: { items_mean: 80.0, items_p95: 220.0, bytes_mean: 49152 }
