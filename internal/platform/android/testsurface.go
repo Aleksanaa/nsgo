@@ -121,6 +121,14 @@ func (t *testSurface) Drag(path []driver.Point) error {
 	return t.do(map[string]any{"op": "drag", "path": path})
 }
 
+func (t *testSurface) Swipe(path []driver.Point, step driver.Points) error {
+	op := map[string]any{"op": "swipe", "path": path}
+	if step > 0 {
+		op["step"] = step
+	}
+	return t.do(op)
+}
+
 func (t *testSurface) Pinch(at driver.Point, scales []float32) error {
 	return t.do(map[string]any{"op": "pinch", "x": at.X, "y": at.Y, "scales": scales})
 }

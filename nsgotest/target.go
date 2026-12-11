@@ -1302,6 +1302,43 @@ func (t *target) scroll(v *View, d driver.Points) {
 	t.check(t.surface.Scroll(at, delta))
 }
 
+// fling delivers a fast touch swipe across v's viewport when the target
+// implements testhost.SwipeSurface, returning true if handled. It syncs the
+// engine once without waiting for fling momentum to rest so callers can drive
+// mid-fling direction reversals.
+func (t *target) fling(v *View, d driver.Points) bool {
+	s, ok := t.surface.(testhost.SwipeSurface)
+	if !ok {
+		return false
+	}
+	box := v.Bounds()
+	var from, to driver.Point
+	if v.Scroll.Horizontal {
+		y := box.Origin.Y + box.Size.Height/2
+		lo := box.Origin.X + box.Size.Width*0.20
+		hi := box.Origin.X + box.Size.Width*0.75
+		if d > 0 {
+			from, to = driver.Point{X: hi, Y: y}, driver.Point{X: lo, Y: y}
+		} else {
+			from, to = driver.Point{X: lo, Y: y}, driver.Point{X: hi, Y: y}
+		}
+	} else {
+		x := box.Origin.X + box.Size.Width/2
+		lo := box.Origin.Y + box.Size.Height*0.20
+		hi := box.Origin.Y + box.Size.Height*0.75
+		if d > 0 {
+			from, to = driver.Point{X: x, Y: hi}, driver.Point{X: x, Y: lo}
+		} else {
+			from, to = driver.Point{X: x, Y: lo}, driver.Point{X: x, Y: hi}
+		}
+	}
+	const flingStep driver.Points = 40 // ~2,500 pt/s at 16 ms touch cadence
+	t.check(s.Swipe([]driver.Point{from, to}, flingStep))
+	t.sync(time.Now().Add(settleWait))
+	t.drain()
+	return true
+}
+
 // scrollIntoView scrolls scroll on the platform until match is within scroll's
 // visible viewport, a bounded gesture at a time. Touch platforms (Android, iOS)
 // consume touch slop before a drag begins scrolling, so each step compensates

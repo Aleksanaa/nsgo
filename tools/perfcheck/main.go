@@ -6,12 +6,15 @@
 //
 //	go run ./tools/perfcheck validate [-budgets perf-budgets.yaml]
 //	go run ./tools/perfcheck ingest [-budgets perf-budgets.yaml] [-format auto|nsgo-fps|gfxinfo|frametimeline|json] -profile P -workload W [-mark M] [-refresh-hz N] -input FILE [-out REPORT.json]
+//	go run ./tools/perfcheck merge -trace TRACE.json -nsgo NSGO.json [-out COMBINED.json]
+//	go run ./tools/perfcheck capture-android [-budgets perf-budgets.yaml] [-device SERIAL] [-profile android-device-120hz] [-workload list-variable-fling] [-package PKG] [-out-dir DIR] [-perfetto] [-comparator nsh|recyclerview] [-dry-run]
 //	go run ./tools/perfcheck check [-budgets perf-budgets.yaml] -report REPORT.json [-format text|markdown|json] [-allow-missing] [-allow-partial]
 //	go run ./tools/perfcheck compare [-budgets perf-budgets.yaml] -nsgo REPORT.json [-nsh REPORT.json] [-recyclerview REPORT.json] [-format text|markdown|json]
 package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -30,7 +33,7 @@ func main() {
 }
 
 func usage() error {
-	return errors.New("usage: perfcheck validate [-budgets PATH] | ingest -profile P -workload W -input FILE [-format auto|nsgo-fps|gfxinfo|frametimeline|json] [-mark M] [-refresh-hz N] [-comparator NAME] [-out FILE] | check [-budgets PATH] -report FILE [-format text|markdown|json] [-allow-missing] [-allow-partial] | compare [-budgets PATH] -nsgo FILE [-nsh FILE] [-recyclerview FILE] [-format text|markdown|json]")
+	return errors.New("usage: perfcheck validate [-budgets PATH] | ingest -profile P -workload W -input FILE [-format auto|nsgo-fps|gfxinfo|frametimeline|json] [-mark M] [-refresh-hz N] [-comparator NAME] [-out FILE] | merge -trace FILE -nsgo FILE [-out FILE] | capture-android [-budgets PATH] [-device SERIAL] [-profile P] [-workload W] [-package PKG] [-out-dir DIR] [-perfetto] [-comparator NAME] [-dry-run] | check [-budgets PATH] -report FILE [-format text|markdown|json] [-allow-missing] [-allow-partial] | compare [-budgets PATH] -nsgo FILE [-nsh FILE] [-recyclerview FILE] [-format text|markdown|json]")
 }
 
 func run(root string, args []string, out io.Writer) error {
@@ -155,6 +158,73 @@ func run(root string, args []string, out io.Writer) error {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
 		return enc.Encode(rep)
+
+	case "merge":
+		fs := flag.NewFlagSet("merge", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		tracePath := fs.String("trace", "", "path to ingested FrameTimeline or gfxinfo JSON report")
+		nsgoPath := fs.String("nsgo", "", "path to ingested nsgo-fps JSON report")
+		outPath := fs.String("out", "", "optional output path for merged android-combined JSON report (writes to stdout if omitted)")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if fs.NArg() != 0 || *tracePath == "" || *nsgoPath == "" {
+			return usage()
+		}
+		traceRep, err := readReportJSON(*tracePath)
+		if err != nil {
+			return err
+		}
+		nsgoRep, err := readReportJSON(*nsgoPath)
+		if err != nil {
+			return err
+		}
+		merged, err := MergeAndroidReports(traceRep, nsgoRep)
+		if err != nil {
+			return err
+		}
+		if *outPath != "" {
+			if err := writeReportJSON(*outPath, merged); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "wrote %s (%s, %d samples)\n", *outPath, merged.SourceFormat, merged.SampleCount)
+			return nil
+		}
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(merged)
+
+	case "capture-android":
+		fs := flag.NewFlagSet("capture-android", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		budgetsPath := fs.String("budgets", defaultBudgetsPath, "path to perf-budgets.yaml")
+		device := fs.String("device", "", "adb device serial (defaults to the sole online device)")
+		profile := fs.String("profile", "android-device-120hz", "Android profile ID from perf-budgets.yaml")
+		workload := fs.String("workload", "list-variable-fling", "workload ID from perf-budgets.yaml")
+		pkg := fs.String("package", "", "Android package ID (defaults to dev.oneo.nsgo.gallery.nsgotest)")
+		outDir := fs.String("out-dir", "", "output directory for raw traces, JSON reports, and summary.md")
+		comparator := fs.String("comparator", "", "optional comparator name (nsh or recyclerview) driven via adb input swipe")
+		durationSec := fs.Int("duration", 0, "override workload capture duration in seconds")
+		usePerfetto := fs.Bool("perfetto", true, "capture Perfetto FrameTimeline alongside dumpsys gfxinfo")
+		dryRun := fs.Bool("dry-run", false, "print the reproducible capture commands and Perfetto config without requiring an attached device")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if fs.NArg() != 0 {
+			return usage()
+		}
+		return runAndroidCapture(context.Background(), root, androidCaptureOptions{
+			BudgetsPath: *budgetsPath,
+			Device:      *device,
+			Profile:     *profile,
+			Workload:    *workload,
+			Package:     *pkg,
+			OutDir:      *outDir,
+			Comparator:  *comparator,
+			DurationSec: *durationSec,
+			UsePerfetto: *usePerfetto,
+			DryRun:      *dryRun,
+		}, execCmdRunner{}, out)
 
 	case "check":
 		fs := flag.NewFlagSet("check", flag.ContinueOnError)

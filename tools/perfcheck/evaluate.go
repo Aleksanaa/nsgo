@@ -106,6 +106,30 @@ func expectedMetricsForFormat(sourceFormat string) (map[string]bool, bool) {
 			"dropped_frames_pct":           true,
 			"jank_pct":                     true,
 		}, true
+	case "android-combined":
+		return map[string]bool{
+			"frame_time_ms.p50":            true,
+			"frame_time_ms.p95":            true,
+			"frame_time_ms.p99":            true,
+			"frame_interval_ms.p50":        true,
+			"frame_interval_ms.p95":        true,
+			"frame_interval_ms.p99":        true,
+			"frame_interval_ms.jitter_p95": true,
+			"dropped_frames_pct":           true,
+			"jank_pct":                     true,
+			"stage_time_ms.engine":         true,
+			"stage_time_ms.ipc":            true,
+			"stage_time_ms.native_render":  true,
+			"stage_time_ms.gpu":            true,
+			"cpu_pct.total":                true,
+			"cpu_pct.engine":               true,
+			"rss_mb":                       true,
+			"gc.pause_p95_ms":              true,
+			"gc.pause_p99_ms":              true,
+			"gc.cycles_per_sec":            true,
+			"commit.items_mean":            true,
+			"commit.items_p95":             true,
+		}, true
 	default:
 		return nil, false
 	}

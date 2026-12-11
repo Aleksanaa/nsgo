@@ -1277,6 +1277,61 @@ func (a *App) Scroll(selector string, distance driver.Points) {
 	a.done()
 }
 
+// Fling swipes the scroll view selector names along its axis (positive
+// distance scrolls toward larger offsets, negative toward zero) and lifts
+// while moving so touch targets enter native fling momentum without waiting
+// for the glide to come to rest. Callers can advance briefly and issue another
+// Fling in the opposite direction to test mid-fling braking and reversal. On
+// targets without SwipeSurface it falls back to Scroll; headless runs drive
+// DragScroll momentum.
+func (a *App) Fling(selector string, distance driver.Points) {
+	a.t.Helper()
+	a.step("fling(%s, %v)", selector, distance)
+	if math.Abs(float64(distance)) < 0.5 {
+		a.t.Fatalf("nsgotest: fling(%q, %v): distance must be non-zero", selector, distance)
+	}
+	isScroll := func(v *View) bool {
+		return v.Kind == KindScroll || v.Kind == KindInput && v.Input.Multiline
+	}
+	v := a.pick(selector, "scroll view", func(m *View) (*View, bool) {
+		t := m.upTo(isScroll)
+		if t == nil {
+			t = m.downTo(isScroll)
+		}
+		return t, t != nil && !t.Scroll.Behavior.NoScroll
+	})
+	if a.target != nil {
+		if a.target.fling(v, distance) {
+			return
+		}
+		start := v.Offset.Y
+		if v.Scroll.Horizontal {
+			start = v.Offset.X
+		}
+		to := min(max(start+distance, 0), v.scrollEnd())
+		if math.Abs(float64(to-start)) >= 0.5 {
+			a.target.scroll(v, to-start)
+			a.done()
+		}
+		return
+	}
+	start := v.Offset
+	dragDist := min(max(distance/4, -200), 200)
+	off := start
+	if v.Scroll.Horizontal {
+		off.X = min(max(start.X+dragDist, 0), v.scrollEnd())
+	} else {
+		off.Y = min(max(start.Y+dragDist, 0), v.scrollEnd())
+	}
+	const flingVelocity float32 = 2500
+	vel := flingVelocity
+	if distance < 0 {
+		vel = -flingVelocity
+	}
+	a.DragScroll(selector, off, vel)
+	a.done()
+}
+
 // ScrollTo reports that the scroll view selector matches is at offset, as
 // a platform reports where it is; it moves no finger.
 func (a *App) ScrollTo(selector string, offset driver.Point) {

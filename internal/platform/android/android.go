@@ -2103,6 +2103,11 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 			sendErr = err
 			break
 		}
+		if v.id == 0 && s.perf != nil && !batch.Sent.IsZero() {
+			// Record Go-side encode + pipe flush handoff latency on the primary surface
+			// (matching other backends' RecordLatency; Java UI queue wait is measured by Perfetto/gfxinfo).
+			s.perf.monitor.RecordLatency(time.Since(batch.Sent))
+		}
 		if len(pending) == 0 {
 			break
 		}

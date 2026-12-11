@@ -83,7 +83,7 @@ Every frame runs the commit on the engine goroutine and, on the main thread, the
 - Purely visual `Hover` and `Active` style overrides (background, border color, opacity and transform, with no layout, text, cursor, backdrop or effect changes) are pre-resolved in `driver.InteractionLook` alongside their `Rest` values; macOS applies them immediately on the main thread on pointer enter/leave and press down/up before the engine commit arrives, and `apple.RestyleLayer` skips redundant layer work when the matching commit lands. Other backends continue to apply hover/active on the engine commit path.
 - The window server's readings follow everything on screen, so compare builds interleaved, against NSH and an idle round: any animation at 120 Hz costs it about half a core, NSH's as well, however small, and a window material about 7 more points of GPU while the window changes, as the gallery's Stocks page (63.5% with the material, 56.6% without, NSH 54%). So what loops as long as work lasts runs at `AtFrameRate` ([animated values](animation.md#animated-values)): on an M1 Max at 120 Hz, a conversation's working dots in a 1512×868 window with a material went from 61–68% of the GPU and 35% of a core in the window server to 16% and 13–15%, against 12% and 10% with nothing moving.
 - Windows draws and presents only what changed ([partial frames](#partial-frames-on-windows)). It keeps a persistent solid-color brush on its device context (skipping `SetColor` when unchanged), caches configured `IDWriteTextFormat` objects until fonts change, builds each `IDWriteTextLayout` lazily on `Measure` and transfers it to `Layout` (skipping redundant per-run font overrides and `IDWriteTextLayout1` queries), clips square and uniform circular padding boxes without path geometries and with tight layer bounds, culls offscreen clipped subtrees during damage measurement, and skips full-tree hover repicks on content-only batches.
-- Android skips `Box.decorate` (and `invalidateSelf`), `RenderEffect` resets and unchanged view-property writes on transform-only frames (`Look.sameBox`, `Look.sameEffects`), fast-paths empty and square-bordered `Box` draws with `drawRect`, reuses `StaticLayout` across `measure` and `layout`, tracks sticky-bound and header nodes directly rather than scanning all mounted nodes, skips unchanged `setLayoutParams` and `setContentDescription` calls, marks bound views stale with a flag in `Animator`, and pools Go-side `textRPC` calls, buffers and timers with inline small-reply storage.
+- Android skips `Box.decorate` (and `invalidateSelf`), `RenderEffect` resets and unchanged view-property writes on transform-only frames (`Look.sameBox`, `Look.sameEffects`), fast-paths empty and square-bordered `Box` draws with `drawRect`, reuses `StaticLayout` across `measure` and `layout`, tracks sticky-bound and header nodes directly rather than scanning all mounted nodes, skips unchanged `setLayoutParams` (on both `place` and `ITEM_SCROLL_CONTENT`), unchanged `HandleView` layout invalidations and unchanged `setContentDescription` calls, pre-sizes `NsgoView.event` pipe buffers, records scroll-driven frame work (`scrollHost.scrolled`) and Go-to-pipe batch handoff latency (`PerfMonitor.RecordLatency`), marks bound views stale with a flag in `Animator`, and pools Go-side `textRPC` calls, buffers and timers with inline small-reply storage.
 - On the web every JavaScript object and string a call passes or returns costs Go's WebAssembly a finalizer, whose cost grows with how many are live; at 33% of the main thread they held the DataTable's wheel scroll at 10 fps. Frames and plain texts are queued as numbers and bytes and applied by the page in one call per run of them, as NSH sends a batch (`dom.go`); the inline styles left go through `cssBox`, which sends only what changed, and property names are made once (`cssName`). A batch's scrolls wait for its other changes, so the page lays out once for them.
 - Visual styles reach the page as classes, as NSH's do (`classes.go`): a view's look, what its events make of the pointer and selection, a text's paragraph and spans and a field's text are each a class named by the hash of its CSS and inserted once, so elements hold inline only their geometry and what animates, which goes inline over the class and leaves once nothing animates. After defining 16 classes, a view's slot takes a rule of its own, changed in place. The slots and spans showing a class hold it; once 256 classes no element holds have gathered, defining another deletes their rules, and a view that fades away holds its classes until it is gone. An element's margins inside its parent's border are sent only when they change. In headless Chrome at 1200×800 the gallery's inline style went from 207 to 52 bytes an element, and the style text, rules and class names sent opening Text, List, Table, Tabs and the DataTable from 109, 81, 25, 17 and 768 KB to 57, 23, 9, 4 and 219 KB (the DataTable's 27,853 property writes to 160), every page's pixels as before in light and dark.
 - The web measures a text of one style on one line with a canvas's `measureText`, cached by font and text, and its line's height once per style (`measure.go`), as NSH does: laying the measuring element out for each new text forced the page's layout. The element then keeps the text on one line, so a fraction of a point between the canvas and the page cannot wrap it. Spans, attachments, breaks, letter spacing, numeric and caps variants and non-Latin text are measured in the element.
@@ -322,40 +322,38 @@ go run ./tools/perfcheck ingest -profile windows-dwm-60hz -workload datatable-sc
 go run ./tools/perfcheck check -report windows-dt.json
 ```
 
-Capture and evaluate Android 60 Hz or 120 Hz list scroll frame pacing on a connected physical device (`adb`) using Perfetto `FrameTimeline`, which captures the full 10 s run across all three `list-variable-fling` phases (`fling-down`, `reversal`, `fling-up`):
+Capture and evaluate Android 60 Hz or 120 Hz list scroll frame pacing on a connected physical device (`adb`) with `perfcheck capture-android` (or the manual steps below), which checks that the phone's active refresh rate matches the requested profile, records Perfetto `FrameTimeline` across all three `list-variable-fling` phases (`fling-down`, `reversal`, `fling-up`), runs `TestPerfVariableHeightListFling` using `App.Fling` (high-velocity touch swipes triggering native `OverScroller` flings and mid-glide braking/reversals), exports Java UI (`Choreographer#doFrame`) and `RenderThread`/GPU stage times via [`tools/perfcheck/frametimeline.sql`](../../tools/perfcheck/frametimeline.sql), and merges them with `nsgo-fps` Go engine/pipe IPC telemetry into one `android-combined` report:
 
 ```sh
-# 1. Start a Perfetto FrameTimeline trace covering the full workload while running TestPerfVariableHeightListFling
-adb -s <serial> shell perfetto --txt -c - -o /data/misc/perfetto-traces/android-fling.pftrace <<'EOF' &
-duration_ms: 15000
-buffers { size_kb: 32768 }
-data_sources { config { name: "android.surfaceflinger.frametimeline" } }
-data_sources {
-  config {
-    name: "linux.ftrace"
-    ftrace_config { atrace_categories: "gfx" atrace_categories: "view" atrace_categories: "sched" }
-  }
-}
-EOF
-PERFETTO_PID=$!
+# Inspect the exact reproducible commands, Perfetto config, and SQL query without a phone attached:
+go run ./tools/perfcheck capture-android -profile android-device-120hz -workload list-variable-fling -dry-run
 
-go tool nsgo test -target android -device <serial> -fps -env NSGO_GALLERY_PERF=1 \
-  -run '^TestPerfVariableHeightListFling$' ./examples/gallery | tee /tmp/android-fling.log
-wait $PERFETTO_PID
-adb -s <serial> pull /data/misc/perfetto-traces/android-fling.pftrace /tmp/android-fling.pftrace
+# 1. Capture NSGo on a physical 120 Hz (or 60 Hz) Android phone locked to its profile refresh rate:
+go run ./tools/perfcheck capture-android -device <serial> \
+  -profile android-device-120hz -workload list-variable-fling \
+  -out-dir /tmp/nsgo-android-120hz
 
-# 2. Export actual_frame_timeline_slice joined with expected_frame_timeline_slice (tagging phases
-#    fling-down, reversal, fling-up from the perf mark timestamps in /tmp/android-fling.log) to CSV/JSON
-trace_processor_shell /tmp/android-fling.pftrace -Q /tmp/export_frametimeline.sql > /tmp/android-frametimeline.csv
+#    Manual equivalent (if capturing Perfetto and nsgo-fps separately, then correlating):
+#    trace_processor_shell /tmp/android-fling.pftrace -Q tools/perfcheck/frametimeline.sql > /tmp/android-frametimeline.csv
+#    go run ./tools/perfcheck ingest -format frametimeline -profile android-device-120hz -workload list-variable-fling \
+#      -input /tmp/android-frametimeline.csv -out /tmp/android-trace.json
+#    go run ./tools/perfcheck ingest -format nsgo-fps -profile android-device-120hz -workload list-variable-fling \
+#      -input /tmp/android-fling.log -out /tmp/android-nsgo.json
+#    go run ./tools/perfcheck merge -trace /tmp/android-trace.json -nsgo /tmp/android-nsgo.json -out /tmp/android-120hz.json
+#    go run ./tools/perfcheck check -report /tmp/android-120hz.json -format markdown
 
-# 3. Ingest and verify against the 120 Hz (or 60 Hz) real-device budget (produces overall + per-phase metrics)
-go run ./tools/perfcheck ingest -format frametimeline -profile android-device-120hz -workload list-variable-fling \
-  -input /tmp/android-frametimeline.csv -out /tmp/android-120hz.json
-go run ./tools/perfcheck check -report /tmp/android-120hz.json -format markdown
+# 2. Capture native RecyclerView and NSH comparators on the same physical phone and refresh mode:
+go run ./tools/perfcheck capture-android -device <serial> \
+  -profile android-device-120hz -workload list-variable-fling \
+  -comparator recyclerview -package <recyclerview.pkg> -out-dir /tmp/rv-android-120hz
+go run ./tools/perfcheck capture-android -device <serial> \
+  -profile android-device-120hz -workload list-variable-fling \
+  -comparator nsh -package <nsh.pkg> -out-dir /tmp/nsh-android-120hz
 
-# 4. Compare NSGo side-by-side against NSH and native RecyclerView traces
-go run ./tools/perfcheck compare -nsgo /tmp/android-120hz.json \
-  -nsh /tmp/nsh-120hz.json -recyclerview /tmp/recyclerview-120hz.json -format markdown -fail-on-budget
+# 3. Compare NSGo side-by-side against NSH and native RecyclerView traces:
+go run ./tools/perfcheck compare -nsgo /tmp/nsgo-android-120hz/combined.json \
+  -nsh /tmp/nsh-android-120hz/frametimeline.json \
+  -recyclerview /tmp/rv-android-120hz/frametimeline.json -format markdown -fail-on-budget
 ```
 
 `adb shell dumpsys gfxinfo <pkg> framestats` retains only the last ~120 frames (~1 s at 120 Hz, ~2 s at 60 Hz) and has no phase tags, so it misses the `fling-down` and `reversal` phases of `list-variable-fling`. `perfcheck ingest -format gfxinfo` keeps each `---PROFILEDATA---` window section separate (selecting the primary visible surface without merging surfaces) and marks captures far shorter than `duration_seconds * refresh_hz` as `partial`; `perfcheck check` refuses to pass partial reports unless `-allow-partial` is passed for a quick spot check.

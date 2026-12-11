@@ -249,6 +249,13 @@ type TraySurface interface {
 	ClickTray(id uint32, button driver.MouseButton) error
 }
 
+// SwipeSurface delivers a fast touch swipe along path at step points per frame
+// (lifting while moving, without resting before release) so touch scroll views
+// enter native fling momentum.
+type SwipeSurface interface {
+	Swipe(path []driver.Point, step driver.Points) error
+}
+
 // ScreenshotResult is a surface screenshot with metadata about how the host captured it.
 type ScreenshotResult struct {
 	PNG      []byte

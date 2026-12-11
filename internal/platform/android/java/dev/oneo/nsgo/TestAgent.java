@@ -283,7 +283,8 @@ final class TestAgent {
                     JSONObject p = path.getJSONObject(i);
                     points.add(window(p.getDouble("X"), p.getDouble("Y")));
                 }
-                finger(id, points, op.getString("op").equals("drag"));
+                float stepPts = (float) Math.max(op.optDouble("step", 10), 1);
+                finger(id, points, op.getString("op").equals("drag"), stepPts);
                 return;
             }
             case "scroll-ready": {
@@ -324,7 +325,7 @@ final class TestAgent {
                 List<float[]> points = new ArrayList<>();
                 points.add(from);
                 points.add(to);
-                finger(id, points, true);
+                finger(id, points, true, 10f);
                 return;
             }
             case "wheel": {
@@ -642,16 +643,16 @@ final class TestAgent {
     }
 
     /**
-     * A finger along points: it rests where it lands, moves 10 points a frame, and rests still before it lifts when rest is set. Drags rest, so they end without a fling; swipes lift while moving, so they fling.
+     * A finger along points: it rests where it lands, moves stepPts points a frame, and rests still before it lifts when rest is set. Drags rest, so they end without a fling; swipes lift while moving, so they fling.
      */
-    private void finger(int id, List<float[]> points, boolean rest) {
+    private void finger(int id, List<float[]> points, boolean rest, float stepPts) {
         if (points.isEmpty()) {
             view.testReply(id, "an empty drag", "");
             return;
         }
         long down = SystemClock.uptimeMillis();
         List<float[]> moves = new ArrayList<>();
-        float step = 10 * view.density();
+        float step = Math.max(stepPts, 1f) * view.density();
         for (int i = 1; i < points.size(); i++) {
             float[] a = points.get(i - 1), b = points.get(i);
             int n = (int) (Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / step) + 1;

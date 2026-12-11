@@ -22,6 +22,8 @@ public class View {
     private final Resources resources = new Resources();
     private final List<OnLayoutChangeListener> layoutListeners = new ArrayList<>();
     private int visibility = VISIBLE;
+    private Runnable pendingAnimation;
+    private int invalidateCount;
 
     private final Context context;
     private int left, top, width, height;
@@ -167,10 +169,31 @@ public class View {
         return true;
     }
 
-    public void postOnAnimation(Runnable r) {}
+    public void postOnAnimation(Runnable r) {
+        pendingAnimation = r;
+    }
 
     public boolean removeCallbacks(Runnable r) {
+        if (pendingAnimation == r) pendingAnimation = null;
         return true;
+    }
+
+    public boolean stepAnimation() {
+        Runnable r = pendingAnimation;
+        if (r == null) return false;
+        pendingAnimation = null;
+        r.run();
+        return true;
+    }
+
+    public boolean hasPendingAnimation() {
+        return pendingAnimation != null;
+    }
+
+    public void fireLayoutChange() {
+        for (OnLayoutChangeListener l : new ArrayList<>(layoutListeners)) {
+            l.onLayoutChange(this, left, top, left + width, top + height, left, top, left + width, top + height);
+        }
     }
 
     public void postInvalidateOnAnimation() {}
@@ -231,7 +254,17 @@ public class View {
         return visibility;
     }
 
-    public void invalidate() {}
+    public void invalidate() {
+        invalidateCount++;
+    }
+
+    public int getInvalidateCount() {
+        return invalidateCount;
+    }
+
+    public void resetInvalidateCount() {
+        invalidateCount = 0;
+    }
 
     public void setWillNotDraw(boolean willNotDraw) {}
 

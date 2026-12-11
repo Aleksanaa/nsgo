@@ -3177,7 +3177,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             float pageX, float pageY, float positionX, float positionY, int mods, int button) {
         // Deleting native widgets must not blur or edit their live Go nodes.
         if (primary == null && id != 0 && (clearingNativeTree || !attachment.permits(attachment.token()))) return;
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(128);
         DataOutputStream d = new DataOutputStream(bytes);
         try {
             // The surface first: an overlay's events go to its tree.
@@ -4483,7 +4483,19 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             case Protocol.ITEM_SCROLL_CONTENT: {
                 int w = px(in.readFloat()), h = px(in.readFloat());
-                n.children.setLayoutParams(new LayoutParams(w, h, Gravity.LEFT | Gravity.TOP));
+                ViewGroup.LayoutParams existing = n.children.getLayoutParams();
+                if (existing instanceof LayoutParams) {
+                    LayoutParams lp = (LayoutParams) existing;
+                    if (lp.width == w && lp.height == h && lp.gravity == (Gravity.LEFT | Gravity.TOP)) {
+                        break;
+                    }
+                    lp.width = w;
+                    lp.height = h;
+                    lp.gravity = Gravity.LEFT | Gravity.TOP;
+                    n.children.setLayoutParams(lp);
+                } else {
+                    n.children.setLayoutParams(new LayoutParams(w, h, Gravity.LEFT | Gravity.TOP));
+                }
                 break;
             }
             case Protocol.ITEM_FOCUS:
@@ -8606,6 +8618,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
             @Override
             public void scrolled(float x, float y, float zoom) {
+                long begin = measuring ? System.nanoTime() : 0;
                 // A scroll view the core insets below a large title collapses it, as on iOS.
                 if (n.headerInset > 0) {
                     Node screen = n.up;
@@ -8632,6 +8645,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     if (p instanceof ViewGroup && backdropAncestors.contains(p)) ((ViewGroup) p).invalidate();
                 }
                 scrollEvent(Protocol.EVENT_SCROLL, x, y, zoom);
+                if (measuring) {
+                    perfWork += System.nanoTime() - begin;
+                    perfDirty = true;
+                }
             }
 
             @Override

@@ -21,6 +21,58 @@ func TestNestedScrollBeforePan(t *testing.T) {
 	runScrollCheck(t, "NestedScrollCheck")
 }
 
+func TestFlingPacingAndHandleInvalidation(t *testing.T) {
+	runScrollCheck(t, "FlingPacingCheck")
+}
+
+// TestNsgoViewScrollPerfAndContentLayoutFastPaths verifies that NsgoView.java
+// avoids redundant setLayoutParams allocations on unchanged ITEM_SCROLL_CONTENT
+// dimensions and records scroll-driven frame work in perfWork/perfDirty.
+func TestNsgoViewScrollPerfAndContentLayoutFastPaths(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("java", "dev", "oneo", "nsgo", "NsgoView.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+
+	scStart := strings.Index(text, "case Protocol.ITEM_SCROLL_CONTENT:")
+	if scStart < 0 {
+		t.Fatal("NsgoView.java missing ITEM_SCROLL_CONTENT")
+	}
+	scEnd := strings.Index(text[scStart:], "case Protocol.ITEM_FOCUS:")
+	if scEnd < 0 {
+		t.Fatal("NsgoView.java missing ITEM_FOCUS after ITEM_SCROLL_CONTENT")
+	}
+	scBody := text[scStart : scStart+scEnd]
+	for _, want := range []string{
+		"n.children.getLayoutParams()",
+		"lp.width == w && lp.height == h",
+	} {
+		if !strings.Contains(scBody, want) {
+			t.Errorf("ITEM_SCROLL_CONTENT missing %q", want)
+		}
+	}
+
+	shStart := strings.Index(text, "public void scrolled(float x, float y, float zoom)")
+	if shStart < 0 {
+		t.Fatal("NsgoView.java missing scrollHost.scrolled")
+	}
+	shEnd := strings.Index(text[shStart:], "public void zoomChanged(")
+	if shEnd < 0 {
+		t.Fatal("NsgoView.java missing zoomChanged after scrolled")
+	}
+	shBody := text[shStart : shStart+shEnd]
+	for _, want := range []string{
+		"long begin = measuring ? System.nanoTime() : 0;",
+		"perfWork += System.nanoTime() - begin;",
+		"perfDirty = true;",
+	} {
+		if !strings.Contains(shBody, want) {
+			t.Errorf("scrollHost.scrolled missing %q", want)
+		}
+	}
+}
+
 // TestNsgoViewInnerScrollsUsesMatrixHitTest checks that Gestures.innerScrolls
 // in NsgoView.java uses the matrix-aware fromView + touchHit helpers and
 // delegates to Scrolling.canScrollUnder rather than a raw coordinate walk.

@@ -128,7 +128,7 @@ func TestVariableHeightListFlingWorkload(t *testing.T) {
 
 			// Phase 1: rapid downward fling.
 			for range 3 {
-				app.Scroll("id:"+perfVariableListID, 1200)
+				app.Fling("id:"+perfVariableListID, 1200)
 			}
 			afterDown := app.Find("id:" + perfVariableListID).Offset.Y
 			if afterDown < 2000 {
@@ -136,20 +136,20 @@ func TestVariableHeightListFlingWorkload(t *testing.T) {
 			}
 
 			// Phase 2: immediate direction reversals.
-			app.Scroll("id:"+perfVariableListID, -900)
+			app.Fling("id:"+perfVariableListID, -900)
 			afterRevUp := app.Find("id:" + perfVariableListID).Offset.Y
 			if afterRevUp >= afterDown {
 				t.Fatalf("reversal up did not decrease offset: before=%v after=%v", afterDown, afterRevUp)
 			}
-			app.Scroll("id:"+perfVariableListID, 900)
+			app.Fling("id:"+perfVariableListID, 900)
 			afterRevDown := app.Find("id:" + perfVariableListID).Offset.Y
 			if afterRevDown <= afterRevUp {
 				t.Fatalf("reversal down did not increase offset: before=%v after=%v", afterRevUp, afterRevDown)
 			}
 
 			// Phase 3: upward return fling.
-			for range 3 {
-				app.Scroll("id:"+perfVariableListID, -1200)
+			for range 4 {
+				app.Fling("id:"+perfVariableListID, -1200)
 			}
 			afterUp := app.Find("id:" + perfVariableListID).Offset.Y
 			if afterUp >= afterRevDown {
@@ -161,8 +161,10 @@ func TestVariableHeightListFlingWorkload(t *testing.T) {
 }
 
 // TestPerfVariableHeightListFling runs the fixed 1,000-row variable-height list
-// rapid-fling and direction-reversal scenario under nsgo test -target -fps for
-// #3771 and #3822.
+// rapid-fling and mid-glide direction-reversal scenario under nsgo test -target -fps
+// for #3771 and #3822. On touch targets implementing testhost.SwipeSurface (Android),
+// App.Fling dispatches high-velocity swipes that trigger native OverScroller flings
+// and mid-fling braking/reversal; other targets fall back to App.Scroll.
 func TestPerfVariableHeightListFling(t *testing.T) {
 	perfScenarios(t)
 	var opts []nsgotest.Option
@@ -177,18 +179,23 @@ func TestPerfVariableHeightListFling(t *testing.T) {
 
 	app.Mark("list-variable-fling:fling-down")
 	for range 4 {
-		app.Scroll("id:"+perfVariableListID, 2400)
+		app.Fling("id:"+perfVariableListID, 2400)
+		app.Advance(450 * time.Millisecond)
 	}
 
 	app.Mark("list-variable-fling:reversal")
-	for range 3 {
-		app.Scroll("id:"+perfVariableListID, -1800)
-		app.Scroll("id:"+perfVariableListID, 1800)
+	for range 4 {
+		app.Fling("id:"+perfVariableListID, -1800)
+		app.Advance(180 * time.Millisecond)
+		app.Fling("id:"+perfVariableListID, 1800)
+		app.Advance(180 * time.Millisecond)
 	}
 
 	app.Mark("list-variable-fling:fling-up")
 	for range 4 {
-		app.Scroll("id:"+perfVariableListID, -2400)
+		app.Fling("id:"+perfVariableListID, -2400)
+		app.Advance(450 * time.Millisecond)
 	}
+	app.Advance(500 * time.Millisecond)
 	app.Mark("-")
 }

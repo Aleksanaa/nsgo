@@ -294,6 +294,8 @@ final class Scrolling {
         private ProgressBar spinner;
         // Touch-draggable scroll handle overlay on frame, and layout listener keeping it synced.
         private HandleView handle;
+        private int lastHandlePos = Integer.MIN_VALUE, lastHandleRange = -1, lastHandleW = -1, lastHandleH = -1;
+        private boolean lastHandleDragging;
         private final View.OnLayoutChangeListener layoutListener;
 
         Driver(FrameLayout view, boolean horizontal, Host host, float density, View content, ViewGroup frame) {
@@ -353,22 +355,38 @@ final class Scrolling {
         }
 
         void updateHandle() {
-            boolean show = phoneHandleEnabled() && range() > 0;
+            int r = range();
+            boolean show = phoneHandleEnabled() && r > 0;
             if (!show) {
                 if (handle != null) {
                     handle.dragging = false;
-                    handle.setVisibility(View.GONE);
+                    if (handle.getVisibility() != View.GONE) handle.setVisibility(View.GONE);
+                    lastHandleRange = -1;
                 }
                 return;
             }
+            boolean created = false;
             if (handle == null) {
                 handle = new HandleView(view.getContext(), this);
                 frame.addView(handle, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 handle.bringToFront();
+                created = true;
             }
-            handle.setVisibility(View.VISIBLE);
-            handle.invalidate();
+            boolean shown = handle.getVisibility() == View.VISIBLE;
+            if (!shown) handle.setVisibility(View.VISIBLE);
+            int p = pos();
+            int w = view.getWidth();
+            int h = view.getHeight();
+            if (created || !shown || p != lastHandlePos || r != lastHandleRange
+                    || w != lastHandleW || h != lastHandleH || handle.dragging != lastHandleDragging) {
+                lastHandlePos = p;
+                lastHandleRange = r;
+                lastHandleW = w;
+                lastHandleH = h;
+                lastHandleDragging = handle.dragging;
+                handle.invalidate();
+            }
         }
 
         void detach() {
