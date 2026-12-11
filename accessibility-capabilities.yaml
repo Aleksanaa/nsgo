@@ -76,14 +76,17 @@ targets:
       live_regions: supported
       geometry_updates: supported
       notes: >
-        Exposes NsgoCanvasNode (NSAccessibilityElement) children at
+        Reconciles NsgoCanvasNode (NSAccessibilityElement) children in place by
+        NodeID (preserving VoiceOver focus across redraws and reorders) at
         setAccessibilityFrameInParentSpace: with role/subrole, label, help,
         identifier, min/max/value/valueDescription, tri-state checked, enabled,
-        selected, expanded, AXElementBusy, press/increment/decrement/cancel plus
+        selected, expanded, AXElementBusy, NSAccessibilityValueChangedNotification
+        on value/checked updates, press/increment/decrement/cancel plus
         NSAccessibilityCustomAction for scroll, live announcements via
         driver.CanvasLiveChanges, and VoiceOver focus via focusAccessibilityNode.
     verification:
       automated_tests:
+        - internal/driver/canvas_node_test.go
         - internal/platform/macos/canvasnode_test.go
         - internal/platform/macos/access_test.go
         - internal/platform/macos/accessibility_env_test.go
@@ -121,14 +124,16 @@ targets:
       live_regions: supported
       geometry_updates: supported
       notes: >
-        Exposes NsgoCanvasNode (UIAccessibilityElement) container elements at
-        setAccessibilityFrameInContainerSpace: with traits, label, hint,
+        Reconciles NsgoCanvasNode (UIAccessibilityElement) container elements in
+        place by NodeID (preserving VoiceOver focus across redraws and reorders)
+        at setAccessibilityFrameInContainerSpace: with traits, label, hint,
         identifier, spoken values/states via CanvasNodeViewProps, activate (with
         center-tap fallback), increment, decrement, scroll, and escape actions,
         live announcements via driver.CanvasLiveChanges, and VoiceOver focus via
         focusAccessibilityNode.
     verification:
       automated_tests:
+        - internal/driver/canvas_node_test.go
         - internal/platform/ios/canvasnode_test.go
         - internal/platform/ios/access_logic_test.go
         - internal/platform/ios/access_hint_test.go
@@ -250,9 +255,10 @@ targets:
         center-press fallback), ACTION_SCROLL_FORWARD/BACKWARD (increment/decrement/scroll),
         ACTION_SET_PROGRESS (API 24+), ACTION_DISMISS, ACTION_ACCESSIBILITY_FOCUS/CLEAR,
         live-region updates (TYPE_WINDOW_CONTENT_CHANGED + announceForAccessibility),
-        and programmatic focusPart. Included in prebuilt classes.dex since 0.6.0.
+        and programmatic focusPart with NodeID focus/hover reconciliation across redraws.
     verification:
       automated_tests:
+        - internal/driver/canvas_node_test.go
         - internal/platform/android/canvasnode_protocol_test.go
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
@@ -293,11 +299,14 @@ targets:
         AutomationId, BoundingRectangle, IsEnabled, Busy, LiveSetting/LiveRegionChanged
         (canvasLiveChanged), Invoke (with center-press fallback), Toggle,
         ExpandCollapse, SelectionItem, RangeValue (increment/decrement with Value),
-        and focusCanvasNode. Dedicated UIA patterns for CanvasActionScroll and
-        CanvasActionDismiss are not yet exposed on canvas child providers.
+        and focusCanvasNode with NodeID focus reconciliation across redraws,
+        reorders, removals, and deletion. Dedicated UIA patterns for
+        CanvasActionScroll and CanvasActionDismiss are not yet exposed on canvas
+        child providers.
       degraded_behavior: Activate, increment/decrement (RangeValue), toggle, expand/collapse, selection, live regions, bounds, and focus work natively in UIA; CanvasActionScroll and CanvasActionDismiss fall back to app keyboard shortcuts or pointer interaction without panicking.
     verification:
       automated_tests:
+        - internal/driver/canvas_node_test.go
         - internal/platform/windows/logic_test.go
         - internal/platform/windows/com_pinning_test.go
         - core/canvas_node_accessibility_test.go
@@ -335,15 +344,20 @@ targets:
       live_regions: supported
       geometry_updates: supported
       notes: >
-        Exposes NsgoView child accessible widgets implementing GtkAccessibleRange
-        at node bounds (setCanvasParts), propagating CanvasNodeViewProps states
-        and ranges, AT-SPI range updates (rangeSetCurrentValueCallback), keyboard
-        action routing on focused parts (Arrow increment/decrement, Return/Space
-        activate with center-press fallback, Escape dismiss, PageUp/PageDown
-        scroll), live announcements via gtk_accessible_announce, and programmatic
-        focus via focusCanvasPart (preserved across redraws).
+        Reconciles NsgoView child accessible widgets implementing
+        GtkAccessibleRange in place by NodeID and role at node bounds
+        (setCanvasParts), propagating CanvasNodeViewProps states and ranges,
+        AT-SPI range updates (rangeSetCurrentValueCallback), keyboard action
+        routing for both Tab/AT-SPI-focused and programmatically focused parts
+        (Arrow increment/decrement, Return/Space activate with center-press
+        fallback, Escape dismiss, PageUp/PageDown scroll), live announcements
+        via gtk_accessible_announce, and programmatic focus via focusCanvasPart
+        (preserved across redraws and reorders).
     verification:
       automated_tests:
+        - internal/driver/canvas_node_test.go
+        - internal/platform/linux/canvasnode_logic_test.go
+        - internal/platform/linux/access_native_test.go
         - core/canvas_node_accessibility_test.go
         - nsgotest/canvas_node_test.go
         - nsgotest/a11y_contract_test.go

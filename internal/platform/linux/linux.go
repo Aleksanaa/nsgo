@@ -2342,6 +2342,9 @@ func (w *window) delete(v *view) {
 	v.source.reset(driver.ImageSource{})
 	v.placeholder.reset(driver.ImageSource{})
 	w.dropWidget(v)
+	if w.focusedPartCanvas == v {
+		w.focusedPartCanvas, w.focusedPartID = nil, ""
+	}
 	if ch := canvases.Load(); ch != nil {
 		ch.releaseView(v)
 	}

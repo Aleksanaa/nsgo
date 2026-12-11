@@ -881,7 +881,13 @@ func uiaSetFocus(i *uiaIface) uintptr {
 	}
 	if v != nil {
 		if i.el.part > 0 {
-			i.el.w.axFocusView, i.el.w.axFocusPart = v.id, i.el.part
+			nodes := v.canvasNodes()
+			if i.el.part > len(nodes) {
+				return uiaElementGone
+			}
+			i.el.w.axFocusView = v.id
+			i.el.w.axFocusPart = i.el.part
+			i.el.w.axFocusNodeID = nodes[i.el.part-1].NodeID()
 			if uiaListening() {
 				uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&i.el.simple)), eventFocusChanged)
 			}
@@ -955,7 +961,7 @@ func uiaGetFocus(i *uiaIface, out *unsafe.Pointer) uintptr {
 			*out = unsafe.Pointer(&e.fragment)
 			return sOK
 		}
-		w.axFocusView, w.axFocusPart = 0, 0
+		w.clearCanvasFocus()
 	}
 	if v := w.focusedView(); v != nil {
 		e := w.element(v.id, 0)
@@ -1433,13 +1439,34 @@ func (w *window) structureChanged() {
 		uintptr(unsafe.Pointer(&id[0])), uintptr(len(id)))
 }
 
+func (w *window) clearCanvasFocus() {
+	w.axFocusView, w.axFocusPart, w.axFocusNodeID = 0, 0, ""
+}
+
+// reconcileCanvasFocus updates axFocusPart after a canvas redraw so UIA focus
+// follows the focused node across reorders and clears cleanly if it was removed.
+func (w *window) reconcileCanvasFocus(v *view, prevNodes []driver.CanvasNode) {
+	if w.axFocusView != v.id || w.axFocusPart <= 0 {
+		return
+	}
+	nextNodes := v.canvasNodes()
+	idx := driver.ResolveCanvasFocusIndex(prevNodes, nextNodes, w.axFocusPart-1, w.axFocusNodeID)
+	if idx < 0 {
+		w.clearCanvasFocus()
+		return
+	}
+	w.axFocusPart = idx + 1
+	w.axFocusNodeID = nextNodes[idx].NodeID()
+}
+
 // focusCanvasNode moves UI Automation focus to the CanvasNode named nodeID.
 func (w *window) focusCanvasNode(v *view, nodeID string) {
-	idx := driver.FindCanvasNode(v.canvasNodes(), nodeID)
+	nodes := v.canvasNodes()
+	idx := driver.FindCanvasNode(nodes, nodeID)
 	if idx < 0 {
 		return
 	}
-	w.axFocusView, w.axFocusPart = v.id, idx+1
+	w.axFocusView, w.axFocusPart, w.axFocusNodeID = v.id, idx+1, nodes[idx].NodeID()
 	if uiaListening() {
 		e := w.element(v.id, idx+1)
 		uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventFocusChanged)
@@ -1490,6 +1517,9 @@ func (v *view) canvasNodes() []driver.CanvasNode {
 
 // forgetElements disconnects the providers of a deleted view.
 func (w *window) forgetElements(v *view) {
+	if w.axFocusView == v.id {
+		w.clearCanvasFocus()
+	}
 	w.forgetParts(v.id, 0, len(v.canvasNodes()))
 }
 

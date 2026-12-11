@@ -110,5 +110,19 @@ On iPhone, NSGo maps its 13-point body size to the system's 17-point body size. 
 
 Custom-drawn `core.Canvas` controls expose semantic children to screen readers and `nsgotest` through `Drawing.Node(core.CanvasNode{...})`. Each node carries an `ID`, `Bounds`, `Role`, `Label`, `Hint`, numeric range (`Value`, `Min`, `Max`, `Step`) and `ValueText`, states (`Selected`, `Disabled`, `Expanded`, tri-state `Checked`, `Busy`), `Live` region, and `Actions`. Handle screen-reader actions on `core.Canvas.OnAccessibilityAction` and move focus programmatically with `Ref.SetAccessibilityFocusNode(id)`.
 
-- **Supported targets**: macOS, iOS, tvOS, Android, Linux, and the web expose full `CanvasNode` trees, actions, live regions, and focus. Windows exposes UI Automation child providers for roles, states, ranges, `Invoke`, `Toggle`, `ExpandCollapse`, `SelectionItem`, live regions, and focus (`CanvasActionScroll` and `CanvasActionDismiss` degrade to keyboard shortcuts or pointer interaction).
-- **Unsupported targets**: watchOS, HarmonyOS, mini programs, mini games, and TUI do not expose virtual `CanvasNode` children; on those targets, `Drawing.Nodes` and `Ref.SetAccessibilityFocusNode` act as safe no-ops while view-level canvas labels and visual drawing continue normally.
+## Target support
+
+| Target | Assistive technology | Standard views | `CanvasNode` |
+| --- | --- | --- | --- |
+| macOS | VoiceOver (`NSAccessibility`) | Supported | Supported |
+| iOS | VoiceOver (`UIAccessibility`) | Supported | Supported |
+| tvOS | VoiceOver (`UIAccessibility` + Focus Engine) | Supported | Supported |
+| Android | TalkBack (`AccessibilityNodeInfo` / `AccessibilityNodeProvider`) | Supported | Supported |
+| Windows | Narrator / NVDA (UI Automation) | Supported (standard UIA patterns; no custom-action menu) | Partial (`Invoke`, `RangeValue`, `Toggle`, `ExpandCollapse`, `SelectionItem`, live regions, focus; `CanvasActionScroll` / `CanvasActionDismiss` fall back to keyboard or pointer) |
+| Linux | Orca (GTK 4 `GtkAccessible` / AT-SPI) | Partial (no GTK grouping or custom-action menu) | Supported |
+| Web | VoiceOver / NVDA / JAWS (WAI-ARIA DOM) | Supported (standard keyboard actions; no custom-action menu) | Supported |
+| watchOS | VoiceOver (SwiftUI modifiers) | Partial (labels, hints, values, traits, Digital Crown; no live regions or programmatic focus) | Unsupported (no-op; canvas draws normally with view-level label/hint) |
+| HarmonyOS | HarmonyOS Screen Reader (ArkUI) | Partial (labels, hints, disabled/invalid, `Announce`; no roles, focus, or actions yet) | Unsupported (no-op; canvas draws normally with view-level label/hint) |
+| Mini programs | Host ARIA attributes | Partial (roles, labels, states, `aria-live`; no ranges, focus, or actions) | Unsupported (no-op; canvas draws normally with view-level ARIA) |
+| Mini games | None (canvas-only runtime) | Fallback (kept in engine/`nsgotest`; no host accessibility tree) | Unsupported (no-op; inspectable in `nsgotest`) |
+| TUI | Terminal emulator screen reader | Fallback (keyboard Tab focus supported; no OS accessibility tree) | Unsupported (empty cell box; inspectable in `nsgotest`) |

@@ -417,9 +417,10 @@ type window struct {
 	// pointerMode is where the window takes the pointer (windowpointer.go).
 	pointerMode driver.WindowPointerEvents
 	focused     bool
-	// axFocusView and axFocusPart hold the canvas node targeted by ItemAccessibilityFocus or UIA SetFocus.
-	axFocusView driver.NodeID
-	axFocusPart int
+	// axFocusView, axFocusPart, and axFocusNodeID hold the canvas node targeted by ItemAccessibilityFocus or UIA SetFocus.
+	axFocusView   driver.NodeID
+	axFocusPart   int
+	axFocusNodeID string
 	// anchor is the tray icon a panel last showed under, blurTray the one whose click last showed it, 0 for none, and anchorBounds, placement and align where core.Window.ShowAt last placed it, placement WindowPlaceDefault for nowhere. panelFramed keeps an explicit frame set by PanelOptions.Frame or SetWindowFrame(Move: true). noActivate keeps a panel from ever taking the focus.
 	anchor       uint32
 	blurTray     uint32
@@ -1967,10 +1968,10 @@ func (w *window) apply(b *driver.MountBatch) {
 				if it.Value != "" {
 					w.focusCanvasNode(v, it.Value)
 				} else if v.field != nil {
-					w.axFocusView, w.axFocusPart = 0, 0
+					w.clearCanvasFocus()
 					w.setFocus(v.field)
 				} else {
-					w.axFocusView, w.axFocusPart = 0, 0
+					w.clearCanvasFocus()
 					w.focusView(v)
 				}
 			}
@@ -2153,6 +2154,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			was := v.drawing
 			v.drawing = it.Drawing
 			v.canvasCache.setDrawing(nil)
+			w.reconcileCanvasFocus(v, prevNodes)
 			w.forgetParts(v.id, len(v.canvasNodes())+1, had)
 			w.uiaChanged(held)
 			w.canvasLiveChanged(v, prevNodes)

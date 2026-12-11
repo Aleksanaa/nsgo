@@ -4,6 +4,7 @@ package ios
 
 import (
 	"cmp"
+	"slices"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -51,80 +52,111 @@ func (v *view) canvasNodesEqual(nodes []driver.CanvasNode) bool {
 	return true
 }
 
-// setCanvasNodes makes v's drawing's nodes its accessibility elements and
-// announces live-region changes.
+// setCanvasNodes reconciles v's drawing's nodes as its accessibility elements
+// in place (so VoiceOver keeps focus across value, state, bounds, and sibling
+// updates) and announces live-region changes.
 func (v *view) setCanvasNodes(nodes []driver.CanvasNode) {
 	if v.canvasNodesEqual(nodes) {
 		return
 	}
+	prevEls := v.axNodes
 	var prev []driver.CanvasNode
-	if len(v.axNodes) > 0 {
-		prev = make([]driver.CanvasNode, 0, len(v.axNodes))
-		for _, el := range v.axNodes {
+	if len(prevEls) > 0 {
+		prev = make([]driver.CanvasNode, len(prevEls))
+		for i, el := range prevEls {
 			if an, ok := axNodes[el]; ok {
-				prev = append(prev, an.node)
+				prev[i] = an.node
 			}
 		}
 	}
-	v.releaseCanvasNodes()
 	if len(nodes) > 0 && canvasNodeClass == 0 {
 		registerCanvasNodes()
 	}
-	for _, n := range nodes {
+	matches := driver.MatchCanvasNodes(prev, nodes, nil)
+	reused := make([]bool, len(prevEls))
+	nextEls := make([]objc.ID, len(nodes))
+	for i, n := range nodes {
+		if j := matches[i]; j >= 0 {
+			el := prevEls[j]
+			reused[j] = true
+			if prev[j] != n {
+				applyCanvasNode(el, n)
+			}
+			axNodes[el] = axNode{v: v, node: n}
+			nextEls[i] = el
+			continue
+		}
 		el := objc.ID(canvasNodeClass).Send(sel("alloc")).Send(sel("initWithAccessibilityContainer:"), v.native)
-		el.Send(selSetIsAccessibilityElement, true)
-		el.Send(sel("setAccessibilityLabel:"), nsOrNil(n.Label))
-		el.Send(selSetAccessibilityHint, nsOrNil(n.Hint))
-		el.Send(selSetAccessibilityIdentifier, nsOrNil(cmp.Or(n.TestID, n.ID)))
-		vp := driver.CanvasNodeViewProps(n)
-		el.Send(selSetAccessibilityValue, nsOrNil(spokenValue(&vp)))
-		var t uint64
-		switch n.Role {
-		case driver.RoleButton, driver.RoleCheckbox, driver.RoleSwitch, driver.RoleRadio, driver.RoleTab,
-			driver.RoleMenuItem, driver.RoleMenuItemCheckbox, driver.RoleMenuItemRadio,
-			driver.RoleOption, driver.RoleTreeItem, driver.RoleCombobox:
-			t = traits["Button"]
-		case driver.RoleLink:
-			t = traits["Link"]
-		case driver.RoleHeader, driver.RoleColumnHeader, driver.RoleRowHeader:
-			t = traits["Header"]
-		case driver.RoleImage:
-			t = traits["Image"]
-		case driver.RoleText:
-			t = traits["StaticText"]
-		case driver.RoleAdjustable, driver.RoleSpinButton:
-			t = traits["Adjustable"]
-		case driver.RoleProgressBar:
-			t = traits["UpdatesFrequently"]
-		case driver.RoleSearchField:
-			t = traits["SearchField"]
-		}
-		actions := n.EffectiveActions()
-		if actions.Has(driver.CanvasActionIncrement) || actions.Has(driver.CanvasActionDecrement) {
-			t |= traits["Adjustable"]
-		}
-		if n.Selected {
-			t |= traits["Selected"]
-		}
-		if n.Disabled {
-			t |= traits["NotEnabled"]
-		}
-		if n.Busy {
-			t |= traits["UpdatesFrequently"]
-		}
-		el.Send(selSetAccessibilityTraits, t)
-		b := n.Bounds
-		el.Send(sel("setAccessibilityFrameInContainerSpace:"), apple.Rect(float64(b.Origin.X), float64(b.Origin.Y),
-			float64(b.Size.Width), float64(b.Size.Height)))
+		applyCanvasNode(el, n)
 		axNodes[el] = axNode{v: v, node: n}
-		v.axNodes = append(v.axNodes, el)
+		nextEls[i] = el
 	}
+	for j, el := range prevEls {
+		if !reused[j] {
+			delete(axNodes, el)
+			el.Send(selRelease)
+		}
+	}
+	v.axNodes = nextEls
 	// A canvas with named parts is their container, not an element.
 	v.native.Send(selSetIsAccessibilityElement, len(v.axNodes) == 0 && v.axElement)
-	v.native.Send(sel("setAccessibilityElements:"), nsArray(v.axNodes))
+	if !slices.Equal(prevEls, v.axNodes) {
+		if len(v.axNodes) == 0 {
+			v.native.Send(sel("setAccessibilityElements:"), objc.ID(0))
+		} else {
+			v.native.Send(sel("setAccessibilityElements:"), nsArray(v.axNodes))
+		}
+	}
 	for _, a := range driver.CanvasLiveChanges(prev, nodes) {
 		uiAccessibilityPost(announcement, apple.NSString(a.Text))
 	}
+}
+
+func applyCanvasNode(el objc.ID, n driver.CanvasNode) {
+	el.Send(selSetIsAccessibilityElement, true)
+	el.Send(sel("setAccessibilityLabel:"), nsOrNil(n.Label))
+	el.Send(selSetAccessibilityHint, nsOrNil(n.Hint))
+	el.Send(selSetAccessibilityIdentifier, nsOrNil(cmp.Or(n.TestID, n.ID)))
+	vp := driver.CanvasNodeViewProps(n)
+	el.Send(selSetAccessibilityValue, nsOrNil(spokenValue(&vp)))
+	var t uint64
+	switch n.Role {
+	case driver.RoleButton, driver.RoleCheckbox, driver.RoleSwitch, driver.RoleRadio, driver.RoleTab,
+		driver.RoleMenuItem, driver.RoleMenuItemCheckbox, driver.RoleMenuItemRadio,
+		driver.RoleOption, driver.RoleTreeItem, driver.RoleCombobox:
+		t = traits["Button"]
+	case driver.RoleLink:
+		t = traits["Link"]
+	case driver.RoleHeader, driver.RoleColumnHeader, driver.RoleRowHeader:
+		t = traits["Header"]
+	case driver.RoleImage:
+		t = traits["Image"]
+	case driver.RoleText:
+		t = traits["StaticText"]
+	case driver.RoleAdjustable, driver.RoleSpinButton:
+		t = traits["Adjustable"]
+	case driver.RoleProgressBar:
+		t = traits["UpdatesFrequently"]
+	case driver.RoleSearchField:
+		t = traits["SearchField"]
+	}
+	actions := n.EffectiveActions()
+	if actions.Has(driver.CanvasActionIncrement) || actions.Has(driver.CanvasActionDecrement) {
+		t |= traits["Adjustable"]
+	}
+	if n.Selected {
+		t |= traits["Selected"]
+	}
+	if n.Disabled {
+		t |= traits["NotEnabled"]
+	}
+	if n.Busy {
+		t |= traits["UpdatesFrequently"]
+	}
+	el.Send(selSetAccessibilityTraits, t)
+	b := n.Bounds
+	el.Send(sel("setAccessibilityFrameInContainerSpace:"), apple.Rect(float64(b.Origin.X), float64(b.Origin.Y),
+		float64(b.Size.Width), float64(b.Size.Height)))
 }
 
 // focusAccessibilityNode moves VoiceOver to the named CanvasNode, or to v when

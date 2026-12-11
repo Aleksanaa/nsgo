@@ -123,3 +123,62 @@ func TestCanvasLiveChangesAndLookup(t *testing.T) {
 		t.Fatalf("FindCanvasNode(missing) = %d, want -1", idx)
 	}
 }
+
+func TestMatchCanvasNodesAndFocusResolution(t *testing.T) {
+	prev := []CanvasNode{
+		{ID: "vol", Role: RoleAdjustable, Value: 40},
+		{TestID: "mute", Role: RoleCheckbox},
+		{Role: RoleButton, Label: "Unnamed"},
+	}
+	next := []CanvasNode{
+		{TestID: "mute", Role: RoleCheckbox, Checked: CheckedTrue},
+		{ID: "vol", Role: RoleAdjustable, Value: 50},
+		{Role: RoleButton, Label: "Unnamed updated"},
+		{ID: "added", Role: RoleStatus},
+	}
+
+	got := MatchCanvasNodes(prev, next, nil)
+	want := []int{1, 0, 2, -1}
+	if !slices.Equal(got, want) {
+		t.Fatalf("MatchCanvasNodes = %v, want %v", got, want)
+	}
+
+	// Role-compatibility filter rejects reuse when a node's role changes (GTK4).
+	roleChanged := []CanvasNode{
+		{ID: "vol", Role: RoleButton},
+		{TestID: "mute", Role: RoleCheckbox},
+	}
+	gotFiltered := MatchCanvasNodes(prev, roleChanged, func(a, b CanvasNode) bool {
+		return a.Role == b.Role
+	})
+	if !slices.Equal(gotFiltered, []int{-1, 1}) {
+		t.Fatalf("MatchCanvasNodes(role filter) = %v, want [-1 1]", gotFiltered)
+	}
+
+	// Duplicate IDs in next reuse the matching prev element at most once.
+	dupNext := []CanvasNode{
+		{ID: "vol", Role: RoleAdjustable},
+		{ID: "vol", Role: RoleAdjustable},
+	}
+	if gotDup := MatchCanvasNodes(prev, dupNext, nil); !slices.Equal(gotDup, []int{0, -1}) {
+		t.Fatalf("MatchCanvasNodes(dup) = %v, want [0 -1]", gotDup)
+	}
+
+	// Focus index follows named nodes across reorders and clears when removed.
+	if idx := ResolveCanvasFocusIndex(prev, next, 0, "vol"); idx != 1 {
+		t.Fatalf("ResolveCanvasFocusIndex(vol reordered) = %d, want 1", idx)
+	}
+	if idx := ResolveCanvasFocusIndex(prev, next, 0, ""); idx != 1 {
+		t.Fatalf("ResolveCanvasFocusIndex(inferred from prev[0]) = %d, want 1", idx)
+	}
+	if idx := ResolveCanvasFocusIndex(prev, []CanvasNode{{TestID: "mute"}}, 0, "vol"); idx != -1 {
+		t.Fatalf("ResolveCanvasFocusIndex(removed) = %d, want -1", idx)
+	}
+	// Unnamed node keeps index only while an unnamed node remains there.
+	if idx := ResolveCanvasFocusIndex(prev, next, 2, ""); idx != 2 {
+		t.Fatalf("ResolveCanvasFocusIndex(unnamed) = %d, want 2", idx)
+	}
+	if idx := ResolveCanvasFocusIndex(prev, []CanvasNode{{ID: "a"}, {ID: "b"}, {ID: "c"}}, 2, ""); idx != -1 {
+		t.Fatalf("ResolveCanvasFocusIndex(unnamed replaced by named) = %d, want -1", idx)
+	}
+}

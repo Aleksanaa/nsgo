@@ -291,7 +291,14 @@ class CanvasNode extends View {
         Part[] prev = this.parts;
         boolean changed = parts.length != prev.length;
         this.parts = parts;
-        if (focusedPart >= parts.length) focusedPart = -1;
+        int prevFocused = focusedPart;
+        focusedPart = reconcilePartIndex(prev, parts, prevFocused);
+        if (prevFocused >= 0 && focusedPart < 0) {
+            sendPartEvent(prevFocused, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED);
+        } else if (focusedPart >= 0 && focusedPart != prevFocused) {
+            sendPartEvent(focusedPart, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED);
+        }
+        hovered = reconcilePartIndex(prev, parts, hovered);
         if (changed) {
             setImportantForAccessibility(parts.length > 0 ? IMPORTANT_FOR_ACCESSIBILITY_YES
                     : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
@@ -299,6 +306,18 @@ class CanvasNode extends View {
         announceLiveParts(prev, parts);
         if (parts.length > 0) sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
         invalidate();
+    }
+
+    private static int reconcilePartIndex(Part[] prev, Part[] next, int prevIndex) {
+        if (prev == null || next == null || prevIndex < 0 || prevIndex >= prev.length) return -1;
+        String id = prev[prevIndex].nodeID();
+        if (!id.isEmpty()) {
+            for (int i = 0; i < next.length; i++) {
+                if (id.equals(next[i].nodeID())) return i;
+            }
+            return -1;
+        }
+        return prevIndex < next.length && next[prevIndex].nodeID().isEmpty() ? prevIndex : -1;
     }
 
     /** Writes the values of the bound nodes into the ops and redraws only the damaged area when safe. */

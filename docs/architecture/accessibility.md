@@ -72,8 +72,9 @@ Targets that cannot expose virtual `CanvasNode` children MUST never panic, hang,
 
 Every backend that supports `CanvasNode` (`macos`, `ios`, `tvos`, `android`, `windows`, `linux`, `web`) and headless `nsgotest` must uphold one shared semantic-tree contract, exercised deterministically by `nsgotest/a11y_contract_test.go` and `core/canvas_node_accessibility_test.go`:
 
-1. **Identity and programmatic focus (`TestCanvasNodeContractFocusTraversalAndConfinement`)**:
+1. **Identity, in-place reconciliation, and programmatic focus (`TestCanvasNodeContractFocusTraversalAndConfinement`, `TestMatchCanvasNodesAndFocusResolution`)**:
    - A node's stable identifier is `NodeID()` (`ID`, falling back to `TestID`).
+   - Backends reconcile native accessibility elements/widgets in place via `driver.MatchCanvasNodes` (matching named nodes by unique `NodeID` and unnamed nodes by index, preserving GTK4 role immutability on Linux) and track focus across reorders and removals via `driver.ResolveCanvasFocusIndex`, so assistive-technology focus survives redraws, value/state updates, bounds moves, and node reorders without dropping focus or leaking elements.
    - `Ref.SetAccessibilityFocusNode(id)` moves assistive-technology focus to the matching node and preserves it across redraws, value/state updates, and node reordering as long as a node with that `NodeID` stays present.
    - Empty `id` is a no-op that never clears existing focus; removing the focused node or unmounting the canvas clears focus cleanly; focusing an unknown `id` never focuses an unrelated node.
    - `SetAccessibilityFocusNode` obeys `Scope.Confine`: an unactivated confined subtree cannot steal accessibility focus, while user input inside the confined subtree permits focus movement.
@@ -96,8 +97,14 @@ Every backend that supports `CanvasNode` (`macos`, `ios`, `tvos`, `android`, `wi
 Run the automated contract and matrix suites locally:
 
 ```sh
-go tool nsgo test ./nsgotest -run 'TestCanvasNode' -- -race -count=1
+go tool nsgo test ./internal/driver ./nsgotest -run 'TestCanvasNode|TestMatchCanvasNodes|TestCanvasLive' -- -race -count=1
 go tool nsgo test ./internal/moduletest -run 'Test.*Capabilities' -- -count=1
+```
+
+On macOS, run the native `NSAccessibilityElement` and `NSWindow` accessibility-tree tests as well:
+
+```sh
+go tool nsgo test ./internal/platform/macos -run 'TestCanvasNode' -- -count=1
 ```
 
 ## Release-gate real screen-reader verification checklist

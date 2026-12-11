@@ -2002,8 +2002,43 @@ func TestCanvasNodeUIASpecAndFocus(t *testing.T) {
 	}
 
 	w.focusCanvasNode(v, "vol")
-	if w.axFocusView != 2 || w.axFocusPart != 1 || !vol.spec(v).focused {
-		t.Fatalf("focusCanvasNode did not focus part 1: view=%d part=%d", w.axFocusView, w.axFocusPart)
+	if w.axFocusView != 2 || w.axFocusPart != 1 || w.axFocusNodeID != "vol" || !vol.spec(v).focused {
+		t.Fatalf("focusCanvasNode did not focus part 1: view=%d part=%d id=%q", w.axFocusView, w.axFocusPart, w.axFocusNodeID)
+	}
+
+	// Reordering nodes keeps UIA focus on "vol" at its new 1-based part index (2).
+	reordered := &driver.Drawing{Nodes: []driver.CanvasNode{d.Nodes[1], d.Nodes[0], d.Nodes[2]}}
+	reordered.Nodes[1].Value = 60
+	reordered.Nodes[1].ValueText = "60%"
+	w.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCanvas, ID: 2, Drawing: reordered},
+	}})
+	if w.axFocusView != 2 || w.axFocusPart != 2 || w.axFocusNodeID != "vol" {
+		t.Fatalf("focus did not follow reordered vol: view=%d part=%d id=%q", w.axFocusView, w.axFocusPart, w.axFocusNodeID)
+	}
+	if !w.element(2, 2).spec(v).focused || w.element(2, 1).spec(v).focused {
+		t.Fatal("reordered UIA focused flags did not move from part 1 to part 2")
+	}
+
+	// Removing the focused node clears UIA focus even while other parts remain.
+	withoutVol := &driver.Drawing{Nodes: []driver.CanvasNode{d.Nodes[1], d.Nodes[2]}}
+	w.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCanvas, ID: 2, Drawing: withoutVol},
+	}})
+	if w.axFocusView != 0 || w.axFocusPart != 0 || w.axFocusNodeID != "" {
+		t.Fatalf("focus persisted after removing focused node: view=%d part=%d id=%q", w.axFocusView, w.axFocusPart, w.axFocusNodeID)
+	}
+
+	// Deleting the owning canvas clears UIA focus cleanly.
+	w.focusCanvasNode(v, "cb")
+	if w.axFocusView != 2 || w.axFocusPart != 1 {
+		t.Fatalf("focusCanvasNode(cb) = view=%d part=%d, want 2/1", w.axFocusView, w.axFocusPart)
+	}
+	w.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemDelete, ID: 2},
+	}})
+	if w.axFocusView != 0 || w.axFocusPart != 0 || w.axFocusNodeID != "" {
+		t.Fatalf("focus persisted after canvas deletion: view=%d part=%d id=%q", w.axFocusView, w.axFocusPart, w.axFocusNodeID)
 	}
 }
 

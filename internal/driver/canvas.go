@@ -796,6 +796,67 @@ func FindCanvasNode(nodes []CanvasNode, id string) int {
 	return -1
 }
 
+// MatchCanvasNodes maps each node in next to the index in prev whose native
+// accessibility element can be updated in place, or -1 when a new element is
+// needed. Named nodes match by unique NodeID; unnamed nodes match by index
+// when prev[i] is also unnamed. If canReuse is non-nil, a candidate match is
+// accepted only when canReuse(prev[j], next[i]) returns true.
+func MatchCanvasNodes(prev, next []CanvasNode, canReuse func(prev, next CanvasNode) bool) []int {
+	if len(next) == 0 {
+		return nil
+	}
+	matches := make([]int, len(next))
+	for i := range matches {
+		matches[i] = -1
+	}
+	if len(prev) == 0 {
+		return matches
+	}
+	var byID map[string]int
+	for i := range prev {
+		if id := prev[i].NodeID(); id != "" {
+			if byID == nil {
+				byID = make(map[string]int, len(prev))
+			}
+			if _, dup := byID[id]; !dup {
+				byID[id] = i
+			}
+		}
+	}
+	used := make([]bool, len(prev))
+	for i := range next {
+		cand := -1
+		if id := next[i].NodeID(); id != "" {
+			if j, ok := byID[id]; ok && !used[j] {
+				cand = j
+			}
+		} else if i < len(prev) && prev[i].NodeID() == "" && !used[i] {
+			cand = i
+		}
+		if cand >= 0 && (canReuse == nil || canReuse(prev[cand], next[i])) {
+			matches[i] = cand
+			used[cand] = true
+		}
+	}
+	return matches
+}
+
+// ResolveCanvasFocusIndex returns the index in next that retains accessibility
+// focus for a focused node previously at prevIndex with nodeID, or -1 if that
+// node is no longer present.
+func ResolveCanvasFocusIndex(prev, next []CanvasNode, prevIndex int, nodeID string) int {
+	if nodeID == "" && prevIndex >= 0 && prevIndex < len(prev) {
+		nodeID = prev[prevIndex].NodeID()
+	}
+	if nodeID != "" {
+		return FindCanvasNode(next, nodeID)
+	}
+	if prevIndex >= 0 && prevIndex < len(next) && next[prevIndex].NodeID() == "" {
+		return prevIndex
+	}
+	return -1
+}
+
 // CompositeOp is how drawing mixes with what the canvas holds, as the
 // web's globalCompositeOperation: Porter and Duff's operators, then the
 // blend modes.

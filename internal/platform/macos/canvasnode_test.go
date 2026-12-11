@@ -158,23 +158,131 @@ func testCanvasNodeAccessibility(t *testing.T) {
 		t.Error("feed scroll custom action returned false")
 	}
 
-	// Changing a node field must rebuild and apply the updated attributes.
+	// Changing a node field must update the existing NSAccessibilityElement in
+	// place (so VoiceOver keeps focus) and post NSAccessibilityValueChangedNotification.
+	type axNote struct {
+		element      objc.ID
+		name         string
+		announcement string
+		priority     int
+	}
+	var notes []axNote
+	origPost := axPost
+	realPost := origPost()
+	axPost = func() func(element, name, info objc.ID) {
+		return func(element, name, info objc.ID) {
+			n := axNote{element: element, name: apple.GoString(name)}
+			if info != 0 {
+				if msg := info.Send(sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityAnnouncementKey")); msg != 0 {
+					n.announcement = apple.GoString(msg)
+				}
+				if prio := info.Send(sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityPriorityKey")); prio != 0 {
+					n.priority = objc.Send[int](prio, sel("intValue"))
+				}
+			}
+			notes = append(notes, n)
+			realPost(element, name, info)
+		}
+	}
+	defer func() { axPost = origPost }()
+
 	updated := slices.Clone(nodes)
 	updated[0].Value = 50
 	updated[0].ValueText = "50%"
+	updated[0].Bounds = driver.Bounds{Origin: driver.Point{X: 25, Y: 15}, Size: driver.Size{Width: 140, Height: 30}}
+	// Remove scroll action from feed and verify custom actions clear in place.
+	updated[2].Actions = driver.CanvasActionDismiss
 	v.setCanvasNodes(updated)
 	if len(v.axNodes) != 4 {
 		t.Fatalf("got %d axNodes after update, want 4", len(v.axNodes))
 	}
-	if got := objc.Send[float64](v.axNodes[0].Send(sel("accessibilityValue")), sel("doubleValue")); got != 50 {
+	if !slices.Equal(v.axNodes, orig) {
+		t.Fatalf("in-place update replaced axNodes: got %v, want %v", v.axNodes, orig)
+	}
+	if got := objc.Send[float64](vol.Send(sel("accessibilityValue")), sel("doubleValue")); got != 50 {
 		t.Errorf("updated slider value = %v, want 50", got)
 	}
-	if got := apple.GoString(v.axNodes[0].Send(sel("accessibilityValueDescription"))); got != "50%" {
+	if got := apple.GoString(vol.Send(sel("accessibilityValueDescription"))); got != "50%" {
 		t.Errorf("updated slider value description = %q, want 50%%", got)
 	}
+	if got := objc.Send[apple.CGRect](vol, sel("accessibilityFrameInParentSpace")); got != apple.Rect(25, 15, 140, 30) {
+		t.Errorf("updated slider frame = %+v, want {25 15 140 30}", got)
+	}
+	if ca := feed.Send(sel("accessibilityCustomActions")); ca != 0 && objc.Send[uint](ca, sel("count")) != 0 {
+		t.Errorf("stale custom actions remained after removing CanvasActionScroll: count=%d", objc.Send[uint](ca, sel("count")))
+	}
+	valChangedName := apple.GoString(apple.Global(appKitPath, "NSAccessibilityValueChangedNotification"))
+	if len(notes) != 1 || notes[0].element != vol || notes[0].name != valChangedName {
+		t.Fatalf("value-change notifications = %+v, want single %s on vol", notes, valChangedName)
+	}
 
-	// Exercise focusAccessibilityNode (must not crash or fail).
+	// Reordering nodes must preserve element identity for every node.
+	notes = nil
+	reordered := []driver.CanvasNode{updated[1], updated[0], updated[2], updated[3]}
+	v.setCanvasNodes(reordered)
+	if v.axNodes[0] != orig[1] || v.axNodes[1] != orig[0] {
+		t.Fatalf("reorder did not preserve element identity: got %v, orig %v", v.axNodes, orig)
+	}
+	if len(notes) != 0 {
+		t.Fatalf("reorder with unchanged values emitted unexpected notifications: %+v", notes)
+	}
+
+	// Exercise focusAccessibilityNode: known ID posts layout+focus notifications, unknown ID is a no-op.
+	notes = nil
 	v.focusAccessibilityNode("vol")
+	layoutChangedName := apple.GoString(apple.Global(appKitPath, "NSAccessibilityLayoutChangedNotification"))
+	focusChangedName := apple.GoString(apple.Global(appKitPath, "NSAccessibilityFocusedUIElementChangedNotification"))
+	if len(notes) != 2 || notes[0].element != vol || notes[0].name != layoutChangedName ||
+		notes[1].element != vol || notes[1].name != focusChangedName {
+		t.Fatalf("focusAccessibilityNode(vol) notifications = %+v", notes)
+	}
+	notes = nil
+	v.focusAccessibilityNode("missing")
+	if len(notes) != 0 {
+		t.Fatalf("focusAccessibilityNode(missing) emitted notifications: %+v", notes)
+	}
+
+	// Removing a node releases it from axNodes and keeps remaining elements intact.
+	v.setCanvasNodes(reordered[:2])
+	if len(v.axNodes) != 2 {
+		t.Fatalf("got %d axNodes after shrink, want 2", len(v.axNodes))
+	}
+	if _, leaked := axNodes[orig[2]]; leaked {
+		t.Error("removed feed element leaked in axNodes")
+	}
+	if _, leaked := axNodes[orig[3]]; leaked {
+		t.Error("removed off element leaked in axNodes")
+	}
+
+	// Live regions: initial addition of live nodes is silent; subsequent changes announce polite (50) and assertive (90).
+	notes = nil
+	live0 := []driver.CanvasNode{
+		{ID: "score", Bounds: driver.Bounds{Size: driver.Size{Width: 80, Height: 20}}, Role: driver.RoleStatus, Label: "Score", ValueText: "10", Live: driver.LiveRegionPolite},
+		{ID: "alert", Bounds: driver.Bounds{Size: driver.Size{Width: 80, Height: 20}}, Role: driver.RoleAlert, Label: "Alert", ValueText: "OK", Live: driver.LiveRegionAssertive},
+	}
+	v.setCanvasNodes(live0)
+	announceName := apple.GoString(apple.Global(appKitPath, "NSAccessibilityAnnouncementRequestedNotification"))
+	for _, n := range notes {
+		if n.name == announceName {
+			t.Fatalf("initial mount of live nodes emitted announcement: %+v", n)
+		}
+	}
+	notes = nil
+	live1 := slices.Clone(live0)
+	live1[0].ValueText = "25"
+	live1[1].ValueText = "Low battery"
+	v.setCanvasNodes(live1)
+	var announcements []axNote
+	for _, n := range notes {
+		if n.name == announceName {
+			announcements = append(announcements, n)
+		}
+	}
+	if len(announcements) != 2 ||
+		announcements[0].announcement != "Score, 25" || announcements[0].priority != 50 ||
+		announcements[1].announcement != "Alert, Low battery" || announcements[1].priority != 90 {
+		t.Fatalf("live-region announcements = %+v", announcements)
+	}
 
 	// Wait for dispatched events to flush through engine.
 	eng.Close()
@@ -185,5 +293,94 @@ func testCanvasNodeAccessibility(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("reported actions = %v, want %v", got, want)
+	}
+}
+
+// TestCanvasNodeWindowTreeAndCenterPressFallback verifies that a mounted
+// canvas's CanvasNodes are discoverable through an NSWindow's accessibility
+// tree (accessibilityChildren) and that pressing a node without
+// EventAccessibilityAction falls back to a press at the node's updated center.
+func TestCanvasNodeWindowTreeAndCenterPressFallback(t *testing.T) {
+	onMain(func() { testCanvasNodeWindowTreeAndCenterPressFallback(t) })
+}
+
+func testCanvasNodeWindowTreeAndCenterPressFallback(t *testing.T) {
+	loadAppKit()
+	var presses []driver.Event
+	eng := engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{Event: func(_ uint32, e driver.Event) {
+		if e.Kind == driver.EventPress {
+			presses = append(presses, e)
+		}
+	}})
+	defer eng.Close()
+
+	window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
+	window.Send(sel("setReleasedWhenClosed:"), false)
+	defer window.Send(selRelease)
+
+	surfNative := objc.ID(classSurface).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 300, 200))
+	window.Send(sel("contentView")).Send(selAddSubview, surfNative)
+	defer surfNative.Send(selRelease)
+
+	s := &surface{native: surfNative, engine: eng, animator: driver.NewAnimator(func(driver.Event) {})}
+	canvasNative := objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 240, 120))
+	surfNative.Send(selAddSubview, canvasNative)
+
+	v := &view{id: 1, kind: driver.KindCanvas, surface: s, native: canvasNative, events: 1 << driver.EventPress}
+	s.views = []*view{nil, v}
+	views[canvasNative] = v
+	defer func() {
+		v.releaseCanvasNodes()
+		delete(views, canvasNative)
+		canvasNative.Send(selRelease)
+	}()
+
+	v.setCanvasNodes([]driver.CanvasNode{
+		{
+			ID:     "bar",
+			Bounds: driver.Bounds{Origin: driver.Point{X: 20, Y: 10}, Size: driver.Size{Width: 60, Height: 40}},
+			Role:   driver.RoleButton,
+			Label:  "Bar A",
+		},
+	})
+
+	// Discover the CanvasNode by walking the NSWindow accessibility tree as VoiceOver does.
+	el := findAX(window, axIs("AXButton", "Bar A"))
+	if el == 0 {
+		t.Fatal("CanvasNode Bar A was not found in NSWindow accessibility tree")
+	}
+	if !objc.Send[bool](el, sel("isAccessibilitySelectorAllowed:"), sel("accessibilityPerformPress")) {
+		t.Fatal("Bar A did not allow accessibilityPerformPress")
+	}
+	if !objc.Send[bool](el, sel("accessibilityPerformPress")) {
+		t.Fatal("Bar A center-press fallback returned false")
+	}
+
+	// Move Bounds and verify center-press hits the updated center on the preserved element.
+	v.setCanvasNodes([]driver.CanvasNode{
+		{
+			ID:     "bar",
+			Bounds: driver.Bounds{Origin: driver.Point{X: 100, Y: 40}, Size: driver.Size{Width: 80, Height: 20}},
+			Role:   driver.RoleButton,
+			Label:  "Bar A",
+		},
+	})
+	if got := findAX(window, axIs("AXButton", "Bar A")); got != el {
+		t.Fatalf("moved CanvasNode element = %#x, want preserved %#x", got, el)
+	}
+	if !objc.Send[bool](el, sel("accessibilityPerformPress")) {
+		t.Fatal("moved Bar A center-press fallback returned false")
+	}
+
+	eng.Close()
+	if len(presses) != 2 {
+		t.Fatalf("center-press fallback count = %d, want 2", len(presses))
+	}
+	wantPoints := []driver.Point{{X: 50, Y: 30}, {X: 140, Y: 50}}
+	for i, want := range wantPoints {
+		if presses[i].Point != want {
+			t.Errorf("press[%d] point = %+v, want %+v", i, presses[i].Point, want)
+		}
 	}
 }
