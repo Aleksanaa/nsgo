@@ -114,10 +114,14 @@ type Terminal struct {
 	clipboard *clipboardHost // guarded by mu
 	in        inputQueue
 
+	// rsMu guards rs so painting and EndUpdate run outside mu without racing
+	// renderHold or Close. Lock order when both are needed: rsMu before mu.
+	rsMu sync.Mutex
+	rs   *vt.RenderState
+
 	// mu guards the emulator, which the reader changes and views read.
 	mu      sync.Mutex
 	term    *vt.Terminal
-	rs      *vt.RenderState
 	keys    *vt.KeyEncoder
 	size    gridSize
 	events  events
@@ -791,6 +795,7 @@ func (t *Terminal) Close() error {
 	// no view or reader can reach it.
 	go func() {
 		<-t.done
+		t.rsMu.Lock()
 		t.mu.Lock()
 		if t.term != nil {
 			t.endSearch()
@@ -803,6 +808,7 @@ func (t *Terminal) Close() error {
 			t.term, t.rs = nil, nil
 		}
 		t.mu.Unlock()
+		t.rsMu.Unlock()
 		t.redraw()
 	}()
 	return err
@@ -899,10 +905,15 @@ func (t *Terminal) viewResize(s gridSize) {
 }
 
 // renderHold starts or ends a program's synchronized update; t.mu is held.
+// TryLock preserves the rsMu -> mu lock order: if a view is already painting
+// t.rs outside t.mu, t.rs already holds a valid pre-update snapshot.
 func (t *Terminal) renderHold(held bool) {
-	if held && t.rs != nil {
-		t.rs.Update(t.term)
+	if held {
 		t.heldSince = time.Now()
+		if t.rs != nil && t.rsMu.TryLock() {
+			t.rs.Update(t.term)
+			t.rsMu.Unlock()
+		}
 	}
 	t.held = held
 }
@@ -956,14 +967,27 @@ func unhex(c byte) (byte, bool) {
 	return 0, false
 }
 
+const (
+	defaultInputQueueChunks = 1024
+	defaultInputQueueBytes  = 256 << 10 // 256 KiB
+)
+
 // inputQueue writes what is typed to the program in order, from a
 // goroutine of its own: a program that does not read its input must not
-// block the reader, which answers its queries.
+// block the reader, which answers its queries. Its ring buffer is bounded by
+// chunk count and total bytes, dropping the oldest queued chunks under
+// backpressure so a stalled writer never leaks memory.
 type inputQueue struct {
-	mu     sync.Mutex
-	cond   *sync.Cond
-	queue  [][]byte
-	closed bool
+	mu        sync.Mutex
+	cond      *sync.Cond
+	buf       [][]byte
+	head      int
+	count     int
+	bytes     int
+	maxChunks int
+	maxBytes  int
+	dropped   uint64
+	closed    bool
 }
 
 func (q *inputQueue) init() {
@@ -972,11 +996,75 @@ func (q *inputQueue) init() {
 	}
 }
 
+func (q *inputQueue) maxChunksLimit() int {
+	if q.maxChunks > 0 {
+		return q.maxChunks
+	}
+	return defaultInputQueueChunks
+}
+
+func (q *inputQueue) maxBytesLimit() int {
+	if q.maxBytes > 0 {
+		return q.maxBytes
+	}
+	return defaultInputQueueBytes
+}
+
+func (q *inputQueue) grow() {
+	capLimit := q.maxChunksLimit()
+	newCap := len(q.buf) * 2
+	if newCap == 0 {
+		newCap = min(16, capLimit)
+	} else if newCap > capLimit {
+		newCap = capLimit
+	}
+	next := make([][]byte, newCap)
+	if q.count > 0 {
+		first := min(q.count, len(q.buf)-q.head)
+		copy(next, q.buf[q.head:q.head+first])
+		if rem := q.count - first; rem > 0 {
+			copy(next[first:], q.buf[:rem])
+		}
+	}
+	q.buf = next
+	q.head = 0
+}
+
+func (q *inputQueue) popLocked() []byte {
+	p := q.buf[q.head]
+	q.buf[q.head] = nil
+	q.head++
+	if q.head == len(q.buf) {
+		q.head = 0
+	}
+	q.count--
+	q.bytes -= len(p)
+	if q.count == 0 {
+		q.head = 0
+	}
+	return p
+}
+
 func (q *inputQueue) push(p []byte) {
+	if len(p) == 0 {
+		return
+	}
 	q.mu.Lock()
 	q.init()
 	if !q.closed {
-		q.queue = append(q.queue, p)
+		maxChunks := q.maxChunksLimit()
+		maxBytes := q.maxBytesLimit()
+		for q.count > 0 && (q.count >= maxChunks || q.bytes+len(p) > maxBytes) {
+			q.popLocked()
+			q.dropped++
+		}
+		if q.count == len(q.buf) {
+			q.grow()
+		}
+		tail := (q.head + q.count) % len(q.buf)
+		q.buf[tail] = p
+		q.count++
+		q.bytes += len(p)
 		q.cond.Signal()
 	}
 	q.mu.Unlock()
@@ -986,7 +1074,9 @@ func (q *inputQueue) close() {
 	q.mu.Lock()
 	q.init()
 	q.closed = true
-	q.queue = nil
+	clear(q.buf)
+	q.buf = nil
+	q.head, q.count, q.bytes = 0, 0, 0
 	q.cond.Broadcast()
 	q.mu.Unlock()
 }
@@ -995,19 +1085,14 @@ func (q *inputQueue) run(w io.Writer) {
 	for {
 		q.mu.Lock()
 		q.init()
-		for len(q.queue) == 0 && !q.closed {
+		for q.count == 0 && !q.closed {
 			q.cond.Wait()
 		}
 		if q.closed {
 			q.mu.Unlock()
 			return
 		}
-		p := q.queue[0]
-		q.queue[0] = nil
-		q.queue = q.queue[1:]
-		if len(q.queue) == 0 {
-			q.queue = q.queue[:0]
-		}
+		p := q.popLocked()
 		q.mu.Unlock()
 		if _, err := w.Write(p); err != nil {
 			q.close()

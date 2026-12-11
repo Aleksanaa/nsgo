@@ -21,10 +21,15 @@ const (
 	PaddingExtendAlways
 )
 
-func (f *frame) paddingRow(y, rows, cols int, cells []vt.Cell, styleOf func(vt.Cell, int) resolved, size core.Size) {
-	v, d := f.v, f.d
+type padRect struct {
+	x, y, w, h float32
+	c          core.Color
+}
+
+func (f *frame) paddingRow(dst []padRect, y, rows, cols int, cells []vt.Cell, styleOf func(vt.Cell, int) resolved, size core.Size) []padRect {
+	v := f.v
 	if v.p.PaddingColor == PaddingBackground || len(cells) == 0 {
-		return
+		return dst
 	}
 	cols = min(cols, len(cells))
 	bg := color(f.colors.Background)
@@ -49,7 +54,7 @@ func (f *frame) paddingRow(y, rows, cols int, cells []vt.Cell, styleOf func(vt.C
 	}
 	fill := func(c core.Color, x, y, w, h float32) {
 		if w > 0 && h > 0 && (!v.p.Transparent || c != bg) {
-			pixelRect(d, c, x, y, w, h, v.ratio)
+			dst = append(dst, padRect{x: x, y: y, w: w, h: h, c: c})
 		}
 	}
 	ry := v.padY + float32(y)*v.cellH
@@ -57,15 +62,15 @@ func (f *frame) paddingRow(y, rows, cols int, cells []vt.Cell, styleOf func(vt.C
 	rx := v.padX + float32(cols)*v.cellW
 	fill(cellColor(cols-1), rx, ry, float32(size.Width)-rx, v.cellH)
 	if y != 0 && y != rows-1 {
-		return
+		return dst
 	}
-	if v.p.PaddingColor != PaddingExtendAlways && !v.t.term.AltScreen() {
+	if v.p.PaddingColor != PaddingExtendAlways && !f.altScreen {
 		if f.rs.RowPrompt() != vt.NoPrompt {
-			return
+			return dst
 		}
 		for x, c := range cells[:cols] {
 			if c.Codepoint >= 0xe0b0 && c.Codepoint <= 0xe0b7 || cellColor(x) == bg {
-				return
+				return dst
 			}
 		}
 	}
@@ -85,6 +90,7 @@ func (f *frame) paddingRow(y, rows, cols int, cells []vt.Cell, styleOf func(vt.C
 			fill(cellColor(x), left, bottom, right-left, float32(size.Height)-bottom)
 		}
 	}
+	return dst
 }
 
 // Cell backgrounds and extended padding share the same pixel edges. Adjacent

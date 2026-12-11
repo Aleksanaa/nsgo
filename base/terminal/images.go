@@ -41,15 +41,68 @@ func (g graphic) crop(x, y, w, h float32) (graphic, bool) {
 	return g, true
 }
 
-// snapshotGraphics runs with Terminal.mu held, only when render state advances.
-func (v *view) snapshotGraphics() {
+type graphicsSnapshot struct {
+	placements   []vt.Placement
+	generations  map[uint32]uint64
+	rawImages    map[uint32]vt.Image
+	cellW, cellH int
+}
+
+// captureGraphicsLocked snapshots Kitty placements and any uncached raw image
+// bytes while Terminal.mu is held. Decoding and virtual placeholder scanning
+// run afterward in finishGraphics, outside Terminal.mu.
+func (v *view) captureGraphicsLocked() graphicsSnapshot {
 	t := v.t
+	var snap graphicsSnapshot
+	t.term.Placements(func(p vt.Placement) {
+		if !p.Virtual && !p.Visible {
+			return
+		}
+		snap.placements = append(snap.placements, p)
+	})
+	if len(snap.placements) == 0 {
+		return snap
+	}
+	snap.cellW, snap.cellH = t.size.cellW, t.size.cellH
+	snap.generations = make(map[uint32]uint64, len(snap.placements))
+	for _, p := range snap.placements {
+		if _, seen := snap.generations[p.ImageID]; seen {
+			continue
+		}
+		gen := t.term.ImageGeneration(p.ImageID)
+		snap.generations[p.ImageID] = gen
+		if gen == 0 {
+			continue
+		}
+		if cached, ok := v.imageCache[p.ImageID]; ok && cached.generation == gen {
+			continue
+		}
+		if img, ok := t.term.Image(p.ImageID); ok {
+			if snap.rawImages == nil {
+				snap.rawImages = make(map[uint32]vt.Image)
+			}
+			snap.rawImages[p.ImageID] = img
+		}
+	}
+	return snap
+}
+
+// finishGraphics decodes newly captured images, expands virtual placements from
+// the finalized render state, and rebuilds v.graphics outside Terminal.mu.
+func (v *view) finishGraphics(snap graphicsSnapshot, rs *vt.RenderState) {
+	// Drop pixel references from placements that disappeared, including the unused tail of the reused backing array.
+	clear(v.graphics)
+	v.graphics = v.graphics[:0]
+	if len(snap.placements) == 0 {
+		clear(v.imageCache)
+		return
+	}
 	if v.imageCache == nil {
 		v.imageCache = map[uint32]graphicImage{}
 	}
 	seen := map[uint32]bool{}
 	source := func(id uint32) (core.ImageSource, bool) {
-		gen := t.term.ImageGeneration(id)
+		gen := snap.generations[id]
 		if gen == 0 {
 			return core.ImageSource{}, false
 		}
@@ -58,7 +111,7 @@ func (v *view) snapshotGraphics() {
 		if ok && cached.generation == gen {
 			return cached.source, true
 		}
-		img, ok := t.term.Image(id)
+		img, ok := snap.rawImages[id]
 		if !ok {
 			return core.ImageSource{}, false
 		}
@@ -74,33 +127,26 @@ func (v *view) snapshotGraphics() {
 		v.imageCache[id] = graphicImage{gen, src}
 		return src, true
 	}
-	// Drop pixel references from placements that disappeared, including the unused tail of the reused backing array.
-	clear(v.graphics)
-	v.graphics = v.graphics[:0]
 	var virtual []vt.Placement
-	t.term.Placements(func(p vt.Placement) {
+	for _, p := range snap.placements {
 		if p.Virtual {
 			virtual = append(virtual, p)
-			return
-		}
-		if !p.Visible {
-			return
+			continue
 		}
 		src, ok := source(p.ImageID)
 		if !ok {
-			return
+			continue
 		}
-		xoff, yoff, w, h := placementGeometry(p, v.cellW, v.cellH, v.ratio, t.size.cellW, t.size.cellH)
+		xoff, yoff, w, h := placementGeometry(p, v.cellW, v.cellH, v.ratio, snap.cellW, snap.cellH)
 		v.graphics = append(v.graphics, graphic{source: src, imageID: p.ImageID, placementID: p.ID, z: p.Z,
 			sx: float32(p.SrcX), sy: float32(p.SrcY), sw: float32(p.SrcW), sh: float32(p.SrcH),
 			x: v.padX + float32(p.Col)*v.cellW + xoff,
 			y: v.padY + float32(p.Row)*v.cellH + yoff,
 			w: w, h: h})
-	})
+	}
 	// Sort before choosing a virtual target without an explicit placement ID.
 	slices.SortFunc(virtual, func(a, b vt.Placement) int { return cmpID(a.ID, b.ID) })
 	if len(virtual) > 0 {
-		rs := t.rs
 		rs.Rows()
 		for y := 0; rs.NextRow(); y++ {
 			var prev placeholder

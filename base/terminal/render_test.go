@@ -286,9 +286,9 @@ func TestTerminalPaddingPixels(t *testing.T) {
 			}
 			term.Feed([]byte(sequence))
 			app.WaitUntil(time.Second, func() bool {
-				term.mu.Lock()
-				defer term.mu.Unlock()
-				return term.rs.Colors().Background == rgb(th.Background)
+				term.rsMu.Lock()
+				defer term.rsMu.Unlock()
+				return term.rs != nil && term.rs.Colors().Background == rgb(th.Background)
 			})
 			app.Advance(30 * time.Millisecond)
 			img := app.Capture()

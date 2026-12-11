@@ -485,6 +485,8 @@ func TestTerminalSetCursorBlink(t *testing.T) {
 	term := protocolTerminal(t, Options{Cursor: CursorBlock, CursorBlink: false})
 	cursor := func() vt.Cursor {
 		t.Helper()
+		term.rsMu.Lock()
+		defer term.rsMu.Unlock()
 		term.mu.Lock()
 		defer term.mu.Unlock()
 		term.rs.Update(term.term)

@@ -320,10 +320,12 @@ func TestMirrorCursorStyle(t *testing.T) {
 		src.Feed([]byte(out))
 		f, _ := m.Frame()
 		dst.Feed(f)
+		dst.rsMu.Lock()
 		dst.mu.Lock()
 		dst.rs.Update(dst.term)
 		c := dst.rs.Cursor()
 		dst.mu.Unlock()
+		dst.rsMu.Unlock()
 		if c.Style != style || c.Blinking != blink {
 			t.Errorf("%s: the cursor is style %d, blinking %v; want %d, %v", label, c.Style, c.Blinking, style, blink)
 		}
