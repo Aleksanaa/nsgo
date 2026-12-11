@@ -140,18 +140,18 @@ func (s Select) Render(cx *core.Scope) core.Node {
 	if anchor == nil {
 		anchor = new(core.Ref)
 	}
+	panel := new(core.Ref)
+	st.focusBack(cx, anchor, panel)
 	width := core.NewSignal[core.Points](cx, -1)
 	focused := core.NewSignal(cx, false)
-	how, closedBy := openedByPress, Reason(0)
+	how := openedByPress
 	disabled := func() bool { return is(s.Disabled) }
 	// The report comes before the state, so OnOpen and OnClose follow it.
 	change := func(next bool, r Reason) {
 		if next && core.Untracked(cx, disabled) || core.Untracked(cx, st.open) == next {
 			return
 		}
-		if !next {
-			closedBy = r
-		}
+		st.asked = r
 		if s.OnOpenChange != nil {
 			s.OnOpenChange(next, r)
 		}
@@ -256,12 +256,6 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			if s.OnClose != nil {
 				s.OnClose()
 			}
-			// The keyboard goes back to the trigger, unless a press outside
-			// took it somewhere else.
-			if core.Untracked(cx, cx.Env().Desktop) && closedBy != ReasonPressOutside {
-				anchor.Focus()
-			}
-			closedBy = 0
 		}}
 	list := listParts{
 		frame: dropdownFrame{presentation: s.Presentation, placement: s.Placement, align: cmpAlign(s.Align), offset: s.Offset, margin: s.Margin,
@@ -302,7 +296,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			Children: []core.Node{s.ClearButton}}
 	}}
 	return core.View{Class: s.RootClass, Style: s.RootStyle, Invalid: s.Invalid, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Children: []core.Node{trigger, clear,
-		lb.keys(st.open, pick), closedKeys, typed, lb.present(cx, anchor, width, true, list, hooks)}}
+		lb.keys(st.open, pick), closedKeys, typed, lb.present(cx, anchor, panel, width, true, list, hooks)}}
 }
 
 // ownValue is the value a select starts with, nil for none.

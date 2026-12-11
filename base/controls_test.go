@@ -1,6 +1,7 @@
 package base_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -271,5 +272,99 @@ func TestRadioLabelAndHintFuncsUpdateInPlace(t *testing.T) {
 	v := app.Find("id:radio")
 	if v.ID != before || v.Props.Label != "Plan B" || v.Props.Hint != "Updated hint" {
 		t.Fatalf("radio after update = %+v on %v, want updated props on %v", v.Props, v.ID, before)
+	}
+}
+
+func TestColorFieldRejectsNonFiniteHSBAndKeepsAreaThumbFinite(t *testing.T) {
+	initial := core.Color(0x336699ff)
+	var current *core.Signal[core.Color]
+	changes := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		current = core.NewSignal(cx, initial)
+		return base.ColorPicker{
+			Value: current.Get,
+			OnChange: func(c core.Color, _ string) {
+				changes++
+				current.Set(c)
+			},
+			Children: []core.Node{
+				base.ColorArea{
+					TestID:     "area",
+					Style:      core.Style{Width: core.Pt(100), Height: core.Pt(100)},
+					ThumbStyle: core.Style{Width: core.Pt(10), Height: core.Pt(10)},
+					Label:      "Color area",
+				},
+				base.ColorField{
+					TestID: "field",
+					Format: base.ColorFormatHSB,
+					Style:  core.Style{Width: core.Pt(180), Height: core.Pt(28)},
+				},
+			},
+		}
+	}, nsgotest.Size(300, 300), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Settle()
+
+	prevText := app.Find("id:field").Text
+	prevThumb := app.Find("label:Color area").Frame.Origin
+	for _, bad := range []string{
+		"hsb(nan 50% 50%)",
+		"hsb(inf 50% 50%)",
+		"hsb(10 nan 50)",
+		"hsb(10 50 50 / nan)",
+	} {
+		app.Clear("id:field")
+		app.Type("id:field", bad)
+		app.Submit("id:field")
+		if got := current.Get(); got != initial {
+			t.Fatalf("%q changed color to %#x, want %#x", bad, uint32(got), uint32(initial))
+		}
+		if got := app.Find("id:field").Text; got != prevText {
+			t.Fatalf("%q left field showing %q, want %q", bad, got, prevText)
+		}
+		thumb := app.Find("label:Color area")
+		x, y := float64(thumb.Frame.Origin.X), float64(thumb.Frame.Origin.Y)
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.IsNaN(y) || math.IsInf(y, 0) || thumb.Frame.Origin != prevThumb {
+			t.Fatalf("%q moved ColorArea thumb to %v, want finite %v", bad, thumb.Frame.Origin, prevThumb)
+		}
+		if now := float64(thumb.Props.Value.Now); math.IsNaN(now) || math.IsInf(now, 0) {
+			t.Fatalf("%q produced non-finite ColorArea accessibility value %v", bad, now)
+		}
+	}
+	if changes != 0 {
+		t.Fatalf("OnChange ran %d times on non-finite HSB inputs, want 0", changes)
+	}
+}
+
+func TestNumberInputStepperFocusesFieldWithHardwareKeyboard(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		env       core.Environment
+		wantFocus bool
+	}{
+		{"tablet with hardware keyboard", core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, HardwareKeyboard: true}, true},
+		{"phone with hardware keyboard", core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, HardwareKeyboard: true}, true},
+		{"iOS on Mac idiom", core.Environment{OS: core.OSIOS, Idiom: core.IdiomMac}, true},
+		{"phone without hardware keyboard", core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := 5.0
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				v := core.NewSignal(cx, &start)
+				return base.NumberInput{
+					Label:           "Count",
+					Value:           v.Get,
+					OnChange:        v.Set,
+					IncrementLabel:  "Increase",
+					DecrementLabel:  "Decrease",
+					IncrementButton: core.Text{Content: "+"},
+					DecrementButton: core.Text{Content: "-"},
+					Style:           core.Style{Width: core.Pt(160), Height: core.Pt(28)},
+				}
+			}, nsgotest.Environment(tc.env))
+			app.Press("label:Increase")
+			if got := app.Find("role:spinbutton Count").Focused; got != tc.wantFocus {
+				t.Fatalf("after stepper press: focused=%v, want %v", got, tc.wantFocus)
+			}
+		})
 	}
 }

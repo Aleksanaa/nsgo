@@ -69,6 +69,7 @@ type pan struct {
 	v          *view
 	start      driver.Point // where the pointer went down, in client points
 	active     bool
+	pointer    driver.PointerKind
 	last       driver.Point // the last translation reported
 	lastPage   driver.Point // the last pointer position in client points
 	lastScreen driver.Point // the last pointer position in desktop screen points
@@ -137,7 +138,7 @@ func (w *window) gestureView(p driver.Point, kind driver.EventKind) *view {
 }
 
 // panDown starts following a drag at p, if a view there follows pans or drags files out.
-func (w *window) panDown(p driver.Point) {
+func (w *window) panDown(p driver.Point, pointer driver.PointerKind) {
 	w.pan = nil
 	root := w.view(w.root)
 	if root == nil {
@@ -147,7 +148,7 @@ func (w *window) panDown(p driver.Point) {
 	if v == nil {
 		return
 	}
-	w.pan = &pan{v: v, start: p, lastTime: time.Now(), activation: v.props.PanActivation}
+	w.pan = &pan{v: v, start: p, pointer: pointer, lastTime: time.Now(), activation: v.props.PanActivation}
 	setCapture.Call(w.hwnd)
 }
 
@@ -192,7 +193,7 @@ func (w *window) panMove(p driver.Point) {
 			screen := w.screenPoint(p)
 			g.last, g.lastTime, g.lastPage, g.lastScreen = d, now, p, screen
 			w.pressCancel() // the pan took the press
-			w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen})
+			w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, PointerKind: g.pointer})
 		case -1:
 			w.endPan()
 		}
@@ -205,7 +206,7 @@ func (w *window) panMove(p driver.Point) {
 	screen := w.screenPoint(p)
 	g.last, g.lastTime = d, now
 	g.lastPage, g.lastScreen = p, screen
-	w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureChanged, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, Velocity: g.velocity})
+	w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureChanged, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, Velocity: g.velocity, PointerKind: g.pointer})
 }
 
 // panUp ends the drag at p and reports whether an active pan took it,
@@ -225,7 +226,7 @@ func (w *window) panUp(p driver.Point) bool {
 		velocity = driver.Point{} // the pointer stopped before it let go
 	}
 	screen := w.screenPoint(p)
-	w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, Velocity: velocity})
+	w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, Velocity: velocity, PointerKind: g.pointer})
 	return true
 }
 
@@ -237,7 +238,7 @@ func (w *window) panLost() {
 	}
 	w.pan = nil
 	if g.active && !g.v.deleted {
-		w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureCancelled, Point: g.last, Position: g.v.local(g.lastPage), PagePosition: g.lastPage, ScreenPosition: g.lastScreen})
+		w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureCancelled, Point: g.last, Position: g.v.local(g.lastPage), PagePosition: g.lastPage, ScreenPosition: g.lastScreen, PointerKind: g.pointer})
 	}
 }
 

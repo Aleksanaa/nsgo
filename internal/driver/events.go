@@ -58,7 +58,7 @@ const (
 	// view's, with the Modifiers held.
 	EventContextMenu
 	// EventPan follows an active pan: its phase (Phase), translation
-	// (Point) and velocity (Velocity).
+	// (Point), velocity (Velocity) and initiating device (PointerKind).
 	EventPan
 	// EventPinch and EventRotation follow a pinch's scale and a rotation's
 	// angle in radians (Value) with their phase (Phase) and velocity
@@ -456,6 +456,8 @@ type Event struct {
 	Phase    GesturePhase
 	Velocity Point
 	Value    float32
+	// PointerKind is the kind of pointing device that started a pan (EventPan).
+	PointerKind PointerKind
 	// Position, PagePosition and ScreenPosition are the current point of a
 	// pan in its view, page and desktop screen coordinates (primary screen's
 	// top left, y growing down, matching WindowFrame). Point remains the
@@ -635,6 +637,22 @@ const (
 	// GestureCancelled is the last report of one the system took away,
 	// such as by a scroll view or an incoming call.
 	GestureCancelled
+)
+
+// PointerKind is the kind of pointing device that started a gesture.
+type PointerKind uint8
+
+const (
+	// PointerUnknown means the platform did not report the kind of device.
+	PointerUnknown PointerKind = iota
+	// PointerMouse is a mouse button drag.
+	PointerMouse
+	// PointerTouch is a finger on a touchscreen.
+	PointerTouch
+	// PointerPen is a stylus or pen.
+	PointerPen
+	// PointerTouchpad is a trackpad or touchpad gesture.
+	PointerTouchpad
 )
 
 // PanActivation decides on the main thread when a drag on a view becomes

@@ -3312,7 +3312,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				return 0
 			}
 			w.pressDown(at)
-			w.panDown(at)
+			w.panDown(at, mousePointerKind())
 		}
 	case wmRButtonUp:
 		w.held = wParam & 0xffff

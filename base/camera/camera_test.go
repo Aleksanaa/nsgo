@@ -344,3 +344,39 @@ func TestStateZoomLimitsAndCanZoom(t *testing.T) {
 		t.Fatalf("CanZoomOut at min zoom %v = true, want false (history=%v)", state.Zoom(), canOut)
 	}
 }
+
+func TestViewPanInertiaFollowsInputNotIdiom(t *testing.T) {
+	var state State
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return View{
+			TestID:  "plane",
+			State:   &state,
+			Style:   core.Style{Width: core.Pt(900), Height: core.Pt(700)},
+			Content: core.View{TestID: "board", Style: core.Style{Width: core.Pt(1200), Height: core.Pt(800)}},
+		}
+	}, nsgotest.Size(900, 700), nsgotest.Environment(driver.Environment{Idiom: driver.IdiomDesktop, OS: driver.OSWindows}))
+	app.Settle()
+
+	// A mouse-started pan on a desktop idiom stops where released (no glide).
+	xBeforeMouse, _, _ := state.Camera()
+	app.Drag("id:plane-pointer", driver.Point{X: 80, Y: 0})
+	xAfterMouse, _, _ := state.Camera()
+	if !near(xAfterMouse-xBeforeMouse, 80) {
+		t.Fatalf("mouse pan moved camera by %v, want exact 80 without glide", xAfterMouse-xBeforeMouse)
+	}
+	app.Advance(time.Second)
+	if xSettled, _, _ := state.Camera(); !near(xSettled, xAfterMouse) {
+		t.Fatalf("mouse pan drifted after release from %v to %v", xAfterMouse, xSettled)
+	}
+
+	// A touch-started pan on the same desktop idiom (touchscreen laptop) glides after release.
+	x0, _, _ := state.Camera()
+	f := app.Touch("id:plane-pointer", driver.Point{X: 200, Y: 200})
+	f.Move(driver.Point{X: 230, Y: 200})
+	f.Move(driver.Point{X: 280, Y: 200})
+	f.Lift()
+	xAfterTouch, _, _ := state.Camera()
+	if xAfterTouch <= x0+100 {
+		t.Fatalf("touch pan on desktop did not project glide: start=%v after=%v (expected glide past +80)", x0, xAfterTouch)
+	}
+}

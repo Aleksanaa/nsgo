@@ -31,6 +31,8 @@ type Event struct {
 	Phase    core.GesturePhase
 	Velocity core.Point
 	Value    float32
+	// PointerKind is the kind of pointing device that started a pan (EventPan).
+	PointerKind core.PointerKind
 	// Position, PagePosition and ScreenPosition are the current point of a
 	// pan in its view, page and desktop screen coordinates. Point remains
 	// the pan's translation.
@@ -118,6 +120,7 @@ func (e Event) driverEvent() driver.Event {
 		Phase:          e.Phase,
 		Velocity:       e.Velocity,
 		Value:          e.Value,
+		PointerKind:    e.PointerKind,
 		Position:       e.Position,
 		PagePosition:   e.PagePosition,
 		ScreenPosition: e.ScreenPosition,

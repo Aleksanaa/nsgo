@@ -60,6 +60,48 @@ func TestParseColorText(t *testing.T) {
 	if _, ok := parseColorText(m, "nonsense"); ok {
 		t.Error("nonsense parsed")
 	}
+	for _, bad := range []string{
+		"hsb(nan 50% 50%)",
+		"hsb(inf 50% 50%)",
+		"hsb(-inf 50% 50%)",
+		"hsb(Infinity 50% 50%)",
+		"hsb(10 nan 50)",
+		"hsb(10 50 nan)",
+		"hsb(10 50 50 / nan)",
+		"hsb(10 50 50 / inf)",
+	} {
+		got, ok := parseColorText(m, bad)
+		if ok {
+			t.Errorf("parseColorText(%q) parsed as %+v, want ok=false", bad, got)
+		}
+		if got != m {
+			t.Errorf("parseColorText(%q) mutated model from %+v to %+v", bad, m, got)
+		}
+	}
+}
+
+func TestColorModelIgnoresNonFiniteTriplesAndChannels(t *testing.T) {
+	initial := colorModelOf(0x336699ff)
+	badValues := []float64{math.NaN(), math.Inf(1), math.Inf(-1)}
+	for _, space := range []ColorSpace{ColorHSB, ColorHSL, ColorRGB, ColorOKLCH} {
+		for _, bad := range badValues {
+			for idx := range 3 {
+				triple := initial.triple(space)
+				triple[idx] = bad
+				if got := initial.withTriple(space, triple); got != initial {
+					t.Errorf("withTriple(space=%d, idx=%d, bad=%v) = %+v, want unchanged %+v", space, idx, bad, got, initial)
+				}
+			}
+		}
+	}
+	for _, bad := range badValues {
+		if got := initial.withChannel(ColorHSB, ChannelHue, bad); got != initial {
+			t.Errorf("withChannel(Hue, %v) = %+v, want unchanged", bad, got)
+		}
+		if got := initial.withChannel(ColorHSB, ChannelAlpha, bad); got != initial {
+			t.Errorf("withChannel(Alpha, %v) = %+v, want unchanged", bad, got)
+		}
+	}
 }
 
 func TestOKLCHPastSRGBKeepsItsLightnessAndHue(t *testing.T) {

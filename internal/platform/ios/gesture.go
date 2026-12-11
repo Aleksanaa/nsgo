@@ -32,6 +32,7 @@ type panGate struct {
 	screen   driver.Point
 	velocity driver.Point
 	time     float64
+	pointer  driver.PointerKind
 	active   bool // GestureBegan was delivered and no terminal phase has followed
 	// scroll is the scroll view a handing off pan's finger went down in,
 	// retained, and offset how far it was from its top; consuming is set
@@ -51,6 +52,7 @@ var (
 var (
 	selState, selSetState = sel("state"), sel("setState:")
 	selTimestamp          = sel("timestamp")
+	selType               = sel("type")
 	selView               = sel("view")
 	selPanAction          = sel("nsgoPan:")
 	selPinchAction        = sel("nsgoPinch:")
@@ -356,6 +358,7 @@ func (g *panGate) report(phase driver.GesturePhase, velocity driver.Point) {
 		PagePosition:   g.page,
 		ScreenPosition: g.screen,
 		Velocity:       velocity,
+		PointerKind:    g.pointer,
 	})
 }
 
@@ -383,6 +386,7 @@ func gateBegan(self objc.ID, _ objc.SEL, touches, _ objc.ID) {
 	}
 	touch := touches.Send(selAnyObject)
 	g.finger = touch.Send(sel("retain"))
+	g.pointer = touchPointerKind(objc.Send[int](touch, selType))
 	g.start = objc.Send[apple.CGPoint](touch, selLocationInView, objc.ID(0))
 	g.at, g.local, g.page, g.screen, g.velocity = driver.Point{}, driver.Point{}, driver.Point{}, driver.Point{}, driver.Point{}
 	g.active = false
@@ -531,4 +535,20 @@ func wheeled(self objc.ID, _ objc.SEL, r objc.ID) {
 		return
 	}
 	v.report(ev)
+}
+
+// touchPointerKind maps UIKit's UITouchType to driver.PointerKind.
+func touchPointerKind(kind int) driver.PointerKind {
+	switch kind {
+	case 0: // UITouchTypeDirect
+		return driver.PointerTouch
+	case 1: // UITouchTypeIndirect
+		return driver.PointerTouchpad
+	case 2: // UITouchTypePencil
+		return driver.PointerPen
+	case 3: // UITouchTypeIndirectPointer
+		return driver.PointerMouse
+	default:
+		return driver.PointerTouch
+	}
 }

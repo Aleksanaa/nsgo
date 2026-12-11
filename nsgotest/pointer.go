@@ -40,8 +40,9 @@ type finger struct {
 	pressed         bool    // press heard PressDown
 	cancelled       bool    // it moved away from press
 	mode            dragMode
-	view            *View                   // the pan's or scroll view's
-	id              int                     // its Touch.ID: 0 for Drag's, as a mouse's
+	view            *View // the pan's or scroll view's
+	id              int   // its Touch.ID: 0 for Drag's, as a mouse's
+	pointer         driver.PointerKind
 	t0              time.Duration           // when it went down, which reports count from
 	downAt          time.Time               // when it went down, on the clock
 	from            driver.Point            // the scroll view's offset when it took the drag
@@ -114,7 +115,7 @@ func (a *App) drag(v *View, start driver.Point, path []driver.Point) {
 		return
 	}
 	a.inputBy(driver.ModalityPointer)
-	f := &finger{start: start, at: start, last: start, reporting: a.listensToTouches(), downAt: a.Clock.Now()}
+	f := &finger{start: start, at: start, last: start, reporting: a.listensToTouches(), pointer: a.defaultPanPointer(), downAt: a.Clock.Now()}
 	for p := a.viewAt(start, func(*View) bool { return true }); p != nil; p = p.Parent {
 		f.chain = append(f.chain, p)
 	}
@@ -179,7 +180,7 @@ func (a *App) Touch(selector string, at driver.Point) *Finger {
 	start := v.pagePoint(at)
 	a.inputBy(driver.ModalityPointer)
 	a.nextFingerID++
-	f := &finger{start: start, at: start, last: start, reporting: a.listensToTouches(), id: a.nextFingerID, downAt: a.Clock.Now(),
+	f := &finger{start: start, at: start, last: start, reporting: a.listensToTouches(), id: a.nextFingerID, pointer: driver.PointerTouch, downAt: a.Clock.Now(),
 		t0: a.Clock.Now().Sub(a.start)}
 	for p := a.viewAt(start, func(*View) bool { return true }); p != nil; p = p.Parent {
 		f.chain = append(f.chain, p)
@@ -449,6 +450,21 @@ func (a *App) screenPoint(page driver.Point) driver.Point {
 	return page
 }
 
+func (a *App) defaultPanPointer() driver.PointerKind {
+	if a.env != nil {
+		if a.env.Pointer == driver.PointerFine {
+			return driver.PointerMouse
+		}
+		if a.env.Pointer == driver.PointerCoarse {
+			return driver.PointerTouch
+		}
+		if a.env.Idiom == driver.IdiomDesktop || a.env.Idiom == driver.IdiomMac {
+			return driver.PointerMouse
+		}
+	}
+	return driver.PointerTouch
+}
+
 func (a *App) pan(f *finger, phase driver.GesturePhase, t driver.Point) {
 	ev := driver.Event{
 		Kind:           driver.EventPan,
@@ -459,6 +475,7 @@ func (a *App) pan(f *finger, phase driver.GesturePhase, t driver.Point) {
 		PagePosition:   f.at,
 		ScreenPosition: a.screenPoint(f.at),
 		Velocity:       f.velocity(a.frameInterval()),
+		PointerKind:    f.pointer,
 	}
 	// A platform moves bound values before it reports the move.
 	a.anim.Gesture(&ev)

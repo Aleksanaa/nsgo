@@ -517,8 +517,8 @@ func (v *view) pointerLayer(content core.Node) core.Node {
 				v.panning.Set(false)
 				v.s.cam.x, v.s.cam.y = float64(e.Values.X), float64(e.Values.Y)
 				v.going.Set(v.s.cam)
-				// A finger let go glides on; a mouse stops where it is.
-				if !core.Untracked(v.cx, v.cx.Env().Desktop) {
+				// A finger or touchpad pan let go glides on; a mouse or pen stops where it is.
+				if e.Phase == core.GestureEnded && (e.Pointer == core.PointerTouch || e.Pointer == core.PointerTouchpad) {
 					v.glide(float64(e.Velocity.X), float64(e.Velocity.Y))
 				}
 			}

@@ -477,8 +477,8 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 	env := cx.Env()
 	// The step buttons and the scrub handle look invalid with the field, which alone reports it.
 	invalidPart := func() core.PartStates { return core.PartStates{Invalid: is(n.Invalid)} }
-	// The buttons step the field and never take the focus; on desktops a
-	// press moves it to the field. Screen readers step the field itself.
+	// The buttons step the field and never take the focus; with a hardware
+	// keyboard a press moves it to the field. Screen readers step the field itself.
 	button := func(up bool, label, class string, style core.Style, content core.Node) core.Node {
 		var children []core.Node
 		if content != nil {
@@ -499,7 +499,7 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 			},
 			OnPress: func(core.PressEvent) {
 				c.nudge(up, 1)
-				if env.Desktop() && !focused.GetUntracked() {
+				if core.Untracked(cx, env.HardwareKeyboard) && !focused.GetUntracked() {
 					field.Focus()
 				}
 			}}

@@ -68,6 +68,7 @@ type pan struct {
 	start      driver.Point
 	active     bool
 	failed     bool
+	pointer    driver.PointerKind
 	last       driver.Point
 	lastPage   driver.Point
 	lastScreen driver.Point
@@ -267,7 +268,7 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 	if w.beginWindowDrag(button, device, at) {
 		w.pressConsumed = true
 	}
-	w.panDown(at)
+	w.panDown(at, panPointerKind(touch, device))
 	if button == 1 && !w.pressConsumed {
 		w.startLongPress(at)
 	}
@@ -419,7 +420,7 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 		g.active = true
 		g.lastPage = now
 		g.lastScreen = screen
-		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen})
+		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, PointerKind: g.pointer})
 	} else {
 		screen = w.panScreenPoint(now, gesture)
 	}
@@ -431,7 +432,7 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 	g.last, g.lastTime, g.velocity = now, time.Now(), velocity
 	g.lastPage = now
 	g.lastScreen = screen
-	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureChanged, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Velocity: velocity})
+	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureChanged, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Velocity: velocity, PointerKind: g.pointer})
 }
 
 func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
@@ -466,9 +467,9 @@ func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
 	screen := w.panScreenPoint(now, gesture)
 	if !g.active {
 		g.active = true
-		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen})
+		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, PointerKind: g.pointer})
 	}
-	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Velocity: g.velocity})
+	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Velocity: g.velocity, PointerKind: g.pointer})
 }
 
 // cancelPan cancels an in-progress pan when the window loses focus, reporting
@@ -488,6 +489,7 @@ func (w *window) cancelPan() {
 		Position:       g.v.local(g.lastPage),
 		PagePosition:   g.lastPage,
 		ScreenPosition: g.lastScreen,
+		PointerKind:    g.pointer,
 	})
 }
 
@@ -901,8 +903,18 @@ func (w *window) hitEvent(p driver.Point, kind driver.EventKind) *view {
 	return hit(root, p, func(v *view) bool { return v.events.Has(kind) })
 }
 
+func panPointerKind(touch bool, device uintptr) driver.PointerKind {
+	if touch {
+		return driver.PointerTouch
+	}
+	if device != 0 && gdkDeviceGetSource(device) == gdkSourcePen {
+		return driver.PointerPen
+	}
+	return driver.PointerMouse
+}
+
 // panDown starts following a drag at p if a view there follows pans, or notes the view a drag there would drag files out of.
-func (w *window) panDown(p driver.Point) {
+func (w *window) panDown(p driver.Point, pointer driver.PointerKind) {
 	w.panning, w.dragOut.from = nil, nil
 	root := w.view(w.root)
 	if root == nil {
@@ -916,7 +928,7 @@ func (w *window) panDown(p driver.Point) {
 		w.dragOut.from = v // the surface's drag source takes it past GTK's drag threshold
 		return
 	}
-	w.panning = &pan{v: v, start: p, last: p, lastTime: time.Now(), activation: v.props.PanActivation}
+	w.panning = &pan{v: v, start: p, pointer: pointer, last: p, lastTime: time.Now(), activation: v.props.PanActivation}
 }
 
 // reportGesture moves the animated values bound to a pan, pinch or

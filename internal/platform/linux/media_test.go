@@ -363,7 +363,7 @@ func TestAnimatorDrawsOnTheFrameClock(t *testing.T) {
 
 	// A drag moves the values bound to it in the frame it moves.
 	w.onLoop(t, func() {
-		w.panDown(driver.Point{X: 10, Y: 50})
+		w.panDown(driver.Point{X: 10, Y: 50}, driver.PointerMouse)
 		dragBeginCallback(0, 10, 50, w.handle)
 		dragUpdateCallback(0, 50, 0, w.handle)
 	})

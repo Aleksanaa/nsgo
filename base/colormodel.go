@@ -216,6 +216,9 @@ func (m colorModel) channel(space ColorSpace, c ColorChannel) float64 {
 }
 
 func (m colorModel) withChannel(space ColorSpace, c ColorChannel, v float64) colorModel {
+	if !isFinite(v) {
+		return m
+	}
 	v = min(max(v, 0), colorSpecOf(space, c).max)
 	if i := colorChannelIndex(space, c); i >= 0 {
 		t := m.triple(space)
@@ -227,6 +230,9 @@ func (m colorModel) withChannel(space ColorSpace, c ColorChannel, v float64) col
 }
 
 func (m colorModel) withTriple(space ColorSpace, t [3]float64) colorModel {
+	if !isFinite(t[0]) || !isFinite(t[1]) || !isFinite(t[2]) {
+		return m
+	}
 	var rgb [3]float64
 	switch space {
 	case ColorRGB:
@@ -335,7 +341,7 @@ func parseColorText(m colorModel, text string) (colorModel, bool) {
 	var t [3]float64
 	for i, f := range fields {
 		v, err := strconv.ParseFloat(strings.TrimSuffix(f, "%"), 64)
-		if err != nil {
+		if err != nil || !isFinite(v) {
 			return m, false
 		}
 		t[i] = v
@@ -345,7 +351,7 @@ func parseColorText(m colorModel, text string) (colorModel, bool) {
 		a := strings.TrimSpace(alphaText)
 		percent := strings.HasSuffix(a, "%")
 		v, err := strconv.ParseFloat(strings.TrimSuffix(a, "%"), 64)
-		if err != nil {
+		if err != nil || !isFinite(v) {
 			return m, false
 		}
 		if percent {

@@ -191,6 +191,8 @@ type (
 	Idiom = driver.Idiom
 	// Pointer is the precision of the primary pointing device, matching CSS's pointer media feature: Env.Pointer.
 	Pointer = driver.Pointer
+	// PointerKind is the kind of pointing device that started a gesture.
+	PointerKind = driver.PointerKind
 	// Lifecycle is whether the app is in use: Env.Lifecycle.
 	Lifecycle = driver.Lifecycle
 	// ThermalState is the thermal pressure the system reports.
@@ -1135,6 +1137,14 @@ const (
 	GestureChanged   = driver.GestureChanged
 	GestureEnded     = driver.GestureEnded
 	GestureCancelled = driver.GestureCancelled
+)
+
+const (
+	PointerUnknown  = driver.PointerUnknown
+	PointerMouse    = driver.PointerMouse
+	PointerTouch    = driver.PointerTouch
+	PointerPen      = driver.PointerPen
+	PointerTouchpad = driver.PointerTouchpad
 )
 
 const (

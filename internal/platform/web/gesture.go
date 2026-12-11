@@ -30,6 +30,7 @@ const wheelPinchEnd = 150
 // pointer is a pointer down on the host.
 type pointer struct {
 	id               int
+	kind             driver.PointerKind
 	x, y             float64 // where it is, in the page's points
 	screenX, screenY float64 // where it is, in desktop screen points
 	hasScreen        bool
@@ -182,7 +183,7 @@ func (s *surface) gestureDown(e js.Value) {
 	target := e.Get("target")
 	x, y := e.Get("clientX").Float(), e.Get("clientY").Float()
 	now := e.Get("timeStamp").Float()
-	p := &pointer{id: id, x: x, y: y, startX: x, startY: y, started: now, now: now,
+	p := &pointer{id: id, kind: pointerKindOf(e.Get("pointerType").String()), x: x, y: y, startX: x, startY: y, started: now, now: now,
 		samples: []sample{{now, x, y}}}
 	p.readScreen(e)
 	// A drag in a text field selects; the first pointer alone pans.
@@ -304,7 +305,20 @@ func (s *surface) panEvent(p *pointer, phase driver.GesturePhase) driver.Event {
 	return driver.Event{Kind: driver.EventPan, Phase: phase,
 		Point:    driver.Point{X: driver.Points(p.x - p.startX), Y: driver.Points(p.y - p.startY)},
 		Position: driver.Point{X: driver.Points(lx), Y: driver.Points(ly)}, PagePosition: page, ScreenPosition: screen,
-		Velocity: driver.Point{X: driver.Points(vx), Y: driver.Points(vy)}}
+		Velocity: driver.Point{X: driver.Points(vx), Y: driver.Points(vy)}, PointerKind: p.kind}
+}
+
+func pointerKindOf(kind string) driver.PointerKind {
+	switch kind {
+	case "touch":
+		return driver.PointerTouch
+	case "pen":
+		return driver.PointerPen
+	case "mouse":
+		return driver.PointerMouse
+	default:
+		return driver.PointerUnknown
+	}
 }
 
 // velocity is the movement over the newest samples' last velocityWindow,

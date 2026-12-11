@@ -148,18 +148,16 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 	}
 	date := core.NewMemo(cx, func() DateValue { return current.Get().dateOnly().shaped(d.Range) })
 	editsTime := d.TimePrecision != TimeNone && !d.Range
-	anchor := new(core.Ref)
+	anchor, panel := new(core.Ref), new(core.Ref)
+	st.focusBack(cx, anchor, panel)
 	width := core.NewSignal[core.Points](cx, -1)
 	focused := core.NewSignal(cx, false)
-	closedBy := Reason(0)
 	disabled := func() bool { return is(d.Disabled) }
 	change := func(next bool, r Reason) {
 		if next && core.Untracked(cx, disabled) || core.Untracked(cx, st.open) == next {
 			return
 		}
-		if !next {
-			closedBy = r
-		}
+		st.asked = r
 		if d.OnOpenChange != nil {
 			d.OnOpenChange(next, r)
 		}
@@ -196,7 +194,7 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 		state := contentState{date: date, times: times, editsTime: editsTime, change: change, report: report, withTimes: withTimes, setTimes: setTimes}
 		return []core.Node{core.Func(func(cx *core.Scope) core.Node { return d.content(cx, onSheet, state) })}
 	}
-	popup := dropdown{anchor: anchor, onContent: true, width: width, fit: true,
+	popup := dropdown{anchor: anchor, panel: panel, onContent: true, width: width, fit: true,
 		frame: dropdownFrame{presentation: d.Presentation, placement: d.Placement, align: cmpAlign(d.Align), offset: d.Offset, margin: d.Margin,
 			popup:    parts.Of(d.PopupClass, d.PopupStyle, d.PopupStyleFunc),
 			starting: parts.Part{Class: d.StartingClass, Style: d.StartingStyle},
@@ -219,10 +217,6 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 			if d.OnClose != nil {
 				d.OnClose()
 			}
-			if core.Untracked(cx, cx.Env().Desktop) && closedBy != ReasonPressOutside {
-				anchor.Focus()
-			}
-			closedBy = 0
 		}}
 	trigger := core.View{Ref: anchor, Class: d.Class, Style: d.Style, StyleFunc: d.StyleFunc, Label: d.Label, TestID: d.TestID, Role: core.RoleCombobox, Invalid: d.Invalid,
 		Disabled: d.Disabled, Focusable: func() bool { return !disabled() }, Expanded: st.open, ShowsExpanded: true,

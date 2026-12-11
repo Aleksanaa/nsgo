@@ -48,12 +48,15 @@ Touch screens have no pointer, so these exist on desktops alone.
 | `base/dock` tab drag | Starts after moving | Starts after a long press |
 | `base/editor` | Press places the caret, drag selects | Tap, long press and selection handles |
 | `base/terminal` | No key bar | A bar of keys over the software keyboard, unless `NoKeyBar` is set |
+| `base/camera` pan inertia | Mouse and pen pans stop where released | Touch and touchpad pans glide on with inertia (`PanEvent.Pointer`) |
 
 ## Keyboard and focus
 
 | Component | Desktop | Touch screen |
 | --- | --- | --- |
 | `base.List` | One Tab stop with a focus ring; a double press activates | No focus stop; a tap activates, or toggles in `Multiple` |
+| `base.Combobox` | Focusing the input leaves the list closed; pressing the trigger focuses the input (`Env.HardwareKeyboard`) | Focusing the input opens the list; pressing the trigger leaves focus alone |
+| `base.NumberInput` | Pressing a stepper focuses the input (`Env.HardwareKeyboard`) | Pressing a stepper leaves focus alone |
 | `ui.Slider`, `ui.Rating` | A press focuses and rings the control | No focus |
 | `ui/chat` effort picker | Takes focus as it opens | Leaves the focus alone |
 | `ui/chat` composer | Return submits | Return adds a line |

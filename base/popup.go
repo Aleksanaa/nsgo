@@ -360,6 +360,7 @@ func newDropdownCover(cx *core.Scope) *dropdownCover {
 // or, presented so, a sheet at the bottom over a backdrop.
 type dropdown struct {
 	anchor *core.Ref
+	panel  *core.Ref
 	// onContent places it against what anchor holds, a trigger's element.
 	onContent bool
 	width     *core.Signal[core.Points]
@@ -403,7 +404,7 @@ func (d dropdown) node(cx *core.Scope) core.Node {
 		}
 		return sheet.Layer{Motion: m, Side: core.PlaceBottom, Backdrop: d.frame.backdrop,
 			BackdropPress: func() { d.dismiss(ReasonBackdropPress) }, Cancel: func() { d.dismiss(ReasonCancel) },
-			Panel: parts.Part{Class: panel.Class, Fn: place}, Content: d.lazyContent(true)}.Node()
+			Panel: parts.Part{Class: panel.Class, Fn: place}, PanelRef: d.panel, Content: d.lazyContent(true)}.Node()
 	}
 	// As wide as the trigger shows as it opens.
 	cx.Effect(func() {
@@ -446,7 +447,7 @@ func (d dropdown) node(cx *core.Scope) core.Node {
 			}
 			return s
 		}}
-		o := m.overlay(core.Overlay{Anchor: d.anchor, AnchorContent: d.onContent, Placement: d.frame.placement, Align: d.frame.align, Offset: d.frame.offset, Margin: d.frame.margin,
+		o := m.overlay(core.Overlay{Anchor: d.anchor, AnchorContent: d.onContent, Ref: d.panel, Placement: d.frame.placement, Align: d.frame.align, Offset: d.frame.offset, Margin: d.frame.margin,
 			Children:       d.lazyContent(false),
 			OnPosition:     func(p core.OverlayPosition) { room.Set(p.Available.Height) },
 			OnPressOutside: func(core.Point) { d.dismiss(ReasonPressOutside) },

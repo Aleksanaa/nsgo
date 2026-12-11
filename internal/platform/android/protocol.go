@@ -1027,6 +1027,7 @@ func readEvent(r *reader) (uint32, driver.Event, string) {
 		// A pan's page point comes in the pointer's page slot.
 		ev.PagePosition = ev.Page
 		ev.ScreenPosition = ev.Page
+		ev.PointerKind = driver.PointerTouch
 	}
 	if ev.Kind == driver.EventScreenInsets {
 		// A screen's insets come in the point (top, right) and size (bottom, left) slots.

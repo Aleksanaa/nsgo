@@ -157,7 +157,7 @@ func mouseDragged(self objc.ID, cmd objc.SEL, event objc.ID) {
 		screen = p
 	}
 	t.screen, t.hasScreen = screen, true
-	t.view.report(driver.Event{Kind: driver.EventPan, Phase: phase, Point: d, Position: driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)}, PagePosition: page, ScreenPosition: screen, Velocity: t.velocity})
+	t.view.report(driver.Event{Kind: driver.EventPan, Phase: phase, Point: d, Position: driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)}, PagePosition: page, ScreenPosition: screen, Velocity: t.velocity, PointerKind: driver.PointerMouse})
 }
 
 // endPan ends the pan a mouse up lifts, reporting whether one was active.
@@ -187,7 +187,7 @@ func (s *surface) endPan(event objc.ID) bool {
 	} else if p, ok := s.screenPoint(at); ok {
 		screen = p
 	}
-	t.view.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureEnded, Point: t.at, Position: driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)}, PagePosition: page, ScreenPosition: screen, Velocity: velocity})
+	t.view.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureEnded, Point: t.at, Position: driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)}, PagePosition: page, ScreenPosition: screen, Velocity: velocity, PointerKind: driver.PointerMouse})
 	return true
 }
 
@@ -216,6 +216,7 @@ func (s *surface) cancelPan() {
 		Position:       driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
 		PagePosition:   page,
 		ScreenPosition: screen,
+		PointerKind:    driver.PointerMouse,
 	})
 }
 

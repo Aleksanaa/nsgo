@@ -672,6 +672,9 @@ type PanEvent struct {
 	// Values are the PanValues as the pan begins and ends: a drag may grab
 	// them mid animation, which a snap after it starts from.
 	Values Point
+	// Pointer is the kind of pointing device that started the pan (mouse,
+	// touch, pen, or touchpad); zero when the platform did not report it.
+	Pointer PointerKind
 }
 
 // GestureEvent is a pinch or a rotation: its amount since it began and

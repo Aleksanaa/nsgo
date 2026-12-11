@@ -1014,3 +1014,298 @@ func TestDesktopDropdownGoesThroughItsMotion(t *testing.T) {
 		t.Error("dropdown stayed mounted under ReduceMotion")
 	}
 }
+
+func TestSelectFocusReturnDoesNotStealAndWorksWithHardwareKeyboard(t *testing.T) {
+	fruit := func() []base.SelectItem {
+		return []base.SelectItem{
+			{Value: "apple", Title: "Apple"},
+			{Value: "banana", Title: "Banana"},
+		}
+	}
+
+	t.Run("OnChange moving focus keeps focus after exit motion", func(t *testing.T) {
+		nextField := new(core.Ref)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Children: []core.Node{
+				base.Select{
+					Items:       fruit,
+					Label:       "Fruit",
+					TestID:      "select",
+					Trigger:     core.Text{Content: "Pick"},
+					Searchable:  func() bool { return true },
+					SearchLabel: "Filter",
+					PopupStyle:  core.Style{Transition: core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionOpacity}},
+					EndingStyle: core.Style{Opacity: core.Alpha(0)},
+					OnChange:    func(*string) { nextField.Focus() },
+					Style:       core.Style{Width: core.Pt(140), Height: core.Pt(28)},
+				},
+				core.Input{Ref: nextField, TestID: "next", Style: core.Style{Width: core.Pt(120), Height: core.Pt(28)}},
+			}}
+		}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS}), nsgotest.ManualFrames())
+
+		app.Press("id:select")
+		if !app.Find("label:Filter").Focused {
+			t.Fatal("search field did not take focus on open")
+		}
+		app.Press("text:Apple")
+		if !app.Find("id:next").Focused {
+			t.Fatal("next field lost focus when close started")
+		}
+		app.Advance(time.Second)
+		if !app.Find("id:next").Focused {
+			t.Fatal("Select stole focus back from next field after exit motion finished")
+		}
+	})
+
+	t.Run("controlled close while another view holds focus leaves focus there", func(t *testing.T) {
+		var open *core.Signal[bool]
+		other := new(core.Ref)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, true)
+			return core.View{Children: []core.Node{
+				base.Select{
+					Items:        fruit,
+					Open:         open.Get,
+					OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+					Label:        "Fruit",
+					TestID:       "select",
+					Trigger:      core.Text{Content: "Pick"},
+					Searchable:   func() bool { return true },
+					SearchLabel:  "Filter",
+					PopupStyle:   core.Style{Transition: core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionOpacity}},
+					EndingStyle:  core.Style{Opacity: core.Alpha(0)},
+					Style:        core.Style{Width: core.Pt(140), Height: core.Pt(28)},
+				},
+				core.Input{Ref: other, TestID: "other", Style: core.Style{Width: core.Pt(120), Height: core.Pt(28)}},
+			}}
+		}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS}), nsgotest.ManualFrames())
+
+		app.Focus("id:other")
+		if !app.Find("id:other").Focused {
+			t.Fatal("other input did not take focus")
+		}
+		app.Post(func() { open.Set(false) })
+		app.Settle()
+		app.Advance(time.Second)
+		if !app.Find("id:other").Focused {
+			t.Fatal("closing controlled Select stole focus from other input")
+		}
+	})
+
+	t.Run("Escape on non-desktop idiom with hardware keyboard returns focus before exit ends", func(t *testing.T) {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return base.Select{
+				Items:       fruit,
+				Label:       "Fruit",
+				TestID:      "select",
+				Trigger:     core.Text{Content: "Pick"},
+				Searchable:  func() bool { return true },
+				SearchLabel: "Filter",
+				PopupStyle:  core.Style{Transition: core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionOpacity}},
+				EndingStyle: core.Style{Opacity: core.Alpha(0)},
+				Style:       core.Style{Width: core.Pt(140), Height: core.Pt(28)},
+			}
+		}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, HardwareKeyboard: true}), nsgotest.ManualFrames())
+
+		app.Press("id:select")
+		if !app.Find("label:Filter").Focused {
+			t.Fatal("search field did not take focus on open")
+		}
+		app.Key("escape")
+		if !app.Exists("label:Filter") {
+			t.Fatal("popup unmounted before exit transition finished")
+		}
+		if !app.Find("id:select").Focused {
+			t.Fatal("Escape did not return focus to trigger before exit motion finished")
+		}
+		app.Advance(time.Second)
+		if !app.Find("id:select").Focused {
+			t.Fatal("trigger lost focus after exit motion finished")
+		}
+	})
+}
+
+func TestComboboxFocusReturnAndHardwareKeyboard(t *testing.T) {
+	fruit := func() []base.SelectItem {
+		return []base.SelectItem{
+			{Value: "apple", Title: "Apple"},
+			{Value: "banana", Title: "Banana"},
+		}
+	}
+
+	t.Run("OnChange moving focus keeps focus after exit motion", func(t *testing.T) {
+		nextField := new(core.Ref)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Children: []core.Node{
+				base.Combobox{
+					Items:       fruit,
+					Label:       "Fruit",
+					DefaultOpen: true,
+					PopupStyle:  core.Style{Transition: core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionOpacity}},
+					EndingStyle: core.Style{Opacity: core.Alpha(0)},
+					OnChange:    func([]string) { nextField.Focus() },
+					Style:       core.Style{Width: core.Pt(160), Height: core.Pt(28)},
+				},
+				core.Input{Ref: nextField, TestID: "next", Style: core.Style{Width: core.Pt(120), Height: core.Pt(28)}},
+			}}
+		}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS}), nsgotest.ManualFrames())
+
+		app.Press("text:Apple")
+		if !app.Find("id:next").Focused {
+			t.Fatal("next field did not keep focus as Combobox closed")
+		}
+		app.Advance(time.Second)
+		if !app.Find("id:next").Focused {
+			t.Fatal("Combobox stole focus back from next field after exit motion")
+		}
+	})
+
+	t.Run("controlled close while another view holds focus leaves focus there", func(t *testing.T) {
+		var open *core.Signal[bool]
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, true)
+			return core.View{Children: []core.Node{
+				base.Combobox{
+					Items:        fruit,
+					Label:        "Fruit",
+					Open:         open.Get,
+					OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+					PopupStyle:   core.Style{Transition: core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionOpacity}},
+					EndingStyle:  core.Style{Opacity: core.Alpha(0)},
+					Style:        core.Style{Width: core.Pt(160), Height: core.Pt(28)},
+				},
+				core.Input{TestID: "other", Style: core.Style{Width: core.Pt(120), Height: core.Pt(28)}},
+			}}
+		}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS}), nsgotest.ManualFrames())
+
+		app.Focus("id:other")
+		app.Post(func() { open.Set(false) })
+		app.Settle()
+		app.Advance(time.Second)
+		if !app.Find("id:other").Focused {
+			t.Fatal("closing controlled Combobox stole focus from other input")
+		}
+	})
+
+	t.Run("non-desktop idiom with hardware keyboard does not open on focus and trigger focuses field", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			env  core.Environment
+		}{
+			{"iPad with hardware keyboard", core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, HardwareKeyboard: true}},
+			{"iOS on Mac idiom", core.Environment{OS: core.OSIOS, Idiom: core.IdiomMac}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					return core.View{Children: []core.Node{
+						base.Combobox{
+							Items:         fruit,
+							Label:         "Fruit",
+							TriggerButton: core.Text{Content: "v", TestID: "combo-trigger"},
+							Style:         core.Style{Width: core.Pt(160), Height: core.Pt(28)},
+						},
+						core.Input{TestID: "other", Style: core.Style{Width: core.Pt(120), Height: core.Pt(28)}},
+					}}
+				}, nsgotest.Environment(tc.env))
+
+				app.Focus("label:Fruit")
+				if !app.Find("label:Fruit").Focused {
+					t.Fatal("focusing Combobox input did not focus it")
+				}
+				if app.Exists("text:Apple") {
+					t.Fatal("focusing Combobox opened its list with a hardware keyboard")
+				}
+
+				app.Focus("id:other")
+				app.Press("id:combo-trigger")
+				if !app.Find("label:Fruit").Focused {
+					t.Fatal("pressing Combobox trigger button did not focus the input with a hardware keyboard")
+				}
+			})
+		}
+
+		// Without a hardware keyboard, focusing opens the list and trigger leaves focus alone.
+		touchApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Children: []core.Node{
+				base.Combobox{
+					Items:         fruit,
+					Label:         "Fruit",
+					TriggerButton: core.Text{Content: "v", TestID: "combo-trigger"},
+					Style:         core.Style{Width: core.Pt(160), Height: core.Pt(28)},
+				},
+				core.Input{TestID: "other", Style: core.Style{Width: core.Pt(120), Height: core.Pt(28)}},
+			}}
+		}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
+		touchApp.Focus("label:Fruit")
+		if !touchApp.Exists("text:Apple") {
+			t.Fatal("focusing Combobox without a hardware keyboard did not open its list")
+		}
+		touchApp.Focus("id:other")
+		touchApp.Press("id:combo-trigger")
+		if touchApp.Find("label:Fruit").Focused {
+			t.Fatal("pressing Combobox trigger without a hardware keyboard unexpectedly focused the input")
+		}
+	})
+}
+
+func TestDatePickerFocusReturnDoesNotSteal(t *testing.T) {
+	day := base.NewDate(2026, 6, 15, base.TimeOfDay{})
+
+	t.Run("OnChange moving focus keeps focus after exit motion", func(t *testing.T) {
+		nextField := new(core.Ref)
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Children: []core.Node{
+				base.DatePicker{
+					DefaultValue: base.DateValue{Start: day},
+					DefaultOpen:  true,
+					Label:        "Date",
+					TestID:       "picker",
+					Trigger:      core.Text{Content: "2026-06-15"},
+					PopupStyle:   core.Style{Transition: core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionOpacity}},
+					EndingStyle:  core.Style{Opacity: core.Alpha(0)},
+					OnChange:     func(base.DateValue) { nextField.Focus() },
+					Style:        core.Style{Width: core.Pt(160), Height: core.Pt(28)},
+				},
+				core.Input{Ref: nextField, TestID: "next", Style: core.Style{Width: core.Pt(120), Height: core.Pt(28)}},
+			}}
+		}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS}), nsgotest.ManualFrames())
+
+		app.Press("text:16")
+		if !app.Find("id:next").Focused {
+			t.Fatal("next field did not keep focus as DatePicker closed")
+		}
+		app.Advance(time.Second)
+		if !app.Find("id:next").Focused {
+			t.Fatal("DatePicker stole focus back from next field after exit motion")
+		}
+	})
+
+	t.Run("controlled close while another view holds focus leaves focus there", func(t *testing.T) {
+		var open *core.Signal[bool]
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			open = core.NewSignal(cx, true)
+			return core.View{Children: []core.Node{
+				base.DatePicker{
+					DefaultValue: base.DateValue{Start: day},
+					Open:         open.Get,
+					OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+					Label:        "Date",
+					TestID:       "picker",
+					Trigger:      core.Text{Content: "2026-06-15"},
+					PopupStyle:   core.Style{Transition: core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionOpacity}},
+					EndingStyle:  core.Style{Opacity: core.Alpha(0)},
+					Style:        core.Style{Width: core.Pt(160), Height: core.Pt(28)},
+				},
+				core.Input{TestID: "other", Style: core.Style{Width: core.Pt(120), Height: core.Pt(28)}},
+			}}
+		}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS}), nsgotest.ManualFrames())
+
+		app.Focus("id:other")
+		app.Post(func() { open.Set(false) })
+		app.Settle()
+		app.Advance(time.Second)
+		if !app.Find("id:other").Focused {
+			t.Fatal("closing controlled DatePicker stole focus from other input")
+		}
+	})
+}

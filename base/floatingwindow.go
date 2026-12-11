@@ -43,6 +43,7 @@ type floatingWindowEntry struct {
 	noClamp         bool
 	inited          bool
 	dragging        bool
+	mountSeq        int
 	onClose         func()
 	offX            *core.Signal[core.Points]
 	offY            *core.Signal[core.Points]
@@ -77,6 +78,10 @@ func (s *WindowStack) nextAutoID() string {
 }
 
 func (s *WindowStack) entry(id string) *floatingWindowEntry {
+	return s.entryIn(s.cx, id)
+}
+
+func (s *WindowStack) entryIn(scope *core.Scope, id string) *floatingWindowEntry {
 	if e, ok := s.entries[id]; ok {
 		return e
 	}
@@ -86,9 +91,9 @@ func (s *WindowStack) entry(id string) *floatingWindowEntry {
 	s.nextZ++
 	e := &floatingWindowEntry{
 		id:     id,
-		offX:   core.NewSignal(s.cx, core.Points(0)),
-		offY:   core.NewSignal(s.cx, core.Points(0)),
-		zIndex: core.NewSignal(s.cx, s.nextZ),
+		offX:   core.NewSignal(scope, core.Points(0)),
+		offY:   core.NewSignal(scope, core.Points(0)),
+		zIndex: core.NewSignal(scope, s.nextZ),
 	}
 	s.entries[id] = e
 	return e
@@ -330,6 +335,9 @@ type FloatingWindowHandle struct {
 type FloatingWindow struct {
 	// ID identifies this window within Stack for remembered position and
 	// Z-order. When empty, TestID is used, or an automatic ID is assigned.
+	// Only windows with an explicit ID or TestID remember their position
+	// across unmounts; an automatic ID's entry is removed when the window
+	// unmounts.
 	ID string
 	// Stack coordinates Z-order, remembered offsets, ContainsPoint, and
 	// CloseTop across sibling FloatingWindows. When nil, the window manages its
@@ -401,14 +409,32 @@ func (w FloatingWindow) Render(cx *core.Scope) core.Node {
 	if id == "" {
 		id = w.TestID
 	}
-	if id == "" {
+	autoID := id == ""
+	if autoID {
 		id = stack.nextAutoID()
 	}
 
-	e := stack.entry(id)
+	var e *floatingWindowEntry
+	if autoID {
+		e = stack.entryIn(cx, id)
+	} else {
+		e = stack.entry(id)
+	}
+	e.mountSeq++
+	mountSeq := e.mountSeq
 	e.noClamp = w.NoClamp
 	e.noCloseOnEscape = w.NoCloseOnEscape
 	e.onClose = w.OnClose
+	cx.Cleanup(func() {
+		if autoID {
+			e.open = false
+			e.dragging = false
+			e.onClose = nil
+			delete(stack.entries, id)
+		} else if e.mountSeq == mountSeq {
+			e.onClose = nil
+		}
+	})
 	if !e.inited {
 		e.inited = true
 		if w.DefaultSize.Width > 0 {

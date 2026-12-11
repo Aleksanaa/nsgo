@@ -97,6 +97,7 @@ func (a *App) Pan(selector string, translations ...driver.Point) {
 	}
 	v := a.gestureView(selector, driver.EventPan)
 	at, page := v.center()
+	pointer := a.defaultPanPointer()
 	a.gesture(v, driver.EventPan, len(translations), func(ev *driver.Event, i int) {
 		t := translations[i]
 		p := driver.Point{X: page.X + t.X, Y: page.Y + t.Y}
@@ -104,6 +105,7 @@ func (a *App) Pan(selector string, translations ...driver.Point) {
 		ev.Position = driver.Point{X: at.X + t.X, Y: at.Y + t.Y}
 		ev.PagePosition = p
 		ev.ScreenPosition = a.screenPoint(p)
+		ev.PointerKind = pointer
 	})
 }
 

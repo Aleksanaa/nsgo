@@ -2,7 +2,11 @@
 
 package windows
 
-import "unsafe"
+import (
+	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
 
 // A touchscreen's touches are the views' fingers, one per pointer ID, from the WM_POINTER messages Windows sends for touches since Windows 8. Unless a page or a scroll view takes the touch, each message still goes on to DefWindowProc, which keeps making the window's WM_GESTURE pinches and rotations and the primary touch's mouse messages, so presses, pans and touch scrolling go on as before. Those mouse messages, which carry the touch signature in their extra information, report no mouse finger, so a finger is never reported twice; a pen's stay the mouse's finger 0.
 //
@@ -16,15 +20,32 @@ const (
 	pointerFlagInContact = 0x0004
 	pointerFlagCanceled  = 0x8000
 
-	// The extra information of the mouse messages Windows makes from a touch: MI_WP_SIGNATURE and the touch bit.
-	touchSignatureMask = 0xFFFFFF80
-	touchSignature     = 0xFF515780
+	// The extra information of the mouse messages Windows makes from a touch
+	// or pen: MI_WP_SIGNATURE (0xFF515700) with bit 0x80 set for touch.
+	penOrTouchSignatureMask = 0xFFFFFF00
+	penOrTouchSignature     = 0xFF515700
+	touchSignatureMask      = 0xFFFFFF80
+	touchSignature          = 0xFF515780
 )
 
 // touchMouse reports whether the mouse message being handled came from a touch.
 func touchMouse() bool {
 	info, _, _ := getMessageExtraInfo.Call()
 	return uint32(info)&touchSignatureMask == touchSignature
+}
+
+// mousePointerKind classifies the current Win32 mouse message's originating
+// input device (touch, pen, or mouse) from GetMessageExtraInfo.
+func mousePointerKind() driver.PointerKind {
+	info, _, _ := getMessageExtraInfo.Call()
+	v := uint32(info)
+	if v&penOrTouchSignatureMask == penOrTouchSignature {
+		if v&touchSignatureMask == touchSignature {
+			return driver.PointerTouch
+		}
+		return driver.PointerPen
+	}
+	return driver.PointerMouse
 }
 
 // touchFinger reports a touch's pointer message as a finger, while a view listens.

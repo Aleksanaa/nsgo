@@ -22,7 +22,10 @@ import (
 // content for the spinner, or the app's own indicator, while it does.
 // Values bound to the pull follow it.
 
-const gdkSourceTouchscreen = 3
+const (
+	gdkSourcePen         = 1
+	gdkSourceTouchscreen = 3
+)
 
 var (
 	gdkDeviceGetSource func(uintptr) int32

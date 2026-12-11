@@ -677,8 +677,8 @@ type listHooks struct {
 }
 
 // present is the list while it is open.
-func (lb *listbox) present(cx *core.Scope, anchor *core.Ref, width *core.Signal[core.Points], onContent bool, p listParts, h listHooks) core.Node {
-	return dropdown{anchor: anchor, onContent: onContent, width: width, cover: p.cover, frame: p.frame, open: h.open, dismiss: h.dismiss, shown: h.shown,
+func (lb *listbox) present(cx *core.Scope, anchor, panel *core.Ref, width *core.Signal[core.Points], onContent bool, p listParts, h listHooks) core.Node {
+	return dropdown{anchor: anchor, panel: panel, onContent: onContent, width: width, cover: p.cover, frame: p.frame, open: h.open, dismiss: h.dismiss, shown: h.shown,
 		content: func(onSheet bool) []core.Node { return lb.content(onSheet, p, h) }}.node(cx)
 }
 

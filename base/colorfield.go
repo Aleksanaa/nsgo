@@ -132,7 +132,7 @@ func (f ColorField) channel(cx *core.Scope, picker *colorState, channel ColorCha
 		Format: func(v float64) string { return colorNumber(v, decimals) + suffix },
 		Parse: func(text string) (float64, bool) {
 			v, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(text), "%"), 64)
-			return v, err == nil
+			return v, err == nil && isFinite(v)
 		},
 		Value: func() *float64 {
 			v := roundTo(picker.model.Get().channel(f.ColorSpace, channel), colorNumberDigits)

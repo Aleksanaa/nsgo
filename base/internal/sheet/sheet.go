@@ -223,6 +223,8 @@ type Layer struct {
 	AccessibilityDescriptionFunc func() string
 	TestID                       string
 	Content                      []core.Node
+	// PanelRef, when set, attaches to the sheet's panel view.
+	PanelRef *core.Ref
 	// Layer styles the overlay holding the backdrop and the panel.
 	Layer parts.Part
 }
@@ -278,6 +280,7 @@ func (l Layer) Node() core.Node {
 			}
 		}
 		panel := core.View{
+			Ref:   l.PanelRef,
 			Class: l.Panel.Class, ClassFunc: panelClassFn,
 			Style: panelPlace(l.Side).Merge(l.Panel.Style).Merge(core.Style{Animated: &core.AnimatedStyle{
 				TranslateX: m.x, TranslateY: m.y}}),

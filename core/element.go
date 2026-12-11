@@ -758,13 +758,34 @@ func (r *Ref) Focus() {
 	}
 }
 
+// effectiveFocus returns the element that holds focus now, accounting for
+// pending ItemFocus or ItemBlur commands queued in the current turn before
+// they commit to the platform.
+func (t *Tree) effectiveFocus() *node {
+	for _, it := range slices.Backward(t.commands) {
+		switch it.Kind {
+		case driver.ItemFocus:
+			if n := t.nodes[it.ID]; n != nil && !n.deleted {
+				return n
+			}
+			return nil
+		case driver.ItemBlur:
+			if t.focus != nil && it.ID == t.focus.id {
+				return nil
+			}
+		}
+	}
+	return t.focus
+}
+
 // HoldsFocus reports whether the keyboard focus is on the element or
-// inside it, as the platform last reported it; it is not tracked.
+// inside it, as the platform last reported it or as pending focus commands
+// in this turn have moved it; it is not tracked.
 func (r *Ref) HoldsFocus() bool {
 	if r == nil || r.n == nil || r.n.deleted {
 		return false
 	}
-	for n := r.t.focus; n != nil; n = n.parent {
+	for n := r.t.effectiveFocus(); n != nil; n = n.parent {
 		if n == r.n {
 			return true
 		}

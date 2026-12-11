@@ -615,8 +615,11 @@ func (t *Tree) keyActive(b *keyBinding, places *keyPlaces) bool {
 	if b.owner.Disposed() {
 		return false
 	}
-	if r := b.focusWithin; r != nil && (r.t != t || !r.placed() || !r.HoldsFocus() || t.focus.deleted || t.focus.hidden) {
-		return false
+	if r := b.focusWithin; r != nil {
+		f := t.effectiveFocus()
+		if r.t != t || !r.placed() || f == nil || f.deleted || f.hidden || !r.HoldsFocus() {
+			return false
+		}
 	}
 	if b.home != nil {
 		if !b.home.keyPlaces().shows(b.owner, true) || !b.overModals && places.modal {
