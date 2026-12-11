@@ -3,6 +3,8 @@ package windows
 import (
 	"math"
 	"math/bits"
+	"runtime"
+	"sync/atomic"
 	"time"
 )
 
@@ -277,4 +279,186 @@ func (s *wasapiState) resetRun() int {
 
 func (s *wasapiState) position() (int64, time.Time) {
 	return s.frames, s.at
+}
+
+const (
+	waitObject0  = 0x00000000
+	waitTimeout  = 0x00000102
+	waitInfinite = 0xFFFFFFFF
+)
+
+type wasapiCmdKind int
+
+const (
+	wasapiCmdStart wasapiCmdKind = iota
+	wasapiCmdPause
+	wasapiCmdFlush
+	wasapiCmdClose
+)
+
+type wasapiCmd struct {
+	kind  wasapiCmdKind
+	reply chan wasapiReply
+}
+
+type wasapiReply struct {
+	err     error
+	dropped int
+}
+
+// wasapiPosition publishes monotonic (frames, at) snapshots from the WASAPI
+// audio worker goroutine to arbitrary concurrent Position() callers without
+// locks, RPCs, or heap allocations.
+//
+// All fields read concurrently are atomic so the seqlock is race-detector clean.
+// When anchor is initialized from time.Now(), storing nanosecond offsets from
+// anchor preserves the monotonic clock reading on returned timestamps.
+type wasapiPosition struct {
+	anchor   time.Time // immutable after construction
+	seq      atomic.Uint64
+	frames   atomic.Int64
+	atOff    atomic.Int64 // nanoseconds since anchor (when !anchor.IsZero())
+	unixSec  atomic.Int64 // fallback Unix seconds (when anchor.IsZero())
+	unixNsec atomic.Int32 // fallback Unix nanoseconds (when anchor.IsZero())
+	hasAt    atomic.Bool
+}
+
+func newWASAPIPosition(anchor time.Time) wasapiPosition {
+	return wasapiPosition{anchor: anchor}
+}
+
+// store publishes a new position snapshot. Only the single worker goroutine
+// may call store.
+func (p *wasapiPosition) store(frames int64, at time.Time) {
+	s := p.seq.Load()
+	p.seq.Store(s + 1) // odd: write in progress
+	p.frames.Store(frames)
+	if at.IsZero() {
+		p.hasAt.Store(false)
+		p.atOff.Store(0)
+		p.unixSec.Store(0)
+		p.unixNsec.Store(0)
+	} else {
+		if !p.anchor.IsZero() {
+			p.atOff.Store(int64(at.Sub(p.anchor)))
+		} else {
+			p.unixSec.Store(at.Unix())
+			p.unixNsec.Store(int32(at.Nanosecond()))
+		}
+		p.hasAt.Store(true)
+	}
+	p.seq.Store(s + 2) // even: write complete
+}
+
+// load returns a consistent (frames, at) snapshot without locking or allocating.
+func (p *wasapiPosition) load() (int64, time.Time) {
+	for {
+		s1 := p.seq.Load()
+		if s1&1 != 0 {
+			runtime.Gosched()
+			continue
+		}
+		frames := p.frames.Load()
+		hasAt := p.hasAt.Load()
+		var off, sec int64
+		var nsec int32
+		if hasAt {
+			if !p.anchor.IsZero() {
+				off = p.atOff.Load()
+			} else {
+				sec = p.unixSec.Load()
+				nsec = p.unixNsec.Load()
+			}
+		}
+		s2 := p.seq.Load()
+		if s1 == s2 {
+			if !hasAt {
+				return frames, time.Time{}
+			}
+			if !p.anchor.IsZero() {
+				return frames, p.anchor.Add(time.Duration(off))
+			}
+			return frames, time.Unix(sec, int64(nsec))
+		}
+	}
+}
+
+// wasapiLoopOps holds the worker callbacks for runWASAPILoop so the event-loop
+// state machine is shared verbatim between the Windows WASAPI worker and
+// cross-platform unit tests.
+type wasapiLoopOps struct {
+	active         *atomic.Bool
+	deviceSwitched *atomic.Bool
+	cmdCh          <-chan wasapiCmd
+	wait           func(active bool) uintptr
+	handleCmd      func(wasapiCmd) (exit bool, invalidated bool)
+	render         func() error
+	interrupt      func(error)
+	errDevice      error
+	errWait        error
+}
+
+func runWASAPILoop(ops wasapiLoopOps) {
+	drainPending := func() (exit bool, invalidated bool) {
+		if ops.deviceSwitched.Load() && ops.deviceSwitched.Swap(false) {
+			ops.interrupt(ops.errDevice)
+			invalidated = true
+		}
+		for {
+			select {
+			case cmd := <-ops.cmdCh:
+				ex, inv := ops.handleCmd(cmd)
+				if ex {
+					return true, true
+				}
+				if inv {
+					invalidated = true
+				}
+				if ops.deviceSwitched.Load() && ops.deviceSwitched.Swap(false) {
+					ops.interrupt(ops.errDevice)
+					invalidated = true
+				}
+			default:
+				return false, invalidated
+			}
+		}
+	}
+
+	for {
+		if exit, _ := drainPending(); exit {
+			return
+		}
+		res := ops.wait(ops.active.Load())
+		switch res {
+		case waitObject0:
+			continue
+		case waitObject0 + 1:
+			exit, invalidated := drainPending()
+			if exit {
+				return
+			}
+			// bufferEvent is auto-reset and was consumed by WaitForMultipleObjects.
+			// Still render the available quantum unless a command or device switch
+			// stopped or invalidated the current buffer.
+			if !invalidated && ops.active.Load() {
+				if err := ops.render(); err != nil {
+					ops.interrupt(err)
+				}
+			}
+		case waitTimeout:
+			exit, invalidated := drainPending()
+			if exit {
+				return
+			}
+			if !invalidated && ops.active.Load() {
+				if err := ops.render(); err != nil {
+					ops.interrupt(err)
+				}
+			}
+		default:
+			if ops.active.Load() {
+				ops.interrupt(ops.errWait)
+			}
+		}
+	}
 }

@@ -30,8 +30,8 @@ func loadPCMDevice() {
 		purego.RegisterLibFunc(&pcmDevice.add, lib, "AudioObjectAddPropertyListener")
 		purego.RegisterLibFunc(&pcmDevice.remove, lib, "AudioObjectRemovePropertyListener")
 		pcmDevice.changed = purego.NewCallback(func(_, _ uint32, _ *pcmHardwareProperty, id uintptr) int32 {
-			if stream, ok := pcmStreams.Load(id); ok {
-				go stream.(*audioOutput).interrupt(errPCMRoute)
+			if o := pcmStreams.lookup(id); o != nil {
+				go o.interrupt(errPCMRoute)
 			}
 			return 0
 		})

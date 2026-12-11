@@ -45,7 +45,6 @@ func TestPCMRenderSilencesUnderrun(t *testing.T) {
 	}
 	const channels = 2
 	o := &audioOutput{
-		id: uintptr(pcmID.Add(1)),
 		conf: driver.AudioOutputConfig{
 			SampleRate: 48000,
 			Channels:   channels,
@@ -55,8 +54,10 @@ func TestPCMRenderSilencesUnderrun(t *testing.T) {
 			},
 		},
 	}
-	pcmStreams.Store(o.id, o)
-	defer pcmStreams.Delete(o.id)
+	if _, err := pcmStreams.register(o); err != nil {
+		t.Fatalf("register PCM stream: %v", err)
+	}
+	defer pcmStreams.unregister(o)
 	samples := []float32{1, 1, 1, 1, 1, 1}
 	out := audioBufferList{count: 1}
 	out.buffer.channels, out.buffer.bytes, out.buffer.data = channels, uint32(len(samples)*4), &samples[0]

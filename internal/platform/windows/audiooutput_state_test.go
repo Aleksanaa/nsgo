@@ -1,8 +1,11 @@
 package windows
 
 import (
+	"errors"
 	"math"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -221,5 +224,390 @@ func TestWASAPIDeviceErrorClassification(t *testing.T) {
 	}
 	if wasapiIsDeviceError(0) || wasapiIsDeviceError(0x80070057) {
 		t.Error("non-device HRESULT classified as device error")
+	}
+}
+
+func TestWASAPIPositionLockFreeAndZeroAllocs(t *testing.T) {
+	t.Run("anchored", func(t *testing.T) {
+		anchor := time.Now()
+		pos := newWASAPIPosition(anchor)
+
+		if f, at := pos.load(); f != 0 || !at.IsZero() {
+			t.Fatalf("initial load = (%d, %v), want (0, zero)", f, at)
+		}
+
+		t1 := anchor.Add(42 * time.Millisecond)
+		pos.store(2016, t1)
+		if f, at := pos.load(); f != 2016 || !at.Equal(t1) {
+			t.Fatalf("load after store = (%d, %v), want (2016, %v)", f, at, t1)
+		}
+
+		loadAllocs := testing.AllocsPerRun(500, func() {
+			f, at := pos.load()
+			if f != 2016 || at.IsZero() {
+				t.Fatalf("unexpected load (%d, %v)", f, at)
+			}
+		})
+		if loadAllocs != 0 {
+			t.Fatalf("wasapiPosition.load allocated %.2f allocs/op, want 0", loadAllocs)
+		}
+
+		storeAllocs := testing.AllocsPerRun(500, func() {
+			pos.store(2016, t1)
+		})
+		if storeAllocs != 0 {
+			t.Fatalf("wasapiPosition.store allocated %.2f allocs/op, want 0", storeAllocs)
+		}
+	})
+
+	t.Run("zeroAnchorFallback", func(t *testing.T) {
+		var pos wasapiPosition
+		t1 := time.Date(2026, 11, 21, 12, 0, 0, 123_456_789, time.UTC)
+		pos.store(480, t1)
+		if f, at := pos.load(); f != 480 || !at.Equal(t1) {
+			t.Fatalf("fallback load = (%d, %v), want (480, %v)", f, at, t1)
+		}
+		if allocs := testing.AllocsPerRun(500, func() { _, _ = pos.load() }); allocs != 0 {
+			t.Fatalf("fallback load allocated %.2f allocs/op, want 0", allocs)
+		}
+	})
+
+	t.Run("concurrentConsistency", func(t *testing.T) {
+		base := time.Now()
+		pos := newWASAPIPosition(base)
+
+		var stop atomic.Bool
+		var wg sync.WaitGroup
+		errCh := make(chan string, 4)
+
+		for range 4 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var lastFrames int64
+				var lastAt time.Time
+				for !stop.Load() {
+					f, at := pos.load()
+					if f < lastFrames {
+						select {
+						case errCh <- "frames regressed":
+						default:
+						}
+						return
+					}
+					if f == 0 {
+						if !at.IsZero() {
+							select {
+							case errCh <- "non-zero time at frame 0":
+							default:
+							}
+							return
+						}
+					} else {
+						wantAt := base.Add(time.Duration(f) * time.Microsecond)
+						if !at.Equal(wantAt) {
+							select {
+							case errCh <- "torn (frames, at) snapshot":
+							default:
+							}
+							return
+						}
+						if !lastAt.IsZero() && at.Before(lastAt) {
+							select {
+							case errCh <- "timestamp regressed":
+							default:
+							}
+							return
+						}
+					}
+					lastFrames, lastAt = f, at
+				}
+			}()
+		}
+
+		for i := int64(1); i <= 5000; i++ {
+			pos.store(i, base.Add(time.Duration(i)*time.Microsecond))
+		}
+		stop.Store(true)
+		wg.Wait()
+
+		select {
+		case msg := <-errCh:
+			t.Fatal(msg)
+		default:
+		}
+	})
+}
+
+func TestWASAPILoopPreservesBufferEventWithConcurrentCmd(t *testing.T) {
+	t.Run("nonInvalidatingCmdStillRenders", func(t *testing.T) {
+		var active atomic.Bool
+		active.Store(true)
+		var switched atomic.Bool
+		cmdCh := make(chan wasapiCmd, 1)
+
+		var step atomic.Int32
+		var renders atomic.Int32
+		var startHandled atomic.Int32
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runWASAPILoop(wasapiLoopOps{
+				active:         &active,
+				deviceSwitched: &switched,
+				cmdCh:          cmdCh,
+				wait: func(bool) uintptr {
+					switch step.Add(1) {
+					case 1:
+						// Simulate a concurrent Start RPC arriving right as
+						// WaitForMultipleObjects consumes auto-reset bufferEvent.
+						cmdCh <- wasapiCmd{kind: wasapiCmdStart, reply: make(chan wasapiReply, 1)}
+						return waitObject0 + 1
+					default:
+						cmdCh <- wasapiCmd{kind: wasapiCmdClose, reply: make(chan wasapiReply, 1)}
+						return waitObject0
+					}
+				},
+				handleCmd: func(cmd wasapiCmd) (bool, bool) {
+					switch cmd.kind {
+					case wasapiCmdStart:
+						startHandled.Add(1)
+						cmd.reply <- wasapiReply{}
+						return false, false
+					case wasapiCmdClose:
+						active.Store(false)
+						cmd.reply <- wasapiReply{}
+						return true, true
+					}
+					return false, false
+				},
+				render: func() error {
+					renders.Add(1)
+					return nil
+				},
+				interrupt: func(error) {},
+				errDevice: errors.New("device changed"),
+				errWait:   errors.New("wait failed"),
+			})
+		}()
+
+		<-done
+		if got := startHandled.Load(); got != 1 {
+			t.Fatalf("startHandled = %d, want 1", got)
+		}
+		if got := renders.Load(); got != 1 {
+			t.Fatalf("renders = %d, want 1 (consumed bufferEvent was dropped)", got)
+		}
+	})
+
+	for _, tc := range []struct {
+		name      string
+		cmd       wasapiCmdKind
+		setSwitch bool
+	}{
+		{name: "pauseInvalidates", cmd: wasapiCmdPause},
+		{name: "flushInvalidates", cmd: wasapiCmdFlush},
+		{name: "closeInvalidates", cmd: wasapiCmdClose},
+		{name: "deviceSwitchInvalidates", setSwitch: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var active atomic.Bool
+			active.Store(true)
+			var switched atomic.Bool
+			cmdCh := make(chan wasapiCmd, 1)
+
+			var step atomic.Int32
+			var renders atomic.Int32
+			var interrupts atomic.Int32
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				runWASAPILoop(wasapiLoopOps{
+					active:         &active,
+					deviceSwitched: &switched,
+					cmdCh:          cmdCh,
+					wait: func(bool) uintptr {
+						switch step.Add(1) {
+						case 1:
+							if tc.setSwitch {
+								switched.Store(true)
+							} else {
+								cmdCh <- wasapiCmd{kind: tc.cmd, reply: make(chan wasapiReply, 1)}
+							}
+							return waitObject0 + 1
+						default:
+							cmdCh <- wasapiCmd{kind: wasapiCmdClose, reply: make(chan wasapiReply, 1)}
+							return waitObject0
+						}
+					},
+					handleCmd: func(cmd wasapiCmd) (bool, bool) {
+						switch cmd.kind {
+						case wasapiCmdPause:
+							active.Store(false)
+							cmd.reply <- wasapiReply{}
+							return false, true
+						case wasapiCmdFlush:
+							cmd.reply <- wasapiReply{}
+							return false, true
+						case wasapiCmdClose:
+							active.Store(false)
+							cmd.reply <- wasapiReply{}
+							return true, true
+						}
+						return false, false
+					},
+					render: func() error {
+						renders.Add(1)
+						return nil
+					},
+					interrupt: func(error) {
+						active.Store(false)
+						interrupts.Add(1)
+					},
+					errDevice: errors.New("device changed"),
+					errWait:   errors.New("wait failed"),
+				})
+			}()
+
+			<-done
+			if got := renders.Load(); got != 0 {
+				t.Fatalf("renders = %d, want 0 after invalidation", got)
+			}
+			if tc.setSwitch && interrupts.Load() != 1 {
+				t.Fatalf("interrupts = %d, want 1", interrupts.Load())
+			}
+		})
+	}
+}
+
+func TestWASAPILoopConcurrentPositionPollingNoDroppedRenders(t *testing.T) {
+	const totalQuantums = 60
+	const framesPerQuantum = 480
+
+	var active atomic.Bool
+	active.Store(true)
+	var switched atomic.Bool
+	cmdCh := make(chan wasapiCmd, 1)
+	pos := newWASAPIPosition(time.Now())
+
+	wakeCh := make(chan struct{}, 1)
+	bufCh := make(chan struct{}, 1)
+	renderedCh := make(chan struct{}, totalQuantums)
+
+	var renders atomic.Int64
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runWASAPILoop(wasapiLoopOps{
+			active:         &active,
+			deviceSwitched: &switched,
+			cmdCh:          cmdCh,
+			wait: func(isActive bool) uintptr {
+				if !isActive {
+					<-wakeCh
+					return waitObject0
+				}
+				select {
+				case <-wakeCh:
+					return waitObject0
+				case <-bufCh:
+					return waitObject0 + 1
+				}
+			},
+			handleCmd: func(cmd wasapiCmd) (bool, bool) {
+				switch cmd.kind {
+				case wasapiCmdStart:
+					cmd.reply <- wasapiReply{}
+					return false, false
+				case wasapiCmdClose:
+					active.Store(false)
+					cmd.reply <- wasapiReply{}
+					return true, true
+				}
+				return false, false
+			},
+			render: func() error {
+				n := renders.Add(1)
+				pos.store(n*framesPerQuantum, time.Now())
+				renderedCh <- struct{}{}
+				return nil
+			},
+			interrupt: func(error) { active.Store(false) },
+			errDevice: errors.New("device changed"),
+			errWait:   errors.New("wait failed"),
+		})
+	}()
+
+	// Poll Position() at >= 1 kHz concurrently without touching cmdCh.
+	var stopPoll atomic.Bool
+	var pollWG sync.WaitGroup
+	var pollCount atomic.Int64
+	pollWG.Add(1)
+	go func() {
+		defer pollWG.Done()
+		var lastFrames int64
+		var lastAt time.Time
+		ticker := time.NewTicker(time.Millisecond)
+		defer ticker.Stop()
+		for !stopPoll.Load() {
+			f, at := pos.load()
+			pollCount.Add(1)
+			if f < lastFrames {
+				t.Errorf("Position frames regressed: %d < %d", f, lastFrames)
+				return
+			}
+			if !lastAt.IsZero() && !at.IsZero() && at.Before(lastAt) {
+				t.Errorf("Position timestamp regressed: %v < %v", at, lastAt)
+				return
+			}
+			lastFrames, lastAt = f, at
+			<-ticker.C
+		}
+	}()
+
+	// Signal each auto-reset bufferEvent and wait for its render; interleave
+	// concurrent no-op Start commands to exercise waitObject0+1 + len(cmdCh)>0.
+	for i := range totalQuantums {
+		if i%3 == 0 {
+			reply := make(chan wasapiReply, 1)
+			cmdCh <- wasapiCmd{kind: wasapiCmdStart, reply: reply}
+			select {
+			case wakeCh <- struct{}{}:
+			default:
+			}
+			bufCh <- struct{}{}
+			<-reply
+		} else {
+			bufCh <- struct{}{}
+		}
+		select {
+		case <-renderedCh:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("quantum %d: bufferEvent render was dropped (rendered %d/%d)", i, renders.Load(), totalQuantums)
+		}
+	}
+
+	stopPoll.Store(true)
+	pollWG.Wait()
+
+	closeReply := make(chan wasapiReply, 1)
+	cmdCh <- wasapiCmd{kind: wasapiCmdClose, reply: closeReply}
+	select {
+	case wakeCh <- struct{}{}:
+	default:
+	}
+	<-closeReply
+	<-done
+
+	if got := renders.Load(); got != totalQuantums {
+		t.Fatalf("renders = %d, want %d", got, totalQuantums)
+	}
+	if f, at := pos.load(); f != totalQuantums*framesPerQuantum || at.IsZero() {
+		t.Fatalf("final position = (%d, %v), want (%d, non-zero)", f, at, totalQuantums*framesPerQuantum)
+	}
+	if pollCount.Load() == 0 {
+		t.Fatal("position poller did not run")
 	}
 }

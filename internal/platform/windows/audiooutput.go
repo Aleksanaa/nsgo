@@ -86,10 +86,6 @@ const (
 	audclntStreamFlagsSrcDefaultQuality = 0x08000000
 	audclntStreamFlagsAutoConvertPCM    = 0x80000000
 	audclntStreamFlagsPullPCM           = audclntStreamFlagsEventCallback | audclntStreamFlagsAutoConvertPCM | audclntStreamFlagsSrcDefaultQuality
-
-	waitObject0  = 0x00000000
-	waitTimeout  = 0x00000102
-	waitInfinite = 0xFFFFFFFF
 )
 
 var (
@@ -101,28 +97,6 @@ var (
 // OpenAudioOutput implements driver.AudioOutputFactory for the Windows backend.
 func (*window) OpenAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput, error) {
 	return openWASAPIOutput(c)
-}
-
-type wasapiCmdKind int
-
-const (
-	wasapiCmdStart wasapiCmdKind = iota
-	wasapiCmdPause
-	wasapiCmdFlush
-	wasapiCmdPosition
-	wasapiCmdClose
-)
-
-type wasapiCmd struct {
-	kind  wasapiCmdKind
-	reply chan wasapiReply
-}
-
-type wasapiReply struct {
-	err     error
-	dropped int
-	frames  int64
-	at      time.Time
 }
 
 type wasapiOutput struct {
@@ -138,9 +112,7 @@ type wasapiOutput struct {
 
 	deviceSwitched atomic.Bool
 
-	posMu     sync.Mutex
-	posFrames int64
-	posAt     time.Time
+	pos       wasapiPosition
 	active    atomic.Bool
 	latency   atomic.Int64
 	underruns atomic.Uint64
@@ -180,6 +152,7 @@ func openWASAPIOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, error)
 		cmdCh:       make(chan wasapiCmd, 1),
 		done:        make(chan struct{}),
 		qpcFreq:     qpcFreq,
+		pos:         newWASAPIPosition(time.Now()),
 		state:       newWASAPIState(conf.SampleRate, conf.Channels),
 	}
 	ready := make(chan error, 1)
@@ -395,74 +368,46 @@ func (o *wasapiOutput) closeEvents() {
 
 func (o *wasapiOutput) run() {
 	handles := [2]uintptr{o.wakeEvent, o.bufferEvent}
-	for {
-		if o.deviceSwitched.Swap(false) {
-			o.handleInterrupt(errWASAPIDeviceChanged)
-		}
-		select {
-		case cmd := <-o.cmdCh:
-			if o.handleCmd(cmd) {
-				return
+	runWASAPILoop(wasapiLoopOps{
+		active:         &o.active,
+		deviceSwitched: &o.deviceSwitched,
+		cmdCh:          o.cmdCh,
+		wait: func(active bool) uintptr {
+			count := uintptr(1)
+			timeout := uintptr(waitInfinite)
+			if active {
+				count = 2
+				timeout = 500
 			}
-			continue
-		default:
-		}
-
-		count := uintptr(1)
-		timeout := uintptr(waitInfinite)
-		if o.active.Load() {
-			count = 2
-			timeout = 500
-		}
-		res, _, _ := wasapiWaitForMultipleObjects.Call(count, uintptr(unsafe.Pointer(&handles[0])), 0, timeout)
-		switch res {
-		case waitObject0:
-			continue
-		case waitObject0 + 1:
-			if o.deviceSwitched.Load() || len(o.cmdCh) > 0 {
-				continue
-			}
-			if o.active.Load() {
-				if err := o.renderAvailable(); err != nil {
-					o.handleInterrupt(err)
-				}
-			}
-		case waitTimeout:
-			if o.active.Load() {
-				if err := o.renderAvailable(); err != nil {
-					o.handleInterrupt(err)
-				}
-			}
-		default:
-			if o.active.Load() {
-				o.handleInterrupt(errWASAPIWaitFailed)
-			}
-		}
-	}
+			res, _, _ := wasapiWaitForMultipleObjects.Call(count, uintptr(unsafe.Pointer(&handles[0])), 0, timeout)
+			return res
+		},
+		handleCmd: o.handleCmd,
+		render:    o.renderAvailable,
+		interrupt: o.handleInterrupt,
+		errDevice: errWASAPIDeviceChanged,
+		errWait:   errWASAPIWaitFailed,
+	})
 }
 
-func (o *wasapiOutput) handleCmd(cmd wasapiCmd) (exit bool) {
+func (o *wasapiOutput) handleCmd(cmd wasapiCmd) (exit bool, invalidated bool) {
 	switch cmd.kind {
 	case wasapiCmdStart:
 		cmd.reply <- wasapiReply{err: o.startWorker()}
 	case wasapiCmdPause:
 		o.stopAndReset()
 		cmd.reply <- wasapiReply{}
+		return false, true
 	case wasapiCmdFlush:
 		dropped := o.flushWorker()
 		cmd.reply <- wasapiReply{dropped: dropped}
-	case wasapiCmdPosition:
-		if o.active.Load() {
-			o.sampleClock()
-		}
-		frames, at := o.state.position()
-		cmd.reply <- wasapiReply{frames: frames, at: at}
+		return false, true
 	case wasapiCmdClose:
 		o.stopAndReset()
 		cmd.reply <- wasapiReply{}
-		return true
+		return true, true
 	}
-	return false
+	return false, false
 }
 
 func (o *wasapiOutput) startWorker() error {
@@ -622,10 +567,11 @@ func (o *wasapiOutput) sampleClock() {
 	var qpcNow uint64
 	wasapiQueryPerformanceCounter.Call(uintptr(unsafe.Pointer(&qpcNow)))
 	wallNow := time.Now()
+	prevFrames, prevAt := o.state.position()
 	frames, at := o.state.sampleClock(devPos, o.clockFreq, qpcPos, qpcNow, o.qpcFreq, wallNow)
-	o.posMu.Lock()
-	o.posFrames, o.posAt = frames, at
-	o.posMu.Unlock()
+	if frames != prevFrames || !at.Equal(prevAt) {
+		o.pos.store(frames, at)
+	}
 }
 
 func (o *wasapiOutput) sendCmd(kind wasapiCmdKind) (wasapiReply, bool) {
@@ -670,15 +616,7 @@ func (o *wasapiOutput) Flush() int {
 }
 
 func (o *wasapiOutput) Position() (int64, time.Time) {
-	if o.active.Load() && !o.closed.Load() {
-		if r, ok := o.sendCmd(wasapiCmdPosition); ok {
-			return r.frames, r.at
-		}
-	}
-	o.posMu.Lock()
-	frames, at := o.posFrames, o.posAt
-	o.posMu.Unlock()
-	return frames, at
+	return o.pos.load()
 }
 
 func (o *wasapiOutput) Latency() time.Duration {

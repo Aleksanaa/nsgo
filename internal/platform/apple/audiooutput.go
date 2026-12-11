@@ -79,10 +79,15 @@ var pcmUnit struct {
 	reset   func(uintptr, uint32, uint32) int32
 	start   func(uintptr) int32
 	stop    func(uintptr) int32
-	now     func() uint64
+	nowSym  uintptr
 	numer   uint32
 	denom   uint32
 	render  uintptr
+}
+
+func pcmNow() uint64 {
+	r, _, _ := purego.SyscallN(pcmUnit.nowSym)
+	return uint64(r)
 }
 
 var (
@@ -106,7 +111,11 @@ func loadPCMUnit() bool {
 			purego.RegisterLibFunc(&pcmUnit.start, lib, "AudioOutputUnitStart")
 			purego.RegisterLibFunc(&pcmUnit.stop, lib, "AudioOutputUnitStop")
 			system := load("/usr/lib/libSystem.B.dylib")
-			purego.RegisterLibFunc(&pcmUnit.now, system, "mach_absolute_time")
+			nowSym, err := purego.Dlsym(system, "mach_absolute_time")
+			if err != nil || nowSym == 0 {
+				return false
+			}
+			pcmUnit.nowSym = nowSym
 			var timebase func(*struct{ numer, denom uint32 }) int32
 			purego.RegisterLibFunc(&timebase, system, "mach_timebase_info")
 			var info struct{ numer, denom uint32 }
@@ -121,10 +130,70 @@ func loadPCMUnit() bool {
 	return loadPCMUnitVal
 }
 
-var (
-	pcmStreams sync.Map
-	pcmID      atomic.Uint64
+const (
+	pcmSlotBits   = 10
+	maxPCMStreams = 1 << pcmSlotBits // 1024 concurrent PCM streams
+	pcmSlotMask   = maxPCMStreams - 1
 )
+
+// pcmStreamTable maps generation-tagged stream IDs to active audioOutputs.
+// lookup runs on CoreAudio's real-time I/O thread and performs only an atomic
+// pointer load with zero allocations and zero locks.
+type pcmStreamTable struct {
+	mu    sync.Mutex
+	next  uint32
+	gen   uint64
+	slots [maxPCMStreams]atomic.Pointer[audioOutput]
+}
+
+var pcmStreams pcmStreamTable
+
+func (t *pcmStreamTable) register(o *audioOutput) (uintptr, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range uint32(maxPCMStreams) {
+		idx := (t.next + i) & pcmSlotMask
+		if t.slots[idx].Load() != nil {
+			continue
+		}
+		t.gen++
+		tag := uintptr(t.gen) << pcmSlotBits
+		if tag == 0 {
+			// Skip zero generation on uintptr wraparound so IDs are never zero.
+			t.gen++
+			tag = uintptr(t.gen) << pcmSlotBits
+		}
+		id := tag | uintptr(idx)
+		o.id = id
+		t.slots[idx].Store(o)
+		t.next = (idx + 1) & pcmSlotMask
+		return id, nil
+	}
+	return 0, errors.New("nsgo: audio: too many open PCM outputs")
+}
+
+func (t *pcmStreamTable) unregister(o *audioOutput) {
+	if o == nil || o.id == 0 {
+		return
+	}
+	t.mu.Lock()
+	idx := o.id & pcmSlotMask
+	if t.slots[idx].Load() == o {
+		t.slots[idx].Store(nil)
+	}
+	t.mu.Unlock()
+}
+
+func (t *pcmStreamTable) lookup(id uintptr) *audioOutput {
+	if id == 0 {
+		return nil
+	}
+	o := t.slots[id&pcmSlotMask].Load()
+	if o == nil || o.id != id {
+		return nil
+	}
+	return o
+}
 
 // audioOutput controls one output unit. The control lock is never taken by its render callback. Only that callback writes scheduled buffers.
 type audioOutput struct {
@@ -157,11 +226,14 @@ func OpenAudioOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, error) 
 	if component == 0 {
 		return nil, driver.ErrAudioOutputUnsupported
 	}
-	o := &audioOutput{id: uintptr(pcmID.Add(1)), conf: conf}
+	o := &audioOutput{conf: conf}
 	if err := pcmStatus("open output", pcmUnit.create(component, &o.unit)); err != nil {
 		return nil, err
 	}
-	pcmStreams.Store(o.id, o)
+	if _, err := pcmStreams.register(o); err != nil {
+		pcmUnit.dispose(o.unit)
+		return nil, err
+	}
 	if err := o.configure(); err != nil {
 		o.Close()
 		return nil, err
@@ -200,11 +272,10 @@ func hostNanos(ticks uint64) int64 {
 }
 
 func renderPCM(id uintptr, _ *uint32, stamp *pcmTimestamp, _, frames uint32, output *audioBufferList) int32 {
-	stream, ok := pcmStreams.Load(id)
-	if !ok || output == nil || output.count != 1 || output.buffer.data == nil {
+	o := pcmStreams.lookup(id)
+	if o == nil || output == nil || output.count != 1 || output.buffer.data == nil {
 		return -50
 	}
-	o := stream.(*audioOutput)
 	samples := int(frames) * o.conf.Channels
 	if samples > int(output.buffer.bytes)/4 {
 		return -50
@@ -215,7 +286,7 @@ func renderPCM(id uintptr, _ *uint32, stamp *pcmTimestamp, _, frames uint32, out
 		clear(buf[produced*o.conf.Channels:])
 		o.underruns.Add(1)
 	}
-	now := hostNanos(pcmUnit.now())
+	now := hostNanos(pcmNow())
 	at := now
 	if stamp != nil && stamp.flags&auHostTimeValid != 0 && stamp.hostTime != 0 {
 		at = hostNanos(stamp.hostTime)
@@ -266,7 +337,7 @@ func (o *audioOutput) stop() int {
 	if !o.active {
 		return 0
 	}
-	now, at := hostNanos(pcmUnit.now()), time.Now()
+	now, at := hostNanos(pcmNow()), time.Now()
 	pcmUnit.stop(o.unit)
 	dropped := o.advance(now, at)
 	pcmUnit.reset(o.unit, auScopeGlobal, 0)
@@ -307,7 +378,7 @@ func (o *audioOutput) Close() {
 	o.stop()
 	o.releaseSession()
 	pcmUnit.dispose(o.unit)
-	pcmStreams.Delete(o.id)
+	pcmStreams.unregister(o)
 	unwatch := o.unwatch
 	o.mu.Unlock()
 	if unwatch != nil {
@@ -330,7 +401,7 @@ func (o *audioOutput) Position() (int64, time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.active {
-		o.advance(hostNanos(pcmUnit.now()), time.Now())
+		o.advance(hostNanos(pcmNow()), time.Now())
 	}
 	return o.frames, o.at
 }
