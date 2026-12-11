@@ -6,6 +6,10 @@ import (
 	"strings"
 )
 
+// MaxLaunchPayload is the maximum size in bytes of a single-instance launch
+// JSON payload handed off between processes on Windows and Unix.
+const MaxLaunchPayload = 1 << 20
+
 // MarshalLaunchJSON encodes l (plus an optional Windows jump-list task) as a
 // JSON object matching {"files":[...],"links":[...],"task":"..."} without
 // linking encoding/json.

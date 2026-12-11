@@ -515,7 +515,7 @@ func (w *window) pickImages(r driver.PickRequest, id uint32) {
 		return
 	}
 	w.queueDialog(func() {
-		paths, _ := w.openDialog(syscall.StringToUTF16("Images"), r.DialogExtensions(), r.Limit)
+		paths, _ := w.openDialog("Images", r.DialogExtensions(), r.Limit)
 		if !w.modalAlive() {
 			return
 		}
@@ -791,19 +791,8 @@ func dialogError() error {
 // openDialog returns the paths of the files chosen in Windows' open
 // dialog, at most limit, offering those of exts under name, or every
 // file for none; none when it was cancelled.
-func (w *window) openDialog(name []uint16, exts []string, limit int) ([]string, error) {
-	var pattern []uint16
-	for i, ext := range exts {
-		if i > 0 {
-			pattern = append(pattern, ';')
-		}
-		pattern = append(pattern, syscall.StringToUTF16("*."+ext)...)
-		pattern = pattern[:len(pattern)-1]
-	}
-	if len(exts) == 0 {
-		pattern = append(pattern, '*', '.', '*')
-	}
-	filter := append(name, append(pattern, 0, 0)...)
+func (w *window) openDialog(name string, exts []string, limit int) ([]string, error) {
+	filter := openDialogFilter(name, exts)
 	buf := make([]uint16, 64<<10)
 	ofn := openFileName{Owner: w.owner(), Filter: &filter[0], File: &buf[0], MaxFile: uint32(len(buf)),
 		Flags: ofnExplorer | ofnFileMustExist | ofnPathMustExist | ofnNoChangeDir}
@@ -1065,7 +1054,7 @@ func (w *window) fileDialog(r driver.FilesRequest) ([]string, error) {
 // fileFilter is the one entry of the file dialog's type menu: r's extensions under TypesName, else "Files", or every file under TypesName, else "All files", when a type has no extensions.
 func fileFilter(r driver.FilesRequest) (name, pattern string) {
 	exts, every := r.Extensions()
-	name = r.TypesName
+	name = truncateAtNUL(r.TypesName)
 	if every {
 		if name == "" {
 			name = "All files"
@@ -1075,11 +1064,18 @@ func fileFilter(r driver.FilesRequest) (name, pattern string) {
 	if name == "" {
 		name = "Files"
 	}
-	for i, ext := range exts {
-		if i > 0 {
+	for _, ext := range exts {
+		ext = truncateAtNUL(ext)
+		if ext == "" {
+			continue
+		}
+		if pattern != "" {
 			pattern += ";"
 		}
 		pattern += "*." + ext
+	}
+	if pattern == "" {
+		pattern = "*.*"
 	}
 	return name, pattern
 }

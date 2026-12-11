@@ -63,8 +63,10 @@ var (
 	// IScheduledToastNotificationFactory and IScheduledToastNotification2.
 	iidScheduledToasts = parseGUID("e7bed191-0bb9-4189-8394-31761b476fd7")
 	iidScheduledToast2 = parseGUID("a66ea09c-31b4-43b0-b5dd-7a40e85363b1")
-	// TypedEventHandler<ToastNotification, IInspectable>, Activated's.
+	// TypedEventHandler<ToastNotification, ...> for Activated, Dismissed and Failed.
 	iidToastActivated = parseGUID("ab54de2d-97d9-5528-b6ad-105afe156530")
+	iidToastDismissed = parseGUID("61c2402f-0ed0-5a18-ab69-59f4aa99a368")
+	iidToastFailed    = parseGUID("95e3e803-c969-5e3a-9753-ea2ad22a9a33")
 	// IToastActivatedEventArgs and IToastActivatedEventArgs2, what Activated passes, the ValueSet of its user input as IMap<String, Object>, and IPropertyValue, an input's value.
 	iidToastActivatedArgs  = parseGUID("e3bf92f3-c197-436f-8265-0625824f8dac")
 	iidToastActivatedArgs2 = parseGUID("ab7da512-cc61-568e-81be-304ac31038fa")
@@ -93,7 +95,12 @@ const (
 	vectorViewGetAt                  = 6
 	vectorViewSize                   = 7
 	toastFactoryCreate               = 6
+	toastAddDismissed                = 9
+	toastRemoveDismissed             = 10
 	toastAddActivated                = 11
+	toastRemoveActivated             = 12
+	toastAddFailed                   = 13
+	toastRemoveFailed                = 14
 	toastArgsArguments               = 6
 	toastArgs2UserInput              = 6
 	mapLookup                        = 6
@@ -128,7 +135,7 @@ var toasts struct {
 	packaged   bool
 	failStep   string
 	failHR     uintptr
-	shown      map[string]*comObject
+	shown      shownToastMap
 	repeats    *toastRepeatManager
 }
 
@@ -182,9 +189,6 @@ func logToastFailure(step string, hr uintptr) {
 func (w *window) toastNotifier() *comObject {
 	if toasts.notifier != nil {
 		return toasts.notifier
-	}
-	if toasts.shown == nil {
-		toasts.shown = map[string]*comObject{}
 	}
 	toasts.packaged = isPackagedApp()
 	h := hstring("Windows.UI.Notifications.ToastNotificationManager")
@@ -245,7 +249,7 @@ func registerAUMID(id, name string) bool {
 	}
 	defer syscall.RegCloseKey(key)
 	set := func(valName, value string) bool {
-		v := syscall.StringToUTF16(value)
+		v := utf16Terminated(value)
 		if r, _, _ := regSetValueExW.Call(uintptr(key), uintptr(unsafe.Pointer(wide(valName))), 0, syscall.REG_SZ,
 			uintptr(unsafe.Pointer(&v[0])), uintptr(len(v)*2)); r != 0 {
 			log.Printf("nsgo: register AppUserModelId %s %s: %v", id, valName, syscall.Errno(r))
@@ -598,6 +602,113 @@ func toastDocument(n driver.Notification, launch string) *comObject {
 	return inspectable.query(&iidXmlDocument)
 }
 
+// shownToast owns a live ToastNotification COM object and its event
+// registration tokens so releasing it detaches every handler before releasing
+// the WinRT object.
+type shownToast struct {
+	toast        *comObject
+	activatedTok eventToken
+	dismissedTok eventToken
+	failedTok    eventToken
+	hasActivated bool
+	hasDismissed bool
+	hasFailed    bool
+}
+
+func (s *shownToast) release() {
+	if s.toast == nil {
+		return
+	}
+	if s.hasActivated {
+		s.toast.call(toastRemoveActivated, u64Args(uint64(s.activatedTok.value))...)
+		s.hasActivated = false
+	}
+	if s.hasDismissed {
+		s.toast.call(toastRemoveDismissed, u64Args(uint64(s.dismissedTok.value))...)
+		s.hasDismissed = false
+	}
+	if s.hasFailed {
+		s.toast.call(toastRemoveFailed, u64Args(uint64(s.failedTok.value))...)
+		s.hasFailed = false
+	}
+	s.toast.release()
+	s.toast = nil
+}
+
+func (w *window) postToastTask(fn func()) {
+	if w == nil {
+		return
+	}
+	target := w.rootWindow()
+	if target == nil || target.isClosed() {
+		return
+	}
+	target.post(fn)
+}
+
+// attachToastHandlers subscribes agile Activated, Dismissed and Failed
+// handlers to toast and returns the lifecycle entry that releases its event
+// subscriptions and COM reference once finished, replaced or closed.
+func (w *window) attachToastHandlers(toast *comObject, appID, launch string, post func(func())) *shownToastEntry {
+	if post == nil {
+		post = w.postToastTask
+	}
+	var e *engine.Engine
+	if w != nil {
+		e = w.engine
+	}
+	st := &shownToast{toast: toast}
+	entry := newShownToastEntry(st.release)
+
+	pressed := newHandler(&iidToastActivated, func(_ uintptr, args unsafe.Pointer) {
+		// What the user pressed, the toast or one of its buttons, says its arguments; a toast's own are launch's.
+		press := toastActivatedArguments(args)
+		if press == "" {
+			press = launch
+		}
+		_, action, press := parseToastActivationArgs(press)
+		if toastPresses.first(press, time.Now()) && e != nil {
+			e.Dispatch(toastActivationEvent(appID, action, func(key string) string { return toastUserInput(args, key) }))
+		}
+		post(func() {
+			toasts.shown.finish(appID, entry)
+			if action == "" && w != nil && !w.destroying && w.hwnd != 0 {
+				showWindow.Call(w.hwnd, swRestore)
+				setForegroundWindow.Call(w.hwnd)
+			}
+		})
+	})
+	pressed.agile = true
+	if hr := toast.call(toastAddActivated, pressed.ptr(), uintptr(unsafe.Pointer(&st.activatedTok))); !failed(hr) {
+		st.hasActivated = true
+	}
+	pressed.release()
+
+	dismissed := newHandler(&iidToastDismissed, func(_ uintptr, _ unsafe.Pointer) {
+		post(func() {
+			toasts.shown.finish(appID, entry)
+		})
+	})
+	dismissed.agile = true
+	if hr := toast.call(toastAddDismissed, dismissed.ptr(), uintptr(unsafe.Pointer(&st.dismissedTok))); !failed(hr) {
+		st.hasDismissed = true
+	}
+	dismissed.release()
+
+	failedHandler := newHandler(&iidToastFailed, func(_ uintptr, _ unsafe.Pointer) {
+		post(func() {
+			toasts.shown.finish(appID, entry)
+		})
+	})
+	failedHandler.agile = true
+	if hr := toast.call(toastAddFailed, failedHandler.ptr(), uintptr(unsafe.Pointer(&st.failedTok))); !failed(hr) {
+		st.hasFailed = true
+	}
+	failedHandler.release()
+
+	return entry
+}
+
 // showToast shows n as a toast tagged with its ID, or schedules it for its At, replacing the one of that tag, shown or scheduled, and reports whether the notifier took it.
 func (w *window) showToast(n driver.Notification) bool {
 	notifier := w.toastNotifier()
@@ -633,42 +744,14 @@ func (w *window) showToast(n driver.Notification) bool {
 		toast.release()
 		return false
 	}
-	appID, e := n.ID, w.engine
-	pressed := newHandler(&iidToastActivated, func(_ uintptr, args unsafe.Pointer) {
-		// What the user pressed, the toast or one of its buttons, says its arguments; a toast's own are launch's.
-		press := toastActivatedArguments(args)
-		if press == "" {
-			press = launch
-		}
-		_, action, press := parseToastActivationArgs(press)
-		if toastPresses.first(press, time.Now()) {
-			e.Dispatch(toastActivationEvent(appID, action, func(key string) string { return toastUserInput(args, key) }))
-		}
-		w.post(func() {
-			if old := toasts.shown[appID]; old != nil {
-				old.release()
-				delete(toasts.shown, appID)
-			}
-			if action == "" {
-				showWindow.Call(w.hwnd, swRestore)
-				setForegroundWindow.Call(w.hwnd)
-			}
-		})
-	})
-	pressed.agile = true
-	var token eventToken
-	toast.call(toastAddActivated, pressed.ptr(), uintptr(unsafe.Pointer(&token)))
-	pressed.release()
+	entry := w.attachToastHandlers(toast, n.ID, launch, nil)
 	if hr := notifier.call(toastNotifierShow, toast.ptr()); failed(hr) {
 		log.Print(hresultError("nsgo: show toast", hr))
-		toast.release()
+		entry.release()
 		return false
 	}
 	removeToastHistory(n.ID, true)
-	if old := toasts.shown[n.ID]; old != nil {
-		old.release()
-	}
-	toasts.shown[n.ID] = toast
+	toasts.shown.put(n.ID, entry)
 	return true
 }
 
@@ -905,15 +988,7 @@ func (w *window) closeToast(id string) {
 	if toasts.repeats != nil {
 		toasts.repeats.Cancel(id)
 	}
-	if id == "" {
-		for tag, old := range toasts.shown {
-			old.release()
-			delete(toasts.shown, tag)
-		}
-	} else if old := toasts.shown[id]; old != nil {
-		old.release()
-		delete(toasts.shown, id)
-	}
+	toasts.shown.remove(id)
 	notifier := w.toastNotifier()
 	if notifier == nil {
 		return
@@ -1085,7 +1160,7 @@ func badgeIcon(size int, label string) uintptr {
 	oldFont, _, _ := selectObject.Call(dc, font)
 	setBkMode.Call(dc, transparent)
 	setTextColor.Call(dc, 0xffffff)
-	text := syscall.StringToUTF16(label)
+	text := utf16Terminated(label)
 	box := rect{Right: int32(size), Bottom: int32(size)}
 	const dtCenter, dtVCenter, dtSingleLine = 0x1, 0x4, 0x20
 	drawTextW.Call(dc, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)-1), uintptr(unsafe.Pointer(&box)),

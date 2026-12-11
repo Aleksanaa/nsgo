@@ -5,7 +5,6 @@ package windows
 import (
 	"bytes"
 	"image/png"
-	"syscall"
 	"time"
 	"unsafe"
 
@@ -165,9 +164,7 @@ func (w *window) reportTrayUnseen(tr *trayIcon, unseen bool) {
 func (w *window) trayData(cfg driver.TrayConfig, icon uintptr) notifyIconData {
 	d := notifyIconData{Hwnd: w.hwnd, ID: cfg.ID, Callback: trayCallbackMessage, Icon: icon}
 	d.Flags = nifMessage | nifTip | nifShowTip
-	if tip := syscall.StringToUTF16(cfg.Tooltip); len(tip) > 0 {
-		copy(d.Tip[:], tip[:min(len(tip), len(d.Tip)-1)])
-	}
+	copyUTF16Terminated(d.Tip[:], cfg.Tooltip)
 	return d
 }
 

@@ -3,13 +3,17 @@
 package unixinstance
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -134,6 +138,97 @@ func TestDarwinUsesPrivateTmpDirDirectlyAndShortensLongPath(t *testing.T) {
 	if len(shortPath) >= 100 || filepath.Dir(shortPath) != longDir {
 		t.Fatalf("shortPath = %q (len=%d), want < 100 bytes inside %q", shortPath, len(shortPath), longDir)
 	}
+}
+
+func TestHandsOffLargePayload(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", privateTempDir(t))
+	first, already := Claim("dev.nsgo.instance-large-test", "", engine.Launch{})
+	if already || first == nil {
+		t.Fatalf("first claim = (%v, %v), want owner", first, already)
+	}
+	defer first.Close()
+
+	got := make(chan engine.Launch, 1)
+	first.SetDelivery(func(l engine.Launch) { got <- l })
+
+	files := make([]string, 0, 1200)
+	for i := range 1200 {
+		files = append(files, fmt.Sprintf("/tmp/用户/文档/项目资料/第%04d份文件_测试长路径名称.txt", i))
+	}
+	want := engine.Launch{Files: files, Links: []string{"nsgo://open/large"}}
+	if raw := engine.MarshalLaunchJSON(want, ""); len(raw) <= 64<<10 || len(raw) > engine.MaxLaunchPayload {
+		t.Fatalf("payload size = %d, want in (64 KiB, %d]", len(raw), engine.MaxLaunchPayload)
+	}
+	second, already := Claim("dev.nsgo.instance-large-test", "", want)
+	if !already || second != nil {
+		t.Fatalf("second claim = (%v, %v), want handoff", second, already)
+	}
+
+	select {
+	case l := <-got:
+		if !slices.Equal(l.Files, want.Files) || !slices.Equal(l.Links, want.Links) {
+			t.Fatalf("handoff mismatch: got %d files, want %d", len(l.Files), len(want.Files))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for large handoff")
+	}
+}
+
+func TestRejectsOversizedPayload(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", privateTempDir(t))
+	first, already := Claim("dev.nsgo.instance-oversized-test", "", engine.Launch{})
+	if already || first == nil {
+		t.Fatalf("first claim = (%v, %v), want owner", first, already)
+	}
+	defer first.Close()
+
+	huge := engine.Launch{Files: []string{strings.Repeat("x", engine.MaxLaunchPayload)}}
+	if err := sendInstance(first.Path(), huge); err == nil || !strings.Contains(err.Error(), "exceeds limit") {
+		t.Fatalf("sendInstance(oversized) = %v, want limit error", err)
+	}
+
+	// Verify receiver also rejects and logs an oversized raw payload sent directly to the socket.
+	var logged lockedBuffer
+	prevLog := log.Writer()
+	log.SetOutput(&logged)
+	defer log.SetOutput(prevLog)
+
+	fd, err := openUnixSocket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Connect(fd, &syscall.SockaddrUnix{Name: first.Path()}); err != nil {
+		_ = syscall.Close(fd)
+		t.Fatal(err)
+	}
+	_ = writeAllFD(fd, bytes.Repeat([]byte("a"), engine.MaxLaunchPayload+64))
+	_ = syscall.Close(fd)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(logged.String(), "exceeds limit") {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("receiver log = %q, want oversized rejection message", logged.String())
+}
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func privateTempDir(t *testing.T) string {

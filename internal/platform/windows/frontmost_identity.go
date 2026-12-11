@@ -75,7 +75,7 @@ func windowApplicationID(hwnd uintptr) string {
 func framedApplication(hwnd uintptr, host uint32, expected string) (uint32, string) {
 	query := new(frontmostFrameQuery)
 	query.host = host
-	utf16 := syscall.StringToUTF16(expected)
+	utf16 := utf16Terminated(expected)
 	if len(utf16) > len(query.expected) {
 		return 0, expected
 	}
@@ -111,7 +111,7 @@ func frontmostFrameChild(hwnd uintptr, data *frontmostFrameQuery) uintptr {
 	core := windowClassName(hwnd) == "Windows.UI.Core.CoreWindow"
 	if data.pid == 0 || core {
 		data.pid = pid
-		copy(data.id[:], syscall.StringToUTF16(id))
+		copyUTF16Terminated(data.id[:], id)
 	}
 	if core {
 		return 0

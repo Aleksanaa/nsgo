@@ -144,7 +144,7 @@ func setUserRegistryString(path, name, value string) error {
 		return syscall.Errno(r)
 	}
 	defer syscall.RegCloseKey(key)
-	v := syscall.StringToUTF16(value)
+	v := utf16Terminated(value)
 	var valueName *uint16
 	if name != "" {
 		valueName = wide(name)
@@ -478,7 +478,7 @@ func setToastActivatorShortcut(path, id string) {
 		log.Printf("nsgo: toast shortcut %s: IPersistFile::Load: %#x", path, uint32(hr))
 		return
 	}
-	appID := syscall.StringToUTF16(id)
+	appID := utf16Terminated(id)
 	appIDVariant := propVariant{vt: 31, value: unsafe.Pointer(&appID[0])} // VT_LPWSTR
 	clsidVariant := propVariant{vt: 72, value: unsafe.Pointer(&clsid)}    // VT_CLSID
 	step, hr := "SetValue(AppUserModel.ID)", store.call(propertyStoreSetValue, uintptr(unsafe.Pointer(&pkeyAppUserModelID)), uintptr(unsafe.Pointer(&appIDVariant)))

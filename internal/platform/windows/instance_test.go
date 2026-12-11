@@ -3,8 +3,17 @@
 package windows
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
 // deliveryWait bounds how long a handoff may take. The owner's goroutine reads the message as soon as it is in the pipe, so this is far longer than delivery needs on a loaded runner, yet a lost message still fails the test in seconds rather than at the binary's timeout.
@@ -51,8 +60,8 @@ func TestInstanceReceivesAClosedSender(t *testing.T) {
 	}
 	defer closeHandle.Call(pipe)
 	path, link := `C:\Documents\closed.txt`, "umapp://open/closed"
-	if !sendInstance(name, launch{Files: []string{path}, Links: []string{link}, Task: "Open"}) {
-		t.Fatal("sendInstance failed")
+	if err := sendInstance(name, launch{Files: []string{path}, Links: []string{link}, Task: "Open"}); err != nil {
+		t.Fatalf("sendInstance failed: %v", err)
 	}
 	got, ok := receiveInstance(pipe)
 	if !ok {
@@ -60,5 +69,90 @@ func TestInstanceReceivesAClosedSender(t *testing.T) {
 	}
 	if len(got.Files) != 1 || got.Files[0] != path || len(got.Links) != 1 || got.Links[0] != link || got.Task != "Open" {
 		t.Fatalf("received %+v; want %q, %q and task Open", got, path, link)
+	}
+}
+
+// TestInstanceHandsOffLargeLaunch verifies a second launch whose JSON exceeds the pipe's 64 KiB buffer (for example many long CJK paths) is delivered intact.
+func TestInstanceHandsOffLargeLaunch(t *testing.T) {
+	id := "dev.nsgo.instance-large-" + t.TempDir()
+	owner, already := claimInstance(id, "", launch{})
+	if already || owner == nil {
+		t.Fatalf("first claim = (%v, %v), want owner", owner, already)
+	}
+	defer owner.close()
+
+	got := make(chan launch, 1)
+	owner.setDelivery(func(l launch) { got <- l })
+
+	files := make([]string, 0, 1200)
+	for i := range 1200 {
+		files = append(files, fmt.Sprintf(`C:\用户\文档\项目资料\第%04d份文件_测试长路径名称.txt`, i))
+	}
+	want := launch{
+		Launch: engine.Launch{
+			Files: files,
+			Links: []string{"nsgo://open/中文链接"},
+		},
+		Task: "Open Batch",
+	}
+	if raw := engine.MarshalLaunchJSON(want.Launch, want.Task); len(raw) <= 64<<10 || len(raw) > engine.MaxLaunchPayload {
+		t.Fatalf("test payload size = %d bytes, want in (64 KiB, %d]", len(raw), engine.MaxLaunchPayload)
+	}
+
+	other, already := claimInstance(id, "", want)
+	if !already || other != nil {
+		other.close()
+		t.Fatalf("second claim = (%v, %v), want handoff", other, already)
+	}
+
+	select {
+	case received := <-got:
+		if !slices.Equal(received.Files, want.Files) || !slices.Equal(received.Links, want.Links) || received.Task != want.Task {
+			t.Fatalf("received mismatch: files=%d (want %d) links=%v task=%q",
+				len(received.Files), len(want.Files), received.Links, received.Task)
+		}
+	case <-time.After(deliveryWait):
+		t.Fatalf("owner did not receive large launch within %v", deliveryWait)
+	}
+}
+
+// TestInstanceRejectsOversizedLaunch verifies payloads over engine.MaxLaunchPayload are rejected with a clear error on the sender and a logged reason on the receiver.
+func TestInstanceRejectsOversizedLaunch(t *testing.T) {
+	_, name := instanceNames("dev.nsgo.instance-oversized-"+t.TempDir(), "cap")
+	huge := launch{Launch: engine.Launch{Files: []string{strings.Repeat("x", engine.MaxLaunchPayload)}}}
+	if err := sendInstance(name, huge); !errors.Is(err, errInstancePayloadTooLarge) {
+		t.Fatalf("sendInstance(oversized) = %v, want errInstancePayloadTooLarge", err)
+	}
+
+	pipe, err := createInstancePipe(name)
+	if pipe == instanceInvalidHandle {
+		t.Fatalf("create pipe: %v", err)
+	}
+	defer closeHandle.Call(pipe)
+
+	var logged bytes.Buffer
+	prevLog := log.Writer()
+	log.SetOutput(&logged)
+	defer log.SetOutput(prevLog)
+
+	raw := bytes.Repeat([]byte("a"), engine.MaxLaunchPayload+16)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h, _, _ := createFileW.Call(uintptr(unsafe.Pointer(name)), instanceGenericWrite, 0, 0, instanceOpenExisting, 0, 0)
+		if h == instanceInvalidHandle {
+			return
+		}
+		var written uint32
+		writeFile.Call(h, uintptr(unsafe.Pointer(&raw[0])), uintptr(len(raw)), uintptr(unsafe.Pointer(&written)), 0)
+		closeHandle.Call(h)
+	}()
+
+	if _, ok := receiveInstance(pipe); ok {
+		t.Fatal("receiveInstance accepted a payload exceeding engine.MaxLaunchPayload")
+	}
+	<-done
+	if !strings.Contains(logged.String(), errInstancePayloadTooLarge.Error()) {
+		t.Fatalf("receiveInstance log = %q, want reason containing %q", logged.String(), errInstancePayloadTooLarge.Error())
 	}
 }

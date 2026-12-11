@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -71,8 +72,8 @@ func claimInstance(id, key string, args launch) (*instance, bool) {
 	}
 	if err == syscall.Errno(instanceMutexExists) {
 		closeHandle.Call(h)
-		if !sendInstance(pipeName, args) {
-			log.Printf("nsgo: could not hand launch to the running instance")
+		if err := sendInstance(pipeName, args); err != nil {
+			log.Printf("nsgo: could not hand launch to the running instance: %v", err)
 		}
 		return nil, true
 	}
@@ -94,10 +95,14 @@ func instanceNames(id, key string) (*uint16, *uint16) {
 	return wide("Local\\" + name), wide(fmt.Sprintf("\\\\.\\pipe\\%s-%d", name, session))
 }
 
-func sendInstance(name *uint16, args launch) bool {
-	payload := engine.MarshalLaunchJSON(args.Launch, args.Task)
+func sendInstance(name *uint16, args launch) error {
+	payload, err := marshalInstanceLaunch(args.Launch, args.Task)
+	if err != nil {
+		return err
+	}
+	var lastErr error
 	for range 20 {
-		h, _, _ := createFileW.Call(uintptr(unsafe.Pointer(name)), instanceGenericWrite, 0, 0,
+		h, _, err := createFileW.Call(uintptr(unsafe.Pointer(name)), instanceGenericWrite, 0, 0,
 			instanceOpenExisting, 0, 0)
 		if h != instanceInvalidHandle {
 			// The running app brings its window to the front as it hears the launch, which Windows refuses a background process unless the foreground one, this launch, lets it.
@@ -107,15 +112,22 @@ func sendInstance(name *uint16, args launch) bool {
 			}
 			var written uint32
 			// WriteFile reports success by a nonzero result; LazyProc.Call's error is never nil.
-			ok, _, _ := writeFile.Call(h, uintptr(unsafe.Pointer(&payload[0])), uintptr(len(payload)), uintptr(unsafe.Pointer(&written)), 0)
+			ok, _, writeErr := writeFile.Call(h, uintptr(unsafe.Pointer(&payload[0])), uintptr(len(payload)), uintptr(unsafe.Pointer(&written)), 0)
 			closeHandle.Call(h)
-			return ok != 0 && written == uint32(len(payload))
+			if ok == 0 {
+				return fmt.Errorf("write instance pipe: %w", writeErr)
+			}
+			if written != uint32(len(payload)) {
+				return fmt.Errorf("short write to instance pipe (%d of %d bytes)", written, len(payload))
+			}
+			return nil
 		}
+		lastErr = err
 		// The first process may still be creating its pipe. Retry briefly; a
 		// mutex owner is authoritative even if it never reaches its loop.
 		sleep.Call(50)
 	}
-	return false
+	return fmt.Errorf("connect instance pipe: %w", lastErr)
 }
 
 func (i *instance) serve() {
@@ -154,12 +166,24 @@ func receiveInstance(pipe uintptr) (launch, bool) {
 		return args, false
 	}
 	defer disconnectNamedPipe.Call(pipe)
-	var data [64 << 10]byte
-	var read uint32
-	if ok, _, _ := readFile.Call(pipe, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), uintptr(unsafe.Pointer(&read)), 0); ok == 0 {
+	data, err := readInstanceMessage(engine.MaxLaunchPayload, instanceReadChunk, func(dst []byte) (int, bool, error) {
+		var read uint32
+		ok, _, callErr := readFile.Call(pipe, uintptr(unsafe.Pointer(&dst[0])), uintptr(len(dst)), uintptr(unsafe.Pointer(&read)), 0)
+		if ok == 0 {
+			if callErr == syscall.Errno(instancePipeMoreData) {
+				return int(read), true, nil
+			}
+			return 0, false, callErr
+		}
+		return int(read), false, nil
+	})
+	if err != nil {
+		if errors.Is(err, errInstancePayloadTooLarge) {
+			log.Printf("nsgo: ignoring launch handoff: %v", err)
+		}
 		return args, false
 	}
-	l, task, err := engine.UnmarshalLaunchJSON(data[:read])
+	l, task, err := engine.UnmarshalLaunchJSON(data)
 	if err != nil {
 		return args, false
 	}

@@ -4,6 +4,7 @@ package windows
 
 import (
 	"syscall"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -160,8 +161,10 @@ func alertText(text string, font driver.Font, width float32, rtl bool) (*comObje
 		return nil, 0
 	}
 	defer releaseAll(&format)
-	units := syscall.StringToUTF16(text)
-	units = units[:len(units)-1]
+	units := utf16.Encode([]rune(text))
+	if len(units) == 0 {
+		return nil, 0
+	}
 	var layout *comObject
 	if failed(dwriteFactory().callF(dwCreateTextLayout, 0b11000, uintptr(unsafe.Pointer(&units[0])), uintptr(len(units)),
 		format.ptr(), f32(width), f32(1e6), uintptr(unsafe.Pointer(&layout)))) {

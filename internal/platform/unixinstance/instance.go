@@ -97,8 +97,8 @@ func Claim(id, key string, args engine.Launch) (*Instance, bool) {
 			log.Printf("nsgo: single-instance lock: %v", err)
 			return nil, false
 		}
-		if !sendInstance(path, args) {
-			log.Printf("nsgo: could not hand the launch to the running instance")
+		if err := sendInstance(path, args); err != nil {
+			log.Printf("nsgo: could not hand the launch to the running instance: %v", err)
 		}
 		return nil, true
 	}
@@ -177,24 +177,29 @@ func privateDir(dir string) error {
 }
 
 // sendInstance hands args to the owner, retrying while the owner, which already holds the lock, may not be listening yet.
-func sendInstance(path string, args engine.Launch) bool {
+func sendInstance(path string, args engine.Launch) error {
 	payload := engine.MarshalLaunchJSON(args, "")
+	if len(payload) > engine.MaxLaunchPayload {
+		return fmt.Errorf("launch payload exceeds limit (%d bytes, max %d)", len(payload), engine.MaxLaunchPayload)
+	}
+	var lastErr error
 	for range 20 {
 		fd, err := openUnixSocket()
 		if err != nil {
-			return false
+			return err
 		}
 		_ = syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_SNDTIMEO, &syscall.Timeval{Sec: 1})
 		err = syscall.Connect(fd, &syscall.SockaddrUnix{Name: path})
 		if err == nil {
 			err = writeAllFD(fd, payload)
 			_ = syscall.Close(fd)
-			return err == nil
+			return err
 		}
+		lastErr = err
 		_ = syscall.Close(fd)
 		time.Sleep(25 * time.Millisecond)
 	}
-	return false
+	return lastErr
 }
 
 func writeAllFD(fd int, data []byte) error {
@@ -211,15 +216,14 @@ func writeAllFD(fd int, data []byte) error {
 	return nil
 }
 
-func readAllFD(fd int, limit int) []byte {
+func readAllFD(fd int, limit int) ([]byte, bool) {
 	var out []byte
 	var buf [4096]byte
-	for len(out) < limit {
+	for {
 		n, err := syscall.Read(fd, buf[:])
 		if n > 0 {
-			remain := limit - len(out)
-			if n > remain {
-				n = remain
+			if len(out)+n > limit {
+				return nil, true
 			}
 			out = append(out, buf[:n]...)
 		}
@@ -230,7 +234,7 @@ func readAllFD(fd int, limit int) []byte {
 			break
 		}
 	}
-	return out
+	return out, false
 }
 
 func (i *Instance) serve() {
@@ -248,8 +252,12 @@ func (i *Instance) serve() {
 			continue
 		}
 		_ = syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &syscall.Timeval{Sec: 5})
-		data := readAllFD(fd, 1<<20)
+		data, tooLarge := readAllFD(fd, engine.MaxLaunchPayload)
 		_ = syscall.Close(fd)
+		if tooLarge {
+			log.Printf("nsgo: ignoring launch handoff: payload exceeds limit (%d bytes max)", engine.MaxLaunchPayload)
+			continue
+		}
 		if args, _, err := engine.UnmarshalLaunchJSON(data); err == nil {
 			i.enqueue(args)
 		}

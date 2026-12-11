@@ -90,7 +90,7 @@ func coAlloc(n uintptr) unsafe.Pointer {
 
 // coString returns s as a string the caller frees with CoTaskMemFree, 0 when there is no memory.
 func coString(s string) uintptr {
-	u, _ := syscall.UTF16FromString(s)
+	u := utf16Terminated(s)
 	p := coAlloc(uintptr(len(u) * 2))
 	if p != nil {
 		copy(unsafe.Slice((*uint16)(p), len(u)), u)
