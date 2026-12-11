@@ -27,6 +27,7 @@ var (
 
 	selAlloc       objc.SEL
 	selInit        objc.SEL
+	selRetain      objc.SEL
 	selRelease     objc.SEL
 	selDrain       objc.SEL
 	selCount       objc.SEL
@@ -55,6 +56,7 @@ func initApple() {
 		appleLib = lib
 		selAlloc = objc.RegisterName("alloc")
 		selInit = objc.RegisterName("init")
+		selRetain = objc.RegisterName("retain")
 		selRelease = objc.RegisterName("release")
 		selDrain = objc.RegisterName("drain")
 		selCount = objc.RegisterName("count")
@@ -91,6 +93,8 @@ func withAutoreleasePool(fn func()) {
 		fn()
 		return
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	pool := objc.ID(cls).Send(selAlloc).Send(selInit)
 	defer pool.Send(selDrain)
 	fn()
@@ -522,13 +526,34 @@ func platformListFiles() (names []string, err error) {
 var appleWatch struct {
 	mu          sync.Mutex
 	nextID      uint64
+	generation  uint64
 	watchers    map[uint64]func(ChangeEvent)
 	conflicts   map[uint64]func(Conflict)
 	kvObserver  objc.ID
-	kvBlock     objc.Block
 	mdQuery     objc.ID
 	mdObservers []objc.ID
-	mdBlocks    []objc.Block
+}
+
+// appleMainQueue returns the NSOperationQueue used to serialize NSMetadataQuery
+// startQuery/stopQuery calls. Tests may swap it for a controlled serial queue.
+var appleMainQueue = defaultAppleMainQueue
+
+func defaultAppleMainQueue() objc.ID {
+	opQueueCls := objc.GetClass("NSOperationQueue")
+	if opQueueCls == 0 {
+		return 0
+	}
+	return objc.ID(opQueueCls).Send(sel("mainQueue"))
+}
+
+func detachAppleObserversLocked() (kvObs, query objc.ID, mdObs []objc.ID) {
+	kvObs = appleWatch.kvObserver
+	query = appleWatch.mdQuery
+	mdObs = appleWatch.mdObservers
+	appleWatch.kvObserver = 0
+	appleWatch.mdQuery = 0
+	appleWatch.mdObservers = nil
+	return kvObs, query, mdObs
 }
 
 func platformWatchChanges(onChange func(ChangeEvent)) func() {
@@ -540,19 +565,32 @@ func platformWatchChanges(onChange func(ChangeEvent)) func() {
 	id := appleWatch.nextID
 	appleWatch.watchers[id] = onChange
 	needStart := len(appleWatch.watchers) == 1
+	var gen uint64
+	if needStart {
+		appleWatch.generation++
+		gen = appleWatch.generation
+	}
 	appleWatch.mu.Unlock()
 
 	if needStart {
-		startAppleObservers()
+		startAppleObservers(gen)
 	}
+	var once sync.Once
 	return func() {
-		appleWatch.mu.Lock()
-		delete(appleWatch.watchers, id)
-		needStop := len(appleWatch.watchers) == 0
-		appleWatch.mu.Unlock()
-		if needStop {
-			stopAppleObservers()
-		}
+		once.Do(func() {
+			appleWatch.mu.Lock()
+			delete(appleWatch.watchers, id)
+			var kvObs, query objc.ID
+			var mdObs []objc.ID
+			if len(appleWatch.watchers) == 0 {
+				appleWatch.generation++
+				kvObs, query, mdObs = detachAppleObserversLocked()
+			}
+			appleWatch.mu.Unlock()
+			if kvObs != 0 || query != 0 || len(mdObs) > 0 {
+				stopAppleObservers(kvObs, query, mdObs)
+			}
+		})
 	}
 }
 
@@ -597,8 +635,14 @@ func dispatchAppleConflict(c Conflict) {
 	}
 }
 
-func startAppleObservers() {
+func startAppleObservers(gen uint64) {
 	withAutoreleasePool(func() {
+		appleWatch.mu.Lock()
+		stale := appleWatch.generation != gen || len(appleWatch.watchers) == 0
+		appleWatch.mu.Unlock()
+		if stale {
+			return
+		}
 		if !appleCloudAvailable() {
 			return
 		}
@@ -618,105 +662,145 @@ func startAppleObservers() {
 				handleAppleKVChange(note)
 			})
 			obs := center.Send(sel("addObserverForName:object:queue:usingBlock:"), kvDidChangeNotification, store, objc.ID(0), block)
-			appleWatch.mu.Lock()
-			appleWatch.kvObserver = obs
-			appleWatch.kvBlock = block
-			appleWatch.mu.Unlock()
-			objc.Send[bool](store, sel("synchronize"))
+			block.Release()
+			if obs != 0 {
+				obs.Send(selRetain)
+				appleWatch.mu.Lock()
+				if appleWatch.generation != gen || len(appleWatch.watchers) == 0 {
+					appleWatch.mu.Unlock()
+					center.Send(sel("removeObserver:"), obs)
+					obs.Send(selRelease)
+					return
+				}
+				appleWatch.kvObserver = obs
+				appleWatch.mu.Unlock()
+				objc.Send[bool](store, sel("synchronize"))
+			}
 		}
 
 		// 2. NSMetadataQuery for ubiquity document file changes & conflicts.
-		queryCls := objc.GetClass("NSMetadataQuery")
-		predCls := objc.GetClass("NSPredicate")
-		arrCls := objc.GetClass("NSArray")
-		if queryCls == 0 || predCls == 0 || arrCls == 0 || mdScopeUbiquitousDocs == 0 || mdItemFSNameKey == 0 {
-			return
-		}
-		query := objc.ID(queryCls).Send(selAlloc).Send(selInit)
-		if query == 0 {
-			return
-		}
-		scopes := objc.ID(arrCls).Send(sel("arrayWithObject:"), mdScopeUbiquitousDocs)
-		query.Send(sel("setSearchScopes:"), scopes)
-		fmtStr := newNSString("%K LIKE '*'")
-		pred := objc.ID(predCls).Send(sel("predicateWithFormat:"), fmtStr, mdItemFSNameKey)
-		fmtStr.Send(selRelease)
-		query.Send(sel("setPredicate:"), pred)
-
-		var observers []objc.ID
-		var blocks []objc.Block
-		for _, pair := range []struct {
-			note   objc.ID
-			reason ChangeReason
-		}{
-			{mdDidFinishNote, ChangeInitialSync},
-			{mdDidUpdateNote, ChangeServer},
-		} {
-			if pair.note == 0 {
-				continue
-			}
-			reason := pair.reason
-			b := objcblock.New(func(_ objc.Block, note objc.ID) {
-				handleAppleMetadataQuery(query, note, reason)
-			})
-			obs := center.Send(sel("addObserverForName:object:queue:usingBlock:"), pair.note, query, objc.ID(0), b)
-			observers = append(observers, obs)
-			blocks = append(blocks, b)
-		}
-
-		appleWatch.mu.Lock()
-		appleWatch.mdQuery = query
-		appleWatch.mdObservers = observers
-		appleWatch.mdBlocks = blocks
-		appleWatch.mu.Unlock()
-
-		// NSMetadataQuery must start on a thread with an active run loop (the main queue).
-		if opQueueCls := objc.GetClass("NSOperationQueue"); opQueueCls != 0 {
-			mainQ := objc.ID(opQueueCls).Send(sel("mainQueue"))
-			if mainQ != 0 {
-				startBlock := objcblock.New(func(_ objc.Block) {
-					query.Send(sel("startQuery"))
-				})
-				mainQ.Send(sel("addOperationWithBlock:"), startBlock)
-				startBlock.Release()
-			}
-		}
+		startAppleMetadataQuery(center, gen)
 	})
 }
 
-func stopAppleObservers() {
-	withAutoreleasePool(func() {
-		appleWatch.mu.Lock()
-		kvObs, kvBlock := appleWatch.kvObserver, appleWatch.kvBlock
-		query, mdObs, mdBlocks := appleWatch.mdQuery, appleWatch.mdObservers, appleWatch.mdBlocks
-		appleWatch.kvObserver, appleWatch.kvBlock = 0, 0
-		appleWatch.mdQuery, appleWatch.mdObservers, appleWatch.mdBlocks = 0, nil, nil
-		appleWatch.mu.Unlock()
+func startAppleMetadataQuery(center objc.ID, gen uint64) {
+	queryCls := objc.GetClass("NSMetadataQuery")
+	predCls := objc.GetClass("NSPredicate")
+	arrCls := objc.GetClass("NSArray")
+	if queryCls == 0 || predCls == 0 || arrCls == 0 || mdScopeUbiquitousDocs == 0 || mdItemFSNameKey == 0 {
+		return
+	}
+	query := objc.ID(queryCls).Send(selAlloc).Send(selInit)
+	if query == 0 {
+		return
+	}
+	scopes := objc.ID(arrCls).Send(sel("arrayWithObject:"), mdScopeUbiquitousDocs)
+	query.Send(sel("setSearchScopes:"), scopes)
+	fmtStr := newNSString("%K LIKE '*'")
+	pred := objc.ID(predCls).Send(sel("predicateWithFormat:"), fmtStr, mdItemFSNameKey)
+	fmtStr.Send(selRelease)
+	query.Send(sel("setPredicate:"), pred)
 
+	var observers []objc.ID
+	for _, pair := range []struct {
+		note   objc.ID
+		reason ChangeReason
+	}{
+		{mdDidFinishNote, ChangeInitialSync},
+		{mdDidUpdateNote, ChangeServer},
+	} {
+		if pair.note == 0 {
+			continue
+		}
+		reason := pair.reason
+		b := objcblock.New(func(_ objc.Block, note objc.ID) {
+			handleAppleMetadataQuery(query, note, reason)
+		})
+		obs := center.Send(sel("addObserverForName:object:queue:usingBlock:"), pair.note, query, objc.ID(0), b)
+		b.Release()
+		if obs != 0 {
+			observers = append(observers, obs.Send(selRetain))
+		}
+	}
+
+	mainQ := appleMainQueue()
+
+	appleWatch.mu.Lock()
+	if appleWatch.generation != gen || len(appleWatch.watchers) == 0 {
+		appleWatch.mu.Unlock()
+		for _, obs := range observers {
+			center.Send(sel("removeObserver:"), obs)
+			obs.Send(selRelease)
+		}
+		query.Send(selRelease)
+		return
+	}
+	appleWatch.mdQuery = query
+	appleWatch.mdObservers = observers
+	if mainQ != 0 {
+		// Retain query for the queued start block before unlocking so stopAppleObservers
+		// cannot release it out from under the pending main-queue operation.
+		query.Send(selRetain)
+	}
+	appleWatch.mu.Unlock()
+
+	// NSMetadataQuery must start and stop on a thread with an active run loop (the main queue).
+	if mainQ != 0 {
+		startBlock := objcblock.New(func(_ objc.Block) {
+			defer query.Send(selRelease)
+			appleWatch.mu.Lock()
+			active := appleWatch.generation == gen && appleWatch.mdQuery == query
+			appleWatch.mu.Unlock()
+			if !active {
+				return
+			}
+			query.Send(sel("startQuery"))
+		})
+		mainQ.Send(sel("addOperationWithBlock:"), startBlock)
+		startBlock.Release()
+	}
+}
+
+func stopAppleMetadataQuery(query objc.ID) {
+	if query == 0 {
+		return
+	}
+	if mainQ := appleMainQueue(); mainQ != 0 {
+		stopBlock := objcblock.New(func(_ objc.Block) {
+			defer query.Send(selRelease)
+			query.Send(sel("stopQuery"))
+		})
+		mainQ.Send(sel("addOperationWithBlock:"), stopBlock)
+		stopBlock.Release()
+		return
+	}
+	query.Send(sel("stopQuery"))
+	query.Send(selRelease)
+}
+
+func stopAppleObservers(kvObs, query objc.ID, mdObs []objc.ID) {
+	withAutoreleasePool(func() {
 		centerCls := objc.GetClass("NSNotificationCenter")
 		var center objc.ID
 		if centerCls != 0 {
 			center = objc.ID(centerCls).Send(sel("defaultCenter"))
 		}
-		if kvObs != 0 && center != 0 {
-			center.Send(sel("removeObserver:"), kvObs)
-		}
-		if kvBlock != 0 {
-			kvBlock.Release()
+		if kvObs != 0 {
+			if center != 0 {
+				center.Send(sel("removeObserver:"), kvObs)
+			}
+			kvObs.Send(selRelease)
 		}
 		for _, obs := range mdObs {
-			if obs != 0 && center != 0 {
-				center.Send(sel("removeObserver:"), obs)
-			}
-		}
-		for _, b := range mdBlocks {
-			if b != 0 {
-				b.Release()
+			if obs != 0 {
+				if center != 0 {
+					center.Send(sel("removeObserver:"), obs)
+				}
+				obs.Send(selRelease)
 			}
 		}
 		if query != 0 {
-			query.Send(sel("stopQuery"))
-			query.Send(selRelease)
+			stopAppleMetadataQuery(query)
 		}
 	})
 }

@@ -3,6 +3,7 @@
 package gamepad
 
 import (
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -391,6 +392,8 @@ func (a *appleSource) Rumble(id int, lowFreq, highFreq float32, duration time.Du
 
 	var pool objc.ID
 	if nsClassPool != 0 {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
 		pool = objc.ID(nsClassPool).Send(selAlloc).Send(selInit)
 		defer pool.Send(selDrain)
 	}

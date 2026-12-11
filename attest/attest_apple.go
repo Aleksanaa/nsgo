@@ -60,6 +60,8 @@ func withAutoreleasePool(fn func()) {
 		fn()
 		return
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	pool := objc.ID(cls).Send(sel("alloc")).Send(sel("init"))
 	defer pool.Send(sel("drain"))
 	fn()
