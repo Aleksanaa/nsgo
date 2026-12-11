@@ -208,9 +208,15 @@ func (s *listState) toContent(at, size Points) Points {
 	return at + s.leadRoom()
 }
 
-// naturalOffset is the viewport's start in natural coordinates.
+// naturalOffset is the viewport's start in natural coordinates. For an
+// inverted list that has been anchored, s.offset is relative to
+// s.anchoredEnd until anchorEnd reconciles contentLen changes, so
+// anchoredEnd - offset stays invariant across uncommitted content changes.
 func (s *listState) naturalOffset() Points {
 	if s.inverted {
+		if !isNaN(s.anchoredEnd) {
+			return s.anchoredEnd - s.offset
+		}
 		return s.contentLen() - s.offset - s.viewport
 	}
 	return s.offset - s.leadRoom()
@@ -415,6 +421,106 @@ func (s *listState) measuredExtra(kind int, size Points) Points {
 	// Wholly before the viewport's start, as it was before the change.
 	keep := keeps && at < natural && at+size-d <= natural
 	return s.beforeViewportChanged(keep || kind == extraHeader && s.spliceRow != 0, d, natural)
+}
+
+// measuredItem is an item index and its newly laid-out main-axis size.
+type measuredItem struct {
+	index int
+	size  Points
+}
+
+// preViewportRowCount returns the number of rows wholly before natural in
+// the current layout (rows r with 0 <= r < beforeRow).
+func (s *listState) preViewportRowCount(natural Points) int {
+	if s.spliceRow != 0 {
+		return max(s.spliceRow-1, 0)
+	}
+	if s.count == 0 {
+		return 0
+	}
+	body := s.blocks().body
+	if natural <= body {
+		return 0
+	}
+	r := min(s.rows.find(natural-body), s.rowCount())
+	for r < s.rowCount() {
+		start := body + s.rows.sum(r)
+		if !(start < natural && start+s.rowSize(r) <= natural) {
+			break
+		}
+		r++
+	}
+	for r > 0 {
+		start := body + s.rows.sum(r-1)
+		if start < natural && start+s.rowSize(r-1) <= natural {
+			break
+		}
+		r--
+	}
+	return r
+}
+
+// measureBatch records a batch of laid-out item and extra sizes against the
+// pre-pass viewport boundary, updates s.offset once for all pre-viewport
+// changes, and returns that anchoring scroll delta.
+func (s *listState) measureBatch(items []measuredItem, extras [3]Points, hasExtra [3]bool) Points {
+	if len(items) == 0 && !hasExtra[0] && !hasExtra[1] && !hasExtra[2] {
+		return 0
+	}
+	natural := s.naturalOffset()
+	keeps := s.keepsVisibleRows()
+	keepRows := keeps || s.spliceRow != 0
+	beforeRow := 0
+	if keepRows {
+		beforeRow = s.preViewportRowCount(natural)
+	}
+	b := s.blocks()
+	var extraBefore [3]bool
+	for kind := range s.extras {
+		if !hasExtra[kind] {
+			continue
+		}
+		at := [...]Points{b.header, b.footer, b.body}[kind]
+		extraBefore[kind] = keeps && at < natural && at+s.extras[kind].size <= natural ||
+			kind == extraHeader && s.spliceRow != 0
+	}
+
+	slices.SortFunc(items, func(a, b measuredItem) int { return a.index - b.index })
+	var beforeDelta Points
+	for _, m := range items {
+		if m.index < 0 || m.index >= len(s.sizes) || s.sizes[m.index] == m.size {
+			continue
+		}
+		row := s.rowOf(m.index)
+		before := s.rowSize(row)
+		s.sizes[m.index] = m.size
+		if d := s.rowSize(row) - before; d != 0 {
+			s.rows.set(row, s.rows.at(row)+d)
+			if keepRows && row < beforeRow {
+				beforeDelta += d
+			}
+		}
+	}
+	for kind := range s.extras {
+		if !hasExtra[kind] {
+			continue
+		}
+		e := &s.extras[kind]
+		if e.size == extras[kind] {
+			continue
+		}
+		d := extras[kind] - e.size
+		e.size = extras[kind]
+		if extraBefore[kind] {
+			beforeDelta += d
+		}
+	}
+	if beforeDelta == 0 {
+		return 0
+	}
+	anchor := s.beforeViewportChanged(true, beforeDelta, natural)
+	s.offset += anchor
+	return anchor
 }
 
 // anchorEnd keeps an inverted list's distance from the end of its

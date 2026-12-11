@@ -283,6 +283,7 @@ type listNode struct {
 	// waiting are the rows of the window not bound yet, in the order they
 	// bind; paced counts those bound in commit pacedIn.
 	waiting        []int
+	measured       []measuredItem
 	paced, pacedIn int
 	reusedInPass   int
 	newCellNodes   uint64
@@ -720,24 +721,26 @@ func (t *Tree) updateList(v *node) bool {
 		st.rebuild()
 	}
 
-	// Rows laid out since the last update correct the estimates, each
-	// anchored as the ones before it left the offset, in any order.
-	var anchor Points
+	// Rows and extras laid out since the last update correct the estimates
+	// in deterministic index order against the pre-pass viewport boundary,
+	// so an inverted list's natural offset is not shifted mid-batch before
+	// anchorEnd reconciles the new content length.
+	ln.measured = ln.measured[:0]
 	for i, c := range ln.byIndex {
 		if c.node.layoutDirty || c.node.frame.Size == (Size{}) {
 			continue
 		}
-		d := st.measured(i, ln.main(c.node.frame.Size))
-		st.offset += d
-		anchor += d
+		ln.measured = append(ln.measured, measuredItem{index: i, size: ln.main(c.node.frame.Size)})
 	}
+	var extras [3]Points
+	var hasExtra [3]bool
 	for kind, c := range ln.extras {
 		if c != nil && !c.layoutDirty {
-			d := st.measuredExtra(kind, ln.main(c.frame.Size))
-			st.offset += d
-			anchor += d
+			extras[kind] = ln.main(c.frame.Size)
+			hasExtra[kind] = true
 		}
 	}
+	anchor := st.measureBatch(ln.measured, extras, hasExtra)
 	if !st.parent {
 		st.viewport = ln.main(v.frame.Size)
 	}

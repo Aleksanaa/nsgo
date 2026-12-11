@@ -255,6 +255,114 @@ func TestInvertedListLoadingAtItsStartKeepsTheVisibleRowsAwayFromIt(t *testing.T
 	}
 }
 
+func TestInvertedListBatchMeasurementsKeepVisibleRowInPlace(t *testing.T) {
+	var expanded *core.Signal[bool]
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		expanded = core.NewSignal(cx, false)
+		return core.List{TestID: "list", Style: core.Style{Height: core.Pt(200)}, Inverted: true,
+			Count: func() int { return 20 }, EstimatedSize: 50, OnLoadMoreAtStart: func() {},
+			Row: rows(func(i int) core.Points {
+				if !expanded.Get() {
+					return 50
+				}
+				switch i {
+				case 0:
+					return 150 // +100 before viewport
+				case 1:
+					return 30 // -20 before viewport
+				case 4:
+					return 130 // +80 first visible row
+				case 5:
+					return 90 // +40 in viewport
+				}
+				return 50
+			})}
+	})
+	list := a.Find("id:list")
+	// 20 rows * 50 = 1000, viewport 200 -> offset 600 puts natural offset at 200 (row 4 at bottom edge).
+	a.ScrollTo("id:list", core.Point{Y: 600})
+	row4BottomBefore := onScreen(t, a, list, 4) + 50
+	if row4BottomBefore != 200 {
+		t.Fatalf("row 4 bottom at %v before resize, want 200", row4BottomBefore)
+	}
+	// Pre-viewport (0, 1) and in-viewport (4, 5) rows all change height in one commit.
+	expanded.Set(true)
+	a.Settle()
+	// Row 4's bottom edge (its natural start) must not drift regardless of map order.
+	if got := onScreen(t, a, list, 4) + 130; got != row4BottomBefore {
+		t.Errorf("row 4 bottom moved from %v to %v (offset %v)", row4BottomBefore, got, list.Offset.Y)
+	}
+	// Pre-viewport net +80 is cancelled; in-viewport net +120 shifts offset from 600 to 720.
+	if list.Offset.Y != 720 {
+		t.Errorf("offset %v, want 720", list.Offset.Y)
+	}
+
+	// Pinned at item 0 (natural offset 0), multiple row height changes keep row 0 at the bottom.
+	var pinnedExpanded *core.Signal[bool]
+	b := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		pinnedExpanded = core.NewSignal(cx, false)
+		return core.List{TestID: "list", Style: core.Style{Height: core.Pt(200)}, Inverted: true,
+			Count: func() int { return 20 }, EstimatedSize: 50, OnLoadMoreAtStart: func() {},
+			Row: rows(func(i int) core.Points {
+				if !pinnedExpanded.Get() {
+					return 50
+				}
+				switch i {
+				case 0:
+					return 120
+				case 1:
+					return 90
+				}
+				return 50
+			})}
+	})
+	pinned := b.Find("id:list")
+	pinnedExpanded.Set(true)
+	b.Settle()
+	if got := onScreen(t, b, pinned, 0) + 120; got != 200 {
+		t.Errorf("pinned row 0 bottom at %v, want 200", got)
+	}
+}
+
+func TestListLoadMoreAtStartBatchMeasurementsKeepVisibleRowInPlace(t *testing.T) {
+	var expanded *core.Signal[bool]
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		expanded = core.NewSignal(cx, false)
+		return core.List{TestID: "list", Style: core.Style{Height: core.Pt(200)},
+			Count: func() int { return 20 }, EstimatedSize: 50, OnLoadMoreAtStart: func() {},
+			Row: rows(func(i int) core.Points {
+				if !expanded.Get() {
+					return 50
+				}
+				switch i {
+				case 0:
+					return 150 // +100 above viewport
+				case 1:
+					return 20 // -30 above viewport
+				case 4:
+					return 130 // +80 first visible row
+				case 5:
+					return 90 // +40 in viewport
+				}
+				return 50
+			})}
+	})
+	list := a.Find("id:list")
+	a.ScrollTo("id:list", core.Point{Y: 200})
+	before := onScreen(t, a, list, 4)
+	if before != 0 {
+		t.Fatalf("row 4 at %v before resize, want 0", before)
+	}
+	expanded.Set(true)
+	a.Settle()
+	if got := onScreen(t, a, list, 4); got != before {
+		t.Errorf("row 4 moved from %v to %v (offset %v)", before, got, list.Offset.Y)
+	}
+	if list.Offset.Y != 270 {
+		t.Errorf("offset %v, want 270", list.Offset.Y)
+	}
+}
+
 func TestListFollowsItsEndWithinTheThreshold(t *testing.T) {
 	var last *core.Signal[core.Points]
 	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {

@@ -287,3 +287,109 @@ func TestListStateInvertedLoadingAtStartKeepsTheVisibleRows(t *testing.T) {
 		t.Errorf("natural offset %v, want 200", n)
 	}
 }
+
+func TestListStateInvertedBatchMeasurementOrderInvariance(t *testing.T) {
+	items := []measuredItem{
+		{index: 0, size: 150}, // +100 before viewport
+		{index: 1, size: 30},  // -20 before viewport
+		{index: 4, size: 130}, // +80 first visible row
+		{index: 5, size: 90},  // +40 in viewport
+	}
+	var perms [][]measuredItem
+	var permute func([]measuredItem, int)
+	permute = func(a []measuredItem, k int) {
+		if k == len(a) {
+			perms = append(perms, slices.Clone(a))
+			return
+		}
+		for i := k; i < len(a); i++ {
+			a[k], a[i] = a[i], a[k]
+			permute(a, k+1)
+			a[k], a[i] = a[i], a[k]
+		}
+	}
+	permute(slices.Clone(items), 0)
+
+	var wantOffset, wantAnchor, wantNatural Points
+	for p, order := range perms {
+		l := testList(20, 50, 200)
+		l.inverted, l.loadsAtStart = true, true
+		l.anchorEnd()
+		l.offset = 600 // natural offset = 200 (row 4 at [200, 250])
+		row4BottomBefore := l.toContent(l.itemAt(4), 50) + 50 - l.offset
+		anchor := l.measureBatch(slices.Clone(order), [3]Points{}, [3]bool{})
+		anchor += l.anchorEnd()
+		row4BottomAfter := l.toContent(l.itemAt(4), 130) + 130 - l.offset
+		if row4BottomAfter != row4BottomBefore {
+			t.Fatalf("perm %d (%v): row 4 bottom drifted from %v to %v", p, order, row4BottomBefore, row4BottomAfter)
+		}
+		if p == 0 {
+			wantOffset, wantAnchor, wantNatural = l.offset, anchor, l.naturalOffset()
+			if wantOffset != 720 || wantAnchor != 120 || wantNatural != 280 {
+				t.Fatalf("got offset=%v anchor=%v natural=%v, want 720, 120, 280", wantOffset, wantAnchor, wantNatural)
+			}
+		} else if l.offset != wantOffset || anchor != wantAnchor || l.naturalOffset() != wantNatural {
+			t.Fatalf("perm %d (%v): offset=%v anchor=%v natural=%v, want %v %v %v",
+				p, order, l.offset, anchor, l.naturalOffset(), wantOffset, wantAnchor, wantNatural)
+		}
+	}
+
+	// Sequential measured() calls before anchorEnd() also keep naturalOffset invariant.
+	for _, order := range [][]measuredItem{
+		{{0, 150}, {4, 130}},
+		{{4, 130}, {0, 150}},
+	} {
+		l := testList(20, 50, 200)
+		l.inverted, l.loadsAtStart = true, true
+		l.anchorEnd()
+		l.offset = 600
+		var anchor Points
+		for _, m := range order {
+			d := l.measured(m.index, m.size)
+			l.offset += d
+			anchor += d
+		}
+		anchor += l.anchorEnd()
+		if l.offset != 680 || anchor != 80 || l.naturalOffset() != 300 {
+			t.Errorf("sequential %v: offset=%v anchor=%v natural=%v, want 680, 80, 300",
+				order, l.offset, anchor, l.naturalOffset())
+		}
+	}
+
+	// Pre-viewport shrink past pinSlack paired with a pre-viewport grow stays invariant to order.
+	for _, order := range [][]measuredItem{
+		{{0, 0.5}, {1, 50}},
+		{{1, 50}, {0, 0.5}},
+	} {
+		l := testList(20, 50, 200)
+		l.inverted, l.loadsAtStart = true, true
+		l.sizes[0], l.sizes[1] = 99.5, 0.5
+		l.rebuild()
+		l.anchorEnd()
+		l.offset = l.contentLen() - l.viewport - 100 // natural = 100, row 2 starts at 100
+		row2BottomBefore := l.toContent(l.itemAt(2), 50) + 50 - l.offset
+		l.measureBatch(slices.Clone(order), [3]Points{}, [3]bool{})
+		l.anchorEnd()
+		row2BottomAfter := l.toContent(l.itemAt(2), 50) + 50 - l.offset
+		if row2BottomAfter != row2BottomBefore {
+			t.Errorf("shrink+grow %v: row 2 bottom drifted from %v to %v (natural %v)",
+				order, row2BottomBefore, row2BottomAfter, l.naturalOffset())
+		}
+	}
+
+	// Splice + measureBatch in the same pass before anchorEnd() preserves the first visible row.
+	l := testList(20, 50, 200)
+	l.inverted, l.loadsAtStart = true, true
+	l.anchorEnd()
+	l.offset = 600 // natural = 200, row 4 at [200, 250]
+	row4BottomBefore := l.toContent(l.itemAt(4), 50) + 50 - l.offset
+	l.splice(0, 0, 2, nil) // row 4 moves to row 6 at [300, 350]
+	anchor := l.measureBatch([]measuredItem{{2, 110}, {6, 90}}, [3]Points{}, [3]bool{})
+	anchor += l.takeSpliceAnchor()
+	anchor += l.anchorEnd()
+	row6BottomAfter := l.toContent(l.itemAt(6), 90) + 90 - l.offset
+	if row6BottomAfter != row4BottomBefore || l.offset != 640 || anchor != 40 {
+		t.Errorf("splice+measureBatch: row 6 bottom %v (want %v), offset %v (want 640), anchor %v (want 40)",
+			row6BottomAfter, row4BottomBefore, l.offset, anchor)
+	}
+}
