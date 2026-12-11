@@ -146,10 +146,11 @@ type iconDrawingKey struct {
 }
 
 type textIconDrawingKey struct {
-	svg   *SVG
-	size  Size
-	color Color
-	fonts uint32
+	treeID uint32
+	svg    *SVG
+	size   Size
+	color  Color
+	fonts  uint32
 }
 
 // iconNode is an icon's drawing state: the document, the color it inherits
@@ -243,13 +244,13 @@ func (t *Tree) mountIcon(cx *Scope, parent *node, v Icon) {
 				t.rt.iconDrawings.Put(key, d)
 			}
 		} else if svg != nil {
-			key := textIconDrawingKey{svg: svg, size: size, color: color, fonts: t.fonts}
-			if cached, ok := t.textIconDrawings.get(key); ok {
+			key := textIconDrawingKey{treeID: t.id, svg: svg, size: size, color: color, fonts: t.fonts}
+			if cached, ok := t.rt.textIconDrawings.Get(key); ok {
 				d = cached
 			} else {
 				d = driver.NewDrawing(t.text)
 				svg.Draw(d, size, color)
-				t.textIconDrawings.put(key, d)
+				t.rt.textIconDrawings.Put(key, d)
 			}
 		} else {
 			d = driver.NewDrawing(t.text)

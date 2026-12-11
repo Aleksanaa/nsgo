@@ -115,11 +115,32 @@ type canvasRasterCache struct {
 	order   list.List
 	entries map[canvasRasterKey]*list.Element
 	pixels  int
+	fontGen uint64
+}
+
+// cacheableStaticDrawing reports whether d is an immutable static drawing
+// whose raster can safely be shared across views and remounts by pointer
+// identity. Pooled drawings may be reset in place once released, and drawings
+// with bound slots, view paints, or mutable offscreen sources are not static.
+func cacheableStaticDrawing(d *driver.Drawing) bool {
+	if d == nil || d.Pooled() || len(d.Slots) > 0 || len(d.ViewPaints) > 0 {
+		return false
+	}
+	for i := range d.Images {
+		if d.Images[i].Offscreen != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (w *window) cachedRaster(d *driver.Drawing, pw, ph int, scale float64) *canvasRaster {
 	rc := w.rasterCache
-	if rc == nil || d == nil {
+	if rc == nil || !cacheableStaticDrawing(d) {
+		return nil
+	}
+	if rc.fontGen != fontGeneration.Load() {
+		w.releaseRasterCache()
 		return nil
 	}
 	el, ok := rc.entries[canvasRasterKey{drawing: d, pw: pw, ph: ph, scale: scale}]
@@ -131,15 +152,22 @@ func (w *window) cachedRaster(d *driver.Drawing, pw, ph int, scale float64) *can
 }
 
 func (w *window) cacheRaster(d *driver.Drawing, r *canvasRaster) {
-	if d == nil || r == nil || r.pw <= 0 || r.ph <= 0 {
+	if !cacheableStaticDrawing(d) || r == nil || r.pw <= 0 || r.ph <= 0 {
 		return
 	}
 	pixels := r.pw * r.ph
 	if pixels > maxCachedRasterEntry {
 		return
 	}
+	gen := fontGeneration.Load()
+	if w.rasterCache != nil && w.rasterCache.fontGen != gen {
+		w.releaseRasterCache()
+	}
 	if w.rasterCache == nil {
-		w.rasterCache = &canvasRasterCache{entries: make(map[canvasRasterKey]*list.Element)}
+		w.rasterCache = &canvasRasterCache{
+			entries: make(map[canvasRasterKey]*list.Element),
+			fontGen: gen,
+		}
 	}
 	rc := w.rasterCache
 	key := canvasRasterKey{drawing: d, pw: r.pw, ph: r.ph, scale: r.scale}
@@ -303,28 +331,21 @@ func (w *window) snapshotCanvas(v *view, snap uintptr, width, height float64) {
 		return
 	}
 	if !fits || dirty {
-		if len(v.drawing.Slots) == 0 {
-			if cached := w.cachedRaster(v.drawing, pw, ph, scale); cached != nil {
-				if c.raster != cached {
-					c.raster.release()
-					c.raster = cached.retain()
-				}
-				c.whole, c.area = false, driver.Bounds{}
-				r = c.raster
-				if r == nil || len(r.tiles) != tiles(pw, ph, r.textureSide()) {
-					return
-				}
-				appendTiles(snap, r, scale, v.drawing.ResolutionScale() < 1, v.drawing.Smooth())
-				return
+		if cached := w.cachedRaster(v.drawing, pw, ph, scale); cached != nil {
+			if c.raster != cached {
+				c.raster.release()
+				c.raster = cached.retain()
 			}
-		}
-		if !fits {
-			c.whole = true
-		}
-		w.rasterize(v, pw, ph, scale)
-		c.whole, c.area = false, driver.Bounds{}
-		if len(c.last) == 0 {
-			c.last = append(c.last, w.animator.CanvasOps(v.id, v.drawing)...)
+			c.whole, c.area = false, driver.Bounds{}
+		} else {
+			if !fits {
+				c.whole = true
+			}
+			w.rasterize(v, pw, ph, scale)
+			c.whole, c.area = false, driver.Bounds{}
+			if len(c.last) == 0 {
+				c.last = append(c.last, w.animator.CanvasOps(v.id, v.drawing)...)
+			}
 		}
 	}
 	r = c.raster
@@ -518,7 +539,7 @@ func (w *window) rasterize(v *view, pw, ph int, scale float64) {
 	cairoDestroy(cr)
 	cairoSurfaceFlush(r.surface)
 	r.texture(x0, y0, x1, y1)
-	if c.whole && len(v.drawing.Slots) == 0 && !waited && len(r.tiles) == tiles(pw, ph, r.textureSide()) {
+	if c.whole && cacheableStaticDrawing(v.drawing) && !waited && len(r.tiles) == tiles(pw, ph, r.textureSide()) {
 		w.cacheRaster(v.drawing, r)
 	}
 }

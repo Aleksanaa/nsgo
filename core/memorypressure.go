@@ -53,6 +53,7 @@ func (rt *runtime) trimMemory(level MemoryPressure) {
 	rt.viewStyles.Clear()
 	rt.textFieldCache.Clear()
 	rt.iconDrawings.Clear()
+	rt.textIconDrawings.Clear()
 	rt.audio.trimMemory()
 	item := driver.MountItem{Kind: driver.ItemTrimMemory, Count: uint32(level)}
 	if rt.tree != nil {

@@ -201,3 +201,33 @@ func TestStaticCanvasRasterSharedAcrossViews(t *testing.T) {
 		t.Fatalf("after releaseRasterCache: refs=%d surface=%#x tiles=%d, want all freed", r1.refs, r1.surface, len(r1.tiles))
 	}
 }
+
+func TestPooledDrawingNotCachedAcrossReset(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	d := driver.NewPooledDrawing(nil, nil)
+	d.SetFillColor(driver.RGB(0x112233)).FillRect(0, 0, 24, 24)
+	d.Retain()
+
+	w := &window{animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: 2}}
+	defer w.releaseRasterCache()
+
+	v := &view{id: 1, kind: driver.KindCanvas, style: driver.ViewStyle{Opacity: 1}}
+	w.views = []*view{nil, v}
+	w.setCanvas(v, d)
+	w.rasterize(v, 48, 48, 2)
+	defer func() {
+		v.canvas.raster.release()
+		v.canvas.raster = nil
+	}()
+	if v.canvas.raster == nil {
+		t.Fatal("pooled drawing did not produce a raster")
+	}
+	if v.canvas.raster.refs != 1 {
+		t.Fatalf("pooled drawing raster refs = %d, want 1 (must not be cached)", v.canvas.raster.refs)
+	}
+	if cached := w.cachedRaster(d, 48, 48, 2); cached != nil {
+		t.Fatalf("pooled drawing was unexpectedly cached: %p", cached)
+	}
+}

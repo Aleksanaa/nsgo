@@ -113,6 +113,12 @@ func (d *Drawing) InUse() bool {
 	return d != nil && d.lease != nil && d.lease.Load() > 0
 }
 
+// Pooled reports whether d is backed by a reusable pool lease and may be
+// reset in place once released.
+func (d *Drawing) Pooled() bool {
+	return d != nil && d.lease != nil
+}
+
 // SnapshotDrawing returns a read-only recording that does not keep a pool
 // lease. While d and previous are retained, their shared buffers can reuse
 // the corresponding owned slices of snapshot, the snapshot of previous.

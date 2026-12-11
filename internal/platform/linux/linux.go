@@ -1793,6 +1793,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemTrimMemory:
 			imageload.Trim()
+			w.releaseRasterCache()
 			if fn, ok := linuxCanvasTrim.Get(); ok {
 				fn(w)
 			}
