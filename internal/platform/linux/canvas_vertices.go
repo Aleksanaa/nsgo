@@ -42,7 +42,7 @@ func (p *canvasPlayer) vertices(op *driver.DrawOp) {
 		}
 		pic := slot.pic
 		texture = canvasmesh.Texture{Pix: pic.pix, Width: pic.width, Height: pic.height,
-			Stride: pic.width * 4, Points: natural(slot), BGRA: true}
+			Stride: pic.width * 4, Points: natural(slot), BGRA: !pic.rgba}
 	}
 	var m cairoMatrix
 	cairoGetMatrix(p.cr, &m)

@@ -469,14 +469,12 @@ func (st *canvasGLState) bindTexture(s *shadeSource, cache bool) (done func()) {
 			return func() {}
 		}
 	}
-	pix := s.pix
+	var rgba []byte
 	if s.pic != nil {
-		pix = s.pic.pix
-	}
-	// Cairo's premultiplied BGRA, as GL's RGBA wants it.
-	rgba := make([]byte, s.w*s.h*4)
-	for i := 0; i+3 < len(rgba) && i+3 < len(pix); i += 4 {
-		rgba[i], rgba[i+1], rgba[i+2], rgba[i+3] = pix[i+2], pix[i+1], pix[i], pix[i+3]
+		rgba = s.pic.rgbaPix()
+	} else {
+		// Cairo's premultiplied BGRA, as GL's RGBA wants it.
+		rgba = (&picture{pix: s.pix}).rgbaPix()
 	}
 	var id uint32
 	glGenTextures(1, &id)

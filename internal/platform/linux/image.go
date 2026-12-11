@@ -20,10 +20,14 @@ import (
 const progressInterval = 100 * time.Millisecond
 
 // picture is a decoded image: premultiplied BGRA rows, top to bottom, of
-// the frame it shows.
+// the frame it shows, or RGBA ones when rgba is set.
 type picture struct {
 	width, height int
 	pix           []byte
+	// rgba marks pix as an ImageSource's own Pixels, read in place: the core
+	// hands each commit's pixels over unchanged, so converting them to BGRA
+	// up front would only add a copy per mount before the surface's.
+	rgba bool
 	// An animated GIF or WebP's frames, which take turns in pix, and how
 	// many times it plays, 0 for ever; nil for a still image.
 	frames []imagedecode.Frame
@@ -83,8 +87,14 @@ func (s *imageSlot) showPixels(src driver.ImageSource) {
 		cairoSurfaceDestroy(s.canvasTint)
 		s.canvasTint = 0
 	}
-	img := imagedecode.FromPixels(src.Pixels, imagedecode.BGRA)
-	s.pic = &picture{width: img.Width, height: img.Height, pix: img.Frames[0].Pix, size: img.Size}
+	if p := src.Pixels; driver.Packed(p) {
+		w, h := p.Rect.Dx(), p.Rect.Dy()
+		s.pic = &picture{width: w, height: h, pix: p.Pix[:4*w*h], rgba: true,
+			size: driver.Size{Width: driver.Points(w), Height: driver.Points(h)}}
+	} else {
+		img := imagedecode.FromPixels(p, imagedecode.BGRA)
+		s.pic = &picture{width: img.Width, height: img.Height, pix: img.Frames[0].Pix, size: img.Size}
+	}
 	s.src = src
 	s.frame, s.played, s.frameAt = 0, 0, time.Time{}
 	s.fade = 0
@@ -418,11 +428,12 @@ func (p *picture) makeSurface(tint driver.Color, multiply bool) uintptr {
 		dst := rows[y*stride : y*stride+width]
 		switch {
 		case multiply:
-			driver.TintImagePixels(dst, src, tint, true, true)
+			p.copyBGRA(dst, src)
+			driver.TintImagePixels(dst, dst, tint, true, true)
 		case tint&0xff != 0:
 			tintInto(dst, src, tint)
 		default:
-			copy(dst, src)
+			p.copyBGRA(dst, src)
 		}
 	}
 	cairoSurfaceMarkDirty(surf)
@@ -431,6 +442,32 @@ func (p *picture) makeSurface(tint driver.Color, multiply bool) uintptr {
 
 // tintInto copies premultiplied pixels from src to dst with their colors
 // replaced by tint's, keeping their alpha.
+// copyBGRA copies src, a row of p, into dst in Cairo's BGRA order.
+func (p *picture) copyBGRA(dst, src []byte) {
+	if !p.rgba {
+		copy(dst, src)
+		return
+	}
+	for i := 0; i+3 < len(src); i += 4 {
+		dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], src[i+3]
+	}
+}
+
+// rgbaPix returns p's pixels in RGBA order, as GL wants them: pix itself
+// when it already is.
+func (p *picture) rgbaPix() []byte {
+	if p.rgba {
+		return p.pix
+	}
+	rgba := make([]byte, len(p.pix))
+	for i := 0; i+3 < len(p.pix); i += 4 {
+		rgba[i], rgba[i+1], rgba[i+2], rgba[i+3] = p.pix[i+2], p.pix[i+1], p.pix[i], p.pix[i+3]
+	}
+	return rgba
+}
+
+// tintInto fills dst with tint, keeping only src's alpha, so src's channel
+// order does not matter.
 func tintInto(dst, src []byte, tint driver.Color) {
 	r, g, b := uint32(tint>>24&0xff), uint32(tint>>16&0xff), uint32(tint>>8&0xff)
 	for i := 0; i+3 < len(src); i += 4 {

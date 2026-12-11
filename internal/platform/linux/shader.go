@@ -484,11 +484,7 @@ func (w *window) shaderTexture(g *glShaderView, v *view, src driver.ImageSource)
 		return glTexture{}
 	}
 	pic := s.pic
-	// Cairo's premultiplied BGRA, as GLES's RGBA wants it.
-	rgba := make([]byte, len(pic.pix))
-	for i := 0; i+3 < len(pic.pix); i += 4 {
-		rgba[i], rgba[i+1], rgba[i+2], rgba[i+3] = pic.pix[i+2], pic.pix[i+1], pic.pix[i], pic.pix[i+3]
-	}
+	rgba := pic.rgbaPix()
 	t := glTexture{w: float64(pic.width), h: float64(pic.height)}
 	glGenTextures(1, &t.id)
 	glBindTexture(glTexture2D, t.id)
