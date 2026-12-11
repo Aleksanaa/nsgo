@@ -74,10 +74,12 @@ type ed struct {
 	// text edit (for background highlighting), selRev counts selection changes,
 	// hlRev counts highlighting results, marksRev counts diagnostics and
 	// decorations, matchRev counts search matches, and compRev counts the
-	// completion list. rowRevs invalidates only edited mounted rows on
+	// completion list. slotRevs invalidates only edited mounted row slots on
 	// row-local edits.
 	textRev, editRev, selRev, hlRev, marksRev, matchRev, compRev *core.Signal[int]
-	rowRevs                                                      map[int]*core.Signal[int]
+	slotRevs                                                     map[int]*core.Signal[int]
+	winRange                                                     *core.Memo[[2]int]
+	rowSlots                                                     rowSlots
 	scrollX, scrollY                                             *core.Signal[core.Points]
 	viewport                                                     *core.Signal[core.Size]
 	focused                                                      *core.Signal[bool]
@@ -204,6 +206,8 @@ func newEd(cx *core.Scope, p Editor) *ed {
 	}
 	e.measure()
 	e.recordSelections()
+	e.winRange = core.NewMemo(cx, e.computeWindowRows)
+	e.rowSlots = newRowSlots(cx, e.winRange)
 	e.follow()
 	return e
 }
@@ -549,7 +553,12 @@ func hasNonSpaceBefore(line string, col int) bool {
 }
 
 func (e *ed) bumpLineRowRevs(line int) {
-	if len(e.rowRevs) == 0 || e.st.disp.count() == 0 {
+	if len(e.slotRevs) == 0 || e.st.disp.count() == 0 {
+		return
+	}
+	w := e.rowSlots.window.GetUntracked()
+	count := e.rowSlots.count.GetUntracked()
+	if count == 0 {
 		return
 	}
 	n := e.st.disp.count()
@@ -560,8 +569,10 @@ func (e *ed) bumpLineRowRevs(line int) {
 		if d.block != nil || d.line != line {
 			break
 		}
-		if sig, ok := e.rowRevs[row]; ok {
-			sig.Update(inc)
+		if row >= w[0] && row < w[1] {
+			if sig, ok := e.slotRevs[row%count]; ok {
+				sig.Update(inc)
+			}
 		}
 	}
 }
@@ -1163,18 +1174,29 @@ func (e *ed) rootHeight() float32 {
 	return h
 }
 
-// windowRows is the rows made (tracked).
-func (e *ed) windowRows() (int, int) {
+// computeWindowRows computes the display-row window [start, end) to materialize.
+func (e *ed) computeWindowRows() [2]int {
 	e.textRev.Get()
 	vp := e.viewport.Get()
 	y := float32(e.scrollY.Get())
 	n := e.st.disp.count()
 	if n == 0 {
-		return 0, 0
+		return [2]int{}
 	}
 	first := e.rowAtYClamped(y)
-	last := min(e.rowAtYClamped(y+max(float32(vp.Height), 40*e.lh))+1, n)
-	return e.win.Span(first, max(last, first), n)
+	vh := float32(vp.Height)
+	if vh <= 0 {
+		vh = 40 * e.lh
+	}
+	last := min(e.rowAtYClamped(y+vh)+1, n)
+	s, end := e.win.Span(first, max(last, first), n)
+	return [2]int{s, end}
+}
+
+// windowRows is the rows made (tracked).
+func (e *ed) windowRows() (int, int) {
+	r := e.computeWindowRows()
+	return r[0], r[1]
 }
 
 // highlight hands the next job to a goroutine of its own.

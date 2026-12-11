@@ -111,34 +111,66 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 	}
 }
 
-// rows is the display rows made, for Each.
-func (e *ed) rows() []int {
-	s, end := e.windowRows()
-	out := make([]int, end-s)
+// rowSlots recycles a pool of row views over a sliding display-row window.
+// Each slot s in [0, count) renders the display row r in [start, end) with
+// r % count == s, or -1 when unused. While count is unchanged, rows that stay
+// in the window keep their slot and newly visible rows reuse vacated slots in
+// place without creating, deleting or reordering native views.
+type rowSlots struct {
+	window *core.Memo[[2]int]
+	count  *core.Memo[int]
+}
+
+func newRowSlots(cx *core.Scope, window *core.Memo[[2]int]) rowSlots {
+	pool := 0
+	count := core.NewMemo(cx, func() int {
+		r := window.Get()
+		need := max(r[1]-r[0], 0)
+		switch {
+		case need == 0:
+			pool = 0
+		case need > pool:
+			pool = need
+		case pool > need*2+32:
+			pool = need
+		}
+		return pool
+	})
+	return rowSlots{window: window, count: count}
+}
+
+// list returns the stable slot indices [0, count) for core.Each. It subscribes
+// only to count so scrolling within a warmed-up pool never re-runs Each.
+func (s rowSlots) list() []int {
+	out := make([]int, s.count.Get())
 	for i := range out {
-		out[i] = s + i
+		out[i] = i
 	}
 	return out
 }
 
-// textRows is the non-block display rows made, for Each.
-func (e *ed) textRows() []int {
-	s, end := e.windowRows()
-	if len(e.blocks) == 0 {
-		out := make([]int, end-s)
-		for i := range out {
-			out[i] = s + i
-		}
-		return out
+// item returns a memo of the display row currently assigned to slot, or -1.
+func (s rowSlots) item(cx *core.Scope, slot int) *core.Memo[int] {
+	return core.NewMemo(cx, func() int {
+		w := s.window.Get()
+		return slotItem(slot, s.count.Get(), w[0], w[1])
+	})
+}
+
+// slotItem returns the display row in [start, end) whose index mod count equals
+// slot, or -1 when slot has no active row.
+func slotItem(slot, count, start, end int) int {
+	if count <= 0 || slot < 0 || slot >= count || start >= end {
+		return -1
 	}
-	r := e.st.r()
-	out := make([]int, 0, end-s)
-	for row := s; row < end; row++ {
-		if e.st.disp.row(row, r).block == nil {
-			out = append(out, row)
-		}
+	if start < 0 {
+		start = 0
 	}
-	return out
+	item := start + (slot+count-start%count)%count
+	if item >= end {
+		return -1
+	}
+	return item
 }
 
 func (e *ed) gutter() core.Node {
@@ -150,11 +182,12 @@ func (e *ed) gutter() core.Node {
 			e.textRev.Get()
 			return merge(core.Style{Width: core.Pt(core.Points(e.gutterWidth())), FlexShrink: core.NoShrink}, s().Gutter)
 		},
-		Children: []core.Node{core.Each(e.rows, func(r int) int { return r }, func(cx *core.Scope, row func() int, _ func() int) core.Node {
-			line := func() int {
+		Children: []core.Node{core.Each(e.rowSlots.list, func(slot int) int { return slot }, func(cx *core.Scope, slot func() int, _ func() int) core.Node {
+			row := e.rowSlots.item(cx, core.Untracked(cx, slot))
+			line := core.NewMemo(cx, func() int {
 				e.textRev.Get()
-				r := row()
-				if r >= e.st.disp.count() {
+				r := row.Get()
+				if r < 0 || r >= e.st.disp.count() {
 					return -1
 				}
 				d := e.st.disp.row(r, e.st.r())
@@ -162,10 +195,10 @@ func (e *ed) gutter() core.Node {
 					return -1 // a block row or wrapped line's continuation
 				}
 				return d.line
-			}
-			active := func() bool {
+			})
+			active := core.NewMemo(cx, func() bool {
 				e.selRev.Get()
-				l := line()
+				l := line.Get()
 				if l < 0 {
 					return false
 				}
@@ -175,60 +208,71 @@ func (e *ed) gutter() core.Node {
 					}
 				}
 				return false
+			})
+			rowH := func() float32 {
+				if e.uniform {
+					return e.lh
+				}
+				r := row.Get()
+				if r < 0 {
+					return e.lh
+				}
+				return e.rowHeight(r)
 			}
-			children := []core.Node{e.gutterMarks(cx, row, reach.Get)}
+			children := []core.Node{e.gutterMarks(cx, row.Get, reach.Get)}
 			if !e.p.NoLineNumbers {
 				children = append(children, core.Text{
 					ContentFunc: func() string {
-						if l := line(); l >= 0 {
+						if l := line.Get(); l >= 0 {
 							return itoa(l + 1)
 						}
 						return ""
 					},
 					Class: c.LineNumber,
 					ClassFunc: func() string {
-						if c.ActiveLineNumber != "" && active() {
+						if c.ActiveLineNumber != "" && active.Get() {
 							return c.ActiveLineNumber
 						}
 						return ""
 					},
 					StyleFunc: func() core.Style {
 						e.textRev.Get()
-						st := merge(core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, LineHeight: core.Points(e.rowHeight(row()))}, s().LineNumber)
-						if active() {
+						st := merge(core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, LineHeight: core.Points(rowH())}, s().LineNumber)
+						if active.Get() {
 							st = merge(st, s().ActiveLineNumber)
 						}
 						return st
 					},
 					OnPress: func(core.PressEvent) {
-						if l := line(); l >= 0 && e.p.OnLineNumberPress != nil {
+						if l := line.GetUntracked(); l >= 0 && e.p.OnLineNumberPress != nil {
 							e.p.OnLineNumberPress(l)
 						}
 					},
 				})
 			}
 			if !e.p.NoFolding {
-				folded := func() bool {
+				folded := core.NewMemo(cx, func() bool {
 					e.textRev.Get()
-					l := line()
+					l := line.Get()
 					return l >= 0 && slices.ContainsFunc(e.st.folded, func(f foldRange) bool { return f.start == l })
-				}
+				})
 				children = append(children, core.View{
 					Class:     c.FoldMarker,
 					Style:     core.Style{Width: core.Pt(core.Points(e.lh)), AlignItems: core.AlignCenter},
 					StyleFunc: func() core.Style { return s().FoldMarker },
 					OnPress: func(core.PressEvent) {
-						if l := line(); l >= 0 {
-							e.fold(l, !folded())
+						if l := line.GetUntracked(); l >= 0 {
+							e.fold(l, !folded.GetUntracked())
 						}
 					},
 					NoFocus: true,
 					Children: []core.Node{core.Text{ContentFunc: func() string {
-						l := line()
+						e.textRev.Get()
+						l := line.Get()
 						if l < 0 {
 							return ""
 						}
-						if folded() {
+						if folded.Get() {
 							return "›"
 						}
 						if e.st.canFoldLine(l) {
@@ -237,18 +281,21 @@ func (e *ed) gutter() core.Node {
 						return ""
 					}, StyleFunc: func() core.Style {
 						e.textRev.Get()
-						return core.Style{LineHeight: core.Points(e.rowHeight(row()))}
+						return core.Style{LineHeight: core.Points(rowH())}
 					}}},
 				})
 			}
 			return core.View{
 				StyleFunc: func() core.Style {
 					e.textRev.Get()
+					r := row.Get()
+					if r < 0 || r >= e.st.disp.count() {
+						return core.Style{Display: core.DisplayNone}
+					}
 					padding := core.Edges{Left: 12 + core.Points(e.stripWidth()), Right: 4}
 					if e.p.NoLineNumbers && e.p.NoFolding {
 						padding = core.Edges{}
 					}
-					r := row()
 					return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(core.Points(e.rowTop(r))),
 						Height: core.Pt(core.Points(e.rowHeight(r))), Direction: core.Row, Padding: padding}
 				},
@@ -322,24 +369,39 @@ func (e *ed) textArea() core.Node {
 		e.layer(func() []rect { return e.matchRects() }),
 		e.layer(func() []rect { return e.selectionRects() }),
 		e.layer(func() []rect { return e.bracketRects() }),
-		core.Each(e.textRows, func(r int) int { return r }, func(cx *core.Scope, row func() int, _ func() int) core.Node {
-			key := row()
+		core.Each(e.rowSlots.list, func(slot int) int { return slot }, func(cx *core.Scope, slot func() int, _ func() int) core.Node {
+			sidx := core.Untracked(cx, slot)
+			row := e.rowSlots.item(cx, sidx)
 			rev := core.NewSignal(cx, 0)
-			if e.rowRevs == nil {
-				e.rowRevs = make(map[int]*core.Signal[int], 128)
+			if e.slotRevs == nil {
+				e.slotRevs = make(map[int]*core.Signal[int], 128)
 			}
-			e.rowRevs[key] = rev
+			e.slotRevs[sidx] = rev
 			cx.Cleanup(func() {
-				if e.rowRevs[key] == rev {
-					delete(e.rowRevs, key)
+				if e.slotRevs[sidx] == rev {
+					delete(e.slotRevs, sidx)
 				}
+			})
+			textRow := core.NewMemo(cx, func() int {
+				e.textRev.Get()
+				r := row.Get()
+				if r < 0 || r >= e.st.disp.count() {
+					return -1
+				}
+				if len(e.blocks) > 0 && e.st.disp.row(r, e.st.r()).block != nil {
+					return -1
+				}
+				return r
 			})
 			return core.View{
 				Class: c.Line,
 				StyleFunc: func() core.Style {
 					e.textRev.Get()
 					e.marksRev.Get()
-					r := row()
+					r := textRow.Get()
+					if r < 0 {
+						return core.Style{Display: core.DisplayNone}
+					}
 					return merge(core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0),
 						Top: core.Pt(core.Points(e.rowTop(r))), Height: core.Pt(core.Points(e.rowHeight(r)))}, s().Line)
 				},
@@ -347,19 +409,28 @@ func (e *ed) textArea() core.Node {
 					MaxLines: 1,
 					SpansFunc: func() []core.Span {
 						rev.Get()
-						return e.rowSpans(row())
+						r := textRow.Get()
+						if r < 0 {
+							return nil
+						}
+						return e.rowSpans(r)
 					},
 					StyleFunc: func() core.Style {
 						e.textRev.Get()
 						e.marksRev.Get()
-						r := row()
-						base := core.Style{Position: core.Absolute, Left: core.Pt(pad), Top: core.Pt(0), LineHeight: core.Points(e.rowHeight(r)),
+						base := core.Style{Position: core.Absolute, Left: core.Pt(pad), Top: core.Pt(0), LineHeight: core.Points(e.lh),
 							WhiteSpace: core.WhiteSpaceNoWrap}
-						if r < e.st.disp.count() {
-							d := e.st.disp.row(r, e.st.r())
-							if d.block == nil {
-								return merge(base, e.lineTextStyle(d.line))
-							}
+						if e.uniform && len(e.lineMetrics) == 0 {
+							return base
+						}
+						r := textRow.Get()
+						if r < 0 || r >= e.st.disp.count() {
+							return base
+						}
+						base.LineHeight = core.Points(e.rowHeight(r))
+						d := e.st.disp.row(r, e.st.r())
+						if d.block == nil {
+							return merge(base, e.lineTextStyle(d.line))
 						}
 						return base
 					},
@@ -621,7 +692,7 @@ func (e *ed) rowSpans(row int) []core.Span {
 	e.marksRev.Get()
 	dark := e.cx.Dark()
 	r := e.st.r()
-	if row >= e.st.disp.count() {
+	if row < 0 || row >= e.st.disp.count() {
 		return nil
 	}
 	d := e.st.disp.row(row, r)

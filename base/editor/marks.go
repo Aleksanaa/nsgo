@@ -128,7 +128,7 @@ func (e *ed) reach() int {
 // fold's when folded, so a mark inside a fold marks the fold's row.
 func (e *ed) rowMarks(row, reach int) []rowMark {
 	s := e.st
-	if row >= s.disp.count() {
+	if row < 0 || row >= s.disp.count() {
 		return nil
 	}
 	d := s.disp.row(row, s.r())
@@ -240,6 +240,9 @@ func (e *ed) gutterMarks(cx *core.Scope, row func() int, reach func() int) core.
 	marks := core.NewMemoFunc(cx, func() []rowMark {
 		e.textRev.Get()
 		e.marksRev.Get()
+		if !e.strip {
+			return nil
+		}
 		return e.rowMarks(row(), reach())
 	}, slices.Equal[[]rowMark])
 	return core.Each(marks.Get, func(m rowMark) rowMark { return m }, func(cx *core.Scope, m func() rowMark, _ func() int) core.Node {
