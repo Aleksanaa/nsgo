@@ -178,3 +178,59 @@ func TestDeferredWrapRegion(t *testing.T) {
 		t.Fatal("WrapRegion(Deferred) did not wrap Content")
 	}
 }
+
+func TestLoadChunkAndDeferredVersionMismatchError(t *testing.T) {
+	prev := driver.ChunkHost
+	t.Cleanup(func() { driver.ChunkHost = prev })
+
+	wantErr := &ChunkVersionMismatchError{
+		Chunk:    "editor",
+		Expected: "chunk-editor.v1.wasm",
+		Latest:   "chunk-editor.v2.wasm",
+		Status:   404,
+		Message:  `nsgo: chunk "editor" no longer matches the deployed release; reload required`,
+	}
+	driver.ChunkHost = &fakeChunkLoader{
+		ready: map[string]bool{},
+		load:  func(context.Context, string) error { return wantErr },
+	}
+
+	err := LoadChunk(t.Context(), "editor")
+	if !errors.Is(err, ErrChunkVersionMismatch) {
+		t.Fatalf("LoadChunk error = %v, want errors.Is(ErrChunkVersionMismatch)", err)
+	}
+	var mismatch *ChunkVersionMismatchError
+	if !errors.As(err, &mismatch) {
+		t.Fatalf("LoadChunk error = %T, want *ChunkVersionMismatchError", err)
+	}
+	if mismatch.Chunk != "editor" || mismatch.Expected != "chunk-editor.v1.wasm" || mismatch.Latest != "chunk-editor.v2.wasm" || mismatch.Status != 404 {
+		t.Fatalf("mismatch = %+v, want %+v", mismatch, wantErr)
+	}
+
+	posts := make(chan func(), 2)
+	var gotDeferredErr error
+	root := testRoot(RootOptions{Post: func(fn func()) { posts <- fn }})
+	defer root.Dispose()
+	tree := NewTree(root, ApproxTextEngine{})
+	tree.Mount(func(*Scope) Node {
+		return Deferred{
+			Chunk:   "editor",
+			Content: func(*Scope) Node { return Text{Content: "ready"} },
+			Error: func(_ *Scope, err error, _ func()) Node {
+				gotDeferredErr = err
+				return Text{Content: "reload"}
+			},
+		}
+	})
+	tree.Commit()
+	select {
+	case fn := <-posts:
+		fn()
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for Deferred error post")
+	}
+	tree.Commit()
+	if !errors.Is(gotDeferredErr, ErrChunkVersionMismatch) {
+		t.Fatalf("Deferred error = %v, want ErrChunkVersionMismatch", gotDeferredErr)
+	}
+}

@@ -149,10 +149,11 @@ type WebOfflineConfig struct {
 	// PrecacheAll is true when web.offline: true was configured, caching every
 	// published file during install.
 	PrecacheAll bool `yaml:"-"`
-	// Precache lists project-relative globs (such as "resources/level1/**")
-	// naming the packaged resources cached during service worker install.
-	// Core site files (index.html, module, loader, icons and launch assets)
-	// are always precached when offline is enabled.
+	// Precache lists project-relative globs (such as "resources/level1/**" or
+	// "chunks/editor") naming packaged resources and lazy WebAssembly chunks
+	// cached during service worker install. Core site files (index.html,
+	// primary module, boot/data chunks, loader, icons and launch assets) are
+	// always precached when offline is enabled.
 	Precache []string `yaml:"precache,omitempty"`
 	// Runtime sets how non-precached published assets are cached on fetch:
 	// "cache-first" (the default in the mapping form).

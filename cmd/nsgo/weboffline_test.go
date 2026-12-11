@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -621,4 +622,606 @@ func main() {
 	wait(offlinePg, fmt.Sprintf(`fetch(%q).then(r => r.text())`, level2MusicURL), "0123456789")
 	wait(offlinePg, fmt.Sprintf(`fetch(%q, { headers: { Range: "bytes=4-7" } }).then(async r => r.status + " " + await r.text())`, level2MusicURL), "206 4567")
 	wait(offlinePg, fmt.Sprintf(`fetch(%q).then(() => "loaded", () => "failed")`, level3URL), "failed")
+}
+
+func TestWebOfflineSplitBrotliAndLazyPrecache(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "")
+
+	appDir := t.TempDir()
+	writeFiles(t, appDir, map[string]string{
+		"go.mod": "module example.com/offlinesplit\n\ngo 1.27.5\n",
+		"feat/feat.go": `package feat
+
+import "fmt"
+
+//go:noinline
+func Hello(n int) string {
+	ch := make(chan string, 1)
+	go func() { ch <- fmt.Sprintf("feat-%d", n) }()
+	return <-ch
+}
+`,
+		"extra/extra.go": `package extra
+
+import "fmt"
+
+//go:noinline
+func World(n int) string {
+	ch := make(chan string, 1)
+	go func() { ch <- fmt.Sprintf("extra-%d", n) }()
+	return <-ch
+}
+`,
+		"main.go": `package main
+
+import (
+	"fmt"
+	"os"
+
+	"example.com/offlinesplit/extra"
+	"example.com/offlinesplit/feat"
+)
+
+var (
+	deferredFeat  = feat.Hello
+	deferredExtra = extra.World
+)
+
+func main() {
+	if len(os.Args) > 99 {
+		fmt.Println(deferredFeat(1), deferredExtra(2))
+	}
+}
+`,
+		"resources/level1/a.txt": "level1",
+	})
+
+	build := func(offlineYAML string) (webApp, []string, []string) {
+		t.Helper()
+		yaml := "name: SplitOffline\nweb:\n  compress: brotli\n  offline:" + offlineYAML + `
+wasm:
+  split: always
+  mode: shared
+  max_chunk_bytes: 350000
+  externalize_data: true
+  chunks:
+    - name: feat
+      packages:
+        - example.com/offlinesplit/feat
+    - name: extra
+      packages:
+        - example.com/offlinesplit/extra
+`
+		writeFiles(t, appDir, map[string]string{"nsgo.yaml": yaml})
+		p, err := load(appDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := t.TempDir()
+		if err := buildWeb(t.Context(), p, out, false); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(out, "nsgo.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var app webApp
+		if err := json.Unmarshal(data, &app); err != nil {
+			t.Fatal(err)
+		}
+		sw, err := os.ReadFile(filepath.Join(out, offlineWorkerName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, precache, runtime := parseOfflineWorkerManifest(t, string(sw))
+		return app, offlineFileURLs(precache), offlineFileURLs(runtime)
+	}
+
+	assertBoth := func(t *testing.T, label, plain, brotliPath string, wantIn, wantNotIn []string) {
+		t.Helper()
+		if brotliPath == "" {
+			t.Fatalf("%s: expected brotli copy to be emitted", label)
+		}
+		for _, name := range []string{"./" + brotliPath, "./" + plain} {
+			if !slices.Contains(wantIn, name) {
+				t.Errorf("%s: missing %s from expected manifest list %v", label, name, wantIn)
+			}
+			if slices.Contains(wantNotIn, name) {
+				t.Errorf("%s: unexpected %s in other manifest list %v", label, name, wantNotIn)
+			}
+		}
+	}
+
+	t.Run("brotli offline true precaches split boot lazy and data chunks with uncompressed fallbacks", func(t *testing.T) {
+		app, precache, runtime := build(" true\n")
+		if len(runtime) != 0 {
+			t.Fatalf("offline: true put %v in runtime, want empty", runtime)
+		}
+		if app.WasmChunks == nil || len(app.WasmChunks.Boot) == 0 || len(app.WasmChunks.Lazy) != 2 || len(app.WasmChunks.Data) == 0 {
+			t.Fatalf("expected boot, lazy(2), and data chunks, got %+v", app.WasmChunks)
+		}
+		assertBoth(t, "primary", app.Wasm, app.WasmBrotli, precache, runtime)
+		for i, bc := range app.WasmChunks.Boot {
+			assertBoth(t, fmt.Sprintf("boot[%d]", i), bc.Wasm, bc.WasmBrotli, precache, runtime)
+		}
+		for name, lc := range app.WasmChunks.Lazy {
+			assertBoth(t, "lazy:"+name, lc.Wasm, lc.WasmBrotli, precache, runtime)
+		}
+		for i, dc := range app.WasmChunks.Data {
+			assertBoth(t, fmt.Sprintf("data[%d]", i), dc.File, dc.Brotli, precache, runtime)
+		}
+	})
+
+	t.Run("brotli runtime policy keeps lazy chunks in runtime with uncompressed fallbacks", func(t *testing.T) {
+		app, precache, runtime := build("\n    precache: [resources/level1/**]\n    runtime: cache-first\n")
+		if app.WasmChunks == nil || len(app.WasmChunks.Boot) == 0 || len(app.WasmChunks.Lazy) != 2 || len(app.WasmChunks.Data) == 0 {
+			t.Fatalf("expected boot, lazy(2), and data chunks, got %+v", app.WasmChunks)
+		}
+		assertBoth(t, "primary", app.Wasm, app.WasmBrotli, precache, runtime)
+		for i, bc := range app.WasmChunks.Boot {
+			assertBoth(t, fmt.Sprintf("boot[%d]", i), bc.Wasm, bc.WasmBrotli, precache, runtime)
+		}
+		for i, dc := range app.WasmChunks.Data {
+			assertBoth(t, fmt.Sprintf("data[%d]", i), dc.File, dc.Brotli, precache, runtime)
+		}
+		for name, lc := range app.WasmChunks.Lazy {
+			assertBoth(t, "lazy:"+name, lc.Wasm, lc.WasmBrotli, runtime, precache)
+		}
+	})
+
+	t.Run("precache glob matches chunks/<name> selectively", func(t *testing.T) {
+		app, precache, runtime := build("\n    precache: [chunks/feat]\n    runtime: cache-first\n")
+		assertBoth(t, "lazy:feat", app.WasmChunks.Lazy["feat"].Wasm, app.WasmChunks.Lazy["feat"].WasmBrotli, precache, runtime)
+		assertBoth(t, "lazy:extra", app.WasmChunks.Lazy["extra"].Wasm, app.WasmChunks.Lazy["extra"].WasmBrotli, runtime, precache)
+	})
+}
+
+func findJSRuntime(t *testing.T) string {
+	t.Helper()
+	if node, err := exec.LookPath("node"); err == nil {
+		return node
+	}
+	if bun, err := exec.LookPath("bun"); err == nil {
+		return bun
+	}
+	t.Skip("neither node nor bun found on PATH")
+	return ""
+}
+
+// TestOfflineWorkerMultiTabSRICache simulates a multi-tab rollout where Release
+// v1's service worker remains active while Release v2's service worker has
+// installed and is waiting. It verifies that v1's active worker enforces SRI
+// for v2's runtime-cached lazy chunk, rejects tampered bytes, populates v2's
+// cache on valid bytes, serves it offline (including Range), and keeps it after
+// v2 activates.
+func TestOfflineWorkerMultiTabSRICache(t *testing.T) {
+	jsBin := findJSRuntime(t)
+
+	dirV1 := t.TempDir()
+	writeFiles(t, dirV1, map[string]string{
+		"index.html":           "<!doctype html><title>v1</title>",
+		"app.v1.wasm":          "v1-primary-wasm",
+		"chunk-editor.v1.wasm": "v1-editor-chunk-0123456789",
+	})
+	if err := writeOfflineWorker(dirV1, []string{"index.html", "app.v1.wasm"}, []string{"chunk-editor.v1.wasm"}); err != nil {
+		t.Fatal(err)
+	}
+	swV1, err := os.ReadFile(filepath.Join(dirV1, offlineWorkerName))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dirV2 := t.TempDir()
+	writeFiles(t, dirV2, map[string]string{
+		"index.html":           "<!doctype html><title>v2</title>",
+		"app.v2.wasm":          "v2-primary-wasm",
+		"chunk-editor.v2.wasm": "v2-editor-chunk-abcdefghij",
+	})
+	if err := writeOfflineWorker(dirV2, []string{"index.html", "app.v2.wasm"}, []string{"chunk-editor.v2.wasm"}); err != nil {
+		t.Fatal(err)
+	}
+	swV2, err := os.ReadFile(filepath.Join(dirV2, offlineWorkerName))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	workDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workDir, "sw-v1.js"), swV1, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "sw-v2.js"), swV2, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	harness := `
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+
+const scopeHref = "https://example.com/app/";
+const workDir = process.argv[2];
+
+// In-memory CacheStorage shared by v1 and v2 workers.
+const store = new Map();
+function makeCache(map) {
+  return {
+    async put(req, res) {
+      const key = typeof req === "string" ? req : req.url;
+      const body = Buffer.from(await res.arrayBuffer());
+      map.set(key, { status: res.status, headers: Array.from(res.headers.entries()), body });
+    },
+    async addAll(reqs) {
+      for (const req of reqs) {
+        const res = await sriFetch(req);
+        if (!res.ok) throw new Error("addAll HTTP " + res.status);
+        await this.put(req, res);
+      }
+    },
+    async match(req) {
+      const key = typeof req === "string" ? req : req.url;
+      const hit = map.get(key);
+      if (!hit) return undefined;
+      return new Response(hit.body, { status: hit.status, headers: hit.headers });
+    },
+  };
+}
+const caches = {
+  async open(name) {
+    if (!store.has(name)) store.set(name, new Map());
+    return makeCache(store.get(name));
+  },
+  async keys() {
+    return Array.from(store.keys());
+  },
+  async has(name) {
+    return store.has(name);
+  },
+  async delete(name) {
+    return store.delete(name);
+  },
+};
+
+const networkFiles = new Map([
+  [scopeHref + "index.html", "<!doctype html><title>v1</title>"],
+  [scopeHref + "app.v1.wasm", "v1-primary-wasm"],
+  [scopeHref + "chunk-editor.v1.wasm", "v1-editor-chunk-0123456789"],
+  [scopeHref + "app.v2.wasm", "v2-primary-wasm"],
+  [scopeHref + "chunk-editor.v2.wasm", "v2-editor-chunk-abcdefghij"],
+]);
+let offline = false;
+let tamperedV2Chunk = false;
+const fetchLog = [];
+
+async function sriFetch(input, init) {
+  const req = input instanceof Request ? input : new Request(input, init);
+  fetchLog.push({ url: req.url, integrity: req.integrity || "" });
+  if (offline) throw new TypeError("network offline");
+  if (!networkFiles.has(req.url)) return new Response("not found", { status: 404 });
+  let body = networkFiles.get(req.url);
+  if (tamperedV2Chunk && req.url.endsWith("chunk-editor.v2.wasm")) {
+    body = "TAMPERED-MALICIOUS-BYTES!!";
+  }
+  const buf = Buffer.from(body);
+  if (req.integrity) {
+    const digest = "sha256-" + crypto.createHash("sha256").update(buf).digest("base64");
+    if (digest !== req.integrity) {
+      throw new TypeError("Failed to fetch: SRI mismatch for " + req.url);
+    }
+  }
+  return new Response(buf, { status: 200, headers: { "Content-Type": "application/wasm" } });
+}
+
+function loadWorker(filename) {
+  const listeners = new Map();
+  const selfObj = {
+    registration: { scope: scopeHref },
+    clients: { async claim() {} },
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    caches,
+    fetch: sriFetch,
+    URL,
+    Request,
+    Response,
+    Headers,
+  };
+  selfObj.self = selfObj;
+  const code = fs.readFileSync(path.join(workDir, filename), "utf8");
+  vm.runInNewContext(code, selfObj, { filename });
+  return {
+    async dispatchLifecycle(type) {
+      let pending = Promise.resolve();
+      listeners.get(type)({ waitUntil(p) { pending = p; } });
+      await pending;
+    },
+    async dispatchFetch(req) {
+      let responded = false;
+      let result = null;
+      listeners.get("fetch")({
+        request: req,
+        respondWith(p) { responded = true; result = p; },
+      });
+      if (!responded) return null;
+      return await result;
+    },
+  };
+}
+
+// 1. Install and activate Release v1.
+const v1 = loadWorker("sw-v1.js");
+await v1.dispatchLifecycle("install");
+await v1.dispatchLifecycle("activate");
+const keysAfterV1 = await caches.keys();
+assert.equal(keysAfterV1.length, 1);
+const v1CacheName = keysAfterV1[0];
+
+// 2. Deploy Release v2: update index.html and install v2 (waiting, NOT activated).
+networkFiles.set(scopeHref + "index.html", "<!doctype html><title>v2</title>");
+const v2 = loadWorker("sw-v2.js");
+await v2.dispatchLifecycle("install");
+const keysAfterV2 = await caches.keys();
+assert.equal(keysAfterV2.length, 2);
+const v2CacheName = keysAfterV2.find((k) => k !== v1CacheName);
+assert.ok(v2CacheName, "v2 cache must exist");
+
+// Manifest entry must exist in v2 cache, and must NOT be served by v1 fetch handler.
+const manifestHref = scopeHref + "_nsgo/offline-manifest.json";
+assert.ok(store.get(v2CacheName).has(manifestHref), "v2 manifest persisted in v2 cache");
+const directManifest = await v1.dispatchFetch(new Request(manifestHref));
+assert.equal(directManifest, null, "internal manifest URL must not be intercepted");
+
+// 3. New v2 tab requests v2 lazy chunk through active v1 SW while server sends TAMPERED bytes.
+const v2ChunkHref = scopeHref + "chunk-editor.v2.wasm";
+tamperedV2Chunk = true;
+fetchLog.length = 0;
+await assert.rejects(
+  () => v1.dispatchFetch(new Request(v2ChunkHref)),
+  /SRI mismatch/,
+  "active v1 SW must reject tampered v2 lazy chunk via SRI",
+);
+assert.equal(fetchLog.length, 1);
+assert.ok(fetchLog[0].integrity.startsWith("sha256-"), "fetch must carry v2 SRI integrity hash");
+assert.equal(store.get(v1CacheName).has(v2ChunkHref), false, "tampered chunk must not enter v1 cache");
+assert.equal(store.get(v2CacheName).has(v2ChunkHref), false, "tampered chunk must not enter v2 cache");
+
+// 4. Server sends valid v2 lazy chunk: active v1 SW verifies SRI and writes into v2's cache (NOT v1's).
+tamperedV2Chunk = false;
+fetchLog.length = 0;
+const validRes = await v1.dispatchFetch(new Request(v2ChunkHref));
+assert.equal(validRes.status, 200);
+assert.equal(await validRes.text(), "v2-editor-chunk-abcdefghij");
+assert.equal(fetchLog.length, 1);
+assert.ok(fetchLog[0].integrity.startsWith("sha256-"), "valid fetch must carry v2 SRI integrity hash");
+assert.equal(store.get(v1CacheName).has(v2ChunkHref), false, "v2 chunk must not pollute v1 cache");
+assert.equal(store.get(v2CacheName).has(v2ChunkHref), true, "v2 chunk must be populated in v2 cache");
+
+// 5. Go offline: v1 SW serves v2 chunk (full and Range) from v2 cache with zero network requests.
+offline = true;
+fetchLog.length = 0;
+const offlineRes = await v1.dispatchFetch(new Request(v2ChunkHref));
+assert.equal(offlineRes.status, 200);
+assert.equal(await offlineRes.text(), "v2-editor-chunk-abcdefghij");
+const rangeRes = await v1.dispatchFetch(new Request(v2ChunkHref, { headers: { Range: "bytes=3-8" } }));
+assert.equal(rangeRes.status, 206);
+assert.equal(await rangeRes.text(), "editor");
+assert.equal(fetchLog.length, 0);
+
+// 6. Activate v2 (all v1 tabs closed): v1 cache is deleted, v2 chunk remains available offline.
+await v2.dispatchLifecycle("activate");
+assert.deepEqual(await caches.keys(), [v2CacheName]);
+const afterActivate = await v2.dispatchFetch(new Request(v2ChunkHref));
+assert.equal(afterActivate.status, 200);
+assert.equal(await afterActivate.text(), "v2-editor-chunk-abcdefghij");
+`
+	harnessPath := filepath.Join(workDir, "test-sw.mjs")
+	if err := os.WriteFile(harnessPath, []byte(harness), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(jsBin, harnessPath, workDir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("multi-tab SW SRI test failed: %v\n%s", err, out)
+	}
+}
+
+// TestChunkVersionMismatchClassification runs the real nsgo.js loader against
+// simulated stale-deploy responses (404, SPA HTML fallback, non-WASM payload)
+// and non-skew failures (500, offline, same-release 404).
+func TestChunkVersionMismatchClassification(t *testing.T) {
+	jsBin := findJSRuntime(t)
+
+	workDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workDir, "nsgo.mjs"), loaderJS, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	harness := `
+import assert from "node:assert/strict";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const workDir = process.argv[2];
+const { mount, ChunkVersionMismatchError } = await import(pathToFileURL(path.join(workDir, "nsgo.mjs")).href);
+
+// Minimal valid WebAssembly module (magic + version) exporting mem and __nsgo_tbl.
+const primaryWasm = new Uint8Array([
+  0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+  0x04, 0x04, 0x01, 0x70, 0x00, 0x01,             // table: funcref min 1
+  0x05, 0x03, 0x01, 0x00, 0x01,                   // memory: min 1 page
+  0x07, 0x14, 0x02,
+    0x03, 0x6d, 0x65, 0x6d, 0x02, 0x00,           // export "mem"
+    0x0a, 0x5f, 0x5f, 0x6e, 0x73, 0x67, 0x6f, 0x5f, 0x74, 0x62, 0x6c, 0x01, 0x00, // export "__nsgo_tbl"
+]);
+
+globalThis.document = {
+  baseURI: "https://example.com/app/",
+  querySelector() { return null; },
+  createElement() {
+    return {
+      setAttribute() {},
+      remove() {},
+      style: {},
+    };
+  },
+  body: { append() {} },
+};
+globalThis.location = { search: "" };
+
+let lastWasmKey = "";
+globalThis.Go = class {
+  argv = [];
+  env = {};
+  importObject = {};
+  run() {
+    lastWasmKey = this.env.NSGO_WASM;
+    return Promise.resolve();
+  }
+};
+
+const v1Config = {
+  release: true,
+  version: "1.0.0",
+  wasm: "app.v1.wasm",
+  wasmSize: primaryWasm.byteLength,
+  exec: "wasm_exec.js",
+  loader: "nsgo.js",
+  wasmChunks: {
+    mode: "shared",
+    lazy: {
+      editor: { wasm: "chunk-editor.v1.wasm", wasmSize: 128 },
+      brotliOnly: { wasm: "chunk-br.v1.wasm", wasmBrotli: "chunk-br.v1.wasm.brotli", wasmSize: 128 },
+    },
+  },
+};
+
+const v2Manifest = {
+  release: true,
+  version: "2.0.0",
+  wasm: "app.v2.wasm",
+  wasmChunks: {
+    mode: "shared",
+    lazy: {
+      editor: { wasm: "chunk-editor.v2.wasm", wasmSize: 128 },
+      brotliOnly: { wasm: "chunk-br.v2.wasm", wasmBrotli: "chunk-br.v2.wasm.brotli", wasmSize: 128 },
+    },
+  },
+};
+
+let chunkResponder = null;
+let manifestResponder = null;
+let manifestFetchInits = [];
+
+globalThis.fetch = async (url, init) => {
+  const href = typeof url === "string" ? url : url.href;
+  if (href.endsWith("/app.v1.wasm")) {
+    return new Response(primaryWasm, { status: 200, headers: { "Content-Type": "application/wasm" } });
+  }
+  if (href.endsWith("/nsgo.json")) {
+    manifestFetchInits.push(init);
+    return manifestResponder();
+  }
+  return chunkResponder(href);
+};
+
+await mount(null, null, { config: v1Config, onProgress() {} });
+const runtime = globalThis[lastWasmKey];
+assert.equal(typeof runtime.loadChunk, "function");
+
+// 1. Stale deploy 404 -> ChunkVersionMismatchError.
+manifestFetchInits = [];
+chunkResponder = () => new Response("Not Found", { status: 404 });
+manifestResponder = () => new Response(JSON.stringify(v2Manifest), { status: 200, headers: { "Content-Type": "application/json" } });
+await assert.rejects(
+  () => runtime.loadChunk("editor"),
+  (err) => {
+    assert.ok(err instanceof ChunkVersionMismatchError, "expected ChunkVersionMismatchError, got " + err);
+    assert.equal(err.name, "ChunkVersionMismatchError");
+    assert.equal(err.chunk, "editor");
+    assert.equal(err.expected, "chunk-editor.v1.wasm");
+    assert.equal(err.latest, "chunk-editor.v2.wasm");
+    assert.equal(err.status, 404);
+    return true;
+  },
+);
+assert.equal(manifestFetchInits.length, 1);
+assert.equal(manifestFetchInits[0]?.cache, "no-store");
+
+// 2. SPA index.html fallback (HTTP 200 text/html) -> ChunkVersionMismatchError.
+chunkResponder = () => new Response("<!doctype html><html><body>SPA</body></html>", {
+  status: 200,
+  headers: { "Content-Type": "text/html; charset=utf-8" },
+});
+await assert.rejects(
+  () => runtime.loadChunk("editor"),
+  (err) => {
+    assert.ok(err instanceof ChunkVersionMismatchError, "expected ChunkVersionMismatchError for SPA fallback, got " + err);
+    assert.equal(err.chunk, "editor");
+    assert.equal(err.status, 200);
+    return true;
+  },
+);
+
+// 3. Non-WASM bytes served as application/octet-stream (including brotli candidate) -> ChunkVersionMismatchError.
+chunkResponder = () => new Response("<!doctype html><html>fallback</html>", {
+  status: 200,
+  headers: { "Content-Type": "application/octet-stream" },
+});
+await assert.rejects(
+  () => runtime.loadChunk("brotliOnly"),
+  (err) => {
+    assert.ok(err instanceof ChunkVersionMismatchError, "expected ChunkVersionMismatchError for non-WASM bytes, got " + err);
+    assert.equal(err.chunk, "brotliOnly");
+    assert.equal(err.latest, "chunk-br.v2.wasm");
+    return true;
+  },
+);
+
+// 4. Transient HTTP 500 -> NOT ChunkVersionMismatchError (and must not probe nsgo.json).
+manifestFetchInits = [];
+chunkResponder = () => new Response("server error", { status: 500 });
+await assert.rejects(
+  () => runtime.loadChunk("editor"),
+  (err) => {
+    assert.equal(err instanceof ChunkVersionMismatchError, false, "HTTP 500 must not be classified as version mismatch");
+    assert.match(err.message, /HTTP 500/);
+    return true;
+  },
+);
+assert.equal(manifestFetchInits.length, 0);
+
+// 5. Offline network error -> NOT ChunkVersionMismatchError.
+manifestFetchInits = [];
+chunkResponder = () => { throw new TypeError("Failed to fetch"); };
+await assert.rejects(
+  () => runtime.loadChunk("editor"),
+  (err) => {
+    assert.equal(err instanceof ChunkVersionMismatchError, false, "offline error must not be classified as version mismatch");
+    return true;
+  },
+);
+assert.equal(manifestFetchInits.length, 0);
+
+// 6. 404 when fresh nsgo.json still names the SAME v1 chunk -> NOT ChunkVersionMismatchError.
+manifestFetchInits = [];
+chunkResponder = () => new Response("Not Found", { status: 404 });
+manifestResponder = () => new Response(JSON.stringify(v1Config), { status: 200, headers: { "Content-Type": "application/json" } });
+await assert.rejects(
+  () => runtime.loadChunk("editor"),
+  (err) => {
+    assert.equal(err instanceof ChunkVersionMismatchError, false, "same-release 404 must not be classified as version mismatch");
+    assert.match(err.message, /HTTP 404/);
+    return true;
+  },
+);
+assert.equal(manifestFetchInits.length, 1);
+`
+	harnessPath := filepath.Join(workDir, "test-chunk-mismatch.mjs")
+	if err := os.WriteFile(harnessPath, []byte(harness), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(jsBin, harnessPath, workDir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("chunk version mismatch test failed: %v\n%s", err, out)
+	}
 }

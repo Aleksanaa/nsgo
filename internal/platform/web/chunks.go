@@ -44,15 +44,7 @@ func (wasmChunkLoader) LoadChunk(ctx context.Context, name string) error {
 		return nil
 	})
 	onReject = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		msg := "failed to load chunk " + name
-		if len(args) > 0 && !args[0].IsNull() && !args[0].IsUndefined() {
-			if m := args[0].Get("message"); m.Type() == js.TypeString && m.String() != "" {
-				msg = m.String()
-			} else {
-				msg = args[0].String()
-			}
-		}
-		done <- errors.New(msg)
+		done <- chunkLoadError(name, args)
 		return nil
 	})
 	promise.Call("then", onResolve, onReject)
@@ -69,4 +61,39 @@ func (wasmChunkLoader) LoadChunk(ctx context.Context, name string) error {
 		}()
 		return ctx.Err()
 	}
+}
+
+func chunkLoadError(name string, args []js.Value) error {
+	msg := "failed to load chunk " + name
+	if len(args) == 0 || args[0].IsNull() || args[0].IsUndefined() {
+		return errors.New(msg)
+	}
+	errVal := args[0]
+	if m := errVal.Get("message"); m.Type() == js.TypeString && m.String() != "" {
+		msg = m.String()
+	} else {
+		msg = errVal.String()
+	}
+	if errVal.Type() == js.TypeObject {
+		if errName := errVal.Get("name"); errName.Type() == js.TypeString && errName.String() == "ChunkVersionMismatchError" {
+			chunkErr := &driver.ChunkVersionMismatchError{
+				Chunk:   name,
+				Message: msg,
+			}
+			if c := errVal.Get("chunk"); c.Type() == js.TypeString && c.String() != "" {
+				chunkErr.Chunk = c.String()
+			}
+			if exp := errVal.Get("expected"); exp.Type() == js.TypeString {
+				chunkErr.Expected = exp.String()
+			}
+			if lat := errVal.Get("latest"); lat.Type() == js.TypeString {
+				chunkErr.Latest = lat.String()
+			}
+			if st := errVal.Get("status"); st.Type() == js.TypeNumber {
+				chunkErr.Status = st.Int()
+			}
+			return chunkErr
+		}
+	}
+	return errors.New(msg)
 }

@@ -1,6 +1,37 @@
 package driver
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrChunkVersionMismatch reports that a lazy WebAssembly chunk could not be
+// loaded because the running page is older than the deployed release.
+var ErrChunkVersionMismatch = errors.New("chunk version mismatch")
+
+// ChunkVersionMismatchError describes a lazy WebAssembly chunk load failure
+// caused by deployment skew (for example, a stale browser tab requesting a
+// deleted hashed chunk after a newer release was published). It unwraps to
+// ErrChunkVersionMismatch.
+type ChunkVersionMismatchError struct {
+	Chunk    string
+	Expected string
+	Latest   string
+	Status   int
+	Message  string
+}
+
+func (e *ChunkVersionMismatchError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Chunk != "" {
+		return "core: chunk " + e.Chunk + " no longer matches the deployed release; reload required"
+	}
+	return ErrChunkVersionMismatch.Error()
+}
+
+func (e *ChunkVersionMismatchError) Unwrap() error { return ErrChunkVersionMismatch }
 
 // ChunkLoader loads a named lazy WebAssembly code chunk on demand.
 type ChunkLoader interface {

@@ -156,7 +156,7 @@ web:
     runtime: cache-first
 ```
 
-The app's page, module, loader, icons and launch assets are always precached. Serve over HTTPS. A new release takes over once the old one's tabs close.
+The app's page, primary module, boot and data chunks, loader, icons and launch assets are always precached. `web.offline: true` precaches all packaged resources and lazy WebAssembly chunks; the mapping form precaches only matching paths (including `chunks/<name>` or `chunks/**`) and caches remaining verified assets on first fetch. Serve over HTTPS. A new release takes over once the old one's tabs close.
 
 ## Full screen and device hints
 
@@ -196,4 +196,4 @@ wasm:
       subpackage: edit_assets # optional mini program / mini game subpackage to co-locate code and resources
 ```
 
-`nsgo build` discovers `core.Deferred` entry symbols in the app's Go packages and merges them with `wasm.chunks`, keeping package `init()` functions and shared runtime code in the primary module while moving exclusively owned packages into each lazy chunk.
+`nsgo build` discovers `core.Deferred` entry symbols in the app's Go packages and merges them with `wasm.chunks`, keeping package `init()` functions and shared runtime code in the primary module while moving exclusively owned packages into each lazy chunk. When a long-lived browser tab requests a deleted lazy chunk after a newer release is deployed, `core.LoadChunk` and `core.Deferred.Error` return `*core.ChunkVersionMismatchError` (wrapping `core.ErrChunkVersionMismatch`) so the app can prompt for a clean reload instead of treating it as a transient network error.

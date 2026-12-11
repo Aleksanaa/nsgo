@@ -9,6 +9,16 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+// ErrChunkVersionMismatch reports that a lazy WebAssembly chunk could not be
+// loaded because the running page is older than the deployed release.
+var ErrChunkVersionMismatch = driver.ErrChunkVersionMismatch
+
+// ChunkVersionMismatchError describes a lazy WebAssembly chunk load failure
+// caused by deployment skew, so apps can prompt for a reload instead of
+// treating it as a transient network error. It unwraps to
+// ErrChunkVersionMismatch.
+type ChunkVersionMismatchError = driver.ChunkVersionMismatchError
+
 // LoadChunk ensures the named split WebAssembly code chunk is loaded and
 // instantiated before code belonging to it runs. On native targets, or when
 // the build does not emit a lazy chunk with that name, it returns nil

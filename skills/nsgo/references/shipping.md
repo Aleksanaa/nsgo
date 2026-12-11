@@ -113,7 +113,7 @@ Put fixed-path web files such as `robots.txt` and `.well-known/security.txt` in 
 
 Serve entry files (`index.html`, `nsgo.json`, `manifest.webmanifest` and `nsgo-sw.js`) and fixed-path public files with `no-cache`, and generated files with content hashes with `public, max-age=31536000, immutable`. [Caching and repeat visits](https://nsgo.dev/docs/web.md#caching-and-repeat-visits)
 
-Set `web.offline: true` in `nsgo.yaml` to precache a published web build and all packaged resources for offline launch, or `web.offline: { precache: [resources/level1/**], runtime: cache-first }` to precache only core site files and matching resources during install while caching remaining verified assets on first fetch. Serve the site over HTTPS or preview it with `nsgo build -target web -run`. See [Offline web packages](https://nsgo.dev/docs/web.md#offline-web-packages).
+Set `web.offline: true` in `nsgo.yaml` to precache a published web build, its packaged resources and lazy WebAssembly chunks for offline launch, or `web.offline: { precache: [resources/level1/**, chunks/editor], runtime: cache-first }` to precache only core site files and matching resources or chunks during install while caching remaining verified assets on first fetch. Serve the site over HTTPS or preview it with `nsgo build -target web -run`. See [Offline web packages](https://nsgo.dev/docs/web.md#offline-web-packages).
 
 On same-origin web deployments, `script-src 'self' 'wasm-unsafe-eval'` runs the generated loader with batched rendering, as it needs no `'unsafe-eval'`, and modern browsers need no `'unsafe-inline'` for NSGo's styles. See [Publishing on the web](https://nsgo.dev/docs/web.md#build-the-app) for the Content Security Policy and older browser support.
 

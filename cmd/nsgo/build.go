@@ -1988,6 +1988,26 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 			precached = append(precached, name)
 		}
 	}
+	cacheCompressed := func(plain, gzipPath, brotliPath string, precache bool) {
+		if !offline {
+			return
+		}
+		add := func(name string) {
+			if precache {
+				precached = append(precached, name)
+			} else {
+				runtimeCached = append(runtimeCached, name)
+			}
+		}
+		if gzipPath != "" {
+			add(gzipPath)
+		} else {
+			if brotliPath != "" {
+				add(brotliPath)
+			}
+			add(plain)
+		}
+	}
 	if !dev {
 		// A release's plugins give its site files of their own, such as a
 		// TSX app's scripts, which its realm runs (pluginBuild).
@@ -2130,14 +2150,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		}
 		app.WasmGzip, app.WasmGzipSize = copies.gzipPath, copies.gzipSize
 		app.WasmBrotli, app.WasmBrotliSize = copies.brotliPath, copies.brotliSize
-		if app.WasmGzip != "" {
-			publish(app.WasmGzip)
-		} else {
-			if app.WasmBrotli != "" {
-				publish(app.WasmBrotli)
-			}
-			publish(app.Wasm)
-		}
+		cacheCompressed(app.Wasm, app.WasmGzip, app.WasmBrotli, true)
 		if app.Resources, err = copyHashedResources(p, dir); err != nil {
 			return err
 		}
@@ -2170,19 +2183,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 					return webWasmChunkFile{}, err
 				}
 				entry.WasmGzip, entry.WasmBrotli = copies.gzipPath, copies.brotliPath
-				cached := entry.Wasm
-				if entry.WasmGzip != "" {
-					cached = entry.WasmGzip
-				} else if entry.WasmBrotli != "" {
-					cached = entry.WasmBrotli
-				}
-				if offline {
-					if precache {
-						precached = append(precached, cached)
-					} else {
-						runtimeCached = append(runtimeCached, cached)
-					}
-				}
+				cacheCompressed(entry.Wasm, entry.WasmGzip, entry.WasmBrotli, precache)
 			}
 			return entry, nil
 		}
@@ -2196,7 +2197,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		if len(splitRes.LazyChunks) > 0 {
 			chunks.Lazy = make(map[string]webWasmChunkFile, len(splitRes.LazyChunks))
 			for _, lc := range splitRes.LazyChunks {
-				entry, err := writeChunkWasm("chunk-"+lc.Name+".wasm", lc.Bytes, false)
+				entry, err := writeChunkWasm("chunk-"+lc.Name+".wasm", lc.Bytes, p.Web.Offline.Precaches("chunks/"+lc.Name))
 				if err != nil {
 					return err
 				}
@@ -2219,13 +2220,7 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 					return err
 				}
 				entry.Gzip, entry.Brotli = copies.gzipPath, copies.brotliPath
-				cached := entry.File
-				if entry.Gzip != "" {
-					cached = entry.Gzip
-				} else if entry.Brotli != "" {
-					cached = entry.Brotli
-				}
-				publish(cached)
+				cacheCompressed(entry.File, entry.Gzip, entry.Brotli, true)
 			}
 			chunks.Data = append(chunks.Data, entry)
 		}
