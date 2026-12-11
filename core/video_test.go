@@ -107,6 +107,10 @@ func TestVideoConfiguresSeeksAndReports(t *testing.T) {
 	if me, ok := failed.(*MediaError); !ok || me.Message != "alpha refused" || me.Reason != MediaErrorAlphaUnsupported {
 		t.Fatalf("error %#v, want the alpha reason", failed)
 	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventError, ID: id, Text: "no playbin3", Index: driver.VideoErrorNoPlayer})
+	if me, ok := failed.(*MediaError); !ok || me.Message != "no playbin3" || me.Reason != MediaErrorNoPlayer || me.Reason.String() != "no-player" {
+		t.Fatalf("error %#v, want the no-player reason", failed)
+	}
 }
 
 // videoOrder lists a batch's video items for the video with id: "video" for its config, "seek" for a seek.
