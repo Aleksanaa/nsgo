@@ -40,6 +40,8 @@ type surface struct {
 	once          sync.Once
 	mu            sync.Mutex
 	tasks         []func()
+	frameTimer    *time.Timer
+	closed        bool
 	frame         atomic.Bool
 	frameReady    atomic.Bool
 	testSize      bool
@@ -88,7 +90,11 @@ func openScreen() (tcell.Screen, error) {
 
 func newSurface(screen tcell.Screen) *surface {
 	w := &surface{screen: screen, wake: make(chan struct{}, 1), done: make(chan struct{})}
-	w.tree = newTree(func(ev driver.Event) { w.engine.Dispatch(ev) })
+	w.tree = newTree(func(ev driver.Event) {
+		if w.engine != nil {
+			w.engine.Dispatch(ev)
+		}
+	})
 	w.tree.quit = w.stop
 	if screen != nil {
 		w.width, w.height = screen.Size()
@@ -116,20 +122,53 @@ func Run(app engine.App, o Options) error {
 	if err != nil {
 		return err
 	}
-	defer screen.Fini()
-	w := newSurface(screen)
-	screen.SetTitle(safeText(o.Title))
 	data, cache, logs := engine.AppDirs(o.ID)
-	w.start(app, engine.Options{Environment: terminalEnvironment(), Appearance: o.Appearance, DataDir: data, CacheDir: cache, LogsDir: logs, UserDir: engine.SystemUserDir(knownfolder.Path)})
-	defer w.tree.close()
-	defer w.engine.Close()
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(interrupts)
-	return w.loop(interrupts)
+	return runScreen(screen, app, o.Title, engine.Options{
+		Environment: terminalEnvironment(),
+		Appearance:  o.Appearance,
+		DataDir:     data,
+		CacheDir:    cache,
+		LogsDir:     logs,
+		UserDir:     engine.SystemUserDir(knownfolder.Path),
+	}, interrupts)
 }
 
-func (w *surface) stop() { w.once.Do(func() { close(w.done) }) }
+func runScreen(screen tcell.Screen, app engine.App, title string, opts engine.Options, signals <-chan os.Signal) error {
+	defer screen.Fini()
+	w := newSurface(screen)
+	screen.SetTitle(safeText(title))
+	w.start(app, opts)
+	defer w.tree.close()
+	defer w.engine.Close()
+	return w.loop(signals)
+}
+
+func (w *surface) stop() {
+	w.once.Do(func() {
+		w.mu.Lock()
+		w.closed = true
+		w.tasks = nil
+		if w.frameTimer != nil {
+			w.frameTimer.Stop()
+			w.frameTimer = nil
+		}
+		w.frame.Store(false)
+		w.frameReady.Store(false)
+		w.mu.Unlock()
+		close(w.done)
+	})
+}
+func (w *surface) stopped() bool {
+	select {
+	case <-w.done:
+		return true
+	default:
+		return false
+	}
+}
 func (w *surface) notify() {
 	select {
 	case w.wake <- struct{}{}:
@@ -142,13 +181,32 @@ func (w *surface) Mount(b *driver.MountBatch) {
 	}
 }
 func (w *surface) RequestFrame() {
-	if w.frame.CompareAndSwap(false, true) {
-		time.AfterFunc(time.Second/60, func() { w.frameReady.Store(true); w.notify() })
+	w.mu.Lock()
+	if w.closed || w.frame.Load() {
+		w.mu.Unlock()
+		return
 	}
+	w.frame.Store(true)
+	w.frameTimer = time.AfterFunc(time.Second/60, func() {
+		w.mu.Lock()
+		if w.closed {
+			w.mu.Unlock()
+			return
+		}
+		w.frameTimer = nil
+		w.frameReady.Store(true)
+		w.mu.Unlock()
+		w.notify()
+	})
+	w.mu.Unlock()
 }
 func (*surface) SubmitGPU(driver.GPUFrame) {}
 func (w *surface) post(fn func()) {
 	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return
+	}
 	w.tasks = append(w.tasks, fn)
 	w.mu.Unlock()
 	w.notify()
@@ -156,12 +214,18 @@ func (w *surface) post(fn func()) {
 func (w *surface) drain() {
 	for _, b := range w.batches.Drain() {
 		w.tree.apply(b)
+		if w.stopped() {
+			return
+		}
 	}
 	w.mu.Lock()
 	tasks := w.tasks
 	w.tasks = nil
 	w.mu.Unlock()
 	for _, f := range tasks {
+		if w.stopped() {
+			return
+		}
 		f()
 	}
 }
@@ -173,6 +237,9 @@ func (w *surface) loop(signals <-chan os.Signal) error {
 		events = w.screen.EventQ()
 	}
 	for {
+		if w.stopped() {
+			return nil
+		}
 		select {
 		case <-w.done:
 			return nil
@@ -180,8 +247,16 @@ func (w *surface) loop(signals <-chan os.Signal) error {
 			return nil
 		case <-w.wake:
 			w.drain()
-			if w.frameReady.Swap(false) {
+			if w.stopped() {
+				return nil
+			}
+			w.mu.Lock()
+			ready := w.frameReady.Swap(false)
+			if ready {
 				w.frame.Store(false)
+			}
+			w.mu.Unlock()
+			if ready && w.engine != nil {
 				w.engine.Frame()
 			}
 		case event, ok := <-events:
@@ -190,6 +265,9 @@ func (w *surface) loop(signals <-chan os.Signal) error {
 			}
 			if err := w.event(event); err != nil {
 				return err
+			}
+			if w.stopped() {
+				return nil
 			}
 		}
 		w.paint()
@@ -267,16 +345,22 @@ func (w *surface) event(ev tcell.Event) error {
 		w.width, w.height = ev.Size()
 		w.previous = nil
 		w.screen.Sync()
-		w.engine.Resize(driver.Size{Width: driver.Points(w.width) * cellWidth, Height: driver.Points(w.height) * cellHeight}, driver.Geometry{})
+		if w.engine != nil {
+			w.engine.Resize(driver.Size{Width: driver.Points(w.width) * cellWidth, Height: driver.Points(w.height) * cellHeight}, driver.Geometry{})
+		}
 	case *tcell.EventError:
 		return fmt.Errorf("terminal: %w", ev)
 	case *tcell.EventFocus:
-		w.engine.SetFrameWindow(true, ev.Focused)
+		if w.engine != nil {
+			w.engine.SetFrameWindow(true, ev.Focused)
+		}
 		if !ev.Focused {
 			w.tree.pressed = nil
 			w.buttons = 0
 			for name, id := range w.held {
-				w.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: id, Text: name})
+				if w.engine != nil {
+					w.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: id, Text: name})
+				}
 			}
 			clear(w.held)
 		} else {

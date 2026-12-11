@@ -241,3 +241,28 @@ func TestCellAnimationReadsReportZero(t *testing.T) {
 		}
 	}
 }
+
+func TestTreeApplyWindowDestroyInvokesQuit(t *testing.T) {
+	tr, _ := fixture()
+	quits := 0
+	tr.quit = func() { quits++ }
+
+	// Non-destroy window actions and nil payloads must not quit or panic.
+	tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemWindow},
+		{Kind: driver.ItemWindow, Payload: &driver.WindowCommand{Action: driver.WindowClose}},
+		{Kind: driver.ItemWindow, Payload: &driver.WindowCommand{Action: driver.WindowMinimize}},
+	}})
+	if quits != 0 {
+		t.Fatalf("non-destroy ItemWindow triggered quit %d times, want 0", quits)
+	}
+
+	// WindowDestroy must invoke quit even when the batch has no root, matching
+	// engine.destroyed() after a panic.
+	tr.apply(&driver.MountBatch{Items: []driver.MountItem{
+		{Kind: driver.ItemWindow, Payload: &driver.WindowCommand{Action: driver.WindowDestroy}},
+	}})
+	if quits != 1 {
+		t.Fatalf("WindowDestroy triggered quit %d times, want 1", quits)
+	}
+}

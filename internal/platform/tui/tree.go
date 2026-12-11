@@ -140,6 +140,10 @@ func (t *tree) apply(b *driver.MountBatch) {
 			if t.quit != nil {
 				t.quit()
 			}
+		case driver.ItemWindow:
+			if w := it.Window(); w != nil && w.Action == driver.WindowDestroy && t.quit != nil {
+				t.quit()
+			}
 		case driver.ItemAlert:
 			if it.Alert() != nil {
 				t.emit(driver.Event{Kind: driver.EventAlert, Count: it.Alert().ID, Index: -1})
