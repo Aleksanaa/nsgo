@@ -17,19 +17,23 @@ const reportSchemaVersion = 1
 // by ingesting nsgo test -fps logs, Android dumpsys gfxinfo framestats, or
 // Android FrameTimeline traces, and checked against perf-budgets.yaml.
 type Report struct {
-	Schema       int                      `json:"schema"`
-	GeneratedAt  string                   `json:"generated_at,omitempty"`
-	Profile      string                   `json:"profile"`
-	Workload     string                   `json:"workload"`
-	RefreshHz    float64                  `json:"refresh_hz"`
-	SourceFormat string                   `json:"source_format,omitempty"`
-	Comparator   string                   `json:"comparator,omitempty"`
-	Hardware     string                   `json:"hardware,omitempty"`
-	Build        string                   `json:"build,omitempty"`
-	SampleCount  int                      `json:"sample_count"`
-	Metrics      ReportMetrics            `json:"metrics"`
-	Phases       map[string]ReportMetrics `json:"phases,omitempty"`
-	Notes        []string                 `json:"notes,omitempty"`
+	Schema        int                      `json:"schema"`
+	GeneratedAt   string                   `json:"generated_at,omitempty"`
+	Profile       string                   `json:"profile"`
+	Workload      string                   `json:"workload"`
+	RefreshHz     float64                  `json:"refresh_hz"`
+	SourceFormat  string                   `json:"source_format,omitempty"`
+	Comparator    string                   `json:"comparator,omitempty"`
+	Hardware      string                   `json:"hardware,omitempty"`
+	Build         string                   `json:"build,omitempty"`
+	SampleCount   int                      `json:"sample_count"`
+	Partial       bool                     `json:"partial,omitempty"`
+	PartialReason string                   `json:"partial_reason,omitempty"`
+	WindowDerived bool                     `json:"window_derived,omitempty"`
+	UnparsedLines int                      `json:"unparsed_lines,omitempty"`
+	Metrics       ReportMetrics            `json:"metrics"`
+	Phases        map[string]ReportMetrics `json:"phases,omitempty"`
+	Notes         []string                 `json:"notes,omitempty"`
 }
 
 // ReportMetrics holds aggregated performance measurements for a workload or phase.

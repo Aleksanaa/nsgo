@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 )
@@ -18,21 +19,109 @@ type MetricCheck struct {
 	Passed   bool    `json:"passed"`
 }
 
-// EvaluationResult is the outcome of checking a Report against perf-budgets.yaml.
-type EvaluationResult struct {
-	Profile        string        `json:"profile"`
-	Workload       string        `json:"workload"`
-	RefreshHz      float64       `json:"refresh_hz"`
-	BaselineStatus string        `json:"baseline_status"`
-	Passed         bool          `json:"passed"`
-	CheckedCount   int           `json:"checked_count"`
-	FailedCount    int           `json:"failed_count"`
-	Checks         []MetricCheck `json:"checks"`
+// MissingMetric records a budgeted metric absent from the evaluated report.
+type MissingMetric struct {
+	Name     string  `json:"name"`
+	Unit     string  `json:"unit"`
+	Budget   float64 `json:"budget"`
+	Expected bool    `json:"expected"`
 }
 
-// Evaluate checks all present metrics in rep against the matching (profile, workload)
-// regression budget in manifest.
+// EvaluateOptions configures strictness of EvaluateWithOptions.
+type EvaluateOptions struct {
+	AllowMissing bool
+	AllowPartial bool
+}
+
+// EvaluationResult is the outcome of checking a Report against perf-budgets.yaml.
+type EvaluationResult struct {
+	Profile              string          `json:"profile"`
+	Workload             string          `json:"workload"`
+	SourceFormat         string          `json:"source_format,omitempty"`
+	RefreshHz            float64         `json:"refresh_hz"`
+	BaselineStatus       string          `json:"baseline_status"`
+	Partial              bool            `json:"partial,omitempty"`
+	PartialReason        string          `json:"partial_reason,omitempty"`
+	Passed               bool            `json:"passed"`
+	CheckedCount         int             `json:"checked_count"`
+	FailedCount          int             `json:"failed_count"`
+	NotMeasuredCount     int             `json:"not_measured_count"`
+	MissingExpectedCount int             `json:"missing_expected_count,omitempty"`
+	Checks               []MetricCheck   `json:"checks"`
+	NotMeasured          []MissingMetric `json:"not_measured,omitempty"`
+}
+
+// expectedMetricsForFormat returns the set of budgeted metric names a known
+// source format is expected to produce. When ok is false (e.g. raw JSON reports
+// with no source_format), every budgeted metric in the manifest is expected.
+func expectedMetricsForFormat(sourceFormat string) (map[string]bool, bool) {
+	switch sourceFormat {
+	case "nsgo-fps":
+		return map[string]bool{
+			"frame_time_ms.p50":            true,
+			"frame_time_ms.p95":            true,
+			"frame_time_ms.p99":            true,
+			"frame_interval_ms.p50":        true,
+			"frame_interval_ms.p95":        true,
+			"frame_interval_ms.p99":        true,
+			"frame_interval_ms.jitter_p95": true,
+			"dropped_frames_pct":           true,
+			"cpu_pct.total":                true,
+			"cpu_pct.engine":               true,
+			"stage_time_ms.engine":         true,
+			"stage_time_ms.ipc":            true,
+			"rss_mb":                       true,
+			"gc.pause_p95_ms":              true,
+			"gc.pause_p99_ms":              true,
+			"gc.cycles_per_sec":            true,
+			"commit.items_mean":            true,
+			"commit.items_p95":             true,
+		}, true
+	case "gfxinfo":
+		return map[string]bool{
+			"frame_time_ms.p50":            true,
+			"frame_time_ms.p95":            true,
+			"frame_time_ms.p99":            true,
+			"frame_interval_ms.p50":        true,
+			"frame_interval_ms.p95":        true,
+			"frame_interval_ms.p99":        true,
+			"frame_interval_ms.jitter_p95": true,
+			"dropped_frames_pct":           true,
+			"jank_pct":                     true,
+			"input_to_display_ms.p50":      true,
+			"input_to_display_ms.p95":      true,
+			"input_to_display_ms.p99":      true,
+			"stage_time_ms.native_render":  true,
+			"stage_time_ms.gpu":            true,
+		}, true
+	case "frametimeline":
+		return map[string]bool{
+			"frame_time_ms.p50":            true,
+			"frame_time_ms.p95":            true,
+			"frame_time_ms.p99":            true,
+			"frame_interval_ms.p50":        true,
+			"frame_interval_ms.p95":        true,
+			"frame_interval_ms.p99":        true,
+			"frame_interval_ms.jitter_p95": true,
+			"dropped_frames_pct":           true,
+			"jank_pct":                     true,
+		}, true
+	default:
+		return nil, false
+	}
+}
+
+// Evaluate checks all budgeted metrics in rep against the matching
+// (profile, workload) regression budget in manifest using default strictness.
 func Evaluate(manifest *BudgetManifest, rep *Report) (*EvaluationResult, error) {
+	return EvaluateWithOptions(manifest, rep, EvaluateOptions{})
+}
+
+// EvaluateWithOptions checks rep against the matching (profile, workload)
+// regression budget in manifest, validating refresh_hz against the profile,
+// recording every unmeasured budgeted metric, and failing when expected
+// budgeted metrics are missing or a report is partial unless permitted by opts.
+func EvaluateWithOptions(manifest *BudgetManifest, rep *Report, opts EvaluateOptions) (*EvaluationResult, error) {
 	if err := validateReport(rep); err != nil {
 		return nil, err
 	}
@@ -40,17 +129,62 @@ func Evaluate(manifest *BudgetManifest, rep *Report) (*EvaluationResult, error) 
 	if !ok {
 		return nil, fmt.Errorf("no regression budget defined for profile=%q workload=%q", rep.Profile, rep.Workload)
 	}
+	prof, okP := manifest.Profiles[rep.Profile]
+	if !okP {
+		return nil, fmt.Errorf("unknown profile %q in budget manifest", rep.Profile)
+	}
+	hzTol := math.Max(1.0, prof.RefreshHz*0.02)
+	if math.Abs(rep.RefreshHz-prof.RefreshHz) > hzTol {
+		return nil, fmt.Errorf("report refresh_hz %.2f does not match profile %q refresh_hz %.2f",
+			rep.RefreshHz, rep.Profile, prof.RefreshHz)
+	}
 
 	res := &EvaluationResult{
 		Profile:        rep.Profile,
 		Workload:       rep.Workload,
+		SourceFormat:   rep.SourceFormat,
 		RefreshHz:      rep.RefreshHz,
 		BaselineStatus: budget.BaselineStatus,
+		Partial:        rep.Partial,
+		PartialReason:  rep.PartialReason,
 		Passed:         true,
 	}
 
+	if !res.Partial && rep.SourceFormat == "gfxinfo" {
+		if w, okW := manifest.Workloads[rep.Workload]; okW && w.DurationSeconds > 0 && rep.Metrics.FrameCount > 0 {
+			expectedFrames := float64(w.DurationSeconds) * prof.RefreshHz
+			if float64(rep.Metrics.FrameCount) < expectedFrames*0.5 {
+				res.Partial = true
+				res.PartialReason = fmt.Sprintf("gfxinfo report has %d frames vs %.0f expected (%ds at %.0fHz); use Perfetto FrameTimeline for full-workload budgets",
+					rep.Metrics.FrameCount, expectedFrames, w.DurationSeconds, prof.RefreshHz)
+			}
+		}
+	}
+	if res.Partial && !opts.AllowPartial {
+		res.Passed = false
+	}
+
+	formatExpected, hasFormatList := expectedMetricsForFormat(rep.SourceFormat)
+
 	checkMax := func(name, unit string, actual, limit *float64) {
-		if actual == nil || limit == nil {
+		if limit == nil {
+			return
+		}
+		if actual == nil {
+			expected := !hasFormatList || formatExpected[name]
+			res.NotMeasured = append(res.NotMeasured, MissingMetric{
+				Name:     name,
+				Unit:     unit,
+				Budget:   round3(*limit),
+				Expected: expected,
+			})
+			res.NotMeasuredCount++
+			if expected {
+				res.MissingExpectedCount++
+				if !opts.AllowMissing {
+					res.Passed = false
+				}
+			}
 			return
 		}
 		delta := *actual - *limit
@@ -233,8 +367,22 @@ func formatEvaluationText(w io.Writer, res *EvaluationResult) {
 	if !res.Passed {
 		status = "FAIL"
 	}
-	fmt.Fprintf(w, "%s  profile=%s workload=%s refresh=%.0fHz checked=%d failed=%d\n",
-		status, res.Profile, res.Workload, res.RefreshHz, res.CheckedCount, res.FailedCount)
+	extra := fmt.Sprintf("not_measured=%d", res.NotMeasuredCount)
+	if res.MissingExpectedCount > 0 {
+		extra += fmt.Sprintf(" missing_expected=%d", res.MissingExpectedCount)
+	}
+	if res.Partial {
+		extra += " partial=true"
+	}
+	fmt.Fprintf(w, "%s  profile=%s workload=%s refresh=%.0fHz checked=%d failed=%d %s\n",
+		status, res.Profile, res.Workload, res.RefreshHz, res.CheckedCount, res.FailedCount, extra)
+	if res.Partial {
+		reason := res.PartialReason
+		if reason == "" {
+			reason = "report is marked partial"
+		}
+		fmt.Fprintf(w, "  [PARTIAL] %s\n", reason)
+	}
 	for _, c := range res.Checks {
 		mark := "PASS"
 		if !c.Passed {
@@ -242,6 +390,13 @@ func formatEvaluationText(w io.Writer, res *EvaluationResult) {
 		}
 		fmt.Fprintf(w, "  [%s] %-28s actual=%8.2f %-5s budget=%8.2f %-5s delta=%+8.2f (%+.1f%%)\n",
 			mark, c.Name, c.Actual, c.Unit, c.Budget, c.Unit, c.Delta, c.DeltaPct)
+	}
+	for _, nm := range res.NotMeasured {
+		mark := "NOT MEASURED"
+		if nm.Expected {
+			mark = "MISSING"
+		}
+		fmt.Fprintf(w, "  [%s] %-28s budget=%8.2f %-5s\n", mark, nm.Name, nm.Budget, nm.Unit)
 	}
 }
 
@@ -251,6 +406,13 @@ func formatEvaluationMarkdown(w io.Writer, res *EvaluationResult) {
 		status = "FAIL"
 	}
 	fmt.Fprintf(w, "### %s — `%s` / `%s` (%.0f Hz)\n\n", status, res.Profile, res.Workload, res.RefreshHz)
+	if res.Partial {
+		reason := res.PartialReason
+		if reason == "" {
+			reason = "report is marked partial"
+		}
+		fmt.Fprintf(w, "> **PARTIAL**: %s\n\n", reason)
+	}
 	fmt.Fprintln(w, "| Metric | Actual | Budget | Delta | Status |")
 	fmt.Fprintln(w, "| --- | ---: | ---: | ---: | --- |")
 	for _, c := range res.Checks {
@@ -260,6 +422,13 @@ func formatEvaluationMarkdown(w io.Writer, res *EvaluationResult) {
 		}
 		fmt.Fprintf(w, "| `%s` | %.2f %s | %.2f %s | %+.2f %s (%+.1f%%) | %s |\n",
 			c.Name, c.Actual, c.Unit, c.Budget, c.Unit, c.Delta, c.Unit, c.DeltaPct, st)
+	}
+	for _, nm := range res.NotMeasured {
+		st := "NOT MEASURED"
+		if nm.Expected {
+			st = "**MISSING**"
+		}
+		fmt.Fprintf(w, "| `%s` | — | %.2f %s | — | %s |\n", nm.Name, nm.Budget, nm.Unit, st)
 	}
 }
 

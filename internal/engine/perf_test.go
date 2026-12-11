@@ -285,9 +285,40 @@ func TestPerfSnapshotIncludesP99IntervalsAndGC(t *testing.T) {
 		t.Errorf("expected positive GC cycles/s after runtime.GC(), got %v", snap.GC.CyclesPerSec)
 	}
 	line := snap.String()
-	for _, want := range []string{"p50 1.00ms p95 1.00ms p99 6.00ms max 11.00ms", "interval p50 8.33ms p95 8.33ms p99 8.33ms", "gc ", "pause p95 "} {
+	for _, want := range []string{"p50 1.00ms p95 1.00ms p99 6.00ms max 11.00ms", "interval p50 8.33ms p95 8.33ms p99 8.33ms jitter p95 0.00ms", "gc ", "pause p95 "} {
 		if !strings.Contains(line, want) {
 			t.Errorf("snapshot string missing %q: %s", want, line)
 		}
+	}
+}
+
+func TestPerfSnapshotFrameIntervalJitterMatchesPerFrameDeviation(t *testing.T) {
+	monitor := NewPerfMonitor()
+	start := time.Now()
+	period := 8333 * time.Microsecond // 120 Hz
+	// Warmup frames at steady cadence.
+	ts := start
+	for range perfWarmup {
+		monitor.RecordWork(ms(1), true)
+		monitor.Vsync(ts, period)
+		ts = ts.Add(period)
+	}
+	// 100 shown frames -> 99 intervals: 90 smooth (1 period) and 9 double-vsync stalls (2 periods).
+	// 95th percentile of |interval - period| is 1 period (~8.33ms).
+	for i := range 100 {
+		monitor.RecordWork(ms(1), true)
+		monitor.Vsync(ts, period)
+		if i >= 90 {
+			ts = ts.Add(2 * period)
+		} else {
+			ts = ts.Add(period)
+		}
+	}
+	snap := monitor.Snapshot()
+	if snap.FrameIntervalJitter.P95 < 8*time.Millisecond || snap.FrameIntervalJitter.P95 > 9*time.Millisecond {
+		t.Fatalf("FrameIntervalJitter.P95 = %v, want ~8.33ms", snap.FrameIntervalJitter.P95)
+	}
+	if !strings.Contains(snap.String(), "jitter p95 8.33ms") {
+		t.Errorf("snapshot string missing per-frame jitter p95: %s", snap.String())
 	}
 }

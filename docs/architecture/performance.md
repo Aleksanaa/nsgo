@@ -322,20 +322,35 @@ go run ./tools/perfcheck ingest -profile windows-dwm-60hz -workload datatable-sc
 go run ./tools/perfcheck check -report windows-dt.json
 ```
 
-Capture and evaluate Android 60 Hz or 120 Hz list scroll frame pacing on a connected physical device (`adb`):
+Capture and evaluate Android 60 Hz or 120 Hz list scroll frame pacing on a connected physical device (`adb`) using Perfetto `FrameTimeline`, which captures the full 10 s run across all three `list-variable-fling` phases (`fling-down`, `reversal`, `fling-up`):
 
 ```sh
-# 1. Reset gfxinfo counters and run the fixed variable-height list fling scenario
-adb -s <serial> shell dumpsys gfxinfo <pkg> reset
+# 1. Start a Perfetto FrameTimeline trace covering the full workload while running TestPerfVariableHeightListFling
+adb -s <serial> shell perfetto --txt -c - -o /data/misc/perfetto-traces/android-fling.pftrace <<'EOF' &
+duration_ms: 15000
+buffers { size_kb: 32768 }
+data_sources { config { name: "android.surfaceflinger.frametimeline" } }
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config { atrace_categories: "gfx" atrace_categories: "view" atrace_categories: "sched" }
+  }
+}
+EOF
+PERFETTO_PID=$!
+
 go tool nsgo test -target android -device <serial> -fps -env NSGO_GALLERY_PERF=1 \
   -run '^TestPerfVariableHeightListFling$' ./examples/gallery | tee /tmp/android-fling.log
+wait $PERFETTO_PID
+adb -s <serial> pull /data/misc/perfetto-traces/android-fling.pftrace /tmp/android-fling.pftrace
 
-# 2. Capture dumpsys gfxinfo framestats (or export Perfetto FrameTimeline CSV/JSON)
-adb -s <serial> shell dumpsys gfxinfo <pkg> framestats > /tmp/android-gfxinfo.txt
+# 2. Export actual_frame_timeline_slice joined with expected_frame_timeline_slice (tagging phases
+#    fling-down, reversal, fling-up from the perf mark timestamps in /tmp/android-fling.log) to CSV/JSON
+trace_processor_shell /tmp/android-fling.pftrace -Q /tmp/export_frametimeline.sql > /tmp/android-frametimeline.csv
 
-# 3. Ingest and verify against the 120 Hz (or 60 Hz) real-device budget
-go run ./tools/perfcheck ingest -profile android-device-120hz -workload list-variable-fling \
-  -input /tmp/android-gfxinfo.txt -out /tmp/android-120hz.json
+# 3. Ingest and verify against the 120 Hz (or 60 Hz) real-device budget (produces overall + per-phase metrics)
+go run ./tools/perfcheck ingest -format frametimeline -profile android-device-120hz -workload list-variable-fling \
+  -input /tmp/android-frametimeline.csv -out /tmp/android-120hz.json
 go run ./tools/perfcheck check -report /tmp/android-120hz.json -format markdown
 
 # 4. Compare NSGo side-by-side against NSH and native RecyclerView traces
@@ -343,7 +358,9 @@ go run ./tools/perfcheck compare -nsgo /tmp/android-120hz.json \
   -nsh /tmp/nsh-120hz.json -recyclerview /tmp/recyclerview-120hz.json -format markdown -fail-on-budget
 ```
 
-For Perfetto `FrameTimeline` traces exported via SQL (`actual_frame_timeline_slice` joined with `expected_frame_timeline_slice` and optional stage columns `go_engine_ms`, `ipc_ms`, `java_ui_ms`, `gpu_ms`, `go_gc_ms`, `phase`), pass the CSV or JSON file directly to `perfcheck ingest -format frametimeline` (or `-format auto`), which computes overall and per-phase (`fling-down`, `reversal`, `fling-up`) frame intervals, pacing jitter, and jank percentages.
+`adb shell dumpsys gfxinfo <pkg> framestats` retains only the last ~120 frames (~1 s at 120 Hz, ~2 s at 60 Hz) and has no phase tags, so it misses the `fling-down` and `reversal` phases of `list-variable-fling`. `perfcheck ingest -format gfxinfo` keeps each `---PROFILEDATA---` window section separate (selecting the primary visible surface without merging surfaces) and marks captures far shorter than `duration_seconds * refresh_hz` as `partial`; `perfcheck check` refuses to pass partial reports unless `-allow-partial` is passed for a quick spot check.
+
+`perfcheck check` verifies that a report's `refresh_hz` matches its profile's `refresh_hz`, lists every budgeted metric absent from the report under `not_measured`, and fails when metrics expected from the report's source format are missing (override with `-allow-missing`). For `nsgo-fps` logs, `PerfMonitor` logs per-frame `jitter p95` (`|interval - period|`, matching `FrameTimeline` and `gfxinfo`), and `perfcheck ingest` aggregates window-derived `p95`, `p99`, and `jitter_p95` conservatively as worst-window maximums across 120-frame snapshots without substituting proxy metrics for unmeasured stages.
 
 ## Where Go departs from NSH
 

@@ -143,7 +143,7 @@ cx.Purchase("com.example.pro.monthly", core.PurchaseOptions{AccountToken: userUU
 - `cx.CurrentEntitlements` says what the user owns; a Restore button calls `cx.SyncPurchases`.
 - `cx.ManageSubscriptions` and `cx.RequestRefund` open Apple's screens.
 
-Android, Windows, Linux and the web answer `PurchasesUnavailable` for now. Tests stand in for the store with `nsgotest.Products` and `PurchaseAnswer`.
+Standalone Android APKs do not bundle Google Play Billing ([#3111](https://github.com/nsgo-dev/nsgo/issues/3111)) and answer `PurchasesUnavailable`, as do Windows, Linux and the web; embedded Android host billing support is tracked in [#4011](https://github.com/nsgo-dev/nsgo/issues/4011). Tests stand in for the store with `nsgotest.Products` and `PurchaseAnswer`.
 
 ## Store reviews
 

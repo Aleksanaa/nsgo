@@ -15,9 +15,27 @@ import (
 
 const maxFrameIntervalPauseMs = 200.0
 
+type gfxInfoSection struct {
+	label       string
+	hasVis      bool
+	visible     bool
+	frameMs     []float64
+	intervalsMs []float64
+	inputLatMs  []float64
+	nativeMs    []float64
+	gpuMs       []float64
+	dropCount   int
+	jankCount   int
+}
+
 // ingestAndroidGfxInfo parses `adb shell dumpsys gfxinfo <pkg> framestats`
 // output (containing one or more ---PROFILEDATA--- CSV sections) into a Report.
-func ingestAndroidGfxInfo(data []byte, profile, workload string, refreshHz float64) (*Report, error) {
+// Multiple ---PROFILEDATA--- sections are kept separate and never merged into
+// one interval series; the primary visible surface with the most valid frames
+// is selected. When expectedDurationSec > 0 and fewer than half of
+// expectedDurationSec*refreshHz frames are captured, the Report is marked
+// partial.
+func ingestAndroidGfxInfo(data []byte, profile, workload string, refreshHz float64, expectedDurationSec int) (*Report, error) {
 	if refreshHz <= 0 {
 		refreshHz = 60
 	}
@@ -29,25 +47,50 @@ func ingestAndroidGfxInfo(data []byte, profile, workload string, refreshHz float
 	var (
 		inBlock     bool
 		cols        map[string]int
-		frameMs     []float64
-		intervalsMs []float64
-		inputLatMs  []float64
-		nativeMs    []float64
-		gpuMs       []float64
 		lastVsyncNs int64
-		jankCount   int
-		dropCount   int
+		lastHeader  string
+		current     *gfxInfoSection
+		sections    []*gfxInfoSection
 	)
+
+	finishSection := func() {
+		if current != nil && len(current.frameMs) > 0 {
+			sections = append(sections, current)
+		}
+		current = nil
+		cols = nil
+		lastVsyncNs = 0
+	}
 
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "---PROFILEDATA---" {
-			inBlock = !inBlock
-			cols = nil
-			lastVsyncNs = 0
+			if !inBlock {
+				inBlock = true
+				cols = nil
+				lastVsyncNs = 0
+				sec := &gfxInfoSection{label: lastHeader}
+				if strings.Contains(lastHeader, "(visibility=0)") {
+					sec.hasVis = true
+					sec.visible = true
+				} else if strings.Contains(lastHeader, "(visibility=") {
+					sec.hasVis = true
+					sec.visible = false
+				}
+				current = sec
+			} else {
+				inBlock = false
+				finishSection()
+			}
 			continue
 		}
-		if !inBlock || line == "" {
+		if !inBlock {
+			if line != "" {
+				lastHeader = line
+			}
+			continue
+		}
+		if line == "" || current == nil {
 			continue
 		}
 		parts := strings.Split(strings.TrimSuffix(line, ","), ",")
@@ -76,10 +119,10 @@ func ingestAndroidGfxInfo(data []byte, profile, workload string, refreshHz float
 			endNs = gpuDone
 		}
 		durMs := float64(endNs-intended) / 1e6
-		frameMs = append(frameMs, durMs)
+		current.frameMs = append(current.frameMs, durMs)
 		if durMs > periodMs {
-			dropCount++
-			jankCount++
+			current.dropCount++
+			current.jankCount++
 		}
 
 		refVsync := intended
@@ -89,7 +132,7 @@ func ingestAndroidGfxInfo(data []byte, profile, workload string, refreshHz float
 		if lastVsyncNs > 0 && refVsync > lastVsyncNs {
 			gapMs := float64(refVsync-lastVsyncNs) / 1e6
 			if gapMs <= maxFrameIntervalPauseMs {
-				intervalsMs = append(intervalsMs, gapMs)
+				current.intervalsMs = append(current.intervalsMs, gapMs)
 			}
 		}
 		lastVsyncNs = refVsync
@@ -99,60 +142,102 @@ func ingestAndroidGfxInfo(data []byte, profile, workload string, refreshHz float
 			presentNs = dispPresent
 		}
 		if oldestIn, ok := gfxInt64(parts, cols, "OldestInputEvent"); ok && oldestIn > 0 && oldestIn < math.MaxInt64/2 && presentNs > oldestIn {
-			inputLatMs = append(inputLatMs, float64(presentNs-oldestIn)/1e6)
+			current.inputLatMs = append(current.inputLatMs, float64(presentNs-oldestIn)/1e6)
 		} else if handleIn, ok := gfxInt64(parts, cols, "HandleInputStart"); ok && handleIn > 0 && presentNs > handleIn {
-			inputLatMs = append(inputLatMs, float64(presentNs-handleIn)/1e6)
+			current.inputLatMs = append(current.inputLatMs, float64(presentNs-handleIn)/1e6)
 		}
 
 		if handleIn, okIn := gfxInt64(parts, cols, "HandleInputStart"); okIn {
 			if syncQ, okSQ := gfxInt64(parts, cols, "SyncQueued"); okSQ && syncQ >= handleIn {
-				nativeMs = append(nativeMs, float64(syncQ-handleIn)/1e6)
+				current.nativeMs = append(current.nativeMs, float64(syncQ-handleIn)/1e6)
 			}
 		}
 		if issueStart, okIS := gfxInt64(parts, cols, "IssueDrawCommandsStart"); okIS {
 			if gpuDone, okGD := gfxInt64(parts, cols, "GpuCompleted"); okGD && gpuDone >= issueStart && gpuDone < math.MaxInt64/2 {
-				gpuMs = append(gpuMs, float64(gpuDone-issueStart)/1e6)
+				current.gpuMs = append(current.gpuMs, float64(gpuDone-issueStart)/1e6)
 			} else if completed >= issueStart {
-				gpuMs = append(gpuMs, float64(completed-issueStart)/1e6)
+				current.gpuMs = append(current.gpuMs, float64(completed-issueStart)/1e6)
 			}
 		}
 	}
+	finishSection()
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("scan gfxinfo: %w", err)
 	}
-	if len(frameMs) == 0 {
+	if len(sections) == 0 {
 		return nil, errors.New("no valid framestats rows found in gfxinfo input")
 	}
 
-	dropPct := float64(dropCount) / float64(len(frameMs)) * 100
-	jankPct := float64(jankCount) / float64(len(frameMs)) * 100
+	primary := selectPrimaryGfxInfoSection(sections)
+	dropPct := float64(primary.dropCount) / float64(len(primary.frameMs)) * 100
+	jankPct := float64(primary.jankCount) / float64(len(primary.frameMs)) * 100
 
 	metrics := ReportMetrics{
-		FrameCount:       len(frameMs),
-		FrameTimeMs:      computePercentiles(frameMs),
-		FrameIntervalMs:  computeIntervalMetrics(intervalsMs, refreshHz),
+		FrameCount:       len(primary.frameMs),
+		FrameTimeMs:      computePercentiles(primary.frameMs),
+		FrameIntervalMs:  computeIntervalMetrics(primary.intervalsMs, refreshHz),
 		DroppedFramesPct: ptr(dropPct),
 		JankPct:          ptr(jankPct),
-		JankFrames:       jankCount,
-		InputToDisplayMs: computePercentiles(inputLatMs),
+		JankFrames:       primary.jankCount,
+		InputToDisplayMs: computePercentiles(primary.inputLatMs),
 		StageTimeMs: SubsystemStageMs{
-			NativeRender: medianOf(nativeMs),
-			GPU:          medianOf(gpuMs),
+			NativeRender: medianOf(primary.nativeMs),
+			GPU:          medianOf(primary.gpuMs),
 		},
 	}
 	if metrics.FrameIntervalMs.Mean != nil && *metrics.FrameIntervalMs.Mean > 0 {
 		metrics.FPS = ptr(1000.0 / *metrics.FrameIntervalMs.Mean)
 	}
 
-	return &Report{
+	rep := &Report{
 		Schema:       reportSchemaVersion,
 		Profile:      profile,
 		Workload:     workload,
 		RefreshHz:    refreshHz,
 		SourceFormat: "gfxinfo",
-		SampleCount:  len(frameMs),
+		SampleCount:  len(primary.frameMs),
 		Metrics:      metrics,
-	}, nil
+	}
+
+	if len(sections) > 1 {
+		label := primary.label
+		if label == "" {
+			label = "primary surface"
+		}
+		rep.Notes = append(rep.Notes, fmt.Sprintf("found %d ---PROFILEDATA--- sections; selected %q (%d frames) without merging other surfaces", len(sections), label, len(primary.frameMs)))
+	}
+
+	if expectedDurationSec > 0 {
+		expectedFrames := float64(expectedDurationSec) * refreshHz
+		if float64(len(primary.frameMs)) < expectedFrames*0.5 {
+			rep.Partial = true
+			rep.PartialReason = fmt.Sprintf("gfxinfo framestats captured %d frames vs %.0f expected (%ds at %.0fHz); dumpsys gfxinfo retains only the last ~120 frames, use Perfetto FrameTimeline for full-workload budgets",
+				len(primary.frameMs), expectedFrames, expectedDurationSec, refreshHz)
+			rep.Notes = append(rep.Notes, rep.PartialReason)
+		}
+	}
+
+	return rep, nil
+}
+
+func selectPrimaryGfxInfoSection(sections []*gfxInfoSection) *gfxInfoSection {
+	hasVisible := false
+	for _, s := range sections {
+		if s.hasVis && s.visible {
+			hasVisible = true
+			break
+		}
+	}
+	var best *gfxInfoSection
+	for _, s := range sections {
+		if hasVisible && (!s.hasVis || !s.visible) {
+			continue
+		}
+		if best == nil || len(s.frameMs) > len(best.frameMs) {
+			best = s
+		}
+	}
+	return best
 }
 
 func gfxInt64(parts []string, cols map[string]int, name string) (int64, bool) {

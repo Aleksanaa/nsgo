@@ -140,6 +140,10 @@ type PerfSnapshot struct {
 	// capacity (long while the app is idle, one period while it animates
 	// smoothly).
 	FrameInterval Stat
+	// FrameIntervalJitter is the absolute deviation |interval - period|
+	// of each shown-frame interval from the display's nominal refresh
+	// period, matching perfcheck's jitter_p95 definition.
+	FrameIntervalJitter Stat
 	// Frame is main-thread time per shown frame (applying batches,
 	// animations, input), over the last capacity frames.
 	Frame Stat
@@ -479,6 +483,14 @@ func (m *PerfMonitor) Snapshot() PerfSnapshot {
 	for i := 1; i < len(inner.frames); i++ {
 		frameIntervals = append(frameIntervals, inner.frames[i].at.Sub(inner.frames[i-1].at))
 	}
+	frameJitters := make([]time.Duration, len(frameIntervals))
+	for i, iv := range frameIntervals {
+		d := iv - budget
+		if d < 0 {
+			d = -d
+		}
+		frameJitters[i] = d
+	}
 	var busyTime time.Duration
 	passes := 0
 	for _, b := range inner.busy {
@@ -504,24 +516,25 @@ func (m *PerfMonitor) Snapshot() PerfSnapshot {
 	process := inner.process
 	gcStats := inner.sampleGC(now)
 	return PerfSnapshot{
-		FPS:           fps,
-		MaxFPS:        maxFPS,
-		RefreshRate:   refresh,
-		TickInterval:  statOf(inner.ticks),
-		FrameInterval: statOf(frameIntervals),
-		Frame:         frameStat,
-		Dropped:       dropped,
-		Commits:       float32(commits),
-		App:           statOf(appSamples),
-		Core:          statOf(coreSamples),
-		TextRoundTrip: text,
-		Items:         items,
-		Latency:       statOf(inner.latencies),
-		EngineBusy:    float32(busyTime) / float32(perfRateWindow) * 100,
-		Passes:        float32(passes),
-		Frames:        frames,
-		Process:       process,
-		GC:            gcStats,
+		FPS:                 fps,
+		MaxFPS:              maxFPS,
+		RefreshRate:         refresh,
+		TickInterval:        statOf(inner.ticks),
+		FrameInterval:       statOf(frameIntervals),
+		FrameIntervalJitter: statOf(frameJitters),
+		Frame:               frameStat,
+		Dropped:             dropped,
+		Commits:             float32(commits),
+		App:                 statOf(appSamples),
+		Core:                statOf(coreSamples),
+		TextRoundTrip:       text,
+		Items:               items,
+		Latency:             statOf(inner.latencies),
+		EngineBusy:          float32(busyTime) / float32(perfRateWindow) * 100,
+		Passes:              float32(passes),
+		Frames:              frames,
+		Process:             process,
+		GC:                  gcStats,
 	}
 }
 
@@ -574,10 +587,10 @@ func milliseconds(d time.Duration) float64 {
 // String is the snapshot as one line, as nsgo test -fps logs it.
 func (s PerfSnapshot) String() string {
 	ms := func(d time.Duration) string { return fmt.Sprintf("%.2fms", float64(d.Microseconds())/1000) }
-	line := fmt.Sprintf("fps %.0f (max %.0f) frame %s p50 %s p95 %s p99 %s max %s interval p50 %s p95 %s p99 %s dropped %.0f%% commits %.0f/s app %s core %s items %.0f latency %s p95 %s engine %.0f%% passes %.0f/s gc %.2f/s pause p95 %s p99 %s",
+	line := fmt.Sprintf("fps %.0f (max %.0f) frame %s p50 %s p95 %s p99 %s max %s interval p50 %s p95 %s p99 %s jitter p95 %s dropped %.0f%% commits %.0f/s app %s core %s items %.0f latency %s p95 %s engine %.0f%% passes %.0f/s gc %.2f/s pause p95 %s p99 %s",
 		s.FPS, s.MaxFPS,
 		ms(s.Frame.Mean), ms(s.Frame.P50), ms(s.Frame.P95), ms(s.Frame.P99), ms(s.Frame.Max),
-		ms(s.FrameInterval.P50), ms(s.FrameInterval.P95), ms(s.FrameInterval.P99),
+		ms(s.FrameInterval.P50), ms(s.FrameInterval.P95), ms(s.FrameInterval.P99), ms(s.FrameIntervalJitter.P95),
 		s.Dropped*100, s.Commits, ms(s.App.Mean), ms(s.Core.Mean),
 		s.Items, ms(s.Latency.Mean), ms(s.Latency.P95), s.EngineBusy, s.Passes,
 		s.GC.CyclesPerSec, ms(s.GC.Pause.P95), ms(s.GC.Pause.P99))

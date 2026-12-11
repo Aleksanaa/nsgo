@@ -6,7 +6,7 @@
 //
 //	go run ./tools/perfcheck validate [-budgets perf-budgets.yaml]
 //	go run ./tools/perfcheck ingest [-budgets perf-budgets.yaml] [-format auto|nsgo-fps|gfxinfo|frametimeline|json] -profile P -workload W [-mark M] [-refresh-hz N] -input FILE [-out REPORT.json]
-//	go run ./tools/perfcheck check [-budgets perf-budgets.yaml] -report REPORT.json [-format text|markdown|json]
+//	go run ./tools/perfcheck check [-budgets perf-budgets.yaml] -report REPORT.json [-format text|markdown|json] [-allow-missing] [-allow-partial]
 //	go run ./tools/perfcheck compare [-budgets perf-budgets.yaml] -nsgo REPORT.json [-nsh REPORT.json] [-recyclerview REPORT.json] [-format text|markdown|json]
 package main
 
@@ -30,7 +30,7 @@ func main() {
 }
 
 func usage() error {
-	return errors.New("usage: perfcheck validate [-budgets PATH] | ingest -profile P -workload W -input FILE [-format auto|nsgo-fps|gfxinfo|frametimeline|json] [-mark M] [-refresh-hz N] [-comparator NAME] [-out FILE] | check [-budgets PATH] -report FILE [-format text|markdown|json] | compare [-budgets PATH] -nsgo FILE [-nsh FILE] [-recyclerview FILE] [-format text|markdown|json]")
+	return errors.New("usage: perfcheck validate [-budgets PATH] | ingest -profile P -workload W -input FILE [-format auto|nsgo-fps|gfxinfo|frametimeline|json] [-mark M] [-refresh-hz N] [-comparator NAME] [-out FILE] | check [-budgets PATH] -report FILE [-format text|markdown|json] [-allow-missing] [-allow-partial] | compare [-budgets PATH] -nsgo FILE [-nsh FILE] [-recyclerview FILE] [-format text|markdown|json]")
 }
 
 func run(root string, args []string, out io.Writer) error {
@@ -76,18 +76,38 @@ func run(root string, args []string, out io.Writer) error {
 			return usage()
 		}
 
+		var budgetsSet, markSet bool
+		fs.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "budgets":
+				budgetsSet = true
+			case "mark":
+				markSet = true
+			}
+		})
+
 		hz := *refreshHz
 		markFilter := *mark
-		if m, err := readBudgets(root, *budgetsPath); err == nil {
-			if p, ok := m.Profiles[*profile]; ok && hz <= 0 {
-				hz = p.RefreshHz
+		expectedDurationSec := 0
+		m, err := readBudgets(root, *budgetsPath)
+		if err != nil {
+			if budgetsSet || hz <= 0 || !markSet {
+				return fmt.Errorf("load budgets %s: %w", *budgetsPath, err)
 			}
-			if w, ok := m.Workloads[*workload]; ok && markFilter == "" {
-				markFilter = w.Mark
+		} else {
+			if p, ok := m.Profiles[*profile]; ok {
+				if hz <= 0 {
+					hz = p.RefreshHz
+				}
+			} else if hz <= 0 {
+				return fmt.Errorf("unknown profile %q in %s (pass -refresh-hz explicitly)", *profile, *budgetsPath)
 			}
-		}
-		if hz <= 0 {
-			hz = 60
+			if w, ok := m.Workloads[*workload]; ok {
+				if !markSet && markFilter == "" {
+					markFilter = w.Mark
+				}
+				expectedDurationSec = w.DurationSeconds
+			}
 		}
 
 		raw, err := os.ReadFile(*inputPath)
@@ -104,7 +124,7 @@ func run(root string, args []string, out io.Writer) error {
 		case "nsgo-fps":
 			rep, err = ingestNSGoFPSLog(raw, *profile, *workload, markFilter, hz)
 		case "gfxinfo":
-			rep, err = ingestAndroidGfxInfo(raw, *profile, *workload, hz)
+			rep, err = ingestAndroidGfxInfo(raw, *profile, *workload, hz, expectedDurationSec)
 		case "frametimeline":
 			rep, err = ingestFrameTimeline(raw, *profile, *workload, hz)
 		case "json":
@@ -142,6 +162,8 @@ func run(root string, args []string, out io.Writer) error {
 		budgetsPath := fs.String("budgets", defaultBudgetsPath, "path to perf-budgets.yaml")
 		reportPath := fs.String("report", "", "path to normalized JSON perf report")
 		format := fs.String("format", "text", "output format: text, markdown, json")
+		allowMissing := fs.Bool("allow-missing", false, "do not fail when expected budgeted metrics are absent from the report")
+		allowPartial := fs.Bool("allow-partial", false, "do not fail when the report is marked partial (e.g. truncated gfxinfo capture)")
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
@@ -156,7 +178,10 @@ func run(root string, args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		res, err := Evaluate(m, rep)
+		res, err := EvaluateWithOptions(m, rep, EvaluateOptions{
+			AllowMissing: *allowMissing,
+			AllowPartial: *allowPartial,
+		})
 		if err != nil {
 			return err
 		}
@@ -175,8 +200,17 @@ func run(root string, args []string, out io.Writer) error {
 			return fmt.Errorf("unknown output format %q", *format)
 		}
 		if !res.Passed {
-			return fmt.Errorf("perf budget regression: %d of %d metric(s) exceeded budget for %s/%s",
-				res.FailedCount, res.CheckedCount, res.Profile, res.Workload)
+			var reasons []string
+			if res.FailedCount > 0 {
+				reasons = append(reasons, fmt.Sprintf("perf budget regression: %d of %d metric(s) exceeded budget", res.FailedCount, res.CheckedCount))
+			}
+			if res.MissingExpectedCount > 0 && !*allowMissing {
+				reasons = append(reasons, fmt.Sprintf("%d expected budgeted metric(s) missing", res.MissingExpectedCount))
+			}
+			if res.Partial && !*allowPartial {
+				reasons = append(reasons, "partial report ("+res.PartialReason+")")
+			}
+			return fmt.Errorf("%s for %s/%s", strings.Join(reasons, "; "), res.Profile, res.Workload)
 		}
 		return nil
 
