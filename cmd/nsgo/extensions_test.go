@@ -1,8 +1,12 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
@@ -209,6 +213,110 @@ func TestToolCommandName(t *testing.T) {
 	} {
 		if got := toolCommandName(path); got != want {
 			t.Errorf("toolCommandName(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+// TestBuiltinCommandsMatchMainDispatch fails if main's switch dispatches a
+// built-in command that builtinCommands does not reserve from extensions, or
+// if builtinCommands drifts from main's switch (#3992).
+func TestBuiltinCommandsMatchMainDispatch(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "main.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dispatched []string
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "main" || fn.Body == nil {
+			continue
+		}
+		for _, stmt := range fn.Body.List {
+			sw, ok := stmt.(*ast.SwitchStmt)
+			if !ok {
+				continue
+			}
+			tag, ok := sw.Tag.(*ast.Ident)
+			if !ok || tag.Name != "cmd" {
+				continue
+			}
+			for _, bodyStmt := range sw.Body.List {
+				cc, ok := bodyStmt.(*ast.CaseClause)
+				if !ok {
+					continue
+				}
+				for _, expr := range cc.List {
+					lit, ok := expr.(*ast.BasicLit)
+					if !ok || lit.Kind != token.STRING {
+						t.Fatalf("non-string case expression in main's command switch: %T", expr)
+					}
+					name, err := strconv.Unquote(lit.Value)
+					if err != nil {
+						t.Fatal(err)
+					}
+					dispatched = append(dispatched, name)
+				}
+			}
+		}
+	}
+	if len(dispatched) == 0 {
+		t.Fatal("failed to locate main's switch cmd cases in main.go")
+	}
+	seen := map[string]bool{}
+	for _, name := range builtinCommands {
+		if seen[name] {
+			t.Errorf("duplicate entry %q in builtinCommands", name)
+		}
+		seen[name] = true
+		if name != "help" && !slices.Contains(dispatched, name) {
+			t.Errorf("builtinCommands lists %q, which main's switch does not dispatch", name)
+		}
+	}
+	for _, name := range dispatched {
+		if !slices.Contains(builtinCommands, name) {
+			t.Errorf("main's switch dispatches %q, which is missing from builtinCommands", name)
+		}
+	}
+}
+
+func TestBuiltinShaderAndSignNotTreatedAsExtensions(t *testing.T) {
+	// PATH programs named nsgo-shader / nsgo-sign must be ignored by findExtension and usage.
+	for _, name := range []string{"shader", "sign"} {
+		bin := demoOnPath(t, name)
+		t.Run("path/"+name, func(t *testing.T) {
+			t.Setenv("PATH", bin)
+			if ext, ok, err := findExtension(context.Background(), name); err != nil || ok {
+				t.Fatalf("findExtension(%q) = (%+v, %v, %v), want not found", name, ext, ok, err)
+			}
+			out, _ := runNsgo(t, t.TempDir(), bin, nil, "help")
+			if strings.Contains(out, "extensions:") {
+				t.Fatalf("usage listed built-in %s as an extension:\n%s", name, out)
+			}
+		})
+	}
+
+	// Module tools named shader / sign must likewise be ignored by findExtension and usage.
+	gobin, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go is not on PATH")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":             "module example.com/shadow\n\ngo 1.26\n\ntool (\n\texample.com/shadow/cmd/shader\n\texample.com/shadow/cmd/sign\n)\n",
+		"cmd/shader/main.go": "package main\nfunc main() {}\n",
+		"cmd/sign/main.go":   "package main\nfunc main() {}\n",
+	})
+	path := filepath.Dir(gobin)
+	out, _ := runNsgo(t, dir, path, nil, "help")
+	if strings.Contains(out, "extensions:") {
+		t.Fatalf("usage listed built-in module tools as extensions:\n%s", out)
+	}
+	t.Chdir(dir)
+	t.Setenv("PATH", path)
+	for _, name := range []string{"shader", "sign"} {
+		if ext, ok, err := findExtension(context.Background(), name); err != nil || ok {
+			t.Fatalf("findExtension(%q) with module tool = (%+v, %v, %v), want not found", name, ext, ok, err)
 		}
 	}
 }

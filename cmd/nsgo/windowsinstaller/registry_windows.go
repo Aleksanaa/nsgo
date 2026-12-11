@@ -353,6 +353,39 @@ func expandEnvironment(value string) string {
 // pathOwnedValue is the uninstall entry's value naming the folder an installer put on the user's Path, as NSIS's installers recorded it, so the uninstaller or a later installation takes that folder alone off Path.
 const pathOwnedValue = "NsgoPathAddedDir"
 
+// installedFilesValue and installedDirsValue record the relative files and directories an installation wrote under InstallLocation, so an upgrade removes files a later version dropped and uninstall removes the full union.
+const (
+	installedFilesValue = "NsgoInstalledFiles"
+	installedDirsValue  = "NsgoInstalledDirs"
+)
+
+func readMultiString(key, name string) []string {
+	data, kind, err := readValue(key, name)
+	if err != nil || kind != 7 {
+		return nil
+	}
+	return decodeMultiString(data)
+}
+
+func writeMultiString(key, name string, values []string) error {
+	if len(values) == 0 {
+		return deleteValue(key, name)
+	}
+	data, err := encodeMultiString(values)
+	if err != nil {
+		return err
+	}
+	return writeValue(key, name, 7, data)
+}
+
+func readInstalledRecord(m Manifest) InstalledRecord {
+	key := m.UninstallKey()
+	return InstalledRecord{
+		Files: readMultiString(key, installedFilesValue),
+		Dirs:  readMultiString(key, installedDirsValue),
+	}
+}
+
 func sameDirectory(a, b string) bool {
 	return a != "" && b != "" && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
@@ -381,7 +414,10 @@ func registerUninstall(m Manifest, dir, pathOwned string) error {
 			return err
 		}
 	}
-	return nil
+	if err := writeMultiString(key, installedFilesValue, m.Files); err != nil {
+		return err
+	}
+	return writeMultiString(key, installedDirsValue, m.Dirs)
 }
 func installationDirectory(m Manifest, override string) (string, error) {
 	dir := override

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -160,10 +161,14 @@ type sessionBridge struct {
 	dir  string
 	args []string
 
-	mu    sync.Mutex
-	child *exec.Cmd
-	done  chan struct{}
-	err   error
+	// startCommand overrides how start builds the nsgo dev -automation child in tests.
+	startCommand func() (*exec.Cmd, error)
+
+	mu      sync.Mutex
+	child   *exec.Cmd
+	done    chan struct{}
+	err     error
+	stopped bool
 }
 
 // sessionWait is how long a tool waits for nsgo dev -automation to write its session before it answers that the app is not up yet.
@@ -182,6 +187,9 @@ func (b *sessionBridge) live() (*automationSession, bool) {
 func (b *sessionBridge) start() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.stopped {
+		return errors.New("nsgo mcp stopped")
+	}
 	if b.child != nil {
 		select {
 		case <-b.done:
@@ -189,22 +197,33 @@ func (b *sessionBridge) start() error {
 			return nil
 		}
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
+	var cmd *exec.Cmd
+	if b.startCommand != nil {
+		var err error
+		cmd, err = b.startCommand()
+		if err != nil {
+			return fmt.Errorf("starting nsgo dev -automation: %w", err)
+		}
+	} else {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		cmd = exec.Command(exe, append([]string{"dev", "-automation"}, b.args...)...)
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	}
-	cmd := exec.Command(exe, append([]string{"dev", "-automation"}, b.args...)...)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	prepareChildProcess(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("starting nsgo dev -automation: %w", err)
 	}
 	done := make(chan struct{})
-	b.child, b.done = cmd, done
+	b.child, b.done, b.err = cmd, done, nil
 	go func() {
 		err := cmd.Wait()
 		b.mu.Lock()
-		b.err = err
+		if b.done == done {
+			b.err = err
+		}
 		b.mu.Unlock()
 		close(done)
 	}()
@@ -214,7 +233,9 @@ func (b *sessionBridge) start() error {
 // stop stops the nsgo dev the bridge started, as Control+C does.
 func (b *sessionBridge) stop() {
 	b.mu.Lock()
+	b.stopped = true
 	cmd, done := b.child, b.done
+	b.child, b.done = nil, nil
 	b.mu.Unlock()
 	if cmd == nil {
 		return
@@ -223,32 +244,54 @@ func (b *sessionBridge) stop() {
 }
 
 // session returns the running session, waiting while the nsgo dev the bridge started comes up.
-func (b *sessionBridge) session(ctx context.Context) (*automationSession, *automation.Error) {
+// When the bridge's own child has exited, the first call clears it and reports the exit status
+// unless restartOnEnded is true (reload), in which case it starts a fresh child immediately.
+func (b *sessionBridge) session(ctx context.Context, restartOnEnded bool) (*automationSession, bool, *automation.Error) {
 	deadline := time.Now().Add(sessionWait)
+	started := false
 	for {
 		if s, ok := b.live(); ok {
-			return s, nil
+			return s, started, nil
 		}
 		b.mu.Lock()
-		done, err := b.done, b.err
-		b.mu.Unlock()
-		if done == nil {
-			if err := b.start(); err != nil {
-				return nil, automation.Errorf(automation.NoApp, "%v", err)
+		done := b.done
+		var exited bool
+		var exitErr error
+		if done != nil {
+			select {
+			case <-done:
+				exited = true
+				exitErr = b.err
+				// Clear the finished child so a subsequent call (or reload immediately) starts a new one.
+				b.child, b.done, b.err = nil, nil, nil
+			default:
 			}
+		}
+		b.mu.Unlock()
+		if exited {
+			if !restartOnEnded || started {
+				return nil, false, automation.Errorf(automation.NoApp, "nsgo dev -automation ended (%v): its output is on standard error", exitErr)
+			}
+			if err := b.start(); err != nil {
+				return nil, false, automation.Errorf(automation.NoApp, "%v", err)
+			}
+			started = true
 			continue
 		}
-		select {
-		case <-done:
-			return nil, automation.Errorf(automation.NoApp, "nsgo dev -automation ended (%v): its output is on standard error", err)
-		default:
+		if done == nil {
+			if err := b.start(); err != nil {
+				return nil, false, automation.Errorf(automation.NoApp, "%v", err)
+			}
+			started = true
+			continue
 		}
 		if time.Now().After(deadline) {
-			return nil, automation.Errorf(automation.NoApp, "nsgo dev -automation has not come up after %v: it may still be building", sessionWait)
+			return nil, false, automation.Errorf(automation.NoApp, "nsgo dev -automation has not come up after %v: it may still be building", sessionWait)
 		}
 		select {
 		case <-ctx.Done():
-			return nil, automation.Errorf(automation.NoApp, "%v", ctx.Err())
+			return nil, false, automation.Errorf(automation.NoApp, "%v", ctx.Err())
+		case <-done:
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
@@ -264,10 +307,15 @@ func (b *sessionBridge) call(ctx context.Context, method string, params json.Raw
 			return nil, automation.Errorf(automation.NoApp, "no automation session: %v", err)
 		}
 	} else {
+		var restarted bool
 		var err *automation.Error
-		s, err = b.session(ctx)
+		s, restarted, err = b.session(ctx, method == automation.Reload)
 		if err != nil {
 			return nil, err
+		}
+		if method == automation.Reload && restarted {
+			// The fresh nsgo dev -automation is already building and starting the app.
+			method = automation.Status
 		}
 	}
 	body, _ := json.Marshal(automation.Request{ID: 1, Method: method, Params: params})

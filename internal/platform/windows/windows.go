@@ -73,6 +73,8 @@ type Options struct {
 	InstanceKey string
 	// LaunchFiles replaces the command-line file scan (nsgo.LaunchFiles).
 	LaunchFiles func(args []string) []string
+	// SkipSingleInstance disables the single-instance lock, as nsgo dev builds do so they do not hand off to an installed copy or an overlapping reload.
+	SkipSingleInstance bool
 	// Components are the native components Native elements name.
 	Components driver.NativeComponents
 	// Material is the material behind the window's content, where the app
@@ -727,6 +729,14 @@ func (w *window) launched(args launch) {
 	}
 }
 
+// claimRunInstance claims the single-instance lock for Run unless the app has no ID, opts.SkipSingleInstance is set (nsgo dev), or Run is hosting a test.
+func claimRunInstance(opts Options, args launch) (*instance, bool) {
+	if opts.ID == "" || opts.SkipSingleInstance || opts.test != nil {
+		return nil, false
+	}
+	return claimInstance(opts.ID, opts.InstanceKey, args)
+}
+
 // Run opens a window showing app and runs the message loop. Call it from
 // main; it does not return until the window closes.
 func Run(app engine.App, opts Options) {
@@ -756,15 +766,12 @@ func Run(app engine.App, opts Options) {
 	if opts.test == nil {
 		args = launch{Launch: engine.Launched(opts.LaunchFiles), Task: opts.DockTask}
 	}
-	// One copy runs per app ID; an app without one, as a test's window, runs as many as it is started.
-	var single *instance
-	if opts.ID != "" && opts.test == nil {
-		var alreadyRunning bool
-		if single, alreadyRunning = claimInstance(opts.ID, opts.InstanceKey, args); alreadyRunning {
-			return
-		}
-		defer single.close()
+	// One copy runs per app ID; an app without one, a test's window, or a dev build runs as many as it is started.
+	single, alreadyRunning := claimRunInstance(opts, args)
+	if alreadyRunning {
+		return
 	}
+	defer single.close()
 	registerToastActivator(opts.ID)
 	defer unregisterToastActivator()
 	if opts.Width == 0 {

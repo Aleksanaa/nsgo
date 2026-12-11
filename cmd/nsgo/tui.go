@@ -65,28 +65,119 @@ func buildTUI(ctx context.Context, p *project, dir, target string) error {
 	return addTUILibraries(ctx, p, dir, target)
 }
 
+// tuiDevStage builds each TUI dev iteration into a fresh staging directory so a
+// failed rebuild leaves the running app's executable, resources and native
+// libraries untouched, and removes retired directories after handoff.
+type tuiDevStage struct {
+	mu              sync.Mutex
+	builtDir        string
+	pendingBuildDir string
+	pendingCleanup  []string
+}
+
+func (s *tuiDevStage) build(ctx context.Context, p *project, target string, builder func(context.Context, *project, string, string) error) (string, error) {
+	s.prunePendingCleanup()
+	base := p.cache("dev", "tui")
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(base, "app-")
+	if err != nil {
+		return "", err
+	}
+	if err := builder(ctx, p, dir, target); err != nil {
+		_ = removeStagedDir(dir)
+		return "", err
+	}
+	s.mu.Lock()
+	unstarted := s.pendingBuildDir
+	s.builtDir = dir
+	s.pendingBuildDir = dir
+	s.mu.Unlock()
+	if unstarted != "" && unstarted != dir {
+		s.retireDir(unstarted)
+	}
+	return dir, nil
+}
+
+func (s *tuiDevStage) claimDir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dir := s.builtDir
+	if s.pendingBuildDir == dir {
+		s.pendingBuildDir = ""
+	}
+	return dir
+}
+
+func (s *tuiDevStage) retireDir(dir string) {
+	if dir == "" {
+		return
+	}
+	if err := removeStagedDir(dir); err != nil {
+		s.mu.Lock()
+		s.pendingCleanup = append(s.pendingCleanup, dir)
+		s.mu.Unlock()
+	}
+}
+
+func (s *tuiDevStage) prunePendingCleanup() {
+	s.mu.Lock()
+	dirs := s.pendingCleanup
+	s.pendingCleanup = nil
+	s.mu.Unlock()
+	var remaining []string
+	for _, d := range dirs {
+		if err := os.RemoveAll(d); err != nil && !os.IsNotExist(err) {
+			remaining = append(remaining, d)
+		}
+	}
+	if len(remaining) > 0 {
+		s.mu.Lock()
+		s.pendingCleanup = append(s.pendingCleanup, remaining...)
+		s.mu.Unlock()
+	}
+}
+
+func (s *tuiDevStage) close() {
+	s.mu.Lock()
+	pending := s.pendingBuildDir
+	s.pendingBuildDir = ""
+	s.mu.Unlock()
+	if pending != "" {
+		_ = removeStagedDir(pending)
+	}
+	s.prunePendingCleanup()
+}
+
 func tuiSession(opts devOptions) session {
+	return tuiSessionWithBuilder(opts, buildTUI)
+}
+
+func tuiSessionWithBuilder(opts devOptions, builder func(context.Context, *project, string, string) error) session {
 	target := tuiTarget(runtime.GOOS, runtime.GOARCH)
+	var stage tuiDevStage
 	return session{
 		build: func(ctx context.Context, p *project) error {
-			dir := p.cache("dev", "tui")
-			// Start empty, as the other desktop sessions do: the last build's libraries were thinned and signed in place, so they no longer match their checksums.
-			os.RemoveAll(dir)
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return err
-			}
-			return buildTUI(ctx, p, dir, target)
+			_, err := stage.build(ctx, p, target, builder)
+			return err
 		},
 		start: func(ctx context.Context, p *project) (app, error) {
 			if opts.debugger != nil {
 				return app{}, fmt.Errorf("terminal development does not support -debug")
 			}
+			dir := stage.claimDir()
+			if dir == "" {
+				return app{}, fmt.Errorf("no built terminal app to start")
+			}
 			logPath := p.cache("tui.log")
 			if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+				stage.retireDir(dir)
 				return app{}, err
 			}
 			log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 			if err != nil {
+				stage.retireDir(dir)
 				return app{}, err
 			}
 			note("terminal diagnostics: %s; Ctrl+C exits", rel(logPath))
@@ -96,7 +187,7 @@ func tuiSession(opts devOptions) session {
 			out.Unlock()
 			var once sync.Once
 			restore := func() { once.Do(func() { out.Lock(); out.terminalLog = nil; out.Unlock(); log.Close() }) }
-			cmd := exec.Command(tuiBinary(p, p.cache("dev", "tui"), target), opts.appFlags()...)
+			cmd := exec.Command(tuiBinary(p, dir, target), opts.appFlags()...)
 			cmd.Dir = p.Dir
 			cmd.Env = append(os.Environ(), devEnv(opts)...)
 			cmd.Stdin = os.Stdin
@@ -104,11 +195,13 @@ func tuiSession(opts devOptions) session {
 			setupTUIProcess(cmd)
 			if err := cmd.Start(); err != nil {
 				restore()
+				stage.retireDir(dir)
 				return app{}, err
 			}
 			done := make(chan struct{})
 			var waitErr error
 			go func() { waitErr = cmd.Wait(); close(done) }()
+			var retireOnce sync.Once
 			stop := func() {
 				select {
 				case <-done:
@@ -122,6 +215,7 @@ func tuiSession(opts devOptions) session {
 					}
 				}
 				restore()
+				retireOnce.Do(func() { stage.retireDir(dir) })
 			}
 			wait := func(ctx context.Context) error {
 				select {
@@ -134,6 +228,7 @@ func tuiSession(opts devOptions) session {
 			}
 			return app{stop: stop, wait: wait}, nil
 		},
+		close: stage.close,
 	}
 }
 

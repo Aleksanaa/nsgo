@@ -438,11 +438,16 @@ func TestTUIDevRebuildsLibraries(t *testing.T) {
 		return nil, err
 	})
 	s := tuiSession(devOptions{})
-	library := filepath.Join(p.cache("dev", "tui"), name)
+	t.Cleanup(s.close)
 	for build := range 2 {
 		if err := s.build(ctx, p); err != nil {
 			t.Fatalf("build %d: %v", build+1, err)
 		}
+		entries, err := os.ReadDir(p.cache("dev", "tui"))
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("build %d staging dirs: %v, %v", build+1, entries, err)
+		}
+		library := filepath.Join(p.cache("dev", "tui"), entries[0].Name(), name)
 		got, err := os.ReadFile(library)
 		if err != nil || !bytes.HasPrefix(got, data) {
 			t.Fatalf("build %d's library: %v", build+1, err)

@@ -123,7 +123,8 @@ func Run(m Manifest) int {
 				if err := removeDeclarations(m); err != nil {
 					return err
 				}
-				if err := RemoveFiles(dir, m, true); err != nil {
+				recorded := readInstalledRecord(m)
+				if err := RemoveInstalled(dir, m, recorded, true); err != nil {
 					return err
 				}
 				return deleteTree(m.UninstallKey())
@@ -166,8 +167,18 @@ func Run(m Manifest) int {
 			if err := stopApp(shown, dir, w, o.silent); err != nil {
 				return err
 			}
+			previousLocation := readString(m.UninstallKey(), "InstallLocation")
+			var previousRecord InstalledRecord
+			if sameDirectory(previousLocation, dir) {
+				previousRecord = readInstalledRecord(m)
+			}
 			if err := Extract(dir, m, payload, progress); err != nil {
 				return err
+			}
+			if sameDirectory(previousLocation, dir) {
+				if err := RemoveDroppedFiles(dir, previousRecord, m); err != nil {
+					return err
+				}
 			}
 			if err := registerDeclarations(m, dir); err != nil {
 				return err

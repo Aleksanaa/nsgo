@@ -69,6 +69,8 @@ type Options struct {
 	InstanceKey string
 	// LaunchFiles replaces the command-line file scan (nsgo.LaunchFiles).
 	LaunchFiles func(args []string) []string
+	// SkipSingleInstance disables the single-instance lock, as nsgo dev builds do so they do not hand off to an installed copy or an overlapping reload.
+	SkipSingleInstance bool
 	// Components are the native components Native elements name.
 	Components driver.NativeComponents
 	// Fonts are font files under the app's resources, registered before
@@ -479,15 +481,12 @@ func InstalledBy() string {
 // main; it returns when the window closes.
 func Run(app engine.App, opts Options) {
 	args := engine.Launched(opts.LaunchFiles)
-	// One copy runs per app ID; an app without one, as a test's window, runs as many as it is started.
-	var instance *instance
-	if opts.ID != "" && opts.test == nil {
-		var alreadyRunning bool
-		if instance, alreadyRunning = claimInstance(opts.ID, opts.InstanceKey, args); alreadyRunning {
-			return
-		}
-		defer instance.Close()
+	// One copy runs per app ID; an app without one, a test's window, or a dev build runs as many as it is started.
+	instance, alreadyRunning := claimRunInstance(opts, args)
+	if alreadyRunning {
+		return
 	}
+	defer instance.Close()
 	updateConfig = configureUpdates(opts.Updates)
 	opts.Updates = updateConfig
 	w, err := start(app, opts)
@@ -508,6 +507,14 @@ func Run(app engine.App, opts Options) {
 	registerLiveWindow(w)
 	defer w.stop()
 	w.run()
+}
+
+// claimRunInstance claims the single-instance lock for Run unless the app has no ID, opts.SkipSingleInstance is set (nsgo dev), or Run is hosting a test.
+func claimRunInstance(opts Options, args engine.Launch) (*instance, bool) {
+	if opts.ID == "" || opts.SkipSingleInstance || opts.test != nil {
+		return nil, false
+	}
+	return claimInstance(opts.ID, opts.InstanceKey, args)
 }
 
 // launched hands the running app what a second launch asked of it: a launch to open links alone brings the app's window to the front, as opening a link does on macOS, any other launch reopens the app, and the files and links it names open.

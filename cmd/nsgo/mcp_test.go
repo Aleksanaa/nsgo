@@ -10,9 +10,16 @@ import (
 	"image/color"
 	"image/png"
 	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -462,4 +469,185 @@ func TestMCPResourceSessionBridge(t *testing.T) {
 	if b.child != nil {
 		t.Error("MCP started another dev process instead of reusing the session")
 	}
+}
+
+// TestMCPBridgeHelperProcess is a subprocess helper for TestMCPBridgeRestartsAfterChildExit.
+func TestMCPBridgeHelperProcess(t *testing.T) {
+	mode := os.Getenv("NSGO_TEST_MCP_CHILD")
+	if mode == "" {
+		return
+	}
+	if codeStr, ok := strings.CutPrefix(mode, "exit:"); ok {
+		code, _ := strconv.Atoi(codeStr)
+		os.Exit(code)
+	}
+	if mode == "hold" {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+		select {
+		case <-sig:
+		case <-time.After(30 * time.Second):
+		}
+		os.Exit(0)
+	}
+}
+
+func mcpHelperCmd(t *testing.T, mode string) *exec.Cmd {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestMCPBridgeHelperProcess$")
+	cmd.Env = append(os.Environ(), "NSGO_TEST_MCP_CHILD="+mode)
+	return cmd
+}
+
+func waitBridgeChildDone(t *testing.T, b *sessionBridge) {
+	t.Helper()
+	b.mu.Lock()
+	done := b.done
+	b.mu.Unlock()
+	if done == nil {
+		t.Fatal("expected bridge child to be started")
+	}
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for bridge child to exit")
+	}
+}
+
+func TestMCPBridgeRestartsAfterChildExit(t *testing.T) {
+	t.Run("reports exit once then restarts on next call and stops restarted child", func(t *testing.T) {
+		dir := t.TempDir()
+		h := startHub(t)
+		var starts atomic.Int32
+		b := &sessionBridge{
+			dir: dir,
+			startCommand: func() (*exec.Cmd, error) {
+				n := starts.Add(1)
+				if n == 1 {
+					return mcpHelperCmd(t, "exit:2"), nil
+				}
+				if err := h.writeSession(dir); err != nil {
+					return nil, err
+				}
+				return mcpHelperCmd(t, "hold"), nil
+			},
+		}
+		t.Cleanup(b.stop)
+
+		if err := b.start(); err != nil {
+			t.Fatal(err)
+		}
+		waitBridgeChildDone(t, b)
+
+		// First call after exit must still report the exit status.
+		_, aerr := b.call(t.Context(), automation.Status, nil)
+		if aerr == nil || aerr.Code != automation.NoApp || !strings.Contains(aerr.Message, "nsgo dev -automation ended") || !strings.Contains(aerr.Message, "exit status 2") {
+			t.Fatalf("first call after exit = %+v, want ended error with exit status 2", aerr)
+		}
+
+		// Subsequent tool call starts a new child and reaches the new session.
+		raw, aerr := b.call(t.Context(), automation.Status, nil)
+		if aerr != nil {
+			t.Fatalf("call after exit error failed: %+v", aerr)
+		}
+		var status automation.StatusResult
+		if err := json.Unmarshal(raw, &status); err != nil {
+			t.Fatalf("decode status: %v", err)
+		}
+		if got := starts.Load(); got != 2 {
+			t.Fatalf("child starts = %d, want 2", got)
+		}
+
+		// Later calls reuse the restarted session without spawning another child.
+		if _, aerr := b.call(t.Context(), automation.Status, nil); aerr != nil {
+			t.Fatalf("follow-up status failed: %+v", aerr)
+		}
+		if got := starts.Load(); got != 2 {
+			t.Fatalf("child starts after follow-up = %d, want 2", got)
+		}
+
+		// Stopping the bridge stops the restarted child.
+		b.mu.Lock()
+		restartedDone := b.done
+		b.mu.Unlock()
+		if restartedDone == nil {
+			t.Fatal("restarted child not tracked by bridge")
+		}
+		b.stop()
+		select {
+		case <-restartedDone:
+		case <-time.After(10 * time.Second):
+			t.Fatal("b.stop() did not stop the restarted child")
+		}
+	})
+
+	t.Run("reload immediately restarts after clean exit", func(t *testing.T) {
+		dir := t.TempDir()
+		h := startHub(t)
+		var starts atomic.Int32
+		b := &sessionBridge{
+			dir: dir,
+			startCommand: func() (*exec.Cmd, error) {
+				n := starts.Add(1)
+				if n == 1 {
+					return mcpHelperCmd(t, "exit:0"), nil
+				}
+				if err := h.writeSession(dir); err != nil {
+					return nil, err
+				}
+				return mcpHelperCmd(t, "hold"), nil
+			},
+		}
+		t.Cleanup(b.stop)
+
+		if err := b.start(); err != nil {
+			t.Fatal(err)
+		}
+		waitBridgeChildDone(t, b)
+
+		raw, aerr := b.call(t.Context(), automation.Reload, nil)
+		if aerr != nil {
+			t.Fatalf("reload after clean exit failed: %+v", aerr)
+		}
+		var status automation.StatusResult
+		if err := json.Unmarshal(raw, &status); err != nil {
+			t.Fatalf("decode reload status: %v", err)
+		}
+		if got := starts.Load(); got != 2 {
+			t.Fatalf("child starts = %d, want 2", got)
+		}
+	})
+
+	t.Run("restarted child that exits immediately returns ended without looping", func(t *testing.T) {
+		dir := t.TempDir()
+		var starts atomic.Int32
+		b := &sessionBridge{
+			dir: dir,
+			startCommand: func() (*exec.Cmd, error) {
+				n := starts.Add(1)
+				if n == 1 {
+					return mcpHelperCmd(t, "exit:1"), nil
+				}
+				return mcpHelperCmd(t, "exit:3"), nil
+			},
+		}
+		t.Cleanup(b.stop)
+
+		if err := b.start(); err != nil {
+			t.Fatal(err)
+		}
+		waitBridgeChildDone(t, b)
+
+		_, aerr := b.call(t.Context(), automation.Reload, nil)
+		if aerr == nil || aerr.Code != automation.NoApp || !strings.Contains(aerr.Message, "nsgo dev -automation ended") || !strings.Contains(aerr.Message, "exit status 3") {
+			t.Fatalf("reload when restarted child also exits = %+v, want exit status 3", aerr)
+		}
+		if got := starts.Load(); got != 2 {
+			t.Fatalf("child starts = %d, want 2 (no infinite restart loop)", got)
+		}
+	})
 }

@@ -1,7 +1,9 @@
 package backend
 
 import (
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -72,4 +74,16 @@ func TestHiddenMain(t *testing.T) {
 			t.Errorf("root kept = %v, app kept = %v", sameFunc(gotRoot, root), sameFunc(gotApp, app))
 		}
 	})
+}
+
+func TestDesktopBackendsSkipSingleInstanceInDev(t *testing.T) {
+	for _, file := range []string{"run_macos.go", "run_linux.go", "run_windows.go"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		if !strings.Contains(string(data), "SkipSingleInstance: dev.Build") {
+			t.Errorf("%s does not pass SkipSingleInstance: dev.Build", file)
+		}
+	}
 }
