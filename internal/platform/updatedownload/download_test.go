@@ -28,20 +28,19 @@ func saveHTTPGlobals(t *testing.T) {
 	wasFile := imageload.HTTPToFile
 	wasFileNoRedir := imageload.HTTPToFileNoRedirect
 	wasVerify := VerifyPackage
-	wasLoopback := allowLoopbackHTTP
+	restoreLoopback := imageload.AllowLoopbackHTTPForTest(false)
 	imageload.HTTP = nil
 	imageload.HTTPNoRedirect = nil
 	imageload.HTTPToFile = nil
 	imageload.HTTPToFileNoRedirect = nil
 	VerifyPackage = nil
-	allowLoopbackHTTP = false
 	t.Cleanup(func() {
 		imageload.HTTP = wasHTTP
 		imageload.HTTPNoRedirect = wasNoRedir
 		imageload.HTTPToFile = wasFile
 		imageload.HTTPToFileNoRedirect = wasFileNoRedir
 		VerifyPackage = wasVerify
-		allowLoopbackHTTP = wasLoopback
+		restoreLoopback()
 	})
 }
 
@@ -236,11 +235,25 @@ func TestDownloadEnforcesHTTPSAndRejectsDowngradeRedirects(t *testing.T) {
 		}
 	})
 
-	t.Run("loopback test hook allows local HTTP server but still rejects non-loopback HTTP and HTTPS->HTTP", func(t *testing.T) {
+	t.Run("loopback test hook allows redirecting local HTTP server but still rejects non-loopback HTTP, backslashes and HTTPS->HTTP", func(t *testing.T) {
 		saveHTTPGlobals(t)
-		allowLoopbackHTTP = true
+		t.Cleanup(imageload.AllowLoopbackHTTPForTest(true))
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write(body)
+			switch r.URL.Path {
+			case "/redirect-start":
+				w.Header().Set("Location", "/hello-2.0.deb")
+				w.WriteHeader(http.StatusFound)
+			case "/backslash":
+				w.Header().Set("Location", `/evil\hello-2.0.deb`)
+				w.WriteHeader(http.StatusFound)
+			case "/loop":
+				w.Header().Set("Location", "/loop")
+				w.WriteHeader(http.StatusFound)
+			case "/hello-2.0.deb":
+				_, _ = w.Write(body)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
 		}))
 		defer srv.Close()
 
@@ -268,13 +281,25 @@ func TestDownloadEnforcesHTTPSAndRejectsDowngradeRedirects(t *testing.T) {
 			return &imageload.Response{Status: resp.StatusCode, Header: h, Body: data}, nil
 		}
 
-		// Local loopback HTTP server works under explicit test hook.
-		u := signedUpdateFixture(t, srv.URL+"/hello-2.0.deb", body)
+		// Local loopback HTTP server works under explicit test hook, including redirects.
+		u := signedUpdateFixture(t, srv.URL+"/redirect-start", body)
 		path, err := Download(context.Background(), u, t.TempDir(), nil)
 		if err != nil {
-			t.Fatalf("loopback test server download failed: %v", err)
+			t.Fatalf("redirecting loopback test server download failed: %v", err)
 		}
 		ForgetVerified(path)
+
+		// Redirect with backslash Location is rejected.
+		uBackslash := signedUpdateFixture(t, srv.URL+"/backslash", body)
+		if _, err := Download(context.Background(), uBackslash, t.TempDir(), nil); err == nil || !strings.Contains(err.Error(), "backslash") {
+			t.Fatalf("backslash redirect download err = %v, want backslash error", err)
+		}
+
+		// Redirect loop is capped cleanly.
+		uLoop := signedUpdateFixture(t, srv.URL+"/loop", body)
+		if _, err := Download(context.Background(), uLoop, t.TempDir(), nil); err == nil || !strings.Contains(err.Error(), "too many redirects") {
+			t.Fatalf("loop redirect download err = %v, want too many redirects", err)
+		}
 
 		// Non-loopback HTTP is STILL rejected even with the loopback test hook enabled.
 		uRemote := signedUpdateFixture(t, "http://example.com/hello-2.0.deb", body)

@@ -47,9 +47,15 @@ func SetDownloadLimit(maxBytes int64) {
 	downloadLimit.Store(maxBytes)
 }
 
-// IsRedirectStatus reports whether status is an HTTP 3xx status code.
+// IsRedirectStatus reports whether status is one of the HTTP redirect status
+// codes (301, 302, 303, 307, 308).
 func IsRedirectStatus(status int) bool {
-	return status >= 300 && status < 400
+	switch status {
+	case 301, 302, 303, 307, 308:
+		return true
+	default:
+		return false
+	}
 }
 
 // HTTP downloads http(s) sources: it gets url with header, calling

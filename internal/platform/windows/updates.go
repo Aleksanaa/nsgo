@@ -273,6 +273,10 @@ func notifyWinSparkle(found bool) {
 			reportWinSparkle()
 			return
 		}
+		if winUpdateChannel != winFeedChannel {
+			reportWinSparkle()
+			return
+		}
 		config := winUpdateConfig
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -299,11 +303,13 @@ func (w *window) setUpdatePreference(p *driver.UpdatePreference) {
 		}
 		winUpdateCall("win_sparkle_set_automatic_check_for_updates", on)
 	}
-	if p.Channel != nil && winSparkle != nil {
+	if p.Channel != nil && winSparkle != nil && *p.Channel != winUpdateChannel {
 		if err := writeChannel(winSparkleRegistry(winUpdateConfig), *p.Channel); err != nil {
 			log.Printf("nsgo: updates: %v", err)
 		} else {
 			winUpdateChannel = *p.Channel
+			winUpdateGeneration++
+			winUpdateFound, winUpdateNotes = "", ""
 		}
 	}
 	reportWinSparkle()

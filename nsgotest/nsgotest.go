@@ -2171,8 +2171,10 @@ func (a *App) checkForUpdates(it *driver.MountItem) {
 		if p.AutomaticDownloads != nil {
 			a.updater.AutomaticDownloads = *p.AutomaticDownloads
 		}
-		if p.Channel != nil {
+		if p.Channel != nil && *p.Channel != a.updater.Channel {
 			a.updater.Channel = *p.Channel
+			a.updater.Available = ""
+			a.updater.Notes = ""
 		}
 		state := driver.UpdaterState{Managed: driver.UpdateManaged(a.updater.Managed), Store: a.updater.Store, NativePreferences: a.updater.NativePreferences,
 			AutomaticChecks: a.updater.AutomaticChecks, AutomaticDownloads: a.updater.AutomaticDownloads, Channel: a.updater.Channel,

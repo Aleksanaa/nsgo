@@ -122,6 +122,10 @@ func SetChannel(cx *core.Scope, name string) {
 		return
 	}
 	storage := scheduleStorage(cx)
+	prev, _ := storage.GetItem(channelKey)
+	if name == prev {
+		return
+	}
 	var err error
 	if name == "" {
 		storage.RemoveItem(channelKey)
@@ -131,7 +135,9 @@ func SetChannel(cx *core.Scope, name string) {
 	}
 	if err != nil {
 		log.Printf("updater: %v", err)
+		return
 	}
+	core.ClearUpdaterAvailable(cx)
 }
 
 // validChannel reports whether name is a channel nsgo build's -release-channel accepts: a letter or digit, then letters, digits, periods, hyphens and underscores, since WinSparkle's channel names its appcast's file. SetChannel refuses other names, which no release could be published on.

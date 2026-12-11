@@ -278,8 +278,6 @@ func (c *checkedCall) fetch(ctx context.Context, canon string) {
 	close(c.done)
 }
 
-const maxCheckedRedirects = 10
-
 func loadChecked(ctx context.Context, uri string, check func(string) error, progress Progress) ([]byte, error) {
 	switch {
 	case strings.HasPrefix(uri, "data:"):
@@ -379,20 +377,20 @@ func loadChecked(ctx context.Context, uri string, check func(string) error, prog
 func fetchCheckedHTTP(ctx context.Context, startURL string, check func(string) error, progress Progress) ([]byte, []string, string, bool, error) {
 	cur := startURL
 	hops := []string{cur}
-	for range maxCheckedRedirects + 1 {
+	for range MaxRedirects + 1 {
 		resp, err := getNoRedirect(ctx, cur, Header{}, progress)
 		if err != nil {
 			return nil, hops, "", false, err
 		}
-		switch resp.Status {
-		case 200, 203:
+		if resp.Status == 200 || resp.Status == 203 {
 			return resp.Body, hops, "", false, nil
-		case 301, 302, 303, 307, 308:
-			if len(hops) > maxCheckedRedirects {
+		}
+		if IsRedirectStatus(resp.Status) {
+			if len(hops) > MaxRedirects {
 				return nil, hops, "", false, fmt.Errorf("imageload: %s: too many redirects", startURL)
 			}
 			loc := resp.Header.Get("Location")
-			if loc == "" {
+			if strings.TrimSpace(loc) == "" {
 				return nil, hops, "", false, fmt.Errorf("imageload: %s: redirect without Location", cur)
 			}
 			next, err := resolveCheckedRedirect(cur, loc)
@@ -404,34 +402,23 @@ func fetchCheckedHTTP(ctx context.Context, startURL string, check func(string) e
 			}
 			hops = append(hops, next)
 			cur = next
-		default:
-			return nil, hops, "", false, fmt.Errorf("imageload: %s: status %d", cur, resp.Status)
+			continue
 		}
+		return nil, hops, "", false, fmt.Errorf("imageload: %s: status %d", cur, resp.Status)
 	}
 	return nil, hops, "", false, fmt.Errorf("imageload: %s: too many redirects", startURL)
 }
 
 func resolveCheckedRedirect(baseRaw, loc string) (string, error) {
-	if strings.ContainsAny(loc, "\r\n\x00") {
-		return "", errors.New("imageload: redirect Location contains control characters")
-	}
-	beforeQuery := loc
-	if i := strings.IndexAny(beforeQuery, "?#"); i >= 0 {
-		beforeQuery = beforeQuery[:i]
-	}
-	if strings.ContainsRune(beforeQuery, '\\') {
-		return "", errors.New("imageload: redirect Location contains backslash")
-	}
 	base, err := url.Parse(baseRaw)
 	if err != nil {
 		return "", err
 	}
-	ref, err := url.Parse(loc)
+	next, err := resolveRedirectLocation(base, loc)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("imageload: %w", err)
 	}
-	resolved := base.ResolveReference(ref)
-	return driver.CanonicalHTTPURL(resolved.String())
+	return next, nil
 }
 
 // Info answers an ItemImageInfo: it loads the item's source, which keeps

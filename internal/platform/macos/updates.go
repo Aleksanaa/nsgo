@@ -116,7 +116,10 @@ func (s *surface) setUpdatePreference(p *driver.UpdatePreference) {
 	if p.AutomaticDownloads != nil {
 		updater.Send(sel("setAutomaticallyDownloadsUpdates:"), *p.AutomaticDownloads)
 	}
-	if p.Channel != nil {
+	channelChanged := false
+	if p.Channel != nil && *p.Channel != sparkleChannel() {
+		channelChanged = true
+		sparkleFound, sparkleNotes = "", ""
 		defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
 		if *p.Channel == "" {
 			defaults.Send(sel("removeObjectForKey:"), apple.NSString(channelDefault))
@@ -125,6 +128,9 @@ func (s *surface) setUpdatePreference(p *driver.UpdatePreference) {
 		}
 	}
 	reportSparkle()
+	if channelChanged && objc.Send[bool](updater, sel("automaticallyChecksForUpdates")) {
+		updater.Send(sel("checkForUpdatesInBackground"))
+	}
 }
 
 func (s *surface) checkForUpdates(background bool, id uint32) {

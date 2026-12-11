@@ -195,3 +195,284 @@ func TestCheckedLocalFileReverifiesBeforeRead(t *testing.T) {
 		t.Fatalf("symlink-swapped file = %q, %v; want ERR_ACCESS_DENIED", data, err)
 	}
 }
+
+func TestIsRedirectStatus(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   bool
+	}{
+		{200, false},
+		{204, false},
+		{300, false},
+		{301, true},
+		{302, true},
+		{303, true},
+		{304, false},
+		{305, false},
+		{306, false},
+		{307, true},
+		{308, true},
+		{404, false},
+	} {
+		if got := IsRedirectStatus(tc.status); got != tc.want {
+			t.Errorf("IsRedirectStatus(%d) = %v, want %v", tc.status, got, tc.want)
+		}
+	}
+}
+
+func TestParseHTTPSURLAndResolveRedirect(t *testing.T) {
+	baseHTTPS, err := url.Parse("https://example.com/feeds/appcast.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseLoopback, err := url.Parse("http://127.0.0.1:8080/feeds/appcast.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("ParseHTTPSURL", func(t *testing.T) {
+		cases := []struct {
+			name         string
+			raw          string
+			requireHTTPS bool
+			loopbackHook bool
+			want         string
+			wantErr      string
+		}{
+			{
+				name: "HTTPS accepted and canonicalized",
+				raw:  "HTTPS://Example.COM:443/a/../releases/app.deb",
+				want: "https://example.com/releases/app.deb",
+			},
+			{
+				name:    "plain HTTP rejected",
+				raw:     "http://example.com/appcast.xml",
+				wantErr: "non-HTTPS",
+			},
+			{
+				name:    "loopback HTTP rejected without hook",
+				raw:     "http://127.0.0.1:8080/appcast.xml",
+				wantErr: "non-HTTPS",
+			},
+			{
+				name:         "loopback 127.0.0.1 accepted with hook before HTTPS",
+				raw:          "http://127.0.0.1:8080/appcast.xml",
+				loopbackHook: true,
+				want:         "http://127.0.0.1:8080/appcast.xml",
+			},
+			{
+				name:         "loopback localhost accepted with hook before HTTPS",
+				raw:          "http://localhost:8080/appcast.xml",
+				loopbackHook: true,
+				want:         "http://localhost:8080/appcast.xml",
+			},
+			{
+				name:         "loopback IPv6 accepted with hook before HTTPS",
+				raw:          "http://[::1]:8080/appcast.xml",
+				loopbackHook: true,
+				want:         "http://[::1]:8080/appcast.xml",
+			},
+			{
+				name:         "loopback HTTP rejected when requireHTTPS is true",
+				raw:          "http://127.0.0.1:8080/appcast.xml",
+				requireHTTPS: true,
+				loopbackHook: true,
+				wantErr:      "non-HTTPS",
+			},
+			{
+				name:         "non-loopback HTTP rejected even with hook",
+				raw:          "http://example.com/appcast.xml",
+				loopbackHook: true,
+				wantErr:      "non-HTTPS",
+			},
+			{
+				name:    "control character rejected",
+				raw:     "https://example.com/app\r\n.xml",
+				wantErr: "control characters",
+			},
+			{
+				name:    "backslash before query rejected",
+				raw:     `https://example.com\evil/app.xml`,
+				wantErr: "backslash",
+			},
+			{
+				name:    "unsupported scheme rejected",
+				raw:     "file:///tmp/app.deb",
+				wantErr: "unsupported scheme",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				restore := AllowLoopbackHTTPForTest(tc.loopbackHook)
+				defer restore()
+				got, err := ParseHTTPSURL(tc.raw, tc.requireHTTPS)
+				if tc.wantErr != "" {
+					if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+						t.Fatalf("ParseHTTPSURL(%q, %v) = %v, %v; want error containing %q", tc.raw, tc.requireHTTPS, got, err, tc.wantErr)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("ParseHTTPSURL(%q, %v) unexpected error: %v", tc.raw, tc.requireHTTPS, err)
+				}
+				if got.String() != tc.want {
+					t.Fatalf("ParseHTTPSURL(%q, %v) = %q, want %q", tc.raw, tc.requireHTTPS, got.String(), tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("ResolveRedirect", func(t *testing.T) {
+		cases := []struct {
+			name         string
+			base         *url.URL
+			location     string
+			requireHTTPS bool
+			loopbackHook bool
+			want         string
+			wantErr      string
+		}{
+			{
+				name:         "relative HTTPS redirect canonicalized",
+				base:         baseHTTPS,
+				location:     "../cdn/pkg.deb",
+				requireHTTPS: true,
+				want:         "https://example.com/cdn/pkg.deb",
+			},
+			{
+				name:         "HTTPS to HTTP redirect rejected",
+				base:         baseHTTPS,
+				location:     "http://mirror.example.com/pkg.deb",
+				requireHTTPS: true,
+				wantErr:      "non-HTTPS",
+			},
+			{
+				name:         "HTTPS to loopback HTTP redirect rejected even with hook",
+				base:         baseHTTPS,
+				location:     "http://127.0.0.1:8080/pkg.deb",
+				requireHTTPS: true,
+				loopbackHook: true,
+				wantErr:      "non-HTTPS",
+			},
+			{
+				name:         "loopback HTTP to loopback HTTP allowed with hook before HTTPS",
+				base:         baseLoopback,
+				location:     "/next/pkg.deb",
+				requireHTTPS: false,
+				loopbackHook: true,
+				want:         "http://127.0.0.1:8080/next/pkg.deb",
+			},
+			{
+				name:         "missing Location rejected",
+				base:         baseHTTPS,
+				location:     "   ",
+				requireHTTPS: true,
+				wantErr:      "redirect without Location",
+			},
+			{
+				name:         "Location with CRLF rejected",
+				base:         baseHTTPS,
+				location:     "https://cdn.example.com/pkg.deb\r\nX-Injected: 1",
+				requireHTTPS: true,
+				wantErr:      "control characters",
+			},
+			{
+				name:         "Location with NUL rejected",
+				base:         baseHTTPS,
+				location:     "https://cdn.example.com/pkg\x00.deb",
+				requireHTTPS: true,
+				wantErr:      "control characters",
+			},
+			{
+				name:         "Location with backslash rejected",
+				base:         baseHTTPS,
+				location:     `https://cdn.example.com\evil/pkg.deb`,
+				requireHTTPS: true,
+				wantErr:      "backslash",
+			},
+			{
+				name:         "relative Location with backslash rejected",
+				base:         baseHTTPS,
+				location:     `/foo\bar`,
+				requireHTTPS: true,
+				wantErr:      "backslash",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				restore := AllowLoopbackHTTPForTest(tc.loopbackHook)
+				defer restore()
+				got, err := ResolveRedirect(tc.base, tc.location, tc.requireHTTPS)
+				if tc.wantErr != "" {
+					if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+						t.Fatalf("ResolveRedirect(%q, %q, %v) = %v, %v; want error containing %q", tc.base, tc.location, tc.requireHTTPS, got, err, tc.wantErr)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("ResolveRedirect(%q, %q, %v) unexpected error: %v", tc.base, tc.location, tc.requireHTTPS, err)
+				}
+				if got.String() != tc.want {
+					t.Fatalf("ResolveRedirect(%q, %q, %v) = %q, want %q", tc.base, tc.location, tc.requireHTTPS, got.String(), tc.want)
+				}
+			})
+		}
+	})
+}
+
+func TestFollowHTTPSRedirects(t *testing.T) {
+	t.Run("enforces redirect cap at MaxRedirects", func(t *testing.T) {
+		start, _ := url.Parse("https://example.com/hop/0")
+		// Exactly MaxRedirects hops succeeds.
+		hops := 0
+		resp, finalURL, err := FollowHTTPSRedirects(context.Background(), start, func(_ context.Context, cur *url.URL) (*Response, error) {
+			if hops < MaxRedirects {
+				hops++
+				return &Response{
+					Status: http.StatusFound,
+					Header: Header{"Location": {strings.Replace(cur.String(), "/hop/", "/hop/next/", 1)}},
+				}, nil
+			}
+			return &Response{Status: http.StatusOK, Body: []byte("ok")}, nil
+		})
+		if err != nil || resp.Status != http.StatusOK || string(resp.Body) != "ok" || finalURL == nil {
+			t.Fatalf("MaxRedirects hops = resp:%+v url:%v err:%v; want 200 ok", resp, finalURL, err)
+		}
+
+		// MaxRedirects+1 redirects fails with too many redirects.
+		calls := 0
+		_, _, err = FollowHTTPSRedirects(context.Background(), start, func(_ context.Context, cur *url.URL) (*Response, error) {
+			calls++
+			return &Response{
+				Status: http.StatusFound,
+				Header: Header{"Location": {"https://example.com/loop"}},
+			}, nil
+		})
+		if err == nil || !strings.Contains(err.Error(), "too many redirects") {
+			t.Fatalf("MaxRedirects+1 err = %v, want too many redirects", err)
+		}
+		if calls != MaxRedirects+1 {
+			t.Fatalf("calls = %d, want %d", calls, MaxRedirects+1)
+		}
+	})
+
+	t.Run("loopback HTTP upgraded to HTTPS cannot downgrade back to loopback HTTP", func(t *testing.T) {
+		restore := AllowLoopbackHTTPForTest(true)
+		defer restore()
+		start, _ := url.Parse("http://127.0.0.1:8080/start")
+		step := 0
+		_, _, err := FollowHTTPSRedirects(context.Background(), start, func(_ context.Context, _ *url.URL) (*Response, error) {
+			step++
+			if step == 1 {
+				return &Response{Status: http.StatusFound, Header: Header{"Location": {"https://example.com/mid"}}}, nil
+			}
+			return &Response{Status: http.StatusFound, Header: Header{"Location": {"http://127.0.0.1:8080/downgrade"}}}, nil
+		})
+		if err == nil || !strings.Contains(err.Error(), "non-HTTPS") {
+			t.Fatalf("loopback->HTTPS->loopback err = %v, want non-HTTPS error", err)
+		}
+		if step != 2 {
+			t.Fatalf("step = %d, want 2", step)
+		}
+	})
+}

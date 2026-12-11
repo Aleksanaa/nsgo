@@ -73,6 +73,19 @@ func SetUpdaterChannel(cx *Scope, name string) {
 	setUpdaterPreference(cx, &driver.UpdatePreference{Channel: &name})
 }
 
+// ClearUpdaterAvailable is the core's part of updater.SetChannel where the
+// updater keeps its own schedule (Linux and Android): it clears Available and
+// Notes so switching channels does not keep showing the previous channel's
+// pending update.
+func ClearUpdaterAvailable(cx *Scope) {
+	state := cx.rt.updater.GetUntracked()
+	if state.Available == "" && state.Notes == "" {
+		return
+	}
+	state.Available, state.Notes = "", ""
+	cx.rt.updater.Set(state)
+}
+
 func setUpdaterPreference(cx *Scope, preference *driver.UpdatePreference) {
 	if t := cx.tree(); t != nil {
 		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemCheckForUpdates, Payload: preference})

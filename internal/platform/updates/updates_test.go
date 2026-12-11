@@ -2,6 +2,9 @@ package updates
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -340,9 +343,7 @@ func TestWebURLAndAppcastEnforceHTTPS(t *testing.T) {
 	}
 
 	// Explicit loopback test hook allows loopback http:// but still rejects non-loopback http://.
-	wasHook := allowLoopbackHTTP
-	allowLoopbackHTTP = true
-	t.Cleanup(func() { allowLoopbackHTTP = wasHook })
+	t.Cleanup(imageload.AllowLoopbackHTTPForTest(true))
 	if got := webURL("http://127.0.0.1:1234/app.deb"); got != "http://127.0.0.1:1234/app.deb" {
 		t.Errorf("loopback hook rejected 127.0.0.1: %q", got)
 	}
@@ -375,9 +376,7 @@ func TestFindRejectsHTTPSDowngradeRedirectsAndAllowsHTTPSRedirects(t *testing.T)
 	})
 
 	t.Run("HTTPS to loopback HTTP redirect rejected even with test hook", func(t *testing.T) {
-		wasHook := allowLoopbackHTTP
-		allowLoopbackHTTP = true
-		t.Cleanup(func() { allowLoopbackHTTP = wasHook })
+		t.Cleanup(imageload.AllowLoopbackHTTPForTest(true))
 		imageload.HTTPNoRedirect = func(_ context.Context, _ string, _ imageload.Header, _ imageload.Progress) (*imageload.Response, error) {
 			return &imageload.Response{
 				Status: 302,
@@ -405,6 +404,66 @@ func TestFindRejectsHTTPSDowngradeRedirectsAndAllowsHTTPSRedirects(t *testing.T)
 		got := Find(context.Background(), Config{App: "Hello", Version: "1.1", Build: "11", Feed: "https://example.com/appcast.xml"}, driver.UpdateRequest{})
 		if got.Err != "" || got.Version != "1.2" || len(hops) != 2 {
 			t.Fatalf("HTTPS->HTTPS redirect = %+v, hops=%v", got, hops)
+		}
+	})
+
+	t.Run("redirecting local server via shared loopback hook", func(t *testing.T) {
+		t.Cleanup(imageload.AllowLoopbackHTTPForTest(true))
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/start":
+				w.Header().Set("Location", "/step2")
+				w.WriteHeader(http.StatusFound)
+			case "/step2":
+				w.Header().Set("Location", "/final.xml")
+				w.WriteHeader(http.StatusTemporaryRedirect)
+			case "/final.xml":
+				_, _ = w.Write([]byte(feed))
+			case "/backslash":
+				w.Header().Set("Location", `/bad\path.xml`)
+				w.WriteHeader(http.StatusFound)
+			case "/loop":
+				w.Header().Set("Location", "/loop")
+				w.WriteHeader(http.StatusFound)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		imageload.HTTPNoRedirect = func(ctx context.Context, rawURL string, _ imageload.Header, _ imageload.Progress) (*imageload.Response, error) {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+			if err != nil {
+				return nil, err
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				return nil, err
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			h := imageload.Header{}
+			for k, vs := range resp.Header {
+				for _, v := range vs {
+					h.Add(k, v)
+				}
+			}
+			return &imageload.Response{Status: resp.StatusCode, Header: h, Body: body}, nil
+		}
+
+		body, err := get(context.Background(), srv.URL+"/start")
+		if err != nil || string(body) != feed {
+			t.Fatalf("get(redirecting local server) = len %d, %v; want feed", len(body), err)
+		}
+		if _, err := get(context.Background(), srv.URL+"/backslash"); err == nil || !strings.Contains(err.Error(), "backslash") {
+			t.Fatalf("get(backslash redirect) = %v, want backslash error", err)
+		}
+		if _, err := get(context.Background(), srv.URL+"/loop"); err == nil || !strings.Contains(err.Error(), "too many redirects") {
+			t.Fatalf("get(loop redirect) = %v, want too many redirects", err)
 		}
 	})
 }

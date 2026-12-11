@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/netip"
 	"net/url"
 	"os"
 	"path"
@@ -22,13 +21,6 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
-
-// allowLoopbackHTTP is an explicit test hook allowing http:// URLs only for
-// loopback hosts (localhost, 127.0.0.0/8, ::1) when testing against local HTTP
-// servers. Production code never sets it.
-var allowLoopbackHTTP bool
-
-const maxRedirects = 10
 
 // VerifyPackage, when set by the platform backend (Linux), inspects embedded
 // package metadata from the signature-verified open file descriptor before the
@@ -78,9 +70,9 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 	if update.Version == "" || update.Download == "" {
 		return "", errors.New("updater: update has no downloadable package")
 	}
-	startURL, err := parseDownloadURL(update.Download, false)
+	startURL, err := imageload.ParseHTTPSURL(update.Download, false)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("updater: %w", err)
 	}
 	if imageload.HTTPToFileNoRedirect == nil && imageload.HTTPToFile == nil && imageload.HTTPNoRedirect == nil && imageload.HTTP == nil {
 		return "", errors.New("updater: no platform HTTP client")
@@ -139,108 +131,34 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 
 func fetchToFile(ctx context.Context, startURL *url.URL, partName string, report imageload.Progress) error {
 	headers := imageload.Header{"Cache-Control": {"no-cache"}}
-	cur := startURL
-	requireHTTPS := cur.Scheme == "https"
-	for redirects := 0; ; redirects++ {
-		var (
-			resp        *imageload.Response
-			err         error
-			wroteToFile bool
-		)
+	var wroteToFile bool
+	resp, _, err := imageload.FollowHTTPSRedirects(ctx, startURL, func(ctx context.Context, cur *url.URL) (*imageload.Response, error) {
+		wroteToFile = false
 		switch {
 		case imageload.HTTPToFileNoRedirect != nil:
-			resp, err = imageload.HTTPToFileNoRedirect(ctx, cur.String(), headers, partName, report)
 			wroteToFile = true
+			return imageload.HTTPToFileNoRedirect(ctx, cur.String(), headers, partName, report)
 		case imageload.HTTPToFile != nil:
-			resp, err = imageload.HTTPToFile(ctx, cur.String(), headers, partName, report)
 			wroteToFile = true
+			return imageload.HTTPToFile(ctx, cur.String(), headers, partName, report)
 		case imageload.HTTPNoRedirect != nil:
-			resp, err = imageload.HTTPNoRedirect(ctx, cur.String(), headers, report)
+			return imageload.HTTPNoRedirect(ctx, cur.String(), headers, report)
 		default:
-			resp, err = imageload.HTTP(ctx, cur.String(), headers, report)
+			return imageload.HTTP(ctx, cur.String(), headers, report)
 		}
-		if err != nil {
-			return fmt.Errorf("updater: download: %w", err)
-		}
-		if isRedirectStatus(resp.Status) {
-			if redirects >= maxRedirects {
-				return errors.New("updater: download: too many redirects")
-			}
-			next, err := resolveRedirectURL(cur, resp.Header.Get("Location"), requireHTTPS)
-			if err != nil {
-				return err
-			}
-			if next.Scheme == "https" {
-				requireHTTPS = true
-			}
-			cur = next
-			continue
-		}
-		if resp.Status != 200 {
-			return fmt.Errorf("updater: download answered %d", resp.Status)
-		}
-		if !wroteToFile {
-			if err := os.WriteFile(partName, resp.Body, 0o600); err != nil {
-				return fmt.Errorf("updater: stage download: %w", err)
-			}
-		}
-		return nil
-	}
-}
-
-func isRedirectStatus(status int) bool {
-	switch status {
-	case 301, 302, 303, 307, 308:
-		return true
-	default:
-		return false
-	}
-}
-
-func parseDownloadURL(raw string, requireHTTPS bool) (*url.URL, error) {
-	raw = strings.TrimSpace(raw)
-	if strings.ContainsAny(raw, "\r\n\x00") {
-		return nil, errors.New("updater: update download URL contains control characters")
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.Hostname() == "" {
-		return nil, errors.New("updater: update download is not a valid HTTPS URL")
-	}
-	switch u.Scheme {
-	case "https":
-		return u, nil
-	case "http":
-		if !requireHTTPS && allowLoopbackHTTP && isLoopbackHost(u.Hostname()) {
-			return u, nil
-		}
-		return nil, errors.New("updater: update download must use HTTPS")
-	default:
-		return nil, errors.New("updater: update download must use HTTPS")
-	}
-}
-
-func resolveRedirectURL(base *url.URL, location string, requireHTTPS bool) (*url.URL, error) {
-	location = strings.TrimSpace(location)
-	if location == "" {
-		return nil, errors.New("updater: download redirect missing Location header")
-	}
-	if strings.ContainsAny(location, "\r\n\x00") {
-		return nil, errors.New("updater: download redirect Location contains control characters")
-	}
-	ref, err := url.Parse(location)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("updater: invalid download redirect Location: %w", err)
+		return fmt.Errorf("updater: download: %w", err)
 	}
-	resolved := base.ResolveReference(ref)
-	return parseDownloadURL(resolved.String(), requireHTTPS)
-}
-
-func isLoopbackHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
+	if resp.Status != 200 {
+		return fmt.Errorf("updater: download answered %d", resp.Status)
 	}
-	addr, err := netip.ParseAddr(host)
-	return err == nil && addr.IsLoopback()
+	if !wroteToFile {
+		if err := os.WriteFile(partName, resp.Body, 0o600); err != nil {
+			return fmt.Errorf("updater: stage download: %w", err)
+		}
+	}
+	return nil
 }
 
 func packageSuffix(urlPath string) string {
