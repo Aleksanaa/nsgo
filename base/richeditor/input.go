@@ -204,31 +204,120 @@ const sinkBreak, sinkAtom = "\u2029", "\u2063"
 var sinkReplacer = strings.NewReplacer("\n", sinkBreak, "\r", sinkBreak, "\ufffc", sinkAtom)
 var windowsSinkReplacer = strings.NewReplacer("\n", " ", "\r", " ", "\u2028", " ", "\u2029", " ", "\v", " ", "\ufffc", sinkAtom)
 
-// sinkTextOf joins doc's textblocks and preserves UTF-16 offsets within each one.
-func sinkTextOf(doc *Node, os core.OS) (string, []sinkBlock) {
+// firstTextblock returns the first descendant of n (or n itself) with inline
+// content, along with the document position of its content start.
+func firstTextblock(n *Node, nodePos int) (*Node, int, bool) {
+	if n.InlineContent() {
+		return n, nodePos + 1, true
+	}
+	if n.IsLeaf() {
+		return nil, 0, false
+	}
+	pos := nodePos + 1
+	for _, c := range n.Content.Content {
+		if tb, at, ok := firstTextblock(c, pos); ok {
+			return tb, at, true
+		}
+		pos += c.NodeSize()
+	}
+	return nil, 0, false
+}
+
+// lastTextblock returns the last descendant of n (or n itself) with inline
+// content, along with the document position of its content start.
+func lastTextblock(n *Node, nodePos int) (*Node, int, bool) {
+	if n.InlineContent() {
+		return n, nodePos + 1, true
+	}
+	if n.IsLeaf() {
+		return nil, 0, false
+	}
+	pos := nodePos + 1 + n.Content.Size
+	for i := len(n.Content.Content) - 1; i >= 0; i-- {
+		c := n.Content.Content[i]
+		pos -= c.NodeSize()
+		if tb, at, ok := lastTextblock(c, pos); ok {
+			return tb, at, true
+		}
+	}
+	return nil, 0, false
+}
+
+// prevTextblock finds the textblock immediately preceding r.Parent() in the
+// document without walking the entire tree.
+func prevTextblock(r *ResolvedPos) (*Node, int, bool) {
+	for d := r.Depth - 1; d >= 0; d-- {
+		anc := r.Node(d)
+		idx := r.Index(d)
+		pos := r.Before(d + 1)
+		for i := idx - 1; i >= 0; i-- {
+			c := anc.Child(i)
+			pos -= c.NodeSize()
+			if tb, at, ok := lastTextblock(c, pos); ok {
+				return tb, at, true
+			}
+		}
+	}
+	return nil, 0, false
+}
+
+// nextTextblock finds the textblock immediately following r.Parent() in the
+// document without walking the entire tree.
+func nextTextblock(r *ResolvedPos) (*Node, int, bool) {
+	for d := r.Depth - 1; d >= 0; d-- {
+		anc := r.Node(d)
+		idx := r.Index(d)
+		pos := r.After(d + 1)
+		for i := idx + 1; i < anc.ChildCount(); i++ {
+			c := anc.Child(i)
+			if tb, at, ok := firstTextblock(c, pos); ok {
+				return tb, at, true
+			}
+			pos += c.NodeSize()
+		}
+	}
+	return nil, 0, false
+}
+
+// sinkWindowOf joins a local window of textblocks around r.Parent() (immediate
+// previous textblock, active textblock, and immediate next textblock) and
+// preserves UTF-16 offsets within each one.
+func sinkWindowOf(r *ResolvedPos, os core.OS) (string, []sinkBlock) {
 	separator, replacer := sinkBreak, sinkReplacer
 	if os == core.OSWindows {
 		// Single-line RichEdit truncates the field at a paragraph or line separator.
 		separator, replacer = " ", windowsSinkReplacer
 	}
+	type windowBlock struct {
+		node *Node
+		pos  int
+	}
+	var items [3]windowBlock
+	n := 0
+	if prev, pos, ok := prevTextblock(r); ok {
+		items[n] = windowBlock{prev, pos}
+		n++
+	}
+	items[n] = windowBlock{r.Parent(), r.Start(r.Depth)}
+	n++
+	if next, pos, ok := nextTextblock(r); ok {
+		items[n] = windowBlock{next, pos}
+		n++
+	}
 	var text strings.Builder
-	var blocks []sinkBlock
+	blocks := make([]sinkBlock, 0, n)
 	at := 0
-	doc.Descendants(func(n *Node, pos int, _ *Node, _ int) bool {
-		if !n.InlineContent() {
-			return true
-		}
-		if blocks != nil {
+	for i := range n {
+		if i > 0 {
 			text.WriteString(separator)
 			at++
 		}
-		t, atoms := wordText(n)
+		t, atoms := wordText(items[i].node)
 		t = replacer.Replace(t)
-		blocks = append(blocks, sinkBlock{at: at, pos: pos + 1, atoms: atoms})
+		blocks = append(blocks, sinkBlock{at: at, pos: items[i].pos, atoms: atoms})
 		text.WriteString(t)
 		at += utf16Len(t)
-		return false
-	})
+	}
 	return text.String(), blocks
 }
 
@@ -252,10 +341,10 @@ func (v *rv) sinkAt(pos int) int {
 // comes with an edit, which Android reports before the text, is the edit's.
 func (v *rv) sinkMoved(r core.TextRange) {
 	r = core.TextRange{Start: min(r.Start, r.End), End: max(r.Start, r.End)}
-	edits, doc := v.edits, v.sinkDoc
+	edits, doc, center := v.edits, v.sinkDoc, v.sinkCenter
 	v.cx.Post(func() {
 		st := v.s.State()
-		if !v.held || edits != v.edits || doc != v.sinkDoc || st.Doc != v.sinkDoc || v.typed != v.sinkText || r == v.sinkSel || v.composing.GetUntracked() != "" || r.Start < 0 || r.End > utf16Len(v.typed) {
+		if !v.held || edits != v.edits || doc != v.sinkDoc || center != v.sinkCenter || st.Doc != v.sinkDoc || v.typed != v.sinkText || r == v.sinkSel || v.composing.GetUntracked() != "" || r.Start < 0 || r.End > utf16Len(v.typed) {
 			return
 		}
 		v.sinkSel = r
@@ -266,10 +355,11 @@ func (v *rv) sinkMoved(r core.TextRange) {
 }
 
 // syncSink gives the sink, while the editor has the focus and no input
-// method composes, the text of the document's textblocks and the caret in
-// it, keeping its text when theirs is the same: input methods move the
-// caret from one line to the next. Any other selection leaves it empty,
-// so typing replaces the selection.
+// method composes, a local window around the active textblock (with its
+// immediate neighbors) and the caret in it, keeping its text when theirs is
+// the same: input methods move the caret from one line to the next without
+// serializing the entire document. Any other selection leaves it empty, so
+// typing replaces the selection.
 func (v *rv) syncSink() {
 	if !v.focused.GetUntracked() || v.composing.GetUntracked() != "" {
 		return
@@ -277,15 +367,24 @@ func (v *rv) syncSink() {
 	st := v.s.State()
 	text, sel := "", core.TextRange{}
 	_, isText := st.Selection.(*TextSelection)
-	v.held = isText && st.Selection.Empty() && st.Doc.Resolve(st.Selection.Head()).Parent().InlineContent()
+	r := st.Selection.HeadPos()
+	if r.Doc() != st.Doc {
+		r = st.Doc.Resolve(st.Selection.Head())
+	}
+	v.held = isText && st.Selection.Empty() && r.Parent().InlineContent()
 	if v.held {
-		if st.Doc != v.sinkDoc {
+		center := r.Start(r.Depth)
+		if st.Doc != v.sinkDoc || center != v.sinkCenter {
 			v.sinkDoc = st.Doc
-			v.sinkText, v.sinkBlocks = sinkTextOf(st.Doc, v.cx.Env().OS())
+			v.sinkCenter = center
+			v.sinkText, v.sinkBlocks = sinkWindowOf(r, v.cx.Env().OS())
 		}
 		text = v.sinkText
 		at := v.sinkAt(st.Selection.Head())
 		sel = core.TextRange{Start: at, End: at}
+	} else {
+		v.sinkDoc = nil
+		v.sinkCenter = -1
 	}
 	if text != v.typed {
 		v.typed = text
@@ -326,6 +425,7 @@ func (v *rv) caretDragged(d core.CaretDrag) {
 func (v *rv) clearSink() {
 	if v.composing.GetUntracked() == "" {
 		v.typed, v.held, v.sinkSel = "", false, core.TextRange{}
+		v.sinkDoc, v.sinkCenter = nil, -1
 		v.sink.Set("")
 	}
 }
