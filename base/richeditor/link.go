@@ -1,6 +1,7 @@
 package richeditor
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -86,12 +87,19 @@ func SetLink(t *MarkType, href string, protocols []string) Command {
 	}
 }
 
+func validateStringAttr(v any) error {
+	if _, ok := v.(string); !ok {
+		return fmt.Errorf("expected string, got %T", v)
+	}
+	return nil
+}
+
 // Link is the link mark with autolinking, opening on Mod-click and linking a
 // selection when a URL is pasted over it, not growing as text is typed after
 // it.
 func Link(o LinkOptions) Extension {
 	return Extension{Name: "link",
-		Marks: []MarkSpec{{Name: "link", NotInclusive: true, Attrs: []AttrSpec{{Name: "href"}, {Name: "target", HasDefault: true}, {Name: "rel", HasDefault: true}, {Name: "class", HasDefault: true}}}},
+		Marks: []MarkSpec{{Name: "link", NotInclusive: true, Attrs: []AttrSpec{{Name: "href", Validate: validateStringAttr}, {Name: "target", HasDefault: true}, {Name: "rel", HasDefault: true}, {Name: "class", HasDefault: true}}}},
 		Plugins: func(s *Schema) []*Plugin {
 			t := s.Marks["link"]
 			plugin := &Plugin{Key: "link",
@@ -108,8 +116,12 @@ func Link(o LinkOptions) Extension {
 					if m == nil {
 						return false
 					}
+					href, ok := m.Attrs["href"].(string)
+					if !ok {
+						return false
+					}
 					if o.Open != nil {
-						o.Open(m.Attrs["href"].(string))
+						o.Open(href)
 					}
 					return true
 				},

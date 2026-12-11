@@ -699,7 +699,11 @@ func TableKit(o TableOptions) Extension {
 	if o.CellMinWidth == 0 {
 		o.CellMinWidth = 25
 	}
-	cell := []AttrSpec{{Name: "colspan", Default: 1, HasDefault: true}, {Name: "rowspan", Default: 1, HasDefault: true}, {Name: "colwidth", HasDefault: true}}
+	cell := []AttrSpec{
+		{Name: "colspan", Default: 1, HasDefault: true, Validate: validateTableSpan},
+		{Name: "rowspan", Default: 1, HasDefault: true, Validate: validateTableSpan},
+		{Name: "colwidth", HasDefault: true},
+	}
 	return Extension{Name: "table",
 		Nodes: []NodeSpec{
 			{Name: "table", Content: "tableRow+", Group: "block", Isolating: true, Extra: map[string]any{"tableRole": "table", "options": o}},

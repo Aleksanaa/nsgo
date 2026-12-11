@@ -360,6 +360,157 @@ func TestHistoryGroupsByTime(t *testing.T) {
 	}
 }
 
+func TestHistoryDepthAcrossBranches(t *testing.T) {
+	s := testSchema(t)
+
+	t.Run("large depth preserves undone events", func(t *testing.T) {
+		doc := s.Node("doc", nil, p(s))
+		v := &Session{state: stateAt(t, doc, 1, 1, History(HistoryOptions{Depth: 1000}))}
+		at := time.Now()
+		const edits = 300
+		for range edits {
+			at = at.Add(time.Second)
+			tr := v.State().Tr().InsertText("a", -1, -1)
+			tr.Time = at
+			v.Dispatch(tr)
+		}
+		want := v.State().Doc.TextContent()
+		if len(want) != edits || UndoDepth(v.State()) != edits {
+			t.Fatalf("after %d edits: len=%d undoDepth=%d", edits, len(want), UndoDepth(v.State()))
+		}
+		for i := range edits {
+			if !Undo(v.State(), v.Dispatch) {
+				t.Fatalf("undo %d failed", i)
+			}
+		}
+		if got := v.State().Doc.TextContent(); got != "" {
+			t.Fatalf("after %d undos: got %q, want empty", edits, got)
+		}
+		if RedoDepth(v.State()) != edits {
+			t.Fatalf("redoDepth = %d, want %d", RedoDepth(v.State()), edits)
+		}
+		for i := range edits {
+			if !Redo(v.State(), v.Dispatch) {
+				t.Fatalf("redo %d failed", i)
+			}
+		}
+		if got := v.State().Doc.TextContent(); got != want {
+			t.Fatalf("after %d redos: len=%d, want %d", edits, len(got), len(want))
+		}
+		if UndoDepth(v.State()) != edits {
+			t.Fatalf("undoDepth = %d, want %d", UndoDepth(v.State()), edits)
+		}
+	})
+
+	t.Run("small depth bounds both branches", func(t *testing.T) {
+		const depth = 10
+		const maxAllowed = depth + depthOverflow
+		doc := s.Node("doc", nil, p(s))
+		v := &Session{state: stateAt(t, doc, 1, 1, History(HistoryOptions{Depth: depth}))}
+		at := time.Now()
+		checkBounds := func(step string) {
+			t.Helper()
+			if u := UndoDepth(v.State()); u > maxAllowed {
+				t.Fatalf("%s: undoDepth %d exceeds %d", step, u, maxAllowed)
+			}
+			if r := RedoDepth(v.State()); r > maxAllowed {
+				t.Fatalf("%s: redoDepth %d exceeds %d", step, r, maxAllowed)
+			}
+		}
+		for range 50 {
+			at = at.Add(time.Second)
+			tr := v.State().Tr().InsertText("x", -1, -1)
+			tr.Time = at
+			v.Dispatch(tr)
+			checkBounds("edit")
+		}
+		// Repeated undo/redo cycles must stay bounded and preserve depth.
+		for range 3 {
+			for Undo(v.State(), v.Dispatch) {
+				checkBounds("undo")
+			}
+			for Redo(v.State(), v.Dispatch) {
+				checkBounds("redo")
+			}
+		}
+		// Also verify histTransaction itself trims the destination branch at Depth (10),
+		// not the old hard-coded 100, when moving an event onto a full branch.
+		doc2 := s.Node("doc", nil, p(s))
+		v2 := &Session{state: stateAt(t, doc2, 1, 1, History(HistoryOptions{Depth: depth}))}
+		at = time.Now()
+		for range maxAllowed {
+			at = at.Add(time.Second)
+			tr := v2.State().Tr().InsertText("a", -1, -1)
+			tr.Time = at
+			v2.Dispatch(tr)
+		}
+		if UndoDepth(v2.State()) != maxAllowed {
+			t.Fatalf("setup undoDepth = %d, want %d", UndoDepth(v2.State()), maxAllowed)
+		}
+		// Add one more event to done via a second state's popped branch so other starts at maxAllowed.
+		h := v2.State().PluginState(historyKey).(*HistoryState)
+		if h.depth != depth {
+			t.Fatalf("HistoryState.depth = %d, want %d", h.depth, depth)
+		}
+		for Undo(v2.State(), v2.Dispatch) {
+			checkBounds("undo2")
+		}
+		h = v2.State().PluginState(historyKey).(*HistoryState)
+		if h.depth != depth {
+			t.Fatalf("HistoryState.depth after undo = %d, want %d", h.depth, depth)
+		}
+		// Simulate an undo into an undone branch already at maxAllowed: must trim down to depth (10).
+		full := &HistoryState{done: &branch{items: h.undone.items[:1], eventCount: 1}, undone: h.undone, depth: depth}
+		// Make one real edit to get a valid poppable done event, then test trimming on histTransaction.
+		at = at.Add(time.Second)
+		tr := v2.State().Tr().InsertText("b", -1, -1)
+		tr.Time = at
+		v2.Dispatch(tr)
+		h2 := v2.State().PluginState(historyKey).(*HistoryState)
+		full.done = h2.done
+		undoTr := histTransaction(full, v2.State(), false)
+		if undoTr == nil {
+			t.Fatal("histTransaction returned nil")
+		}
+		nextHist := undoTr.Meta(historyMetaKey).(*historyMeta).historyState
+		if nextHist.undone.eventCount != depth {
+			t.Fatalf("histTransaction trimmed undone to %d, want %d", nextHist.undone.eventCount, depth)
+		}
+	})
+
+	t.Run("default depth 0 behaves as 100", func(t *testing.T) {
+		doc := s.Node("doc", nil, p(s))
+		v := &Session{state: stateAt(t, doc, 1, 1, History(HistoryOptions{}))}
+		at := time.Now()
+		for range 121 {
+			at = at.Add(time.Second)
+			tr := v.State().Tr().InsertText("z", -1, -1)
+			tr.Time = at
+			v.Dispatch(tr)
+		}
+		if got := UndoDepth(v.State()); got != 100 {
+			t.Fatalf("default depth after 121 edits = %d, want 100", got)
+		}
+		want := v.State().Doc.TextContent()
+		for range 100 {
+			if !Undo(v.State(), v.Dispatch) {
+				t.Fatal("expected 100 undos")
+			}
+		}
+		if RedoDepth(v.State()) != 100 {
+			t.Fatalf("redoDepth = %d, want 100", RedoDepth(v.State()))
+		}
+		for range 100 {
+			if !Redo(v.State(), v.Dispatch) {
+				t.Fatal("expected 100 redos")
+			}
+		}
+		if v.State().Doc.TextContent() != want {
+			t.Fatal("default depth undo/redo round-trip mismatch")
+		}
+	})
+}
+
 func TestInputRulesAndKeymap(t *testing.T) {
 	s := testSchema(t)
 	rules := []InputRule{

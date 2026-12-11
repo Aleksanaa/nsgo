@@ -481,7 +481,8 @@ func inlineMarkdown(n *Node) string {
 		for i := len(open) - 1; i >= keep; i-- {
 			m := open[i]
 			if m.Type.Name == "link" {
-				b.WriteString("](" + m.Attrs["href"].(string) + ")")
+				href, _ := m.Attrs["href"].(string)
+				b.WriteString("](" + href + ")")
 			} else {
 				b.WriteString(markFences[m.Type.Name][1])
 			}

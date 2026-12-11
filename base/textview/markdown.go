@@ -396,41 +396,43 @@ func (p *mdParser) parseBlockLines(lines []string) []mdBlock {
 		}
 
 		// Custom container (:::name).
-		if name, attrs, colons, ok := parseContainerOpen(line, p.containers); ok {
-			i++
-			var inner []string
-			depth := 0
-			for i < len(lines) {
-				if _, _, _, subOK := parseContainerOpen(lines[i], p.containers); subOK {
-					depth++
+		if p.depth < maxDepth {
+			if name, attrs, colons, ok := parseContainerOpen(line, p.containers); ok {
+				i++
+				var inner []string
+				depth := 0
+				for i < len(lines) {
+					if _, _, _, subOK := parseContainerOpen(lines[i], p.containers); subOK {
+						depth++
+						inner = append(inner, lines[i])
+						i++
+						continue
+					}
+					if isContainerClose(lines[i], colons) {
+						if depth == 0 {
+							i++
+							break
+						}
+						depth--
+					} else if depth > 0 && isContainerClose(lines[i], 3) {
+						depth--
+					}
 					inner = append(inner, lines[i])
 					i++
-					continue
 				}
-				if isContainerClose(lines[i], colons) {
-					if depth == 0 {
-						i++
-						break
-					}
-					depth--
-				} else if depth > 0 && isContainerClose(lines[i], 3) {
-					depth--
-				}
-				inner = append(inner, lines[i])
-				i++
+				p.depth++
+				children := p.parseBlockLines(inner)
+				p.depth--
+				out = append(out, mdBlock{
+					kind:      mdKindContainer,
+					startLine: startLine,
+					endLine:   i,
+					name:      name,
+					attrs:     attrs,
+					children:  children,
+				})
+				continue
 			}
-			p.depth++
-			children := p.parseBlockLines(inner)
-			p.depth--
-			out = append(out, mdBlock{
-				kind:      mdKindContainer,
-				startLine: startLine,
-				endLine:   i,
-				name:      name,
-				attrs:     attrs,
-				children:  children,
-			})
-			continue
 		}
 
 		// Display math block ($$+ fence).
@@ -547,7 +549,7 @@ func (p *mdParser) parseBlockLines(lines []string) []mdBlock {
 		}
 
 		// Blockquote (>).
-		if strings.HasPrefix(line[off:], ">") {
+		if p.depth < maxDepth && strings.HasPrefix(line[off:], ">") {
 			var qLines []string
 			for i < len(lines) {
 				if isBlankLine(lines[i]) {
@@ -581,17 +583,19 @@ func (p *mdParser) parseBlockLines(lines []string) []mdBlock {
 		}
 
 		// List (unordered or ordered).
-		if marker, ok := parseListMarker(line, false); ok {
-			blk, next := p.parseList(lines, i, marker)
-			endLine := next
-			for endLine > startLine+1 && isBlankLine(lines[endLine-1]) {
-				endLine--
+		if p.depth < maxDepth {
+			if marker, ok := parseListMarker(line, false); ok {
+				blk, next := p.parseList(lines, i, marker)
+				endLine := next
+				for endLine > startLine+1 && isBlankLine(lines[endLine-1]) {
+					endLine--
+				}
+				blk.startLine = startLine
+				blk.endLine = endLine
+				out = append(out, blk)
+				i = next
+				continue
 			}
-			blk.startLine = startLine
-			blk.endLine = endLine
-			out = append(out, blk)
-			i = next
-			continue
 		}
 
 		// HTML block (types 1–7).
@@ -692,8 +696,10 @@ func (p *mdParser) startsBlock(lines []string, i int, interrupting bool) bool {
 		return false
 	}
 	rest := line[off:]
-	if _, _, _, ok := parseContainerOpen(line, p.containers); ok {
-		return true
+	if p.depth < maxDepth {
+		if _, _, _, ok := parseContainerOpen(line, p.containers); ok {
+			return true
+		}
 	}
 	if !p.opts.NoMath {
 		if _, _, ok := parseMathBlockOpen(line); ok {
@@ -709,11 +715,13 @@ func (p *mdParser) startsBlock(lines []string, i int, interrupting bool) bool {
 	if isThematicBreak(rest) {
 		return true
 	}
-	if strings.HasPrefix(rest, ">") {
-		return true
-	}
-	if _, ok := parseListMarker(line, interrupting); ok {
-		return true
+	if p.depth < maxDepth {
+		if strings.HasPrefix(rest, ">") {
+			return true
+		}
+		if _, ok := parseListMarker(line, interrupting); ok {
+			return true
+		}
 	}
 	if htmlBlockStart(rest, !interrupting, p.opts.MDX) > 0 {
 		return true
@@ -1248,7 +1256,7 @@ func (p *mdParser) renderBlocks(blocks []mdBlock) []Block {
 				i = closeIdx
 				continue
 			}
-			out = append(out, htmlBlocks(b.text, p.ext)...)
+			out = append(out, htmlBlocksAt(b.text, p.ext, p.depth)...)
 			continue
 		}
 		if rendered := p.renderBlock(b); rendered != nil {
@@ -1259,6 +1267,9 @@ func (p *mdParser) renderBlocks(blocks []mdBlock) []Block {
 }
 
 func (p *mdParser) renderHTMLElement(blocks []mdBlock, openIdx int, out *[]Block) int {
+	if p.depth >= maxDepth {
+		return -1
+	}
 	source := blocks[openIdx].text
 	name, ok := unclosedElement(source)
 	if !ok {
@@ -1284,11 +1295,13 @@ func (p *mdParser) renderHTMLElement(blocks []mdBlock, openIdx int, out *[]Block
 	if closeIdx < 0 {
 		return -1
 	}
-	element := htmlBlocks(source+"\n"+strings.TrimSpace(blocks[closeIdx].text), p.ext)
+	element := htmlBlocksAt(source+"\n"+strings.TrimSpace(blocks[closeIdx].text), p.ext, p.depth)
 	if len(element) == 0 {
 		return -1
 	}
+	p.depth++
 	inner := p.renderBlocks(blocks[openIdx+1 : closeIdx])
+	p.depth--
 	switch b := element[len(element)-1].(type) {
 	case Details:
 		b.Children = append(b.Children, inner...)
@@ -1365,7 +1378,9 @@ func (p *mdParser) renderBlock(b mdBlock) Block {
 					children = cp
 				}
 			}
+			p.depth++
 			item.Children = p.renderBlocks(children)
+			p.depth--
 			l.Items = append(l.Items, item)
 		}
 		return l
@@ -1385,18 +1400,27 @@ func (p *mdParser) renderBlock(b mdBlock) Block {
 	case mdKindMath:
 		return Math{TeX: b.text}
 	case mdKindContainer:
-		return Custom{Name: b.name, Attributes: b.attrs, Children: p.renderBlocks(b.children)}
+		p.depth++
+		children := p.renderBlocks(b.children)
+		p.depth--
+		return Custom{Name: b.name, Attributes: b.attrs, Children: children}
 	}
 	return nil
 }
 
 func (p *mdParser) renderBlockquote(b mdBlock) Block {
 	if len(b.children) == 0 || b.children[0].kind != mdKindParagraph || len(b.children[0].lines) == 0 {
-		return Blockquote{Children: p.renderBlocks(b.children)}
+		p.depth++
+		children := p.renderBlocks(b.children)
+		p.depth--
+		return Blockquote{Children: children}
 	}
 	alert := alertKind(strings.TrimSpace(b.children[0].lines[0]))
 	if alert == AlertNone || p.opts.NoAlerts {
-		return Blockquote{Children: p.renderBlocks(b.children)}
+		p.depth++
+		children := p.renderBlocks(b.children)
+		p.depth--
+		return Blockquote{Children: children}
 	}
 	q := Blockquote{Alert: alert}
 	if rest := b.children[0].lines[1:]; len(rest) > 0 {
@@ -1404,7 +1428,9 @@ func (p *mdParser) renderBlockquote(b mdBlock) Block {
 			q.Children = append(q.Children, Paragraph{Content: content})
 		}
 	}
+	p.depth++
 	q.Children = append(q.Children, p.renderBlocks(b.children[1:])...)
+	p.depth--
 	return q
 }
 

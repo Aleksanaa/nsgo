@@ -3,6 +3,7 @@ package textview
 import (
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -215,4 +216,108 @@ func TestMDXTagNames(t *testing.T) {
 			t.Errorf("%s: got %#v, want a link", src, p.Content[0])
 		}
 	}
+}
+
+func maxBlockNesting(blocks []Block) int {
+	best := 0
+	for _, b := range blocks {
+		d := 0
+		switch n := b.(type) {
+		case Blockquote:
+			d = 1 + maxBlockNesting(n.Children)
+		case List:
+			for _, it := range n.Items {
+				if sub := 1 + maxBlockNesting(it.Children); sub > d {
+					d = sub
+				}
+			}
+		case Details:
+			d = 1 + maxBlockNesting(n.Children)
+		case Custom:
+			d = 1 + maxBlockNesting(n.Children)
+		}
+		if d > best {
+			best = d
+		}
+	}
+	return best
+}
+
+func TestMarkdownNestingDepthBound(t *testing.T) {
+	t.Run("deep blockquotes", func(t *testing.T) {
+		src := strings.Repeat(">", 200000) + " x"
+		if len(src) <= 2*incrementalStep {
+			t.Fatalf("input too short to exercise incremental path: %d", len(src))
+		}
+		doc := Parse(src)
+		if got := maxBlockNesting(doc.Blocks); got != maxDepth {
+			t.Fatalf("incremental nesting depth = %d, want %d", got, maxDepth)
+		}
+		if plain := doc.PlainText(); !strings.HasSuffix(plain, "> x") {
+			t.Fatalf("unexpected plain text tail: %q", plain[max(0, len(plain)-16):])
+		}
+
+		whole := parseWhole(src, Options{}, nil)
+		if !reflect.DeepEqual(doc, whole) {
+			t.Fatal("incremental and whole-document parses disagree on deep blockquotes")
+		}
+
+		var stream MarkdownStream
+		streamed := stream.Update(src)
+		if !reflect.DeepEqual(doc, streamed) {
+			t.Fatal("MarkdownStream disagrees with Parse on deep blockquotes")
+		}
+	})
+
+	t.Run("deep lists", func(t *testing.T) {
+		src := strings.Repeat("- ", 100000) + "x"
+		if len(src) <= 2*incrementalStep {
+			t.Fatalf("input too short to exercise incremental path: %d", len(src))
+		}
+		doc := Parse(src)
+		if got := maxBlockNesting(doc.Blocks); got != maxDepth {
+			t.Fatalf("incremental list nesting depth = %d, want %d", got, maxDepth)
+		}
+		if plain := doc.PlainText(); !strings.HasSuffix(plain, "- x") {
+			t.Fatalf("unexpected plain text tail: %q", plain[max(0, len(plain)-16):])
+		}
+
+		whole := parseWhole(src, Options{}, nil)
+		if !reflect.DeepEqual(doc, whole) {
+			t.Fatal("incremental and whole-document parses disagree on deep lists")
+		}
+	})
+
+	t.Run("deep custom containers", func(t *testing.T) {
+		const n = maxDepth + 40
+		src := strings.Repeat(":::note\n", n) + "x\n" + strings.Repeat(":::\n", n)
+		doc := Parse(src, Extension{Name: "note", Container: "note"})
+		if got := maxBlockNesting(doc.Blocks); got != maxDepth {
+			t.Fatalf("container nesting depth = %d, want %d", got, maxDepth)
+		}
+		if !strings.Contains(doc.PlainText(), "x") {
+			t.Fatalf("missing inner text: %q", doc.PlainText())
+		}
+	})
+
+	t.Run("deep HTML blocks in Markdown", func(t *testing.T) {
+		const n = maxDepth + 40
+		src := strings.Repeat("<details>\n\n", n) + "x\n\n" + strings.Repeat("</details>\n\n", n)
+		doc := Parse(src)
+		if got := maxBlockNesting(doc.Blocks); got > maxDepth {
+			t.Fatalf("HTML-in-Markdown nesting depth = %d, want <= %d", got, maxDepth)
+		}
+		if !strings.Contains(doc.PlainText(), "x") {
+			t.Fatalf("missing inner text: %q", doc.PlainText())
+		}
+	})
+
+	t.Run("shallow nesting unchanged", func(t *testing.T) {
+		if got := maxBlockNesting(Parse(">>>>> hello").Blocks); got != 5 {
+			t.Fatalf("blockquote depth = %d, want 5", got)
+		}
+		if got := maxBlockNesting(Parse("- - - - - hello").Blocks); got != 5 {
+			t.Fatalf("list depth = %d, want 5", got)
+		}
+	})
 }

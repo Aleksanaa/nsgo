@@ -59,6 +59,9 @@ func NodeFromJSON(s *Schema, v map[string]any) (*Node, error) {
 			if err != nil {
 				return nil, fmt.Errorf("richeditor: %w", err)
 			}
+			if err := checkAttrs(t.Spec.Attrs, m, "mark", t.Name); err != nil {
+				return nil, fmt.Errorf("richeditor: %w", err)
+			}
 			marks = append(marks, &Mark{Type: t, Attrs: m})
 		}
 	}
@@ -87,6 +90,9 @@ func NodeFromJSON(s *Schema, v map[string]any) (*Node, error) {
 	attrs, _ := v["attrs"].(map[string]any)
 	computed, err := computeAttrs(t.attrs, attrs)
 	if err != nil {
+		return nil, fmt.Errorf("richeditor: %w", err)
+	}
+	if err := checkAttrs(t.attrs, computed, "node", t.Name); err != nil {
 		return nil, fmt.Errorf("richeditor: %w", err)
 	}
 	return &Node{Type: t, Attrs: computed, Content: FragmentFrom(kids...), Marks: markSetFrom(marks)}, nil

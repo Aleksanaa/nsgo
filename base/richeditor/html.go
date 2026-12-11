@@ -1,6 +1,7 @@
 package richeditor
 
 import (
+	"errors"
 	"fmt"
 	"html"
 	"slices"
@@ -26,7 +27,8 @@ func writeHTMLNode(b *strings.Builder, n *Node) {
 	if n.IsText() || n.IsInline() {
 		for _, m := range n.Marks {
 			if m.Type.Name == "link" {
-				fmt.Fprintf(b, `<a href="%s">`, html.EscapeString(m.Attrs["href"].(string)))
+				href, _ := m.Attrs["href"].(string)
+				fmt.Fprintf(b, `<a href="%s">`, html.EscapeString(href))
 			} else if tag := htmlMarks[m.Type.Name]; tag != "" {
 				b.WriteString("<" + tag + ">")
 			}
@@ -257,11 +259,11 @@ func (h *htmlReader) block(n *nethtml.Node, marks []*Mark) []*Node {
 						name = "tableHeader"
 					}
 					attrs := Attrs{}
-					if v, err := strconv.Atoi(attrOf(d, "colspan")); err == nil && v > 1 {
-						attrs["colspan"] = v
+					if v, err := strconv.Atoi(strings.TrimSpace(attrOf(d, "colspan"))); (err == nil || errors.Is(err, strconv.ErrRange)) && v > 1 {
+						attrs["colspan"] = min(v, maxTableSpan)
 					}
-					if v, err := strconv.Atoi(attrOf(d, "rowspan")); err == nil && v > 1 {
-						attrs["rowspan"] = v
+					if v, err := strconv.Atoi(strings.TrimSpace(attrOf(d, "rowspan"))); (err == nil || errors.Is(err, strconv.ErrRange)) && v > 1 {
+						attrs["rowspan"] = min(v, maxTableSpan)
 					}
 					if w := attrOf(d, "data-colwidth"); w != "" {
 						var widths []any

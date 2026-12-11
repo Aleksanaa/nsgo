@@ -258,6 +258,7 @@ type HistoryState struct {
 	prevTime     time.Time
 	// prevComposition groups an input method's commits.
 	prevComposition any
+	depth           int
 }
 
 type historyMeta struct {
@@ -325,9 +326,9 @@ func applyHistory(h *HistoryState, s *State, tr *Transaction, o HistoryOptions) 
 		meta := appended.Meta(historyMetaKey).(*historyMeta)
 		if meta.redo {
 			return &HistoryState{done: h.done.addTransform(tr, nil, o.Depth, false), undone: h.undone,
-				prevRanges: rangesFor(tr.Mapping.Maps), prevTime: h.prevTime}
+				prevRanges: rangesFor(tr.Mapping.Maps), prevTime: h.prevTime, depth: o.Depth}
 		}
-		return &HistoryState{done: h.done, undone: h.undone.addTransform(tr, nil, o.Depth, false), prevTime: h.prevTime, prevRanges: h.prevRanges}
+		return &HistoryState{done: h.done, undone: h.undone.addTransform(tr, nil, o.Depth, false), prevTime: h.prevTime, prevRanges: h.prevRanges, depth: o.Depth}
 	case tr.Meta(addToHistory) != false && !(appended != nil && appended.Meta(addToHistory) == false):
 		comp := tr.Meta(compositionID)
 		newGroup := h.prevTime.IsZero() || (appended == nil && (comp == nil || comp != h.prevComposition) &&
@@ -345,11 +346,11 @@ func applyHistory(h *HistoryState, s *State, tr *Transaction, o HistoryOptions) 
 			when = tr.Time
 		}
 		return &HistoryState{done: h.done.addTransform(tr, sel, o.Depth, false), undone: &branch{},
-			prevRanges: prevRanges, prevTime: when, prevComposition: comp}
+			prevRanges: prevRanges, prevTime: when, prevComposition: comp, depth: o.Depth}
 	default:
 		maps := tr.Mapping.Maps
 		return &HistoryState{done: h.done.addMaps(maps), undone: h.undone.addMaps(maps),
-			prevRanges: mapRanges(h.prevRanges, tr.Mapping), prevTime: h.prevTime}
+			prevRanges: mapRanges(h.prevRanges, tr.Mapping), prevTime: h.prevTime, depth: o.Depth}
 	}
 }
 
@@ -357,14 +358,14 @@ func applyHistory(h *HistoryState, s *State, tr *Transaction, o HistoryOptions) 
 // not adjacent, start a new step, an input method's commits group, and
 // changes kept out of it or made by others map its steps.
 func History(o HistoryOptions) *Plugin {
-	if o.Depth == 0 {
+	if o.Depth <= 0 {
 		o.Depth = 100
 	}
 	if o.NewGroupDelay == 0 {
 		o.NewGroupDelay = 500 * time.Millisecond
 	}
 	return &Plugin{Key: historyKey,
-		Init: func(*State) any { return &HistoryState{done: &branch{}, undone: &branch{}} },
+		Init: func(*State) any { return &HistoryState{done: &branch{}, undone: &branch{}, depth: o.Depth} },
 		Apply: func(tr *Transaction, v any, old, _ *State) any {
 			return applyHistory(v.(*HistoryState), old, tr, o)
 		}}
@@ -379,11 +380,15 @@ func histTransaction(h *HistoryState, s *State, redo bool) *Transaction {
 	if pop == nil {
 		return nil
 	}
+	depth := h.depth
+	if depth <= 0 {
+		depth = 100
+	}
 	selection := pop.selection.Resolve(pop.transform.Doc)
-	added := other.addTransform(pop.transform, s.Selection.Bookmark(), 100, false)
-	next := &HistoryState{done: pop.remaining, undone: added}
+	added := other.addTransform(pop.transform, s.Selection.Bookmark(), depth, false)
+	next := &HistoryState{done: pop.remaining, undone: added, depth: depth}
 	if redo {
-		next = &HistoryState{done: added, undone: pop.remaining}
+		next = &HistoryState{done: added, undone: pop.remaining, depth: depth}
 	}
 	tr := pop.transform.SetSelection(selection)
 	tr.Origin = OriginHistory

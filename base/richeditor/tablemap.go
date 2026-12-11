@@ -1,7 +1,9 @@
 package richeditor
 
 import (
+	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"sync"
 	"weak"
@@ -42,8 +44,24 @@ func tableNodeTypes(s *Schema) tableTypes {
 	return out
 }
 
-func colspan(n *Node) int { return max(int(n.AttrNum("colspan")), 1) }
-func rowspan(n *Node) int { return max(int(n.AttrNum("rowspan")), 1) }
+// maxTableSpan bounds a table cell's colspan and rowspan, matching
+// base/textview's maxColSpan so malformed HTML or JSON cannot expand into an
+// unbounded grid.
+const maxTableSpan = 64
+
+func validateTableSpan(v any) error {
+	f, ok := v.(float64)
+	if !ok {
+		return fmt.Errorf("expected number, got %T", v)
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) || f < 1 || f > maxTableSpan {
+		return fmt.Errorf("span %v out of range [1, %d]", f, maxTableSpan)
+	}
+	return nil
+}
+
+func colspan(n *Node) int { return min(max(int(n.AttrNum("colspan")), 1), maxTableSpan) }
+func rowspan(n *Node) int { return min(max(int(n.AttrNum("rowspan")), 1), maxTableSpan) }
 
 func colwidth(n *Node) []float64 {
 	raw, _ := n.Attrs["colwidth"].([]any)

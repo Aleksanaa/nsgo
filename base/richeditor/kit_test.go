@@ -1,6 +1,7 @@
 package richeditor
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -324,4 +325,218 @@ func TestTrailingNodeAndTables(t *testing.T) {
 	if got := grid(s.State().Doc.Child(0)); len(got[0]) != 2 || got[0][0] != "x" || got[0][1] != "y" {
 		t.Fatalf("grid %v", got)
 	}
+}
+
+func TestTableSpanClampedAndValidated(t *testing.T) {
+	t.Run("paste huge colspan", func(t *testing.T) {
+		s := kitSession(t, SessionConfig{})
+		s.Paste("", `<table><tr><td colspan="1000000">x</td></tr><tr><td>y</td></tr></table>`)
+		if err := s.State().Doc.Check(); err != nil {
+			t.Fatalf("doc.Check: %v", err)
+		}
+		tbl := s.State().Doc.Child(0)
+		if tbl.Type.Name != "table" {
+			t.Fatalf("expected table, got %s", tbl.Type.Name)
+		}
+		m := TableMapOf(tbl)
+		if m.Width != maxTableSpan || m.Height != 2 {
+			t.Fatalf("table map = %dx%d, want %dx2", m.Width, m.Height, maxTableSpan)
+		}
+	})
+
+	t.Run("paste huge rowspan", func(t *testing.T) {
+		s := kitSession(t, SessionConfig{})
+		s.Paste("", `<table><tr><td rowspan="1000000">x</td></tr><tr><td>y</td></tr></table>`)
+		if err := s.State().Doc.Check(); err != nil {
+			t.Fatalf("doc.Check: %v", err)
+		}
+		tbl := s.State().Doc.Child(0)
+		m := TableMapOf(tbl)
+		if m.Width > maxTableSpan || m.Height > maxTableSpan {
+			t.Fatalf("table map = %dx%d exceeds limit %d", m.Width, m.Height, maxTableSpan)
+		}
+	})
+
+	t.Run("paste overflowing colspan", func(t *testing.T) {
+		s := kitSession(t, SessionConfig{})
+		s.Paste("", `<table><tr><td colspan="999999999999999999999999999999">x</td></tr><tr><td>y</td></tr></table>`)
+		if err := s.State().Doc.Check(); err != nil {
+			t.Fatalf("doc.Check: %v", err)
+		}
+		m := TableMapOf(s.State().Doc.Child(0))
+		if m.Width > maxTableSpan || m.Height != 2 {
+			t.Fatalf("table map = %dx%d, want width <= %d and height 2", m.Width, m.Height, maxTableSpan)
+		}
+	})
+
+	t.Run("JSON rejects out-of-range spans", func(t *testing.T) {
+		s := kitSession(t, SessionConfig{})
+		schema := s.State().Schema
+		badCases := []struct {
+			name string
+			json string
+		}{
+			{"huge colspan", `{"type":"doc","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"colspan":1000000},"content":[{"type":"paragraph"}]}]}]}]}`},
+			{"zero colspan", `{"type":"doc","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"colspan":0},"content":[{"type":"paragraph"}]}]}]}]}`},
+			{"negative colspan", `{"type":"doc","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"colspan":-2},"content":[{"type":"paragraph"}]}]}]}]}`},
+			{"fractional colspan", `{"type":"doc","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"colspan":1.5},"content":[{"type":"paragraph"}]}]}]}]}`},
+			{"string colspan", `{"type":"doc","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"colspan":"2"},"content":[{"type":"paragraph"}]}]}]}]}`},
+			{"huge rowspan", `{"type":"doc","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"rowspan":1000000},"content":[{"type":"paragraph"}]}]}]}]}`},
+			{"zero rowspan", `{"type":"doc","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"rowspan":0},"content":[{"type":"paragraph"}]}]}]}]}`},
+			{"null rowspan", `{"type":"doc","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"rowspan":null},"content":[{"type":"paragraph"}]}]}]}]}`},
+		}
+		for _, tc := range badCases {
+			if _, err := DocFromJSONString(schema, tc.json); err == nil {
+				t.Errorf("%s: DocFromJSONString accepted invalid span", tc.name)
+			}
+			var raw map[string]any
+			if err := json.Unmarshal([]byte(tc.json), &raw); err != nil {
+				t.Fatalf("%s: unmarshal: %v", tc.name, err)
+			}
+			if _, err := NodeFromJSON(schema, raw); err == nil {
+				t.Errorf("%s: NodeFromJSON accepted invalid span", tc.name)
+			}
+		}
+
+		// doc.Check agrees on nodes built in code.
+		badDoc := schema.Node("doc", nil,
+			schema.Node("table", nil,
+				schema.Node("tableRow", nil,
+					schema.Node("tableCell", Attrs{"colspan": maxTableSpan + 1}, schema.Node("paragraph", nil)),
+				),
+			),
+		)
+		if err := badDoc.Check(); err == nil {
+			t.Fatal("doc.Check accepted colspan past maxTableSpan")
+		}
+	})
+
+	t.Run("ordinary spans round-trip", func(t *testing.T) {
+		src := `<table><tbody><tr><th colspan="2"><p>head</p></th></tr><tr><td><p>a</p></td><td><p>b</p></td></tr></tbody></table>`
+		s := kitSession(t, SessionConfig{HTML: src})
+		if err := s.State().Doc.Check(); err != nil {
+			t.Fatalf("doc.Check: %v", err)
+		}
+		if got := s.HTML(); got != src {
+			t.Fatalf("HTML = %q, want %q", got, src)
+		}
+		back, err := DocFromJSONString(s.State().Schema, s.JSON())
+		if err != nil || !back.Eq(s.State().Doc) {
+			t.Fatalf("JSON round-trip: err=%v doc=%s", err, back)
+		}
+		md := kitSession(t, SessionConfig{Markdown: s.Markdown()})
+		if colspan(md.State().Doc.Child(0).Child(0).Child(0)) != 2 {
+			t.Fatalf("Markdown round-trip lost colspan: %s", md.State().Doc)
+		}
+	})
+}
+
+func TestLinkHrefValidationAndSafeReaders(t *testing.T) {
+	var opened []string
+	exts := StarterKit(StarterOptions{
+		Link: LinkOptions{
+			Open: func(href string) { opened = append(opened, href) },
+		},
+	})
+	built, err := Build(exts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := built.Schema
+
+	t.Run("JSON rejects non-string href", func(t *testing.T) {
+		badCases := []struct {
+			name string
+			json string
+		}{
+			{"null", `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"hi","marks":[{"type":"link","attrs":{"href":null}}]}]}]}`},
+			{"number", `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"hi","marks":[{"type":"link","attrs":{"href":42}}]}]}]}`},
+			{"object", `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"hi","marks":[{"type":"link","attrs":{"href":{"url":"https://x.dev"}}}]}]}]}`},
+			{"bool", `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"hi","marks":[{"type":"link","attrs":{"href":true}}]}]}]}`},
+		}
+		for _, tc := range badCases {
+			if _, err := DocFromJSONString(schema, tc.json); err == nil {
+				t.Errorf("%s: DocFromJSONString accepted non-string href", tc.name)
+			}
+			var raw map[string]any
+			if err := json.Unmarshal([]byte(tc.json), &raw); err != nil {
+				t.Fatalf("%s: unmarshal: %v", tc.name, err)
+			}
+			if _, err := NodeFromJSON(schema, raw); err == nil {
+				t.Errorf("%s: NodeFromJSON accepted non-string href", tc.name)
+			}
+			if _, err := NewSession(SessionConfig{Extensions: exts, JSON: tc.json}); err == nil {
+				t.Errorf("%s: NewSession accepted non-string href", tc.name)
+			}
+		}
+	})
+
+	t.Run("programmatic non-string href does not panic", func(t *testing.T) {
+		for _, badHref := range []any{nil, 42, map[string]any{"a": 1}} {
+			opened = nil
+			mark := schema.Mark("link", Attrs{"href": badHref})
+			doc := schema.Node("doc", nil, schema.Node("paragraph", nil, schema.Text("hi", mark)))
+			if err := doc.Check(); err == nil {
+				t.Fatalf("doc.Check accepted href %#v", badHref)
+			}
+			if got := WriteHTML(doc); !strings.Contains(got, "hi") {
+				t.Fatalf("WriteHTML(%#v) = %q", badHref, got)
+			}
+			if got := WriteMarkdown(doc); !strings.Contains(got, "hi") {
+				t.Fatalf("WriteMarkdown(%#v) = %q", badHref, got)
+			}
+			st, err := NewState(StateConfig{
+				Schema:    schema,
+				Doc:       doc,
+				Selection: TextSelectionAt(doc, 1, 3),
+				Plugins:   built.Plugins,
+			})
+			if err != nil {
+				t.Fatalf("NewState: %v", err)
+			}
+			s := &Session{state: st, editable: true}
+			text, htmlOut := s.Copy()
+			if text != "hi" || !strings.Contains(htmlOut, "hi") {
+				t.Fatalf("Copy(%#v) = %q, %q", badHref, text, htmlOut)
+			}
+			for _, p := range s.State().Plugins {
+				if p.HandleClick != nil {
+					p.HandleClick(s, 1, 1, true)
+				}
+			}
+			if len(opened) != 0 {
+				t.Fatalf("Mod-click opened %v for non-string href %#v", opened, badHref)
+			}
+		}
+	})
+
+	t.Run("valid string href works as before", func(t *testing.T) {
+		opened = nil
+		validJSON := `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"hi","marks":[{"type":"link","attrs":{"href":"https://x.dev"}}]}]}]}`
+		s, err := NewSession(SessionConfig{Extensions: exts, JSON: validJSON})
+		if err != nil {
+			t.Fatalf("NewSession: %v", err)
+		}
+		if got := s.HTML(); got != `<p><a href="https://x.dev">hi</a></p>` {
+			t.Fatalf("HTML = %q", got)
+		}
+		if got := s.Markdown(); got != "[hi](https://x.dev)\n" {
+			t.Fatalf("Markdown = %q", got)
+		}
+		s.Dispatch(s.State().Tr().SetSelection(TextSelectionAt(s.State().Doc, 1, 3)))
+		text, htmlOut := s.Copy()
+		if text != "hi" || htmlOut != `<p><a href="https://x.dev">hi</a></p>` {
+			t.Fatalf("Copy = %q, %q", text, htmlOut)
+		}
+		clicked := false
+		for _, p := range s.State().Plugins {
+			if p.HandleClick != nil && p.HandleClick(s, 1, 1, true) {
+				clicked = true
+				break
+			}
+		}
+		if !clicked || len(opened) != 1 || opened[0] != "https://x.dev" {
+			t.Fatalf("Mod-click: clicked=%v opened=%v", clicked, opened)
+		}
+	})
 }
