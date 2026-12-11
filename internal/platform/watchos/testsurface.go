@@ -545,7 +545,7 @@ func (t *testSurface) Back() error {
 func (t *testSurface) Answer(id uint32, index int) error {
 	var err error
 	scriptedOnMain(func() {
-		actions, ok := s.alerts[id]
+		actions, ok := s.alerts.actions(id)
 		if !ok {
 			err = fmt.Errorf("no alert %d shows", id)
 			return

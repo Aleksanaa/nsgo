@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -289,6 +290,45 @@ func mergeFont(parent *font, s Style) *font {
 	return &f
 }
 
+type dirLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// dirLocks serializes filesystem writes per widget kind or activity directory
+// so concurrent updates cannot interleave image writes, timeline replacement
+// and stale-image pruning.
+var dirLocks struct {
+	mu    sync.Mutex
+	locks map[string]*dirLock
+}
+
+func lockDir(dir string) func() {
+	key := filepath.Clean(dir)
+	dirLocks.mu.Lock()
+	if dirLocks.locks == nil {
+		dirLocks.locks = map[string]*dirLock{}
+	}
+	l := dirLocks.locks[key]
+	if l == nil {
+		l = &dirLock{}
+		dirLocks.locks[key] = l
+	}
+	l.refs++
+	dirLocks.mu.Unlock()
+
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		dirLocks.mu.Lock()
+		l.refs--
+		if l.refs == 0 {
+			delete(dirLocks.locks, key)
+		}
+		dirLocks.mu.Unlock()
+	}
+}
+
 // writeTimeline writes the timeline of entries into dir, with its images,
 // and removes the images of the timeline it replaces. Zero dates are now.
 func writeTimeline(dir string, entries []Entry, now time.Time) error {
@@ -334,6 +374,8 @@ func writeTimeline(dir string, entries []Entry, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	unlock := lockDir(dir)
+	defer unlock()
 	if err := writeImages(dir, e.images); err != nil {
 		return err
 	}
@@ -361,14 +403,19 @@ func writeImages(dir string, images map[string][]byte) error {
 }
 
 // pruneImages removes the images of dir that are not among keep.
-func pruneImages(dir string, keep map[string][]byte) error {
+func pruneImages[V any](dir string, keep map[string]V) error {
 	old, err := os.ReadDir(dir)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
 		return err
 	}
 	for _, f := range old {
-		if name := f.Name(); strings.HasPrefix(name, imagePrefix) && keep[name] == nil {
-			os.Remove(filepath.Join(dir, name))
+		if name := f.Name(); strings.HasPrefix(name, imagePrefix) {
+			if _, ok := keep[name]; !ok {
+				os.Remove(filepath.Join(dir, name))
+			}
 		}
 	}
 	return nil

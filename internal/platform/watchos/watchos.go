@@ -90,7 +90,7 @@ type surface struct {
 	frameWanted atomic.Bool
 	ticks       atomic.Bool
 	ticking     bool
-	alerts      map[uint32][]driver.AlertAction
+	alerts      watchAlerts
 	// focused is the field the system's text input edits.
 	focused *view
 
@@ -142,7 +142,7 @@ func Run(root engine.App, opts Options) {
 }
 
 func newSurface(root engine.App, opts Options) *surface {
-	s := &surface{opts: opts, app: root, alerts: map[uint32][]driver.AlertAction{}}
+	s := &surface{opts: opts, app: root}
 	s.initTree(time.Now())
 	s.animator = driver.NewAnimator(func(e driver.Event) { s.engine.Dispatch(e) })
 	return s
@@ -1001,19 +1001,14 @@ func (v *view) scrollEvent(kind driver.EventKind) {
 
 // alert shows a, answered by hostAlert.
 func (s *surface) alert(a *driver.AlertConfig) {
-	s.alerts[a.ID] = a.Actions
-	s.w.alert(a)
+	s.alerts.show(&s.w, a)
 }
 
 func hostAlert(id uint32, index int32) {
 	if s == nil || !s.inputGate.allowDirect(s.test != nil) {
 		return
 	}
-	if _, ok := s.alerts[id]; !ok {
-		return
-	}
-	delete(s.alerts, id)
-	s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: int(index)})
+	s.alerts.answer(id, index, s.engine.Dispatch)
 }
 
 // hostAuth copies the callback or failure while the host's UTF-8 is alive.

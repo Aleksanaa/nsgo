@@ -69,6 +69,7 @@ public func nsgoWatchConnect(_ fns: UnsafePointer<UnsafeRawPointer>, _ n: Int) {
 		auth: unsafeBitCast(fns[9], to: (@convention(c) (UInt32, UInt8, UnsafePointer<UInt8>?, Int) -> Void).self),
 		permission: unsafeBitCast(fns[10], to: (@convention(c) (UInt32, UInt8) -> Void).self),
 		crown: unsafeBitCast(fns[11], to: (@convention(c) (UInt8, Double, Double) -> Void).self))
+	Store.shared.onAlertAnswer = { id, index in bridge?.alert(id, index) }
 }
 
 /// nsgo_watch_main runs the app on the calling thread, the main thread,
@@ -571,6 +572,13 @@ struct Alert: Identifiable {
 	var root: Node?
 	var ticking = false
 	var alert: Alert?
+	@ObservationIgnored var alertQueue: [Alert] = []
+	@ObservationIgnored var alertAnsweredID: UInt32?
+	@ObservationIgnored var alertPendingDismissID: UInt32?
+	@ObservationIgnored var alertDismissing = false
+	@ObservationIgnored var alertPresentDelay: TimeInterval = 0.35
+	@ObservationIgnored private var alertDismissGen: UInt64 = 0
+	@ObservationIgnored var onAlertAnswer: (UInt32, Int32) -> Void = { _, _ in }
 	/// crownMode is 0 when SwiftUI's ScrollViews own the Digital Crown, 1 for
 	/// continuous wheel/pan views, and 2 for detent value-turning views.
 	var crownMode: UInt8 = 0
@@ -689,7 +697,7 @@ struct Alert: Identifiable {
 					var actions: [(String, UInt8)] = []
 					actions.reserveCapacity(count)
 					for _ in 0..<count { actions.append((try r.string(), try r.u8())) }
-					alert = Alert(id: id, title: title, message: message, actions: actions)
+					enqueueAlert(Alert(id: id, title: title, message: message, actions: actions))
 				case .root:
 					let n = nodes[try r.u32()]
 					if root !== n { root = n }
@@ -698,7 +706,7 @@ struct Alert: Identifiable {
 					if let n = nodes[id], n.culled != culled { n.culled = culled }
 				case .dismiss:
 					let id = try r.u32()
-					if alert?.id == id { alert = nil }
+					dismissAlert(id)
 				case .lock:
 					let id = try r.u32(), locked = try r.u8() != 0
 					if let n = nodes[id], n.locked != locked { n.locked = locked }
@@ -794,6 +802,92 @@ struct Alert: Identifiable {
 		if let p = n.parent {
 			p.children.removeAll { $0 === n }
 			n.parent = nil
+		}
+	}
+
+	/// enqueueAlert presents next immediately when idle, or queues it behind
+	/// the currently showing or dismissing alert so every alert runs its callback.
+	func enqueueAlert(_ next: Alert) {
+		if alert == nil && !alertDismissing {
+			alertAnsweredID = nil
+			alertPendingDismissID = nil
+			alert = next
+		} else {
+			alertQueue.append(next)
+		}
+	}
+
+	/// answerAlert reports the chosen button index (or -1 for the default OK)
+	/// once and schedules the next queued alert after dismissal settles.
+	func answerAlert(_ id: UInt32, index: Int32) {
+		guard alert?.id == id || alertPendingDismissID == id, alertAnsweredID != id else { return }
+		alertAnsweredID = id
+		alertPendingDismissID = nil
+		alertDismissing = true
+		if alert?.id == id { alert = nil }
+		onAlertAnswer(id, index)
+		scheduleNextAlert()
+	}
+
+	/// dismissedAlert handles SwiftUI clearing isPresented. It defers reporting
+	/// -1 to the next main-queue turn so a button action firing in the same
+	/// event tick still wins over an implicit dismissal.
+	func dismissedAlert() {
+		guard let current = alert else { return }
+		let id = current.id
+		alert = nil
+		guard alertAnsweredID != id else { return }
+		alertPendingDismissID = id
+		alertDismissing = true
+		DispatchQueue.main.async { [self] in
+			finishPendingDismiss(id)
+		}
+	}
+
+	func finishPendingDismiss(_ id: UInt32) {
+		guard alertPendingDismissID == id else { return }
+		alertPendingDismissID = nil
+		guard alertAnsweredID != id else { return }
+		alertAnsweredID = id
+		onAlertAnswer(id, -1)
+		scheduleNextAlert()
+	}
+
+	/// dismissAlert handles opDismiss from Go (testSurface.Answer), clearing
+	/// the matching active or queued alert without answering a second time.
+	func dismissAlert(_ id: UInt32) {
+		if alert?.id == id || alertPendingDismissID == id {
+			alertAnsweredID = id
+			alertPendingDismissID = nil
+			alertDismissing = true
+			if alert?.id == id { alert = nil }
+			scheduleNextAlert()
+		} else {
+			alertQueue.removeAll { $0.id == id }
+		}
+	}
+
+	func presentNextAlert() {
+		alertDismissGen &+= 1
+		alertDismissing = false
+		if alert == nil, !alertQueue.isEmpty {
+			alertAnsweredID = nil
+			alertPendingDismissID = nil
+			alert = alertQueue.removeFirst()
+		}
+	}
+
+	private func scheduleNextAlert() {
+		alertDismissGen &+= 1
+		let gen = alertDismissGen
+		let run = { [self] in
+			guard alertDismissGen == gen else { return }
+			presentNextAlert()
+		}
+		if alertPresentDelay <= 0 {
+			DispatchQueue.main.async(execute: run)
+		} else {
+			DispatchQueue.main.asyncAfter(deadline: .now() + alertPresentDelay, execute: run)
 		}
 	}
 }
@@ -1147,11 +1241,17 @@ struct Root: View {
 		}
 		.coordinateSpace(.named("nsgo"))
 		.ignoresSafeArea()
-		.alert(store.alert?.title ?? "", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } }),
+		.alert(store.alert?.title ?? "", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.dismissedAlert() } }),
 			presenting: store.alert) { a in
-			ForEach(Array(a.actions.enumerated()), id: \.offset) { i, action in
-				Button(action.0, role: action.1 == 2 ? .destructive : action.1 == 1 ? .cancel : nil) {
-					bridge?.alert(a.id, Int32(i))
+			if a.actions.isEmpty {
+				Button("OK", role: .cancel) {
+					store.answerAlert(a.id, index: -1)
+				}
+			} else {
+				ForEach(Array(a.actions.enumerated()), id: \.offset) { i, action in
+					Button(action.0, role: action.1 == 2 ? .destructive : action.1 == 1 ? .cancel : nil) {
+						store.answerAlert(a.id, index: Int32(i))
+					}
 				}
 			}
 		} message: { a in

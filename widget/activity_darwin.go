@@ -120,22 +120,103 @@ func activityDir(id string) (string, error) {
 	return filepath.Join(dir, ".activities", id), nil
 }
 
-// writeActivity encodes c and writes its images for the activity id.
-func writeActivity(id string, c ActivityContent) (string, error) {
+// activityImageStore tracks each running activity's last committed image set
+// so subsequent updates prune images older than the current and immediately
+// previous states.
+type activityImageStore struct {
+	mu    sync.Mutex
+	shown map[string]map[string]struct{}
+}
+
+var activityImages activityImageStore
+
+func imageNames(images map[string][]byte) map[string]struct{} {
+	if len(images) == 0 {
+		return nil
+	}
+	names := make(map[string]struct{}, len(images))
+	for name := range images {
+		names[name] = struct{}{}
+	}
+	return names
+}
+
+func (s *activityImageStore) commitStart(id string, images map[string][]byte) {
+	s.mu.Lock()
+	if s.shown == nil {
+		s.shown = map[string]map[string]struct{}{}
+	}
+	s.shown[id] = imageNames(images)
+	s.mu.Unlock()
+}
+
+// commitUpdate records the new state's images for id and prunes dir down to
+// the union of the current and immediately previous states' images. Callers
+// hold lockDir(dir). When no previous state is known (for example, the first
+// update after an app relaunch), existing images stay until the next update
+// so the state currently shown never loses its files mid-transition.
+func (s *activityImageStore) commitUpdate(id, dir string, images map[string][]byte) error {
+	next := imageNames(images)
+	s.mu.Lock()
+	if s.shown == nil {
+		s.shown = map[string]map[string]struct{}{}
+	}
+	prev, known := s.shown[id]
+	s.shown[id] = next
+	s.mu.Unlock()
+	if !known {
+		return nil
+	}
+	return pruneImages(dir, mergeImageNames(next, prev))
+}
+
+// commitEnd cleans up id's directory after ActivityKit ends it. Callers hold
+// lockDir(dir). Immediate dismissal removes the directory; otherwise a final
+// state prunes images older than itself and the previous state.
+func (s *activityImageStore) commitEnd(id, dir string, images map[string][]byte, hasFinal, dismissNow bool) error {
+	s.mu.Lock()
+	prev, known := s.shown[id]
+	delete(s.shown, id)
+	s.mu.Unlock()
+	if dismissNow {
+		return os.RemoveAll(dir)
+	}
+	if hasFinal && known {
+		return pruneImages(dir, mergeImageNames(imageNames(images), prev))
+	}
+	return nil
+}
+
+func (s *activityImageStore) forget(id string) {
+	s.mu.Lock()
+	delete(s.shown, id)
+	s.mu.Unlock()
+}
+
+func mergeImageNames(a, b map[string]struct{}) map[string]struct{} {
+	keep := make(map[string]struct{}, len(a)+len(b))
+	for name := range a {
+		keep[name] = struct{}{}
+	}
+	for name := range b {
+		keep[name] = struct{}{}
+	}
+	return keep
+}
+
+// writeActivityDir encodes c and writes its images into dir. Callers hold
+// lockDir(dir).
+func writeActivityDir(dir string, c ActivityContent) (string, map[string][]byte, error) {
 	st, images, err := encodeActivity(c)
 	if err != nil {
-		return "", err
-	}
-	dir, err := activityDir(id)
-	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := writeImages(dir, images); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	// The state shown before stays until the new one shows; its images go
-	// with the next update.
-	return string(st), nil
+	// with the next update via activityImages.commitUpdate.
+	return string(st), images, nil
 }
 
 func startActivity(a *Activity, c ActivityContent, o ActivityOptions) error {
@@ -146,7 +227,13 @@ func startActivity(a *Activity, c ActivityContent, o ActivityOptions) error {
 		return ErrActivitiesDisabled
 	}
 	pruneActivities()
-	st, err := writeActivity(a.id, c)
+	dir, err := activityDir(a.id)
+	if err != nil {
+		return err
+	}
+	unlock := lockDir(dir)
+	defer unlock()
+	st, images, err := writeActivityDir(dir, c)
 	if err != nil {
 		return err
 	}
@@ -155,14 +242,25 @@ func startActivity(a *Activity, c ActivityContent, o ActivityOptions) error {
 		push = 1
 		listen()
 	}
-	return failure(answer(kitFns.start(a.kind, a.id, st, push)))
+	if err := failure(answer(kitFns.start(a.kind, a.id, st, push))); err != nil {
+		os.RemoveAll(dir)
+		return err
+	}
+	activityImages.commitStart(a.id, images)
+	return nil
 }
 
 func updateActivity(a *Activity, c ActivityContent, alert *activityAlert) error {
 	if err := activityKit(); err != nil {
 		return err
 	}
-	st, err := writeActivity(a.id, c)
+	dir, err := activityDir(a.id)
+	if err != nil {
+		return err
+	}
+	unlock := lockDir(dir)
+	defer unlock()
+	st, images, err := writeActivityDir(dir, c)
 	if err != nil {
 		return err
 	}
@@ -171,18 +269,33 @@ func updateActivity(a *Activity, c ActivityContent, alert *activityAlert) error 
 		b, _ := json.Marshal(alert)
 		al = string(b)
 	}
-	return failure(answer(kitFns.update(a.id, st, al)))
+	if err := failure(answer(kitFns.update(a.id, st, al))); err != nil {
+		if errors.Is(err, ErrActivityEnded) {
+			activityImages.forget(a.id)
+		}
+		return err
+	}
+	_ = activityImages.commitUpdate(a.id, dir, images)
+	return nil
 }
 
 func endActivity(a *Activity, final *ActivityContent, d Dismissal) error {
 	if err := activityKit(); err != nil {
 		return err
 	}
-	var st string
-	var has int32
+	dir, err := activityDir(a.id)
+	if err != nil {
+		return err
+	}
+	unlock := lockDir(dir)
+	defer unlock()
+	var (
+		st     string
+		images map[string][]byte
+		has    int32
+	)
 	if final != nil {
-		var err error
-		if st, err = writeActivity(a.id, *final); err != nil {
+		if st, images, err = writeActivityDir(dir, *final); err != nil {
 			return err
 		}
 		has = 1
@@ -195,7 +308,14 @@ func endActivity(a *Activity, final *ActivityContent, d Dismissal) error {
 	case !d.at.IsZero():
 		policy, at = 2, float64(d.at.UnixNano())/1e9
 	}
-	return failure(answer(kitFns.end(a.id, st, has, policy, at)))
+	if err := failure(answer(kitFns.end(a.id, st, has, policy, at))); err != nil {
+		if errors.Is(err, ErrActivityEnded) {
+			activityImages.forget(a.id)
+		}
+		return err
+	}
+	_ = activityImages.commitEnd(a.id, dir, images, final != nil, d.now)
+	return nil
 }
 
 // listed are the activities nsgo_activity_list reports.
@@ -231,7 +351,11 @@ func pruneActivities() {
 	running := list()
 	for _, f := range files {
 		if !slices.ContainsFunc(running, func(l listed) bool { return l.ID == f.Name() }) {
-			os.RemoveAll(filepath.Join(dir, f.Name()))
+			sub := filepath.Join(dir, f.Name())
+			unlock := lockDir(sub)
+			os.RemoveAll(sub)
+			activityImages.forget(f.Name())
+			unlock()
 		}
 	}
 }

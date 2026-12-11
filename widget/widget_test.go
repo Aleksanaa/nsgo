@@ -3,11 +3,13 @@ package widget
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -137,6 +139,91 @@ func TestImages(t *testing.T) {
 
 	if err := writeTimeline(dir, []Entry{{View: Image{File: filepath.Join(dir, "missing")}}}, time.Now()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("an image that cannot be read = %v", err)
+	}
+}
+
+func TestWriteTimelineConcurrent(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "nowplaying")
+	otherDir := filepath.Join(root, "weather")
+	const workers = 8
+	const iters = 25
+
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		errs []error
+	)
+	recordErr := func(err error) {
+		if err != nil {
+			mu.Lock()
+			errs = append(errs, err)
+			mu.Unlock()
+		}
+	}
+
+	for w := range workers {
+		wg.Go(func() {
+			for i := range iters {
+				imgA := []byte(fmt.Sprintf("\x89PNG worker=%d iter=%d primary", w, i))
+				imgB := []byte(fmt.Sprintf("\x89PNG worker=%d iter=%d bg", w, i))
+				err := writeTimeline(dir, []Entry{{
+					View:       Image{Data: imgA},
+					Background: Image{Data: imgB, Cover: true},
+				}}, time.Unix(1_800_000_000+int64(i), 0))
+				recordErr(err)
+			}
+		})
+	}
+	// Also update an independent kind directory concurrently to verify per-kind isolation.
+	wg.Go(func() {
+		for i := range iters {
+			err := writeTimeline(otherDir, []Entry{{
+				View: Image{Data: []byte(fmt.Sprintf("\x89PNG weather=%d", i))},
+			}}, time.Unix(1_800_000_000+int64(i), 0))
+			recordErr(err)
+		}
+	})
+	wg.Wait()
+
+	if len(errs) > 0 {
+		t.Fatalf("concurrent writeTimeline returned %d errors, first: %v", len(errs), errs[0])
+	}
+
+	for _, d := range []string{dir, otherDir} {
+		tl, images := read(t, d)
+		if len(tl.Entries) != 1 {
+			t.Fatalf("%s: entries = %d, want 1", d, len(tl.Entries))
+		}
+		referenced := map[string]bool{}
+		var collect func(n *node)
+		collect = func(n *node) {
+			if n == nil {
+				return
+			}
+			if n.Image != "" {
+				referenced[n.Image] = true
+			}
+			for _, c := range n.Children {
+				collect(c)
+			}
+		}
+		collect(tl.Entries[0].View)
+		collect(tl.Entries[0].BG)
+		if len(referenced) == 0 {
+			t.Fatalf("%s: final timeline referenced no images", d)
+		}
+		for name := range referenced {
+			if !slices.Contains(images, name) {
+				t.Errorf("%s: timeline references missing image %s (present: %v)", d, name, images)
+			}
+			if _, err := os.Stat(filepath.Join(d, name)); err != nil {
+				t.Errorf("%s: stat %s: %v", d, name, err)
+			}
+		}
+		if len(images) != len(referenced) {
+			t.Errorf("%s: directory has %d images %v, want %d referenced", d, len(images), images, len(referenced))
+		}
 	}
 }
 

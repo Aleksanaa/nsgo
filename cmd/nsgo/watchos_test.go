@@ -76,6 +76,9 @@ func TestWatchHostUsageDescriptionGuards(t *testing.T) {
 		"digitalCrownRotation",
 		"CrownReceiver",
 		"case .crown:",
+		`Button("OK", role: .cancel)`,
+		"store.answerAlert(a.id, index: -1)",
+		"store.dismissedAlert()",
 	} {
 		if !strings.Contains(src, key) {
 			t.Errorf("watch/Host.swift is missing %s", key)
@@ -326,6 +329,129 @@ do {
 		check(alert.actions[i].1 == UInt8(i % 3), "action[\(i)] role mismatch")
 	}
 	check(store.crownMode == 2, "trailing crownMode after 300-action alert = \(store.crownMode)")
+}
+
+// 5. Alert with no actions: tapping default OK answers -1 once, and a follow-up
+//    binding dismissal does not answer a second time.
+do {
+	let store = Store()
+	var answers: [(UInt32, Int32)] = []
+	store.onAlertAnswer = { id, idx in answers.append((id, idx)) }
+
+	var w = Writer()
+	w.op(.alert, 10)
+	w.str("Saved")
+	w.str("")
+	w.u32(0)
+	apply(store, w.buf)
+
+	guard let a = store.alert else { fail("no-action alert not presented") }
+	check(a.id == 10 && a.actions.isEmpty, "no-action alert mismatch")
+	store.answerAlert(a.id, index: -1)
+	store.dismissedAlert()
+	store.finishPendingDismiss(a.id)
+	check(store.alert == nil, "alert should be cleared after OK")
+	check(answers.count == 1 && answers[0].0 == 10 && answers[0].1 == -1,
+		"no-action answers = \(answers), want [(10, -1)]")
+}
+
+// 6. Dismissal without a button press answers -1 once; button press arriving in
+//    the same tick after SwiftUI clears isPresented wins with its index and
+//    suppresses the pending -1.
+do {
+	let store = Store()
+	var answers: [(UInt32, Int32)] = []
+	store.onAlertAnswer = { id, idx in answers.append((id, idx)) }
+
+	// Implicit dismissal only.
+	var w1 = Writer()
+	w1.op(.alert, 20); w1.str("Info"); w1.str(""); w1.u32(1); w1.str("Done"); w1.u8(0)
+	apply(store, w1.buf)
+	store.dismissedAlert()
+	store.finishPendingDismiss(20)
+	store.answerAlert(20, index: 0) // late button press ignored
+	check(answers.count == 1 && answers[0].0 == 20 && answers[0].1 == -1,
+		"implicit dismiss answers = \(answers), want [(20, -1)]")
+
+	// Reverse order: isPresented cleared before button closure runs.
+	store.presentNextAlert()
+	answers.removeAll()
+	var w2 = Writer()
+	w2.op(.alert, 21); w2.str("Confirm"); w2.str(""); w2.u32(2)
+	w2.str("Cancel"); w2.u8(1); w2.str("Delete"); w2.u8(2)
+	apply(store, w2.buf)
+	store.dismissedAlert()
+	store.answerAlert(21, index: 1)
+	store.finishPendingDismiss(21)
+	check(answers.count == 1 && answers[0].0 == 21 && answers[0].1 == 1,
+		"reverse-order button answers = \(answers), want [(21, 1)]")
+}
+
+// 7. Second alert arriving while one is showing (or synchronously from its
+//    callback) is queued and presented in order so both callbacks run once.
+do {
+	let store = Store()
+	var answers: [(UInt32, Int32)] = []
+	store.onAlertAnswer = { id, idx in
+		answers.append((id, idx))
+		// Answering alert 31 synchronously enqueues alert 32 while 31 is dismissing.
+		if id == 31 {
+			var w3 = Writer()
+			w3.op(.alert, 32); w3.str("Third"); w3.str(""); w3.u32(0)
+			apply(store, w3.buf)
+		}
+	}
+
+	var w = Writer()
+	w.op(.alert, 30); w.str("First"); w.str(""); w.u32(1); w.str("OK"); w.u8(0)
+	w.op(.alert, 31); w.str("Second"); w.str(""); w.u32(1); w.str("Yes"); w.u8(0)
+	apply(store, w.buf)
+
+	check(store.alert?.id == 30, "first alert should stay active, got \(String(describing: store.alert?.id))")
+	check(store.alertQueue.map(\.id) == [31], "second alert should be queued, got \(store.alertQueue.map(\.id))")
+
+	store.answerAlert(30, index: 0)
+	check(store.alert == nil, "alert 30 should clear before next alert presents")
+	store.presentNextAlert()
+	check(store.alert?.id == 31, "alert 31 should present next, got \(String(describing: store.alert?.id))")
+
+	store.answerAlert(31, index: 0)
+	// Alert 32 arrived synchronously inside alert 31's callback and must stay queued until dismissal settles.
+	check(store.alert == nil, "re-entrant alert 32 must wait for dismissal")
+	check(store.alertQueue.map(\.id) == [32], "re-entrant alert 32 queue = \(store.alertQueue.map(\.id))")
+	store.presentNextAlert()
+	check(store.alert?.id == 32, "alert 32 should present next, got \(String(describing: store.alert?.id))")
+
+	store.answerAlert(32, index: -1)
+	check(answers.count == 3, "expected 3 answers, got \(answers)")
+	check(answers[0].0 == 30 && answers[0].1 == 0, "answer[0] = \(answers[0])")
+	check(answers[1].0 == 31 && answers[1].1 == 0, "answer[1] = \(answers[1])")
+	check(answers[2].0 == 32 && answers[2].1 == -1, "answer[2] = \(answers[2])")
+}
+
+// 8. opDismiss clears active or queued alerts without calling onAlertAnswer and
+//    advances the queue cleanly.
+do {
+	let store = Store()
+	var answers: [(UInt32, Int32)] = []
+	store.onAlertAnswer = { id, idx in answers.append((id, idx)) }
+
+	var w = Writer()
+	w.op(.alert, 40); w.str("A"); w.str(""); w.u32(0)
+	w.op(.alert, 41); w.str("B"); w.str(""); w.u32(0)
+	w.op(.alert, 42); w.str("C"); w.str(""); w.u32(0)
+	apply(store, w.buf)
+
+	var d = Writer()
+	d.op(.dismiss, 41) // remove queued alert 41
+	d.op(.dismiss, 40) // dismiss active alert 40
+	apply(store, d.buf)
+
+	store.dismissedAlert()
+	store.finishPendingDismiss(40)
+	check(answers.isEmpty, "opDismiss must not invoke onAlertAnswer, got \(answers)")
+	store.presentNextAlert()
+	check(store.alert?.id == 42, "alert 42 should present after dismissing 40 and 41, got \(String(describing: store.alert?.id))")
 }
 `
 

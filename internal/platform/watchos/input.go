@@ -9,7 +9,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
-	"github.com/nsgo-dev/nsgo/internal/platform/field"
 )
 
 // A text field on a watch is edited in the system's text input, which a
@@ -84,20 +83,15 @@ func hostText(id uint32, kind uint8, data *byte, n int) {
 	if v == nil || v.deleted || v.field == nil {
 		return
 	}
-	text := ""
+	raw := ""
 	if n > 0 {
-		text = string(unsafe.Slice(data, n))
-	}
-	c := &v.field.Config
-	if !c.Multiline {
-		text = field.SingleLine(text)
+		raw = string(unsafe.Slice(data, n))
 	}
 	switch kind {
-	case textChanged:
-		s.enter(v, text)
-	case textSubmitted:
-		s.enter(v, text)
-		v.report(driver.Event{Kind: driver.EventSubmitEditing, Text: v.value})
+	case textChanged, textSubmitted:
+		if applyWatchText(&s.w, v.hostID, kind, v.field, &v.value, raw, v.report) {
+			s.relayoutField(v)
+		}
 	case textFocused:
 		s.focusField(v)
 	case textBlurred:
@@ -106,27 +100,14 @@ func hostText(id uint32, kind uint8, data *byte, n int) {
 	s.flush()
 }
 
-// enter takes text the user left in field v, within its length.
+// enter takes text the user left in field v, clipped to its length.
 func (s *surface) enter(v *view, text string) {
-	if max := v.field.Config.MaxLength; max > 0 && utf16Len(text) > max {
-		return
-	}
-	if text != v.value {
-		v.value = text
-		v.field.Edited(text)
+	clipped := clipWatchInput(v.value, v.field.Config, text)
+	if clipped != v.value {
+		v.value = clipped
+		v.field.Edited(clipped)
 		s.relayoutField(v)
 	}
-}
-
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		n++
-		if r >= 0x10000 {
-			n++
-		}
-	}
-	return n
 }
 
 // focusField reports that field v took the focus, and the one that had it

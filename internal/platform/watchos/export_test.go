@@ -45,3 +45,30 @@ func RotateCrownForTest(deltas ...float64) {
 func WatchHIDAvailableForTest() bool {
 	return watchHIDReady()
 }
+
+// SendTextForTest delivers a hostText callback (textChanged or textSubmitted)
+// for the field with testID inside a scripted test scope and returns whether
+// the field was found.
+func SendTextForTest(testID, text string, submit bool) bool {
+	var found bool
+	scriptedOnMain(func() {
+		for _, vw := range s.views {
+			v := viewOf(vw)
+			if v != nil && !v.deleted && v.props.TestID == testID && v.field != nil {
+				found = true
+				kind := textChanged
+				if submit {
+					kind = textSubmitted
+				}
+				var p *byte
+				if len(text) > 0 {
+					b := []byte(text)
+					p = &b[0]
+				}
+				hostText(uint32(v.hostID), kind, p, len(text))
+				return
+			}
+		}
+	})
+	return found
+}
