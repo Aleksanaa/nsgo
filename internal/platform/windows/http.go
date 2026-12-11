@@ -42,6 +42,7 @@ func enableHTTP() {
 var (
 	winhttp                = syscall.NewLazyDLL("winhttp.dll")
 	winHTTPOpen            = winhttp.NewProc("WinHttpOpen")
+	winHTTPSetTimeouts     = winhttp.NewProc("WinHttpSetTimeouts")
 	winHTTPSetOption       = winhttp.NewProc("WinHttpSetOption")
 	winHTTPConnect         = winhttp.NewProc("WinHttpConnect")
 	winHTTPOpenRequest     = winhttp.NewProc("WinHttpOpenRequest")
@@ -73,7 +74,7 @@ var winHTTPSession struct {
 }
 
 // session opens the downloads' WinHTTP session once: synchronous, with
-// the system's proxies, gzip and HTTP/2 where Windows has them.
+// the system's proxies, timeouts, gzip and HTTP/2 where Windows has them.
 func session() (uintptr, error) {
 	winHTTPSession.Do(func() {
 		h, _, err := winHTTPOpen.Call(uintptr(unsafe.Pointer(wide("NSGo"))), winHTTPAutomaticProxy, 0, 0, 0)
@@ -81,6 +82,10 @@ func session() (uintptr, error) {
 			winHTTPSession.err = fmt.Errorf("windows: WinHttpOpen: %w", err)
 			return
 		}
+		const resolveTimeoutMS = 15_000
+		connectMS := uintptr(imageload.HTTPConnectTimeout.Milliseconds())
+		readMS := uintptr(imageload.HTTPReadTimeout.Milliseconds())
+		winHTTPSetTimeouts.Call(h, resolveTimeoutMS, connectMS, readMS, readMS)
 		all := uint32(3) // WINHTTP_DECOMPRESSION_FLAG_ALL
 		winHTTPSetOption.Call(h, winHTTPOptDecompression, uintptr(unsafe.Pointer(&all)), 4)
 		http2 := uint32(1) // WINHTTP_PROTOCOL_FLAG_HTTP2
@@ -103,6 +108,8 @@ func httpGetNoRedirect(ctx context.Context, rawURL string, header imageload.Head
 }
 
 func httpGetWith(ctx context.Context, rawURL string, header imageload.Header, progress imageload.Progress, noRedirect bool) (*imageload.Response, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, imageload.HTTPResourceTimeout)
+	defer cancel()
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
@@ -133,15 +140,15 @@ func httpGetWith(ctx context.Context, rawURL string, header imageload.Header, pr
 	var closeOnce sync.Once
 	closeReq := func() { closeOnce.Do(func() { winHTTPCloseHandle.Call(req) }) }
 	defer closeReq()
-	defer context.AfterFunc(ctx, closeReq)()
-	resp, err := receive(req, header, progress)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	defer context.AfterFunc(reqCtx, closeReq)()
+	resp, err := receive(req, header, progress, noRedirect)
+	if reqCtx.Err() != nil {
+		return nil, reqCtx.Err()
 	}
 	return resp, err
 }
 
-func receive(req uintptr, header imageload.Header, progress imageload.Progress) (*imageload.Response, error) {
+func receive(req uintptr, header imageload.Header, progress imageload.Progress, noRedirect bool) (*imageload.Response, error) {
 	var lines strings.Builder
 	for k, vs := range header {
 		for _, v := range vs {
@@ -174,9 +181,15 @@ func receive(req uintptr, header imageload.Header, progress imageload.Progress) 
 			resp.Header.Add(k, strings.TrimSpace(v))
 		}
 	}
+	if noRedirect && imageload.IsRedirectStatus(resp.Status) {
+		return resp, nil
+	}
 	length, _ := strconv.ParseInt(resp.Header.Get("Content-Length"), 10, 64)
 	resp.Body, err = imageload.ReadAll(httpBody(req), length, progress)
-	return resp, err
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
 }
 
 // rawHeaders returns the response's headers as WinHTTP received them,

@@ -4,8 +4,53 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 )
+
+const (
+	// MaxDownloadBytes is the default maximum response body size buffered in
+	// memory by HTTP fetches and ReadAll (64 MiB). Streaming downloads via
+	// HTTPToFile are not subject to this cap.
+	MaxDownloadBytes int64 = 64 << 20
+
+	// HTTPConnectTimeout bounds DNS resolution and TCP/TLS connection setup.
+	HTTPConnectTimeout = 30 * time.Second
+	// HTTPReadTimeout bounds idle stalls while reading HTTP responses.
+	HTTPReadTimeout = 30 * time.Second
+	// HTTPResourceTimeout bounds the total duration of a buffered HTTP fetch.
+	HTTPResourceTimeout = 2 * time.Minute
+)
+
+// ErrResponseTooLarge is returned when a buffered HTTP response body exceeds
+// DownloadLimit.
+var ErrResponseTooLarge = errors.New("imageload: response body too large")
+
+var downloadLimit atomic.Int64 // 0 means MaxDownloadBytes
+
+// DownloadLimit returns the active maximum response body size in bytes for
+// buffered HTTP fetches and ReadAll.
+func DownloadLimit() int64 {
+	if n := downloadLimit.Load(); n > 0 {
+		return n
+	}
+	return MaxDownloadBytes
+}
+
+// SetDownloadLimit overrides the maximum response body size in bytes for
+// buffered HTTP fetches and ReadAll. Passing <= 0 restores MaxDownloadBytes.
+func SetDownloadLimit(maxBytes int64) {
+	if maxBytes <= 0 {
+		downloadLimit.Store(0)
+		return
+	}
+	downloadLimit.Store(maxBytes)
+}
+
+// IsRedirectStatus reports whether status is an HTTP 3xx status code.
+func IsRedirectStatus(status int) bool {
+	return status >= 300 && status < 400
+}
 
 // HTTP downloads http(s) sources: it gets url with header, calling
 // progress as the body comes in, and returns the response whatever its

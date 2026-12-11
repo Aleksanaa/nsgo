@@ -5,9 +5,12 @@
 package imageloadtest
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -63,17 +66,56 @@ func CheckHTTP(t *testing.T, get func(ctx context.Context, url string, header im
 	if _, err := get(ctx, srv.URL+"/slow", imageload.Header{}, nil); err != context.DeadlineExceeded || time.Since(start) > 5*time.Second {
 		t.Fatalf("a cancelled download = %v after %v", err, time.Since(start))
 	}
+
+	// Enforce buffered download limit cleanly without OOM.
+	imageload.SetDownloadLimit(16 << 10)
+	defer imageload.SetDownloadLimit(0)
+	if _, err := get(context.Background(), srv.URL+"/big", imageload.Header{}, nil); !errors.Is(err, imageload.ErrResponseTooLarge) {
+		t.Fatalf("oversized body err = %v, want ErrResponseTooLarge", err)
+	}
+	imageload.SetDownloadLimit(0)
+
+	// Bogus huge Content-Length with a 4-byte body must not panic or OOM.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		br := bufio.NewReader(conn)
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil || line == "\r\n" {
+				break
+			}
+		}
+		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n1234", int64(1)<<50)
+	}()
+	if resp, err := get(context.Background(), "http://"+ln.Addr().String()+"/bogus", imageload.Header{}, nil); err == nil && string(resp.Body) != "1234" {
+		t.Fatalf("bogus Content-Length = %q, nil; want 1234 or clean transport error", resp.Body)
+	}
 }
 
 // CheckHTTPNoRedirect verifies that getNoRedirect returns a 3xx redirect
-// response with its Location header without following it to the target.
+// response with its Location header without following it to the target or
+// buffering oversized 3xx redirect bodies.
 func CheckHTTPNoRedirect(t *testing.T, getNoRedirect func(ctx context.Context, url string, header imageload.Header, progress imageload.Progress) (*imageload.Response, error)) {
 	t.Helper()
 	var targetHits atomic.Int32
+	oversizedBody := bytes.Repeat([]byte("R"), 64<<10)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/redirect":
 			http.Redirect(w, r, "/target", http.StatusFound)
+		case "/redirect-big":
+			w.Header().Set("Location", "/target")
+			w.WriteHeader(http.StatusFound)
+			_, _ = w.Write(oversizedBody)
 		case "/target":
 			targetHits.Add(1)
 			w.Write([]byte("target"))
@@ -87,6 +129,18 @@ func CheckHTTPNoRedirect(t *testing.T, getNoRedirect func(ctx context.Context, u
 	}
 	if resp.Status != http.StatusFound || resp.Header.Get("Location") != "/target" {
 		t.Fatalf("getNoRedirect = status %d location %q, want 302 /target", resp.Status, resp.Header.Get("Location"))
+	}
+
+	// Oversized 302 body exceeding DownloadLimit must be skipped, not buffered.
+	imageload.SetDownloadLimit(4 << 10)
+	defer imageload.SetDownloadLimit(0)
+	resp, err = getNoRedirect(context.Background(), srv.URL+"/redirect-big", imageload.Header{}, nil)
+	if err != nil {
+		t.Fatalf("getNoRedirect(oversized 302 body): %v", err)
+	}
+	if resp.Status != http.StatusFound || resp.Header.Get("Location") != "/target" || len(resp.Body) != 0 {
+		t.Fatalf("getNoRedirect(oversized 302 body) = status %d location %q body %d bytes, want 302 /target 0 bytes",
+			resp.Status, resp.Header.Get("Location"), len(resp.Body))
 	}
 	if targetHits.Load() != 0 {
 		t.Fatalf("getNoRedirect followed redirect to /target (%d hits)", targetHits.Load())

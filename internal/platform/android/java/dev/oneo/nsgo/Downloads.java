@@ -22,6 +22,11 @@ import java.util.concurrent.Executors;
  * 100 ms, then its status, headers and body, or what failed.
  */
 final class Downloads {
+    private static final int CONNECT_TIMEOUT_MS = 30_000;
+    private static final int READ_TIMEOUT_MS = 30_000;
+    private static final int MAX_INIT_BODY_BYTES = 4 << 20;
+    private static final int MAX_BODY_BYTES = 64 << 20;
+
     interface Writer {
         void write(int kind, byte[] payload);
     }
@@ -72,11 +77,18 @@ final class Downloads {
             c = (HttpURLConnection) new URL(url).openConnection();
             d.connection = c;
             if (d.cancelled) return;
+            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            c.setReadTimeout(READ_TIMEOUT_MS);
             // imageload keeps its own cache under HTTP's rules.
             c.setUseCaches(false);
             if (noRedirect) c.setInstanceFollowRedirects(false);
             for (int i = 0; i < headers.length; i += 2) c.addRequestProperty(headers[i], headers[i + 1]);
             int status = c.getResponseCode();
+            if (noRedirect && status >= 300 && status < 400) {
+                if (d.cancelled) return;
+                done(id, "", status, c.getHeaderFields(), new Body(0));
+                return;
+            }
             long total = Math.max(c.getContentLengthLong(), 0);
             InputStream stream = status >= 400 ? c.getErrorStream() : c.getInputStream();
             if (dst != null) {
@@ -106,12 +118,17 @@ final class Downloads {
                 done(id, "", status, c.getHeaderFields(), new Body(0));
                 return;
             }
-            Body body = new Body((int) Math.min(total, 64 << 20));
+            Body body = new Body((int) Math.min(total, MAX_INIT_BODY_BYTES));
             if (stream != null) {
                 try (InputStream s = stream) {
                     byte[] buf = new byte[64 << 10];
                     long last = SystemClock.uptimeMillis();
                     for (int n; (n = s.read(buf)) > 0; ) {
+                        if (d.cancelled) return;
+                        if ((long) body.size() + n > MAX_BODY_BYTES) {
+                            done(id, "response body too large (limit " + MAX_BODY_BYTES + " bytes)", 0, null, null);
+                            return;
+                        }
                         body.write(buf, 0, n);
                         long now = SystemClock.uptimeMillis();
                         if (now - last >= 100) {
@@ -121,6 +138,7 @@ final class Downloads {
                     }
                 }
             }
+            if (d.cancelled) return;
             done(id, "", status, c.getHeaderFields(), body);
         } catch (IOException | RuntimeException e) {
             if (!d.cancelled) done(id, String.valueOf(e.getMessage()), 0, null, null);

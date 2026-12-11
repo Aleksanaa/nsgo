@@ -21,14 +21,14 @@ var noRedirectClient = &http.Client{
 }
 
 func netHTTP(ctx context.Context, url string, header Header, progress Progress) (*Response, error) {
-	return netHTTPWith(http.DefaultClient, ctx, url, header, progress)
+	return netHTTPWith(http.DefaultClient, ctx, url, header, progress, false)
 }
 
 func netHTTPNoRedirect(ctx context.Context, url string, header Header, progress Progress) (*Response, error) {
-	return netHTTPWith(noRedirectClient, ctx, url, header, progress)
+	return netHTTPWith(noRedirectClient, ctx, url, header, progress, true)
 }
 
-func netHTTPWith(client *http.Client, ctx context.Context, url string, header Header, progress Progress) (*Response, error) {
+func netHTTPWith(client *http.Client, ctx context.Context, url string, header Header, progress Progress, noRedirect bool) (*Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -39,6 +39,9 @@ func netHTTPWith(client *http.Client, ctx context.Context, url string, header He
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if noRedirect && IsRedirectStatus(resp.StatusCode) {
+		return &Response{Status: resp.StatusCode, Header: Header(resp.Header)}, nil
+	}
 	body, err := ReadAll(resp.Body, resp.ContentLength, progress)
 	if err != nil {
 		return nil, err

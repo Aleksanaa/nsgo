@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -53,6 +54,7 @@ var soup struct {
 	err  error
 
 	sessionNew           func() uintptr
+	sessionSetTimeout    func(session uintptr, timeout uint32)
 	messageNew           func(method, uri *byte) uintptr
 	messageSetFlags      func(msg uintptr, flags uint32)
 	requestHeaders       func(msg uintptr) uintptr
@@ -89,6 +91,7 @@ func loadSoup() error {
 			return
 		}
 		purego.RegisterLibFunc(&soup.sessionNew, lib, "soup_session_new")
+		purego.RegisterLibFunc(&soup.sessionSetTimeout, lib, "soup_session_set_timeout")
 		purego.RegisterLibFunc(&soup.messageNew, lib, "soup_message_new")
 		purego.RegisterLibFunc(&soup.messageSetFlags, lib, "soup_message_set_flags")
 		purego.RegisterLibFunc(&soup.requestHeaders, lib, "soup_message_get_request_headers")
@@ -133,6 +136,7 @@ func httpDo(ctx context.Context, url string, header imageload.Header, noRedirect
 	}
 	session := soup.sessionNew()
 	defer soup.objectUnref(session)
+	soup.sessionSetTimeout(session, uint32(imageload.HTTPReadTimeout/time.Second))
 	// The cancellable outlives a cancel running as the request ends.
 	cancellable := soup.cancellableNew()
 	var mu sync.Mutex
@@ -175,9 +179,12 @@ func httpDo(ctx context.Context, url string, header imageload.Header, noRedirect
 	return resp, nil
 }
 
-// httpGet is imageload.HTTP: reads the full body into memory.
+// httpGet is imageload.HTTP: reads the full body into memory up to
+// imageload.DownloadLimit.
 func httpGet(ctx context.Context, url string, header imageload.Header, progress imageload.Progress) (*imageload.Response, error) {
-	return httpDo(ctx, url, header, false, func(resp *imageload.Response, body io.Reader, length int64) error {
+	reqCtx, cancel := context.WithTimeout(ctx, imageload.HTTPResourceTimeout)
+	defer cancel()
+	return httpDo(reqCtx, url, header, false, func(resp *imageload.Response, body io.Reader, length int64) error {
 		var err error
 		resp.Body, err = imageload.ReadAll(body, length, progress)
 		return err
@@ -185,9 +192,14 @@ func httpGet(ctx context.Context, url string, header imageload.Header, progress 
 }
 
 // httpGetNoRedirect is imageload.HTTPNoRedirect: returns 3xx responses without
-// following redirects.
+// following redirects or buffering redirect bodies.
 func httpGetNoRedirect(ctx context.Context, url string, header imageload.Header, progress imageload.Progress) (*imageload.Response, error) {
-	return httpDo(ctx, url, header, true, func(resp *imageload.Response, body io.Reader, length int64) error {
+	reqCtx, cancel := context.WithTimeout(ctx, imageload.HTTPResourceTimeout)
+	defer cancel()
+	return httpDo(reqCtx, url, header, true, func(resp *imageload.Response, body io.Reader, length int64) error {
+		if imageload.IsRedirectStatus(resp.Status) {
+			return nil
+		}
 		var err error
 		resp.Body, err = imageload.ReadAll(body, length, progress)
 		return err

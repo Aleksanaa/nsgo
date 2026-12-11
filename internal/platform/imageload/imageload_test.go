@@ -1,16 +1,22 @@
 package imageload
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -584,4 +590,451 @@ func TestAssetURIConfinement(t *testing.T) {
 			t.Errorf("ReadAsset(%q) succeeded with %q, want error", p, data)
 		}
 	}
+}
+
+type countingReader struct {
+	r    io.Reader
+	read int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.read += int64(n)
+	return n, err
+}
+
+func TestReadAllCapsInitialAllocationAndEnforcesLimit(t *testing.T) {
+	isolatedCache(t)
+
+	// 1. Bogus Content-Length (1<<50, MaxInt64, negative) with a 4-byte body succeeds cleanly without OOM.
+	for _, bogusTotal := range []int64{1 << 50, math.MaxInt64, -1, -1 << 40} {
+		got, err := ReadAll(bytes.NewReader([]byte("1234")), bogusTotal, nil)
+		if err != nil || string(got) != "1234" {
+			t.Fatalf("ReadAll(total=%d) = %q, %v; want %q, nil", bogusTotal, got, err, "1234")
+		}
+		if cap(got) > readAllMaxInitCap {
+			t.Fatalf("ReadAll(total=%d) cap = %d, want <= %d", bogusTotal, cap(got), readAllMaxInitCap)
+		}
+	}
+
+	// 2. Raw HTTP server sending bogus Content-Length: 1<<50 with a 4-byte body never panics/OOMs.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		br := bufio.NewReader(conn)
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil || line == "\r\n" {
+				break
+			}
+		}
+		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n1234", int64(1)<<50)
+	}()
+	data, err := Load(context.Background(), core.Src("http://"+ln.Addr().String()+"/bogus"), nil)
+	if err == nil && string(data) != "1234" {
+		t.Fatalf("Load(bogus Content-Length) = %q, nil; want 1234 or clean transport error", data)
+	}
+
+	// 3. Enforce DownloadLimit via ReadAll and HTTP Load.
+	SetDownloadLimit(4 << 10)
+	t.Cleanup(func() { SetDownloadLimit(0) })
+
+	exact := bytes.Repeat([]byte("x"), 4<<10)
+	oversized := bytes.Repeat([]byte("y"), 4<<10+1)
+	huge := bytes.Repeat([]byte("z"), 64<<10)
+
+	if got, err := ReadAll(bytes.NewReader(exact), int64(len(exact)), nil); err != nil || len(got) != len(exact) {
+		t.Fatalf("ReadAll(exact limit) = len %d, %v; want %d, nil", len(got), err, len(exact))
+	}
+	cr := &countingReader{r: bytes.NewReader(huge)}
+	if _, err := ReadAll(cr, int64(len(huge)), nil); !errors.Is(err, ErrResponseTooLarge) {
+		t.Fatalf("ReadAll(huge) err = %v, want ErrResponseTooLarge", err)
+	}
+	if cr.read > DownloadLimit()+1 {
+		t.Fatalf("ReadAll read %d bytes past limit %d", cr.read, DownloadLimit())
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/exact":
+			w.Write(exact)
+		case "/over":
+			w.Write(oversized)
+		}
+	}))
+	defer srv.Close()
+
+	if got, err := Load(context.Background(), core.Src(srv.URL+"/exact"), nil); err != nil || len(got) != len(exact) {
+		t.Fatalf("Load(exact) = len %d, %v; want %d, nil", len(got), err, len(exact))
+	}
+	if _, err := Load(context.Background(), core.Src(srv.URL+"/over"), nil); !errors.Is(err, ErrResponseTooLarge) {
+		t.Fatalf("Load(over) err = %v, want ErrResponseTooLarge", err)
+	}
+}
+
+func TestCheckedHTTPNoRedirectSkipsOversized302Body(t *testing.T) {
+	isolatedCache(t)
+	SetDownloadLimit(4 << 10)
+	t.Cleanup(func() { SetDownloadLimit(0) })
+
+	oversizedRedirectBody := bytes.Repeat([]byte("R"), 64<<10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redirect":
+			w.Header().Set("Location", "/final")
+			w.WriteHeader(http.StatusFound)
+			_, _ = w.Write(oversizedRedirectBody)
+		case "/final":
+			w.Write([]byte("final-ok"))
+		}
+	}))
+	defer srv.Close()
+
+	// Direct HTTPNoRedirect skips buffering the oversized 302 body.
+	resp, err := HTTPNoRedirect(context.Background(), srv.URL+"/redirect", Header{}, nil)
+	if err != nil {
+		t.Fatalf("HTTPNoRedirect(302 oversized body) err = %v", err)
+	}
+	if resp.Status != http.StatusFound || resp.Header.Get("Location") != "/final" || len(resp.Body) != 0 {
+		t.Fatalf("HTTPNoRedirect = status %d loc %q body %d bytes, want 302 /final 0 bytes", resp.Status, resp.Header.Get("Location"), len(resp.Body))
+	}
+
+	// Restricted Load follows the 302 without hitting ErrResponseTooLarge on the redirect body.
+	src := core.Src(srv.URL + "/redirect")
+	driver.SetImageSourceCheck(&src, func(string) error { return nil })
+	got, err := Load(context.Background(), src, nil)
+	if err != nil || string(got) != "final-ok" {
+		t.Fatalf("restricted Load(302 oversized body) = %q, %v; want final-ok, nil", got, err)
+	}
+}
+
+func TestConcurrentCheckedLoadsDeduplicateAndEnforcePerWaiterPolicy(t *testing.T) {
+	isolatedCache(t)
+
+	hostOf := func(raw string) string {
+		u, _ := url.Parse(raw)
+		return u.Host
+	}
+	allowHosts := func(hosts ...string) func(string) error {
+		return func(raw string) error {
+			u, err := url.Parse(raw)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+				return core.AccessDenied(core.AccessNetwork, raw)
+			}
+			if slices.Contains(hosts, u.Host) {
+				return nil
+			}
+			return core.AccessDenied(core.AccessNetwork, raw)
+		}
+	}
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+		}
+	}
+
+	t.Run("same policy deduplicates canonical URL", func(t *testing.T) {
+		isolatedCache(t)
+		var hits atomic.Int32
+		release := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			<-release
+			w.Write([]byte("dup-bytes"))
+		}))
+		defer srv.Close()
+
+		canon, err := driver.CanonicalHTTPURL(srv.URL + "/dup.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		altURI := strings.Replace(srv.URL, "http://", "HTTP://", 1) + "/dup.png"
+
+		var wg sync.WaitGroup
+		for i := range 8 {
+			uri := srv.URL + "/dup.png"
+			if i%2 == 1 {
+				uri = altURI
+			}
+			wg.Go(func() {
+				src := core.Src(uri)
+				driver.SetImageSourceCheck(&src, allowHosts(hostOf(srv.URL)))
+				data, err := Load(context.Background(), src, nil)
+				if err != nil || string(data) != "dup-bytes" {
+					t.Errorf("Load = %q, %v; want dup-bytes, nil", data, err)
+				}
+			})
+		}
+		waitFor("all 8 waiters did not join checkedInflight", func() bool {
+			mu.Lock()
+			c := checkedInflight[canon]
+			n := 0
+			if c != nil {
+				n = len(c.waiters)
+			}
+			mu.Unlock()
+			return n == 8
+		})
+		close(release)
+		wg.Wait()
+		if hits.Load() != 1 {
+			t.Fatalf("fetched %d times, want 1", hits.Load())
+		}
+	})
+
+	t.Run("mixed policies across redirect validate every hop per waiter", func(t *testing.T) {
+		isolatedCache(t)
+		var apiHits, cdnHits atomic.Int32
+		release := make(chan struct{})
+		cdnSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cdnHits.Add(1)
+			w.Write([]byte("cdn-ok"))
+		}))
+		defer cdnSrv.Close()
+		apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			apiHits.Add(1)
+			<-release
+			http.Redirect(w, r, cdnSrv.URL+"/pic.png", http.StatusFound)
+		}))
+		defer apiSrv.Close()
+
+		rawURL := apiSrv.URL + "/to-cdn"
+		canon, err := driver.CanonicalHTTPURL(rawURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		type res struct {
+			data []byte
+			err  error
+		}
+		resA, resB, resC := make(chan res, 1), make(chan res, 1), make(chan res, 1)
+		start := func(out chan res, hosts ...string) {
+			go func() {
+				src := core.Src(rawURL)
+				driver.SetImageSourceCheck(&src, allowHosts(hosts...))
+				d, e := Load(context.Background(), src, nil)
+				out <- res{d, e}
+			}()
+		}
+		// B only grants api (denies cdn); A and C grant both api and cdn.
+		start(resB, hostOf(apiSrv.URL))
+		start(resA, hostOf(apiSrv.URL), hostOf(cdnSrv.URL))
+		start(resC, hostOf(apiSrv.URL), hostOf(cdnSrv.URL))
+
+		waitFor("all 3 waiters did not join checkedInflight", func() bool {
+			mu.Lock()
+			c := checkedInflight[canon]
+			n := 0
+			if c != nil {
+				n = len(c.waiters)
+			}
+			mu.Unlock()
+			return n == 3
+		})
+		close(release)
+
+		gotA, gotB, gotC := <-resA, <-resB, <-resC
+		if gotA.err != nil || string(gotA.data) != "cdn-ok" {
+			t.Fatalf("waiter A = %q, %v; want cdn-ok, nil", gotA.data, gotA.err)
+		}
+		if gotC.err != nil || string(gotC.data) != "cdn-ok" {
+			t.Fatalf("waiter C = %q, %v; want cdn-ok, nil", gotC.data, gotC.err)
+		}
+		if gotB.err == nil || core.ErrorCode(gotB.err) != core.CodeAccessDenied || len(gotB.data) != 0 {
+			t.Fatalf("waiter B = %q, %v; want ERR_ACCESS_DENIED", gotB.data, gotB.err)
+		}
+		if apiHits.Load() != 1 || cdnHits.Load() != 1 {
+			t.Fatalf("hits api=%d cdn=%d, want 1 and 1", apiHits.Load(), cdnHits.Load())
+		}
+	})
+
+	t.Run("all waiters deny redirect without contacting target", func(t *testing.T) {
+		isolatedCache(t)
+		var apiHits, evilHits atomic.Int32
+		release := make(chan struct{})
+		evilSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			evilHits.Add(1)
+			w.Write([]byte("evil-secret"))
+		}))
+		defer evilSrv.Close()
+		apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			apiHits.Add(1)
+			<-release
+			http.Redirect(w, r, evilSrv.URL+"/secret.png", http.StatusFound)
+		}))
+		defer apiSrv.Close()
+
+		rawURL := apiSrv.URL + "/to-evil"
+		canon, _ := driver.CanonicalHTTPURL(rawURL)
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				src := core.Src(rawURL)
+				driver.SetImageSourceCheck(&src, allowHosts(hostOf(apiSrv.URL)))
+				if data, err := Load(context.Background(), src, nil); err == nil || core.ErrorCode(err) != core.CodeAccessDenied {
+					t.Errorf("Load = %q, %v; want ERR_ACCESS_DENIED", data, err)
+				}
+			})
+		}
+		waitFor("all 4 waiters did not join checkedInflight", func() bool {
+			mu.Lock()
+			c := checkedInflight[canon]
+			n := 0
+			if c != nil {
+				n = len(c.waiters)
+			}
+			mu.Unlock()
+			return n == 4
+		})
+		close(release)
+		wg.Wait()
+		if apiHits.Load() != 1 {
+			t.Fatalf("api hits = %d, want 1", apiHits.Load())
+		}
+		if evilHits.Load() != 0 {
+			t.Fatalf("evil server contacted %d times, want 0", evilHits.Load())
+		}
+	})
+
+	t.Run("strict waiter policy denial does not block permissive waiter joining late", func(t *testing.T) {
+		isolatedCache(t)
+		var cdnHits atomic.Int32
+		cdnSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cdnHits.Add(1)
+			w.Write([]byte("cdn-ok"))
+		}))
+		defer cdnSrv.Close()
+		apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, cdnSrv.URL+"/pic.png", http.StatusFound)
+		}))
+		defer apiSrv.Close()
+
+		rawURL := apiSrv.URL + "/to-cdn"
+		canon, _ := driver.CanonicalHTTPURL(rawURL)
+		strictBase := allowHosts(hostOf(apiSrv.URL))
+		permissive := allowHosts(hostOf(apiSrv.URL), hostOf(cdnSrv.URL))
+
+		bJoined := make(chan struct{})
+		bDone := make(chan struct {
+			data []byte
+			err  error
+		}, 1)
+
+		var triggered atomic.Bool
+		strictCheck := func(raw string) error {
+			err := strictBase(raw)
+			if err != nil && triggered.CompareAndSwap(false, true) {
+				// While A is denying the redirect hop inside c.checkHop (which already
+				// snapshotted only A), start B so B joins the same in-flight call right
+				// before it finishes with policyDenied=true.
+				go func() {
+					srcB := core.Src(rawURL)
+					driver.SetImageSourceCheck(&srcB, permissive)
+					d, e := Load(context.Background(), srcB, nil)
+					bDone <- struct {
+						data []byte
+						err  error
+					}{d, e}
+				}()
+				waitFor("waiter B did not join checkedInflight", func() bool {
+					mu.Lock()
+					c := checkedInflight[canon]
+					n := 0
+					if c != nil {
+						n = len(c.waiters)
+					}
+					mu.Unlock()
+					return n == 2
+				})
+				close(bJoined)
+			}
+			return err
+		}
+
+		srcA := core.Src(rawURL)
+		driver.SetImageSourceCheck(&srcA, strictCheck)
+		if data, err := Load(context.Background(), srcA, nil); err == nil || core.ErrorCode(err) != core.CodeAccessDenied {
+			t.Fatalf("waiter A = %q, %v; want ERR_ACCESS_DENIED", data, err)
+		}
+		<-bJoined
+		gotB := <-bDone
+		if gotB.err != nil || string(gotB.data) != "cdn-ok" {
+			t.Fatalf("waiter B = %q, %v; want cdn-ok, nil", gotB.data, gotB.err)
+		}
+		if cdnHits.Load() != 1 {
+			t.Fatalf("cdn hits = %d, want 1", cdnHits.Load())
+		}
+	})
+
+	t.Run("cancelling one waiter preserves shared checked fetch for remaining waiter", func(t *testing.T) {
+		isolatedCache(t)
+		var hits atomic.Int32
+		release := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			<-release
+			w.Write([]byte("shared-ok"))
+		}))
+		defer srv.Close()
+
+		rawURL := srv.URL + "/cancel-one.png"
+		canon, _ := driver.CanonicalHTTPURL(rawURL)
+		ctx1, cancel1 := context.WithCancel(context.Background())
+		err1 := make(chan error, 1)
+		res2 := make(chan struct {
+			data []byte
+			err  error
+		}, 1)
+
+		go func() {
+			src := core.Src(rawURL)
+			driver.SetImageSourceCheck(&src, allowHosts(hostOf(srv.URL)))
+			_, err := Load(ctx1, src, nil)
+			err1 <- err
+		}()
+		go func() {
+			src := core.Src(rawURL)
+			driver.SetImageSourceCheck(&src, allowHosts(hostOf(srv.URL)))
+			d, err := Load(context.Background(), src, nil)
+			res2 <- struct {
+				data []byte
+				err  error
+			}{d, err}
+		}()
+
+		waitFor("both waiters did not join checkedInflight", func() bool {
+			mu.Lock()
+			c := checkedInflight[canon]
+			n := 0
+			if c != nil {
+				n = len(c.waiters)
+			}
+			mu.Unlock()
+			return n == 2
+		})
+		cancel1()
+		if err := <-err1; !errors.Is(err, context.Canceled) {
+			t.Fatalf("waiter 1 err = %v, want context.Canceled", err)
+		}
+		close(release)
+		got2 := <-res2
+		if got2.err != nil || string(got2.data) != "shared-ok" {
+			t.Fatalf("waiter 2 = %q, %v; want shared-ok, nil", got2.data, got2.err)
+		}
+		if hits.Load() != 1 {
+			t.Fatalf("hits = %d, want 1", hits.Load())
+		}
+	})
 }

@@ -47,7 +47,9 @@ type download struct {
 
 // httpGet is imageload.HTTP: a msgFetch, and its answer.
 func (s *surface) httpGet(ctx context.Context, url string, header imageload.Header, progress imageload.Progress) (*imageload.Response, error) {
-	return s.fetch(ctx, fetchStart, url, "", header, progress)
+	reqCtx, cancel := context.WithTimeout(ctx, imageload.HTTPResourceTimeout)
+	defer cancel()
+	return s.fetch(reqCtx, fetchStart, url, "", header, progress)
 }
 
 // httpGetNoRedirect is imageload.HTTPNoRedirect: returns 3xx responses without
@@ -57,7 +59,9 @@ func (s *surface) httpGetNoRedirect(ctx context.Context, url string, header imag
 	if !s.fetchNoRedirect.Load() {
 		return nil, errors.New("android: runtime cannot check image redirects")
 	}
-	return s.fetch(ctx, fetchNoRedirect, url, "", header, progress)
+	reqCtx, cancel := context.WithTimeout(ctx, imageload.HTTPResourceTimeout)
+	defer cancel()
+	return s.fetch(reqCtx, fetchNoRedirect, url, "", header, progress)
 }
 
 // httpGetToFile is imageload.HTTPToFile: streams the response body to dst in the Java runtime so large update packages do not enter the Java heap or pipe. A runtime without capFetchToFile, which would misread the request, sends the whole body, which this writes to dst.
