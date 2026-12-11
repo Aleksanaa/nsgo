@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/i18n"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"go.yaml.in/yaml/v3"
@@ -240,5 +241,14 @@ func TestShowAlertEmptyActionsUsesDesktopLocales(t *testing.T) {
 	app.Answer(0)
 	if gotLabel != "" {
 		t.Fatalf("ShowAlertDialog with no actions answered %q, want empty string", gotLabel)
+	}
+}
+
+// TestBuiltInAlertDismissLabelsMatchCatalog keeps the labels mini programs show, which do not link this catalog, saying what its ok message says.
+func TestBuiltInAlertDismissLabelsMatchCatalog(t *testing.T) {
+	for _, tag := range []string{"", "en", "en-US", "en-GB", "ja", "ja-JP", "zh", "zh-CN", "zh_CN", "zh-SG", "zh-Hans", "zh-Hans-HK", "zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-Hant-CN", "fr-FR", "ko", "pt-BR"} {
+		if got, want := driver.AlertDismissLabel(tag), locales.In(tag).Ok(); got != want {
+			t.Errorf("driver.AlertDismissLabel(%q) = %q, want the catalog's %q", tag, got, want)
+		}
 	}
 }

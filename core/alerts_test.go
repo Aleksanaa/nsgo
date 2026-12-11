@@ -81,3 +81,28 @@ func TestShowAlertEmptyActionsSuppliesLocalizedDismissAndAnswersNegOne(t *testin
 		t.Fatalf("explicit action 1 called done(%d), want 1", gotExplicit)
 	}
 }
+
+func TestShowAlertEmptyActionsWithoutLookupUsesBuiltInLabels(t *testing.T) {
+	prev := alertDismissLabelLookup.Load()
+	t.Cleanup(func() {
+		if prev != nil {
+			SetAlertDismissLabelLookup(*prev)
+		}
+	})
+	SetAlertDismissLabelLookup(nil)
+
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	for _, tc := range []struct{ locale, want string }{{"zh-CN", "好"}, {"zh-TW", "OK"}, {"ja", "OK"}, {"en", "OK"}} {
+		h.tree.SetEnvironment(Environment{Locale: tc.locale})
+		h.commit()
+		cx.ShowAlert(AlertConfig{Title: "Saved"}, func(int) {})
+		it := command(h.commit(), driver.ItemAlert)
+		if it == nil || it.Alert() == nil {
+			t.Fatalf("%s: ShowAlert emitted no ItemAlert", tc.locale)
+		}
+		if a := it.Alert(); len(a.Actions) != 1 || a.Actions[0].Label != tc.want {
+			t.Fatalf("%s: empty-actions alert = %+v, want %q", tc.locale, a, tc.want)
+		}
+	}
+}

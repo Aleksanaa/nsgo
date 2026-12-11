@@ -10,7 +10,6 @@ import (
 	"strings"
 	"syscall/js"
 
-	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -211,7 +210,7 @@ func (s *surface) alert(c *driver.AlertConfig) {
 	}
 	actions := c.Actions
 	if len(actions) == 0 {
-		actions = []driver.AlertAction{{Label: locales.In(s.language).Ok()}}
+		actions = []driver.AlertAction{{Label: driver.AlertDismissLabel(s.language)}}
 	}
 	if c.Sheet || len(actions) > 2 {
 		var labels []any

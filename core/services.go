@@ -17,10 +17,7 @@ import (
 
 var alertDismissLabelLookup atomic.Pointer[func(lang string) string]
 
-// SetAlertDismissLabelLookup sets how ShowAlert looks up the localized label
-// for the default dismissal button of an alert shown with no actions in lang
-// (a BCP 47 tag, "" for English); nil resets to the built-in English "OK".
-// Package desktop/locales registers its catalog as it initializes.
+// SetAlertDismissLabelLookup sets how ShowAlert looks up the localized label for the default dismissal button of an alert shown with no actions in lang (a BCP 47 tag, "" for English); nil resets to the built-in labels, 好 in Simplified Chinese and OK in the rest. Package desktop/locales registers its catalog as it initializes; where it is not linked, as in mini programs, the built-in labels say the same in its languages.
 func SetAlertDismissLabelLookup(lookup func(lang string) string) {
 	if lookup == nil {
 		alertDismissLabelLookup.Store(nil)
@@ -35,7 +32,7 @@ func alertDismissLabel(lang string) string {
 			return label
 		}
 	}
-	return "OK"
+	return driver.AlertDismissLabel(lang)
 }
 
 // ShowAlert is the core's part of base.ShowAlertDialog, which apps use: it shows a native alert and calls done with the index of the button chosen, or -1 when it was dismissed without one. When a.Actions is empty, ShowAlert supplies one localized dismissal button in the app's language, sets Cancelable, and calls done with -1 whether that button is pressed or the alert is dismissed. done runs even when the owner that showed the alert is gone, such as a closed menu. A confined owner shows one only as Scope.Confine allows, else done gets -1 at once.
