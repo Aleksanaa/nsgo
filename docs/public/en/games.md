@@ -90,11 +90,11 @@ On macOS, iOS and tvOS, `Proof` carries the items from `GKLocalPlayer.fetchItems
 To verify a proof on your server:
 
 1. Check that `BundleID` matches your app and that `Timestamp` is recent to limit replay.
-2. Check that `PublicKeyURL` uses `https` on an `*.apple.com` host, download the DER X.509 certificate, and cache it according to its HTTP cache headers.
+2. Check that `PublicKeyURL` uses `https` on an Apple Game Center host (`*.gc.apple.com`, such as `static.gc.apple.com`), download the DER X.509 certificate, verify its certificate chain and validity window, and cache it according to its HTTP cache headers.
 3. Build the signed payload by concatenating `UTF-8(TeamPlayerID) || UTF-8(BundleID) || big-endian uint64(Timestamp) || Salt`.
 4. Verify `Signature` over that payload using RSASSA-PKCS1-v1_5 with SHA-256 and the certificate's public key.
 
-Go servers can import `github.com/nsgo-dev/nsgo/gameservices/verify`, which depends only on the standard library:
+Go servers can import `github.com/nsgo-dev/nsgo/gameservices/verify`, which depends only on the standard library. Set `BundleIDs` to your allowed app bundle identifiers (`GameCenterVerifier` fails closed if `BundleIDs` is empty); when `Roots` is nil, it verifies the signing certificate chain against its embedded trust roots (`GameCenterRootCertPool` and `GameCenterIntermediateCertPool`) and requires an Apple Inc. certificate subject:
 
 ```go
 verifier := &verify.GameCenterVerifier{

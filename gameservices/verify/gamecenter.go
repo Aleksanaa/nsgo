@@ -38,7 +38,7 @@ const (
 var (
 	// ErrInvalidProof reports a malformed or incomplete identity proof.
 	ErrInvalidProof = errors.New("verify: invalid identity proof")
-	// ErrInvalidPublicKeyURL reports a public key URL that is not an HTTPS Apple host.
+	// ErrInvalidPublicKeyURL reports a public key URL that is not an HTTPS Apple Game Center host (*.gc.apple.com).
 	ErrInvalidPublicKeyURL = errors.New("verify: invalid Apple public key URL")
 	// ErrBundleIDMismatch reports a proof whose BundleID is not in the verifier's allowed list.
 	ErrBundleIDMismatch = errors.New("verify: bundle ID does not match")
@@ -73,8 +73,9 @@ func GameCenterPayload(teamPlayerID, bundleID string, timestamp uint64, salt []b
 	return buf
 }
 
-// ValidateApplePublicKeyURL checks that rawURL is an HTTPS URL on an apple.com
-// host (such as static.gc.apple.com) without userinfo or a non-standard port.
+// ValidateApplePublicKeyURL checks that rawURL is an HTTPS URL on an Apple
+// Game Center host (*.gc.apple.com, such as static.gc.apple.com) without
+// userinfo, query, fragment, or a non-standard port.
 func ValidateApplePublicKeyURL(rawURL string) (*url.URL, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || !u.IsAbs() {
@@ -84,7 +85,8 @@ func ValidateApplePublicKeyURL(rawURL string) (*url.URL, error) {
 		return nil, ErrInvalidPublicKeyURL
 	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	if host == "" || (host != "apple.com" && !strings.HasSuffix(host, ".apple.com")) {
+	prefix, ok := strings.CutSuffix(host, ".gc.apple.com")
+	if !ok || !isValidHostPrefix(prefix) {
 		return nil, ErrInvalidPublicKeyURL
 	}
 	if port := u.Port(); port != "" && port != "443" {
@@ -96,18 +98,52 @@ func ValidateApplePublicKeyURL(rawURL string) (*url.URL, error) {
 	return u, nil
 }
 
+func isValidHostPrefix(prefix string) bool {
+	if prefix == "" {
+		return false
+	}
+	for label := range strings.SplitSeq(prefix, ".") {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := range len(label) {
+			c := label[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func isAppleSigningCertificate(cert *x509.Certificate) bool {
+	for _, org := range cert.Subject.Organization {
+		if org == "Apple Inc." || org == "Apple, Inc." {
+			return true
+		}
+	}
+	return false
+}
+
 type cachedCert struct {
 	cert    *x509.Certificate
 	expires time.Time
 }
 
 // GameCenterVerifier verifies Apple Game Center identity proofs and caches
-// downloaded signing certificates in memory. Its zero value is ready to use
-// with default settings (10-minute max proof age, 1-minute future clock skew,
-// HTTPS *.apple.com URL check and a 10-second HTTP timeout).
+// downloaded signing certificates in memory. BundleIDs must contain at least
+// one non-blank app bundle identifier; all other fields have safe defaults
+// (10-minute max proof age, 1-minute future clock skew, HTTPS *.gc.apple.com
+// URL check, embedded Game Center X.509 chain verification, and a 10-second
+// HTTP timeout).
 type GameCenterVerifier struct {
 	// BundleIDs restricts accepted proofs to these app bundle identifiers.
-	// When empty, any non-empty proof.BundleID is accepted.
+	// At least one non-blank bundle ID is required; Verify and
+	// VerifyWithCertificate fail closed when BundleIDs is empty or contains a
+	// blank entry.
 	BundleIDs []string
 
 	// MaxAge is the maximum age of proof.Timestamp relative to Now.
@@ -122,10 +158,16 @@ type GameCenterVerifier struct {
 	// 10-second timeout.
 	HTTPClient *http.Client
 
-	// Roots and Intermediates, when Roots is non-nil, verify the certificate
-	// chain with x509.Certificate.Verify in addition to its NotBefore/NotAfter
-	// validity window.
-	Roots         *x509.CertPool
+	// Roots overrides the embedded Game Center trust roots used by
+	// x509.Certificate.Verify. When nil, the verifier anchors certificates to
+	// GameCenterRootCertPool and requires the leaf certificate subject
+	// organization to identify Apple Inc.
+	Roots *x509.CertPool
+
+	// Intermediates supplies intermediate CA certificates for
+	// x509.Certificate.Verify. When both Roots and Intermediates are nil, the
+	// verifier supplies GameCenterIntermediateCertPool so single-leaf
+	// certificates from static.gc.apple.com verify offline.
 	Intermediates *x509.CertPool
 
 	// FetchCertificate overrides certificate downloading and caching when
@@ -146,8 +188,8 @@ type GameCenterVerifier struct {
 // Verify checks proof's fields, bundle ID, timestamp freshness, public key URL
 // and cryptographic signature against Apple's signing certificate.
 func (v *GameCenterVerifier) Verify(ctx context.Context, proof GameCenterProof) error {
-	if v == nil {
-		v = &GameCenterVerifier{}
+	if err := v.validateConfig(); err != nil {
+		return err
 	}
 	if proof.PublicKeyURL == "" {
 		return fmt.Errorf("%w: public_key_url is required", ErrInvalidProof)
@@ -168,13 +210,25 @@ func (v *GameCenterVerifier) Verify(ctx context.Context, proof GameCenterProof) 
 // VerifyWithCertificate checks proof's fields, bundle ID, timestamp freshness
 // and cryptographic signature using cert without downloading PublicKeyURL.
 func (v *GameCenterVerifier) VerifyWithCertificate(proof GameCenterProof, cert *x509.Certificate) error {
-	if v == nil {
-		v = &GameCenterVerifier{}
+	if err := v.validateConfig(); err != nil {
+		return err
 	}
 	if err := v.validateProofMeta(proof); err != nil {
 		return err
 	}
 	return v.verifySignature(proof, cert)
+}
+
+func (v *GameCenterVerifier) validateConfig() error {
+	if v == nil || len(v.BundleIDs) == 0 {
+		return errors.New("verify: Game Center BundleIDs must contain at least one bundle ID")
+	}
+	for _, id := range v.BundleIDs {
+		if strings.TrimSpace(id) == "" {
+			return errors.New("verify: Game Center BundleIDs must not contain blank entries")
+		}
+	}
+	return nil
 }
 
 func (v *GameCenterVerifier) now() time.Time {
@@ -199,7 +253,7 @@ func (v *GameCenterVerifier) validateProofMeta(proof GameCenterProof) error {
 	if proof.TeamPlayerID == "" || proof.BundleID == "" || len(proof.Signature) == 0 || len(proof.Salt) == 0 || proof.Timestamp == 0 {
 		return ErrInvalidProof
 	}
-	if len(v.BundleIDs) > 0 && !slices.Contains(v.BundleIDs, proof.BundleID) {
+	if !slices.Contains(v.BundleIDs, proof.BundleID) {
 		return fmt.Errorf("%w: %q", ErrBundleIDMismatch, proof.BundleID)
 	}
 	if v.MaxAge < 0 {
@@ -234,15 +288,25 @@ func (v *GameCenterVerifier) verifySignature(proof GameCenterProof, cert *x509.C
 	if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
 		return fmt.Errorf("%w: certificate not valid at %s", ErrInvalidCertificate, now.UTC().Format(time.RFC3339))
 	}
-	if v.Roots != nil {
-		if _, err := cert.Verify(x509.VerifyOptions{
-			Roots:         v.Roots,
-			Intermediates: v.Intermediates,
-			CurrentTime:   now,
-			KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
-		}); err != nil {
-			return fmt.Errorf("%w: %v", ErrInvalidCertificate, err)
+	roots := v.Roots
+	intermediates := v.Intermediates
+	usingDefaultRoots := roots == nil
+	if usingDefaultRoots {
+		roots = defaultGameCenterRoots()
+		if intermediates == nil {
+			intermediates = defaultGameCenterIntermediates()
 		}
+	}
+	if _, err := cert.Verify(x509.VerifyOptions{
+		Roots:         roots,
+		Intermediates: intermediates,
+		CurrentTime:   now,
+		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+	}); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidCertificate, err)
+	}
+	if usingDefaultRoots && !isAppleSigningCertificate(cert) {
+		return fmt.Errorf("%w: certificate subject does not identify Apple Inc.", ErrInvalidCertificate)
 	}
 	payload := GameCenterPayload(proof.TeamPlayerID, proof.BundleID, proof.Timestamp, proof.Salt)
 	var algo x509.SignatureAlgorithm

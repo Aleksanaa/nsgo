@@ -364,10 +364,13 @@ func TestIdentityProofFlowAndVerification(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "Game Center Test"},
-		NotBefore:    now.Add(-time.Hour),
-		NotAfter:     now.Add(time.Hour),
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "Game Center Test"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
@@ -377,6 +380,8 @@ func TestIdentityProofFlowAndVerification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
 	salt := []byte{0x01, 0x02, 0x03, 0x04}
 	ts := uint64(now.UnixMilli())
 	digest := sha256.Sum256(verify.GameCenterPayload("T:ada", "com.example.game", ts, salt))
@@ -408,6 +413,7 @@ func TestIdentityProofFlowAndVerification(t *testing.T) {
 
 	verifier := &verify.GameCenterVerifier{
 		BundleIDs: []string{"com.example.game"},
+		Roots:     roots,
 		FetchCertificate: func(_ context.Context, _ string) (*x509.Certificate, error) {
 			return cert, nil
 		},
