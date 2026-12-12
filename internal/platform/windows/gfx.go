@@ -40,6 +40,8 @@ type gfx struct {
 	// released lazily by canvasshade.go so apps without canvas shaders link none of it.
 	canvasShade        any
 	releaseCanvasShade func()
+	animatedImages     map[*imageSlot]struct{}
+	animationBytes     int
 }
 
 var (
@@ -133,6 +135,9 @@ func newGfx() (*gfx, error) {
 }
 
 func (g *gfx) release() {
+	for slot := range g.animatedImages {
+		slot.releaseAnimationBitmaps()
+	}
 	if g.releaseCanvasShade != nil {
 		g.releaseCanvasShade()
 		g.releaseCanvasShade = nil

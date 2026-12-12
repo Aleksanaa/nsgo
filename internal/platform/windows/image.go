@@ -78,9 +78,11 @@ type imageSlot struct {
 	pic      *picture
 	// frame is the frame an animation shows, playing since start while
 	// playing is set; ended once it played its loops.
-	frame          int
-	start          time.Time
-	playing, ended bool
+	frame           int
+	start           time.Time
+	playing, ended  bool
+	animation       *animationBitmaps
+	animationFailed *gfx
 	// bitmap is frame as a Direct2D bitmap, tinted with tint, made in
 	// generation.
 	bitmap                    *comObject
@@ -119,6 +121,8 @@ func (s *imageSlot) reset(src driver.ImageSource) {
 		s.redecode = nil
 	}
 	s.asked = 0
+	s.releaseAnimationBitmaps()
+	s.animationFailed = nil
 	releaseAll(&s.bitmap, &s.blur, &s.canvasTint)
 	s.releaseShade()
 	s.pic.release()
@@ -139,6 +143,8 @@ func (s *imageSlot) showPixels(src driver.ImageSource) {
 		s.redecode = nil
 	}
 	s.asked = 0
+	s.releaseAnimationBitmaps()
+	s.animationFailed = nil
 	p := src.Pixels
 	w, h := p.Rect.Dx(), p.Rect.Dy()
 	var pix []byte
@@ -341,12 +347,13 @@ func (w *window) play(v *view, s *imageSlot) {
 			return false
 		}
 		if s == &v.placeholder && v.source.pic != nil {
-			s.playing = false // the source covers it
+			s.stopPlaying() // the source covers it
 			return false
 		}
 		if visible(v.style.TintColor) {
 			// Tinted, it shows its first frame until the tint goes.
-			s.frame, s.playing = 0, false
+			s.frame = 0
+			s.stopPlaying()
 			w.redrawView(v)
 			return false
 		}
@@ -355,7 +362,10 @@ func (w *window) play(v *view, s *imageSlot) {
 			s.frame = frame
 			w.redrawView(v)
 		}
-		s.playing, s.ended = more, !more
+		if !more {
+			s.ended = true
+			s.stopPlaying()
+		}
 		return more
 	})
 }
@@ -574,12 +584,15 @@ func (p *painter) drawPicture(v *view, s *imageSlot, tint driver.Color, r rectF)
 	if p.w != nil {
 		p.w.refitPicture(v, s)
 	}
-	bmp := s.bitmapOf(p.dc, tint)
-	if bmp == nil {
-		return
-	}
 	d := p.w.fit(v, s, r)
 	if d.empty() {
+		return
+	}
+	bmp := s.animationBitmap(p.g, p.dc, tint)
+	if bmp == nil {
+		bmp = s.bitmapOf(p.dc, tint)
+	}
+	if bmp == nil {
 		return
 	}
 	interpolation := imageInterpolation(v.image.Sampling)
@@ -604,6 +617,8 @@ func (p *painter) drawPicture(v *view, s *imageSlot, tint driver.Color, r rectF)
 	hard := uint32(borderHard)
 	effect.call(effectSetValue, borderMode, d2dPropertyEnum, uintptr(unsafe.Pointer(&hard)), 4)
 	effect.call(effectSetInput, 0, bmp.ptr(), 1)
+	// The effect keeps no bitmap alive between draws.
+	defer effect.call(effectSetInput, 0, 0, 0)
 	var out *comObject
 	effect.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
 	if out == nil {
@@ -616,8 +631,6 @@ func (p *painter) drawPicture(v *view, s *imageSlot, tint driver.Color, r rectF)
 	p.dc.call(dcDrawImage, out.ptr(), 0, 0, interpolation, 0)
 	p.setTransform(saved)
 	p.pop()
-	// The effect keeps no bitmap alive between draws.
-	effect.call(effectSetInput, 0, 0, 0)
 }
 
 // blurOf returns s's blur effect, made once per device.

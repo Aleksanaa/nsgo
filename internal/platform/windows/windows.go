@@ -2414,6 +2414,8 @@ func (w *window) destroy(v *view) {
 // once.
 func (w *window) retire(v *view) {
 	w.release(v)
+	v.source.stopPlaying()
+	v.placeholder.stopPlaying()
 	v.retired, v.deleted = true, true
 	v.scrolling = nil
 	v.wheeling, v.wheel = nil, nil
