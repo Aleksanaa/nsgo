@@ -34,22 +34,12 @@ const (
 	wicSourceCopyPixels        = 7
 )
 
-// wicStill keeps APNG and animated WebP on the compositing decoder so
-// Still also preserves the canvas size and the first frame's position.
+// wicStill keeps APNG on the compositing decoder, including its distinct
+// default image when the first animation frame follows IDAT.
 func wicStill(data []byte) bool {
 	switch imagedecode.Sniff(data) {
 	case imagedecode.JPEG:
 		return true
-	case imagedecode.WebP:
-		if len(data) < 20 {
-			return false
-		}
-		switch string(data[12:16]) {
-		case "VP8 ", "VP8L":
-			return true
-		case "VP8X":
-			return len(data) >= 30 && binary.LittleEndian.Uint32(data[16:20]) == 10 && data[20]&0x02 == 0
-		}
 	case imagedecode.PNG:
 		for b := data[8:]; len(b) >= 12; {
 			n := uint64(binary.BigEndian.Uint32(b)) + 12
@@ -101,6 +91,19 @@ func decodeWIC(ctx context.Context, data []byte, request imageDecodeRequest) (*p
 		return nil, hresultError("windows: create image factory", hr)
 	}
 	defer factory.release()
+	if imagedecode.Sniff(data) == imagedecode.WebP {
+		animation, err := imagedecode.ParseWebPAnimation(data, request.still)
+		if err != nil {
+			return nil, err
+		}
+		if animation != nil {
+			return decodeWICWebP(ctx, factory, animation, request)
+		}
+	}
+	return decodeWICBitmap(ctx, factory, data, request)
+}
+
+func decodeWICBitmap(ctx context.Context, factory *comObject, data []byte, request imageDecodeRequest) (*picture, error) {
 	var stream *comObject
 	if hr := factory.call(wicCreateStream, uintptr(unsafe.Pointer(&stream))); failed(hr) {
 		return nil, hresultError("windows: create image stream", hr)

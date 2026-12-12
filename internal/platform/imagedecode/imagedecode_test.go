@@ -977,3 +977,53 @@ func TestDecodeStillGIFAndWebP(t *testing.T) {
 		}
 	})
 }
+
+func TestParseWebPAnimationAndFrames(t *testing.T) {
+	data := readFixture(t, "animated-8x8.webp")
+	animation, err := ParseWebPAnimation(data, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if animation.Width != 8 || animation.Height != 8 || animation.Plays != 2 || len(animation.Frames) != 3 {
+		t.Fatalf("animation = %+v", animation)
+	}
+	stillAnimation, err := ParseWebPAnimation(data, true)
+	if err != nil || len(stillAnimation.Frames) != 1 || stillAnimation.Plays != 0 {
+		t.Fatalf("still animation = %+v, %v", stillAnimation, err)
+	}
+	blue := readFixture(t, "blue-half-2x2.webp")
+	frame, err := ParseWebPFrame(anmf(t, blue, 4, 2, 2, 2, 40, 3).data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame.Rect != image.Rect(4, 2, 6, 4) || frame.Delay != 40*time.Millisecond || frame.Blend || !frame.Dispose {
+		t.Fatalf("frame = %+v", frame)
+	}
+	decoded := decode(t, frame.Data, Options{})
+	if decoded.Width != 2 || decoded.Height != 2 || px(decoded, 0, 0, 0) != ([4]byte{0, 0, 128, 128}) {
+		t.Fatal("extracted static frame lost its dimensions or alpha")
+	}
+	header := make([]byte, 10)
+	header[0], header[4], header[7] = 0x12, 7, 7
+	chunks := []riffChunk{{"VP8X", header}, {"ANIM", []byte{0, 0, 0, 0, 3, 0}}}
+	for range MaxFrames + 1 {
+		chunks = append(chunks, anmf(t, blue, 0, 0, 2, 2, 40, 0))
+	}
+	limited, err := ParseWebPAnimation(riff(chunks...), false)
+	if err != nil || len(limited.Frames) != MaxFrames || limited.Plays != 3 {
+		t.Fatalf("bounded animation = %+v, %v", limited, err)
+	}
+	if parsed, err := ParseWebPAnimation(blue, false); err != nil || parsed != nil {
+		t.Fatalf("static WebP = %+v, %v", parsed, err)
+	}
+	for n := range 12 {
+		if _, err := ParseWebPAnimation(data[:n], false); err == nil {
+			t.Fatalf("truncated WebP of %d bytes parsed", n)
+		}
+	}
+	for n := range 16 {
+		if _, err := ParseWebPFrame(make([]byte, n)); err == nil {
+			t.Fatalf("truncated ANMF of %d bytes parsed", n)
+		}
+	}
+}

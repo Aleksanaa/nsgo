@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -52,11 +53,14 @@ func (w *window) imageDecodeRequest(v *view, s *imageSlot) imageDecodeRequest {
 // leaving canvas source rectangles and shader sampling in source pixels.
 func (w *window) refitPicture(v *view, s *imageSlot) {
 	pic := s.pic
-	if pic == nil || pic.native == 0 || pic.animated() || s.load != nil || s.redecode != nil {
+	if pic == nil || pic.native == 0 || s.load != nil || s.redecode != nil {
 		return
 	}
 	request := w.imageDecodeRequest(v, s)
 	tw, th := request.size(int(pic.size.Width), int(pic.size.Height))
+	if pic.animated() {
+		tw, th = imagedecode.AnimationOutputSize(tw, th, len(pic.frames))
+	}
 	need, have := max(tw, th), max(pic.width, pic.height)
 	near := func(a, b int) bool {
 		return a == b || (!request.nearest && a*4 >= b*3 && a*4 <= b*5)
@@ -96,11 +100,19 @@ func (w *window) refitPicture(v *view, s *imageSlot) {
 				w.redrawView(v)
 				return
 			}
-			releaseAll(&s.bitmap, &s.blur, &s.canvasTint)
-			s.releaseShade()
-			s.pic.release()
-			s.pic = replacement.hold()
+			s.refit(replacement)
 			w.redrawView(v)
 		})
 	}()
+}
+
+// refit replaces decoded pixels while keeping the frame clock's playback state.
+func (s *imageSlot) refit(replacement *picture) {
+	s.releaseAnimationBitmaps()
+	s.animationFailed = nil
+	releaseAll(&s.bitmap, &s.blur, &s.canvasTint)
+	s.releaseShade()
+	s.pic.release()
+	s.pic = replacement.hold()
+	s.frame = min(s.frame, len(s.pic.frames)-1)
 }

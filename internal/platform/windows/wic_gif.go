@@ -74,9 +74,9 @@ func decodeWICGIF(ctx context.Context, decoder *comObject, data []byte, request 
 	if count > 1 && int64(width)*int64(height) > imagedecode.MaxPixels {
 		return nil, imagedecode.ErrTooLarge
 	}
-	outputWidth, outputHeight := imagedecode.AnimationOutputSize(width, height, count)
-	if count == 1 {
-		outputWidth, outputHeight = request.size(width, height)
+	outputWidth, outputHeight := request.size(width, height)
+	if count > 1 {
+		outputWidth, outputHeight = imagedecode.AnimationOutputSize(outputWidth, outputHeight, count)
 	}
 	// Compose at source resolution so local frame edges and disposal stay exact.
 	pic, err := newWICPicture(outputWidth, outputHeight, count, driver.Size{Width: driver.Points(width), Height: driver.Points(height)})

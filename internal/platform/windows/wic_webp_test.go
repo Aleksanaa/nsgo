@@ -8,7 +8,9 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
@@ -23,33 +25,6 @@ func readWebPFixture(t *testing.T, name string) []byte {
 		t.Fatal(err)
 	}
 	return data
-}
-
-func TestWICWebPSelection(t *testing.T) {
-	for _, name := range []string{"red-2x2.webp", "blue-half-2x2.webp", "green-half-lossy-16x16.webp"} {
-		if !wicStill(readWebPFixture(t, name)) {
-			t.Errorf("%s skipped WIC", name)
-		}
-	}
-	animated := readWebPFixture(t, "animated-8x8.webp")
-	if wicStill(animated) {
-		t.Fatal("animated WebP selected the static WIC path")
-	}
-	// Keep the extended header and remove its animation flag.
-	static := bytes.Clone(animated[:30])
-	static[20] &^= 0x02
-	if !wicStill(static) {
-		t.Fatal("static extended WebP skipped WIC")
-	}
-	for n := range len(static) {
-		if wicStill(static[:n]) {
-			t.Fatalf("truncated extended WebP of %d bytes selected WIC", n)
-		}
-	}
-	binary.LittleEndian.PutUint32(static[16:20], 9)
-	if wicStill(static) {
-		t.Fatal("invalid extended header size selected WIC")
-	}
 }
 
 func TestWICWebPDecode(t *testing.T) {
@@ -142,7 +117,15 @@ func TestWICWebPAnimationCanvas(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer pic.free()
-		if pic.native != 0 || pic.width != 12 || pic.height != 12 || pic.size != want.Size || pic.plays != want.Plays || len(pic.frames) != len(want.Frames) {
+		probe, wicErr := decodeWIC(t.Context(), data, imageDecodeRequest{still: still})
+		probe.free()
+		if wicErr != nil && errHR(wicErr) != wicComponentNotFound {
+			t.Fatal(wicErr)
+		}
+		if (pic.native != 0) != (wicErr == nil) {
+			t.Fatalf("native pixels = %#x, WIC error = %v", pic.native, wicErr)
+		}
+		if pic.width != 12 || pic.height != 12 || pic.size != want.Size || pic.plays != want.Plays || len(pic.frames) != len(want.Frames) {
 			t.Fatalf("still=%v: animation = %dx%d, native=%#x, plays=%d, frames=%d", still, pic.width, pic.height, pic.native, pic.plays, len(pic.frames))
 		}
 		for i, frame := range pic.frames {
@@ -169,5 +152,166 @@ func TestWICWebPInvalidAndCancelled(t *testing.T) {
 	if pic, err := decodeImage(ctx, data, false); err != context.Canceled {
 		pic.free()
 		t.Fatalf("cancelled WebP decode: %v", err)
+	}
+}
+
+func TestWICWebPAnimationResizeAndBudget(t *testing.T) {
+	data := readWebPFixture(t, "animated-8x8.webp")
+	animation, err := imagedecode.ParseWebPAnimation(data, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame := animation.Frames[0]
+	// A 256x256 canvas with 600 copies of its 8x8 local frame exceeds 48 MiB.
+	data = bytes.Clone(data[:44])
+	data[24], data[25], data[27], data[28] = 255, 0, 255, 0
+	for range imagedecode.MaxFrames + 1 {
+		var header [8]byte
+		copy(header[:4], "ANMF")
+		binary.LittleEndian.PutUint32(header[4:], uint32(len(frame)))
+		data = append(data, header[:]...)
+		data = append(data, frame...)
+		if len(frame)&1 != 0 {
+			data = append(data, 0)
+		}
+	}
+	binary.LittleEndian.PutUint32(data[4:], uint32(len(data)-8))
+	probe, err := decodeWIC(t.Context(), readWebPFixture(t, "red-2x2.webp"), imageDecodeRequest{})
+	if err != nil {
+		if errHR(err) != wicComponentNotFound {
+			t.Fatal(err)
+		}
+		t.Skipf("WIC WebP codec unavailable: %v", err)
+	}
+	probe.free()
+	for _, request := range []imageDecodeRequest{
+		{},
+		{view: driver.Size{Width: 16, Height: 16}, scale: 1},
+		{still: true, limit: 8},
+	} {
+		pic, err := decodeRequestedImage(t.Context(), data, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pic.free()
+		count := imagedecode.MaxFrames
+		if request.still {
+			count = 1
+		}
+		w, h := request.size(256, 256)
+		if count > 1 {
+			w, h = imagedecode.AnimationOutputSize(w, h, count)
+		}
+		if pic.native == 0 || len(pic.frames) != count || pic.width != w || pic.height != h || pic.size != (driver.Size{Width: 256, Height: 256}) {
+			t.Fatalf("animation = %dx%d, native=%#x, frames=%d, size=%+v", pic.width, pic.height, pic.native, len(pic.frames), pic.size)
+		}
+		if count*pic.width*pic.height*4 > imagedecode.MaxAnimationBytes {
+			t.Fatal("retained pixels exceeded the animation budget")
+		}
+		firstPixel := bytes.Clone(pic.frames[0].Pix[:4])
+		runtime.GC()
+		if !bytes.Equal(pic.frames[0].Pix[:4], firstPixel) {
+			t.Fatal("first frame lost its pixels")
+		}
+	}
+}
+
+func TestImageRefitPreservesAnimationPlayback(t *testing.T) {
+	first, err := newWICPicture(2, 2, 3, driver.Size{Width: 8, Height: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := newWICPicture(4, 4, 3, first.size)
+	if err != nil {
+		first.free()
+		t.Fatal(err)
+	}
+	for i := range first.frames {
+		first.frames[i].Delay = 50 * time.Millisecond
+		replacement.frames[i].Delay = 50 * time.Millisecond
+	}
+	v := &view{source: imageSlot{pic: first.hold()}}
+	slot := &v.source
+	defer slot.reset(driver.ImageSource{})
+	w := &window{}
+	w.fullRate.Store(true)
+	w.play(v, slot)
+	start := slot.start
+	slot.frame = 2
+	slot.refit(replacement)
+	if first.native != 0 || slot.pic != replacement || slot.frame != 2 || !slot.playing || slot.start != start {
+		t.Fatal("refit lost playback state or retained the old native pixels")
+	}
+	if len(w.frames) != 1 || !w.frames[0](start.Add(110*time.Millisecond)) || slot.frame != 2 {
+		t.Fatal("refit stopped the existing frame-clock callback")
+	}
+	replacement.frames[2].Pix[3] = 255
+	runtime.GC()
+	if slot.pic.frames[2].Pix[3] != 255 {
+		t.Fatal("refitted frame lost its native pixels")
+	}
+}
+
+func TestWICWebPAnimationBlendingAndDisposal(t *testing.T) {
+	var data []byte
+	data = append(data, "RIFF\x00\x00\x00\x00WEBP"...)
+	chunk := func(name string, payload []byte) {
+		var header [8]byte
+		copy(header[:4], name)
+		binary.LittleEndian.PutUint32(header[4:], uint32(len(payload)))
+		data = append(data, header[:]...)
+		data = append(data, payload...)
+		if len(payload)&1 != 0 {
+			data = append(data, 0)
+		}
+	}
+	header := make([]byte, 10)
+	header[0], header[4], header[7] = 0x12, 15, 15
+	chunk("VP8X", header)
+	chunk("ANIM", []byte{0, 0, 0, 0, 3, 0})
+	for i, flags := range []byte{1, 0, 0, 2} {
+		local := make([]byte, 16)
+		local[6], local[9], local[12], local[15] = 1, 1, 40, flags
+		name := "red-2x2.webp"
+		if i > 0 {
+			name = "blue-half-2x2.webp"
+			local[0], local[3] = 1, 1
+		}
+		still := readWebPFixture(t, name)
+		chunk("ANMF", append(local, still[12:]...))
+	}
+	local := make([]byte, 16)
+	local[6], local[9], local[12], local[15] = 15, 15, 40, 2
+	green := readWebPFixture(t, "green-half-lossy-16x16.webp")
+	chunk("ANMF", append(local, green[12:]...))
+	binary.LittleEndian.PutUint32(data[4:], uint32(len(data)-8))
+	want, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pic, err := decodeWIC(t.Context(), data, imageDecodeRequest{})
+	if err != nil {
+		if errHR(err) != wicComponentNotFound {
+			t.Fatal(err)
+		}
+		t.Skipf("WIC WebP codec unavailable: %v", err)
+	}
+	defer pic.free()
+	if pic.native == 0 || pic.plays != 3 || len(pic.frames) != 5 {
+		t.Fatal("animation lost its native frames or loop count")
+	}
+	for i, frame := range pic.frames {
+		if frame.Delay != want.Frames[i].Delay {
+			t.Fatalf("frame %d differs in delay", i)
+		}
+		tolerance := 0
+		if i == 4 {
+			tolerance = 2
+		}
+		for j, got := range frame.Pix {
+			if difference := int(got) - int(want.Frames[i].Pix[j]); difference < -tolerance || difference > tolerance {
+				t.Fatalf("frame %d byte %d differs in blending, disposal or decoded color", i, j)
+			}
+		}
 	}
 }

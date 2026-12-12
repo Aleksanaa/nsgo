@@ -2,10 +2,9 @@
 
 package windows
 
-// PNG, JPEG, GIF and static WebP decode through WIC into native memory,
-// falling back to imagedecode, which also handles animated WebP, APNG
-// and SVG. An SVG is drawn oversampled so it stays sharp however its
-// view scales it.
+// PNG, JPEG, GIF and WebP decode through WIC into native memory,
+// falling back to imagedecode, which also handles APNG and SVG.
+// An SVG is drawn oversampled so it stays sharp however its view scales it.
 // An animated GIF or WebP plays its frames on the frame clock with their
 // delays and loop count, each view on its own; tinted, it shows its first
 // frame, as NSH's does.
@@ -319,7 +318,8 @@ func decodeRequestedImage(ctx context.Context, data []byte, request imageDecodeR
 		return nil, err
 	}
 	defer done()
-	if wicStill(data) || imagedecode.Sniff(data) == imagedecode.GIF {
+	format := imagedecode.Sniff(data)
+	if wicStill(data) || format == imagedecode.GIF || format == imagedecode.WebP {
 		if pic, err := decodeWIC(ctx, data, request); err == nil {
 			return pic, nil
 		}
@@ -343,8 +343,9 @@ func (w *window) play(v *view, s *imageSlot) {
 		return
 	}
 	s.frame, s.start, s.playing = 0, time.Now(), true
+	start := s.start
 	w.onFrame(func(now time.Time) bool {
-		if s.pic != pic || v.deleted || !s.playing {
+		if s.start != start || v.deleted || !s.playing {
 			return false
 		}
 		if s == &v.placeholder && v.source.pic != nil {
@@ -358,7 +359,7 @@ func (w *window) play(v *view, s *imageSlot) {
 			w.redrawView(v)
 			return false
 		}
-		frame, more := pic.frameAt(now.Sub(s.start))
+		frame, more := s.pic.frameAt(now.Sub(start))
 		if frame != s.frame {
 			s.frame = frame
 			w.redrawView(v)

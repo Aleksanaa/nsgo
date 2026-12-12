@@ -126,9 +126,11 @@ Every native backend loads `http(s)` images through `imageload`, which keeps the
 | --- | --- | --- |
 | Apple | ImageIO, at the view's pixel size; GIF, WebP and APNG frames play as a discrete keyframe animation of the layer's contents | `imagedecode`, its shorter side as long as the view's longer side in pixels |
 | Web | `<img>` | `<img>` from an `image/svg+xml` blob |
-| Windows | WIC for JPEG, static PNG, GIF and static WebP when a system codec is available, with `imagedecode` as fallback and for animated WebP and APNG, frames on the backend's frame clock | `imagedecode`, 4 pixels per point, at most 2048 a side |
-| Linux | `imagedecode`; frames on the backend's frame clock | `imagedecode`, 4 pixels per point, at most 2048 a side |
+| Windows | WIC for JPEG, static PNG, GIF and WebP when a system codec is available, with `imagedecode` as fallback and for APNG, frames on the backend's frame clock | `imagedecode`, 4 pixels per point, at most 2048 a side |
+| Linux | glycin where its loader reads the format, with `imagedecode` as fallback, native-memory frames sized for the image view and played on the backend's frame clock | `imagedecode`, 4 pixels per point, at most 2048 a side |
 | Android | `ImageDecoder`, with `AnimatedImageDrawable` for animations | Rasterized by `imagedecode` in the Go process at the view's size when it loads, and sent as a bitmap |
+
+Windows composes animated WebP from its static frame payloads decoded by WIC, preserving each frame's placement, blend, disposal, delay and loop count. GIF and WebP canvases, temporary pixels and retained frames live in native memory. Image views shrink each composited frame to their requested pixel size before applying the 600-frame and 48 MiB retention limits, and a resize replaces the frames while preserving playback time. Canvas and shader sources keep source-pixel sizing. The shared WebP parser supplies both WIC and the Go decoder, including `Still`'s first frame on its complete canvas.
 
 ## SVG drawing
 

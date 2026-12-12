@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 )
 
@@ -151,5 +152,25 @@ func TestWICGIFRejectsOversizedCanvas(t *testing.T) {
 	pic, err := decodeWIC(context.Background(), data, imageDecodeRequest{})
 	if pic != nil || !errors.Is(err, imagedecode.ErrTooLarge) {
 		t.Fatalf("oversized GIF = %v, %v", pic, err)
+	}
+}
+
+func TestWICGIFAnimationViewSize(t *testing.T) {
+	pal := color.Palette{color.Black, color.White}
+	animation := &gif.GIF{LoopCount: 2}
+	for i := range 3 {
+		frame := image.NewPaletted(image.Rect(0, 0, 32, 32), pal)
+		frame.Pix[i] = 1
+		animation.Image = append(animation.Image, frame)
+		animation.Delay = append(animation.Delay, 5)
+	}
+	data := wicGIFTestData(t, animation)
+	pic, err := decodeRequestedImage(t.Context(), data, imageDecodeRequest{view: driver.Size{Width: 8, Height: 8}, scale: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pic.free()
+	if pic.native == 0 || pic.width != 8 || pic.height != 8 || len(pic.frames) != 3 || pic.size != (driver.Size{Width: 32, Height: 32}) {
+		t.Fatalf("GIF = %dx%d, native=%#x, frames=%d, size=%+v", pic.width, pic.height, pic.native, len(pic.frames), pic.size)
 	}
 }
