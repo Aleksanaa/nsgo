@@ -219,3 +219,32 @@ func TestPreviewStaysWithSourcesModalAndInheritsItsContext(t *testing.T) {
 	}
 	finger.Cancel()
 }
+
+func TestPreviewStaysAboveOverlaysTheDragOpens(t *testing.T) {
+	var menu *core.Signal[bool]
+	app := start(t, func(cx *core.Scope) core.Node {
+		menu = core.NewSignal(cx, false)
+		return dragdrop.Area{Children: []core.Node{
+			dragdrop.Source{View: core.View{TestID: "source", Style: core.Style{Width: core.Pt(80), Height: core.Pt(80)}}, Data: func() any { return 1 },
+				Preview: func(any) core.Node { return core.Text{TestID: "preview", Content: "Dragged"} },
+				OnStart: func(any) { menu.Set(true) }},
+			core.Show{When: menu.Get, Then: func(*core.Scope) core.Node {
+				return core.Overlay{Children: []core.Node{core.View{TestID: "menu", Style: core.Style{Width: core.Pt(200), Height: core.Pt(200)}}}}
+			}},
+		}}
+	})
+	finger := app.Touch("source", core.Point{X: 20, Y: 20})
+	finger.Move(core.Point{X: 40, Y: 30})
+	// hosted is the view's place among the views its root hosts.
+	hosted := func(id string) int {
+		v := app.Find(id)
+		for v.Parent.Parent != nil {
+			v = v.Parent
+		}
+		return slices.Index(v.Parent.Children, v)
+	}
+	if p, m := hosted("preview"), hosted("menu"); p < m {
+		t.Fatalf("preview hosted at %d below the menu the drag opened at %d", p, m)
+	}
+	finger.Cancel()
+}

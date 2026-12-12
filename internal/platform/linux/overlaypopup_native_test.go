@@ -114,3 +114,64 @@ func TestOverlayShowsPastItsWindow(t *testing.T) {
 		}
 	}
 }
+
+// TestPopupDrawsTopmostOverlayAboveIt opens a menu past its window, then a
+// Topmost overlay in the window over it, as a drag's preview: the menu's
+// popover draws that overlay over its own while it shows, and lets go of it
+// as it goes.
+func TestPopupDrawsTopmostOverlayAboveIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	var top *core.Signal[bool]
+	var root *core.Scope
+	ready := make(chan struct{})
+	app := func(cx *core.Scope) core.Node {
+		top, root = core.NewSignal(cx, false), cx
+		close(ready)
+		var trigger core.Ref
+		return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(200), Background: driver.RGB(0xffffff)}, Children: []core.Node{
+			core.View{Ref: &trigger, Style: core.Style{Position: core.Absolute, Left: core.Pt(20), Top: core.Pt(20),
+				Width: core.Pt(80), Height: core.Pt(30), Background: driver.RGB(0xcccccc)}},
+			core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart,
+				Style: core.Style{Width: core.Pt(120), Height: core.Pt(100), Background: driver.RGB(0x2244aa)}},
+			core.Show{When: top.Get, Then: func(*core.Scope) core.Node {
+				return core.Overlay{Topmost: true, PointerEvents: core.PointerEventsNone,
+					Style: core.Style{Position: core.Absolute, Left: core.Pt(40), Top: core.Pt(70), Width: core.Pt(32), Height: core.Pt(32), Background: driver.RGB(0xaa2244)}}
+			}},
+		}}
+	}
+	w := startTestWindow(t, app, Options{Title: "nsgo-popup-topmost", Width: 300, Height: 200})
+	<-ready
+
+	// wait polls the menu's popover until cond holds of it.
+	wait := func(what string, cond func(p *overlayPopup) bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			ok := false
+			w.onLoop(t, func() {
+				if !popupsEnabled(w.surface) {
+					ok = true
+					return
+				}
+				ok = len(w.overlayPopups) == 1 && cond(w.overlayPopups[0])
+			})
+			if ok {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+		}
+	}
+	wait("the menu showed no popover", func(p *overlayPopup) bool { return p.node != 0 })
+	var composited bool
+	w.onLoop(t, func() { composited = popupsEnabled(w.surface) })
+	if !composited {
+		t.Skip("no compositor: overlays stay in the window")
+	}
+	root.Post(func() { top.Set(true) })
+	wait("the popover did not draw the Topmost overlay over the menu", func(p *overlayPopup) bool { return len(p.above) == 1 })
+	root.Post(func() { top.Set(false) })
+	wait("the popover kept the Topmost overlay after it went", func(p *overlayPopup) bool { return len(p.above) == 0 })
+}

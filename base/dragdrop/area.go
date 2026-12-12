@@ -55,6 +55,7 @@ func (p Area) Render(cx *core.Scope) core.Node {
 
 // preview is mounted under its source, so it inherits that source's contexts
 // and stays in its modal or confined frame rather than appearing below it.
+// It is Topmost there, above a menu or popover the drag opens on its way.
 func (a *area) preview(source *source) core.Node {
 	return core.Dynamic(func(*core.Scope) core.Node {
 		s := a.current.Get()
@@ -65,7 +66,7 @@ func (a *area) preview(source *source) core.Node {
 		if source.p.Preview != nil {
 			preview = source.p.Preview(s.data)
 		}
-		return core.Overlay{PointerEvents: core.PointerEventsNone, OnCancel: func() { a.finish(false) }, StyleFunc: func() core.Style {
+		return core.Overlay{Topmost: true, PointerEvents: core.PointerEventsNone, OnCancel: func() { a.finish(false) }, StyleFunc: func() core.Style {
 			at := a.point.Get()
 			return core.Style{Position: core.Absolute, Left: core.Pt(at.X + 8), Top: core.Pt(at.Y + 8)}
 		}, Children: []core.Node{core.View{AccessibilityElementsHidden: func() bool { return true }, Children: []core.Node{preview}}}}

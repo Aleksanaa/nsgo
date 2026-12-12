@@ -695,6 +695,7 @@ var (
 	gskTextNodeNew                  func(uintptr, uintptr, *gdkRGBA, *graphenePoint) uintptr
 	gskRenderNodeDraw               func(uintptr, uintptr)
 	gskRenderNodeUnref              func(uintptr)
+	gskRenderNodeRef                func(uintptr) uintptr
 	gskTransformTranslate           func(uintptr, *graphenePoint) uintptr
 	gtkEventControllerLegacyNew     func() uintptr
 	gdkEventGetEventType            func(uintptr) int32
@@ -757,6 +758,7 @@ func bindWidget() {
 	bindSyscall(&gskTextNodeNew, gtkLib, "gsk_text_node_new")
 	bindSyscall(&gskRenderNodeDraw, gtkLib, "gsk_render_node_draw")
 	bindSyscall(&gskRenderNodeUnref, gtkLib, "gsk_render_node_unref")
+	bindSyscall(&gskRenderNodeRef, gtkLib, "gsk_render_node_ref")
 	bindSyscall(&gskTransformTranslate, gtkLib, "gsk_transform_translate")
 	gtk(&gtkEventControllerLegacyNew, "gtk_event_controller_legacy_new")
 	gtk(&gdkEventGetEventType, "gdk_event_get_event_type")

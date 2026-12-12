@@ -116,6 +116,10 @@ type overlayPopup struct {
 	// popover is the popup and painter what it shows, the render node of
 	// the overlay its root view recorded (node).
 	popover, painter, node uintptr
+	// above are the render nodes of the Topmost overlays the window shows
+	// after this one, as a drag's preview: the popup draws them over its
+	// overlay where they cross it, as the window would.
+	above []uintptr
 	// offset is where the root view's origin is in the painter, and size
 	// the painter's.
 	offX, offY    float32
@@ -265,6 +269,7 @@ func (p *overlayPopup) close() {
 		gskRenderNodeUnref(p.node)
 		p.node = 0
 	}
+	p.dropAbove()
 	if root := w.view(w.root); root != nil && root.widget != 0 {
 		gtkWidgetQueueDraw(root.widget)
 	}
@@ -589,8 +594,9 @@ func (p *overlayPopup) placed(surface uintptr) {
 }
 
 // captureOverlay records overlay c's render node aside for its popup instead of
-// drawing it into its root view v, and reports whether it did.
-func (w *window) captureOverlay(v *view, c uintptr) bool {
+// drawing it into its root view v, and reports whether it did. A Topmost
+// overlay the window shows after a popup's goes to that popup too.
+func (w *window) captureOverlay(v *view, c, snap uintptr) bool {
 	if len(w.overlayPopups) == 0 || v.id != w.root {
 		return false
 	}
@@ -601,7 +607,7 @@ func (w *window) captureOverlay(v *view, c uintptr) bool {
 		}
 	}
 	if p == nil {
-		return false
+		return w.shareTopmost(v, c, snap)
 	}
 	aside := gtkSnapshotNew()
 	gtkWidgetSnapshotChild(v.widget, c, aside)
@@ -609,8 +615,52 @@ func (w *window) captureOverlay(v *view, c uintptr) bool {
 		gskRenderNodeUnref(p.node)
 	}
 	p.node = gtkSnapshotFreeToNode(aside)
+	// The root view draws its children in order, this overlay before
+	// those above it, which shareTopmost hands over again.
+	p.dropAbove()
 	gtkWidgetQueueDraw(p.painter)
 	return true
+}
+
+// shareTopmost draws root view v's child c, when it is a Topmost overlay
+// shown in the window, into snap and into the popups of the overlays before
+// it, and reports whether it did.
+func (w *window) shareTopmost(v *view, c, snap uintptr) bool {
+	r, ok := lookupWidget(c)
+	if !ok || r.v == nil || !r.v.props.Topmost {
+		return false
+	}
+	at := slices.Index(v.children, r.v)
+	var below []*overlayPopup
+	for _, p := range w.overlayPopups {
+		if i := slices.Index(v.children, p.v); i >= 0 && i < at {
+			below = append(below, p)
+		}
+	}
+	if len(below) == 0 {
+		return false
+	}
+	aside := gtkSnapshotNew()
+	gtkWidgetSnapshotChild(v.widget, c, aside)
+	node := gtkSnapshotFreeToNode(aside)
+	if node == 0 {
+		return true
+	}
+	gtkSnapshotAppendNode(snap, node)
+	for _, p := range below {
+		p.above = append(p.above, gskRenderNodeRef(node))
+		gtkWidgetQueueDraw(p.painter)
+	}
+	gskRenderNodeUnref(node)
+	return true
+}
+
+// dropAbove lets go of the Topmost overlays p drew over its own.
+func (p *overlayPopup) dropAbove() {
+	for _, n := range p.above {
+		gskRenderNodeUnref(n)
+	}
+	p.above = p.above[:0]
 }
 
 // popupAt returns where event happened in the root view when it happened
@@ -692,6 +742,9 @@ func painterSnapshotCallback(widget, snapshot uintptr) {
 	gtkSnapshotSave(snapshot)
 	gtkSnapshotTranslate(snapshot, &graphenePoint{p.offX, p.offY})
 	gtkSnapshotAppendNode(snapshot, p.node)
+	for _, n := range p.above {
+		gtkSnapshotAppendNode(snapshot, n)
+	}
 	gtkSnapshotRestore(snapshot)
 }
 
