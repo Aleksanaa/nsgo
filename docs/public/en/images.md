@@ -23,6 +23,8 @@ core.Image{
 - Give the image a size, or a size in its source: without one it is 0 by 0.
 - GIF, WebP and APNG animations play by default; set `Still: true` to decode only the first frame without playing frame animations. SVGs stay sharp at any size.
 
+On Windows, `core.Image` and `cx.ImageSize` also read BMP, TIFF and ICO. They use the first TIFF page or the first image listed in an ICO file.
+
 ## Resources
 
 Files under `resources/` ship with the app. Load one with `asset:`; `Scales` picks `@2x` and `@3x` files for the screen:

@@ -12,6 +12,8 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 
@@ -95,6 +97,60 @@ func TestWICJPEG(t *testing.T) {
 	pixel := pic.frames[0].Pix[:4]
 	if pixel[0] > 2 || pixel[1] > 2 || pixel[2] < 253 || pixel[3] != 255 {
 		t.Fatalf("JPEG pixel = %v, want opaque red", pixel)
+	}
+}
+
+func TestWICBuiltInBitmapFormats(t *testing.T) {
+	// The second TIFF page and ICO entry differ in both size and color.
+
+	for _, test := range []struct {
+		file  string
+		size  driver.Size
+		pixel []byte
+	}{
+		{"red-4x2.bmp", driver.Size{Width: 4, Height: 2}, []byte{0, 0, 255, 255}},
+		{"red-green.tiff", driver.Size{Width: 4, Height: 2}, []byte{0, 0, 255, 255}},
+		{"blue-green.ico", driver.Size{Width: 16, Height: 16}, []byte{128, 0, 0, 128}},
+	} {
+		t.Run(test.file, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("testdata", test.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if size, err := wicImageSize(data); err != nil || size != test.size {
+				t.Fatalf("ImageSize = %+v, %v; want %+v", size, err, test.size)
+			}
+			for _, request := range []imageDecodeRequest{{}, {limit: 2, still: true}} {
+				pic, err := decodeRequestedImage(t.Context(), data, request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(pic.free)
+				width, height := request.size(int(test.size.Width), int(test.size.Height))
+				if pic.native == 0 || pic.width != width || pic.height != height || pic.size != test.size || len(pic.frames) != 1 {
+					t.Fatalf("picture = %dx%d, native=%#x, size=%+v, frames=%d", pic.width, pic.height, pic.native, pic.size, len(pic.frames))
+				}
+				if got := pic.frames[0].Pix[:4]; !bytes.Equal(got, test.pixel) {
+					t.Fatalf("first frame premultiplied BGRA = %v; want %v", got, test.pixel)
+				}
+			}
+		})
+	}
+}
+
+func TestWICRejectsTruncatedBuiltInBitmaps(t *testing.T) {
+	for _, header := range []string{"BM000000000000", "II\x2a\x00\x08\x00\x00\x00", "MM\x00\x2a\x00\x00\x00\x08", "\x00\x00\x01\x00\x01\x00"} {
+		data := []byte(header)
+		if !wicAdditionalBitmap(data) {
+			t.Fatalf("header %x skipped WIC", data)
+		}
+		if _, err := wicImageSize(data); err == nil {
+			t.Fatalf("ImageSize accepted incomplete image %x", data)
+		}
+		if pic, err := decodeImage(t.Context(), data, false); err == nil {
+			pic.free()
+			t.Fatalf("decode accepted incomplete image %x", data)
+		}
 	}
 }
 

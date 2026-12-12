@@ -2,8 +2,8 @@
 
 package windows
 
-// PNG, JPEG, GIF and WebP decode through WIC into native memory,
-// falling back to imagedecode, which also handles APNG and SVG.
+// WIC decodes raster images into native memory. The shared Go decoder
+// handles APNG, SVG and formats with a Go fallback.
 // An SVG is drawn oversampled so it stays sharp however its view scales it.
 // An animated GIF or WebP plays its frames on the frame clock with their
 // delays and loop count, each view on its own; tinted, it shows its first
@@ -319,6 +319,9 @@ func decodeRequestedImage(ctx context.Context, data []byte, request imageDecodeR
 	}
 	defer done()
 	format := imagedecode.Sniff(data)
+	if format == imagedecode.Unknown && wicAdditionalBitmap(data) {
+		return decodeWIC(ctx, data, request)
+	}
 	if wicStill(data) || format == imagedecode.GIF || (format == imagedecode.WebP && wicMayDecodeWebP()) {
 		if pic, err := decodeWIC(ctx, data, request); err == nil {
 			return pic, nil
@@ -685,7 +688,7 @@ func natural(s *imageSlot) driver.Size {
 // imageInfo answers an ItemImageInfo off the window thread.
 func (w *window) imageInfo(it *driver.MountItem) {
 	item := *it
-	go func() { w.engine.Dispatch(imageload.Info(&item, imagedecode.Size)) }()
+	go func() { w.engine.Dispatch(imageload.Info(&item, wicImageSize)) }()
 }
 
 // density returns the N of a "name@Nx.png" URI, else 1.

@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -56,6 +57,13 @@ func wicStill(data []byte) bool {
 		}
 	}
 	return false
+}
+
+// wicAdditionalBitmap recognizes BMP, classic TIFF and ICO by signature.
+func wicAdditionalBitmap(data []byte) bool {
+	return len(data) >= 14 && bytes.HasPrefix(data, []byte("BM")) ||
+		len(data) >= 8 && (bytes.HasPrefix(data, []byte("II\x2a\x00")) || bytes.HasPrefix(data, []byte("MM\x00\x2a"))) ||
+		len(data) >= 6 && bytes.HasPrefix(data, []byte("\x00\x00\x01\x00")) && binary.LittleEndian.Uint16(data[4:]) != 0
 }
 
 // decodeWIC completes the pipeline on one COM thread. Only owned pixels
@@ -116,35 +124,95 @@ func openWICFactory() (*comObject, func(), error) {
 	return factory, closeFactory, nil
 }
 
-func decodeWICBitmap(ctx context.Context, factory *comObject, data []byte, request imageDecodeRequest) (*picture, error) {
+// openWICDecoder keeps the bytes backing its stream alive until close runs.
+func openWICDecoder(factory *comObject, data []byte) (*comObject, func(), error) {
+	if len(data) == 0 || uint64(len(data)) > uint64(^uint32(0)) {
+		return nil, nil, imagedecode.ErrFormat
+	}
 	var stream *comObject
 	if hr := factory.call(wicCreateStream, uintptr(unsafe.Pointer(&stream))); failed(hr) {
-		return nil, hresultError("windows: create image stream", hr)
-	}
-	// The memory stream borrows data until every decoder reference is released.
-	defer runtime.KeepAlive(data)
-	defer stream.release()
-	if hr := stream.call(wicStreamFromMemory, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data))); failed(hr) {
-		return nil, hresultError("windows: open image stream", hr)
+		return nil, nil, hresultError("windows: create image stream", hr)
 	}
 	var decoder *comObject
+	closeDecoder := func() {
+		decoder.release()
+		stream.release()
+		runtime.KeepAlive(data)
+	}
+	if hr := stream.call(wicStreamFromMemory, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data))); failed(hr) {
+		closeDecoder()
+		return nil, nil, hresultError("windows: open image stream", hr)
+	}
 	if hr := factory.call(wicCreateDecoderFromStream, stream.ptr(), 0, 0, uintptr(unsafe.Pointer(&decoder))); failed(hr) {
-		return nil, hresultError("windows: create image decoder", hr)
+		closeDecoder()
+		return nil, nil, hresultError("windows: create image decoder", hr)
 	}
-	defer decoder.release()
-	if imagedecode.Sniff(data) == imagedecode.GIF {
-		return decodeWICGIF(ctx, decoder, data, request)
-	}
+	return decoder, closeDecoder, nil
+}
+
+// wicFirstFrame selects the first TIFF page or first ICO entry consistently
+// for both display and size queries, regardless of the view's size.
+func wicFirstFrame(decoder *comObject) (*comObject, error) {
 	var frame *comObject
 	if hr := decoder.call(wicDecoderFrame, 0, uintptr(unsafe.Pointer(&frame))); failed(hr) {
 		return nil, hresultError("windows: read image frame", hr)
 	}
-	defer frame.release()
+	return frame, nil
+}
+
+func wicFrameSize(frame *comObject) (uint32, uint32, error) {
 	var width, height uint32
 	if hr := frame.call(wicSourceSize, uintptr(unsafe.Pointer(&width)), uintptr(unsafe.Pointer(&height))); failed(hr) {
-		return nil, hresultError("windows: read image size", hr)
+		return 0, 0, hresultError("windows: read image size", hr)
 	}
-	if width == 0 || height == 0 || uint64(width)*uint64(height) > imagedecode.MaxBitmapPixels {
+	if width == 0 || height == 0 {
+		return 0, 0, imagedecode.ErrFormat
+	}
+	return width, height, nil
+}
+
+func wicImageSize(data []byte) (driver.Size, error) {
+	if !wicAdditionalBitmap(data) {
+		return imagedecode.Size(data)
+	}
+	factory, closeFactory, err := openWICFactory()
+	if err != nil {
+		return driver.Size{}, err
+	}
+	defer closeFactory()
+	decoder, closeDecoder, err := openWICDecoder(factory, data)
+	if err != nil {
+		return driver.Size{}, err
+	}
+	defer closeDecoder()
+	frame, err := wicFirstFrame(decoder)
+	if err != nil {
+		return driver.Size{}, err
+	}
+	defer frame.release()
+	width, height, err := wicFrameSize(frame)
+	return driver.Size{Width: driver.Points(width), Height: driver.Points(height)}, err
+}
+
+func decodeWICBitmap(ctx context.Context, factory *comObject, data []byte, request imageDecodeRequest) (*picture, error) {
+	decoder, closeDecoder, err := openWICDecoder(factory, data)
+	if err != nil {
+		return nil, err
+	}
+	defer closeDecoder()
+	if imagedecode.Sniff(data) == imagedecode.GIF {
+		return decodeWICGIF(ctx, decoder, data, request)
+	}
+	frame, err := wicFirstFrame(decoder)
+	if err != nil {
+		return nil, err
+	}
+	defer frame.release()
+	width, height, err := wicFrameSize(frame)
+	if err != nil {
+		return nil, err
+	}
+	if uint64(width)*uint64(height) > imagedecode.MaxBitmapPixels {
 		return nil, imagedecode.ErrTooLarge
 	}
 	var source *comObject

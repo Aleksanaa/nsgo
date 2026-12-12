@@ -23,6 +23,8 @@ core.Image{
 - 给图片设置尺寸，或在来源中给出尺寸：都没有时它是 0×0。
 - GIF 和 WebP 动画会播放；SVG 在任何尺寸下都清晰。
 
+在 Windows 上，`core.Image` 和 `cx.ImageSize` 也支持 BMP、TIFF 和 ICO。TIFF 取第一页，ICO 取文件中列出的第一张图。
+
 ## 资源
 
 `resources/` 下的文件随应用发布。用 `asset:` 加载；`Scales` 按屏幕选择 `@2x` 和 `@3x` 文件：
