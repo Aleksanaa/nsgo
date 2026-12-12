@@ -790,7 +790,12 @@ func (s *imageSlot) textureOf() uintptr {
 	bindNativeBytes()
 	row := 4 * p.width
 	var bytes uintptr
-	if nat := d.native; nat != nil && i < len(nat.bytes) && !nat.freed.Load() {
+	if nat := d.native; nat != nil {
+		// The pixels live in nat alone: once freed, p.pix points at memory
+		// that is no longer the picture's.
+		if i >= len(nat.bytes) || nat.freed.Load() {
+			return 0
+		}
 		bytes = glyGBytesRef(nat.bytes[i])
 	} else {
 		pix := p.pix

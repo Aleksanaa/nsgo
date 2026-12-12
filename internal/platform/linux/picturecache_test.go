@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 )
 
 func TestPictureCacheSharesDecodesAndEvictsOnlyUnshownOnes(t *testing.T) {
@@ -59,5 +60,31 @@ func TestPictureCacheSharesDecodesAndEvictsOnlyUnshownOnes(t *testing.T) {
 	pictures.evict(0)
 	if pictures.get(key) != nil || !native.freed.Load() {
 		t.Fatal("eviction kept, or did not free, a decode no view shows")
+	}
+}
+
+// A decode larger than the cache's budget, or one put while views show
+// decodes filling it, is still the decode its view is about to show:
+// put must not free it before handing it over.
+func TestPictureCachePutKeepsTheDecodeItHandsOver(t *testing.T) {
+	saved := pictures
+	pictures = &pictureCache{entries: map[pictureKey]*pictureEntry{}}
+	defer func() { pictures = saved }()
+
+	key, _ := pictureCacheKey(driver.ImageSource{Data: []byte("sticker")}, decodeRequest{})
+	native := &nativePixels{}
+	// An animation whose frames together take more than the budget.
+	frames := int(pictureCacheBytes/(64*64*4)) + 1
+	decoded := &picture{width: 64, height: 64, frames: make([]imagedecode.Frame, frames)}
+	decoded.own(native)
+	var s imageSlot
+	s.setPicture(pictures.put(key, decoded))
+	if native.freed.Load() {
+		t.Fatal("put freed the pixels of the decode it handed to a view")
+	}
+	s.reset(driver.ImageSource{})
+	pictures.evict(pictureCacheBytes)
+	if !native.freed.Load() {
+		t.Fatal("an over-budget decode no view shows stayed")
 	}
 }

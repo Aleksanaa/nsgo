@@ -148,10 +148,14 @@ func (c *pictureCache) put(key pictureKey, pic *picture) *picture {
 	}
 	pic.data.cached = true
 	e := &pictureEntry{key: key, pic: pic, bytes: pictureBytes(pic)}
+	// Make room before keeping pic: no view holds it yet, so evicting after
+	// would free the pixels of the decode handed back below, one over the
+	// budget or put while shown decodes fill it, and its view would draw
+	// freed memory. It stays, over the budget, until no view shows it.
+	c.evict(pictureCacheBytes - e.bytes)
 	e.elem = c.order.PushFront(e)
 	c.entries[key] = e
 	c.bytes += e.bytes
-	c.evict(pictureCacheBytes)
 	p := *pic
 	return &p
 }
