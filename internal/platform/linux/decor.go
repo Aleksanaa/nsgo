@@ -224,7 +224,7 @@ func (sh *shape) pushClip(snap uintptr) {
 		gtkSnapshotPushRoundedClip(snap, &sh.rect)
 		return
 	}
-	gtkSnapshotPushFill(snap, sh.cachedPath(0), fillWinding)
+	pushFillClip(snap, sh.cachedPath(0), &sh.rect.bounds)
 }
 
 // pushClipPadding clips what follows to the box's padding box, inside the border of s, with its inner corners (driver.ViewStyle.ClipBox), until a pop.
@@ -253,7 +253,7 @@ func (sh *shape) pushClipPadding(snap uintptr, s *driver.ViewStyle) {
 		p = gskPath(driver.EllipticRect(nil, x, y, w, h, inner, true, false))
 		continuousPaths.put(key, p, gskPathUnref)
 	}
-	gtkSnapshotPushFill(snap, p, fillWinding)
+	pushFillClip(snap, p, &grapheneRect{float32(x), float32(y), float32(w), float32(h)})
 }
 
 // fill paints c inside the box.
@@ -387,4 +387,14 @@ func facingAway(m driver.Matrix3D) bool {
 	x1, y1 := m.Apply(1, 0)
 	x2, y2 := m.Apply(0, 1)
 	return (x1-x0)*(y2-y0)-(y1-y0)*(x2-x0) < 0
+}
+
+// pushFillClip clips what follows to path, whose box is bounds, until a pop.
+// GSK bounds a fill node by its child, and when it diffs two frames it keeps
+// only the damage inside the old node's bounds: content that grows past what
+// the clip held last frame would stay unpainted on screen. A clear color node
+// over the whole box keeps the fill's bounds the path's own.
+func pushFillClip(snap, path uintptr, bounds *grapheneRect) {
+	gtkSnapshotPushFill(snap, path, fillWinding)
+	gtkSnapshotAppendColor(snap, &gdkRGBA{}, bounds)
 }
