@@ -18,6 +18,25 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+func TestWICDecoderRegistration(t *testing.T) {
+	factory, closeFactory, err := openWICFactory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFactory()
+	for _, test := range []struct {
+		mime string
+		want bool
+	}{
+		{"image/png", true},
+		{"image/x-nsgo-test-no-decoder", false},
+	} {
+		if got, err := wicHasDecoder(factory, test.mime); got != test.want || err != nil {
+			t.Errorf("WIC decoder registration for %s = %v, %v; want %v, nil", test.mime, got, err, test.want)
+		}
+	}
+}
+
 func TestWICPremultipliedPixelsAndOwnership(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 3, 1))
 	img.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 128})

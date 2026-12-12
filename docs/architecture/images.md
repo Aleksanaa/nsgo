@@ -130,6 +130,8 @@ Every native backend loads `http(s)` images through `imageload`, which keeps the
 | Linux | glycin where its loader reads the format, with `imagedecode` as fallback, native-memory frames sized for the image view and played on the backend's frame clock | `imagedecode`, 4 pixels per point, at most 2048 a side |
 | Android | `ImageDecoder`, with `AnimatedImageDrawable` for animations | Rasterized by `imagedecode` in the Go process at the view's size when it loads, and sent as a bitmap |
 
+On the first WebP request, Windows checks whether WIC lists a decoder for `image/webp` and caches the result until restart. If none is registered it uses Go; an enumeration error leaves WIC enabled, and a per-image WIC failure falls back to Go.
+
 Windows composes animated WebP from its static frame payloads decoded by WIC, preserving each frame's placement, blend, disposal, delay and loop count. GIF and WebP canvases, temporary pixels and retained frames live in native memory. Image views shrink each composited frame to their requested pixel size before applying the 600-frame and 48 MiB retention limits, and a resize replaces the frames while preserving playback time. Canvas and shader sources keep source-pixel sizing. The shared WebP parser supplies both WIC and the Go decoder, including `Still`'s first frame on its complete canvas.
 
 ## SVG drawing

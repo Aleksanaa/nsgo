@@ -319,13 +319,13 @@ func decodeRequestedImage(ctx context.Context, data []byte, request imageDecodeR
 	}
 	defer done()
 	format := imagedecode.Sniff(data)
-	if wicStill(data) || format == imagedecode.GIF || format == imagedecode.WebP {
+	if wicStill(data) || format == imagedecode.GIF || (format == imagedecode.WebP && wicMayDecodeWebP()) {
 		if pic, err := decodeWIC(ctx, data, request); err == nil {
 			return pic, nil
 		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA, Still: request.still})
 	if err != nil {

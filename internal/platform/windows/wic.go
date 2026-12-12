@@ -74,23 +74,11 @@ func decodeWIC(ctx context.Context, data []byte, request imageDecodeRequest) (*p
 			return nil, err
 		}
 	}
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	// A RenderDrawing caller can already own an STA apartment.
-	hr, _, _ := coInitializeEx.Call(0, 0)
-	if failed(hr) && hr != rpcEChangedMode {
-		return nil, hresultError("windows: initialize image decoder", hr)
+	factory, closeFactory, err := openWICFactory()
+	if err != nil {
+		return nil, err
 	}
-	if !failed(hr) {
-		defer coUninitialize.Call()
-	}
-
-	var factory *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&wicFactoryClass)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&wicFactoryInterface)), uintptr(unsafe.Pointer(&factory))); failed(hr) {
-		return nil, hresultError("windows: create image factory", hr)
-	}
-	defer factory.release()
+	defer closeFactory()
 	if imagedecode.Sniff(data) == imagedecode.WebP {
 		animation, err := imagedecode.ParseWebPAnimation(data, request.still)
 		if err != nil {
@@ -101,6 +89,31 @@ func decodeWIC(ctx context.Context, data []byte, request imageDecodeRequest) (*p
 		}
 	}
 	return decodeWICBitmap(ctx, factory, data, request)
+}
+
+// openWICFactory keeps its COM apartment on the calling thread until close runs.
+func openWICFactory() (*comObject, func(), error) {
+	runtime.LockOSThread()
+	// A RenderDrawing caller can already own an STA apartment.
+	hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+	if failed(hr) && hr != rpcEChangedMode {
+		runtime.UnlockOSThread()
+		return nil, nil, hresultError("windows: initialize image decoder", hr)
+	}
+	var factory *comObject
+	closeFactory := func() {
+		factory.release()
+		if !failed(hr) {
+			coUninitialize.Call()
+		}
+		runtime.UnlockOSThread()
+	}
+	if result, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&wicFactoryClass)), 0, clsctxInprocServer,
+		uintptr(unsafe.Pointer(&wicFactoryInterface)), uintptr(unsafe.Pointer(&factory))); failed(result) {
+		closeFactory()
+		return nil, nil, hresultError("windows: create image factory", result)
+	}
+	return factory, closeFactory, nil
 }
 
 func decodeWICBitmap(ctx context.Context, factory *comObject, data []byte, request imageDecodeRequest) (*picture, error) {
