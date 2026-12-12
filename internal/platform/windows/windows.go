@@ -3010,18 +3010,34 @@ func (w *window) edgeColor() driver.Color {
 }
 
 // pressOutside reports a press at x, y in the client area to each view
-// that asks for presses outside it and does not contain the point. It
-// does not take the press: the caller handles it as before.
-func (w *window) pressOutside(x, y int32) {
+// that asks for presses outside it and does not contain the point, returning
+// whether any overlay absorbed the press (excluding clicks on its OverlayAnchor).
+func (w *window) pressOutside(x, y int32) bool {
 	at := w.point(x, y)
+	consumed := false
 	for _, v := range w.views {
-		if v == nil || !v.events.Has(driver.EventPressOutside) {
+		if v == nil || v.deleted || !v.events.Has(driver.EventPressOutside) {
+			continue
+		}
+		hidden := false
+		for p := v; p != nil; p = p.parent {
+			if p.style.Hidden {
+				hidden = true
+				break
+			}
+		}
+		if hidden {
 			continue
 		}
 		if _, shown := w.surfaceBounds(v); shown && !(driver.Bounds{Size: v.frame.Size}).Contains(v.surfacePoint(at)) {
+			anchor := v.props.OverlayAnchor
+			if !(anchor.Size.Width > 0 && anchor.Size.Height > 0 && anchor.Contains(at)) {
+				consumed = true
+			}
 			w.engine.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: v.id, Point: at})
 		}
 	}
+	return consumed
 }
 
 // surfaceBounds returns v's frame in the surface, through its ancestors'
@@ -3406,9 +3422,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if message == wmRButtonDown {
 			w.mouseButtonDown(driver.MouseButtonRight, at, w.countButtonClicks(driver.MouseButtonRight, lParam))
 		}
+		outsideConsumed := w.pressOutside(int32(x), int32(y))
 		if message == wmLButtonDown {
 			w.pressFrom = nil
-			if w.pressBar(at) {
+			if outsideConsumed || w.pressBar(at) {
 				return 0
 			}
 		}
@@ -3416,7 +3433,6 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			// A touchscreen's fingers are reported by their pointers (touch.go).
 			w.touch(w.fingers.Down(w.listensTouches(), at))
 		}
-		w.pressOutside(int32(x), int32(y))
 		if message == wmLButtonDown {
 			clicks := w.countClicks(lParam)
 			if !touchMouse() {
