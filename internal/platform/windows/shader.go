@@ -6,6 +6,7 @@ import (
 	"image"
 	"log"
 	"math"
+	"runtime"
 	"slices"
 	"syscall"
 	"unsafe"
@@ -441,6 +442,7 @@ func (sv *shaderView) image(w *window, g *gfx, src driver.ImageSource) *d3dImage
 		return nil
 	}
 	pic := s.pic
+	defer runtime.KeepAlive(pic)
 	desc := texture2DDesc{width: uint32(pic.width), height: uint32(pic.height), mipLevels: 1, arraySize: 1,
 		format: dxgiFormatBGRA, sampleCount: 1, bindFlags: d3dBindShaderResource}
 	pix := pic.frames[0].Pix

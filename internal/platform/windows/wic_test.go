@@ -1,0 +1,121 @@
+//go:build windows && !nsgo_noimagedecode
+
+package windows
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"runtime"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+func TestWICPremultipliedPixelsAndOwnership(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 3, 1))
+	img.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 128})
+	img.SetNRGBA(1, 0, color.NRGBA{B: 255, A: 255})
+	img.SetNRGBA(2, 0, color.NRGBA{G: 255})
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, img); err != nil {
+		t.Fatal(err)
+	}
+	pic, err := decodeImage(context.Background(), encoded.Bytes(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pic.free()
+	if pic.native == 0 || pic.width != 3 || pic.height != 1 {
+		t.Fatalf("WIC picture = %dx%d, native=%#x", pic.width, pic.height, pic.native)
+	}
+	want := []byte{0, 0, 128, 128, 255, 0, 0, 255, 0, 0, 0, 0}
+	if got := pic.frames[0].Pix; !bytes.Equal(got, want) {
+		t.Fatalf("premultiplied BGRA = %v, want %v", got, want)
+	}
+	runtime.GC()
+	if !bytes.Equal(pic.frames[0].Pix, want) {
+		t.Fatal("pixels changed while the picture was held")
+	}
+	first, second := &imageSlot{pic: pic.hold()}, &imageSlot{pic: pic.hold()}
+	first.reset(driver.ImageSource{})
+	if pic.native == 0 || !bytes.Equal(second.pic.frames[0].Pix, want) {
+		t.Fatal("releasing one holder invalidated the other")
+	}
+	second.reset(driver.ImageSource{})
+	if pic.native != 0 || pic.frames != nil {
+		t.Fatal("last holder kept native pixels")
+	}
+}
+
+func TestWICJPEG(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 5, 3))
+	for y := range 3 {
+		for x := range 5 {
+			img.SetRGBA(x, y, color.RGBA{R: 255, A: 255})
+		}
+	}
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, img, &jpeg.Options{Quality: 100}); err != nil {
+		t.Fatal(err)
+	}
+	pic, err := decodeImage(context.Background(), encoded.Bytes(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pic.free()
+	if pic.native == 0 || pic.width != 5 || pic.height != 3 {
+		t.Fatalf("WIC JPEG = %dx%d, native=%#x", pic.width, pic.height, pic.native)
+	}
+	pixel := pic.frames[0].Pix[:4]
+	if pixel[0] > 2 || pixel[1] > 2 || pixel[2] < 253 || pixel[3] != 255 {
+		t.Fatalf("JPEG pixel = %v, want opaque red", pixel)
+	}
+}
+
+func TestWICCancelledAndInvalidInput(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if pic, err := decodeWIC(ctx, nil); pic != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled decode = %v, %v", pic, err)
+	}
+	if pic, err := decodeWIC(context.Background(), []byte("invalid")); pic != nil || err == nil {
+		t.Fatalf("invalid decode = %v, %v", pic, err)
+	}
+}
+
+func TestWICKeepsAPNGOnCompositingDecoder(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	data := encoded.Bytes()
+	if !wicStill(data) {
+		t.Fatal("static PNG skipped WIC")
+	}
+	// The animation control precedes IDAT and may follow arbitrary metadata.
+	var chunk [20]byte
+	binary.BigEndian.PutUint32(chunk[:4], 8)
+	copy(chunk[4:8], "acTL")
+	binary.BigEndian.PutUint32(chunk[8:12], 2)
+	binary.BigEndian.PutUint32(chunk[16:], crc32.ChecksumIEEE(chunk[4:16]))
+	animated := append(bytes.Clone(data[:33]), chunk[:]...)
+	animated = append(animated, data[33:]...)
+	if wicStill(animated) {
+		t.Fatal("APNG selected the static WIC path")
+	}
+	if pic, err := decodeImage(context.Background(), []byte(`<svg width="2" height="1"><rect width="2" height="1" fill="red"/></svg>`), false); err != nil || !pic.svg {
+		t.Fatalf("SVG fallback = %v, %v", pic, err)
+	}
+	for _, bad := range [][]byte{nil, data[:7], data[:16], append(bytes.Clone(data[:8]), 255, 255, 255, 255, 73, 72, 68, 82, 0, 0, 0, 0)} {
+		if wicStill(bad) {
+			t.Fatal("truncated PNG selected WIC")
+		}
+	}
+}

@@ -4,6 +4,7 @@ package windows
 
 import (
 	"math"
+	"runtime"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -82,6 +83,7 @@ func (c *canvasPlayer) atlas(op *driver.DrawOp) {
 			} else if cached := tintedBitmaps[rgbTint]; cached != nil {
 				bmp = cached
 			} else {
+				defer runtime.KeepAlive(s.pic)
 				src := s.pic.frames[0].Pix
 				pix := make([]byte, len(src))
 				driver.TintImagePixels(pix, src, rgbTint, true, true)

@@ -166,6 +166,9 @@ func (r *drawingRenderer) release() {
 	for _, e := range r.offscreens {
 		e.release()
 	}
+	for _, pic := range r.pics {
+		pic.release()
+	}
 }
 
 func (r *drawingRenderer) image(src driver.ImageSource) *imageSlot {
@@ -211,9 +214,9 @@ func (r *drawingRenderer) image(src driver.ImageSource) *imageSlot {
 			r.err = errors.New("windows: cannot render image")
 			return nil
 		}
-		r.pics[srcKey] = pic
+		r.pics[srcKey] = pic.hold()
 	}
-	s := &imageSlot{src: src, pic: pic}
+	s := &imageSlot{src: src, pic: pic.hold()}
 	r.images[slotKey] = s
 	return s
 }

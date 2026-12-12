@@ -32,7 +32,7 @@ func TestCanvasSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := driver.ImageSource{Data: logo}
-	w.canvasImages = map[string]*imageSlot{src.Key(): {src: src, pic: pic}}
+	w.canvasImages = map[string]*imageSlot{src.Key(): {src: src, pic: pic.hold()}}
 	for _, s := range append(canvastest.Samples(w, logo), canvastest.Sampling(w), canvastest.AtlasSampling(w)) {
 		t.Run(s.Name, func(t *testing.T) {
 			img := drawImage(t, g, s.Width, s.Height, func(p *painter) {
@@ -239,7 +239,7 @@ func TestCanvasImageTint(t *testing.T) {
 			switch name {
 			case "encoded":
 				src = encoded
-				w.canvasImages = map[string]*imageSlot{src.Key(): {src: src, pic: pic}}
+				w.canvasImages = map[string]*imageSlot{src.Key(): {src: src, pic: pic.hold()}}
 			case "pixels":
 				src = canvastest.TintPixelsSource()
 			case "offscreen":

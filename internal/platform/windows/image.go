@@ -2,9 +2,9 @@
 
 package windows
 
-// Images decode with imagedecode: PNG, JPEG, GIF, WebP and SVG, an SVG
-// drawn oversampled (4 pixels a point, at most 2048 a side) as NSH's
-// Windows backend draws it, so it stays sharp however its view scales it.
+// Static PNG and JPEG decode through WIC into native memory, falling back
+// to imagedecode, which also handles animation, WebP and SVG. An SVG is
+// drawn oversampled so it stays sharp however its view scales it.
 // An animated GIF or WebP plays its frames on the frame clock with their
 // delays and loop count, each view on its own; tinted, it shows its first
 // frame, as NSH's does.
@@ -12,6 +12,7 @@ package windows
 import (
 	"context"
 	"math"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -32,8 +33,11 @@ type picture struct {
 	frames        []imagedecode.Frame
 	plays         int // how many times an animation plays; 0 for ever
 	// size is its intrinsic size: an SVG's in points, a bitmap's pixels.
-	size driver.Size
-	svg  bool
+	size    driver.Size
+	svg     bool
+	native  uintptr
+	cleanup runtime.Cleanup
+	refs    int
 }
 
 // animated reports whether the picture has frames to play.
@@ -110,6 +114,7 @@ func (s *imageSlot) reset(src driver.ImageSource) {
 	}
 	releaseAll(&s.bitmap, &s.blur, &s.canvasTint)
 	s.releaseShade()
+	s.pic.release()
 	s.pic = nil
 	s.src = src
 	s.frame, s.playing, s.ended = 0, false, false
@@ -125,7 +130,7 @@ func (s *imageSlot) showPixels(src driver.ImageSource) {
 	p := src.Pixels
 	w, h := p.Rect.Dx(), p.Rect.Dy()
 	var pix []byte
-	if s.pic != nil && s.pic.width == w && s.pic.height == h && len(s.pic.frames) == 1 && len(s.pic.frames[0].Pix) == w*h*4 {
+	if s.pic != nil && s.pic.native == 0 && s.pic.width == w && s.pic.height == h && len(s.pic.frames) == 1 && len(s.pic.frames[0].Pix) == w*h*4 {
 		pix = s.pic.frames[0].Pix
 	} else {
 		pix = make([]byte, w*h*4)
@@ -139,6 +144,7 @@ func (s *imageSlot) showPixels(src driver.ImageSource) {
 			dst[0], dst[1], dst[2], dst[3] = src[2], src[1], src[0], src[3]
 		}
 	}
+	s.pic.release()
 	s.pic = &picture{width: w, height: h, frames: []imagedecode.Frame{{Pix: pix}}, size: driver.Size{Width: driver.Points(w), Height: driver.Points(h)}}
 	s.src = src
 	s.frame, s.playing, s.ended = 0, false, false
@@ -238,10 +244,12 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 			}
 		}
 		if ctx.Err() != nil {
+			pic.free()
 			return // replaced or deleted
 		}
 		w.post(func() {
 			if s.load != ld {
+				pic.free()
 				return
 			}
 			s.load = nil
@@ -253,7 +261,7 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 				}
 				return
 			}
-			s.pic = pic
+			s.pic = pic.hold()
 			w.play(v, s)
 			if report {
 				// An SVG's size is its intrinsic one in whole points.
@@ -288,6 +296,14 @@ func decodeImage(ctx context.Context, data []byte, still bool) (*picture, error)
 		return nil, err
 	}
 	defer done()
+	if wicStill(data) {
+		if pic, err := decodeWIC(ctx, data); err == nil {
+			return pic, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA, Still: still})
 	if err != nil {
 		return nil, err
@@ -339,6 +355,7 @@ func (s *imageSlot) shownFrame(tint driver.Color) int {
 // applied, made once per frame, tint and device; nil until the picture
 // arrives. A tinted animation shows its first frame.
 func (s *imageSlot) bitmapOf(dc *comObject, tint driver.Color) *comObject {
+	defer runtime.KeepAlive(s.pic)
 	if s.pic == nil {
 		return nil
 	}
@@ -404,6 +421,7 @@ func createColorContext(dc *comObject, cs driver.ImageColorSpace) *comObject {
 // pictureBitmap copies the picture's pixels to a Direct2D bitmap, attaching a
 // color context when cs is not sRGB.
 func pictureBitmap(dc *comObject, p *picture, pix []byte, cs driver.ImageColorSpace) *comObject {
+	defer runtime.KeepAlive(p)
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96}
 	if cc := createColorContext(dc, cs); cc != nil {
 		defer cc.release()
@@ -482,6 +500,7 @@ func (w *window) imageHit(v *view, size driver.Size, p driver.Point) bool {
 	if !ok {
 		return false
 	}
+	defer runtime.KeepAlive(s.pic)
 	pix := s.pic.frames[s.shownFrame(style.TintColor)].Pix
 	return float32(pix[(y*s.pic.width+x)*4+3])/255 >= v.image.HitTestAlpha
 }

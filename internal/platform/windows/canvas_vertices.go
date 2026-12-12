@@ -4,6 +4,7 @@ package windows
 
 import (
 	"math"
+	"runtime"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasmesh"
@@ -45,6 +46,7 @@ func (c *canvasPlayer) vertices(op *driver.DrawOp) {
 			return
 		}
 		pic := slot.pic
+		defer runtime.KeepAlive(pic)
 		texture = canvasmesh.Texture{Pix: pic.frames[0].Pix, Width: pic.width, Height: pic.height,
 			Stride: pic.width * 4, Points: natural(slot), BGRA: true}
 	}

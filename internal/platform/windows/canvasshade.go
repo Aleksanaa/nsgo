@@ -6,6 +6,7 @@ import (
 	"image"
 	"log"
 	"math"
+	"runtime"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -295,6 +296,7 @@ func (s *imageSlot) shadeTexture(g *gfx) *d3dImage {
 	}
 	s.releaseShade()
 	pic := s.pic
+	defer runtime.KeepAlive(pic)
 	if pic == nil || pic.svg || len(pic.frames) == 0 || pic.width <= 0 || pic.height <= 0 ||
 		len(pic.frames[0].Pix) < pic.width*pic.height*4 {
 		return nil

@@ -1,0 +1,166 @@
+//go:build windows
+
+package windows
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"runtime"
+	"syscall"
+	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+)
+
+var (
+	wicConvertBitmapSource = syscall.NewLazyDLL("windowscodecs.dll").NewProc("WICConvertBitmapSource")
+	wicAllocate            = ole32.NewProc("CoTaskMemAlloc")
+	wicFree                = ole32.NewProc("CoTaskMemFree")
+	wicFactoryClass        = parseGUID("cacaf262-9370-4615-a13b-9f5539da4c0a")
+	wicFactoryInterface    = parseGUID("ec5ec8a9-c395-4314-9c77-54d7a935ff70")
+	wicPBGRA               = parseGUID("6fddc324-4e03-4bfe-b185-3d77768dc910")
+)
+
+const (
+	wicCreateDecoderFromStream = 4
+	wicCreateStream            = 14
+	wicStreamFromMemory        = 16
+	wicDecoderFrame            = 13
+	wicSourceSize              = 3
+	wicSourceCopyPixels        = 7
+)
+
+// wicStill keeps APNG on the compositing decoder, including its distinct
+// default image when the first animation frame follows IDAT.
+func wicStill(data []byte) bool {
+	switch imagedecode.Sniff(data) {
+	case imagedecode.JPEG:
+		return true
+	case imagedecode.PNG:
+		for b := data[8:]; len(b) >= 12; {
+			n := uint64(binary.BigEndian.Uint32(b)) + 12
+			if n > uint64(len(b)) {
+				return false
+			}
+			switch string(b[4:8]) {
+			case "acTL":
+				return false
+			case "IDAT":
+				return true
+			}
+			b = b[int(n):]
+		}
+	}
+	return false
+}
+
+// decodeWIC completes the pipeline on one COM thread. Only owned pixels
+// cross back to callers, so decoder interfaces never cross apartments.
+func decodeWIC(ctx context.Context, data []byte) (*picture, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(data) == 0 || uint64(len(data)) > uint64(^uint32(0)) {
+		return nil, imagedecode.ErrFormat
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	// A RenderDrawing caller can already own an STA apartment.
+	hr, _, _ := coInitializeEx.Call(0, 0)
+	if failed(hr) && hr != rpcEChangedMode {
+		return nil, hresultError("windows: initialize image decoder", hr)
+	}
+	if !failed(hr) {
+		defer coUninitialize.Call()
+	}
+
+	var factory *comObject
+	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&wicFactoryClass)), 0, clsctxInprocServer,
+		uintptr(unsafe.Pointer(&wicFactoryInterface)), uintptr(unsafe.Pointer(&factory))); failed(hr) {
+		return nil, hresultError("windows: create image factory", hr)
+	}
+	defer factory.release()
+	var stream *comObject
+	if hr := factory.call(wicCreateStream, uintptr(unsafe.Pointer(&stream))); failed(hr) {
+		return nil, hresultError("windows: create image stream", hr)
+	}
+	// The memory stream borrows data until every decoder reference is released.
+	defer runtime.KeepAlive(data)
+	defer stream.release()
+	if hr := stream.call(wicStreamFromMemory, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data))); failed(hr) {
+		return nil, hresultError("windows: open image stream", hr)
+	}
+	var decoder *comObject
+	if hr := factory.call(wicCreateDecoderFromStream, stream.ptr(), 0, 0, uintptr(unsafe.Pointer(&decoder))); failed(hr) {
+		return nil, hresultError("windows: create image decoder", hr)
+	}
+	defer decoder.release()
+	var frame *comObject
+	if hr := decoder.call(wicDecoderFrame, 0, uintptr(unsafe.Pointer(&frame))); failed(hr) {
+		return nil, hresultError("windows: read image frame", hr)
+	}
+	defer frame.release()
+	var width, height uint32
+	if hr := frame.call(wicSourceSize, uintptr(unsafe.Pointer(&width)), uintptr(unsafe.Pointer(&height))); failed(hr) {
+		return nil, hresultError("windows: read image size", hr)
+	}
+	if width == 0 || height == 0 || uint64(width)*uint64(height) > imagedecode.MaxBitmapPixels {
+		return nil, imagedecode.ErrTooLarge
+	}
+	var source *comObject
+	if hr, _, _ := wicConvertBitmapSource.Call(uintptr(unsafe.Pointer(&wicPBGRA)), frame.ptr(), uintptr(unsafe.Pointer(&source))); failed(hr) {
+		return nil, hresultError("windows: convert image pixels", hr)
+	}
+	defer source.release()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	n := int(width) * int(height) * 4
+	mem, _, _ := wicAllocate.Call(uintptr(n))
+	if mem == 0 {
+		return nil, errors.New("windows: allocate image pixels")
+	}
+	pic := &picture{width: int(width), height: int(height), native: mem,
+		size:   driver.Size{Width: driver.Points(width), Height: driver.Points(height)},
+		frames: []imagedecode.Frame{{Pix: unsafe.Slice(*(**byte)(unsafe.Pointer(&mem)), n)}}}
+	pic.cleanup = runtime.AddCleanup(pic, freeWICPixels, mem)
+	defer runtime.KeepAlive(pic)
+	if hr := source.call(wicSourceCopyPixels, 0, uintptr(width)*4, uintptr(n), mem); failed(hr) {
+		pic.free()
+		return nil, hresultError("windows: decode image pixels", hr)
+	}
+	if err := ctx.Err(); err != nil {
+		pic.free()
+		return nil, err
+	}
+	return pic, nil
+}
+
+func freeWICPixels(mem uintptr) {
+	wicFree.Call(mem)
+}
+
+func (p *picture) hold() *picture {
+	p.refs++
+	return p
+}
+
+func (p *picture) release() {
+	if p != nil && p.native != 0 {
+		p.refs--
+		if p.refs == 0 {
+			p.free()
+		}
+	}
+}
+
+func (p *picture) free() {
+	if p != nil && p.native != 0 {
+		p.cleanup.Stop()
+		freeWICPixels(p.native)
+		p.native = 0
+		p.frames = nil
+	}
+}

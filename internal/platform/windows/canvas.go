@@ -7,6 +7,7 @@ import (
 	"image"
 	"log"
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1187,6 +1188,7 @@ func (c *canvasPlayer) paintBitmap(bmp *comObject, src, dst rectF, alpha float32
 // canvasBitmap keeps one tinted copy beside the original. A retained command
 // list may still reference an older copy, so its pixels stay immutable.
 func (s *imageSlot) canvasBitmap(dc *comObject, op *driver.DrawOp) *comObject {
+	defer runtime.KeepAlive(s.pic)
 	if !op.Tinted || op.Color == 0xffffffff {
 		return s.bitmapOf(dc, 0)
 	}
@@ -1250,11 +1252,13 @@ func (w *window) canvasImage(src driver.ImageSource) *imageSlot {
 			}
 		}
 		if ctx.Err() != nil {
+			pic.free()
 			return
 		}
 		w.post(func() {
 			cancel()
 			if w.canvasImages[key] != s {
+				pic.free()
 				return
 			}
 			s.load = nil
@@ -1262,7 +1266,7 @@ func (w *window) canvasImage(src driver.ImageSource) *imageSlot {
 				log.Printf("nsgo: canvas: image %s: %v", key, err)
 				return
 			}
-			s.pic = pic
+			s.pic = pic.hold()
 			s.bytes = nbytes
 			// Shaders and canvases that may draw it draw again.
 			for _, v := range w.views {

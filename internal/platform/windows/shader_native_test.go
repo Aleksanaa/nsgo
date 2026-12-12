@@ -43,7 +43,7 @@ func TestShadersReadImages(t *testing.T) {
 	}
 	img := driver.ImageSource{Data: encoded.Bytes()}
 	w := &window{scale: 1, animator: driver.NewAnimator(nil)}
-	w.canvasImages = map[string]*imageSlot{img.Key(): {src: img, pic: pic}}
+	w.canvasImages = map[string]*imageSlot{img.Key(): {src: img, pic: pic.hold()}}
 	ir, err := shader.CompileFragment([]byte(`package main
 
 var Alpha float
@@ -128,7 +128,7 @@ func TestShaderViewsKeepOnlyTheirImages(t *testing.T) {
 			t.Fatal(err)
 		}
 		img := driver.ImageSource{Data: encoded.Bytes()}
-		w.canvasImages[img.Key()] = &imageSlot{src: img, pic: pic}
+		w.canvasImages[img.Key()] = &imageSlot{src: img, pic: pic.hold()}
 		images = append(images, img)
 	}
 	ir, err := shader.CompileFragment([]byte(`package main
