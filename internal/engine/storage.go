@@ -17,7 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
-// AppDirs returns app id's data, cache and logs directories on this system: Application Support, Caches and, on macOS, Logs in Library on Apple platforms, %APPDATA%, %LOCALAPPDATA% and its Logs on Windows, XDG_DATA_HOME, XDG_CACHE_HOME and XDG_STATE_HOME on Linux, each with a directory named by id, or "default" when id names no directory. Android's runtime supplies the app's data and cache directories. On iOS, watchOS and Android, logs go in the data directory. All are "" on the web.
+// AppDirs returns app id's data, cache and logs directories on this system: Application Support, Caches and, on macOS, Logs in Library on Apple platforms, %APPDATA%, %LOCALAPPDATA% and its Logs on Windows, XDG_DATA_HOME, XDG_CACHE_HOME and XDG_STATE_HOME on Linux, each ignored where it is relative, as the XDG Base Directory specification has it, each with a directory named by id, or "default" when id names no directory. Android's runtime supplies the app's data and cache directories. On iOS, watchOS and Android, logs go in the data directory. All are "" on the web.
 func AppDirs(id string) (data, cache, logs string) {
 	return appDirs(runtime.GOOS, id, os.Getenv)
 }
@@ -53,7 +53,11 @@ func appDirs(goos, id string, env func(string) string) (data, cache, logs string
 	case "windows":
 		data, cache = env("APPDATA"), env("LOCALAPPDATA")
 	default:
-		data, cache, logs = env("XDG_DATA_HOME"), env("XDG_CACHE_HOME"), env("XDG_STATE_HOME")
+		// The XDG Base Directory specification has a relative path, which would follow the directory the app starts in, ignored, as is a relative HOME.
+		if !filepath.IsAbs(home) {
+			home = ""
+		}
+		data, cache, logs = absolute(env("XDG_DATA_HOME")), absolute(env("XDG_CACHE_HOME")), absolute(env("XDG_STATE_HOME"))
 		if data == "" {
 			data = under(home, ".local/share")
 		}
@@ -75,6 +79,14 @@ func appDirs(goos, id string, env func(string) string) (data, cache, logs string
 		logs = under(data, "logs")
 	}
 	return data, cache, logs
+}
+
+// absolute is path, or "" where it is relative.
+func absolute(path string) string {
+	if !filepath.IsAbs(path) {
+		return ""
+	}
+	return path
 }
 
 // appDirName is the directory of app id: the id, or "default" for an id
