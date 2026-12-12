@@ -52,7 +52,7 @@ func (w *window) imageDecodeRequest(v *view, s *imageSlot) imageDecodeRequest {
 // leaving canvas source rectangles and shader sampling in source pixels.
 func (w *window) refitPicture(v *view, s *imageSlot) {
 	pic := s.pic
-	if pic == nil || pic.native == 0 || s.load != nil || s.redecode != nil {
+	if pic == nil || pic.native == 0 || pic.animated() || s.load != nil || s.redecode != nil {
 		return
 	}
 	request := w.imageDecodeRequest(v, s)

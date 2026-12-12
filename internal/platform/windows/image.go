@@ -2,8 +2,8 @@
 
 package windows
 
-// Static PNG and JPEG decode through WIC into native memory, falling back
-// to imagedecode, which also handles animation, WebP and SVG. An SVG is
+// PNG, JPEG and GIF decode through WIC into native memory, falling back
+// to imagedecode, which also handles WebP, APNG and SVG. An SVG is
 // drawn oversampled so it stays sharp however its view scales it.
 // An animated GIF or WebP plays its frames on the frame clock with their
 // delays and loop count, each view on its own; tinted, it shows its first
@@ -312,7 +312,7 @@ func decodeRequestedImage(ctx context.Context, data []byte, request imageDecodeR
 		return nil, err
 	}
 	defer done()
-	if wicStill(data) {
+	if wicStill(data) || imagedecode.Sniff(data) == imagedecode.GIF {
 		if pic, err := decodeWIC(ctx, data, request); err == nil {
 			return pic, nil
 		}

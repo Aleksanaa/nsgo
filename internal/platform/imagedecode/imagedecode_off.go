@@ -71,6 +71,9 @@ type Frame struct {
 
 func Sniff([]byte) Format                                            { return Unknown }
 func Plays([]byte) int                                               { return 0 }
+func LimitGIF([]byte, bool) ([]byte, error)                          { return nil, ErrFormat }
+func FrameDelay(d time.Duration) time.Duration                       { return d }
+func AnimationOutputSize(w, h, keep int) (int, int)                  { return w, h }
 func Decode([]byte, Options) (*Image, error)                         { return nil, ErrFormat }
 func Size([]byte) (driver.Size, error)                               { return driver.Size{}, ErrFormat }
 func SVGSize([]byte) (driver.Size, error)                            { return driver.Size{}, ErrFormat }

@@ -67,6 +67,13 @@ func decodeWIC(ctx context.Context, data []byte, request imageDecodeRequest) (*p
 	if len(data) == 0 || uint64(len(data)) > uint64(^uint32(0)) {
 		return nil, imagedecode.ErrFormat
 	}
+	if imagedecode.Sniff(data) == imagedecode.GIF {
+		var err error
+		data, err = imagedecode.LimitGIF(data, request.still)
+		if err != nil {
+			return nil, err
+		}
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	// A RenderDrawing caller can already own an STA apartment.
@@ -99,6 +106,9 @@ func decodeWIC(ctx context.Context, data []byte, request imageDecodeRequest) (*p
 		return nil, hresultError("windows: create image decoder", hr)
 	}
 	defer decoder.release()
+	if imagedecode.Sniff(data) == imagedecode.GIF {
+		return decodeWICGIF(ctx, decoder, data, request)
+	}
 	var frame *comObject
 	if hr := decoder.call(wicDecoderFrame, 0, uintptr(unsafe.Pointer(&frame))); failed(hr) {
 		return nil, hresultError("windows: read image frame", hr)
@@ -133,17 +143,12 @@ func decodeWIC(ctx context.Context, data []byte, request imageDecodeRequest) (*p
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	n := outputWidth * outputHeight * 4
-	mem, _, _ := wicAllocate.Call(uintptr(n))
-	if mem == 0 {
-		return nil, errors.New("windows: allocate image pixels")
+	pic, err := newWICPicture(outputWidth, outputHeight, 1, driver.Size{Width: driver.Points(width), Height: driver.Points(height)})
+	if err != nil {
+		return nil, err
 	}
-	pic := &picture{width: outputWidth, height: outputHeight, native: mem,
-		size:   driver.Size{Width: driver.Points(width), Height: driver.Points(height)},
-		frames: []imagedecode.Frame{{Pix: unsafe.Slice(*(**byte)(unsafe.Pointer(&mem)), n)}}}
-	pic.cleanup = runtime.AddCleanup(pic, freeWICPixels, mem)
 	defer runtime.KeepAlive(pic)
-	if hr := source.call(wicSourceCopyPixels, 0, uintptr(outputWidth)*4, uintptr(n), mem); failed(hr) {
+	if hr := source.call(wicSourceCopyPixels, 0, uintptr(outputWidth)*4, uintptr(len(pic.frames[0].Pix)), pic.native); failed(hr) {
 		pic.free()
 		return nil, hresultError("windows: decode image pixels", hr)
 	}
@@ -151,6 +156,28 @@ func decodeWIC(ctx context.Context, data []byte, request imageDecodeRequest) (*p
 		pic.free()
 		return nil, err
 	}
+	return pic, nil
+}
+
+func allocateWICPixels(n int) (uintptr, []byte, error) {
+	mem, _, _ := wicAllocate.Call(uintptr(n))
+	if mem == 0 {
+		return 0, nil, errors.New("windows: allocate image pixels")
+	}
+	return mem, unsafe.Slice(*(**byte)(unsafe.Pointer(&mem)), n), nil
+}
+
+func newWICPicture(width, height, count int, size driver.Size) (*picture, error) {
+	frameBytes := width * height * 4
+	mem, pixels, err := allocateWICPixels(frameBytes * count)
+	if err != nil {
+		return nil, err
+	}
+	pic := &picture{width: width, height: height, native: mem, size: size, frames: make([]imagedecode.Frame, count)}
+	for i := range pic.frames {
+		pic.frames[i].Pix = pixels[i*frameBytes : (i+1)*frameBytes : (i+1)*frameBytes]
+	}
+	pic.cleanup = runtime.AddCleanup(pic, freeWICPixels, mem)
 	return pic, nil
 }
 
