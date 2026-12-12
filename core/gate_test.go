@@ -149,7 +149,7 @@ var exempt = map[string][]string{
 		"MinimizeWindow", "ToggleMaximize", "SetMaximized", "ToggleFullScreen", "SetFullScreen", "OnFullScreenError", "CloseWindow", "SetWindowFrame", "SetWindowLevel",
 		"SetWindowWorkspaces", "SetWindowConstraints", "OrderFront", "SetMenuBar", "SetWindowControls", "SetWindowMaterial", "SetWindowTransparent",
 		"SetWindowShadow", "SetSkipTaskbar", "SetWindowExcludedFromCapture", "RequestOrientation", "OnOrientationError",
-		"SetApplicationMenu", "ExitApp", "RequestQuit", "RequestRestart", "OnQuitRequest", "OnQuit", "Quit", "Restart",
+		"SetApplicationMenu", "ExitApp", "RequestQuit", "RequestRestart", "RequestRestartWith", "OnQuitRequest", "OnQuit", "Quit", "Restart", "RestartWith",
 		"SetShutdownMode", "SetMainWindow", "SetMainWindowFrame", "SetMainWindowMaximized", "OnReopen", "SetDockVisible",
 		"OnOpenFiles", "OnOpenLinks", "OnShared", "CheckForUpdates", "UpdateActive", "CanInstallPackages",
 		"OpenInstallSettings", "DataDir", "CacheDir", "LogsDir", "UserDir", "CrashReports", "KeepAwake",

@@ -212,6 +212,22 @@ func RequestRestart(cx *core.Scope) {
 	}
 }
 
+// RestartWith is Restart, starting the app again with the arguments args returns. It gets those the app started with, after its name, as Restart passes them: NSGo's launch flags, such as --nsgo-fps, are among them, and the links the app was launched to open and the login marker are not. An app turns on a mode for the next launch alone by adding a flag, such as --nsgo-fps for the performance monitor and one of its own, and off by leaving them out:
+//
+//	desktop.RestartWith(cx, func(args []string) []string {
+//		return append(args, "--nsgo-fps", "--diagnostic")
+//	})
+//
+// Under nsgo dev, and in a view a host embeds, it only quits.
+func RestartWith(cx *core.Scope, args func(launched []string) []string) { cx.RestartWith(args) }
+
+// RequestRestartWith is RequestRestart, starting the app again with the arguments args returns (RestartWith).
+func RequestRestartWith(cx *core.Scope, args func(launched []string) []string) {
+	if IsAvailable(cx) {
+		cx.RequestRestartWith(args)
+	}
+}
+
 // StandardDir names one of the user's standard folders.
 type StandardDir = core.StandardDir
 
