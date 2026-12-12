@@ -26,6 +26,8 @@ var (
 const (
 	wicCreateDecoderFromStream = 4
 	wicCreateStream            = 14
+	wicCreateScaler            = 11
+	wicScalerInitialize        = 8
 	wicStreamFromMemory        = 16
 	wicDecoderFrame            = 13
 	wicSourceSize              = 3
@@ -58,7 +60,7 @@ func wicStill(data []byte) bool {
 
 // decodeWIC completes the pipeline on one COM thread. Only owned pixels
 // cross back to callers, so decoder interfaces never cross apartments.
-func decodeWIC(ctx context.Context, data []byte) (*picture, error) {
+func decodeWIC(ctx context.Context, data []byte, request imageDecodeRequest) (*picture, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -114,20 +116,34 @@ func decodeWIC(ctx context.Context, data []byte) (*picture, error) {
 		return nil, hresultError("windows: convert image pixels", hr)
 	}
 	defer source.release()
+	outputWidth, outputHeight := request.size(int(width), int(height))
+	if outputWidth != int(width) || outputHeight != int(height) {
+		var scaler *comObject
+		if hr := factory.call(wicCreateScaler, uintptr(unsafe.Pointer(&scaler))); failed(hr) {
+			return nil, hresultError("windows: create image scaler", hr)
+		}
+		defer scaler.release()
+		const interpolationFant = 3
+		// Filter premultiplied colors so transparent RGB never bleeds into edges.
+		if hr := scaler.call(wicScalerInitialize, source.ptr(), uintptr(outputWidth), uintptr(outputHeight), interpolationFant); failed(hr) {
+			return nil, hresultError("windows: scale image", hr)
+		}
+		source = scaler
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	n := int(width) * int(height) * 4
+	n := outputWidth * outputHeight * 4
 	mem, _, _ := wicAllocate.Call(uintptr(n))
 	if mem == 0 {
 		return nil, errors.New("windows: allocate image pixels")
 	}
-	pic := &picture{width: int(width), height: int(height), native: mem,
+	pic := &picture{width: outputWidth, height: outputHeight, native: mem,
 		size:   driver.Size{Width: driver.Points(width), Height: driver.Points(height)},
 		frames: []imagedecode.Frame{{Pix: unsafe.Slice(*(**byte)(unsafe.Pointer(&mem)), n)}}}
 	pic.cleanup = runtime.AddCleanup(pic, freeWICPixels, mem)
 	defer runtime.KeepAlive(pic)
-	if hr := source.call(wicSourceCopyPixels, 0, uintptr(width)*4, uintptr(n), mem); failed(hr) {
+	if hr := source.call(wicSourceCopyPixels, 0, uintptr(outputWidth)*4, uintptr(n), mem); failed(hr) {
 		pic.free()
 		return nil, hresultError("windows: decode image pixels", hr)
 	}

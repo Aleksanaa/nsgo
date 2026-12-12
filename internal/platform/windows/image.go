@@ -69,11 +69,13 @@ func (p *picture) frameAt(elapsed time.Duration) (int, bool) {
 // imageSlot is an image view's source or placeholder and what the window
 // keeps for it.
 type imageSlot struct {
-	used  uint64 // the last canvas draw that used this slot
-	bytes int64  // encoded image bytes
-	src   driver.ImageSource
-	load  *imageLoad // the load under way, if any
-	pic   *picture
+	used     uint64 // the last canvas draw that used this slot
+	bytes    int64  // encoded image bytes
+	src      driver.ImageSource
+	load     *imageLoad // the load under way, if any
+	redecode *imageLoad
+	asked    int
+	pic      *picture
 	// frame is the frame an animation shows, playing since start while
 	// playing is set; ended once it played its loops.
 	frame          int
@@ -112,6 +114,11 @@ func (s *imageSlot) reset(src driver.ImageSource) {
 		s.load.cancel()
 		s.load = nil
 	}
+	if s.redecode != nil {
+		s.redecode.cancel()
+		s.redecode = nil
+	}
+	s.asked = 0
 	releaseAll(&s.bitmap, &s.blur, &s.canvasTint)
 	s.releaseShade()
 	s.pic.release()
@@ -127,6 +134,11 @@ func (s *imageSlot) showPixels(src driver.ImageSource) {
 		s.load.cancel()
 		s.load = nil
 	}
+	if s.redecode != nil {
+		s.redecode.cancel()
+		s.redecode = nil
+	}
+	s.asked = 0
 	p := src.Pixels
 	w, h := p.Rect.Dx(), p.Rect.Dy()
 	var pix []byte
@@ -230,7 +242,7 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 		}
 	}
 	src := s.src
-	still := v.image.Still
+	request := w.imageDecodeRequest(v, s)
 	go func() {
 		var pic *picture
 		var err error
@@ -240,7 +252,7 @@ func (w *window) load(v *view, s *imageSlot, report bool) {
 			var data []byte
 			data, err = imageload.Load(ctx, src, progress)
 			if err == nil {
-				pic, err = decodeImage(ctx, data, still)
+				pic, err = decodeRequestedImage(ctx, data, request)
 			}
 		}
 		if ctx.Err() != nil {
@@ -291,20 +303,24 @@ func decode(ctx context.Context, data []byte) (*picture, error) {
 }
 
 func decodeImage(ctx context.Context, data []byte, still bool) (*picture, error) {
+	return decodeRequestedImage(ctx, data, imageDecodeRequest{still: still})
+}
+
+func decodeRequestedImage(ctx context.Context, data []byte, request imageDecodeRequest) (*picture, error) {
 	done, err := imagedecode.Wait(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
 	if wicStill(data) {
-		if pic, err := decodeWIC(ctx, data); err == nil {
+		if pic, err := decodeWIC(ctx, data, request); err == nil {
 			return pic, nil
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 	}
-	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA, Still: still})
+	img, err := imagedecode.Decode(data, imagedecode.Options{Layout: imagedecode.BGRA, Still: request.still})
 	if err != nil {
 		return nil, err
 	}
@@ -555,6 +571,9 @@ func (p *painter) drawPicture(v *view, s *imageSlot, tint driver.Color, r rectF)
 	if s.pic == nil {
 		return
 	}
+	if p.w != nil {
+		p.w.refitPicture(v, s)
+	}
 	bmp := s.bitmapOf(p.dc, tint)
 	if bmp == nil {
 		return
@@ -641,7 +660,11 @@ func natural(s *imageSlot) driver.Size {
 		return s.pic.size
 	}
 	d := density(s.src.URI)
-	return driver.Size{Width: driver.Points(float64(s.pic.width) / d), Height: driver.Points(float64(s.pic.height) / d)}
+	size := driver.Size{Width: driver.Points(s.pic.width), Height: driver.Points(s.pic.height)}
+	if s.pic.native != 0 {
+		size = s.pic.size
+	}
+	return driver.Size{Width: size.Width / driver.Points(d), Height: size.Height / driver.Points(d)}
 }
 
 // imageInfo answers an ItemImageInfo off the window thread.

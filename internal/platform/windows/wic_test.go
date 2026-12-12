@@ -82,10 +82,10 @@ func TestWICJPEG(t *testing.T) {
 func TestWICCancelledAndInvalidInput(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if pic, err := decodeWIC(ctx, nil); pic != nil || !errors.Is(err, context.Canceled) {
+	if pic, err := decodeWIC(ctx, nil, imageDecodeRequest{}); pic != nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled decode = %v, %v", pic, err)
 	}
-	if pic, err := decodeWIC(context.Background(), []byte("invalid")); pic != nil || err == nil {
+	if pic, err := decodeWIC(context.Background(), []byte("invalid"), imageDecodeRequest{}); pic != nil || err == nil {
 		t.Fatalf("invalid decode = %v, %v", pic, err)
 	}
 }
