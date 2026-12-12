@@ -126,7 +126,8 @@ Every native backend loads `http(s)` images through `imageload`, which keeps the
 | --- | --- | --- |
 | Apple | ImageIO, at the view's pixel size; GIF, WebP and APNG frames play as a discrete keyframe animation of the layer's contents | `imagedecode`, its shorter side as long as the view's longer side in pixels |
 | Web | `<img>` | `<img>` from an `image/svg+xml` blob |
-| Windows, Linux | `imagedecode`; frames on the backend's frame clock | `imagedecode`, 4 pixels per point, at most 2048 a side |
+| Windows | WIC for JPEG, static PNG, GIF and static WebP when a system codec is available, with `imagedecode` as fallback and for animated WebP and APNG, frames on the backend's frame clock | `imagedecode`, 4 pixels per point, at most 2048 a side |
+| Linux | `imagedecode`; frames on the backend's frame clock | `imagedecode`, 4 pixels per point, at most 2048 a side |
 | Android | `ImageDecoder`, with `AnimatedImageDrawable` for animations | Rasterized by `imagedecode` in the Go process at the view's size when it loads, and sent as a bitmap |
 
 ## SVG drawing

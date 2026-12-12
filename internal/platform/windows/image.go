@@ -2,9 +2,10 @@
 
 package windows
 
-// PNG, JPEG and GIF decode through WIC into native memory, falling back
-// to imagedecode, which also handles WebP, APNG and SVG. An SVG is
-// drawn oversampled so it stays sharp however its view scales it.
+// PNG, JPEG, GIF and static WebP decode through WIC into native memory,
+// falling back to imagedecode, which also handles animated WebP, APNG
+// and SVG. An SVG is drawn oversampled so it stays sharp however its
+// view scales it.
 // An animated GIF or WebP plays its frames on the frame clock with their
 // delays and loop count, each view on its own; tinted, it shows its first
 // frame, as NSH's does.
