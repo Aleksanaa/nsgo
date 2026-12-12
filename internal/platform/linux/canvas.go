@@ -925,6 +925,7 @@ func (w *window) canvasImageBytesLimit() int64 {
 
 func (w *window) setCanvasImageCacheLimit(maxBytes int64) {
 	imageload.SetCacheLimit(maxBytes)
+	pictures.setLimit(maxBytes)
 	if maxBytes < 0 {
 		maxBytes = 0
 	}

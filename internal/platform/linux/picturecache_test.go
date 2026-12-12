@@ -74,7 +74,7 @@ func TestPictureCachePutKeepsTheDecodeItHandsOver(t *testing.T) {
 	key, _ := pictureCacheKey(driver.ImageSource{Data: []byte("sticker")}, decodeRequest{})
 	native := &nativePixels{}
 	// An animation whose frames together take more than the budget.
-	frames := int(pictureCacheBytes/(64*64*4)) + 1
+	frames := int(driver.DefaultImageCacheLimit/(64*64*4)) + 1
 	decoded := &picture{width: 64, height: 64, frames: make([]imagedecode.Frame, frames)}
 	decoded.own(native)
 	var s imageSlot
@@ -83,8 +83,62 @@ func TestPictureCachePutKeepsTheDecodeItHandsOver(t *testing.T) {
 		t.Fatal("put freed the pixels of the decode it handed to a view")
 	}
 	s.reset(driver.ImageSource{})
-	pictures.evict(pictureCacheBytes)
-	if !native.freed.Load() {
-		t.Fatal("an over-budget decode no view shows stayed")
+	if !native.freed.Load() || pictures.get(key) != nil {
+		t.Fatal("an over-budget decode stayed once no view showed it")
+	}
+}
+
+// Decodes views show do not count against the budget: a list whose
+// shown rows alone take more than it, as one of animated stickers does,
+// still keeps the rows it scrolled past, the most recently shown first.
+func TestPictureCacheKeepsUnshownDecodesBesideShownOnes(t *testing.T) {
+	saved := pictures
+	pictures = &pictureCache{entries: map[pictureKey]*pictureEntry{}}
+	defer func() { pictures = saved }()
+	pictures.setLimit(3 << 20)
+
+	// A 1 MiB sticker decode under key i.
+	sticker := func(i int) (pictureKey, *nativePixels, *picture) {
+		key, _ := pictureCacheKey(driver.ImageSource{Data: []byte{byte(i)}}, decodeRequest{})
+		native := &nativePixels{}
+		pic := &picture{width: 512, height: 512, frames: make([]imagedecode.Frame, 1)}
+		pic.own(native)
+		return key, native, pic
+	}
+	// Ten shown rows, ten times the budget.
+	var keys []pictureKey
+	var natives []*nativePixels
+	slots := make([]imageSlot, 10)
+	for i := range slots {
+		key, native, pic := sticker(i)
+		keys, natives = append(keys, key), append(natives, native)
+		slots[i].setPicture(pictures.put(key, pic))
+	}
+	if pictures.unheld != 0 {
+		t.Fatalf("shown decodes count %d bytes against the budget", pictures.unheld)
+	}
+	// The first five scroll off, in order: the budget keeps the last three.
+	for i := range 5 {
+		slots[i].reset(driver.ImageSource{})
+	}
+	for i := range 5 {
+		kept := pictures.entries[keys[i]] != nil
+		if want := i >= 2; kept != want || natives[i].freed.Load() == want {
+			t.Fatalf("row %d scrolled past: kept %v, want %v", i, kept, want)
+		}
+	}
+	// A row that mounts again shows the kept decode.
+	pic := pictures.get(keys[4])
+	if pic == nil {
+		t.Fatal("a row scrolled past decodes again")
+	}
+	slots[4].setPicture(pic)
+	if pictures.unheld != 2<<20 {
+		t.Fatalf("unshown decodes take %d bytes, want 2 MiB", pictures.unheld)
+	}
+	// A smaller limit evicts down to it.
+	pictures.setLimit(1 << 20)
+	if pictures.entries[keys[2]] != nil || pictures.entries[keys[3]] == nil {
+		t.Fatal("a smaller limit did not evict the least recent decode first")
 	}
 }

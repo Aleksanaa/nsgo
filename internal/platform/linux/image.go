@@ -140,7 +140,7 @@ func (s *imageSlot) setPicture(pic *picture) {
 		if pic.data == nil {
 			pic.data = newPictureData(nil)
 		}
-		pic.data.refs++
+		pic.data.hold()
 	}
 }
 
@@ -456,7 +456,7 @@ func decodeImage(ctx context.Context, data []byte, r decodeRequest) (*picture, e
 
 // free gives back p's native pixels now, for a picture nothing shows.
 func (p *picture) free() {
-	if p != nil && p.data != nil && p.data.refs == 0 && !p.data.cached {
+	if p != nil && p.data != nil && p.data.refs == 0 && p.data.entry == nil {
 		p.data.native.free()
 	}
 }
@@ -777,7 +777,7 @@ func (s *imageSlot) textureOf() uintptr {
 		p.data = newPictureData(nil)
 	}
 	if !s.holds {
-		p.data.refs++
+		p.data.hold()
 		s.holds = true
 	}
 	d := p.data

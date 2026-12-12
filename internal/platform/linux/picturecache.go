@@ -21,7 +21,7 @@ type pictureData struct {
 	native   *nativePixels
 	textures []uintptr
 	refs     int
-	cached   bool
+	entry    *pictureEntry // its place in pictureCache, or nil
 }
 
 // newPictureData makes the data over native, freed with it should no
@@ -34,14 +34,28 @@ func newPictureData(native *nativePixels) *pictureData {
 	return d
 }
 
-// release drops a view's hold on d and frees d once nothing holds it.
+// hold makes a view one of d's holders.
+func (d *pictureData) hold() {
+	d.refs++
+	if d.refs == 1 && d.entry != nil {
+		pictures.unheld -= d.entry.bytes
+	}
+}
+
+// release drops a view's hold on d. The last one frees d, or, while
+// pictureCache keeps it, makes it the cache's most recent decode no view
+// shows, evicting older ones over the budget.
 func (d *pictureData) release() {
 	d.refs--
+	if d.refs == 0 && d.entry != nil {
+		pictures.unshown(d.entry)
+		return
+	}
 	d.freeUnheld()
 }
 
 func (d *pictureData) freeUnheld() {
-	if d.refs > 0 || d.cached {
+	if d.refs > 0 || d.entry != nil {
 		return
 	}
 	for i, t := range d.textures {
@@ -61,9 +75,6 @@ func (p *picture) nat() *nativePixels {
 	}
 	return p.data.native
 }
-
-// pictureCacheBytes is how many decoded bytes pictureCache keeps.
-const pictureCacheBytes = driver.DefaultImageCacheLimit
 
 // pictureKey names a decode: the source, as its bytes' content or its
 // URI, and how its view asked it decoded. Bytes are named by a hash of
@@ -93,17 +104,37 @@ type pictureEntry struct {
 // pictureCache keeps recent decodes, so a view that mounts again, as a
 // list's rows do while it scrolls, or another view of the same picture,
 // shows it at once without decoding it again, as Apple's backend keeps
-// ImageIO's (decodedCache). The main thread alone uses it.
+// ImageIO's (decodedCache). Decodes views show cost their memory anyway,
+// so only those none shows count against its budget, the app's image
+// cache limit (SetImageCacheLimit) in decoded bytes: a list whose shown
+// rows alone take more, as one of animated stickers can, still keeps the
+// rows it scrolled past. The main thread alone uses it.
 type pictureCache struct {
-	entries map[pictureKey]*pictureEntry
-	order   list.List
-	bytes   int64
+	entries  map[pictureKey]*pictureEntry
+	order    list.List // most recently shown or decoded first
+	unheld   int64     // bytes of the decodes no view shows
+	limit    int64
+	limitSet bool
 }
 
 var (
 	pictures    = &pictureCache{entries: map[pictureKey]*pictureEntry{}}
 	pictureSeed = maphash.MakeSeed()
 )
+
+// budget returns how many bytes of decodes no view shows c keeps.
+func (c *pictureCache) budget() int64 {
+	if !c.limitSet {
+		return driver.DefaultImageCacheLimit
+	}
+	return c.limit
+}
+
+// setLimit makes maxBytes c's budget and evicts down to it.
+func (c *pictureCache) setLimit(maxBytes int64) {
+	c.limit, c.limitSet = max(maxBytes, 0), true
+	c.evict(c.limit)
+}
 
 // pictureCacheKey returns the key of src's decode for r, and false for a
 // source that is not cached: one the app draws, or compressed texture data.
@@ -135,9 +166,12 @@ func (c *pictureCache) get(key pictureKey) *picture {
 	return &p
 }
 
-// put keeps pic under key and returns a picture over it for a view to
-// show: over the decode already kept, when another view's decode of the
-// same arrived first, freeing pic.
+// put keeps pic under key and returns a picture over it for the view
+// that decoded it to show at once: over the decode already kept, when
+// another view's decode of the same arrived first, freeing pic. It evicts
+// nothing: pic is about to be shown, and evicting it before its view
+// holds it would free the pixels handed back. Its view's release counts
+// it against the budget.
 func (c *pictureCache) put(key pictureKey, pic *picture) *picture {
 	if have := c.get(key); have != nil {
 		pic.free()
@@ -146,24 +180,29 @@ func (c *pictureCache) put(key pictureKey, pic *picture) *picture {
 	if pic.data == nil {
 		pic.data = newPictureData(nil)
 	}
-	pic.data.cached = true
 	e := &pictureEntry{key: key, pic: pic, bytes: pictureBytes(pic)}
-	// Make room before keeping pic: no view holds it yet, so evicting after
-	// would free the pixels of the decode handed back below, one over the
-	// budget or put while shown decodes fill it, and its view would draw
-	// freed memory. It stays, over the budget, until no view shows it.
-	c.evict(pictureCacheBytes - e.bytes)
+	pic.data.entry = e
 	e.elem = c.order.PushFront(e)
 	c.entries[key] = e
-	c.bytes += e.bytes
+	if pic.data.refs == 0 {
+		c.unheld += e.bytes
+	}
 	p := *pic
 	return &p
 }
 
-// evict drops the least recent decodes no view shows until the cache
-// takes at most limit bytes; one a view shows stays.
+// unshown makes e, which no view shows now, the most recent decode, and
+// evicts older ones over the budget.
+func (c *pictureCache) unshown(e *pictureEntry) {
+	c.order.MoveToFront(e.elem)
+	c.unheld += e.bytes
+	c.evict(c.budget())
+}
+
+// evict drops the least recent decodes no view shows until those left
+// take at most limit bytes; one a view shows stays.
 func (c *pictureCache) evict(limit int64) {
-	for el := c.order.Back(); el != nil && c.bytes > limit; {
+	for el := c.order.Back(); el != nil && c.unheld > limit; {
 		e := el.Value.(*pictureEntry)
 		el = el.Prev()
 		if e.pic.data.refs > 0 {
@@ -171,8 +210,8 @@ func (c *pictureCache) evict(limit int64) {
 		}
 		c.order.Remove(e.elem)
 		delete(c.entries, e.key)
-		c.bytes -= e.bytes
-		e.pic.data.cached = false
+		c.unheld -= e.bytes
+		e.pic.data.entry = nil
 		e.pic.data.freeUnheld()
 	}
 }
