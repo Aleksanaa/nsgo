@@ -901,7 +901,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		windows = &core.WindowOptions{Width: a.size.Width, Height: a.size.Height}
 	}
 	// A library may run headless inside a browser, whose runtime has no filesystem. Its app directories are empty, as on the web backend.
-	var data, cache, logs string
+	var data, cache, logs, config string
 	var userDirFn func(core.StandardDir) string
 	if runtime.GOOS != "js" {
 		dir := t.TempDir()
@@ -916,8 +916,8 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 				return userDirs[d]
 			}
 		}
-		data, cache, logs = filepath.Join(dir, "data"), filepath.Join(dir, "cache"), filepath.Join(dir, "logs")
-		for _, path := range []string{data, cache, logs} {
+		data, cache, logs, config = filepath.Join(dir, "data"), filepath.Join(dir, "cache"), filepath.Join(dir, "logs"), filepath.Join(dir, "config")
+		for _, path := range []string{data, cache, logs, config} {
 			if err := os.MkdirAll(path, 0o755); err != nil {
 				t.Fatalf("nsgotest: cannot create app directory: %v", err)
 			}
@@ -946,7 +946,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 		},
 		Storage:   a.store,
 		ReadAsset: assetReader(),
-		DataDir:   data, CacheDir: cache, LogsDir: logs,
+		DataDir:   data, CacheDir: cache, LogsDir: logs, ConfigDir: config,
 		UserDir:      userDirFn,
 		Secrets:      a.Secrets,
 		Cloud:        a.cloud,

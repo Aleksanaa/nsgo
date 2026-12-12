@@ -305,6 +305,8 @@ type Options struct {
 	ReadAsset func(context.Context, string) ([]byte, error)
 	// DataDir, CacheDir and LogsDir are the app's directories, made when the engine starts; "" where the target has none.
 	DataDir, CacheDir, LogsDir string
+	// ConfigDir is the app's configuration directory, made when the engine starts: AppConfigDir on Linux, DataDir elsewhere.
+	ConfigDir string
 	// UserDir answers core.Scope.UserDir; nil where the target has no folders of the user's. Desktops pass SystemUserDir.
 	UserDir func(core.StandardDir) string
 	// Appearance is the appearance the app starts in, forced as
@@ -591,6 +593,7 @@ func Start(p Platform, app App, opts Options) *Engine {
 	if dir := opts.Host.DataDir; dir != "" && opts.Observe == nil {
 		opts.DataDir = dir
 		opts.LogsDir = filepath.Join(dir, "logs")
+		opts.ConfigDir = dir
 		opts.Storage = OpenFileStorage(dir)
 	}
 	e.raw = opts.Environment
@@ -718,7 +721,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 	if opts.Thread != nil {
 		opts.Thread()
 	}
-	for _, dir := range []string{opts.DataDir, opts.CacheDir, opts.LogsDir} {
+	for _, dir := range []string{opts.DataDir, opts.CacheDir, opts.LogsDir, opts.ConfigDir} {
 		if dir == "" {
 			continue
 		}
@@ -853,6 +856,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 		DataDir:           opts.DataDir,
 		CacheDir:          opts.CacheDir,
 		LogsDir:           opts.LogsDir,
+		ConfigDir:         opts.ConfigDir,
 		UserDir:           opts.UserDir,
 		Host:              opts.Host.Channel,
 		Windows:           opts.Windows,
